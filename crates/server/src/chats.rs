@@ -56,6 +56,8 @@ struct Book {
     models: Vec<ModelView>,
     looked_at: Option<Instant>,
     last_model: u32,
+    // A Codex account has one process, however many threads it has.
+    codex: BTreeMap<i64, Option<i64>>,
     running: BTreeMap<i64, Running>,
     waiting: VecDeque<(i64, Request)>,
     states: BTreeMap<i64, ChatState>,
@@ -144,7 +146,14 @@ impl Talks {
         }
         // Whoever doesn't answer keeps what it offered last.
         let of_accounts = match &app.settings.talk_with {
-            Some(provider) => provider.models(&app.asked.stop).ok(),
+            Some(provider) => {
+                // A folder must stay in place from the lookup through the last probe.
+                let _folders = app.asked.using_folder();
+                app.store
+                    .accounts()
+                    .ok()
+                    .and_then(|accounts| provider.models(&accounts, &app.asked.stop).ok())
+            }
             None => Some(Vec::new()),
         };
         let own = app.own.offered(&app.store).ok();
@@ -168,7 +177,7 @@ impl Talks {
         }
     }
 
-    /// After a change to the owner's own models.
+    /// After a change to the models or the settings they support.
     pub(crate) fn look_again(&self) {
         self.book().looked_at = None;
     }
@@ -389,12 +398,21 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::Say { chat, .. } | ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => Some(chat),
         _ => None,
     };
+    if !repeat
+        && let Some(chat) = send_to
+        && let Ok(run) = store.chat_to_run(chat)
+    {
+        talks.book().remember(chat, run.place);
+    }
     let result = match op {
         ChatOp::New { model } => {
             let new = choice(model, None)?;
             let chat = store.chat_new_from_list(ctx, model, new.as_ref())?;
             let mut book = talks.book();
             if !repeat && !book.paused {
+                if let Some(new) = new {
+                    book.remember(chat, new.place);
+                }
                 book.waiting.push_back((chat, Request::Begin));
                 send_to = Some(chat);
             }
@@ -508,6 +526,20 @@ fn check(model: &ModelView, tuning: &Tuning) -> Result<(), Refusal> {
             }
             ChatSetting::Words { name, .. } => name == key && value.is_string(),
         });
+        if key == "ultrafast"
+            && value == true
+            && matches!(
+                model.place,
+                ChatPlace::Account {
+                    program: nonlinear_wire::AiProgram::Codex,
+                    ..
+                }
+            )
+        {
+            return Err(Refusal::invalid(
+                "Ultrafast can cost real money. Choose standard speed or Fast.",
+            ));
+        }
         if !known {
             return Err(Refusal::invalid(CHOOSE));
         }
@@ -559,6 +591,18 @@ impl Book {
         }
         app.talks.news.send_replace(());
         app.live.name(Part::Chats);
+    }
+
+    fn remember(&mut self, chat: i64, place: ChatPlace) {
+        if let ChatPlace::Account {
+            program: nonlinear_wire::AiProgram::Codex,
+            account,
+        } = place
+        {
+            self.codex.insert(chat, account);
+        } else {
+            self.codex.remove(&chat);
+        }
     }
 
     fn enqueue(&mut self, chat: i64, request: Request) {
@@ -622,7 +666,7 @@ impl Book {
         app: &App,
         only: Option<i64>,
         at_once: usize,
-    ) -> Option<(i64, Request, Option<Running>)> {
+    ) -> Option<(i64, Request, Vec<Running>)> {
         if self.paused || app.asked.is_over() {
             return None;
         }
@@ -635,28 +679,54 @@ impl Book {
             {
                 continue;
             }
-            let mut evicted = None;
-            let starting = self
+            let mut evicted = Vec::new();
+            #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+            enum Program {
+                Codex(Option<i64>),
+                Chat(i64),
+            }
+            let slot = |id: &i64| {
+                self.codex
+                    .get(id)
+                    .copied()
+                    .map_or(Program::Chat(*id), Program::Codex)
+            };
+            let busy = self
                 .starting
                 .keys()
-                .filter(|id| !self.running.contains_key(id) && !self.stopping.contains_key(id))
-                .count();
-            if !self.running.contains_key(&chat)
-                && self.running.len() + self.stopping.len() + starting >= at_once
-            {
-                let quiet = self
-                    .running
+                .chain(self.stopping.keys())
+                .chain(self.answers.keys())
+                .map(slot)
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut programs = BTreeMap::new();
+            for (id, run) in &self.running {
+                let last = programs.entry(slot(id)).or_insert(run.quiet_since);
+                *last = (*last).max(run.quiet_since);
+            }
+            // An answer waiting for a retry on disk occupies no place.
+            let taken = self
+                .running
+                .keys()
+                .chain(self.starting.keys())
+                .chain(self.stopping.keys())
+                .map(slot)
+                .collect::<std::collections::BTreeSet<_>>();
+            if !taken.contains(&slot(&chat)) && taken.len() >= at_once {
+                let quiet = programs
                     .iter()
-                    .filter(|(id, _)| {
-                        !self.answers.contains_key(id) && !self.starting.contains_key(id)
-                    })
-                    .min_by_key(|(_, run)| run.quiet_since)
-                    .map(|(&id, _)| id);
-                let Some(quiet) = quiet else {
+                    .filter(|(key, _)| !busy.contains(*key))
+                    .min_by_key(|(_, since)| *since);
+                let Some((&quiet, _)) = quiet else {
                     self.set(app, chat, ChatState::Waits(ChatWait::Problem(ROOM.into())));
                     continue;
                 };
-                evicted = self.take_program(quiet);
+                let all: Vec<_> = self
+                    .running
+                    .keys()
+                    .filter(|id| slot(id) == quiet)
+                    .copied()
+                    .collect();
+                evicted.extend(all.into_iter().filter_map(|id| self.take_program(id)));
             }
             self.starting.insert(chat, true);
             self.set(app, chat, ChatState::Starts);
@@ -848,7 +918,7 @@ fn dispatch(app: &Arc<App>, only: Option<i64>) {
         let Some((chat, request, evicted)) = next else {
             return;
         };
-        if let Some(run) = evicted {
+        for run in evicted {
             end_program(app, run);
         }
         // A sign-in can still be waiting when another answer ends. Each
@@ -901,7 +971,10 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     if let Some(run) = gone {
         end_program(app, run);
     }
-    let new = !talks.book().running.contains_key(&chat);
+    let (new, check_again) = match talks.book().running.get(&chat) {
+        Some(run) => (false, run.program.needs_sign_in()),
+        None => (true, false),
+    };
     let mut using_folder = None;
     let mut launching = None;
     let prepared = (|| {
@@ -911,22 +984,42 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if provider.is_none() && !is_an_own(&run.place) {
             return Err(ChatWait::NoProgram);
         }
-        if !new {
+        if !new && !check_again {
             return Ok((run, None));
         }
-        if !talks.book().current(app, chat) {
-            return Err(problem());
+        if new {
+            if !talks.book().current(app, chat) {
+                return Err(problem());
+            }
+            talks.refresh(app, Some(&run));
+            if !talks.book().current(app, chat) {
+                return Err(problem());
+            }
+            let model = talks
+                .book()
+                .model_of(&run)
+                .cloned()
+                .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
+            // A saved choice may predate the first refusal of answer length.
+            // The engine omits it, without changing the owner's saved settings.
+            let mut tuning = run.tuning.clone();
+            if matches!(
+                model.place,
+                ChatPlace::Account {
+                    program: nonlinear_wire::AiProgram::Codex,
+                    ..
+                }
+            ) && !model
+                .can
+                .iter()
+                .any(|setting| setting.name() == "model_verbosity")
+            {
+                tuning.0.remove("model_verbosity");
+            }
+            check(&model, &tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
         }
-        talks.refresh(app, Some(&run));
-        if !talks.book().current(app, chat) {
-            return Err(problem());
-        }
-        let model = talks
-            .book()
-            .model_of(&run)
-            .cloned()
-            .map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
-        check(&model, &run.tuning).map_err(|_| ChatWait::Problem(CHOOSE.into()))?;
+        // A running program can outlive its sign-in. Check before taking
+        // another message, while it can still wait untouched in the store.
         let account = match run.place {
             ChatPlace::Mac { .. } => None,
             ChatPlace::Account { program, account } => {
@@ -953,6 +1046,9 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 Some(find()?)
             }
         };
+        if !new {
+            return Ok((run, None));
+        }
         launching = Some(
             talks
                 .launching
@@ -973,7 +1069,13 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             }
             match (run.place, provider) {
                 (ChatPlace::Mac { model }, _) => app.own.talk(app, chat, model, run),
-                (_, Some(provider)) => provider.start(chat, &folder, run, account.as_ref()),
+                (_, Some(provider)) => provider
+                    .start(chat, &folder, run, account.as_ref())
+                    .inspect_err(|error| {
+                        if *error == TalkError::NoLength {
+                            talks.look_again();
+                        }
+                    }),
                 (_, None) => Err(TalkError::NoProgram),
             }
         };
@@ -1161,6 +1263,7 @@ fn wait(error: TalkError) -> ChatWait {
     match error {
         TalkError::SignIn => ChatWait::SignIn,
         TalkError::NoProgram => ChatWait::NoProgram,
+        TalkError::NoLength => ChatWait::Problem(crate::talk::NO_LENGTH.into()),
         TalkError::AskFirst { model } => ChatWait::Start { model },
         TalkError::Says(says) => ChatWait::Problem(says),
         TalkError::Failed | TalkError::Forgotten => problem(),
@@ -1393,7 +1496,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 Heard::TurnEnded | Heard::Stopped(_) => {
                     let _ = ack.try_send(true);
                 }
-                Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) => {
+                Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) | Heard::SignedOut => {
                     let _ = ack.try_send(false);
                 }
                 _ => return true,
@@ -1471,6 +1574,10 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             if let Some(answer) = book.answers.get_mut(&chat) {
                 answer.note = Some(why);
             }
+            SaidState::Stopped
+        }
+        Heard::SignedOut => {
+            wait = Some(ChatWait::SignIn);
             SaidState::Stopped
         }
         Heard::Ended(None) => SaidState::Stopped,
@@ -1751,6 +1858,7 @@ impl Talks {
             }
             let mut book = self.book();
             book.last.remove(&chat);
+            book.codex.remove(&chat);
             book.limits.remove(&chat);
         }
     }

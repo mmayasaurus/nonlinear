@@ -793,8 +793,8 @@ test('while an answer is written, one more message can be sent', async ({ page }
 
 const troubles: [string, string, string, string[]][] = [
   ['runs', 'How a claim runs out', 'Stopped here', ['Go on', 'Ask again']],
-  ['letter', 'Thank-you letter', '“This week, all models” of Claude, account 2 is used up', ['Go on with another model…']],
-  ['phone', 'Colors for the phone', 'Codex isn’t signed in any more', ['Sign in…', 'Go on with another model…']],
+  ['letter', 'Thank-you letter', 'You’ve reached the limit for Claude, account 2', ['Ask again', 'Go on with another model…']],
+  ['phone', 'Colors for the phone', 'Sign in to Codex with your plan', ['Sign in…', 'Ask again', 'Go on with another model…']],
   ['stuck', 'Warm grays', 'Gemma 27B can’t go on yet', ['Try again', 'Its settings…', 'Go on with another model…']],
   ['missing', 'Without its program', 'Codex isn’t on this Mac', ['Try again', 'Go on with another model…']],
   ['failed', 'One that failed', 'Opus 5.6 couldn’t finish', ['Ask again', 'Go on with another model…']],
@@ -852,7 +852,8 @@ test('the line below says where the words go, and never more than somebody knows
     ['money', 'Runs at Ollama. What you write goes there, and it counts toward your account there. Just talks. It can’t open files or run anything. Costs money by use.'],
   ] as const) {
     await open(page, `chats/${name}`)
-    await expect(foot).toHaveText(says)
+    if (name === 'second') await expect(foot.locator(':scope > div')).toHaveText([says, 'Codex · This week · 9% left'])
+    else await expect(foot).toHaveText(says)
   }
   // Only what the server says today.
   await open(page, 'chats/stuck', { plain: '1' })

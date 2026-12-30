@@ -2266,11 +2266,15 @@ impl Slow {
 }
 
 impl TalkWith for Slow {
-    fn models(&self, stop: &AtomicBool) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
+    fn models(
+        &self,
+        accounts: &[nonlinear_core::Account],
+        stop: &AtomicBool,
+    ) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
         if self.models_only.load(Ordering::SeqCst) {
             self.pause(stop);
         }
-        let mut models = self.inner.models(stop)?;
+        let mut models = self.inner.models(accounts, stop)?;
         if self.reverse {
             models.reverse();
         }
@@ -3836,3 +3840,6 @@ fn go_on_waits_for_a_cancelled_start_of_the_same_chat_to_end() {
     assert!(!slow.overlap.load(Ordering::SeqCst));
     assert_eq!(slow.inner.sent().len(), 1);
 }
+
+#[path = "common/account_chats.rs"]
+mod account_chats;

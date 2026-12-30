@@ -115,7 +115,7 @@ export function whereKey({ id, place }: ModelView, accounts: readonly ChatAccoun
 }
 
 /** Why nobody can talk on an account now. */
-export type NoTalk = 'sign_in' | 'paid_key' | 'no_program'
+export type NoTalk = 'sign_in' | 'paid_key' | 'no_program' | 'unknown' | 'unavailable'
 
 export interface ModelGroup {
   id: string
@@ -137,6 +137,7 @@ const accountKey = (program: string, id: number | null) => `account ${program} $
 function whyNot({ signed_in: how, installed, own_key: ownKey }: AccountView): NoTalk | undefined {
   if (!installed) return 'no_program'
   if (ownKey) return undefined
+  if (typeof how === 'object') return 'unknown'
   return how === 'no' ? 'sign_in' : how === 'paid_key' ? 'paid_key' : undefined
 }
 
@@ -177,6 +178,11 @@ export function inPicker(
     const group = own.get(key) ?? { id: key, name, costs: costs.replace(/\.$/, ''), isMoney, models: [] }
     group.models.push(model)
     own.set(key, group)
+  }
+  for (const group of byAccount) {
+    if (group.account && group.models.length === 0 && group.account.account.program !== 'antigravity') {
+      off.push({ id: group.id, account: group.account, why: 'unavailable' })
+    }
   }
   const here = [...own.values()].sort((a, b) => Number(b.name === 'On this Mac') - Number(a.name === 'On this Mac'))
   const maker = ({ account: { program, family } }: ChatAccount) => `${programs[program].name} ${programs[program].maker} ${family}`

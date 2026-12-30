@@ -1,6 +1,12 @@
 //! One conversation, whether the program has a process of its own, shares one
 //! with other chats or answers at an address. No operation here grants a tool.
 
+mod accounts;
+mod claude;
+mod codex;
+mod pipe;
+pub use accounts::on_accounts;
+pub(crate) use codex::NO_LENGTH;
 pub mod engine;
 pub mod forms;
 pub mod line;
@@ -29,7 +35,7 @@ use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
 pub trait TalkWith: Send + Sync + Debug {
     /// Stop looking as soon as the server asks. An empty list means the
     /// program answered and has no models. On error keep the last list.
-    fn models(&self, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
+    fn models(&self, accounts: &[Account], stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError>;
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn;
     fn start(
         &self,
@@ -46,6 +52,10 @@ pub trait Talk: Send {
     fn say(&mut self, words: &Said) -> Result<(), TalkError>;
     /// On success, acknowledge with TurnEnded. Otherwise the server ends the program.
     fn stop_turn(&mut self) -> Result<(), TalkError>;
+    /// Does the program need another sign-in check outside its own protocol?
+    fn needs_sign_in(&self) -> bool {
+        false
+    }
     /// Also checked between turns, when there is nobody to reply to.
     fn has_ended(&self) -> bool {
         false
@@ -61,6 +71,8 @@ pub enum TalkError {
     Forgotten,
     SignIn,
     NoProgram,
+    /// Codex does not advertise which models take this setting.
+    NoLength,
     /// One of the owner's own models isn't running, and there is something to think about
     /// before it starts. The message stays where it is.
     AskFirst {
@@ -104,6 +116,7 @@ pub enum Heard {
         their_id: String,
         model: String,
     },
+    SignedOut,
     Thinks,
     Words(String),
     /// A reading below 100 percent is only for display.

@@ -1,0 +1,122 @@
+use super::*;
+use nonlinear_server::Places;
+
+fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDir) {
+    let home = tempfile::tempdir().unwrap();
+    let places = Places::under(home.path());
+    fs::create_dir_all(&places.search[0]).unwrap();
+    stand_in(&places.search[0].join(program), script);
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.chats_at_once = 1;
+        settings.talk_with = Some(nonlinear_server::talk::on_accounts(&places));
+        settings.places = Some(places);
+    });
+    let page = Agent { key, ..s.owner() };
+    (s, page, home)
+}
+
+#[tokio::test]
+async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
+    let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"));
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
+    let steps = models[0]["can"][0]["steps"]["steps"].as_array().unwrap();
+    assert_eq!(
+        steps.iter().map(|s| &s["value"]).collect::<Vec<_>>(),
+        ["low", "high"]
+    );
+    let a = begin(&s, &page).await;
+    let b = begin(&s, &page).await;
+    s.call(&page, say(a, "unsafe")).await.ok();
+    ended(&s, a).await;
+    let bad = page_of(&s, &page, a).await;
+    assert_eq!(bad["said"][1]["words"], "");
+    assert!(bad["said"][1]["state"]["failed"].is_string(), "{bad}");
+    s.call(&page, say(b, "hello")).await.ok();
+    ended(&s, b).await;
+    let good = page_of(&s, &page, b).await;
+    assert_eq!(good["said"][1]["words"], "reply", "{good}");
+    assert_eq!(good["limit"]["used"], 36.0);
+    let sent = home.path().join("sent");
+    let pids = fs::read_to_string(&sent).unwrap();
+    assert_eq!(pids.lines().count(), 2);
+    assert_eq!(pids.lines().next(), pids.lines().last());
+    let c = begin(&s, &page).await;
+    fs::write(home.path().join("full"), "").unwrap();
+    s.call(&page, say(b, "no credits")).await.ok();
+    ended(&s, b).await;
+    let stopped = page_of(&s, &page, b).await;
+    assert_eq!(
+        stopped["chat"]["state"]["waits"]["limit"]["until"],
+        2_200_000_000_000_i64
+    );
+    fs::write(home.path().join("key"), "").unwrap();
+    s.call(&page, say(c, "keep here")).await.ok();
+    ended(&s, c).await;
+    assert_eq!(fs::read_to_string(&sent).unwrap(), pids);
+    assert_eq!(
+        page_of(&s, &page, c).await["chat"]["state"]["waits"],
+        "sign_in"
+    );
+}
+
+#[tokio::test]
+async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() {
+    let (s, page, home) = with_program("claude", include_str!("../stand-ins/claude"));
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    assert_eq!(models.as_array().unwrap().len(), 1, "{models}");
+    for words in ["too soon", "tools", "later", "unrecognized"] {
+        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, words)).await.ok();
+        ended(&s, chat).await;
+        let bad = page_of(&s, &page, chat).await;
+        assert_eq!(bad["said"][1]["words"], "", "{bad}");
+        assert!(bad["said"][1]["state"]["failed"].is_string(), "{bad}");
+    }
+    let chat = begin(&s, &page).await;
+    s.call(&page, say(chat, "private words\non two lines"))
+        .await
+        .ok();
+    ended(&s, chat).await;
+    let good = page_of(&s, &page, chat).await;
+    assert_eq!(good["said"][1]["words"], "hello", "{good}");
+    let before = s.store.chat_to_run(chat).unwrap().their_id.unwrap();
+    s.app.stop_chats().unwrap();
+    let Server {
+        router,
+        app,
+        store,
+        dir,
+        clock,
+        ..
+    } = s;
+    drop((router, app));
+    common::wait_for_the_last_hold(&store);
+    drop(store);
+    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = win.key.clone();
+    let s = Server::on(dir, clock.clone(), clock, |settings| {
+        settings.window = Some(win);
+        settings.talk_with = Some(nonlinear_server::talk::on_accounts(&Places::under(
+            home.path(),
+        )));
+    });
+    let page = Agent { key, ..s.owner() };
+    s.call(&page, say(chat, "continue")).await.ok();
+    ended(&s, chat).await;
+    assert_eq!(s.store.chat_to_run(chat).unwrap().their_id, Some(before));
+    assert_eq!(
+        page_of(&s, &page, chat).await["said"][3]["words"],
+        "resumed"
+    );
+    fs::write(home.path().join("key"), "").unwrap();
+    s.call(&page, say(chat, "stay here")).await.ok();
+    assert_eq!(
+        page_of(&s, &page, chat).await["chat"]["state"]["waits"],
+        "sign_in"
+    );
+    assert!(!home.path().join("sent").exists());
+}

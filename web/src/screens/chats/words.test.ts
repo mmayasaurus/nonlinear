@@ -68,7 +68,8 @@ test('an account with a paid key has no models here, and one with a key of the o
   expect(off({ signed_in: 'paid_key' })).toEqual(['paid_key'])
   expect(off({ signed_in: 'paid_key', own_key: true })).toEqual([])
   expect(off({ signed_in: 'no', installed: false })).toEqual(['no_program'])
-  expect(off({ signed_in: { unknown: 'It didn’t say.' } })).toEqual([])
+  expect(off({ signed_in: { unknown: 'It didn’t say.' } })).toEqual(['unknown'])
+  expect(inPicker([], [account('Codex', 'codex')], {}, '').off.map(({ why }) => why)).toEqual(['unavailable'])
 })
 
 test('what is left of a plan: the tightest first, and nothing that nobody knows', () => {

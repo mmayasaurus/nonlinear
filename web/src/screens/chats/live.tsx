@@ -143,7 +143,10 @@ function useSharedChatsData() {
     const built: Record<number, MoreOfModel> = {}
     const took = new Map<number, number>()
     for (const model of models) {
-      if (!('mac' in model.place)) continue
+      if ('account' in model.place) {
+        built[model.id] = { textOnly: true, money: model.place.account.program === 'codex' ? ['ultrafast'] : [] }
+        continue
+      }
       const mac = macById.get(model.place.mac.model)
       if (!mac) continue
       const engine = engineById.get(mac.engine)

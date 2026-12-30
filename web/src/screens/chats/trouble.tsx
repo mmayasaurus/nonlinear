@@ -69,6 +69,11 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
       {name}
     </Button>
   )
+  const ask = (
+    <Button size="snug" isPending={saving.ask_again?.isSaving ?? false} onPress={does.onAskAgain}>
+      Ask again
+    </Button>
+  )
   const cancel = <Button size="snug" isPending={saving.stop?.isSaving ?? false} onPress={does.onStop}>Cancel</Button>
   const its = model && 'mac' in model.place && does.onModelSettings && (
     <Button size="snug" onPress={() => { does.onModelSettings?.(model) }}>Its settings…</Button>
@@ -104,6 +109,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
   if (typeof chat.state === 'object') {
     const { waits } = chat.state
     const who = whoRuns(page)
+    const plan = accountOf(chat.place, accounts)?.account.label ?? who
     if (waits === 'sign_in') {
       return (
         <Halt
@@ -111,15 +117,17 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
           returnTo={returnTo}
           icon="person"
           color="prog"
-          title={`${who} isn’t signed in any more`}
+          title={`Sign in to ${plan} with your plan`}
+          no={noAsk}
           actions={
             <>
               <Button size="snug" look="primary" onPress={() => { does.onSignIn(chat.place) }}>Sign in…</Button>
+              {ask}
               {other}
             </>
           }
         >
-          Your chat is still here, and goes on when you are signed in again.
+          Your message is saved. Once you sign in, choose Ask again.
         </Halt>
       )
     }
@@ -132,10 +140,9 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
     }
     if ('limit' in waits) {
       const { until } = waits.limit
-      const plan = accountOf(chat.place, accounts)?.account.label ?? who
       return (
-        <Halt key="limit" returnTo={returnTo} icon="stats" color="prog" title={limit && limit.used >= 100 ? `“${limit.name}” of ${plan} is used up` : `The plan of ${plan} is used up`} actions={other}>
-          {until === null ? 'It didn’t say when it starts again.' : <StartsAgain at={until} />} {kept} Nonlinear never goes on with paid credits by itself.
+        <Halt key="limit" returnTo={returnTo} icon="stats" color="prog" title={`You’ve reached the limit for ${plan}`} no={noAsk} actions={<>{ask}{other}</>}>
+          {limit && limit.used >= 100 && <><Words>{limit.name}</Words> · </>}{until === null ? 'Try again after your plan resets.' : <StartsAgain at={until} />} Your message is saved. Choose Ask again to resend it.
         </Halt>
       )
     }
@@ -166,7 +173,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
         no={noAgain}
         icon={'mac' in chat.place ? 'mac' : 'blocked'}
         color="stuck"
-        title={`${chat.model} can’t go on yet`}
+        title={'account' in chat.place ? `${chat.model} can’t start with ${plan}` : `${chat.model} can’t go on yet`}
         actions={
           <>
             {again('Try again')}
@@ -190,11 +197,6 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
     )
   }
   if (last?.by !== 'model') return null
-  const ask = (
-    <Button size="snug" isPending={saving.ask_again?.isSaving ?? false} onPress={does.onAskAgain}>
-      Ask again
-    </Button>
-  )
   if (last.state === 'stopped') {
     return (
       <Halt key="stopped" returnTo={returnTo} no={<>{noAgain}{noAsk}</>} icon="pause" title="Stopped here" actions={<>{again('Go on')}{ask}</>}>

@@ -188,7 +188,9 @@ interface AnyPickProps extends PickProps {
 const whyWords: Record<NoTalk, { state: string; does?: string }> = {
   sign_in: { state: 'Not signed in', does: 'Sign in…' },
   paid_key: { state: 'Uses a paid key. Chats only use a plan.', does: 'Sign in…' },
-  no_program: { state: 'Its program isn’t on this Mac' },
+  no_program: { state: 'Install the program on this Mac.' },
+  unknown: { state: 'Couldn’t verify your plan.', does: 'Sign in…' },
+  unavailable: { state: 'No compatible models. Check AI accounts.' },
 }
 
 function Pick(props: AnyPickProps) {
@@ -218,7 +220,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   const virtual = useVirtualLines(typed, lines, true)
 
   const signIn = ({ account: { account }, why }: OffAccount) => {
-    if (why === 'no_program') return
+    if (!whyWords[why].does) return
     onSignIn({ account: { program: account.program, account: account.id } })
   }
   const act = (isTab: boolean) => {

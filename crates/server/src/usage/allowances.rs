@@ -467,7 +467,7 @@ fn codex(result: &Value) -> Option<Vec<Allowance>> {
     Some(all)
 }
 
-fn codex_window(id: &str, group: &Value, item: &Value) -> Option<Allowance> {
+pub(crate) fn codex_window(id: &str, group: &Value, item: &Value) -> Option<Allowance> {
     let name = match &group["limitName"] {
         Value::Null if id == "codex" => None,
         Value::Null => Some(label(id)?),

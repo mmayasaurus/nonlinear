@@ -26,6 +26,7 @@ export interface MoreOfModel {
   note?: string
   /** Whether pictures can go along. Without it nobody knows, and they can be tried. */
   pictures?: boolean
+  textOnly?: boolean
   /** Those of its switches that cost real money, by their names. `[]`: none does. Without it
       nobody knows, and then each of them may. */
   money?: readonly string[]

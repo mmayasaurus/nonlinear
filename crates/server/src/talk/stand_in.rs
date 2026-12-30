@@ -91,7 +91,7 @@ impl Prepared {
 }
 
 impl TalkWith for Prepared {
-    fn models(&self, _: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
+    fn models(&self, _: &[Account], _: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
         self.answers().looks += 1;
         #[cfg(test)]
         if let Some(list) = self.answers().list.take() {

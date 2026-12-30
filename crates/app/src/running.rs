@@ -180,6 +180,7 @@ pub fn begin(
         log,
         window: Some(window),
         github: asks_github(places.as_ref()),
+        talk_with: places.as_ref().map(nonlinear_server::talk::on_accounts),
         places,
         ..Settings::default()
     };

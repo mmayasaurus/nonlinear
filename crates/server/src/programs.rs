@@ -206,7 +206,7 @@ pub(crate) fn name_of(program: AiProgram) -> &'static str {
 }
 
 /// The command, and the words with which it says how it is signed in.
-fn command_of(program: AiProgram) -> (&'static str, &'static [&'static str]) {
+pub(crate) fn command_of(program: AiProgram) -> (&'static str, &'static [&'static str]) {
     match program {
         AiProgram::Claude => ("claude", &["auth", "status"]),
         AiProgram::Codex => ("codex", &["login", "status"]),
@@ -330,7 +330,12 @@ fn a_few_at_a_time<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> V
 }
 
 /// How an account is signed in, as its program says.
-fn signed_in(places: &Places, account: &Account, path: &Path, stop: &AtomicBool) -> SignedIn {
+pub(crate) fn signed_in(
+    places: &Places,
+    account: &Account,
+    path: &Path,
+    stop: &AtomicBool,
+) -> SignedIn {
     let name = name_of(account.program);
     let folder = places.folder_of(account);
     let unknown = |why: String| SignedIn::Unknown(why);
