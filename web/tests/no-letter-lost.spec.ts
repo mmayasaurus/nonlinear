@@ -36,7 +36,8 @@ const holdForLetter = (page: Page, ...names: string[]) =>
       await middle
       return answer
     }
-    document.addEventListener('input', () => { give() }, { capture: true, once: true })
+    // In a letter, and not when a field is emptied before.
+    document.addEventListener('input', (event) => { if (event instanceof InputEvent && event.inputType === 'insertText') give() }, { capture: true })
   }, names)
 /** So many answers lie ready. */
 const ready = (page: Page, count: number) => expect.poll(() => page.evaluate(() => window.ready)).toBeGreaterThanOrEqual(count)
