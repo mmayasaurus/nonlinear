@@ -10,8 +10,8 @@ use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, status_seen, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
-    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
-    issue_name, proof_level, same_issue, touch,
+    chosen_level, clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description,
+    is_there, issue_name, not_filed_around, same_issue, touch,
 };
 use crate::label_names::own_look;
 use crate::labels::{
@@ -20,12 +20,13 @@ use crate::labels::{
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
+use crate::proof::same_choice;
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, status_to_choose, status_value};
 use crate::things::{Thing, same};
 use crate::undo::Event;
-use crate::{Change, CoreError, Field, Tx};
+use crate::{Actor, Change, CoreError, Field, Tx};
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Value, CoreError> {
@@ -199,6 +200,16 @@ pub(crate) fn set(
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
             }
+            if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+                let kind = issue.column(tx.conn, "type")?;
+                if !same_choice(tx.conn, issue.id, team, to.as_i64(), kind.as_str())? {
+                    return Err(CoreError::Forbidden(format!(
+                        "The owner chose somebody else there to check an agent's work, so only \
+                         the owner can move {} there. Leave a comment if it belongs there.",
+                        issue.name
+                    )));
+                }
+            }
             ("project_id", to.clone())
         }
         Field::Touches => {
@@ -241,6 +252,9 @@ pub(crate) fn set(
     };
     if issue.set_column(tx, rule.event, field, column, value)? {
         touch(tx, issue.id)?;
+        if matches!(field, Field::Type | Field::Project) {
+            crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
         if matches!(field, Field::Title | Field::Description) {
             search::refresh_issue(tx.conn, issue.id)?;
         }
@@ -248,7 +262,7 @@ pub(crate) fn set(
     Ok(())
 }
 
-/// The history says which level counted before and which does now. Without one of its own
+/// History records the choice even when a verdict waits. Without one of its own
 /// that is what the team's rules say. It also says whether a label for the owner's own look was
 /// there to see, for whoever takes this back.
 pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
@@ -256,13 +270,10 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
     if own == *to {
         return Ok(());
     }
-    let before = proof_level(tx.conn, issue)?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-        params![to.as_str(), issue],
-    )?;
+    let before = chosen_level(tx.conn, issue)?;
+    crate::issues::write_level(tx, issue, to.as_str())?;
     touch(tx, issue)?;
-    let after = proof_level(tx.conn, issue)?;
+    let after = chosen_level(tx.conn, issue)?;
     let looks = own_looks(tx.conn, issue)?;
     let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)
@@ -364,7 +375,7 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
-        back: matches!(purpose, Purpose::TakeBack { .. }),
+        by_hand: matches!(purpose, Purpose::Change),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)
@@ -398,6 +409,15 @@ fn set_parent(
     if let Some(parent) = parent {
         not_below(tx, issue, parent)?;
     }
+    // A copy may have been allowed only because it was part of the original.
+    if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+        let (project, kind, title): (Option<i64>, Option<String>, String) = tx.conn.query_row(
+            "SELECT project_id, type, title FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        not_filed_around(tx, team, project, kind.as_deref(), &title, parent)?;
+    }
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;
     issue
@@ -427,7 +447,7 @@ fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.
-fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
+pub(crate) fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
     if parent == issue.id {
         return Err(CoreError::Invalid(format!(
             "{} can't be its own parent.",

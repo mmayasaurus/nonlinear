@@ -341,7 +341,7 @@ test('ticks, switches, segments and answers go by the keys', async ({ page }) =>
   await onOff.focus()
   await keys(page, 'Space')
   await expect(onOff).toBeChecked()
-  await expect(page.getByRole('switch', { name: 'Agents check each other’s work' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Only I write here' })).toBeChecked()
 
   await page.getByRole('radio', { name: 'Board' }).focus()
   await keys(page, 'ArrowRight', 'Space')

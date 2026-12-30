@@ -247,6 +247,11 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let project = owner(server, json!({ "owner": { "add_project": project } }));
     let status = json!({ "team": "TST", "name": "Being tried", "kind": "progress" });
     owner(server, json!({ "owner": { "add_status": status } }));
+    let checks = |issues: Option<&str>| json!({ "project": null, "type": "bug", "issues": issues, "pulls": null });
+    let checks =
+        json!({ "field": "who_checks", "from": checks(None), "to": checks(Some("owner")) });
+    let checks = json!({ "edit": [{ "what": { "team": "OTH" }, "changes": [checks] }] });
+    owner(server, checks);
 
     let [a, b] = ["agent-a", "agent-b"].map(|name| {
         let new = json!({ "name": name, "family": name, "teams": ["TST", "OTH"] });
@@ -336,6 +341,12 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let project = project.to_string();
     let fact = "A fact that others should know";
     a.ok(&["learn", fact, "--source", &whole, "--project", &project]);
+    // Asked in one shift and once more in the next, so both hear the answer one day.
+    let ask = ["ask", &free, "Who should take this one?"];
+    let first = b.ok(&ask);
+    b.ok(&["sign-off"]);
+    b.ok(&["sign-on"]);
+    assert_eq!(b.ok(&ask), first);
 
     a.ok(&["claim", &chore]);
     a.ok(&["done", &chore, "It is done"]);
@@ -560,9 +571,28 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     server.is_quiet();
     let made = some_of_everything(&server, &old);
     let (whole, free, files) = (&made.whole, &made.free, &made.files);
-    // Hard, so that the newest work is only in the log of the database when the backup is made.
-    // While agents work it always is like that.
+    // No server call imports a batch. Seed those tables while the server still
+    // holds the database open, or closing this connection would fold the log.
+    {
+        let conn = rusqlite::Connection::open(old.data.join(DATABASE)).unwrap();
+        conn.execute_batch(&format!(r#"BEGIN IMMEDIATE;
+            INSERT INTO import_raw VALUES('{source}','issues','i','{{"id":"i"}}',1);
+            INSERT INTO import_refs VALUES('{source}','issues','i','i');
+            INSERT INTO import_removed VALUES('{source}','comment','gone');
+            INSERT INTO import_marks VALUES('{source}','issues','t','next',0);
+            INSERT INTO people(source,theirs,name) VALUES('{source}','u','agent-a');
+            INSERT INTO imported_ids SELECT '{source}','issue','i',team_id,id,zeroblob(32),0 FROM issues WHERE id=1;
+            INSERT INTO import_waiting(source,kind,theirs,parts) VALUES('{source}','issue','i','{{"area":true,"project":null,"labels":[]}}');
+            INSERT INTO imported_history(source,issue_id,at,who,what,theirs) VALUES('{source}',1,1,'person:1','Earlier','past');
+            INSERT INTO links(issue_id,url,title,author,at,outside) VALUES(1,'https://example.org','More','person:1',1,1);
+            INSERT INTO project_teams(project_id,team_id) SELECT id,2 FROM projects WHERE team_id=1;
+            INSERT INTO events(at,actor,kind,before,after) VALUES(1,'owner','import.batch','null','{{"count":4,"issues":1}}');
+            INSERT INTO import_issues(issue_id,event,at) VALUES(1,last_insert_rowid(),1);
+            COMMIT;"#, source = nonlinear_core::LINEAR)).unwrap();
+    }
+    // Stop hard so that the newest work is still in the log when the backup is made.
     drop(server);
+    assert!(fs::metadata(old.data.join(format!("{DATABASE}-wal"))).is_ok_and(|m| m.len() > 32));
     // Nonlinear makes the next one by itself after an hour, or at a start if there is none.
     old.takes_away("backups");
     let mut server = Running::start(&old.top);
@@ -727,7 +757,18 @@ fn is_the_same(old: &Look, new: &Look) {
         (
             "claims",
             "SELECT id FROM claims WHERE ended_at IS NULL",
-            &["ended_at", "end_reason", "ended_by", "ended_event"],
+            &[
+                "ended_at",
+                "end_reason",
+                "ended_by",
+                "ended_event",
+                // Where its agent was, so that it hears of the loss.
+                "quiet_run",
+                "quiet_program",
+                "quiet_folder",
+                "quiet_worktree",
+                "end_untold",
+            ],
         ),
         (
             "sessions",
@@ -775,8 +816,8 @@ fn is_the_same(old: &Look, new: &Look) {
         );
         let more = match &*table {
             "crew_keys" => 2,
-            // The notice.
-            "asks" => 1,
+            // The notice, and its line in the inbox.
+            "asks" | "inbox" => 1,
             // From when on GitHub's changes count again.
             "settings" => 2,
             "events" => since.len(),

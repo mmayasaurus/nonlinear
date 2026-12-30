@@ -12,7 +12,7 @@ import { anything } from './anything.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
 import { reader, STEP, type Part, type Read } from './reader.ts'
-import { titler, type These } from './titles.ts'
+import { useOlderRows } from './titles.ts'
 
 // The history of everything, and of one issue, with what the store has.
 
@@ -75,7 +75,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
   const isEverything = issue === null
-  const issueOf = useTitles(isEverything ? lines : [], isBuilt('/issue/:issue'), data)
+  const issueOf = useTitles(isEverything ? lines : [], isBuilt('/issue/:issue'))
   const unsaved = useUnsaved()
   const goesWith = goingBack(lines, isEverything)
   // One of each for all lines: there can be thousands of them.
@@ -128,24 +128,13 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   )
 }
 
-/** The titles of the issues in these lines. Those that the window doesn't have by itself, because
-    they were finished long ago, are asked for. One in the trash has none. Without a page for an
-    issue nothing leads there, and nothing is asked. */
-function useTitles(lines: readonly PastLine[], canOpen: boolean, data: number) {
+/** The titles of the issues in these lines. One in the trash has none. Without a page for an issue
+    nothing leads there, and nothing is asked. */
+function useTitles(lines: readonly PastLine[], canOpen: boolean) {
   const store = useStore()
-  const read = useMemo(() => titler((part) => store.answered(part) as ReturnType<Parameters<typeof titler>[0]>), [store])
-  const ids = canOpen ? [...new Set(lines.flatMap(({ issue }) => issue ?? []))] : []
-  const others = ids.filter((id) => store.row(id) === undefined).sort()
-  const { parts, titles } = useSyncExternalStore(store.subscribe, () => read(others, data))
-  const asked = JSON.stringify(parts)
-  useEffect(() => {
-    const ends = (JSON.parse(asked) as These[]).map((part) => store.watch(part, { issues: part.window.rows.these }))
-    return () => {
-      for (const end of ends) end()
-    }
-  }, [store, asked])
+  const older = useOlderRows(canOpen ? lines.flatMap(({ issue }) => issue ?? []) : [])
   return (id: string) => {
-    const title = store.row(id)?.title ?? titles.get(id)
+    const title = (store.row(id) ?? older.get(id))?.title
     return title !== undefined && canOpen ? { title, href: addressOf('/issue/:issue', { issue: id }) } : undefined
   }
 }

@@ -3,11 +3,12 @@ import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
-import type { InboxLine } from '../screens/inbox/lines.ts'
+import type { InboxLine } from '../wire/InboxLine.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
@@ -15,9 +16,11 @@ import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
 import { countWaiting } from '../screens/waiting/sort.ts'
 import { Waiting } from '../screens/waiting/waiting.tsx'
+import { asLine, lineNow, withLine } from '../store/who-checks.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { CrewView } from '../wire/CrewView.ts'
@@ -55,7 +58,7 @@ const crew: CrewView[] = (
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
 ].map(([kind = '', name = ''], id) => ({ id, name, kind, hidden: false }))
-const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }]
+const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
 
 const titles: Record<string, string> = {
   'TST-3': 'Copy the database off the Mac every night',
@@ -72,7 +75,7 @@ const about = (id: string) => {
 
 const ask = (id: number, more: Partial<AskView>): AskView => ({
   id, issue: null, crew: null, question: '', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: now, answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+  asked_at: now, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, ...more,
 })
 
 const asks: AskView[] = [
@@ -105,10 +108,12 @@ const film = file(1, 'undo-on-the-board.mov')
 const both = file(2, 'both-values.png')
 const yesterday = now - DAY
 const check: IssueView = {
+  status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
   id: 'TST-6', team: 'TST', title: titles['TST-6'] ?? '', description: '', type: 'feature', area: null, status: 'Needs a check',
   status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
-  proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, outside: false, handoffs: [], asks: [], waiting: false,
+  proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
+  who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
   branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
     { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
@@ -116,7 +121,7 @@ const check: IssueView = {
     { id: 3, text: 'If it has changed since, both values are shown', met_at: yesterday, proof: null, by: 'agent-a', attachment: both, gone_file: null },
   ],
   comments: [{
-    id: 1, author: 'agent-a', kind: 'resolution', outside: false, at: yesterday, attachment: null, gone_file: null,
+    id: 1, author: 'agent-a', kind: 'resolution', author_is_person: false, check_mark: null, outside: false, at: yesterday, attachment: null, gone_file: null,
     body: 'Every change in the history has an Undo now. Claims and answers don’t, because an agent went on from there.',
   }],
 }
@@ -239,7 +244,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
       setChecks([])
     },
     'check-anew': () => {
-      const again = { id: 2, author: 'agent-a', kind: 'resolution', outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
+      const again = { id: 2, author: 'agent-a', kind: 'resolution', author_is_person: false, check_mark: null, outside: false, at: Date.now(), attachment: null, gone_file: null, body: 'Now with the claims too.' }
       // One of its lines was changed since, so nobody has shown that one.
       const lines = check.done_means.map((line) => (line.id === 3 ? { ...line, met_at: null, by: null, attachment: null } : line))
       setChecks([{ ...check, outside: true, done_means: lines, comments: [...check.comments, again] }])
@@ -314,7 +319,7 @@ const others = [
 const rowOf = (id: string) => [...rows, ...others].find((one) => one.id === id)
 
 const news = (id: number, kind: InboxLine['kind'], n: number, ago: number, more: Partial<InboxLine> = {}): InboxLine => ({
-  id, kind, issue: `TST-${String(n)}`, at: now - ago * MIN, by: null, text: null, pull: null, count: 1, read_at: null, ...more,
+  id, kind, issue: `TST-${String(n)}`, ask: null, at: now - ago * MIN, by: null, text: null, outside: false, pull: null, checked: false, count: 1, read_at: null, done_at: null, ...more,
 })
 const happened: InboxLine[] = [
   news(12, 'stuck', 21, 10, { by: 'agent-c', text: 'The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.' }),
@@ -322,13 +327,13 @@ const happened: InboxLine[] = [
   news(10, 'needs_somebody', 9, 87),
   news(9, 'pull_merged', 3, 1, { pull: 29 }), news(8, 'pull_merged', 31, 27, { pull: 30 }),
   news(7, 'finished', 29, 40, { by: 'agent-a' }), news(6, 'finished', 27, 61, { by: 'agent-e' }), news(5, 'finished', 32, 72, { by: 'agent-b' }),
-  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'checked', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
+  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'finished', 30, 114, { by: 'agent-d', checked: true }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
   news(13, 'asked', 15, 8, { by: 'agent-b' }),
   news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
 ]
 
 /** So many more lines of what went well, for a list that is long. */
-const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: now }))
+const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: i > 72 ? now - DAY : now }))
 
 function InboxNow({ from }: { from: InboxLine[] }) {
   const [lines, setLines] = useState(from)
@@ -363,6 +368,7 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       off={off}
       lines={lines}
       since={now - 192 * MIN}
+      began={now}
       crew={crew}
       row={(id) => {
         const one = rowOf(id)
@@ -375,6 +381,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       onOpen={setOpen}
       onRead={(read) => {
         setLines((all) => all.map((one) => (read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
+      }}
+      onReadAll={() => {
+        setLines((all) => all.map((one) => ({ ...one, read_at: one.read_at ?? Date.now() })))
       }}
       onGive={(issue) => {
         toast({ text: `This would ask who gets ${issue}` })
@@ -596,6 +605,65 @@ function SwitchNow() {
 }
 
 /** What stands where the sidebar is. */
+// ---------- A team's page "Proof" ----------
+
+/** A team in which a type of work, a project and a type in a project have another choice. With
+    `?lines=none` it has only its own. */
+const proofTeam: TeamView = {
+  id: 1, prefix: 'TST', name: 'Test', statuses, repos: [],
+  proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
+  who_checks: [
+    { project: null, type: null, issues: 'other_kind', pulls: null },
+    ...(asked.get('lines') === 'none'
+      ? []
+      : [
+          { project: null, type: 'docs', issues: 'any_other', pulls: null } as const,
+          { project: 1, type: 'bug', issues: 'nobody', pulls: 'owner' } as const,
+          { project: 2, type: null, issues: 'owner', pulls: null } as const,
+        ]),
+  ],
+}
+const projectNames = new Map(projects.map(({ id, name }) => [id, name]))
+
+function ProofNow() {
+  const [team, setTeam] = useState(proofTeam)
+  const { store, isElsewhere, off } = useMade((op) => {
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { field, from, to } of op.edit.flatMap(({ changes }) => changes)) {
+      if (field === 'proof_rules') {
+        setTeam((before) => ({ ...before, proof_rules: to as TeamView['proof_rules'] }))
+        continue
+      }
+      const [seen, wanted] = [asLine(from), asLine(to)]
+      if (field !== 'who_checks' || !seen || !wanted) return 'This page of the gallery only knows the two settings for proof.'
+      // As the server does it: what somebody saw has to be what is there.
+      if (JSON.stringify(lineNow(team.who_checks, wanted)) !== JSON.stringify(seen)) {
+        return 'The team TST has another setting for who checks by now, so nothing was saved. Look at what is there now, then decide.'
+      }
+      setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, wanted, projectNames) }))
+    }
+    return undefined
+  })
+  // What somebody does in another window meanwhile.
+  useAgent({
+    'other-window': () => {
+      setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, { project: 2, type: null, issues: 'nobody', pulls: null }, projectNames) }))
+    },
+    'project-in-trash': () => {
+      setTeam((before) => ({ ...before, who_checks: before.who_checks.filter(({ project }) => project !== 2) }))
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title={`Settings of ${team.name}`} />
+        <Proof {...store} off={off} team={team} projects={projects} types={['research']} />
+      </div>
+    </div>
+  )
+}
+
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
 export const screens: Record<string, () => ReactNode> = {
@@ -613,6 +681,7 @@ export const screens: Record<string, () => ReactNode> = {
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
   ProjectNew: () => <NewNow />,
   ProjectSettings: () => <SettingsNow />,
+  TeamProof: () => <ProofNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. */
@@ -620,7 +689,7 @@ export function OneScreen({ name }: { name: string }) {
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
-    font: usualLook.font,
+    font: asked.get('font') ?? usualLook.font,
   })
   const [store] = useState(madeUp)
   const [isElsewhere, setElsewhere] = useState(false)

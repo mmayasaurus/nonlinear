@@ -679,6 +679,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::Mine
             | Op::View { .. }
+            | Op::Links { .. }
             | Op::Comments { .. }
             | Op::File { .. }
             | Op::Search { .. }
@@ -724,6 +725,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::Undo { .. }
                 | OwnerOp::Trash(_)
                 | OwnerOp::PutBack(_)
+                | OwnerOp::MarkRead(_)
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
@@ -733,7 +735,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::Rows(_)
+                WindowOp::AddLink { .. }
+                | WindowOp::Waiting
+                | WindowOp::Inbox { .. }
+                | WindowOp::Numbers
+                | WindowOp::MacNotices
+                | WindowOp::Rows(_)
                 | WindowOp::Basics
                 | WindowOp::WaitingOnYou
                 | WindowOp::History { .. }

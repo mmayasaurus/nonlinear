@@ -415,6 +415,7 @@ pub(crate) struct Settled {
 ///   the history, GitHub's restore mark is set, and finally `settings['put_back']` is cleared.
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     let mut settled = Settled::default();
+    let rolled_back = std::cell::Cell::new(0);
     let (claim_note, step_call) = match &way {
         Way::GoBack { to, replaced, .. } => {
             // Only `GoBack` has the database being replaced to read earlier numbers and
@@ -433,6 +434,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
                 op: "go_back",
                 step: newest_event(tx.conn)? + 1,
                 undoes: None,
+                rolled_back: &rolled_back,
             };
             (note, Some(call))
         }

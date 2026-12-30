@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::json;
 
 use crate::claims::{ON_SHIFT, awake_until};
+use crate::inbox::waiting;
 use crate::store::newest_event;
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
@@ -25,19 +26,6 @@ pub(crate) fn limit(conn: &Connection) -> Result<Option<u32>, CoreError> {
         Some(value) => serde_json::from_str(&value)?,
         None => None,
     })
-}
-
-/// Count questions, not issues: two questions on one issue need two answers.
-/// A notice needs one too. Only checks marked for the owner belong here.
-fn waiting(conn: &Connection) -> Result<u32, CoreError> {
-    let sql = format!(
-        "SELECT count(*) FROM asks a
-         LEFT JOIN issues i ON i.id = a.issue_id
-         LEFT JOIN teams t ON t.id = i.team_id WHERE {}",
-        crate::asks::OPEN
-    );
-    let asks: u32 = conn.query_row(&sql, [], |r| r.get(0))?;
-    Ok(asks.saturating_add(crate::rows::checks_for_owner(conn)?))
 }
 
 /// On the usual path don't look at a single question or check.

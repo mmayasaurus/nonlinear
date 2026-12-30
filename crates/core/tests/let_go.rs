@@ -2288,7 +2288,10 @@ proptest! {
         put_draft_away(&b.store);
         for file in files {
             let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
-            empty(&b, &[(TrashKind::File, &file)]);
+            // As above: what was sent for a draft is kept for a while after the draft is gone.
+            let these = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+            let emptied = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+            prop_assert_eq!(emptied.removed, 1);
         }
         b.store.back_up().unwrap();
         all_is_there(&b, &second, &ever, true);

@@ -32,7 +32,7 @@ const without: Record<string, readonly string[]> = {
   'They say times and days in our own words': ['Ago', 'Day', 'DayPick', 'DayRange', 'Lasting', 'Month', 'Overdue', 'When'],
   'They show nothing of their own': ['AllOff', 'IconsProvider', 'LinksProvider', 'MenuRule', 'ScreenFrame', 'Scroller', 'StillWrites', 'WhileHere'],
   'They are inside of others that are there': ['InParts', 'Leads', 'MayBeOff', 'Nothing', 'Reached', 'Searched'],
-  'They always say the same words': ['FromOutside', 'GuideButton', 'NotSavedBar', 'OnlyYou'],
+  'They always say the same words': ['FromOutside', 'GuideButton', 'NotSavedBar'],
   'It has tests of its own for that': ['Markdown'],
   'It shows the beginning of a text, in `Found`, which is there': ['Title'],
   'This is what the others are about': ['AnyWords', 'Words'],

@@ -90,6 +90,8 @@ fn every_column_that_can_name_a_file_is_known() {
             "sent_files.sha" | "file_senders.sha" => (),
             // The list itself is in the database and in states/, never in files/.
             "file_states.list_sha" => (),
+            // These identify a version of a source record, not a file.
+            "imported_ids.hash" | "import_waiting.relation_hash" => (),
             // Where a reading of usage left off in another program's file.
             "token_files.file" => (),
             // One of the owner's own models. It is theirs, outside of the data folder.

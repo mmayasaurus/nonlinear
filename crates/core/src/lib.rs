@@ -56,6 +56,8 @@ mod history;
 mod history_fields;
 mod home;
 mod hooks;
+mod imported;
+mod inbox;
 mod issues;
 mod keys;
 mod label_join;
@@ -65,6 +67,7 @@ mod labels;
 mod left_out;
 mod limits;
 mod lines;
+mod links;
 mod mac_models;
 mod made_here;
 mod moved;
@@ -80,7 +83,7 @@ mod people;
 mod prefs;
 mod project_lines;
 mod projects;
-mod proof;
+pub mod proof;
 mod pull_ids;
 mod pull_moves;
 mod pull_text;
@@ -151,6 +154,7 @@ pub use go_back::{
 #[cfg(feature = "testing")]
 pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
+pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
@@ -173,9 +177,16 @@ pub use nonlinear_wire::{
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
     Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
     PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
-    Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId,
-    TrashItem, TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
+    SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash,
+    Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn, VersionView, WebLink, What,
+    WhichAccount,
 };
+pub use nonlinear_wire::{
+    InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
+    WorthNotice,
+};
+// Who checks an agent's work. What it is asked for is `proof::What`.
+pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};
 // Chats with AI models.
 pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,

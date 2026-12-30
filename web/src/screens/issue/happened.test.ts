@@ -10,14 +10,14 @@ const noon = new Date(2026, 11, 26, 12).getTime()
 const MINUTE = 60_000
 let event = 0
 const line = (what: string, more: Partial<HistoryLine> = {}): HistoryLine => ({
-  event: ++event, at: noon, by: 'agent-a', issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, ...more,
+  event: ++event, at: noon, by: 'agent-a', by_person: false, issue: 'TST-14', what, before: null, after: null, can_undo: false, outside: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, imported: false, ...more,
 })
 const comment = (more: Partial<CommentView> = {}): CommentView => ({
-  id: 1, author: 'agent-a', kind: 'comment', body: 'Halfway there', outside: false, at: noon, attachment: null, gone_file: null, ...more,
+  id: 1, author_is_person: false, check_mark: null, author: 'agent-a', kind: 'comment', body: 'Halfway there', outside: false, at: noon, attachment: null, gone_file: null, ...more,
 })
 const ask: AskView = {
   id: 7, issue: 'TST-14', crew: 'agent-a', question: 'May it?', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: noon, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+  asked_at: noon, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
 }
 const handoff: Handoff = {
   tried: 'Twice', works: '', next: '', branch: null, reason: null, automatic: false, at: noon, by: 'agent-a', last_heard: null,
@@ -71,6 +71,24 @@ describe('what happened', () => {
     expect(back).toMatchObject([{ is: 'comment', title: 'You sent it back' }])
   })
 
+  it('shows where a check came from without saying the work was accepted', () => {
+    const proof = comment({ kind: 'proof', check_mark: 'from the same run as the work' })
+    const pass = line('check.pass')
+    const title = 'agent-a checked it (from the same run as the work)'
+    expect(flat({ ...nothing, comments: [proof] }, [pass])).toMatchObject([{ title }])
+    expect(flat({ ...nothing, comments: [proof] }, [])).toMatchObject([{ title }])
+    expect(sentence(pass)).toBe('agent-a checked it, and it works')
+  })
+
+  it('an imported pass and an undo at the same time as a comment both keep their own lines', () => {
+    const events = [line('check.wait', { by: 'owner' }), line('check.pass', { imported: true })]
+    expect(flat({ ...nothing, comments: [comment({})] }, events)).toMatchObject([
+      { says: 'The import records a check by agent-a' },
+      { says: 'You changed whether the check waits for you' },
+      { is: 'comment', title: null },
+    ])
+  })
+
   it('leaves out what only keeps the books, but nothing that it doesn’t know', () => {
     const all = flat(nothing, [line('something.new'), line('claim.told'), line('issue.order')])
     expect(all).toMatchObject([{ says: 'agent-a changed something else. It stands in the history' }])
@@ -94,6 +112,7 @@ describe('one change', () => {
     [line('issue.stuck', { after: 'It stops' }), 'agent-a said that it is stuck: “It stops”'],
     [line('issue.flag', { by: 'owner', after: 'Flagged' }), 'You put your flag on it'],
     [line('proof.add', { after: 'Line 2: 200 at once' }), 'agent-a showed that a line works. Line 2: 200 at once'],
+    [line('issue.proof_level', { by: 'owner', after: 'agent' }), 'You chose who checks it: another agent'],
   ])('is one sentence', (given, says) => {
     expect(sentence(given)).toBe(says)
   })
@@ -112,4 +131,9 @@ it('a file that came with a comment isn’t said twice, also when it is gone', (
   const said = (one: CommentView) => whatHappened({ comments: [one], asks: [], handoffs: [] }, [added]).flatMap(({ all }) => all.map(({ is }) => is))
   expect(said(comment({ gone_file: { id: 1, removed: false } }))).toEqual(['comment'])
   expect(said(comment())).toEqual(['change', 'comment'])
+})
+
+it('an imported assignment line has clear words', () => {
+  const assigned = line('assigned', { by: 'system', after: '“person-a” (from outside)', imported: true, outside: true })
+  expect(sentence(assigned)).toBe('Assigned to “person-a” (from outside) before the import')
 })

@@ -614,6 +614,9 @@ pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
             kind: one.kind,
             id: one.id.clone(),
             event: there.map_or(0, |item| item.event),
+            shared_projects: there
+                .map(|item| item.shared_projects.clone())
+                .unwrap_or_default(),
         }
     };
     these.iter().map(one).collect()

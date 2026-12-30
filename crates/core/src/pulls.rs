@@ -18,12 +18,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::history::one;
+use crate::inbox::{self, About};
 use crate::issues::{is_there, known_issue};
 use crate::pull_ids::named_in;
 use crate::pull_moves::{Changed, Counts, follow, is_its_branch, moves_issues_of};
 use crate::store::SYSTEM;
 use crate::things::Thing;
-use crate::{CoreError, Field, Ms, Store, Tx, What};
+use crate::{CoreError, Field, InboxKind, Ms, Store, Tx, What};
 
 /// How much of a title and of a branch's name is kept, in characters. GitHub allows 256 for a
 /// title.
@@ -918,19 +919,27 @@ impl Pull<'_> {
         )?;
         let side = |state: PullState| json!({ "pull": pull, "repo": repo, "number": number, "state": state });
         let (is, was) = (self.now.state, self.was.as_ref().map(|was| was.now.state));
-        let say = |kind: &str, issue: Option<i64>, what: &str, missed: bool| {
-            let mut after = side(is);
-            after["what"] = json!(what);
-            if missed {
-                // The choice stays. Only this merge must stay out of later counts.
-                after["missed_merge"] = json!(true);
-            }
-            let before = match kind {
-                "pull.new" => Value::Null,
-                _ => side(was.unwrap_or(is)),
+        let say =
+            |kind: &str, issue: Option<i64>, what: &str, missed: bool| -> Result<(), CoreError> {
+                let mut after = side(is);
+                after["what"] = json!(what);
+                if missed {
+                    // The choice stays. Only this merge must stay out of later counts.
+                    after["missed_merge"] = json!(true);
+                }
+                let before = match kind {
+                    "pull.new" => Value::Null,
+                    _ => side(was.unwrap_or(is)),
+                };
+                tx.event(kind, issue, before, after)?;
+                // A merge can leave the issue in review while another pull request is open.
+                if let Some(issue) = issue
+                    && what == "merged"
+                {
+                    inbox::tell(tx, InboxKind::PullMerged, About::issue(issue))?;
+                }
+                Ok(())
             };
-            tx.event(kind, issue, before, after)
-        };
         let mut changes = Vec::new();
         let mut told = false;
         for tie in &self.ties {

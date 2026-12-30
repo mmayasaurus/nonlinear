@@ -882,8 +882,8 @@ fn a_failed_backup_takes_nothing_away() {
     assert_eq!(folders(&top), [&old[1..2], &LAST_DAYS, &[START]].concat());
 }
 
-/// Neither table has an index with a row for each of its rows, so a copy of what
-/// is left of it is perfectly in order.
+/// The brain has no index with a row for each of its rows, so a copy of what is left of it is
+/// perfectly in order. The history has some, and they still hold what the table lost.
 #[test]
 fn a_live_database_that_lost_rows_is_not_backed_up() {
     for table in ["events", "brain"] {
@@ -892,7 +892,7 @@ fn a_live_database_that_lost_rows_is_not_backed_up() {
         let chosen = TempDir::new().unwrap();
         let own = second(&b, chosen.path());
         let good = b.store.back_up().unwrap();
-        let rows = format!("SELECT count(*) FROM {table}");
+        let rows = format!("SELECT count(*) FROM {table} NOT INDEXED");
         let before = live(&b, &rows);
         let b = with_its_file(b, |db| lose_half(db, table));
         assert!(live(&b, &rows) < before, "{table}");
