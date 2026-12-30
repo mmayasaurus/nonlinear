@@ -268,6 +268,32 @@ minutes for each hundred, by how busy the Mac is:
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
 ```
 
+**The proof of the window** measures with the finished programs what no test can hold: how soon a
+big board is there, how late a change shows in ten windows, and what a long day and doing nothing
+cost. Run what your change could make worse, on a quiet Mac, and outside a command sandbox. It needs
+a build folder with these four in it:
+
+```sh
+(cd web && npm ci && npm run e2e:build)
+cargo build --release --locked -p nonlinear-server --features pages
+cargo build --release --locked -p non
+CARGO_TARGET_DIR=target/tries cargo test --release --locked -p nonlinear-app --features trial,pages --test tries --no-run
+```
+
+```sh
+cd web
+node scripts/proof/board.ts 5000               # a minute: the board, and carrying a card
+node scripts/proof/start.ts 5000               # a quarter of a minute: the start of the app
+node scripts/proof/windows.ts                  # two minutes: ten windows, with --hidden 20 after 20 minutes
+node scripts/proof/idle.ts                     # ten minutes: what doing nothing costs
+node scripts/proof/day.ts --minutes 20         # a day of ten agents, squeezed. Eight hours without --minutes
+```
+
+All but the first open windows of the app on the screen, with a home and data of their own. The
+pages of the browser of the tests aren't the app's: that browser keeps every answer it ever got, so
+its memory grows all day, and says nothing about ours. `docs/notes/stage-1b-results.md` has the
+numbers to compare with.
+
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
 

@@ -37,6 +37,8 @@ while IFS= read -r -d '' file; do
     web/fonts/*|web/unicode/*) needs linux browser app page texts ;;
     web/tests/*) needs linux browser ;;
     web/scripts/*.test.ts|web/src/*.test.ts|web/src/*.test.tsx) needs linux ;;
+    # Somebody starts these by hand.
+    web/scripts/proof/*) needs linux ;;
     # The crates have the same names and addresses.
     web/src/theme/fonts.css) needs linux rust browser page texts ;;
     web/src/theme/*|web/src/wire/*|web/src/*.txt) needs linux rust browser page ;;
