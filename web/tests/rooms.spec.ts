@@ -633,7 +633,7 @@ test('a name that goes while the list is open is no longer there, and its Enter 
 test('how far a message got, for each name, and live', async ({ page }) => {
   await open(page, 'room-everyone')
   const far = page.getByRole('list', { name: 'How far it got' })
-  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM Hasn’t read it yet/, /agent-d\s*Not told yet Hears it at its next step/])
+  await expect(far.getByRole('listitem')).toHaveText([/agent-b\s*Read 2:54 PM/, /agent-c\s*Told 2:53 PM No read receipt yet/, /agent-d\s*Not told yet Hears it at its next step/])
   await meanwhile(page, 'was-read')
   await expect(far.getByRole('listitem')).toHaveText([/Read 2:5\d PM/, /Read 2:5\d PM/, /Read 2:5\d PM/])
   // One name alone is a sentence, and what has finished can be told by hand.

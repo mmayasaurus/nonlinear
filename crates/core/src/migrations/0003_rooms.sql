@@ -15,7 +15,7 @@ CREATE TABLE messages(
   author TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL, outside INTEGER NOT NULL DEFAULT 0,
   answers INTEGER REFERENCES messages, trashed_at INTEGER
 ) STRICT;
-CREATE INDEX messages_in_room ON messages(room_id,trashed_at,id);
+CREATE INDEX messages_in_room ON messages(room_id,trashed_at,id,author);
 
 CREATE TABLE room_seen(
   who TEXT NOT NULL, room_id INTEGER REFERENCES rooms, issue_id INTEGER REFERENCES issues,

@@ -242,12 +242,20 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // A team shows who checks the work of each of its projects that isn't in the trash.
         "project.put_back" | "project.trash" => (
-            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            &[
+                Part::Trash,
+                Part::Projects,
+                Part::Brain,
+                Part::Teams,
+                Part::Inbox,
+            ],
             Others::None,
         ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
-        "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
+        "crew.bring_back" | "crew.retire" => {
+            (&[Part::Crew, Part::Inbox, Part::Names], Others::None)
+        }
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "chat.again" | "chat.answer" | "chat.model" | "chat.name" | "chat.new" | "chat.say"

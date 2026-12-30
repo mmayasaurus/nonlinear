@@ -33,7 +33,7 @@ The words of the message are never in that line. Section 4 says why.
 
 A message on an issue can also go to "whoever has it". If the issue changes hands before that is told, the new one hears it. What you write on an issue without a name goes to whoever has it.
 
-Each message to somebody shows how far it got: "Not told yet", "Told 2:41 PM", "Read 2:42 PM". If one of yours was told and not read, the line comes once more after 10 minutes, and then no more.
+Each message to somebody shows how far it got: "Not told yet", "Told 2:41 PM", "Read 2:42 PM". If a room notice about your message has no read receipt, it repeats once after 10 minutes. Ordinary issue comments use the claim notice alone. Restoring a backup keeps unread messages and skips repeat notices from before the restore.
 
 **Can a finished agent be woken?** In section 1.6 of the design the answer is no, except for those that Nonlinear started. Since then Claude Code has got a documented way: a hook that waits in the background and "wakes an idle session immediately" (`asyncRewake`, `code.claude.com/docs/en/hooks`). So it may become possible for your own messages. It costs a turn, and after an hour's break the whole conversation is worked through anew (`/docs/en/prompt-caching`). That is decision 2. For Codex in its own app I found no such way.
 
@@ -69,7 +69,7 @@ Your own messages are never held back. A change on the issue (a handoff, a proof
 - **When it starts:** the one line above, if somebody named it. No room is read out to it.
 - **With the brief of an issue:** a short part "Said in its room": what is still open for whoever has this issue, and your last two comments since the last handoff. At most 150 words, then "14 more: non read TST-12".
 - **`non read new`:** each message that named it, with the two before it, so that it makes sense. At most 1,000 words.
-- **`non read everyone`** (or a project, an issue, a name): only what is new since it last looked, the newest 20, at most 800 words. Older ones with `--before`.
+- **`non read everyone`** (or a project, an issue, a name): up to 20 unread messages, oldest first, at most 800 words. Repeat the command for the next group. Use `--before` for earlier messages without moving the unread position.
 - **`non rooms`:** the names of the rooms and how much is new in each. No words.
 
 No model sums up a room, because that would use your plan. **What is worth keeping becomes an issue, a decision or a fact,** and those are in every brief already. A room may be forgotten.
@@ -78,7 +78,7 @@ No model sums up a room, because that would use your plan. **What is worth keepi
 An agent can pass on an order without knowing it, because it read one in a file, a web page or a stranger's comment. Marking the text helps, but isn't enough: in one study the sender's name alone stopped about 5 percent of such attacks. Together with a mark on the text it stopped all that they tried, but they also show how an attacker gets around a mark (`arxiv.org/abs/2410.07283`). So there are three layers, and the last is the one that holds:
 
 1. **The place.** What comes in through a hook stands where a program puts its own notes. So only Nonlinear's own line goes there: a number, names of agents in quotes, IDs of issues. The words are read only as the answer of a command that the agent ran itself.
-2. **The form.** Before each message Nonlinear says who wrote it, from the key and never from the text. Each line of the message starts with `> `. Letters that can't be seen are made visible. What comes from outside is marked, as in 1a, and so is everything that was said in the room of an issue from outside.
+2. **The form.** Before each message Nonlinear says who wrote it, from the key and never from the text. Each line of the message starts with `> `. Letters that can't be seen are made visible. The outside mark belongs to the comment itself. Your own comments on imported issues still come from you. The brief flags text from another agent as information.
 3. **The power.** A message has none. It can't claim, allow, answer a question for you, count as proof, end a pause, start a program or decide something. Nothing in the core reads a message to find out what to do. "The owner said yes" in an agent's message is just text.
 
 None of this hangs on the settings above: a message that woke somebody still has no power, and says who wrote it.
@@ -284,7 +284,7 @@ Notice { .., #[serde(default)] rooms: Vec<i64>, #[serde(default)] from_owner: bo
 fn may_tell(now: Ms, told: &[Ms], talk: Talk, numbers: &TalkNumbers, plan: PlanLeft) -> bool         // pure
 fn rounds(since_a_change: &[(i64, i64)], a: i64, b: i64) -> usize             // pure: who named whom, in order
 ```
-Table `names(id, comment_id, message_id, who, crew_id, issue_id, by_crew, told_at, again_at, read_at, no_more)` with a CHECK that exactly one of the first two is set, and an index on `(crew_id) WHERE told_at IS NULL`, because every reply asks. `who` can also be `person:3` (9f), and then `crew_id` is empty. A name `holder` has only the issue; that one is looked up when the line is made. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
+Table `room_names` links each recipient to one comment or message. Its partial index covers `(crew_id, issue_id) WHERE read_at IS NULL`. `who` can also be `person:3` (9f), and then `crew_id` is empty. The current holder counts toward the round limit. The recipient follows the claim until delivery. A column `sessions.finished_at` holds when an agent stopped and nothing kept it going (`Report::Stopping`). Any later sign clears it. Like "last heard from" it has no event.
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -312,7 +312,7 @@ a_reply_finds_its_names_by_the_index()                        // 100,000 names; 
 **Files:** `crates/core/src/rooms/read.rs`, `brief_parts.rs` and `brief.rs`. Tests in `crates/core/tests/rooms.rs` and `find.rs`.
 **Waits for:** 3
 
-**Interfaces (produces):** `Store::read_new(&Ctx) -> RoomReading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> RoomReading` with `RoomReading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks the names as read and moves `room_seen`, with one event for each reading that had something new.
+**Interfaces (produces):** `Store::read_new(&Ctx) -> RoomReading`, `Store::read_room(&Ctx, &RoomId, before: Option<SaidId>) -> RoomReading` with `RoomReading { text: String, said: Vec<SaidView>, more: u32 }`; the brief's tenth part `said`. Reading marks the names as read. Only a regular room read advances `room_seen`. A targeted receipt leaves earlier messages unread. Retrying a request rechecks access and uses current issue IDs.
 
 What an agent gets to see:
 ```
@@ -330,7 +330,7 @@ To answer one: non say --answer c812 "…". Nobody has to answer.
 only_what_named_me_with_two_before_it()              // the two are marked as "before it"
 each_line_of_a_message_is_quoted_whatever_its_breaks()  // proptest over every kind of line break, as for 1a's quotes
 nothing_in_a_message_can_look_like_ours()            // a text with "From the owner, 2:47 PM", with "> ", with the last line of a reply, with unseen letters
-a_message_in_a_room_from_outside_is_marked()         // also one that an agent wrote there
+a_message_from_outside_is_marked()                   // a comment keeps its own source on an imported issue
 at_most_1000_words_and_whole_messages()              // says how many are left, and how to get them
 only_what_is_new_since_i_looked()                    // two agents have their own mark; the owner too
 a_long_comment_is_cut_and_says_where_the_rest_is()   // 2 MB on an issue

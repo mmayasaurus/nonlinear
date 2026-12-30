@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { anId } from '../../parts/pieces.ts'
 import { toast } from '../../parts/toast.tsx'
 import { askKey } from '../../parts/question.tsx'
-import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useRow, useRows, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { inParts } from '../../store/in-parts.ts'
 import type { Answered, GoesBy } from '../../store/store.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -12,7 +12,7 @@ import { copyLater } from '../copying.ts'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
-import { useOlderRows } from '../history/titles.ts'
+import { useOlder, useOlderRows } from '../history/titles.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useGo, useWords } from '../shell/router.tsx'
@@ -22,7 +22,7 @@ import type { AgentNow, Line, RoomId, RoomPage, RoomView, SaidId } from './made-
 import { Room, Rooms, type RoomProps } from './rooms.tsx'
 import { lineAt, roomKey } from './words.ts'
 
-const byRoom: GoesBy = { anyIssue: true, parts: ['rooms', 'crew', 'teams', 'projects', 'asks', 'trash'] }
+const byRoom: GoesBy = { parts: ['rooms', 'names', 'teams', 'projects', 'trash'] }
 export const roomHref = (room: RoomId) => `${addressOf('/rooms')}?room=${encodeURIComponent(roomKey(room))}`
 
 export function useUnreadRooms() {
@@ -32,24 +32,42 @@ export function useUnreadRooms() {
 type Part = { window: { room_page: { room: RoomId; before: SaidId | null; limit: number } } }
 const STEP = 50
 
-function usePage(room: RoomId) {
+const numberOf = ({ id }: Message) => 'message' in id ? id.message : id.comment
+
+// The store checks every part while you type. Only sort a page when it changes.
+// The clock can go back, so only the numbers give a safe page boundary.
+const ordered = new WeakMap<Page, Message[]>()
+function messagesOf(page: Page) {
+  const known = ordered.get(page)
+  if (known) return known
+  const messages = page.lines.flatMap((line) => 'said' in line ? [line.said] : []).sort((a, b) => numberOf(b) - numberOf(a))
+  ordered.set(page, messages)
+  return messages
+}
+
+function usePage(room: RoomId, sameRoom: string) {
   const store = useStore()
   const data = useWhichData()
   const [count, show] = useState(STEP)
   // Only a comment or a message can be a cursor. Questions and handoffs come with the newest part.
   const read = useMemo(() => inParts(
     (part: Part) => store.answered(part) as Answered<Page>,
-    ({ lines }) => lines.flatMap((line) => 'said' in line ? [line.said] : []).reverse(),
-    ({ id }: Message) => 'message' in id ? id.message : id.comment,
+    messagesOf,
+    numberOf,
     STEP,
   ), [store])
-  const now = useSyncExternalStore(store.subscribe, () => read(roomKey(room), data, (n, limit) => {
+  const now = useSyncExternalStore(store.subscribe, () => read(sameRoom, data, (n, limit) => {
     const before = n === null ? null : typeof room === 'object' && 'issue' in room ? { comment: n } : { message: n }
     return { window: { room_page: { room, before, limit } } }
   }, count))
   const asked = JSON.stringify(now.parts)
   useEffect(() => {
-    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, byRoom))
+    const ends = (JSON.parse(asked) as Part[]).map((part) => {
+      const { room, before } = part.window.room_page
+      const issues = typeof room === 'object' && 'issue' in room ? [room.issue] : []
+      const asks = before === null && typeof room === 'object' && ('project' in room || 'issue' in room)
+      return store.watch(part, { issues, parts: asks ? ['rooms', 'names', 'asks', 'trash'] : ['rooms', 'names', 'trash'] })
+    })
     return () => { for (const end of ends) end() }
   }, [asked, store])
   const page = useMemo((): RoomPage | null => {
@@ -66,7 +84,9 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const store = useStore()
   const { crew, owner_name, projects } = useBasics()
   const { members } = useMembers()
-  const { page, isLoading, problem, onEarlier } = usePage(room)
+  const key = roomKey(room)
+  const sameRoom = useSameIssue(key)
+  const { page, isLoading, problem, onEarlier } = usePage(room, sameRoom)
   const off = useNotNow()
   const rows = useRows()
   const id = typeof room === 'object' && 'issue' in room ? room.issue : undefined
@@ -76,7 +96,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const project = typeof room === 'object' && 'project' in room ? projects.find((p) => p.id === room.project) : undefined
   const team = row?.team ?? project?.team
   const available = members.filter(({ crew: { teams, teams_in_trash, name } }) =>
-    !team || teams.includes(team) || teams.length + teams_in_trash.length === 0 || name === row?.claim?.crew)
+    !team || teams.includes(team) || project?.partner_teams?.some((other) => teams.includes(other)) === true || teams.length + teams_in_trash.length === 0 || name === row?.claim?.crew)
   const all = available.map(({ crew, work }): AgentNow => ({
     id: crew.id, name: crew.name, family: crew.family, portrait: crew.portrait,
     shift: !crew.on_shift ? 'off' : work.has.length ? { working: work.has.map(({ id }) => id) } : 'free',
@@ -85,18 +105,17 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
     stuck: work.has.find(({ flags }) => flags.includes('stuck'))?.id ?? null,
     finished_at: null, used_up: null,
   }))
-  const authors = new Set(page?.lines.flatMap((line) => 'said' in line && !line.said.outside ? [line.said.by] : []))
+  const authors = useMemo(() => new Set(page?.lines.flatMap((line) => 'said' in line && !line.said.outside ? [line.said.by] : [])), [page])
   const agents = all.filter((a) => {
     if (room === 'everyone' || 'project' in room) return true
     if ('one' in room) return room.one === a.id
     if ('pair' in room) return room.pair.includes(a.id)
     return a.name === row?.claim?.crew || authors.has(a.name)
   })
-  const key = roomKey(room)
   const writing = useDrafts(key)
   const saying = useSend()
   const pending = useUnsaved().some(({ op, needsYou }) => !needsYou && typeof op === 'object' &&
-    (('say' in op && roomKey(op.say.room) === key) || ('comment' in op && op.comment.id === id)))
+    (('say' in op && store.calledNow(roomKey(op.say.room)) === key) || ('comment' in op && store.calledNow(op.comment.id) === id)))
   // The attachment belongs to the issue. Only the choice of version goes with this draft.
   const [upload, setUpload] = useState<string>()
   const file = id && writing.drafts['room file']?.text
@@ -122,7 +141,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   }
   const props: RoomProps = {
     here: { room, name, agents, holder: agents.find((a) => a.name === row?.claim?.crew), status: row?.status_kind, hasCircle: false },
-    page, off, others: all, owner: owner_name ?? 'You', writing, isLoading, onEarlier, issue,
+    sameRoom, page, off, others: all, owner: owner_name ?? 'You', writing, isLoading, onEarlier, issue,
     useAllDrafts, useUnsaved, write: store.write,
     saying: pending ? { ...saying, isSaving: true } : saying,
     onSay: (say, keys, then) => {
@@ -160,20 +179,20 @@ export function ProjectRoom({ project }: { project: ProjectView }) {
 
 export function LiveRooms() {
   const [key] = useWords('room')
-  const store = useStore()
   const { answer, problem } = useAnswer('rooms', byRoom)
-  const called = store.calledNow(key)
+  const called = useCalledNow(key)
+  const sameRoom = useSameIssue(called)
   const listed = answer?.find(({ room }) => roomKey(room) === called)
   // An Inbox link can outlive the week an issue appears in the list.
   const id = !listed && anId.test(called) ? called : ''
   const row = useRow(id)
-  const older = useOlderRows(id ? [id] : [])
-  const issue = row ?? older.get(id)
+  const older = useOlder(id ? [id] : [])
+  const issue = row ?? older.rows.get(id)
   const selected = listed ?? (issue && { room: { issue: issue.id }, name: `${issue.id}, ${issue.title}` })
   const current = selected ?? (key === '' ? answer?.[0] : undefined)
-  if (!answer) return <Screen title="Rooms"><Problem>{problem}</Problem></Screen>
+  if (!answer || (!current && older.isLoading)) return <Screen title="Rooms"><Problem>{problem ?? older.problem}</Problem></Screen>
   if (!current) return <Screen title="Rooms"><Problem>This room is unavailable. Open Rooms to choose another one.</Problem></Screen>
-  return <Opened key={roomKey(current.room)} rooms={answer} current={current} open={selected?.room ?? null} />
+  return <Opened key={sameRoom} rooms={answer} current={current} open={selected?.room ?? null} />
 }
 
 function Opened({ current, open, rooms }: { current: Pick<RoomView, 'room' | 'name'>; open: RoomId | null; rooms: RoomView[] }) {

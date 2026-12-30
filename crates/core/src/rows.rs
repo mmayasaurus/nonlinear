@@ -453,6 +453,14 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
                  AND (labels.team_id IS NULL OR labels.team_id = projects.team_id)
                ORDER BY label_id";
     let mut labels: Hangs<i64> = gather(conn, sql, [])?;
+    let mut partners: Hangs<String> = gather(
+        conn,
+        "SELECT m.project_id, teams.prefix FROM projects
+         CROSS JOIN project_teams m ON m.project_id=projects.id
+         JOIN teams ON teams.id=m.team_id
+         WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL ORDER BY teams.prefix",
+        [],
+    )?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,
              health, agreement, boss.name, shown_name, state, priority
@@ -468,6 +476,7 @@ pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError>
             let id = r.get(0)?;
             Ok(ProjectView {
                 id,
+                partner_teams: partners.remove(&id),
                 team: r.get(1)?,
                 name: r.get(2)?,
                 goal: r.get(3)?,

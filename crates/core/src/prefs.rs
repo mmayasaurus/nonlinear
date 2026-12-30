@@ -732,13 +732,18 @@ pub(crate) fn remove_drafts(
             continue;
         }
         mark.update(serde_json::to_vec(&(&key, &draft))?);
-        let picked =
+        let mark_choice =
             matches!(subject, Subject::Item(TrashKind::Team, _)) && field == "new project mark";
+        let room_choice = matches!(
+            subject,
+            Subject::Item(TrashKind::Issue | TrashKind::Project, _)
+        ) && matches!(field, "room reply" | "room file" | "comment names");
         if subject == Subject::Unknown
             || pair.is_none_or(|(from, text)| {
                 !text.trim().is_empty()
                     && text != from
-                    && !(picked
+                    && !room_choice
+                    && !(mark_choice
                         && matches!(text, "prog" | "rev" | "check" | "done" | "stuck" | "mut"))
             })
         {

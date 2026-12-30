@@ -16,7 +16,7 @@ use crate::{
 };
 
 enum Place {
-    Issue(Found, bool),
+    Issue(Found),
     // Zero until the first message. A look never creates a room.
     Room(i64),
 }
@@ -70,11 +70,7 @@ impl Place {
                 {
                     return Err(missing());
                 }
-                let outside =
-                    conn.query_row("SELECT outside FROM issues WHERE id=?1", [issue.id], |r| {
-                        r.get(0)
-                    })?;
-                return Ok(Self::Issue(issue, outside));
+                return Ok(Self::Issue(issue));
             }
             RoomId::Everyone => (None, None, None),
             RoomId::Project(id) => {
@@ -134,7 +130,7 @@ impl Place {
 
     fn issue(&self) -> Option<i64> {
         match self {
-            Self::Issue(i, _) => Some(i.id),
+            Self::Issue(i) => Some(i.id),
             Self::Room(_) => None,
         }
     }
@@ -148,7 +144,7 @@ impl Place {
 
     fn posts(&self) -> (&'static str, &'static str, i64) {
         match self {
-            Self::Issue(i, _) => ("comments", "issue_id", i.id),
+            Self::Issue(i) => ("comments", "issue_id", i.id),
             Self::Room(id) => ("messages", "room_id", *id),
         }
     }
@@ -199,69 +195,88 @@ impl Place {
         )? > 0)
     }
 
-    fn ids(
-        &self,
-        conn: &Connection,
-        after: i64,
-        before: i64,
-        limit: u32,
-    ) -> Result<Vec<i64>, CoreError> {
-        let (table, col, place) = self.posts();
-        let mut q = conn.prepare_cached(&format!(
-            "SELECT id FROM {table} WHERE {col}=?1 AND trashed_at IS NULL
-            AND id>?2 AND id<?3 ORDER BY id DESC LIMIT ?4"
-        ))?;
-        Ok(
-            q.query_map(params![place, after, before, limit], |r| r.get(0))?
-                .collect::<Result<_, _>>()?,
+    fn post_column(&self) -> &'static str {
+        match self {
+            Self::Issue(_) => "comment_id",
+            Self::Room(_) => "message_id",
+        }
+    }
+
+    // A targeted read can be ahead of the room cursor. Its receipt covers
+    // only that message, never the general conversation before it.
+    fn unread(&self) -> String {
+        let (table, col, _) = self.posts();
+        let post = self.post_column();
+        format!(
+            "FROM {table} WHERE {col}=?1 AND trashed_at IS NULL AND id>?2 AND author<>?3
+            AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM room_names n
+                WHERE n.{post}={table}.id AND n.crew_id=?4 AND n.read_at IS NOT NULL))"
         )
     }
 
-    fn view(&self, conn: &Connection, n: i64, now: Ms) -> Result<SaidView, CoreError> {
+    fn earlier(&self, conn: &Connection, before: i64, limit: u32) -> Result<Vec<i64>, CoreError> {
         let (table, col, place) = self.posts();
         let mut q = conn.prepare_cached(&format!(
-            "SELECT author,at,body,outside,answers FROM {table}
-            WHERE id=?1 AND {col}=?2 AND trashed_at IS NULL"
+            "SELECT id FROM {table} WHERE {col}=?1 AND trashed_at IS NULL
+            AND id<?2 ORDER BY id DESC LIMIT ?3"
         ))?;
-        let (author, at, text, outside, answers) = q
-            .query_row((n, place), |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get::<_, bool>(3)?,
-                    r.get::<_, Option<i64>>(4)?,
-                ))
-            })
-            .optional()?
-            .ok_or_else(missing)?;
-        let id = self.said(n);
-        let mut files = Vec::new();
-        if self.issue().is_some() {
-            let sql = format!(
-                "SELECT a.id,a.name,c.attachment_version,(SELECT max(version) FROM attachment_versions WHERE attachment_id=a.id),{}
-                FROM comments c JOIN attachments a ON a.id=c.attachment_id AND a.trashed_at IS NULL WHERE c.id=?1",
-                views::file_is_outside("a")
-            );
-            if let Some(file) = conn
-                .prepare_cached(&sql)?
-                .query_row([n], |r| views::attached(r, 0))
-                .optional()?
-                .flatten()
-            {
-                files.push(file);
-            }
+        Ok(q.query_map(params![place, before, limit], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    fn view(&self, conn: &Connection, n: i64, now: Ms) -> Result<SaidView, CoreError> {
+        self.views(conn, &[n], now)?.pop().ok_or_else(missing)
+    }
+
+    fn views(&self, conn: &Connection, ids: &[i64], now: Ms) -> Result<Vec<SaidView>, CoreError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(SaidView {
-            id,
-            by: shown(conn, author)?,
-            at,
-            text,
-            outside: outside || matches!(self, Self::Issue(_, true)),
-            answers: answers.map(|n| self.said(n)),
-            names: told::names(conn, id, now)?,
-            files,
-        })
+        let (table, col, place) = self.posts();
+        let (fields, join) = if self.issue().is_some() {
+            (
+                format!(
+                    ", a.id,a.name,p.attachment_version,
+                (SELECT max(version) FROM attachment_versions WHERE attachment_id=a.id),{}",
+                    views::file_is_outside("a")
+                ),
+                "LEFT JOIN attachments a ON a.id=p.attachment_id AND a.trashed_at IS NULL",
+            )
+        } else {
+            (String::new(), "")
+        };
+        let mut q = conn.prepare_cached(&format!(
+            "SELECT p.id,p.author,p.at,p.body,p.outside,p.answers{fields}
+             FROM json_each(?1) ids CROSS JOIN {table} p ON p.id=ids.value {join}
+             WHERE p.{col}=?2 AND p.trashed_at IS NULL ORDER BY p.id"
+        ))?;
+        let mut names = told::names(conn, self, ids, now)?;
+        let mut authors = std::collections::HashMap::new();
+        let mut rows = q.query((serde_json::to_string(ids)?, place))?;
+        let mut posts = Vec::new();
+        while let Some(r) = rows.next()? {
+            let n = r.get(0)?;
+            let author: String = r.get(1)?;
+            if !authors.contains_key(&author) {
+                authors.insert(author.clone(), shown(conn, author.clone())?);
+            }
+            let file = if self.issue().is_some() {
+                views::attached(r, 6)?
+            } else {
+                None
+            };
+            posts.push(SaidView {
+                id: self.said(n),
+                by: authors[&author].clone(),
+                at: r.get(2)?,
+                text: r.get(3)?,
+                outside: r.get(4)?,
+                answers: r.get::<_, Option<i64>>(5)?.map(|n| self.said(n)),
+                names: names.remove(&n).unwrap_or_default(),
+                files: file.into_iter().collect(),
+            });
+        }
+        Ok(posts)
     }
 }
 
@@ -275,7 +290,7 @@ impl Store {
             at_most(if ctx.actor == Actor::Owner { LONG } else { 2000 }, &say.text, "A message", ATTACH)?;
             let answers = say.answers.map(|id| place.check(tx.conn, id)).transpose()?;
             let id = match &place {
-                Place::Issue(issue, _) => {
+                Place::Issue(issue) => {
                     let file = match &say.files[..] {
                         [] => None,
                         [one] => Some(crate::proof::usable(tx, issue, *one)?),
@@ -301,9 +316,10 @@ impl Store {
                 }
             };
             told::address(tx, &place, id, say)?;
+            let n = place.number(id)?;
             Ok(Said {
                 id,
-                names: told::names(tx.conn, id, tx.now)?,
+                names: told::names(tx.conn, &place, &[n], tx.now)?.remove(&n).unwrap_or_default(),
             })
         })
     }
@@ -322,13 +338,14 @@ impl Store {
                 .transpose()?
                 .unwrap_or(i64::MAX);
             let limit = limit.clamp(1, 100);
-            let mut ids = place.ids(conn, 0, before, limit + 1)?;
+            let mut ids = place.earlier(conn, before, limit + 1)?;
             let more = ids.len() > limit as usize;
             ids.truncate(limit as usize);
-            let mut lines = Vec::new();
-            for n in ids.into_iter().rev() {
-                lines.push(RoomLine::Said(place.view(conn, n, self.now())?));
-            }
+            let mut lines: Vec<_> = place
+                .views(conn, &ids, self.now())?
+                .into_iter()
+                .map(RoomLine::Said)
+                .collect();
             if before == i64::MAX {
                 if let Some(i) = place.issue() {
                     lines.extend(
@@ -400,14 +417,15 @@ impl Store {
                     other => other?,
                 };
                 let (table, col, key) = place.posts();
+                let unread = place.unread();
                 let upto = place.upto(conn, &who)?;
                 let (new, last_at) = conn
                     .prepare_cached(&format!(
                         "SELECT count(*),
                     (SELECT at FROM {table} WHERE {col}=?1 AND trashed_at IS NULL ORDER BY id DESC LIMIT 1)
-                    FROM {table} WHERE {col}=?1 AND trashed_at IS NULL AND id>?2 AND author<>?3"
+                    {unread}"
                     ))?
-                    .query_row((key, upto, &who), |r| Ok((r.get(0)?, r.get(1)?)))?;
+                    .query_row((key, upto, &who, crew), |r| Ok((r.get(0)?, r.get(1)?)))?;
                 let open_names = conn
                     .prepare_cached(
                         "SELECT count(*) FROM room_names n LEFT JOIN comments c ON c.id=n.comment_id

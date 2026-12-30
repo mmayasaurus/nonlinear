@@ -80,16 +80,20 @@ impl Store {
             let mut candidates = Vec::new();
             if let Some(room) = room {
                 let place = Place::find(tx.conn, ctx.actor, room, false)?;
-                let after = if before.is_none() {
-                    place.upto(tx.conn, &ctx.actor.author()?)?
+                let ids = if let Some(end) = before {
+                    place.earlier(tx.conn, place.number(end)?, 21)?
                 } else {
-                    0
+                    let who = ctx.actor.author()?;
+                    let upto = place.upto(tx.conn, &who)?;
+                    let sql = format!("SELECT id {} ORDER BY id LIMIT 21", place.unread());
+                    tx.conn
+                        .prepare_cached(&sql)?
+                        .query_map((place.posts().2, upto, who, actor_crew(ctx.actor)?), |r| {
+                            r.get(0)
+                        })?
+                        .collect::<Result<Vec<i64>, _>>()?
                 };
-                let end = before
-                    .map(|id| place.number(id))
-                    .transpose()?
-                    .unwrap_or(i64::MAX);
-                for n in place.ids(tx.conn, after, end, 21)? {
+                for n in ids {
                     candidates.push((room.clone(), place.said(n)));
                 }
             } else {
@@ -123,7 +127,7 @@ impl Store {
                 left = left.saturating_sub(cost);
                 if room.is_none() {
                     let mut context = Vec::new();
-                    for earlier in place.ids(tx.conn, 0, n, 2)? {
+                    for earlier in place.earlier(tx.conn, n, 2)? {
                         if picks
                             .iter()
                             .any(|(_, other, _)| *other == place.said(earlier))
@@ -141,12 +145,14 @@ impl Store {
                     }
                     picks.extend(context.into_iter().rev());
                 }
-                changed |= place.seen(tx, n, false)?;
+                if room.is_some() && before.is_none() {
+                    changed |= place.seen(tx, n, false)?;
+                }
                 changed |= told::mark_read(tx, &place, n, false)?;
                 picks.push((room_id, id, false));
                 more -= 1;
             }
-            if room.is_some() {
+            if before.is_some() {
                 picks.reverse();
             }
             if changed {
@@ -158,8 +164,18 @@ impl Store {
             let mut said = Vec::new();
             let mut lines = Vec::new();
             for (room, id, context) in picks {
-                let place = Place::find(conn, ctx.actor, &room, false)?;
-                let mut post = place.view(conn, place.number(id)?, self.now())?;
+                let found = Place::find(conn, ctx.actor, &room, false).and_then(|place| {
+                    let post = place.view(conn, place.number(id)?, self.now())?;
+                    let current = match place {
+                        Place::Issue(issue) => RoomId::Issue(issue.name),
+                        Place::Room(_) => room,
+                    };
+                    Ok((current, post))
+                });
+                let (room, mut post) = match found {
+                    Err(CoreError::NotFound(_)) => continue,
+                    other => other?,
+                };
                 fit(&mut post, if context { 80 } else { budget - 110 });
                 lines.push(render(&room, &post, context, self.now()));
                 said.push(post);
@@ -174,6 +190,8 @@ impl Store {
                 if more > 0 {
                     if room.is_none() {
                         text.push_str(&format!("\n\n{more} more. Run non read new."));
+                    } else if before.is_none() {
+                        text.push_str("\n\nRun the same command again to read more.");
                     } else if let Some(first) = said.first() {
                         text.push_str(&format!("\n\nFor earlier messages, run this command with --before {}.", first.id));
                     }

@@ -430,6 +430,15 @@ fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
     names.join(", ")
 }
 
+// An unavailable room stays unread until it comes back. Each room notice
+// has its own event, even when several arrive at the same time.
+const HIDDEN_ROOMS: &str = "SELECT n.event_id FROM rooms r
+    LEFT JOIN projects p ON p.id=r.project_id LEFT JOIN teams t ON t.id=p.team_id
+    LEFT JOIN crew a ON a.id=r.crew_a LEFT JOIN crew b ON b.id=r.crew_b
+    CROSS JOIN room_names n ON n.room_id=r.id
+    WHERE p.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+       OR a.trashed_at IS NOT NULL OR b.trashed_at IS NOT NULL";
+
 /// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
 /// the trash.
 const LINES: &str = "
@@ -595,7 +604,8 @@ fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
         &format!(
             "SELECT
                  (SELECT count(*) FROM inbox
-                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened})
+                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened}
+                    AND event_id NOT IN ({HIDDEN_ROOMS}))
                - (SELECT count(*) FROM (
                       SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
                       UNION
@@ -627,7 +637,7 @@ impl Store {
         self.read(|conn| {
             let kinds = kinds_of(filter);
             let sql =
-                format!("{LINES} AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+                format!("{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
             let mut statement = conn.prepare(&sql)?;
             // One more character than is given, so that a longer text is known as one.
             let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
@@ -693,7 +703,7 @@ impl Store {
             let mut mark = tx.conn.prepare(&format!(
                 "UPDATE inbox SET read_at = ?1
                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0
-                   AND event_id <= ?2 AND {selected}
+                   AND event_id <= ?2 AND {selected} AND event_id NOT IN ({HIDDEN_ROOMS})
                    AND NOT EXISTS(
                        SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
                        WHERE i.id = inbox.issue_id
@@ -793,7 +803,7 @@ impl Store {
             };
             let open = open_condition("s.kind");
             let sql = format!(
-                "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                "{LINES} AND l.event_id NOT IN ({HIDDEN_ROOMS}) AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
