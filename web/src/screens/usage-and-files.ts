@@ -123,8 +123,9 @@ export interface Tokens {
   no_issue: NoIssueTokens | null
   /** Whose files are read, such as "Claude" and "Codex". */
   counted_programs: string[]
-  /** In dollars, at the prices for paid keys. `null`: a price isn't known. */
-  would_have_cost: number | null
+  /** In dollars, at the prices for paid keys. `null`: no price is known. `without` are the models
+      of which some isn't in it, because its price isn't known. */
+  would_have_cost: { dollars: number; without: string[] } | null
   /** Every program that ran on a paid key at any time in the span, not only now. `null`: the
       server can't know, and then the page says nothing about who paid. */
   paid_in_span: string[] | null

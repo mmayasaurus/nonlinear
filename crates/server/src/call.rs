@@ -8,10 +8,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
+use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store, ToldBy};
 use nonlinear_wire::{
     BackedUp, Call, HeldForOwner, NameCounts, Newest, Op, OwnerOp, Place, Process, Report,
-    SettingsOf, WindowOp, is_readable_line,
+    RunsWith, SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -300,6 +300,7 @@ pub(crate) struct Arrived {
     needs: Needs,
     request_id: Uuid,
     place: Place,
+    with: Option<RunsWith>,
     op: Result<Op, serde_json::Error>,
     /// Whether the process that it names, if it names one, is there and is that one.
     is_there: bool,
@@ -319,6 +320,7 @@ impl Arrived {
             needs,
             request_id: call.request_id,
             place: call.place,
+            with: call.with,
             op,
             is_there: false,
         })
@@ -463,6 +465,7 @@ fn work_on(
             app,
             caller,
             place: &call.place,
+            with: call.with.as_ref(),
             is_there: call.is_there,
             visitor: None,
             is_read: call.is_read,
@@ -694,6 +697,8 @@ struct Asked<'a> {
     /// The agent, if one asks and it is known where it is.
     visitor: Option<Visitor>,
     is_read: bool,
+    /// As in `Call`.
+    with: Option<&'a RunsWith>,
     ctx: Ctx,
 }
 
@@ -796,6 +801,18 @@ impl Asked<'_> {
         Ok(store.sign_on_at(&ctx, &again, &who.spot)?)
     }
 
+    /// Notes with which model the run works, if the call says it. That it can't be noted is no
+    /// trouble of the agent's.
+    fn runs_with(&self, by: ToldBy) {
+        let (Some(with), Some(who)) = (self.with, &self.visitor) else {
+            return;
+        };
+        if let Err(error) = self.app.store.runs_with(&who.spot, with, by) {
+            let log = &self.app.settings.log;
+            log.line(format!("the model of a run couldn't be noted: {error}"));
+        }
+    }
+
     /// The number of the crew member that asks.
     fn crew(&self) -> Result<i64, Refusal> {
         match self.caller {
@@ -859,9 +876,11 @@ impl Asked<'_> {
                 hooked,
                 wrapped,
                 take_over,
-            } => value(Ok(
-                self.sign_on(self.signing_on(hooked, wrapped, take_over))?
-            )),
+            } => {
+                let session = self.sign_on(self.signing_on(hooked, wrapped, take_over))?;
+                self.runs_with(ToldBy::Start);
+                value(Ok(session))
+            }
             Op::RunsAs { process } => value(Ok(self.runs_as(process)?)),
             Op::RunsOn => {
                 let places = self.app.settings.places.as_ref();
@@ -1044,6 +1063,8 @@ impl Asked<'_> {
                     }
                 }
                 let reply = store.report(ctx, &self.place.program, &who.spot, report)?;
+                // Afterwards, because a start begins the session that it is about.
+                self.runs_with(ToldBy::Hook);
                 // The hook ignores other runs. At a stop it only speaks if it asks
                 // for a handoff: a notice alone mustn't keep the program running.
                 self.is_read &=

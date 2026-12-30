@@ -72,6 +72,7 @@ pub(crate) fn ask(home: &Path, call: &OsStr) -> Result<(), CoreError> {
             settings: None,
         },
         is_read: false,
+        with: None,
         op: Op::Owner(op),
     };
     let lost = |_| {
