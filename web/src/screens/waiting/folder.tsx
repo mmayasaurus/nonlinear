@@ -7,6 +7,7 @@ import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { askKey, choiceOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { bringIntoSight } from '../../parts/scrolled.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
 import { crewPages } from '../crew/settings-search.ts'
@@ -60,7 +61,7 @@ export function FolderAsk(props: FolderAskProps) {
   const top = useRef<HTMLDivElement>(null)
   const isRefused = sending.refused !== undefined
   useEffect(() => {
-    if (isRefused) top.current?.scrollIntoView({ block: 'nearest' })
+    if (isRefused && top.current) bringIntoSight(top.current)
   }, [isRefused])
   const leave = () => {
     sending.forget()
