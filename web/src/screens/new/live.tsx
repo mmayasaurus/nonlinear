@@ -1,16 +1,17 @@
 import { useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
-import { useAllDrafts, useBasics, useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
+import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import { GoingFiles } from '../files/files.tsx'
 import { useSending } from '../files/live.ts'
 import { useLook, useSettled } from '../find/look.ts'
 import { useIsBuilt } from '../shell/around.ts'
-import { useGo, useWords } from '../shell/router.tsx'
+import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isEmpty, type DraftLine } from './draft.ts'
-import { newIssuesOf, type NewIssues } from './filing.ts'
+import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
 import { isIssue, keptThings } from './kept-things.ts'
 import { NewIssue } from './new-issue.tsx'
@@ -20,6 +21,15 @@ export function useNewIssues(): NewIssues {
 }
 
 const none: readonly IssueRow[] = []
+/** Name under which a sub-issue parent's team and project are kept on the history entry across a reload. */
+const PARENT_PLACE = 'parentPlace'
+
+function readParentPlace(raw: unknown, parent: string): ParentPlace | undefined {
+  if (parent === '' || typeof raw !== 'object' || raw === null) return undefined
+  const { id, team, project } = raw as { id?: unknown; team?: unknown; project?: unknown }
+  if (id !== parent || typeof team !== 'string' || (project !== null && typeof project !== 'number')) return undefined
+  return { team, project }
+}
 
 /** "New issue", over another screen, with the drafts that the store keeps. */
 export function LiveNewIssue({ close }: ScreenProps) {
@@ -33,6 +43,22 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
   /** From the page of an issue: what is written belongs to it. */
   const [parent, setParent] = useWords('parent')
+  const parentNow = useCalledNow(parent)
+  const parentRow = useRow(parentNow)
+  const parentView = useSyncExternalStore(
+    store.subscribe,
+    () => (parent === '' ? undefined : ((store.answered({ view: { id: parentNow } }).answer ?? store.answered({ view: { id: parent } }).answer) as IssueView | undefined)),
+  )
+  // On reload without the issue page below, ask the server for a parent that isn't among current
+  // rows. `rows.these` returns `gone` instead of 404 when the parent is in the trash.
+  const askedParent = useLook(
+    parent !== '' && parentRow === undefined && parentView === undefined ? { window: { rows: { these: [parent] } } } : undefined,
+    { issues: parent !== '' ? [parent] : [] },
+  )?.answer
+  const knownParent = parentRow ?? parentView ?? askedParent?.rows[0]
+  const keptParent = parent === '' ? undefined : readParentPlace(readEntry(PARENT_PLACE), parent)
+  const parentTeam = knownParent?.team ?? keptParent?.team
+  const parentProject = knownParent ? knownParent.project : keptParent?.project
 
   // It closes once: whoever presses Esc just when the answer comes isn't led back two steps.
   const [isOpen, setIsOpen] = useState(true)
@@ -43,7 +69,14 @@ export function LiveNewIssue({ close }: ScreenProps) {
   }
   const onFiled = useEffectEvent(shut)
   useLayoutEffect(() => {
-    its.opens(parent === '' ? null : parent)
+    const place = parentTeam !== undefined ? { team: parentTeam, project: parentProject ?? null } : undefined
+    its.opens(parent === '' ? null : parent, place)
+    if (parent !== '') {
+      const saved = place ?? its.placeOf(parent)
+      if (saved) keepInEntry(PARENT_PLACE, { id: parent, ...saved })
+    }
+  }, [its, parent, parentTeam, parentProject])
+  useLayoutEffect(() => {
     const end = its.shows(() => { onFiled() })
     // Until it is saved it stands here, and in no list of what isn't saved.
     const show = store.showsItself(its.isShownHere)
@@ -51,7 +84,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       end()
       show()
     }
-  }, [its, store, parent])
+  }, [its, store])
 
   const { open: id, creating, unsure, unclear } = now
   const { drafts, states } = useDrafts(aboutNew(id))

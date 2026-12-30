@@ -1,4 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
+import { DatabaseSync } from 'node:sqlite'
+import { join } from 'node:path'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
@@ -809,6 +811,25 @@ test.describe('Waiting on you', () => {
     await opened(page).getByRole('textbox').focus()
     await page.keyboard.press('Meta+Enter')
     await expect.poll(async () => (await answerOf(nonlinear, issue, first))?.answer).toBe('Blue.')
+  })
+
+  test('a question on an issue finished 15 days ago still shows its title, link and team-only note', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-a')
+    const issue = await file(nonlinear.call, 'Dye the wool')
+    await ask(agent, issue, 'Blue or green?')
+    const statuses = (await basics(nonlinear)).teams.find(({ prefix }) => prefix === 'TST')?.statuses ?? []
+    const [todo, done] = ['todo', 'done'].map((kind) => statuses.find((one) => one.kind === kind)?.id ?? 0)
+    await nonlinear.call({ edit: [{ what: { issue }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
+    await nonlinear.stop()
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
+    database.close()
+    await nonlinear.startAgain()
+    expect((await nonlinear.call({ window: { rows: { current: { team: null } } } })).rows.map(({ id }) => id)).not.toContain(issue)
+
+    const page = await openWindow({ path: '/waiting', mayComplain: true })
+    await expect(opened(page).getByRole('link', { name: `${issue}, Dye the wool` })).toBeVisible()
+    await expect(opened(page)).toContainText('decisions of this team')
   })
 })
 
