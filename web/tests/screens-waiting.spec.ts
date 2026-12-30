@@ -852,6 +852,8 @@ test('a rule and a decision are added as what they are, a line is checked, and o
   await page.keyboard.press('Meta+Enter')
   const learn = (kind: string, words: string) => JSON.stringify({ learn: { kind, text: words, source: null, project: 1 } })
   await expect(sent(page)).toHaveText([learn('rule', 'Never ask twice.'), learn('decision', 'Only one undo at a time.')])
+  // It closes with the answer, and all below it moves up, an open menu too: a press then would miss.
+  await expect(field(page, 'Add one')).toHaveCount(0)
 
   const line = page.locator('.brain-lines').getByRole('listitem').filter({ hasText: 'Undo covers one agent' })
   await expect(line).not.toContainText('Everyone at once?')
