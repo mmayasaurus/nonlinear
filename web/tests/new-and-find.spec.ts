@@ -204,7 +204,7 @@ test('while an issue is being created, nothing that is typed is lost or becomes 
   await expect(page.getByRole('tooltip')).toHaveCount(0)
   // All that can be picked is pale in the same way, and the team too.
   const pale = await newIssue(page).locator('.new-issue-picks button, .new-issue-head .picker button, .new-issue-means button').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity))
-  expect(pale).toHaveLength(9)
+  expect(pale).toHaveLength(10)
   expect(new Set(pale)).toEqual(new Set(['0.42']))
   // "Add a line" says why, too, and adds none.
   const add = newIssue(page).getByRole('button', { name: 'Add a line' })
@@ -1155,7 +1155,7 @@ test('the wheel counts as the hand also if the next picture comes late', async (
       while (performance.now() - turned < 500);
     }, { once: true, passive: true })
   })
-  await page.mouse.wheel(0, 136)
+  await page.mouse.wheel(0, 204)
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
@@ -1174,7 +1174,7 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
     while (performance.now() - turned < 500);
     return new Promise<void>((done) => {
       list.addEventListener('scroll', () => { done() }, { once: true })
-      requestAnimationFrame(() => { list.scrollTop += 136 })
+      requestAnimationFrame(() => { list.scrollTop += 204 })
     })
   })
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
@@ -1198,7 +1198,7 @@ test('one turn of the wheel counts as the hand as long as it rolls on', async ({
   await page.clock.pauseAt(Date.now() + 60_000)
   const list = menu(page).getByRole('menu')
   await list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 12; i++) {
     await page.clock.runFor(100)
     await list.evaluate((list) => new Promise<void>((done) => {
       list.addEventListener('scroll', () => { done() }, { once: true })
@@ -1248,7 +1248,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
   }
   const end = line(page, /^End agent-a’s claim/)
   let { x, y } = await rest(page, line(page, 'Change the priority'))
-  await turn(136)
+  await turn(204)
   await expect(end).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])

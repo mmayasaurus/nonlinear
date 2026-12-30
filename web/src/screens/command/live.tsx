@@ -217,7 +217,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           ...latelyGroup,
           ...its,
           ...(/^\/(?:team\/[^/]+\/issues|project\/\d+(?:\/issues)?)$/.test(path) ? [{
-            title: 'Switch issue views',
+            title: 'Switch view',
             commands: issueViews.map(({ name, icon, key }) => ({
               id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },
             })),

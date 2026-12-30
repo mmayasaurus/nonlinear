@@ -85,14 +85,6 @@ const all = [
     ],
   },
   {
-    title: 'Switch issue views',
-    side: 'left',
-    lines: issueViews.map(({ name, key }, at) => ({
-      words: name,
-      does: [{ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] }],
-    })),
-  },
-  {
     title: 'In Chats',
     side: 'left',
     waits: true,
@@ -125,6 +117,7 @@ const all = [
           { id: 'move-right', area: 'board', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Switch between views', does: issueViews.map(({ key }, at) => ({ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] })) },
       { words: 'Search in this view', does: [{ id: 'search-here', area: 'board', keys: ['⌘F'], typing: true }] },
     ],
   },
@@ -281,9 +274,9 @@ const apart = (key: string) => {
 export function capsOfLine({ does }: Line<Does>): string[] {
   const most = Math.max(...does.map(({ keys }) => keys.length))
   const caps = Array.from({ length: most }, (_, i) => does.flatMap(({ keys }) => keys.slice(i, i + 1))).flat().map(apart)
-  const [held] = caps[0] ?? []
-  const isShared = caps.length > 1 && caps.every((some) => some.length === 2 && some[0] === held)
-  return isShared && held !== undefined ? [held, ...caps.flatMap(([, cap = '']) => cap)] : caps.flat()
+  const held = caps[0]?.slice(0, -1) ?? []
+  const isShared = caps.length > 1 && held.length > 0 && caps.every((some) => some.length === held.length + 1 && held.every((one, i) => some[i] === one))
+  return isShared ? [...held, ...caps.flatMap((some) => some.slice(-1))] : caps.flat()
 }
 
 /** The caps for one thing to do, for the command menu and beside a button: `G` `W`. */
