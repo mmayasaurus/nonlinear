@@ -470,6 +470,12 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
         assert_eq!(trash.len(), 1, "{before}");
         assert_eq!((&*trash[0].id, &*trash[0].by), (&*goes, "owner"));
         new.put_back(&owner_ctx(), TrashKind::Issue, &goes).unwrap();
+        let mut part = issue("Part");
+        part.parent = Some(stays.clone());
+        let ids = new
+            .create_many(&owner_ctx(), vec![part], vec![None], false)
+            .unwrap();
+        assert_eq!(new.view_issue(&ids[0]).unwrap().parent, Some(stays));
         // And chats can be kept in it.
         let chat = NewChat {
             place: ChatPlace::Account {

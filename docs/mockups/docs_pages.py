@@ -177,13 +177,13 @@ def about(p, small=False):
     turn = f'<span style="display: flex; transform: rotate(90deg); {MUT}">{p.ic("chevron", 12)}</span>'
     fact = lambda t, v, press=True: f'<div style="display: flex; align-items: center; min-height: 30px"><span style="flex: 1; {MUT}">{t}</span>' + (f'<button aria-haspopup="menu" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-right: -6px; padding: 0 6px; border: 0; border-radius: 6px; background: none; font-weight: 500">{v}{turn}</button>' if press else f'<span style="font-weight: 500">{v}</span>') + "</div>"
     facts = f'<div>{fact("Looked after by", p.av("Fred", 20) + "You")}{fact("Checked", "Today, 11:20 AM", False)}{fact("Good until", "January 23")}</div>'
-    only = f'<div><span style="display: flex; margin-left: -6px">{switch(False, "Only I write here")}</span><p style="margin: 1px 0 0; line-height: 1.4">{note("Agents can then only read it.")}</p></div>'
+    share_row = f'<div style="display: flex; align-items: center; min-height: 30px; margin-top: 2px"><span style="flex: 1; {MUT}">Your agents</span><a href="PageShare.dc.html" style="display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--acc)">Can write · Share…</a></div><p style="margin: 2px 0 0; line-height: 1.4">{note("Change what your agents or other people can do under “Share…”.")}</p>'
     back = lambda ic, t, href="Docs.dc.html": f'<a href="{href}" style="display: flex; gap: 9px; line-height: 1.4">{ic}<span>{t}</span></a>'
     links = back(p.ic("file"), "Writing a good brief") + back(p.st("progress"), f"NON-14, {ISS[14][2]}", "IssuePage.dc.html") + back(p.ic("rooms"), "Everyone, on Monday", "Rooms.dc.html")
     versions = "".join(f'<li style="line-height: 1.4">{t}<br>{note(when)}</li>' for t, when in [("You checked it", "Today, 11:20 AM"), ("Merino added the 30 minutes", "Yesterday")])
     away = f'<button aria-label="Close this column" style="position: absolute; right: 14px; top: 18px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 17)}</button>' if small else ""
     versions = f'<ul style="{UL}; display: flex; flex-direction: column; gap: 9px">{versions}</ul><button style="{SEC}; align-self: flex-start">{p.ic("undo", 16)}See all</button>'
-    return f'<aside aria-label="About this page" style="--ko: var(--panel); {"position: relative; overflow: hidden; " if small else ""}flex: 0 0 256px; box-sizing: border-box; padding: 24px 18px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{part_("Here now", here, True).replace("</h2>", "</h2>" + away, 1)}{part_("This page", facts + only, gap=6)}{part_("Pages that link here", links)}{part_("Versions", versions)}{thumb(6, 420).replace("right: 12px", "right: 4px") if small else ""}</aside>'
+    return f'<aside aria-label="About this page" style="--ko: var(--panel); {"position: relative; overflow: hidden; " if small else ""}flex: 0 0 256px; box-sizing: border-box; padding: 24px 18px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 20px">{part_("Here now", here, True).replace("</h2>", "</h2>" + away, 1)}{part_("This page", facts + share_row, gap=6)}{part_("Pages that link here", links)}{part_("Versions", versions)}{thumb(6, 420).replace("right: 12px", "right: 4px") if small else ""}</aside>'
 def PageAbout(small=False, mode="Light"):
     p = Page()
     last = P_(f"What is still missing: {issue(p, 17)}", "margin-bottom: 12px")
@@ -271,13 +271,15 @@ def PageWrong(mode="Light"):
 # ------------------------------------------------ 12. A page that only you see
 UNSURE = "What I’m not sure about"
 def PagePrivate(small=False, mode="Light"):
-    """The one question before others see it stands in the page, under the line that says who can."""
+    """A page that only you see: Share… opens the two-part window (Your agents, and Other people)."""
     p = Page()
-    line = f'<div style="display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 18px; background: var(--well); --ko: var(--well)">{p.ic("person", 18)}<span style="flex: 1"><strong>Only you see this page.</strong> No agent does, either.</span><button aria-expanded="true" style="{SEC}; height: 30px; background: var(--sel); --ko: var(--sel)">Change…</button></div>'
-    ask = f'<div style="padding: 14px 18px 16px; border-top: 1px solid var(--line)"><h3 style="margin: 0; font-size: 15px; font-weight: 700">Let your agents see this page?</h3><p style="margin: 3px 0 14px">All agents of this project can then find it, read it and write in it.<br>What an agent reads goes to the company behind it.</p><div style="display: flex; gap: 6px"><button style="{SEC}">Let them see it</button><button style="{QUIET}">Keep it for me</button></div></div>'
+    line = f'<div style="display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 18px; background: var(--well); --ko: var(--well)">{p.ic("person", 18)}<span style="flex: 1"><strong>Only you see this page.</strong> No agent does, either.</span><a href="PageShare.dc.html" aria-expanded="true" style="{SEC}; height: 30px; background: var(--sel); --ko: var(--sel)">Share…</a></div>'
+    agents_row = f'<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px"><span style="font-size: 15px; font-weight: 700">Your agents</span>{radios(p, "Your agents", "Can’t see it", "Can’t see it", "Can read it", "Can suggest", "Can write")}</div>'
+    other_line = f'<div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; align-items: center; gap: 8px; {SMALL}"><strong style="color: var(--ink)">Other people</strong><span style="{MUT}">Sharing with other people is off.</span><a href="AllShares.dc.html" style="margin-left: auto; font-weight: 600; color: var(--acc); white-space: nowrap">Turn on…</a></div>'
+    ask = f'<div style="padding: 14px 18px 14px; border-top: 1px solid var(--line)">{agents_row}<p style="margin: 8px 0 0; {SMALL}; {MUT}">All agents of this project follow this choice. What an agent reads goes to the company behind it.</p>{other_line}</div>'
     text = P_("Things that I want to think about before I ask anybody.") + H3_("About the agents") + bullets("Is 30 minutes too short? I often leave for longer than that.", "Do I need two Claude accounts, or is one enough?", "Which of them should check the work of the others?")
     text += H3_("About Nonlinear") + bullets("Would anybody else want to use it?", f"Who could try it first?{CARET}")
-    return shell("A page that only you see", p, UNSURE, article(p, UNSURE, state(p, "Only me", "--ink", "person"), text, panel(line + ask, "Who sees this page"), small), small, mode, own=UNSURE)
+    return shell("A page that only you see", p, UNSURE, article(p, UNSURE, state(p, "Can’t see it", "--ink", "person"), text, panel(line + ask, "Share this page"), small), small, mode, own=UNSURE)
 
 # name: (title on the canvas, how it is drawn, small)
 DP = [

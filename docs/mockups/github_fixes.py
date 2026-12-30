@@ -85,9 +85,10 @@ def team_small(p, tab, body, small=False):
     return html
 
 # ------------------------------------------------ 1. TeamProofChecks (1440 x 900)
-def TeamProofChecks(who_checks="Another kind of model, if there is one"):
+def TeamProofChecks(who_checks="Another kind of model"):
     """Updated TeamProof for Stage 3: Checks now also means GitHub's automatic checks passed,
-    and "Who checks?" replaces the old toggle with three choices (first one picked here)."""
+    'Who checks an agent's work' has all four choices + 'Something else for pull requests',
+    and 'Before a card moves' sits folded under More options."""
     p = Page()
     ways = [
         ("check", "Checks",
@@ -98,11 +99,11 @@ def TeamProofChecks(who_checks="Another kind of model, if there is one"):
          "Only you can say that it is done."),
     ]
     three = (
-        f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 22px">'
+        f'<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-bottom: 16px">'
         + "".join(
             f'<div><h2 style="margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700">'
             f'{p.ic(ic, 18, "color: var(--acc)")}{t}</h2>'
-            f'<p style="margin: 4px 0 0; line-height: 1.48; {MUT}; text-wrap: pretty">{d}</p></div>'
+            f'<p style="margin: 3px 0 0; {SMALL}; line-height: 1.45; {MUT}; text-wrap: pretty">{d}</p></div>'
             for ic, t, d in ways
         )
         + '</div>'
@@ -121,45 +122,52 @@ def TeamProofChecks(who_checks="Another kind of model, if there is one"):
         return out
     rows = [
         row(f'<span style="flex: none; width: 130px; font-weight: 600">{t}</span>'
-            f'<span style="flex: 1; {MUT}">{d}</span>{three_ways(on)}', 48, i == 0)
+            f'<span style="flex: 1; {MUT}">{d}</span>{three_ways(on)}', 42, i == 0)
         for i, (t, d, on) in enumerate(kinds)
     ]
     rows.append(row(
         f'<span style="flex: 1">With the label <strong>I want to see it</strong></span>'
         f'<span style="padding-right: 10px; {SMALL}; {MUT}">Always you</span>',
-        48,
+        42,
     ))
     nobody_warn = (
         f'<p style="margin: 6px 0 0; {SMALL}; color: var(--ink)">“Done” then only means that an agent said so.</p>'
-        if who_checks == "Nobody has to check" else ""
+        if who_checks == "Nobody" else ""
     )
     who_section = (
-        f'<section aria-label="Who checks?" style="margin: 18px 0 0; color: var(--ink); font-size: 14px">'
-        f'<div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px">'
-        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Who checks?</h2>'
-        f'<span style="{SMALL}; {MUT}">For all types of work where the level is “Another agent”.</span></div>'
-        f'{rad(p, "Who checks?", who_checks, "Another kind of model, if there is one", "Any agent that didn’t do it", "Nobody has to check", pad=11)}'
+        f'<section aria-label="Who checks an agent’s work" style="margin: 14px 0 0; color: var(--ink); font-size: 14px">'
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 7px">'
+        f'<div style="display: flex; align-items: baseline; gap: 9px">'
+        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">Who checks an agent’s work</h2>'
+        f'<span style="{SMALL}; {MUT}">For finished issues at “Another agent” and for pull requests.</span></div>'
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Different for a project or type…</a></div>'
+        f'{rad(p, "Who checks an agent’s work", who_checks, "Another kind of model", "Any other agent", "Only me", "Nobody", pad=11)}'
         f'{nobody_warn}'
-        f'<div style="margin-top: 7px"><button style="{LINK}; {SMALL}; font-weight: 500; {MUT}; text-decoration: underline; text-underline-offset: 3px">Different for one type of work…</button></div>'
+        f'<div style="margin-top: 9px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">'
+        f'<span style="{SMALL}; {B}">Something else for pull requests</span>'
+        f'{rad(p, "Something else for pull requests", "The same", "The same", "Another kind of model", "Any other agent", "Only me", "Nobody", pad=8)}</div>'
         f'</section>'
     )
     checks_note = (
-        f'<section aria-label="How GitHub checks count" style="margin-top: 16px; padding: 13px 16px 14px; '
+        f'<section aria-label="How GitHub checks count" style="margin-top: 13px; padding: 11px 15px 12px; '
         f'border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); '
         f'display: flex; align-items: flex-start; gap: 12px">'
         f'<span style="display: flex; padding-top: 2px; color: var(--acc)">{p.ic("pr", 19)}</span>'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.48">'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.44">'
         f'<p style="margin: 0; font-size: 14px; text-wrap: pretty"><strong>When a pull request merges under “Checks”:</strong> '
         f'if any check failed, hasn’t run, or a line of “Done means” isn’t shown to work, the issue goes to <strong>Needs a check</strong> instead of Done.</p>'
-        f'<p style="margin: 4px 0 0; {SMALL}; {MUT}; text-wrap: pretty">'
+        f'<p style="margin: 3px 0 0; {SMALL}; {MUT}; text-wrap: pretty">'
         f'Checks still running at merge time keep being watched, and finish the issue once they pass. '
-        f'If a repository has no checks at all, you can change what counts under '
-        f'<a href="MergeWhoFixed.dc.html" style="font-weight: 600; color: var(--acc); text-decoration: underline">GitHub, Merging</a>.</p>'
+        f'Change repositories without checks under <a href="MergeWhoFixed.dc.html" style="font-weight: 600; color: var(--acc); text-decoration: underline">GitHub, Merging</a>.</p>'
         f'</div></section>'
     )
+    before_card = (
+        f'<div style="margin-top: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
+        f'{fold(p, "More options", 2, "Before a card moves: Required before moving (0 open issues missing) and Branch checks.", pad=15).replace("min-height: 43px", "min-height: 38px")}</div>'
+    )
     body = (
-        settings("Who has to look before an issue is done?", rows, who_section, False, below=checks_note)
-        .replace("padding: 38px 40px 0", "padding: 26px 40px 0", 1)
+        settings("Who has to look before an issue is done?", rows, who_section, False, below=checks_note + before_card)
+        .replace("padding: 38px 40px 0", "padding: 18px 40px 0", 1)
         .replace('<ul style="list-style: none; margin: 0; padding: 0; border: 1px',
                  three + '<ul style="list-style: none; margin: 0; padding: 0; border: 1px', 1)
     )
@@ -664,59 +672,72 @@ def RepoSyncFull(small=False, mode="Light"):
     )
     sight_card = card([row_issues, row_trust, row_whose, row_public], "Repository rights and visibility")
 
-    # 4 folded settings under More options (open on desktop so all 4 are inspectable; closed on Small so in-sight fits cleanly)
-    branch_pick = (
-        f'<span style="display: inline-flex; align-items: center; gap: 7px">'
-        f'<button aria-haspopup="listbox" aria-label="Which branch counts: main. Change" '
-        f'style="{SEC}; height: 28px; padding: 0 9px 0 11px; {SMALL}; font-weight: 600">{mono("main")}{DOWN(p, 11)}</button>'
-        f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">{p.ic("plus", 13)}Add branch…</button></span>'
+    # Secret files: one section with three sentences below one another
+    def secret_row(title_t, sub_html, ctrl_html, first=False):
+        pad_x = 13 if small else 16
+        pad_y = "4px" if small else "7px"
+        border = "" if first else "; border-top: 1px solid var(--line)"
+        if small:
+            return (
+                f'<li style="padding: {pad_y} {pad_x}px{border}; display: flex; flex-direction: column; gap: 3px">'
+                f'<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px">'
+                f'<span style="font-size: 13.5px; font-weight: 700">{title_t}</span>'
+                f'<span style="flex: none">{ctrl_html}</span></div>'
+                f'<span style="{SMALL}; line-height: 1.35; {MUT}">{sub_html}</span></li>'
+            )
+        return (
+            f'<li style="padding: {pad_y} {pad_x}px{border}">'
+            f'<div style="display: flex; align-items: flex-start; gap: 14px">'
+            f'<div style="flex: 1; min-width: 0; line-height: 1.38">'
+            f'<span style="display: block; font-size: 14px; font-weight: 700">{title_t}</span>'
+            f'<span style="display: block; margin-top: 1px; {SMALL}; {MUT}; text-wrap: pretty">{sub_html}</span></div>'
+            f'<span style="flex: none; padding-top: 1px">{ctrl_html}</span></div></li>'
+        )
+    spad = 7 if small else 8
+    r_sec_models = secret_row(
+        "May models get such a file?",
+        "Its words go to that model’s company. Hides <code style=\"" + MONO + "\">.env</code> and our list, with yours beside it.",
+        rad(p, "May models get such a file", "No", "No", "This one, once", "Those I took out", pad=spad),
+        first=True,
     )
-    folded_rows = [
-        opt_row(
-            "The branch after a merge",
-            "One answer for this repository, also across teams. If it goes, somebody still on that branch has to start a new one.",
-            rad(p, "The branch after a merge", "Stays", "Stays", "Goes", pad=9),
-            indent=True,
-        ),
-        opt_row(
-            "Which branch counts",
-            "Only a merge into one of these finishes an issue. The main branch at first.",
-            branch_pick,
-            indent=True,
-        ),
-        opt_row(
-            "Limit Nonlinear’s hourly share",
-            f'GitHub’s hourly allowance is 5,000 points an hour {word("GraphQL points")}. With more, or “Never”, less is left for your agents.',
-            rad(p, "Limit Nonlinear’s hourly share", "1,500 of 5,000", "1,500 of 5,000", "3,000", "Other…", "Never", pad=8),
-            indent=True,
-        ),
-        opt_row(
-            "Stop waiting for a late check after",
-            "Keeps watching checks still running after a merge. With “Never”, it waits until they are there.",
-            rad(p, "Stop waiting for a late check after", "24 hours", "24 hours", "7 days", "Other…", "Never", pad=8),
-            indent=True,
-        ),
-    ]
+    r_sec_tests = secret_row(
+        "What the tests need",
+        "Copied files can be read by every agent there and go to its company.",
+        rad(p, "What the tests need", "Tell me what is missing", "Tell me what is missing", "Copy these files", "Keep them in the Keychain", pad=spad),
+    )
+    r_sec_turns = secret_row(
+        "Keep the files as they were before each turn",
+        "Kept in your Mac’s Nonlinear data folder; only you on this Mac can read them.",
+        rad(p, "Keep files before each turn", "Yes, also secret and ignored", "Yes, also secret and ignored", "No password files", "No ignored files", "No", pad=7),
+    )
+    secret_head = (
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: {7 if small else 11}px 0 {4 if small else 6}px">'
+        f'<h3 style="margin: 0; font-size: {14 if small else 15}px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px">'
+        f'{p.ic("key", 16, "color: var(--acc)")}Secret files</h3>'
+        f'<button style="{LINK}; {SMALL}">Files that Nonlinear hides…</button></div>'
+    )
+    secret_sec = secret_head + card([r_sec_models, r_sec_tests, r_sec_turns], "Secret files")
+
+    # 4 folded settings under More options (folded so rights and Secret files stay in sight cleanly)
     fold_bar = fold(
         p, "More options", 4,
-        "Branches, GitHub’s hourly allowance and late checks",
-        open_=not small,
+        "Branches after a merge, which branch counts, GitHub’s hourly allowance and late checks",
+        open_=False,
         pad=13 if small else 16,
-    ).replace("min-height: 43px", "min-height: 32px" if small else "min-height: 34px")
-    more_items = [f'<li>{fold_bar}</li>'] + ([] if small else folded_rows)
-    more_card = f'<div style="margin-top: {6 if small else 8}px">{card(more_items, "More options for fred/nonlinear")}</div>'
+    ).replace("min-height: 43px", "min-height: 32px" if small else "min-height: 36px")
+    more_card = f'<div style="margin-top: {6 if small else 10}px">{card([f"<li>{fold_bar}</li>"], "More options for fred/nonlinear")}</div>'
 
     foot = (
-        f'<p style="margin: {6 if small else 7}px 2px 0; {SMALL}; line-height: 1.4; {MUT}">'
+        f'<p style="margin: {5 if small else 8}px 2px 0; {SMALL}; line-height: 1.4; {MUT}">'
         f'Synced when marked: title, description, open or closed, matching labels and comments. Who has it, “Done means” and files stay here.</p>'
     )
-    body = column(repo_head + sight_card + more_card + foot, small, wide=692 if small else 880, pad=10)
+    body = column(repo_head + sight_card + secret_sec + more_card + foot, small, wide=692 if small else 880, pad=10)
     if small:
         body = body.replace("padding: 16px 24px 0", "padding: 7px 16px 0")
     return page(
-        "A repository: trust, public titles, sync and more options",
+        "A repository: trust, public titles, secret files and sync",
         p,
-        team_small(p, "github", body, small),
+        team_small(p, "github", body, small) + (thumb(18, 220) if small else ""),
         small,
         extra_css=TICKS,
         mode=mode,
@@ -997,7 +1018,7 @@ def MoveStoppedAnyway():
         f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Move anyway</button></span>'
     )
     ready_rows = [
-        item(ok, "You rehearsed it", "In the practice copy on December 15. Counts for 7 days.", "", True, 46),
+        item(ok, "You rehearsed it", "In Practice on December 15. Counts for 7 days.", "", True, 46),
         item(ok, "Nothing was missing in the rehearsal", "Same number of everything in Linear and in the copy.", "", False, 46),
         item(warn, "Compare 20 wasn’t finished", "14 of 20 issues checked by eye.", pair_btns("Compare 20"), False, 50),
         item(warn, "No second backup folder yet", "Only this Mac holds backups right now.", pair_btns("Add folder…"), False, 50),
