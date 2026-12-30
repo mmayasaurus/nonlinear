@@ -175,6 +175,23 @@ test.describe('looking through a folder', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
+  test('if Nonlinear doesn’t answer when the disk comes back, that waits until it does', async ({ page }) => {
+    await open(page, { fails: '' })
+    await meanwhile(page, 'disk-goes')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    const column = page.locator('.folder-column')
+    await expect(column.getByRole('alert')).toContainText('It wasn’t looked into.')
+    await meanwhile(page, 'works')
+    const before = await sent(page).count()
+    await meanwhile(page, 'away')
+    await meanwhile(page, 'disk-back')
+    await page.waitForTimeout(200)
+    await expect(sent(page)).toHaveCount(before)
+    await meanwhile(page, 'back')
+    await expect(column.getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
   test('so it is if the no of the disk that was away comes only once the disk is back', async ({ page }) => {
     await open(page)
     await meanwhile(page, 'disk-goes')
