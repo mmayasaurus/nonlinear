@@ -554,37 +554,43 @@ fn a_list_without_its_bytes_says_so() {
 #[test]
 #[ignore = "50,000 files on a quiet Mac"]
 fn a_turn_with_nothing_changed_adds_under_a_second() {
-    let f = Folder::on_disk();
-    f.git(&["init", "-q"]);
-    for i in 0..50000 {
-        if i % 500 == 0 {
-            fs::create_dir(f.path.join((i / 500).to_string())).unwrap();
+    for count in [2000, 50000] {
+        eprintln!("{count} files");
+        let f = Folder::on_disk();
+        f.git(&["init", "-q"]);
+        for i in 0..count {
+            if i % 500 == 0 {
+                fs::create_dir(f.path.join((i / 500).to_string())).unwrap();
+            }
+            f.write(&format!("{}/{i}", i / 500), &format!("file {i}"));
         }
-        f.write(&format!("{}/{i}", i / 500), &format!("file {i}"));
+        let options = Options {
+            files: None,
+            wait: None,
+            ..Options::default()
+        };
+        // Measure an unchanged folder after all its files have stable times.
+        f.clock.set(SystemClock.now() + 3_000);
+        let measure = |look| {
+            let start = Instant::now();
+            let saved = states::keep_with(&f.store, &f.path, Why::Before, look, &options).unwrap();
+            let took = start.elapsed();
+            eprintln!("{look:?}, new {}, took {took:?}", saved.new);
+            (saved, took)
+        };
+        let (first, made) = measure(Look::ByMarks);
+        let (second, took) = measure(Look::ByMarks);
+        assert_eq!(first.state, second.state);
+        for i in 0..50 {
+            f.write(&format!("0/{i}"), "changed");
+        }
+        assert!(measure(Look::ByMarks).0.new);
+        assert!(!measure(Look::EveryFile).0.new);
+        // Allow one turn's wait per 2,000 files on a busy disk.
+        let first_limit = Duration::from_secs(20) * (count / 2_000);
+        assert!(made < first_limit, "{count}: {made:?}");
+        assert!(took < Duration::from_secs(1), "{count}: {took:?}");
     }
-    let options = Options {
-        files: None,
-        wait: None,
-        ..Options::default()
-    };
-    // Measure an unchanged folder after all its files have stable times.
-    f.clock.set(SystemClock.now() + 3_000);
-    let measure = |look| {
-        let start = Instant::now();
-        let saved = states::keep_with(&f.store, &f.path, Why::Before, look, &options).unwrap();
-        let took = start.elapsed();
-        eprintln!("{look:?}, new {}, took {took:?}", saved.new);
-        (saved, took)
-    };
-    let (first, _) = measure(Look::ByMarks);
-    let (second, took) = measure(Look::ByMarks);
-    assert_eq!(first.state, second.state);
-    for i in 0..50 {
-        f.write(&format!("0/{i}"), "changed");
-    }
-    assert!(measure(Look::ByMarks).0.new);
-    assert!(!measure(Look::EveryFile).0.new);
-    assert!(took < Duration::from_secs(1), "{took:?}");
 }
 
 #[test]
@@ -847,7 +853,12 @@ fn now_reads_the_file_even_if_all_the_marks_match() {
     // Only a fresh copy can mend damaged bytes of the very same length.
     states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
     assert_eq!(f.bytes(saved.state, "one"), b"bytes");
+    let whole = fs::metadata(&path).unwrap().ino();
     states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().ino(), whole);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
     let mut damaged = fs::read_dir(f.store.dir().join("states/files/damaged")).unwrap();
     assert_eq!(
         fs::read(damaged.next().unwrap().unwrap().path()).unwrap(),
@@ -1139,9 +1150,9 @@ fn a_touch_is_read_again_only_once() {
     // Another scan that started earlier finishes last.
     f.store.refresh_marks(&earlier, &earlier.list);
     let path = f.store.state_path(&hash(b"same"), Some(4)).unwrap();
-    let old = fs::metadata(&path).unwrap();
+    fs::write(&path, "test").unwrap();
     assert_eq!(f.keep().state, first.state);
-    assert_eq!(fs::metadata(path).unwrap().ino(), old.ino());
+    assert_eq!(fs::read(path).unwrap(), b"test");
 }
 
 #[test]
@@ -1179,13 +1190,14 @@ fn a_file_with_a_time_in_the_scan_tick_is_read_again() {
             .is_none()
     );
     let path = f.store.state_path(&hash(b"old"), Some(3)).unwrap();
-    let first = fs::metadata(&path).unwrap();
+    // Damage of the same length distinguishes a fresh read from reuse.
+    fs::write(&path, "bad").unwrap();
     f.clock.advance(2000);
     assert_eq!(f.keep().state, state.state);
-    let next = fs::metadata(&path).unwrap();
-    assert_ne!(first.ino(), next.ino());
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    fs::write(&path, "bad").unwrap();
     assert_eq!(f.keep().state, state.state);
-    assert_eq!(fs::metadata(path).unwrap().ino(), next.ino());
+    assert_eq!(fs::read(path).unwrap(), b"bad");
 }
 
 #[cfg(target_os = "macos")]
@@ -1292,11 +1304,10 @@ fn stopping_refuses_both_an_unchanged_scan_and_a_new_copy() {
     f.keep();
     f.store.stop_saving().unwrap();
     let skipped = states::keep(&f.store, &f.path, Why::Before, Look::ByMarks);
-    let copied = f.store.keep_state_file(
+    let copied = f.store.start_state(None).keep_file(
         &mut fs::File::open(f.path.join("one")).unwrap(),
         10,
         Some(1),
-        None,
     );
     assert!(
         matches!(skipped, Err(nonlinear_core::CoreError::Stopping))

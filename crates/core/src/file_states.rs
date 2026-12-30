@@ -1,7 +1,8 @@
 //! A list belongs to a folder, even after its repository or chat is gone.
 //! The database carries the lists into backups. The files themselves never
 //! enter the attachment store, even when their hashes are known.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Instant;
@@ -12,7 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::files::{self, make_folder};
-use crate::store::{SYSTEM, sync_folder};
+use crate::store::SYSTEM;
 use crate::{CoreError, Ms, Store};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,16 +94,31 @@ pub fn in_time(until: Option<Instant>) -> Result<(), CoreError> {
 // from the immutable list, for as long as this store is open.
 pub(crate) type Refreshed = BTreeMap<String, (i64, BTreeMap<String, Option<Marks>>)>;
 
+/// One save owns its list of folders until all their names are on disk.
+/// Dropping it can leave unused copies, but never publishes their list.
+pub struct StateSave<'a> {
+    pub(crate) store: &'a Store,
+    pub(crate) check: Box<dyn Fn() -> Result<(), CoreError> + 'a>,
+    pub(crate) parts: BTreeSet<PathBuf>,
+    pub(crate) batch: Option<bool>,
+}
+
 impl Store {
-    pub fn state_check(&self, until: Option<Instant>) -> impl Fn() -> Result<(), CoreError> + '_ {
+    pub fn start_state(&self, until: Option<Instant>) -> StateSave<'_> {
         let active = self.before_pause();
-        move || {
+        let check = move || {
             active()?;
             if self.is_stopping() {
                 return Err(CoreError::Stopping);
             }
             in_time(until)?;
             self.may_go_on().then_some(()).ok_or(CoreError::Stopping)
+        };
+        StateSave {
+            store: self,
+            check: Box::new(check),
+            parts: BTreeSet::new(),
+            batch: None,
         }
     }
 
@@ -265,33 +281,78 @@ impl Store {
                 .collect::<Result<_, _>>()?)
         })
     }
+}
 
-    pub fn remember_state(
-        &self,
+impl StateSave<'_> {
+    pub fn check(&self) -> Result<(), CoreError> {
+        (self.check)()
+    }
+
+    pub(crate) fn write_out(&self, file: &File) -> std::io::Result<()> {
+        if self.batch == Some(true) && crate::disk::is_waited_for() {
+            rustix::fs::fsync(file)?;
+            Ok(())
+        } else {
+            crate::disk::wait_for_the_disk(file)
+        }
+    }
+
+    pub(crate) fn write_out_folder(&self, path: &std::path::Path) -> std::io::Result<()> {
+        use rustix::fs::{Mode, OFlags, open};
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        self.write_out(&File::from(open(path, flags, Mode::empty())?))
+    }
+
+    pub(crate) fn flush_parts(&mut self) -> Result<(), CoreError> {
+        for part in &self.parts {
+            self.check()?;
+            self.write_out_folder(part)
+                .map_err(|e| files::write_failed(part, e))?;
+        }
+        self.parts.clear();
+        Ok(())
+    }
+
+    /// A fresh read can repair a file even when the list hasn't changed.
+    pub fn flush(&mut self) -> Result<(), CoreError> {
+        self.check()?;
+        if self.parts.is_empty() {
+            return Ok(());
+        }
+        let dir = self.store.dir().join("states");
+        let failed = |e| files::write_failed(&dir, e);
+        self.flush_parts()?;
+        for folder in [&dir.join("files"), &dir] {
+            self.check()?;
+            self.write_out_folder(folder).map_err(failed)?;
+        }
+        self.check()?;
+        let root = File::open(self.store.dir()).map_err(failed)?;
+        crate::disk::flush_state(&root, self.batch == Some(true)).map_err(failed)?;
+        self.check()
+    }
+
+    pub fn remember(
+        mut self,
         folder: &str,
         why: Why,
         turn: Option<(i64, i64)>,
         list: &List,
-        until: Option<Instant>,
     ) -> Result<(i64, bool), CoreError> {
-        let check = &self.state_check(until);
-        check()?;
-        let dir = self.dir().join("states");
+        self.check()?;
+        let dir = self.store.dir().join("states");
         let bytes = serde_json::to_vec(list)?;
         let sha = {
-            let _naming = self.state_naming();
-            check()?;
-            make_folder(self.dir(), &dir)?;
-            let (copy, sha, _) = files::unfinished(&dir, bytes.as_slice(), u64::MAX, check)?;
-            files::finish_state(&dir, copy, &sha, check)?;
-            check()?;
-            sync_folder(self.dir()).map_err(|e| files::write_failed(self.dir(), e))?;
-            sha
+            let _naming = self.store.state_naming();
+            self.check()?;
+            make_folder(self.store.dir(), &dir)?;
+            self.save_list(&dir, &bytes)?
         };
+        self.flush()?;
         // Two keepers can finish in the same millisecond. Only this transaction
         // decides which number comes next, after every file has its name.
-        self.write(&SYSTEM, "keep_state", &sha, |tx| {
-            check()?;
+        self.store.write(&SYSTEM, "keep_state", &sha, |tx| {
+            self.check()?;
             let previous = tx.conn.query_row(
                 "SELECT id, list_sha FROM file_states WHERE folder=?1 AND gone_at IS NULL ORDER BY number DESC LIMIT 1",
                 [folder], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)),
@@ -307,7 +368,7 @@ impl Store {
             )?;
             let id = tx.conn.last_insert_rowid();
             tx.event("note", None, Value::Null, json!("Nonlinear kept a copy of the work folder."))?;
-            check()?;
+            self.check()?;
             Ok((id, true))
         })
     }

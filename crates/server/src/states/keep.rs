@@ -344,8 +344,8 @@ pub fn keep_with(
     } else {
         None
     };
-    let check = store.state_check(until);
-    check()?;
+    let mut save = store.start_state(until);
+    save.check()?;
     let folder = folder.canonicalize().map_err(|_| cant_read(folder))?;
     let user = options
         .watching
@@ -382,15 +382,15 @@ pub fn keep_with(
                 .spawn_scoped(scope, move || store.state_for_keep(id, until))
                 .ok()
         });
-        found.scan(&root, &folder, data_id, &check, until)?;
-        check()?;
+        found.scan(&root, &folder, data_id, &|| save.check(), until)?;
+        save.check()?;
         found.ignored(&folder, options, until)?;
         match reading.and_then(|thread| thread.join().ok()) {
             Some(result) => result.map(Some),
             None => last.map(|id| store.state_for_keep(id, until)).transpose(),
         }
     })?;
-    check()?;
+    save.check()?;
     let limit = options.file_bytes.unwrap_or(u64::MAX);
     let (count, total) = found
         .files
@@ -427,6 +427,8 @@ pub fn keep_with(
         let kept = if size > limit {
             Kept::LeftOut(StateLeftOut::TooBig { bytes: size })
         } else if let Some(entry) = same {
+            // Marks come only from a whole state whose row was saved
+            // after the flush. An interrupted save can't supply them.
             entry.kept.clone()
         } else {
             let opened = below(&root, path.parent().unwrap_or(Path::new(""))).and_then(|parent| {
@@ -448,8 +450,7 @@ pub fn keep_with(
                             bytes: now.st_size as u64,
                         })
                     } else {
-                        check()?;
-                        store.keep_state_file(&mut File::from(fd), limit, options.copies, until)?
+                        save.keep_file(&mut File::from(fd), limit, options.copies)?
                     }
                 }
                 _ => unreadable(),
@@ -476,16 +477,13 @@ pub fn keep_with(
     };
     let (state, new) = match previous {
         Some(last) if last.whole && same(&last.list) => {
-            check()?;
+            save.flush()?;
             if last.list != list {
                 store.refresh_marks(&last, &list);
             }
             (last.id, false)
         }
-        _ => {
-            check()?;
-            store.remember_state(folder, why, options.turn, &list, until)?
-        }
+        _ => save.remember(folder, why, options.turn, &list)?,
     };
     let left_out = list
         .paths
@@ -548,7 +546,7 @@ mod tests {
     #[test]
     fn another_users_readable_folders_and_files_can_be_opened() {
         let root = open("/", read_flags() | OFlags::DIRECTORY, Mode::empty()).unwrap();
-        let bin = below(&root, Path::new("usr/bin")).unwrap();
-        openat(bin, "env", read_flags(), Mode::empty()).unwrap();
+        let etc = below(&root, Path::new("etc")).unwrap();
+        openat(etc, "passwd", read_flags(), Mode::empty()).unwrap();
     }
 }

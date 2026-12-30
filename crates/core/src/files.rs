@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
-use crate::file_states::{Kept, StateLeftOut, in_time};
+use crate::file_states::{Kept, StateLeftOut, StateSave, in_time};
 use crate::issues::{Found, find_issue, issue_name, one_line, touch};
 use crate::prefs::files_in_drafts;
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
@@ -753,7 +753,8 @@ impl Store {
             if let Some(copy) = waiting.take() {
                 let check = &|| self.still_in_place();
                 let result = if old.is_some() {
-                    replace_damaged(dir, copy, sha, check)
+                    replace_damaged(dir, copy, sha, check, &sync_folder)
+                        .and_then(|()| sync_name(dir, &folder, check))
                 } else {
                     finish(dir, copy, sha, check)
                 };
@@ -784,6 +785,7 @@ fn replace_damaged(
     mut copy: NamedTempFile,
     sha: &str,
     check: BeforePause<'_>,
+    sync: &dyn Fn(&Path) -> io::Result<()>,
 ) -> Result<(), CoreError> {
     let (folder, path) = place(dir, sha);
     let aside = dir.join("files").join(DAMAGED_FOLDER);
@@ -792,16 +794,16 @@ fn replace_damaged(
     let made = make_folder(dir, &aside);
     still_ours(&mut copy, check)?;
     made?;
-    let saved = set_aside_with(dir, &path, &aside, &dest, |from, to| {
+    let saved = set_aside_with(dir, &path, &aside, &dest, sync, |from, to| {
         fs::hard_link(from, to)
     });
     still_ours(&mut copy, check)?;
     saved?;
-    let result = finish(dir, copy, sha, check);
+    let result = give_name(dir, copy, sha, check);
     if result.is_err() && check().is_ok() {
         back_from_aside(&path, &dest);
-        let _ = sync_folder(&folder);
-        let _ = sync_folder(&aside);
+        let _ = sync(&folder);
+        let _ = sync(&aside);
     }
     result
 }
@@ -831,6 +833,7 @@ fn set_aside_with(
     path: &Path,
     aside: &Path,
     dest: &Path,
+    sync_folder: &dyn Fn(&Path) -> io::Result<()>,
     link: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> Result<bool, CoreError> {
     let failed = |error| write_failed(dir, error);
@@ -1070,6 +1073,19 @@ pub(crate) fn unfinished(
     limit: u64,
     check: BeforePause<'_>,
 ) -> Result<(NamedTempFile, String, u64), CoreError> {
+    let (mut copy, sha, size) = unflushed(dir, from, limit, check)?;
+    let waited = wait_for_the_disk(copy.as_file());
+    still_ours(&mut copy, check)?;
+    waited.map_err(|e| write_failed(dir, e))?;
+    Ok((copy, sha, size))
+}
+
+fn unflushed(
+    dir: &Path,
+    from: impl Read,
+    limit: u64,
+    check: BeforePause<'_>,
+) -> Result<(NamedTempFile, String, u64), CoreError> {
     let copy = temporary_file(dir, check)?;
     write_copy(dir, copy, from, limit, check)
 }
@@ -1101,27 +1117,23 @@ fn write_copy(
     let copied = copy_and_hash(dir, from, copy.as_file_mut(), limit, check);
     still_ours(&mut copy, check)?;
     let (sha, size) = copied?;
-    let waited = wait_for_the_disk(copy.as_file());
-    still_ours(&mut copy, check)?;
-    waited.map_err(|e| write_failed(dir, e))?;
     Ok((copy, sha, size))
 }
 
-impl Store {
+impl StateSave<'_> {
     /// The server opens the source without following any link. Keep using
     /// that handle even if somebody replaces the name during the copy.
-    pub fn keep_state_file(
-        &self,
+    pub fn keep_file(
+        &mut self,
         source: &mut File,
         limit: u64,
         copies: Option<u32>,
-        until: Option<Instant>,
     ) -> Result<Kept, CoreError> {
-        let check = &self.state_check(until);
-        let naming = self.state_naming();
+        let check = &self.check;
+        let naming = self.store.state_naming();
         check()?;
-        let dir = self.dir().join("states");
-        make_folder(self.dir(), &dir)?;
+        let dir = self.store.dir().join("states");
+        make_folder(self.store.dir(), &dir)?;
         #[cfg(target_os = "macos")]
         {
             use rustix::fs::{CWD, CloneFlags, fclonefileat};
@@ -1159,17 +1171,14 @@ impl Store {
                 let hashed = copy_and_hash(&dir, &file, &mut io::sink(), limit, check);
                 still_ours(&mut clone, check)?;
                 let (sha, size) = hashed?;
-                let waited = wait_for_the_disk(&file);
-                still_ours(&mut clone, check)?;
-                waited.map_err(failed)?;
-                let _naming = self.state_naming();
+                let _naming = self.store.state_naming();
                 let copy = NamedTempFile::from_parts(file, clone.into_temp_path());
-                finish_state(&dir, copy, &sha, check)?;
+                self.finish_state(&dir, copy, &sha)?;
                 return Ok(Kept::File { mode, size, sha });
             }
         }
         drop(naming);
-        copy_still(self, &dir, source, limit, copies, check, || {})
+        copy_still(self, &dir, source, limit, copies, || {})
     }
 }
 
@@ -1188,14 +1197,15 @@ fn after_limit(source: &File, limit: u64) -> Option<Kept> {
 }
 
 fn copy_still(
-    store: &Store,
+    save: &mut StateSave<'_>,
     dir: &Path,
     source: &mut File,
     limit: u64,
     copies: Option<u32>,
-    check: BeforePause<'_>,
     mut copied: impl FnMut(),
 ) -> Result<Kept, CoreError> {
+    let store = save.store;
+    let check = &save.check;
     let mut tries = 0u32;
     while copies.is_none_or(|max| tries < max) {
         check()?;
@@ -1266,7 +1276,7 @@ fn copy_still(
         }
         if again == checked {
             let _naming = store.state_naming();
-            finish_state(dir, copy, &sha, check)?;
+            save.finish_state(dir, copy, &sha)?;
             return Ok(Kept::File {
                 mode: before.mode() & 0o7777,
                 size,
@@ -1277,31 +1287,56 @@ fn copy_still(
     Ok(Kept::LeftOut(StateLeftOut::BeingWritten))
 }
 
-/// A state can share a file with every earlier state. Only a second
-/// copy of the same hash needs a look at the bytes already there.
-pub(crate) fn finish_state(
-    dir: &Path,
-    mut copy: NamedTempFile,
-    sha: &str,
-    check: BeforePause<'_>,
-) -> Result<(), CoreError> {
-    still_ours(&mut copy, check)?;
-    let old = saved(dir, sha);
-    still_ours(&mut copy, check)?;
-    match old {
-        Ok(old) => {
-            let whole = old
-                .actual_sha(dir, check)
-                .is_ok_and(|(actual, _)| actual == sha);
-            still_ours(&mut copy, check)?;
-            if !whole {
-                return replace_damaged(dir, copy, sha, check);
-            }
-        }
-        Err(CoreError::NotFound(_)) => (),
-        Err(error) => return Err(error),
+impl StateSave<'_> {
+    pub(crate) fn save_list(&mut self, dir: &Path, bytes: &[u8]) -> Result<String, CoreError> {
+        let (mut copy, sha, _) = unflushed(dir, bytes, u64::MAX, &self.check)?;
+        // If the list shares a folder with a file, wait for both names together.
+        self.parts.remove(&place(dir, &sha).0);
+        let waited = self.flush_parts();
+        still_ours(&mut copy, &self.check)?;
+        waited?;
+        self.finish_state(dir, copy, &sha)?;
+        Ok(sha)
     }
-    finish(dir, copy, sha, check)
+
+    fn finish_state(
+        &mut self,
+        dir: &Path,
+        mut copy: NamedTempFile,
+        sha: &str,
+    ) -> Result<(), CoreError> {
+        let check = &self.check;
+        still_ours(&mut copy, check)?;
+        let old = saved(dir, sha);
+        still_ours(&mut copy, check)?;
+        // Even a good file may have been named by a save that stopped
+        // before it wrote out the folder, or one still running beside us.
+        self.batch
+            .get_or_insert_with(|| crate::disk::can_batch(self.store.dir(), copy.as_file()));
+        self.parts.insert(place(dir, sha).0);
+        let damaged = match old {
+            Ok(old) => {
+                let whole = old
+                    .actual_sha(dir, check)
+                    .is_ok_and(|(actual, _)| actual == sha);
+                still_ours(&mut copy, check)?;
+                if whole && old.found.mode() & 0o7777 == 0o600 {
+                    return Ok(());
+                }
+                !whole
+            }
+            Err(CoreError::NotFound(_)) => false,
+            Err(error) => return Err(error),
+        };
+        let waited = self.write_out(copy.as_file());
+        still_ours(&mut copy, check)?;
+        waited.map_err(|e| write_failed(dir, e))?;
+        if damaged {
+            replace_damaged(dir, copy, sha, check, &|path| self.write_out_folder(path))
+        } else {
+            give_name(dir, copy, sha, check)
+        }
+    }
 }
 
 /// Leave cleanup for the next backup or start. Dropping this one by name could
@@ -1330,12 +1365,21 @@ pub(crate) fn persist_while(
 /// Gives a copy the name that its hash makes.
 pub(crate) fn finish(
     dir: &Path,
+    copy: NamedTempFile,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    give_name(dir, copy, sha, check)?;
+    sync_name(dir, &place(dir, sha).0, check)
+}
+
+fn give_name(
+    dir: &Path,
     mut copy: NamedTempFile,
     sha: &str,
     check: BeforePause<'_>,
 ) -> Result<(), CoreError> {
     let failed = |error| write_failed(dir, error);
-    let files = dir.join("files");
     let (folder, path) = place(dir, sha);
     still_ours(&mut copy, check)?;
     let made = make_folder(dir, &folder);
@@ -1343,14 +1387,17 @@ pub(crate) fn finish(
     made?;
     // Also over a file that is there already: by its hash the content is the
     // same, so this heals one that was damaged or had its mode changed.
-    persist_while(copy, &path, &|| check().is_ok()).map_err(failed)?;
+    persist_while(copy, &path, &|| check().is_ok()).map_err(failed)
+}
+
+fn sync_name(dir: &Path, folder: &Path, check: BeforePause<'_>) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
     // A new name is only safe from a power cut once its folder is synced, and
     // so is each folder above that may be new.
-    for folder in [folder.as_path(), &files, dir] {
+    for folder in [folder, &files, dir] {
         check()?;
-        File::open(folder)
-            .and_then(|folder| wait_for_the_disk(&folder))
-            .map_err(failed)?;
+        sync_folder(folder).map_err(failed)?;
     }
     Ok(())
 }

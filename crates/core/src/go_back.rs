@@ -1745,8 +1745,9 @@ mod state_tests {
         clock.advance(61_000);
         let path = top.path().join("one");
         fs::write(&path, "kept").unwrap();
-        let kept = store
-            .keep_state_file(&mut fs::File::open(path).unwrap(), 100, Some(3), None)
+        let mut save = store.start_state(None);
+        let kept = save
+            .keep_file(&mut fs::File::open(path).unwrap(), 100, Some(3))
             .unwrap();
         let crate::file_states::Kept::File { ref sha, .. } = kept else {
             panic!()
@@ -1757,9 +1758,7 @@ mod state_tests {
             "one".into(),
             crate::file_states::Entry { kept, marks: None },
         );
-        let (id, _) = store
-            .remember_state("work", Why::First, None, &list, None)
-            .unwrap();
+        let (id, _) = save.remember("work", Why::First, None, &list).unwrap();
         let at = store.dir().to_owned();
         let ready = store
             .ready_in_steps(&backup.dir, &|_| (), |folder, note| {

@@ -759,12 +759,12 @@ fn a_damaged_list_is_not_a_folder_of_files_left_behind() {
         let snapshot = worked(&p.store, p.top.path());
         if saved {
             p.store
-                .remember_state(
+                .start_state(None)
+                .remember(
                     "work",
                     nonlinear_core::file_states::Why::First,
                     None,
                     &Default::default(),
-                    None,
                 )
                 .unwrap();
         }
@@ -2773,12 +2773,12 @@ fn a_folder_to_go_back_in() -> (TempDir, Snapshot) {
     // The backup knows nothing of this list. Whichever folder wins,
     // the list and its file must still be there after a hard stop.
     store
-        .remember_state(
+        .start_state(None)
+        .remember(
             "work",
             nonlinear_core::file_states::Why::First,
             None,
             &Default::default(),
-            None,
         )
         .unwrap();
     // A cleanup is due, whichever step the process is stopped at.

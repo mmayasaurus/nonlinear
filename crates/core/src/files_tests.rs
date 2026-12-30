@@ -376,9 +376,14 @@ fn a_damaged_file_is_set_aside_by_renaming_when_hard_links_are_unsupported() {
     let dest = aside.join("ab00-12345678");
     fs::write(&live, b"damaged bytes").unwrap();
 
-    let result = super::set_aside_with(dir.path(), &live, &aside, &dest, |_, _| {
-        Err(io::Error::from(ErrorKind::Unsupported))
-    });
+    let result = super::set_aside_with(
+        dir.path(),
+        &live,
+        &aside,
+        &dest,
+        &super::sync_folder,
+        |_, _| Err(io::Error::from(ErrorKind::Unsupported)),
+    );
     assert!(result.is_ok(), "failed without hard links: {result:?}");
     assert_eq!(fs::read(&dest).unwrap(), b"damaged bytes");
     assert!(!live.exists());
@@ -398,13 +403,20 @@ fn a_failed_last_sync_takes_back_both_ways_of_setting_a_file_aside() {
         fs::write(&live, b"damaged bytes").unwrap();
         // Names below it still work, but the last folder can't be opened to sync it.
         set_mode(&files, 0o300);
-        let result = super::set_aside_with(dir.path(), &live, &aside, &dest, |from, to| {
-            if rename {
-                Err(ErrorKind::Unsupported.into())
-            } else {
-                fs::hard_link(from, to)
-            }
-        });
+        let result = super::set_aside_with(
+            dir.path(),
+            &live,
+            &aside,
+            &dest,
+            &super::sync_folder,
+            |from, to| {
+                if rename {
+                    Err(ErrorKind::Unsupported.into())
+                } else {
+                    fs::hard_link(from, to)
+                }
+            },
+        );
         set_mode(&files, 0o700);
         assert!(result.is_err());
         assert_eq!(fs::read(&live).unwrap(), b"damaged bytes");
@@ -513,11 +525,10 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
     fs::rename(&other, b.dir.path()).unwrap();
     let outcome = b.store.put_file_back(copy, &sha, None);
     assert_eq!(outcome, Err(super::PutBackWhy::Stopped));
-    let result = b.store.keep_state_file(
+    let result = b.store.start_state(None).keep_file(
         &mut File::open(good_folder.join(&sha)).unwrap(),
         10,
         Some(1),
-        None,
     );
     assert!(matches!(result, Err(CoreError::Stopping)), "{result:?}");
     assert_eq!(fs::read_dir(b.dir.path()).unwrap().count(), 0);
@@ -606,12 +617,11 @@ fn a_file_that_changed_while_it_was_copied_is_saved_again() {
     fs::write(&file, b"old").unwrap();
     let mut times = 0;
     let kept = copy_still(
-        &Bench::quick().store,
+        &mut Bench::quick().store.start_state(None),
         dir.path(),
         &mut File::open(&file).unwrap(),
         3,
         Some(3),
-        &|| Ok(()),
         || {
             times += 1;
             if times == 1 {
@@ -637,12 +647,11 @@ fn a_file_that_never_holds_still_is_named_after_three_copies_and_the_rest_is_kep
     fs::write(&file, [0]).unwrap();
     let mut times = 0;
     let kept = copy_still(
-        &Bench::quick().store,
+        &mut Bench::quick().store.start_state(None),
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
         Some(3),
-        &|| Ok(()),
         || {
             times += 1;
             fs::write(&file, [times]).unwrap();
@@ -655,12 +664,11 @@ fn a_file_that_never_holds_still_is_named_after_three_copies_and_the_rest_is_kep
         crate::file_states::Kept::LeftOut(crate::file_states::StateLeftOut::BeingWritten)
     );
     let rest = copy_still(
-        &Bench::quick().store,
+        &mut Bench::quick().store.start_state(None),
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
         Some(3),
-        &|| Ok(()),
         || {},
     )
     .unwrap();
@@ -676,12 +684,11 @@ fn a_file_that_grows_over_the_limit_during_the_last_copy_is_named_by_size() {
     let file = dir.path().join("source");
     fs::write(&file, b"a").unwrap();
     let kept = copy_still(
-        &Bench::quick().store,
+        &mut Bench::quick().store.start_state(None),
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
         Some(1),
-        &|| Ok(()),
         || fs::write(&file, b"ab").unwrap(),
     )
     .unwrap();
@@ -731,6 +738,36 @@ fn a_start_clears_unfinished_state_files_without_following_links() {
 }
 
 #[test]
+fn a_stop_or_a_missing_folder_after_the_last_file_leaves_no_state() {
+    use crate::file_states::{Entry, Kept, List, Why};
+    for stopped in [true, false] {
+        let b = Bench::quick();
+        let store = &b.store;
+        let path = b.dir.path().join("source");
+        fs::write(&path, "data").unwrap();
+        let mut save = store.start_state(None);
+        let kept = save
+            .keep_file(&mut File::open(&path).unwrap(), 20, Some(3))
+            .unwrap();
+        let Kept::File { ref sha, .. } = kept else {
+            panic!()
+        };
+        let copy = store.state_path(sha, Some(4)).unwrap();
+        let mut list = List::default();
+        list.paths.insert("one".into(), Entry { kept, marks: None });
+        if stopped {
+            store.pause_removals(false);
+            store.allow_removals();
+        } else {
+            fs::rename(copy.parent().unwrap(), b.dir.path().join("away")).unwrap();
+        }
+        let saved = save.remember("work", Why::First, None, &list);
+        assert!(saved.is_err(), "{saved:?}");
+        assert!(store.state_numbers("work").unwrap().is_empty());
+    }
+}
+
+#[test]
 fn a_pause_stops_a_waiting_state_copy_and_its_list() {
     use crate::file_states::Why;
     let b = Bench::quick();
@@ -745,11 +782,13 @@ fn a_pause_stops_a_waiting_state_copy_and_its_list() {
             s.spawn(move || {
                 let result = if list {
                     store
-                        .remember_state("work", Why::First, None, &Default::default(), None)
+                        .start_state(None)
+                        .remember("work", Why::First, None, &Default::default())
                         .map(drop)
                 } else {
                     store
-                        .keep_state_file(&mut File::open(path).unwrap(), 20, Some(3), None)
+                        .start_state(None)
+                        .keep_file(&mut File::open(path).unwrap(), 20, Some(3))
                         .map(drop)
                 };
                 tx.send(result).unwrap();
@@ -778,12 +817,11 @@ fn a_link_in_the_store_is_never_a_source_read_error() {
     fs::write(&path, "one").unwrap();
     std::os::unix::fs::symlink(other.path(), dir.path().join("files")).unwrap();
     let saved = copy_still(
-        &Bench::quick().store,
+        &mut Bench::quick().store.start_state(None),
         dir.path(),
         &mut File::open(path).unwrap(),
         100,
         Some(3),
-        &|| Ok(()),
         || {},
     );
     assert!(saved.is_err(), "{saved:?}");
@@ -796,13 +834,15 @@ fn the_deadline_also_holds_during_the_check_of_a_copy() {
     fs::write(&path, "one").unwrap();
     let bench = Bench::quick();
     let expired = std::cell::Cell::new(false);
+    let mut save = bench.store.start_state(None);
+    save.check =
+        Box::new(|| crate::file_states::in_time(expired.get().then(std::time::Instant::now)));
     let result = copy_still(
-        &bench.store,
+        &mut save,
         dir.path(),
         &mut File::open(path).unwrap(),
         100,
         Some(3),
-        &|| crate::file_states::in_time(expired.get().then(std::time::Instant::now)),
         || expired.set(true),
     );
     assert!(expired.get() && result.is_err(), "{result:?}");
@@ -910,12 +950,11 @@ fn a_state_copy_never_removes_the_next_runs_temporary_file() {
     fs::write(&path, "one").unwrap();
     let mut other = None;
     let result = copy_still(
-        &b.store,
+        &mut b.store.start_state(None),
         &dir,
         &mut File::open(path).unwrap(),
         100,
         Some(1),
-        &b.store.state_check(None),
         || {
             let tmp = fs::read_dir(dir.join("files/tmp"))
                 .unwrap()

@@ -117,6 +117,24 @@ Checking all 50,000 names again with each parent open took 186, 147
 and 145 ms with `fstatat`. Opening and checking each file took 1,085 ms.
 Both cost more than the 100 ms allowed for a second look.
 
+## One full flush per state
+
+These release runs used the Mac's internal APFS disk, 500 small files
+per folder, with disk waits on and the turn deadline off. Times are in
+seconds. The unchanged save used the marks from the first save.
+
+| Run | 2,000 first | 2,000 unchanged | 50,000 first | 50,000 unchanged |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 17.993 | 0.014 | 639.516 | 0.763 |
+| One flush | 0.980 | 0.013 | 34.610 | 0.330 |
+| One flush, repeat | 11.291 | 0.053 | 340.053 | 0.578 |
+| One flush, final check | 1.386 | 0.024 | 28.817 | 0.295 |
+
+The repeat missed the first trial limit of 60 seconds for 50,000 files.
+Reading every file again after 50 edits took 36.349, 102.584 and 27.918
+seconds in the three runs. The first-save test allows 20 seconds per 2,000 files.
+The wait before a turn stays at 20 seconds for the whole folder.
+
 ## Still to try
 
 Use throwaway disk images for a case-sensitive disk, a disk without
