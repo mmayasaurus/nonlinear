@@ -4,6 +4,10 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /* What only VoiceOver reads scrolls along, and doesn't make the page behind it longer. */
+    position: relative;
+    /* So that its rows give their titles room in a narrow window, as in every other list. */
+    container: issues / inline-size;
     outline: none;
   }
 }
