@@ -1,0 +1,87 @@
+@layer parts {
+  /* Tables of numbers. */
+  .numbers {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+
+    th,
+    td {
+      height: 26px;
+      padding: 0 0 0 10px;
+      overflow: hidden;
+      font-weight: 400;
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &[data-look='high'] tbody :is(th, td) {
+      height: 31px;
+    }
+
+    :is(th, td):first-child {
+      padding-left: 0;
+    }
+
+    thead th {
+      height: 24px;
+      border-bottom: 1px solid var(--line);
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    [data-number] {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    strong {
+      font-weight: 600;
+    }
+    /* A long name ends with three dots inside its cell. */
+    th > strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  /* A number that opens the issues behind it, with its word: that makes it wide enough to press. It
+     ends where its words do, or it would lie over those beside it. */
+  .opens {
+    min-width: 24px;
+    min-height: 24px;
+    border-radius: 5px;
+    text-align: inherit;
+    font-variant-numeric: tabular-nums;
+
+    &[data-hovered] {
+      background: var(--sel);
+      box-shadow: 0 0 0 2px var(--sel);
+    }
+    &:focus-visible,
+    &[data-press-held] {
+      outline-offset: 1px;
+    }
+  }
+
+  /* In a cell it grows to the left only: to the right the cell ends, and with it the table. */
+  .numbers .opens {
+    min-width: 24px;
+    margin: 0 0 0 -10px;
+    padding: 0 0 0 10px;
+
+    &[data-hovered] {
+      box-shadow: none;
+    }
+    &:focus-visible,
+    &[data-press-held] {
+      outline-offset: -2px;
+    }
+  }
+  .numbers [data-number]:has(.opens) {
+    overflow: visible;
+  }
+}

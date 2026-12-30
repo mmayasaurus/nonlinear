@@ -1,8 +1,10 @@
 //! Issues and their comments. Their labels are in `labels.rs`, and how they are tied to
 //! each other is in `relations.rs`.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use nonlinear_wire::pasted::TITLE_LIMIT;
 use nonlinear_wire::{Hidden, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -21,11 +23,11 @@ use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
     ATTACH, DONE_MEANS, FILES, NAME, SHORTER, TOUCHES, WHOLE, at_most, at_most_if_any,
+    changed_at_once,
 };
+use crate::store::newest_event;
 use crate::teams::{Way, first_status, only_team, shows, starting_status, team_id};
 use crate::{Actor, Change, CoreError, Ctx, Edit, Field, Filed, NewIssue, Store, Tx, What};
-
-const TITLE_LIMIT: usize = 500;
 
 /// An issue that was looked up by its ID.
 #[derive(Clone)]
@@ -75,7 +77,9 @@ impl Store {
         let files: Vec<&str> = new.files.iter().map(|file| file.sha.as_str()).collect();
         let input = (&new, anyway, blocked_by);
         self.write_naming(ctx, "create_issue", &input, &files, |tx| {
-            let (issue, event) = insert_issue(tx, &new, given?, anyway)?;
+            let given = given?;
+            let place = Destination::of(tx, &new)?;
+            let (issue, event) = insert_issue(tx, &new, given, place, anyway)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.
@@ -88,6 +92,72 @@ impl Store {
                 id: issue.name,
                 events,
             })
+        })
+    }
+
+    /// File the chosen lines together. Parents in the list must precede their parts.
+    pub fn create_many(
+        &self,
+        ctx: &Ctx,
+        issues: Vec<NewIssue>,
+        under: Vec<Option<usize>>,
+        anyway: bool,
+    ) -> Result<Vec<String>, CoreError> {
+        let prepare = || {
+            changed_at_once(issues.len())?;
+            if issues.is_empty() {
+                return Err(CoreError::Invalid(
+                    "Choose at least one issue to file.".into(),
+                ));
+            }
+            if issues.len() != under.len() {
+                return Err(CoreError::Invalid(
+                    "Give each issue a parent or leave its place empty.".into(),
+                ));
+            }
+            issues
+                .iter()
+                .map(|new| Ok(Given::read(new)?.with(self.brought(ctx, &new.files))))
+                .collect::<Result<Vec<_>, CoreError>>()
+        };
+        let check = |conn: &Connection, given: &[Given<'_>]| -> Result<_, CoreError> {
+            let places = destinations(conn, ctx, &issues, &under)?;
+            if !anyway {
+                let titles: Vec<_> = places
+                    .iter()
+                    .zip(given)
+                    .map(|(place, line)| (place.team, line.title, place.parent))
+                    .collect();
+                crate::duplicates::check_list(conn, self.now(), &titles, &under)?;
+            }
+            Ok(places)
+        };
+        // A busy history could outrun every look. Check once outside the writer,
+        // then replace even a refusal inside it if the snapshot is out of date.
+        let checked = prepare().and_then(|given| {
+            self.read(|conn| Ok((newest_event(conn)?, check(conn, &given), given)))
+        });
+        let files: Vec<&str> = issues
+            .iter()
+            .flat_map(|new| new.files.iter().map(|file| file.sha.as_str()))
+            .collect();
+        let input = (&issues, &under, anyway);
+        self.write_naming(ctx, "create_many", &input, &files, |tx| {
+            let (at, places, given) = checked?;
+            let places = if newest_event(tx.conn)? == at {
+                places?
+            } else {
+                check(tx.conn, &given)?
+            };
+            let mut made: Vec<Found> = Vec::new();
+            for (i, (line, mut place)) in given.into_iter().zip(places).enumerate() {
+                if let Some(above) = under[i] {
+                    place.parent = Some(made[above].id);
+                }
+                let (issue, _) = insert_issue(tx, &issues[i], line, place, true)?;
+                made.push(issue);
+            }
+            Ok(made.into_iter().map(|issue| issue.name).collect())
         })
     }
 
@@ -388,10 +458,129 @@ pub(crate) fn area_key(area: Option<&str>) -> Result<Option<String>, CoreError> 
     Ok(area.map(name_key).filter(|area| !area.is_empty()))
 }
 
+/// Where an issue goes. A part in a pasted list takes these choices from its parent.
+#[derive(Clone, Copy)]
+struct Destination {
+    team: i64,
+    project: Option<i64>,
+    priority: u8,
+    parent: Option<i64>,
+}
+
+fn destinations(
+    conn: &Connection,
+    ctx: &Ctx,
+    issues: &[NewIssue],
+    under: &[Option<usize>],
+) -> Result<Vec<Destination>, CoreError> {
+    // Resolve existing parents before assigning any numbers. A guessed future
+    // number must never turn into a parent by accident.
+    let mut places: Vec<Destination> = Vec::new();
+    let mut parents = HashMap::new();
+    let mut teams = HashMap::new();
+    let mut projects = HashSet::new();
+    for (new, &above) in issues.iter().zip(under) {
+        let parent = if let Some(i) = above {
+            let Some(&place) = places.get(i).filter(|_| new.parent.is_none()) else {
+                return Err(CoreError::Invalid(
+                    "Choose one parent from earlier in the list.".into(),
+                ));
+            };
+            Some(Destination {
+                parent: None,
+                ..place
+            })
+        } else if let Some(id) = &new.parent {
+            if let Some(&place) = parents.get(id) {
+                Some(place)
+            } else {
+                let parent = find_issue(conn, id)?;
+                let place = conn.query_row(
+                    "SELECT project_id, priority FROM issues WHERE id = ?1",
+                    [parent.id],
+                    |r| {
+                        Ok(Destination {
+                            team: parent.team,
+                            project: r.get(0)?,
+                            priority: r.get(1)?,
+                            parent: Some(parent.id),
+                        })
+                    },
+                )?;
+                parents.insert(id, place);
+                Some(place)
+            }
+        } else {
+            None
+        };
+        let team = if let Some(place) = parent
+            && new.team.is_none()
+        {
+            place.team
+        } else if let Some(&team) = teams.get(&new.team) {
+            team
+        } else {
+            let team = team_for(conn, ctx.actor, new)?;
+            teams.insert(&new.team, team);
+            team
+        };
+        if parent.is_some_and(|p| p.team != team) {
+            return Err(CoreError::NotFound(
+                "The parent belongs to another team than this issue.".into(),
+            ));
+        }
+        let place = Destination {
+            team,
+            project: new.project.or_else(|| parent.and_then(|p| p.project)),
+            priority: if new.priority != 0 {
+                new.priority
+            } else {
+                parent.map_or(0, |p| p.priority)
+            },
+            parent: parent.and_then(|p| p.parent),
+        };
+        if let Some(project) = place.project
+            && projects.insert((project, team))
+        {
+            in_this_team(conn, project, Some(team), "this issue")?;
+        }
+        places.push(place);
+    }
+    Ok(places)
+}
+
+fn team_for(conn: &Connection, actor: Actor, new: &NewIssue) -> Result<i64, CoreError> {
+    match &new.team {
+        Some(prefix) => team_id(conn, prefix),
+        None => only_team(conn, actor),
+    }
+}
+
+impl Destination {
+    fn of(tx: &Tx, new: &NewIssue) -> Result<Self, CoreError> {
+        let team = team_for(tx.conn, tx.ctx.actor, new)?;
+        if let Some(project) = new.project {
+            in_this_team(tx.conn, project, Some(team), "this issue")?;
+        }
+        let parent = new
+            .parent
+            .as_deref()
+            .map(|id| find_issue(tx.conn, id))
+            .transpose()?;
+        Ok(Self {
+            team,
+            project: new.project,
+            priority: new.priority,
+            parent: parent.map(|issue| issue.id),
+        })
+    }
+}
+
 fn insert_issue(
     tx: &Tx,
     new: &NewIssue,
     given: Given,
+    place: Destination,
     anyway: bool,
 ) -> Result<(Found, i64), CoreError> {
     let Given {
@@ -403,10 +592,12 @@ fn insert_issue(
         touches,
         files,
     } = given;
-    let team = match &new.team {
-        Some(prefix) => team_id(tx.conn, prefix)?,
-        None => only_team(tx)?,
-    };
+    let Destination {
+        team,
+        project,
+        priority,
+        parent,
+    } = place;
     let mut team_labels = if labels.is_empty() {
         Labels::default()
     } else {
@@ -420,17 +611,8 @@ fn insert_issue(
             area = Some(outside_area(tx.conn, team, &written)?);
         }
     }
-    if let Some(project) = new.project {
-        in_this_team(tx.conn, project, Some(team), "this issue")?;
-    }
-    let parent = new
-        .parent
-        .as_deref()
-        .map(|parent| find_issue(tx.conn, parent))
-        .transpose()?;
     // After every other check, and before a number is used up.
     if !anyway {
-        let parent = parent.as_ref().map(|parent| parent.id);
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
 
@@ -454,9 +636,9 @@ fn insert_issue(
             kind,
             area,
             status,
-            new.priority,
-            new.project,
-            parent.map(|parent| parent.id),
+            priority,
+            project,
+            parent,
             serde_json::to_string(&touches)?,
             new.outside,
             tx.ctx.actor.author()?,

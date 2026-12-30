@@ -1,7 +1,7 @@
 //! Which issues a pull request is about, by the IDs that stand in it. Somebody outside may
 //! have written any of it, so only what is surely an ID counts.
 
-use nonlinear_wire::is_invisible;
+use nonlinear_wire::{PullKind, is_invisible};
 
 use crate::SeenPull;
 use crate::pull_text::in_sight;
@@ -33,25 +33,49 @@ impl Named {
 /// Whoever merges it sees the title and the branch at the top of GitHub's page. The description
 /// only counts if somebody who works in the repository wrote it, and only what is in sight
 /// there. A program copies what strangers wrote, such as the notes of a package.
-pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<Named> {
+pub(crate) fn named_in(pull: &SeenPull, from_outside: bool) -> Vec<(Named, PullKind)> {
     let title = seen(&pull.title);
     if title.starts_with(REVERT) {
         return Vec::new();
     }
-    let mut all: Vec<Named> = Vec::new();
+    let mut all: Vec<(Named, PullKind)> = Vec::new();
     let branch = seen(&pull.branch);
     let body = match pull.by_a_person && !from_outside {
         true => seen(&in_sight(&pull.body)),
         false => String::new(),
     };
-    let anywhere = [&branch, &title].into_iter().flat_map(|text| ids(text));
-    let after_fixes = ids(&body).filter(|(at, _)| ends_with_fixes(&body[..*at]));
-    for (_, named) in anywhere.chain(after_fixes) {
-        if !all.contains(&named) {
-            all.push(named);
-        }
-        if all.len() == NAMED {
-            break;
+    // A branch has no spaces. Read its words as in "part-of/tst-1", keeping
+    // the dashes of the IDs themselves in the original name.
+    let words = branch.replace(['-', '/', '_'], " ").to_ascii_lowercase();
+    let mut start = words.split_whitespace();
+    let first = start
+        .next()
+        .and_then(|word| one_word(word).or_else(|| two_words(word, start.next()?)));
+    for (text, before, bare, leading) in [
+        (&branch, &words, true, first),
+        (&title, &title, true, None),
+        (&body, &body, false, None),
+    ] {
+        let mut end = 0;
+        let mut said = None;
+        for (at, named) in ids(text) {
+            let between = &before[end..at];
+            let here = kind_of(&before[..at]);
+            said = if end == 0 && at > 0 {
+                here.max(leading)
+            } else {
+                here.or_else(|| said.filter(|_| continues(between)))
+            };
+            end = at + named.prefix.len() + 1 + named.number.len();
+            let Some(kind) = said.or(bare.then_some(PullKind::Finishes)) else {
+                continue;
+            };
+            // Even after the twentieth ID there may be an "Ignore" for the first.
+            if let Some((_, old)) = all.iter_mut().find(|(one, _)| one == &named) {
+                *old = (*old).max(kind);
+            } else if all.len() < NAMED {
+                all.push((named, kind));
+            }
         }
     }
     all
@@ -94,37 +118,63 @@ fn ids(text: &str) -> impl Iterator<Item = (usize, Named)> {
     })
 }
 
-/// Whether what comes next is what a pull request says that it finishes.
-fn ends_with_fixes(before: &str) -> bool {
+/// The next ID belongs to the same list, on the same line.
+fn continues(between: &str) -> bool {
+    let gap = between.trim_matches([' ', '\t', '*', '_', '[', ']']);
+    let rest = gap
+        .strip_prefix(',')
+        .unwrap_or(gap)
+        .trim_start_matches([' ', '\t']);
+    gap == "," || rest.eq_ignore_ascii_case("and")
+}
+
+/// What the words just before an ID say about it, if anything.
+pub(crate) fn kind_of(before: &str) -> Option<PullKind> {
     // It can be bold, and so can the ID, or that is a link.
     let word = before.trim_end_matches([' ', '\t', ':', '*', '_', '[']);
     if !before[word.len()..].contains([' ', '\t', ':']) {
-        return false;
+        return None;
     }
-    if is_address(word.rsplit(char::is_whitespace).next().unwrap_or_default()) {
-        return false;
+    // Keep identifiers, flags, paths and addresses whole. A slash joins two
+    // words only when both count, as in "Closes/Fixes".
+    let last = |text: &str| {
+        text.rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or_default()
+            .trim_start_matches(['(', '[', '*', '_', '"', '\''])
+            .to_ascii_lowercase()
+    };
+    let end = last(word);
+    if let Some((left, right)) = end.split_once('/') {
+        return Some(one_word(left)?.max(one_word(right)?));
     }
-    let last = word.rsplit(|c: char| !c.is_alphanumeric()).next();
-    let last = last.unwrap_or_default().to_ascii_lowercase();
-    matches!(
-        last.as_str(),
-        "fix"
-            | "fixes"
-            | "fixed"
-            | "close"
-            | "closes"
-            | "closed"
-            | "resolve"
-            | "resolves"
-            | "resolved"
-    )
+    if matches!(end.as_str(), "of" | "to") {
+        let first = &word[..word.len() - end.len()];
+        let rest = first.trim_end_matches([' ', '\t']);
+        if rest != first {
+            return two_words(&last(rest), &end);
+        }
+    }
+    one_word(&end)
 }
 
-/// Whether words without a space between them are where something is, on the internet or in a
-/// folder. A word in there says nothing.
-fn is_address(words: &str) -> bool {
-    let (before, _) = words.split_once('/').unwrap_or_default();
-    words.contains("://") || before.contains('.')
+fn one_word(word: &str) -> Option<PullKind> {
+    match word {
+        "fix" | "fixes" | "fixed" | "close" | "closes" | "closed" | "resolve" | "resolves"
+        | "resolved" | "complete" | "completes" | "completed" | "implement" | "implements"
+        | "implemented" => Some(PullKind::Finishes),
+        "ref" | "refs" | "references" | "toward" => Some(PullKind::Part),
+        "skip" | "ignore" => Some(PullKind::Not),
+        _ => None,
+    }
+}
+
+fn two_words(first: &str, second: &str) -> Option<PullKind> {
+    match (first, second) {
+        ("part", "of") | ("contributes", "to") => Some(PullKind::Part),
+        ("relates" | "related", "to") => Some(PullKind::Related),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

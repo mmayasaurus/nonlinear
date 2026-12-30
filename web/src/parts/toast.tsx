@@ -126,6 +126,14 @@ function onChange(tell: () => void) {
   }
 }
 
+/** Tells the page how high what stays reaches, from the bottom of the window. */
+function tellHowHigh(place: HTMLElement) {
+  const first = place.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
+  const { bottom } = getComputedStyle(place)
+  const reach = first ? place.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
+  document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
+}
+
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
     is put into a place that it knows already. `children` stay above them, such as a
     `NotSavedBar`, and no toast ever pushes those out. */
@@ -138,23 +146,21 @@ export function Toasts({ children }: { children?: ReactNode }) {
   // told how high it reaches, from the bottom of the window. What only passes by is not
   // counted, unless it stands below something that stays.
   useLayoutEffect(() => {
+    if (place.current) tellHowHigh(place.current)
+  })
+  // Its words can break into more lines when the window gets narrower. It is watched once, and not
+  // anew with each drawing: React can draw while the browser is telling sizes, as React Aria's long
+  // lists make it do, and whoever begins to watch then is told too late. The browser complains of it.
+  useLayoutEffect(() => {
     const { current } = place
     if (!current) return
-    const measure = () => {
-      const first = current.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
-      const { bottom } = getComputedStyle(current)
-      const reach = first ? current.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
-      document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
-    }
-    measure()
-    // Its words can break into more lines when the window gets narrower.
-    const watching = new ResizeObserver(measure)
+    const watching = new ResizeObserver(() => { tellHowHigh(current) })
     watching.observe(current)
     return () => {
       watching.disconnect()
       document.documentElement.style.removeProperty('--stays-below')
     }
-  })
+  }, [])
   return (
     <section
       ref={place}

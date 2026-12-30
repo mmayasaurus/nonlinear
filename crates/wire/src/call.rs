@@ -158,7 +158,8 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repo_unknown: bool,
     },
-    /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
+    /// Answers a list of `NextItem`. A hold goes beside it in `Reply.held`.
+    /// A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
         limit: usize,
@@ -271,6 +272,14 @@ pub enum Op {
         /// The IDs of the issues that it waits for.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
+    },
+    /// File a list in one step. Answers the IDs in order. Each entry in `under` is
+    /// null or the zero-based index of an earlier issue in the list.
+    CreateMany {
+        issues: Vec<NewIssue>,
+        under: Vec<Option<usize>>,
+        #[serde(default)]
+        anyway: bool,
     },
     /// All of these changes or none. An agent may change some fields of an issue that it
     /// works on, or that it filed and nobody else has, as long as that one neither waits
@@ -538,6 +547,12 @@ pub enum OwnerOp {
         #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
         from: Option<Option<String>>,
     },
+    /// Hold new work at this many things waiting for the owner. Zero always
+    /// holds it, null turns it off. Answers the events that can be taken back.
+    SetWaitsForMe {
+        #[serde(deserialize_with = "Option::deserialize")]
+        limit: Option<u32>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -595,6 +610,9 @@ pub struct Reply {
     /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
+    // Only on next during a hold. Older clients still get the usual list in ok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<crate::HeldForOwner>,
 }
 
 /// The newest event, including draft saves. In other data the same number can have

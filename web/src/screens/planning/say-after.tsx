@@ -1,0 +1,86 @@
+import { useRef, useState } from 'react'
+import { Button } from '../../parts/button.tsx'
+import { FieldAsk } from '../../parts/field-ask.tsx'
+import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { number } from '../../parts/number.ts'
+import { Segments } from '../../parts/segments.tsx'
+
+const USUAL = [1, 2, 3]
+const name = (weeks: number) => `${number(weeks)} ${weeks === 1 ? 'week' : 'weeks'}`
+
+interface SayAfterProps {
+  returnTo: ReturnTo
+  /** So many whole weeks. `null`: no day is ever named. */
+  value: number | null
+  onChange: (weeks: number | null) => void
+  off?: string | undefined
+}
+
+/** After how many whole weeks a day is named on which it could be finished. */
+export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
+  const around = useRef<HTMLDivElement>(null)
+  const [isAsking, setAsking] = useState(false)
+  const [typed, setTyped] = useState('')
+  const count = /^\s*[1-9]\d*\s*$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : null
+  const all = value === null || USUAL.includes(value) ? USUAL : [...USUAL, value]
+  const take = () => {
+    if (count === null) return
+    setAsking(false)
+    onChange(count)
+  }
+  return (
+    <div className="say-after">
+      <div ref={around} className="say-after-row">
+        <strong>Say a day after</strong>
+        <Segments
+          label="Say a day after"
+          choices={[...all.map((weeks) => ({ id: String(weeks), name: name(weeks) })), { id: 'other', name: 'Other…' }, { id: 'never', name: 'Never' }]}
+          value={value === null ? 'never' : String(value)}
+          off={off}
+          onChange={(to) => {
+            if (to === 'other') {
+              setTyped('')
+              setAsking(true)
+            } else onChange(to === 'never' ? null : Number(to))
+          }}
+        />
+      </div>
+      <FieldAsk
+        title="After how many whole weeks?"
+        anchor={around}
+        returnTo={returnTo}
+        side="bottom start"
+        width={280}
+        isOpen={isAsking}
+        onOpenChange={setAsking}
+        answers={(close) => (
+          <>
+            <Button look="primary" isDisabled={count === null} off={off} onPress={take}>Save</Button>
+            <Button look="quiet" onPress={close}>Cancel</Button>
+          </>
+        )}
+      >
+        <div
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            if (off === undefined) take()
+          }}
+        >
+          <Field
+            label="Whole weeks"
+            look="medium"
+            width={110}
+            inputMode="numeric"
+            autoFocus
+            value={typed}
+            error={typed.trim() !== '' && count === null ? 'A whole number from 1 on.' : undefined}
+            onChange={setTyped}
+          />
+        </div>
+      </FieldAsk>
+      <p className="plan-quiet">A guess from one or two weeks is often wrong.</p>
+    </div>
+  )
+}
