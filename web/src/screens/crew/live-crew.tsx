@@ -22,7 +22,7 @@ import { AgentSignOn } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -251,6 +251,7 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
   const undoing = useUndoing()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: crew.id } } }, byWork)
   const { send, isSaving, refused, forget } = useSend(undoing.sent)
+  useClosesWithItsData(onClose)
   // Once it is retired there is no such answer any more, and the question may still stand here.
   const [last, setLast] = useState(answer)
   if (answer && answer !== last) setLast(answer)

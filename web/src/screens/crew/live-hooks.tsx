@@ -6,7 +6,7 @@ import type { HookPlace } from '../../wire/HookPlace.ts'
 import { CrewScreen } from './head.tsx'
 import { HooksChange } from './hooks-change.tsx'
 import { HooksPage } from './hooks-page.tsx'
-import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn } from './live-asks.ts'
+import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData } from './live-asks.ts'
 import type { HookAnswer } from './types.ts'
 
 // The page "Hooks" with what the store has.
@@ -73,6 +73,7 @@ function Asking({ does, place, off, onLook, onClose }: AskingProps) {
   const [seen, setSeen] = useState<{ answer: HookAnswer } | { refused: string }>()
   const { send, isSaving, refused, forget } = useSend()
   const afterYes = useAfterYes(onClose)
+  useClosesWithItsData(onClose)
   /** Only the last look counts. */
   const looks = useRef(0)
   const look = useCallback(() => {

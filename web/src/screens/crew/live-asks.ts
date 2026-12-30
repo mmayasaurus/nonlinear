@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { restKeys } from '../../parts/hanging.ts'
 import { whatIsOnItsWay } from '../../parts/on-its-way.ts'
 import type { Look } from '../../store/calls.ts'
-import { useStore } from '../../store/hooks.tsx'
+import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
 import type { Op } from '../../wire/Op.ts'
 import { useIsBuilt } from '../shell/around.ts'
@@ -88,6 +88,20 @@ export function useAfterYes(close: () => void): (then?: () => void) => void {
     restKeys()
     then()
   }
+}
+
+/** A question goes by the data that it was opened on. Once the owner has gone back to a backup, it
+    closes. Somebody may be about to answer it, so the keys rest. */
+export function useClosesWithItsData(close: () => void) {
+  const data = useWhichData()
+  const last = useRef(data)
+  const onOther = useEffectEvent(close)
+  useLayoutEffect(() => {
+    if (last.current === data) return
+    last.current = data
+    restKeys()
+    onOther()
+  }, [data])
 }
 
 /** For a form that is opened again while its call is on its way. The yes goes to the form that

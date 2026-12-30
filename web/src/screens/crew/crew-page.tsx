@@ -10,6 +10,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { bringIntoSight } from '../../parts/scrolled.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
@@ -263,7 +264,7 @@ function Retired({ one: { id, name, portrait, since, finished }, sending, onBrin
   // The line gets higher with a no, and the last one can stand at the edge.
   const line = useRef<HTMLLIElement>(null)
   useEffect(() => {
-    if (refused !== undefined) line.current?.scrollIntoView({ block: 'nearest' })
+    if (refused !== undefined && line.current) bringIntoSight(line.current)
   }, [refused])
   return (
     <li className="crew-gone" data-key={`retired ${String(id)}`} ref={line}>
