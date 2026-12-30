@@ -1199,6 +1199,32 @@ test('a line that is taken again right after it was let go stays in the hand too
   expect(isDragged(await boxOf(page, WRITES))).toBe(true)
 })
 
+test('pulling a line marks no words, and marked words don’t come along in its place', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  await open(page, 'many/writes,second')
+  const pulls = async (by: number) => {
+    const [before, at] = [await boxOf(page, WRITES), await page.getByRole('separator').boundingBox()]
+    if (!at) throw new Error('There is no line.')
+    const [x, y] = [at.x + at.width / 2, at.y + 300]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    // Down over the words too, as a hand does it.
+    await page.mouse.move(x + by, y + 90, { steps: 5 })
+    await expect.poll(async () => Math.abs((await boxOf(page, WRITES)).width - before.width - by)).toBeLessThan(3)
+    await page.mouse.up()
+    // The next press begins where this one ended, and is no second press on the same place.
+    await picture(page)
+  }
+  const marked = () => page.evaluate(() => getSelection()?.toString() ?? '')
+  await pulls(-120)
+  expect(await marked()).toBe('')
+  await pulls(60)
+  expect(await marked()).toBe('')
+  await page.evaluate(() => { getSelection()?.selectAllChildren(document.body) })
+  expect(await marked()).not.toBe('')
+  await pulls(-90)
+})
+
 /** The room for the chats gets lower or narrower. */
 const roomChanges = {
   'the server says no to something': async (page: Page) => {

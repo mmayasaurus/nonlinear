@@ -221,6 +221,9 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     }
     // It ends whenever it does for Dockview, which lets go of a line when a menu opens there.
     for (const what of ['pointerup', 'pointercancel', ...('line' in held.grip ? ['contextmenu'] : [])]) window.addEventListener(what, end, { signal: ends.signal })
+    // The hand would mark words on its way, and with the next press it would drag those. Then
+    // nobody hears of the pointer any more, and the line stays where it is.
+    for (const what of ['selectstart', 'dragstart']) window.addEventListener(what, (event) => { event.preventDefault() }, { signal: ends.signal })
     // Nobody heard that the button was let go, outside of the window for example. Dockview hears it
     // from here, before it goes along with the pointer.
     window.addEventListener('pointermove', ({ buttons }) => {
