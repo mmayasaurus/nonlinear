@@ -182,7 +182,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const giveBack = useEffectEvent(() => {
     if (!returnTo || document.activeElement !== document.body) return
     const to = restoreFocus({ defaultTarget: null })
-    if (to !== document.body) to?.focus()
+    if (to !== document.body) to?.focus({ preventScroll: true })
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
