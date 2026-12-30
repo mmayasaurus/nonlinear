@@ -396,8 +396,11 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
     };
     // Until all of them have hung up, or no more get in.
     let _ = timeout(YOUNG, all_sent()).await;
+    // A Mac also turns some away that had got in and were heard. They come again, so more than
+    // these many can come, and nobody may stop to hear them before the last has hung up.
+    let is_mac = cfg!(target_os = "macos");
     let all_heard = async {
-        for heard in 0..MANY {
+        for heard in 0..if is_mac { usize::MAX } else { MANY } {
             let next = timeout(PATIENCE.silence, listener.accept()).await;
             let (stream, _) = next
                 .unwrap_or_else(|_| panic!("only {heard} came"))
@@ -416,7 +419,11 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
         }
     };
     // Both at once, so that a sender that failed says why, and nobody waits for it here.
-    tokio::join!(all_sent(), all_heard);
+    if is_mac {
+        tokio::select! { () = all_sent() => {} () = all_heard => {} }
+    } else {
+        tokio::join!(all_sent(), all_heard);
+    }
 }
 
 /// The system ended the connection before anybody here had seen it.

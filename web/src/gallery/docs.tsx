@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { later } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -369,8 +370,11 @@ export function useAgents(store: MadeUp, does: Record<string, () => void>) {
     else toast({ text: `Nobody here can do “${what}”`, wrong: true })
   })
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const hear = (event: Event) => {
-      take((event as CustomEvent<string>).detail)
+      flushSync(() => {
+        take((event as CustomEvent<string>).detail)
+      })
     }
     window.addEventListener('gallery-do', hear)
     return () => {

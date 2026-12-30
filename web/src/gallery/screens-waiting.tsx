@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -149,14 +150,17 @@ function useMade(takes: Takes) {
 function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const hear = (event: Event) => {
       const what = (event as CustomEvent<string>).detail
-      if (what === 'away') made?.lose()
-      else if (what === 'fails') made?.store.fail(true)
-      else if (what === 'works') made?.store.fail(false)
-      else if (what === 'holds') made?.store.hold(true)
-      else if (what === 'answers') made?.store.hold(false)
-      else does[what]?.()
+      flushSync(() => {
+        if (what === 'away') made?.lose()
+        else if (what === 'fails') made?.store.fail(true)
+        else if (what === 'works') made?.store.fail(false)
+        else if (what === 'holds') made?.store.hold(true)
+        else if (what === 'answers') made?.store.hold(false)
+        else does[what]?.()
+      })
     }
     window.addEventListener('gallery-do', hear)
     return () => {
