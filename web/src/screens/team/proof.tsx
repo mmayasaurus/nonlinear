@@ -17,11 +17,14 @@ import type { WhoChecksLine } from '../../wire/WhoChecksLine.ts'
 import type { FromStore } from '../panes/store.ts'
 import './settings.css'
 
+type Projects = readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
+
 export interface ProofProps extends Pick<FromStore, 'edit'> {
   team: TeamView
-  /** The projects of this team that aren't in the trash. A project can have another choice of
-      who checks than its team. */
-  projects?: readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
+  /** A project can still have a line after an import took this team off it. */
+  projects?: Projects
+  /** Which projects the team can choose for now. Null until the list arrives. */
+  ofTeam?: Projects | null
   /** The types of work that issues of this team have, beside those that the page knows. */
   types?: readonly string[]
   off?: string | undefined
@@ -58,7 +61,7 @@ const quietly = () => {
 }
 
 /** Who has to look before an issue of a team is done, by its type, and who checks an agent's work. */
-export function Proof({ team, projects = [], types = [], off, edit }: ProofProps) {
+export function Proof({ team, projects = [], ofTeam = projects, types = [], off, edit }: ProofProps) {
   const { proof_rules: rules } = team
   const levelOf = (kind: string) => ways.find(({ id }) => id === (rules[kind] ?? rules[OTHERS]))?.id ?? 'agent'
   // A type that somebody else made a rule for has its line too.
@@ -91,7 +94,7 @@ export function Proof({ team, projects = [], types = [], off, edit }: ProofProps
             <span className="team-line-shown">Always you</span>
           </li>
         </ul>
-        <WhoChecksHere team={team} projects={projects} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
+        <WhoChecksHere team={team} projects={projects} ofTeam={ofTeam} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
       </div>
     </div>
   )
@@ -117,14 +120,15 @@ const keyOf = ({ project, type }: Place) => `${String(project ?? 0)} ${type ?? O
 const kindOf = ({ project, type }: Place): SetFor => (project !== null ? (type !== null ? 'type_in_project' : 'project') : type !== null ? 'type' : 'team')
 
 interface WhoProps extends Pick<ProofProps, 'team' | 'off' | 'edit'> {
-  projects: NonNullable<ProofProps['projects']>
+  projects: Projects
+  ofTeam: Projects | null
   types: readonly string[]
   levelOf: (kind: string) => string
 }
 
 /** The one setting, on this page and nowhere else: the team's choice, and below it every project
     and type of work that has another one. */
-function WhoChecksHere({ team, projects, types, levelOf, off, edit }: WhoProps) {
+function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: WhoProps) {
   const [isAdding, setAdding] = useState(false)
   const list = useNextLine()
   const [head, more] = [useId(), useId()]
@@ -169,6 +173,7 @@ function WhoChecksHere({ team, projects, types, levelOf, off, edit }: WhoProps) 
             key={keyOf(line)}
             line={line}
             name={nameOf(line)}
+            canChange={line.project === null || ofTeam === null || ofTeam.some(({ id }) => id === line.project)}
             color={projects.find(({ id }) => id === line.project)?.color}
             level={line.type === null ? undefined : ways.find(({ id }) => id === levelOf(line.type ?? OTHERS))}
             off={off}
@@ -177,7 +182,7 @@ function WhoChecksHere({ team, projects, types, levelOf, off, edit }: WhoProps) 
         ))}
         {others.length === 0 && <li className="team-list-none">Nothing else yet. Every project and every type of work goes by the choice above.</li>}
       </ul>
-      {isAdding && <Adding team={team} projects={projects} types={types} off={off} onClose={() => { setAdding(false) }} onAdd={set} />}
+      {isAdding && <Adding team={team} projects={ofTeam} types={types} off={off} onClose={() => { setAdding(false) }} onAdd={set} />}
     </section>
   )
 }
@@ -191,6 +196,7 @@ const abouts: Record<SetFor, string> = {
 }
 
 interface OtherProps {
+  canChange: boolean
   line: WhoChecksLine
   name: string
   color: string | null | undefined
@@ -201,12 +207,13 @@ interface OtherProps {
 }
 
 /** One project or type of work that has another choice than its team. */
-function Other({ line, name, color, level, off, onChange }: OtherProps) {
+function Other({ line, name, color, level, canChange, off, onChange }: OtherProps) {
   return (
     <li className="team-line who-line" data-key={keyOf(line)}>
       <span className="who-line-mark">{line.project === null ? <Icon name="docs" size={16} color="mut" /> : <ProjectMark color={color} />}</span>
       <span className="who-line-where">
         <strong><Words>{name}</Words></strong>
+        {!canChange && <span>This project is no longer on this team. You can remove this line. </span>}
         <span>{abouts[kindOf(line)]}</span>{' '}
         {line.issues === 'nobody' && level?.id !== 'checks' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
         {/* The choice is for the level "Another agent". Whoever set another one for this type hears it. */}
@@ -222,6 +229,7 @@ function Other({ line, name, color, level, off, onChange }: OtherProps) {
         none="Who checks"
         choices={whoChoices}
         value={line.issues}
+        isDisabled={!canChange}
         off={off}
         side="bottom end"
         onChange={onChange}
@@ -234,7 +242,8 @@ function Other({ line, name, color, level, off, onChange }: OtherProps) {
 /** The numbers that stand for "every project" and "every type" in the two lists. */
 const EVERY = 0
 
-interface AddingProps extends Pick<WhoProps, 'team' | 'projects' | 'types' | 'off'> {
+interface AddingProps extends Pick<WhoProps, 'team' | 'types' | 'off'> {
+  projects: Projects | null
   onClose: () => void
   onAdd: (place: Place, issues: WhoChecks) => void
 }
@@ -284,7 +293,8 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
           look="field"
           size="medium"
           none="Every project"
-          choices={[{ id: EVERY, name: 'Every project' }, ...projects.map(({ id, name }) => ({ id, name }))]}
+          off={projects === null ? 'The list of projects isn’t available yet.' : undefined}
+          choices={[{ id: EVERY, name: 'Every project' }, ...(projects ?? []).map(({ id, name }) => ({ id, name }))]}
           value={project}
           onChange={setProject}
         />

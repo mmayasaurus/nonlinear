@@ -57,6 +57,8 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   hasMore?: boolean
   onMore?: () => void
   isLoading?: boolean
+  /** Why the lines couldn't be read just now. Those that are there stay. */
+  problem?: string | undefined
   /** Opens the menu that gives the issue to somebody. Without it there is no button. */
   onGive?: (issue: string) => void
   waitingHref: string
@@ -72,7 +74,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
-  const { lines, since, began, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, off } = props
+  const { lines, since, began, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, problem, off } = props
   const { look, well, before } = sortInbox(lines, began)
   const all = [...look, ...well, ...before]
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
@@ -151,6 +153,7 @@ export function Inbox(props: InboxProps) {
               if (read.length > 0 && off === undefined) onRead(read)
             }}
           />
+          {problem !== undefined && <Refused what="The Inbox couldn’t be read just now.">{problem}</Refused>}
           {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (

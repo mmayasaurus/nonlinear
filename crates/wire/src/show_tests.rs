@@ -468,7 +468,7 @@ fn a_handoff_that_nonlinear_wrote_is_shown_only_if_it_says_something() {
 
 /// Where somebody's text can be. The rest are words that the server chooses from, IDs,
 /// and names of crew members, which stand in sentences on purpose. So does the line of the
-/// team's setting that says who checks the work: the owner wrote it, on one line.
+/// team's setting that says who checks the work. It names imported projects by number.
 fn is_ours(path: &str) -> bool {
     let field = path.rsplit('/').find(|part| part.parse::<usize>().is_err());
     matches!(

@@ -206,6 +206,8 @@ fn the_way_back_is_about_one_line_too() {
     let third = set(&b, site(Some("nobody")), site(Some("any_other"))).unwrap()[0];
     // An older change goes back without a question, though other lines have changed since.
     let at = newest_event(&b);
+    let changed_at = b.store.history(None, None, 1).unwrap()[0].at;
+    b.pass(1000);
     undo(&b, first).unwrap();
     assert_eq!(
         lines(&b, "TST"),
@@ -220,9 +222,10 @@ fn the_way_back_is_about_one_line_too() {
     assert_eq!(said[0].after.as_deref(), Some("Another kind of model"));
 
     // A line that was changed again since isn't written over silently: the owner is asked.
-    let Err(CoreError::ChangedSince { .. }) = undo(&b, second) else {
+    let Err(CoreError::ChangedSince { changed, .. }) = undo(&b, second) else {
         panic!("nobody was asked");
     };
+    assert_eq!(changed[0].at, Some(changed_at));
     assert_eq!(lines(&b, "TST")[1], site(Some("any_other")));
     // The newest change to it goes back, and then the one before it: the line is gone again.
     undo(&b, third).unwrap();
@@ -690,6 +693,29 @@ fn no_way_of_an_agent_leads_to_another_choice() {
         forbidden(made.map(drop), looks);
     }
     assert_eq!(checks(), WhoChecks::Owner);
+
+    // The project inherited from the parent counts, even when both are new.
+    set(
+        &b,
+        line(None, None, Some("other_kind")),
+        line(None, None, Some("owner")),
+    )
+    .unwrap();
+    let mut copy = new("Dye the wool", None, "feature");
+    let list = vec![new("A new parent", Some(loose), "feature"), copy.clone()];
+    forbidden(
+        b.store
+            .create_many(&a.ctx(), list, vec![None, Some(0)], true)
+            .map(drop),
+        looks,
+    );
+    copy.parent = Some(above.clone());
+    forbidden(
+        b.store
+            .create_many(&a.ctx(), vec![copy], vec![None], true)
+            .map(drop),
+        looks,
+    );
 
     // A part may be called like what is above it, also where nobody checks it, and in a list.
     let part = b.store.create_issue(&a.ctx(), part, false).unwrap();
