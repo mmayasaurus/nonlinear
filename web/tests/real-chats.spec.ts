@@ -215,6 +215,8 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(page.locator('.chat-foot')).toContainText('Codex · 5 hours · 64% left')
   writeFileSync(join(nonlinear.home, 'full'), '')
   await field(page).fill('Another question')
+  // "Send" came back under the resting pointer, and takes no press until that has moved.
+  await page.mouse.move(0, 0)
   await button(page, 'Send').click()
   await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
   await expect(page.getByText('Another question')).toBeVisible()
