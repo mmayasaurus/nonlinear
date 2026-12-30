@@ -483,9 +483,7 @@ fn a_round_that_meets_a_backup_under_way_doesnt_lose_its_turn() {
     }
     drop(under_way);
     jobs.round();
-    let backup = jobs
-        .last_backup()
-        .expect("the next round makes the backup");
+    let backup = jobs.last_backup().expect("the next round makes the backup");
     backup.recv().unwrap().unwrap();
     let lines = lines.lock().unwrap();
     assert!(
