@@ -105,6 +105,7 @@ const calls: Record<string, (id: string) => string> = {
   add_crew: () => 'A new crew member',
   rename_crew: () => 'A new name for a crew member',
   'chat new': () => 'A new chat',
+  'chat mac_add': () => 'A new model on this Mac',
   'chat say': () => 'What you said in a chat',
   'chat go_on': () => 'Letting a model go on',
   'chat ask_again': () => 'Asking a model again',

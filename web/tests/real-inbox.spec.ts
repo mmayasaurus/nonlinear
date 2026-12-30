@@ -64,7 +64,8 @@ test('what agents did stands there, is read by looking at it, and an issue leads
 
 test('what was read stands below at the next visit, and what is new stays above', async ({ nonlinear, openWindow }) => {
   const { agent, stuck } = await happened(nonlinear)
-  const page = await openWindow({ path: '/inbox' })
+  // The reload cuts what the page has open.
+  const page = await openWindow({ path: '/inbox', mayComplain: true })
   await expect(list(page)).toContainText('While you were away')
   // Nobody has read them yet, so they stay up there, also in a page that is loaded anew.
   await page.reload()
