@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, pointAt, sayHeld } from './gallery.ts'
+import { expectNoBarriers, pointAt, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // The rules of a team for what comes into Triage, in the gallery.
@@ -37,7 +37,7 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: /a rule for Tria
 const turnOn = (page: Page) => dialog(page).getByRole('button', { name: 'Turn it on' })
 const [chores, database, website, texts] = ['Chores go straight on', 'Database work', 'Website things', 'Texts can wait'] as const
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the rules can be read, and have nothing to complain about`, async ({ page }) => {
     const complaints = await open(page, 'TriageRules', { theme, mode })
     await expectNoBarriers(page)

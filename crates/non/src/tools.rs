@@ -137,8 +137,16 @@ pub(crate) fn unknown(name: &str, agent: Option<&str>) -> String {
 /// How a command begins that somebody types instead of using a tool. `agent` is the name that
 /// `non mcp` was started with: without it the command would be somebody else's, or nobody's.
 fn start(agent: Option<&str>) -> Vec<String> {
-    let name = agent.into_iter().flat_map(|name| ["--agent", name]);
-    ["non"].into_iter().chain(name).map(str::to_owned).collect()
+    let mut words = vec!["non".to_owned()];
+    if let Some(name) = agent {
+        if name.starts_with('-') {
+            words.push(format!("--agent={name}"));
+        } else {
+            words.push("--agent".to_owned());
+            words.push(name.to_owned());
+        }
+    }
+    words
 }
 
 fn tool_name(command: &str) -> String {
@@ -279,10 +287,15 @@ impl Tool {
             words.append(&mut plain);
         }
         match Cli::try_parse_from(words) {
-            Ok(cli) => Ok(Typed {
-                command: cli.command,
-                line,
-            }),
+            Ok(mut cli) => {
+                // The line already puts a bare dash after --. A dash in an option
+                // would still read standard input.
+                let literal = crate::input::dashes(&mut cli.command, true).is_empty();
+                Ok(Typed {
+                    command: cli.command,
+                    line: literal.then_some(line),
+                })
+            }
             Err(error) => {
                 let why = error.render().to_string();
                 // After that comes how to type it.
@@ -299,7 +312,7 @@ impl Tool {
 /// A command, and the line that a shell would run it by.
 pub(crate) struct Typed {
     pub command: Command,
-    pub line: String,
+    pub line: Option<String>,
 }
 
 fn shown(words: &[String], plain: &[String]) -> String {
@@ -370,6 +383,8 @@ impl Input {
                 Some(vec![number.to_string()])
             }
             (Kind::Size, Value::Number(number)) => Some(vec![number.to_string()]),
+            // These edit options only tell the server which refusal to give.
+            (Kind::Text, Value::Array(_)) if self.hidden => Some(vec![value.to_string()]),
             (Kind::Text, value) => text(value).map(|text| vec![text]),
             (Kind::List, Value::Array(values)) => values.iter().map(text).collect(),
             _ => None,

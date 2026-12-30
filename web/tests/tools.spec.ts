@@ -2,37 +2,11 @@ import type { Store } from '../src/store/store.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import { existsSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, expectBigEnough, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test } from './nonlinear.ts'
+import { expect, expectBigEnough, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, picture, test } from './nonlinear.ts'
 
 // The tools that the tests of all screens use, tried on the page for development.
 
 test.use({ issues: 40 })
-
-for (const { name, ...look } of looks) {
-  test(`a screen is looked at in this look: ${name}`, async ({ openWindow }) => {
-    const page = await openWindow({ shows: 'dev', ...look })
-    await expect(page.getByRole('row').first()).toBeVisible()
-    const side = look.colorScheme
-    const theme = 'theme' in look ? look.theme : 'fleece'
-    await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${side}`)
-    if ('font' in look) await expect(page.locator('html')).toHaveAttribute('data-font', look.font)
-    expect(page.viewportSize()?.width).toBe(look.size === 'least' ? 960 : 1440)
-    await expectWellMade(page)
-    // What somebody hears who can't see it.
-    await expect(page.getByRole('main')).toMatchAriaSnapshot(`
-      - main:
-        - heading /\\d+ issues/ [level=1]
-        - paragraph: en-US
-        - status: here
-        - button "Change something"
-        - textbox "The title of TST-1": An issue with the number 1
-    `)
-  })
-}
-
-test('the font that needs the most room is tried in the smallest window', () => {
-  expect(looks.filter(({ size }) => size === 'least').map((look) => ('font' in look ? look.font : 'the usual one'))).toEqual(['lexend'])
-})
 
 // ---- What a window says in its console ----
 

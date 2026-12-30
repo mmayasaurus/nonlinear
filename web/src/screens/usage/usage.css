@@ -223,6 +223,19 @@
     white-space: nowrap;
   }
 
+  .limit-balance {
+    grid-column: 2 / 4;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .limit-used small {
+    display: block;
+    white-space: normal;
+    font-weight: 400;
+    color: var(--mut);
+  }
+
   .limit-again {
     color: var(--mut);
     font-size: 13px;

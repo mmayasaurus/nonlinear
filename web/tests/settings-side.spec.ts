@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
 import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
-import { palettes } from './gallery.ts'
+import { palettes, twoPalettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -28,9 +28,7 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
 const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
 
-const looked = process.env['PALETTES'] === 'all'
-  ? palettes
-  : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 
 // ---- Gallery: visual layouts, split areas, small-window scroll, and Tab with foot + edge ----
 
@@ -500,23 +498,8 @@ test('every search entry beside Preferences and Crew finds a real control on its
   }
 })
 
-test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the found setting without false missing messages, and give up on input', async ({ openWindow }) => {
-  test.slow()
-
-  // 100 ms late: setting receives focus once loaded and nothing false is said meanwhile.
-  const fast = await openWindow({ ...shell, path: '/preferences?delay=100' })
-  await expect(fast.getByRole('textbox', { name: 'Your name' })).toBeVisible()
-  const fastSearch = findBox(fast)
-  const fastMessages = fast.getByRole('region', { name: 'Messages' })
-  await fastSearch.click()
-  await fastSearch.fill('Retired')
-  await fastSearch.press('Enter')
-  await expect(heading(fast, 'Crew')).toBeVisible()
-  await expect(fast.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
-  await expect(fastMessages).not.toContainText('Nobody is retired right now.')
-
-  // 1,500 ms late: stays quiet while loading, focuses once loaded, and gives up if the user types first.
-  const slow = await openWindow({ ...shell, path: '/preferences?delay=1500' })
+test('in the real Shell: late-loading pages focus the found setting without false missing messages, give up on input, and report missing once loaded', async ({ openWindow }) => {
+  const slow = await openWindow({ ...shell, path: '/preferences?delay=600' })
   await expect(slow.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
   const slowSearch = findBox(slow)
   const slowMessages = slow.getByRole('region', { name: 'Messages' })
@@ -525,7 +508,6 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await slowSearch.press('Enter')
   await expect(heading(slow, 'Crew')).toBeVisible()
   await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
-  await slow.waitForTimeout(400)
   await expect(slowMessages).not.toContainText('Nobody is retired right now.')
   await expect(slow.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
   await expect(slowMessages).not.toContainText('Nobody is retired right now.')
@@ -542,8 +524,8 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await expect(slowSearch).toBeFocused()
   await expect(slowMessages).not.toContainText('isn’t on this page')
 
-  // 1,500 ms late and truly missing: stays quiet while loading, says missing only after loaded.
-  const missing = await openWindow({ ...shell, path: '/preferences?delay=1500&settings=empty' })
+  // Truly missing: stays quiet while loading, says missing only after loaded.
+  const missing = await openWindow({ ...shell, path: '/preferences?delay=600&settings=empty' })
   await expect(missing.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
   const missingSearch = findBox(missing)
   const missingMessages = missing.getByRole('region', { name: 'Messages' })
@@ -552,7 +534,6 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await missingSearch.press('Enter')
   await expect(heading(missing, 'Crew')).toBeVisible()
   await expect(missing.locator('main [aria-busy="true"]')).toBeVisible()
-  await missing.waitForTimeout(400)
   await expect(missingMessages).not.toContainText('Nobody is retired right now.')
   await expect(missing.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 5_000 })
   await expect(missingMessages).toContainText('Nobody is retired right now.')

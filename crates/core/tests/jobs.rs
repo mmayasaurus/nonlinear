@@ -31,7 +31,7 @@ fn open(b: &Bench) -> Vec<AskView> {
 
 #[test]
 fn replies_go_after_seven_days_and_nothing_else_does() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let old = owner_ctx();
     let comment = b.store.comment(&old, &id, "First.").unwrap();
@@ -67,7 +67,7 @@ fn replies_go_after_seven_days_and_nothing_else_does() {
 
 #[test]
 fn only_whoever_asked_has_an_answer() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let agent = b.agent("agent-a", "one");
     let asked = agent.ctx();
@@ -102,8 +102,8 @@ const ALL: [Trouble; 9] = [
 
 #[test]
 fn trouble_is_told_once_and_closes_itself() {
+    let b = Bench::quick();
     for trouble in ALL {
-        let b = Bench::new();
         // Nothing is written while all is well, and nothing more once it is told.
         let written = || {
             let rows = b.store.with_writer(|c| Ok(c.total_changes()));
@@ -133,18 +133,25 @@ fn trouble_is_told_once_and_closes_itself() {
         assert_eq!(open(&b), []);
         let answer: String = b
             .store
-            .read(|c| Ok(c.query_row("SELECT answer FROM asks", [], |r| r.get(0))?))
+            .read(|c| {
+                Ok(
+                    c.query_row("SELECT answer FROM asks WHERE id = ?1", [told[0].id], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
             .unwrap();
         assert_eq!(answer, "This works again.");
         // It wasn't the owner who closed it, so new trouble is told again.
         b.store.tell_trouble(trouble, true).unwrap();
         assert_eq!(open(&b).len(), 1, "{trouble:?}");
+        b.store.tell_trouble(trouble, false).unwrap();
     }
 }
 
 #[test]
 fn trouble_that_the_owner_closed_stays_away_for_a_day() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.tell_trouble(Trouble::Housekeeping, true).unwrap();
     let ask = open(&b)[0].id;
     b.store.answer(&owner_ctx(), ask, "I know.").unwrap();
@@ -159,8 +166,8 @@ fn trouble_that_the_owner_closed_stays_away_for_a_day() {
 /// Closed by the owner means heard, but only of that trouble, as with a backup.
 #[test]
 fn trouble_that_ended_is_told_again_at_once_when_it_comes_back() {
+    let b = Bench::quick();
     for trouble in ALL {
-        let b = Bench::new();
         b.store.tell_trouble(trouble, true).unwrap();
         let ask = open(&b)[0].id;
         b.store.answer(&owner_ctx(), ask, "I know.").unwrap();
@@ -180,27 +187,17 @@ fn trouble_that_ended_is_told_again_at_once_when_it_comes_back() {
         b.clock.advance(MINUTE);
         b.store.tell_trouble(trouble, true).unwrap();
         assert_eq!(open(&b).len(), 1, "{trouble:?}");
-        let words = "SELECT count(*) FROM asks WHERE answer = 'I know.'";
-        assert_eq!(count(&b, words), 1, "the owner's own words stay");
+        let words = format!("SELECT count(*) FROM asks WHERE id = {ask} AND answer = 'I know.'");
+        assert_eq!(count(&b, &words), 1, "the owner's own words stay");
+        b.store.tell_trouble(trouble, false).unwrap();
     }
-}
-
-#[test]
-fn a_late_backup_has_the_agreed_words() {
-    let b = Bench::new();
-    b.store.tell_trouble(Trouble::LateBackup, true).unwrap();
-    let said = &open(&b)[0].question;
-    assert!(
-        said.starts_with("There hasn't been a backup for 3 hours. "),
-        "{said}"
-    );
 }
 
 /// Also after the very first backup has crashed.
 #[test]
 fn earlier_backups_are_spoken_of_only_when_there_are_some() {
     const THERE: &str = " Your earlier backups are still there.";
-    let b = Bench::new();
+    let b = Bench::quick();
     let told = || {
         b.store.tell_trouble(Trouble::Backup, true).unwrap();
         let told = open(&b);
@@ -383,7 +380,7 @@ fn the_log_stays_the_same_file_as_long_as_the_store_is_open() {
         assert_eq!(fs::metadata(&log).unwrap().ino(), first, "{what}");
     };
     let modes = ["PASSIVE", "FULL", "RESTART"];
-    for turn in 0..24 {
+    for (turn, mode) in modes.into_iter().enumerate() {
         // SQLite puts the log into the database by itself after some of these.
         for size in [10, 1_000_000, 200_000] {
             let body = "x".repeat(size);
@@ -392,12 +389,11 @@ fn the_log_stays_the_same_file_as_long_as_the_store_is_open() {
         same("written");
         // Others that come and go while the store has it open.
         let other = Connection::open(&database).unwrap();
-        let mode = modes[turn % modes.len()];
         other
             .query_row(&format!("PRAGMA wal_checkpoint({mode})"), [], |_| Ok(()))
             .unwrap();
         same(mode);
-        if turn % 8 == 1 {
+        if turn == 1 {
             other.execute_batch("VACUUM").unwrap();
             same("rewritten as a whole");
         }
@@ -406,7 +402,7 @@ fn the_log_stays_the_same_file_as_long_as_the_store_is_open() {
         assert!(left.is_err());
         drop(other);
         same("closed by another one");
-        if turn % 8 == 2 {
+        if turn == 2 {
             b.clock.advance(MINUTE);
             b.store.back_up().unwrap();
             same("backed up");

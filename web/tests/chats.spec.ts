@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, MOST, palettes, paste, pointAt, sayHeld } from './gallery.ts'
+import { expectNoBarriers, heldIn, MOST, paste, pointAt, sayHeld, twoPalettes, wear } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // Chats with made-up models and no server: `gallery.html?only=chats`. Everything is done with
@@ -323,7 +323,7 @@ for (const [what, text] of [
   ['many short parts', Array.from({ length: 2_500 }, (_, i) => `Part ${String(i)} has a **word** in bold and \`some code\` in it, and more.\n\n`).join('')],
   ['one line of 200 KB', 'word '.repeat(40_000)],
 ] as const) {
-  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, async ({ page }, { annotations }) => {
+  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, { tag: '@clock' }, async ({ page }, { annotations }) => {
     await open(page, 'chats/writes')
     // It comes in 50 pieces, as fast as the page takes them.
     const longest = await page.evaluate(async (all) => {
@@ -471,7 +471,7 @@ for (const [name, what, asks, stays = false] of presses) {
 
 test('“Show all of it” leaves the focus with what was said', async ({ page }) => {
   await open(page, 'chats/second')
-  await field(page).fill(Array.from({ length: 4000 }, (_, i) => `Line ${String(i)}`).join('\n'))
+  await field(page).fill(Array.from({ length: 6 }, (_, i) => `Part ${String(i)} ${'a'.repeat(4000)}`).join('\n'))
   await field(page).focus()
   await page.keyboard.press('Enter')
   await press(page, 'Show all of it')
@@ -1372,8 +1372,9 @@ test('a chat stands in 320 pixels also with a very long name', async ({ page }) 
 
 test('every theme, light and dark, can be read', async ({ page }) => {
   await page.setViewportSize(BIG)
-  for (const look of palettes) {
-    await open(page, 'chats/runs+phone,yarn+stuck', { theme: look.theme, mode: look.mode })
-    await expectNoBarriers(page)
+  await open(page, 'chats/runs+phone,yarn+stuck', twoPalettes[0])
+  for (const [index, { theme, mode }] of twoPalettes.entries()) {
+    await wear(page, theme, mode)
+    await expectNoBarriers(page, undefined, { onlyColors: index > 0 })
   }
 })

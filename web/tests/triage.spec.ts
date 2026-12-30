@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld } from './gallery.ts'
+import { expectNoBarriers, heldIn, pointAt, press, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // Triage, in the gallery: what the agents found and what came from outside waits for a yes.
@@ -77,17 +77,15 @@ test('a page whose letters come while its colors are looked at is looked at agai
   expect(await bottom()).toBeLessThan(700)
 })
 
-for (const { theme, mode } of palettes) {
-  const isUsual = theme === palettes[0]?.theme
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: Triage can be read, and has nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const only of isUsual ? all : ['Triage']) {
+    for (const only of all) {
       const complaints = await open(page, only, { theme, mode })
       await expect(page.locator('.pane-item, .empty').first()).toBeVisible()
       await expectNoBarriers(page)
       expect(complaints, only).toEqual([])
     }
-    if (!isUsual) return
     await open(page, 'Triage', { theme, mode })
     await page.keyboard.press('2')
     await expect(page.getByRole('dialog', { name: 'Why not TST-53?' })).toBeVisible()

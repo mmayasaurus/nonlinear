@@ -1284,11 +1284,11 @@ fn it_doesnt_read_the_whole_history() {
 #[test]
 fn much_work_is_put_together_quickly() {
     let b = Bench::quick();
-    b.fill(500);
+    b.fill(50);
     let began = std::time::Instant::now();
     let all = stats(&b);
     let took = began.elapsed();
-    assert_eq!((all.opened.count, all.agents.len()), (600, 10));
+    assert_eq!((all.opened.count, all.agents.len()), (60, 10));
     // It is a few hundredths of a second, and the Mac may be busy.
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }

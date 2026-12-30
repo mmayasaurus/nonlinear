@@ -21,6 +21,8 @@ use crate::words::words_tests::notice;
 struct Noted {
     did: Mutex<Vec<String>>,
     chosen: Option<PathBuf>,
+    /// What the owner presses in a dialog of the Mac.
+    answers: Mutex<Option<Answer>>,
 }
 
 impl Noted {
@@ -65,6 +67,10 @@ impl Outside for Noted {
         self.note(format!("folder {why}"));
         self.chosen.clone()
     }
+    fn choose_file(&self, why: &str) -> Option<PathBuf> {
+        self.note(format!("file {why}"));
+        self.chosen.clone()
+    }
     fn choose_place(&self, name: &str) -> Option<PathBuf> {
         self.note(format!("place {name}"));
         self.chosen.clone()
@@ -88,6 +94,11 @@ impl Front for Noted {
     }
     fn quit(&self) {
         self.note("quit");
+    }
+    fn asks(&self, question: Question) -> Option<Answer> {
+        let buttons = [Some(question.first), question.second];
+        self.note(format!("asks {} {buttons:?}", question.text));
+        *self.answers.lock().unwrap()
     }
     fn look_inside(&self, copy: Opened) -> Result<(), String> {
         self.note(format!("look inside {} {}", copy.port, copy.of));
@@ -350,6 +361,34 @@ fn only_the_everyday_app_starts_at_login() {
     assert_eq!(test.mac.at_login(None), Ok(false));
     assert!(test.mac.at_login(Some(true)).unwrap_err().contains("test"));
     assert!(test.did().is_empty());
+}
+
+#[test]
+fn only_the_button_that_says_yes_is_a_yes() {
+    let b = bench(true, Some("chosen"));
+    for (answer, yes) in [
+        (None, false),
+        (Some(Answer::First), false),
+        (Some(Answer::Second), true),
+    ] {
+        *b.noted.answers.lock().unwrap() = answer;
+        assert_eq!(b.mac.yes("It opens something.", "Allow"), yes);
+    }
+    // Return presses the first one.
+    let asked = r#"asks It opens something. [Some("Cancel"), Some("Allow")]"#;
+    assert_eq!(b.did(), [asked, asked, asked]);
+    let test = bench(false, None);
+    assert!(!test.mac.yes("It opens something.", "Allow"));
+    assert!(test.did()[0].contains("a copy of Nonlinear for tests"));
+}
+
+#[test]
+fn a_file_is_chosen_in_the_macs_own_window() {
+    let b = bench(true, Some("chosen"));
+    let chosen = b.mac.pick_file("Which file?").unwrap();
+    assert_eq!(chosen, b.dir.path().join("chosen"));
+    assert_eq!(bench(true, None).mac.pick_file("Which file?"), None);
+    assert_eq!(b.did(), ["file Which file?"]);
 }
 
 #[test]

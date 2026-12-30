@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, pointAt, sayHeld, twice } from './gallery.ts'
+import { expectNoBarriers, palettes, pointAt, sayHeld, twice, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff, expectWellMade } from './well-made.ts'
 
 // "Who is there" and what belongs to it, with made-up agents and no server: `gallery.html?only=there`.
@@ -97,7 +97,7 @@ const states: [name: string, hash: string, look: Record<string, string>, does?: 
     await expect(dialog(page)).toContainText('Goes back, 5')
   }],
 ]
-const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 for (const [name, hash, look, does] of states) {
   test(`${name}: it can be read in light and dark, and nothing complains`, async ({ page }) => {
     test.slow() // axe looks several times

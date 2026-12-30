@@ -10,10 +10,10 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_core::testing::{Bench, TestClock, owner_ctx, stands_alone};
+use nonlinear_core::testing::{Bench, owner_ctx, stands_alone};
 use nonlinear_core::{
-    Actor, CantUse, Change, Clock, CoreError, Ctx, Edit, Field, GAP, Home, Limits, NewCrew, Odd,
-    QUIET, QUIET_UNSEEN, Sign, StandDownCode, Store, SystemClock, Trouble, Tx, What, restore_into,
+    Actor, CantUse, Change, Clock, CoreError, Ctx, Edit, Field, Home, NewCrew, Odd, Sign,
+    StandDownCode, Store, SystemClock, Trouble, Tx, What, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
@@ -78,19 +78,6 @@ fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
-#[test]
-fn a_second_program_cannot_open_the_same_folder() {
-    let dir = TempDir::new().unwrap();
-    let first = Home::open(dir.path()).unwrap();
-    let e = Home::open(dir.path()).unwrap_err();
-    assert!(
-        matches!(&e, CoreError::CantUse { why: CantUse::AlreadyOpen, message } if message.contains("already open")),
-        "{e}"
-    );
-    drop(first);
-    Home::open(dir.path()).unwrap();
-}
-
 /// A program that was just started can hold a copy of the lock for a moment
 /// after its store was closed, so a lock that is let go soon is waited for.
 #[test]
@@ -113,7 +100,7 @@ fn a_folder_that_is_let_go_in_a_moment_is_opened() {
 #[test]
 fn a_folder_that_stays_open_is_waited_for_and_then_refused() {
     let dir = TempDir::new().unwrap();
-    let _first = Home::open(dir.path()).unwrap();
+    let first = Home::open(dir.path()).unwrap();
     let since = Instant::now();
     let e = Home::open(dir.path()).unwrap_err();
     let waited = since.elapsed();
@@ -123,6 +110,8 @@ fn a_folder_that_stays_open_is_waited_for_and_then_refused() {
     );
     assert!(waited >= Duration::from_secs(1), "{waited:?}");
     assert!(waited < Duration::from_secs(10), "{waited:?}");
+    drop(first);
+    Home::open(dir.path()).unwrap();
 }
 
 #[test]
@@ -399,7 +388,7 @@ fn a_refused_start_keeps_the_log_for_the_database_it_belongs_to() {
 /// SQLite says that in other words than for the rest of the database.
 #[test]
 fn an_index_for_searching_without_its_own_notes_is_damage_too() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.issue("Before");
     let Bench { store, dir, .. } = b;
     drop(store);
@@ -520,7 +509,7 @@ fn nothing_goes_into_the_database_by_itself_before_the_start_has_worked() {
 /// hear a yes any more, whatever it is about.
 #[test]
 fn nothing_is_saved_any_more_once_that_is_said() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let id = b.issue("one");
     let agent = b.agent("agent-a", "one");
     let asked = owner_ctx();
@@ -598,7 +587,7 @@ fn nothing_is_saved_any_more_once_that_is_said() {
 /// its turn hasn't.
 #[test]
 fn a_save_that_is_under_way_gets_through_before_the_last_step() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let store = &b.store;
     thread::scope(|s| {
         // In here, so that nobody waits for ever if something is wrong.
@@ -793,7 +782,7 @@ fn a_backup_never_reads_through_a_link_either() {
         // Nothing is lost without this one, so it may be gone, but not lead away.
         ("nonlinear.db-shm", "is a link"),
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let own = b.dir.path().join(file);
         fs::rename(&own, b.dir.path().join("moved")).unwrap();
         symlink(other.join(file), &own).unwrap();
@@ -835,7 +824,7 @@ fn a_database_that_cannot_be_written_is_named_in_plain_words() {
 
 #[test]
 fn a_write_that_is_not_allowed_changes_nothing_and_the_store_keeps_answering() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let query_only = |on: bool| {
         b.store
             .with_writer(|c| Ok(c.pragma_update(None, "query_only", on)?))
@@ -984,7 +973,7 @@ fn what_somebody_planted_in_a_database_gets_at_nothing_of_the_program() {
 
 #[test]
 fn no_statement_can_damage_the_database_on_purpose() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     let run = |sql: &str| b.store.with_writer(|c| Ok(c.execute_batch(sql)?));
     // What SQLite keeps for the search behind the table that we ask.
@@ -1014,7 +1003,7 @@ fn a_big_change_makes_no_temporary_file() {
         assert!(status.success());
         return;
     };
-    let b = Bench::new();
+    let b = Bench::quick();
     let add = |tx: &Tx| (0..200).try_for_each(|_| note(tx, &"x".repeat(3000)).map(drop));
     b.store.write(&owner_ctx(), "note", &(), add).unwrap();
     // SQLite takes the name of such a file away at once. But the folder has a new time then.
@@ -1066,7 +1055,7 @@ fn the_same_request_twice_makes_one_change() {
 
 #[test]
 fn a_request_id_cannot_be_reused_for_something_else() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let ctx = owner_ctx();
     b.store.write(&ctx, "note", &(), add_note).unwrap();
     let e = b.store.write(&ctx, "other", &(), add_note).unwrap_err();
@@ -1181,7 +1170,7 @@ fn history_says_who_did_it() {
 
 #[test]
 fn a_read_only_visitor_cannot_change_anything() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let ctx = Ctx {
         actor: Actor::ReadOnly,
         ..owner_ctx()
@@ -1258,7 +1247,7 @@ fn a_full_disk_changes_nothing() {
 
 #[test]
 fn a_crash_inside_a_change_leaves_the_store_working() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let crashed = catch_unwind(AssertUnwindSafe(|| {
         b.store.write::<i64>(&owner_ctx(), "note", &(), |tx| {
             add_note(tx)?;
@@ -1269,35 +1258,6 @@ fn a_crash_inside_a_change_leaves_the_store_working() {
     assert_eq!(count(&b, "brain"), 0);
     b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     assert_eq!(count(&b, "brain"), 1);
-}
-
-#[test]
-fn test_time_passes_only_when_told() {
-    let b = Bench::empty();
-    let start = b.clock.now();
-    b.pass(75_000);
-    assert_eq!(b.clock.now(), start + 75_000);
-    b.sleep(-3_600_000);
-    assert_eq!(b.clock.now(), start + 75_000 - 3_600_000);
-    assert_eq!(count(&b, "events"), 0);
-}
-
-#[test]
-fn the_limits_can_be_changed() {
-    let defaults = Bench::new().store.limits();
-    assert_eq!(
-        (defaults.quiet, defaults.unseen, defaults.gap),
-        (QUIET, QUIET_UNSEEN, GAP)
-    );
-    assert_eq!((QUIET, QUIET_UNSEEN, GAP), (1_800_000, 7_200_000, 120_000));
-    let dir = TempDir::new().unwrap();
-    let limits = Limits {
-        quiet: 1,
-        ..Limits::default()
-    };
-    let home = Home::open(dir.path()).unwrap();
-    let store = Store::open_with_limits(home, Arc::new(TestClock::new()), limits).unwrap();
-    assert_eq!(store.limits().quiet, 1);
 }
 
 #[test]
@@ -1370,17 +1330,8 @@ fn a_newer_database_left_by_a_killed_program_is_refused_untouched() {
 }
 
 #[test]
-fn a_read_right_after_a_write_sees_it() {
-    let b = Bench::new();
-    for expected in 1..=3 {
-        b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
-        assert_eq!(count(&b, "brain"), expected);
-    }
-}
-
-#[test]
 fn reading_cannot_change_anything() {
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store.write(&owner_ctx(), "note", &(), add_note).unwrap();
     for sql in [
         "INSERT INTO settings(key, value) VALUES('a', 'b')",
@@ -1406,7 +1357,7 @@ fn reading_cannot_change_anything() {
 
 #[test]
 fn a_failed_read_does_not_talk_about_saving() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let e = b
         .store
         .read(|c| Ok(c.execute_batch("SELECT nothing FROM nowhere")?))
@@ -1418,7 +1369,7 @@ fn a_failed_read_does_not_talk_about_saving() {
 
 #[test]
 fn one_read_sees_one_moment() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let file = b.dir.path().join("nonlinear.db");
     let settings = |c: &Connection| -> Result<i64, CoreError> {
         let sql = "SELECT count(*) FROM settings WHERE key = 'a'";

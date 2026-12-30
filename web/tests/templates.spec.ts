@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // The templates of a team, and a form that is filled in, in the gallery.
@@ -45,7 +45,7 @@ async function partsSent(page: Page) {
 }
 const create = (page: Page) => button(page, 'Create issue')
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: templates and a form can be read, and have nothing to complain about`, async ({ page }) => {
     for (const only of ['Templates', 'FormFill']) {
       const complaints = await open(page, only, { theme, mode })

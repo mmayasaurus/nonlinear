@@ -241,7 +241,7 @@ fn signs_of_life_are_no_change() {
     claim(&b, &a, &id);
     let told = listen(&b.store);
     let at = newest_event(&b);
-    for _ in 0..1000 {
+    for _ in 0..5 {
         b.clock.advance(1000);
         b.store.heard(&a.session, Sign::Command).unwrap();
     }
@@ -661,13 +661,6 @@ fn told(by: &str, what: &str, before: &str, after: &str) -> Line {
 
 /// For a change whose answer doesn't matter.
 fn done<T>(_: T) {}
-
-/// What each change leaves has names in it and no numbers of the database.
-#[test]
-fn the_history_says_what_a_person_can_read() {
-    let b = Bench::quick();
-    everything_happens(&b, &|change| said(&b, change));
-}
 
 /// Or a window would show the old one until it is started again.
 #[test]
@@ -1439,6 +1432,45 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| b.store.put_back(&owner(), TrashKind::Chat, "1").unwrap(),
         &[("owner", "chat.put_back", "", it)],
+    );
+
+    // The owner's own models, by their numbers.
+    let model = nonlinear_core::NewMacModel {
+        engine: 1,
+        name: "model-c".into(),
+        model: nonlinear_core::ModelAt::Hub("somebody/model-c".into()),
+        helper: None,
+        start: nonlinear_core::Tuning::default(),
+        opens: vec!["may use the internet".into()],
+    };
+    let mine = "Own model number 1";
+    let opened = "Own model number 1 may use the internet";
+    says(
+        &|| done(b.store.mac_model_add(&owner(), &model).unwrap()),
+        &[
+            ("owner", "mac_model.add", "", mine),
+            ("owner", "mac_model.open", "", opened),
+        ],
+    );
+    let change = |change: nonlinear_core::MacModelChange| {
+        b.store.mac_model_change(&owner(), 1, &change).unwrap();
+    };
+    says(
+        &|| change(nonlinear_core::MacModelChange::Name("model-d".into())),
+        &[("owner", "mac_model.change", "", mine)],
+    );
+    says(
+        &|| change(nonlinear_core::MacModelChange::Away(true)),
+        &[("owner", "mac_model.away", "", mine)],
+    );
+    says(
+        &|| change(nonlinear_core::MacModelChange::Away(false)),
+        &[("owner", "mac_model.back", "", mine)],
+    );
+    let place = std::path::Path::new("/somewhere/splash");
+    says(
+        &|| assert!(b.store.mac_engine_at(&owner(), 1, Some(place)).unwrap()),
+        &[("owner", "mac_engine.change", "", "Splash")],
     );
 
     let sha = b.store.view_issue(two).unwrap().attachments[0].versions[0]

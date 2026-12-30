@@ -79,10 +79,19 @@
     right: 12px;
     z-index: 1;
 
+    &:has([data-guide-sign]) {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
     & ~ .dialog-head,
     .dialog-head:has(+ &) {
       padding-right: 52px;
     }
+  }
+
+  .dialog-head:has(+ .dialog-close [data-guide-sign]) {
+    padding-right: 90px;
   }
 
   .dialog-body {

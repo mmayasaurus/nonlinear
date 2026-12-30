@@ -1,6 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
@@ -36,23 +35,28 @@ function answers(nonlinear: Nonlinear, count: number, { session = 'session-1', a
 const isCounting = async (nonlinear: Nonlinear) => (await nonlinear.call({ window: { tokens: { days: 7 } } })).is_counting
 
 test.describe('AI plans', () => {
-  test('what a program once said about its limits stands there with its time', async ({ nonlinear, openWindow }) => {
-    // Nobody asks the programs yet, so the reading is put into the database by hand.
+  test('one model group can be used up while another still has room', async ({ nonlinear, openWindow }) => {
     await nonlinear.stop()
-    const data = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
-    const [now, hour] = [Date.now(), 60 * 60_000]
-    data.prepare('INSERT INTO limit_readings(account, name, used, window_minutes, full_again, at) VALUES(?, ?, ?, ?, ?, ?)')
-      .run('claude', '5 hours', 35, 300, now + 2 * hour, now - 20 * 60_000)
-    data.close()
+    const home = join(nonlinear.folder, '../home')
+    mkdirSync(home, { recursive: true })
+    const reset = new Date(Date.now() + 2 * 60 * 60_000).toISOString()
+    writeFileSync(join(home, 'usage.json'), JSON.stringify({ groups: [
+      { name: 'Anthropic and OpenAI', window: 'weekly', remaining_fraction: 0.65 },
+      { name: 'Gemini', window: '5h', remaining_fraction: 0, reset_time: reset },
+    ] }))
     await nonlinear.startAgain()
-    const page = await openWindow({ path: '/usage' })
-    const plan = page.locator('.plan').first()
-    await expect(plan).toContainText('5 hours')
-    await expect(plan).toContainText('35% used')
-    await expect(plan).toContainText('Full again')
-    await expect(page.locator('.usage-asked')).toContainText('Asked 20 min')
-    await expect(page.getByText('Your plan has room.')).toBeVisible()
-    await expect(page.getByText('Nonlinear can’t ask Codex how much is left.')).toBeVisible()
+    const page = await openWindow({ path: '/usage', size: 'least' })
+    const plan = page.locator('.plan').filter({ has: heading(page, 'Antigravity') })
+    const limits = plan.locator('.limit')
+    await expect(limits).toHaveCount(2)
+    await expect(limits.first()).toContainText('Gemini')
+    await expect(limits.first()).toContainText('Used up')
+    await expect(limits.first()).toContainText('Full again')
+    await expect(limits.last()).toContainText('65% left')
+    await expect(limits.last().locator('rect')).toHaveAttribute('width', '35%')
+    await expect(page.locator('.usage-now')).not.toContainText('Antigravity is used up')
+    await expect(button(page, 'Ask again')).toHaveAttribute('aria-disabled', 'true')
+    await expectWellMade(page)
   })
 
   test('counting is turned on by the keyboard, grows by itself in each window, and is stopped again', async ({ nonlinear, openWindow }) => {
@@ -61,7 +65,7 @@ test.describe('AI plans', () => {
     await expect(heading(page, 'Usage and stats')).toBeVisible()
     await expect(page.getByText('Nobody can say how much is left.')).toBeVisible()
     await expect(page.getByText('Nonlinear can’t ask Claude how much is left.')).toBeVisible()
-    // Nobody can be asked yet, so nothing offers it.
+    // This home has session files but no program to ask.
     await expect(button(page, /Ask again/)).toHaveCount(0)
     await expect(tokens(page)).toContainText('Nothing is counted yet')
     await expect(tokens(page)).toContainText('~/.claude/projects')
@@ -490,7 +494,7 @@ test.describe('the page of a file', () => {
       await route.continue()
     })
     for (const name of ['Save as…', 'Open', 'Show in Finder']) {
-      await button(page, name).focus()
+      await page.getByRole('button', { name, exact: true }).focus()
       await page.keyboard.press('Enter')
       await page.keyboard.press('Enter')
     }
