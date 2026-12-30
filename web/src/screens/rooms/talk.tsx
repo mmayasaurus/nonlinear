@@ -35,6 +35,10 @@ import './rooms.css'
 /** What was said in a room, and the line to write in. It is the same in the list of rooms, in the
     tab of a project and beside anything else: `small` for a narrow column. */
 export function RoomTalk(props: TalkProps & { small?: boolean }) {
+  return <RoomTalkOf key={roomKey(props.here.room)} {...props} />
+}
+
+function RoomTalkOf(props: TalkProps & { small?: boolean }) {
   const { here, others, page, writing, saying, files, off, small = false } = props
   const field = useRef<HTMLTextAreaElement>(null)
   const [toField] = useState(() => () => field.current)
@@ -57,10 +61,10 @@ export function RoomTalk(props: TalkProps & { small?: boolean }) {
         small={small}
         onAddFiles={props.onAddFiles}
         onLeaveOut={props.onLeaveOut}
-        onSay={(text, names, then) => {
+        onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          props.onSay({ room: here.room, text, names: all, answers: null }, then)
+          props.onSay({ room: here.room, text, names: all, answers: null }, going, then)
         }}
       />
     </section>
@@ -115,7 +119,7 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
           <ol ref={list} className="room-lines">
             {page?.lines.length === 0 && circle === null && <NothingYet name={here.name} isEveryone={here.room === 'everyone'} />}
             {withDays(shown).map(({ day, at, entry }, i) => (
-              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} onToggled={toggled} />
+              <DayAndEntry key={entry.key} day={day} at={at} isFrom={i === 0 && isWhole && typeof here.room === 'object' && 'issue' in here.room} entry={entry} {...props} toBox={toBox} onToggled={toggled} />
             ))}
             {circle && !hasLater && <Circle key={`${roomKey(circle.room)} ${String(circle.at)}`} circle={circle} toField={toField} off={off} leaving={props.leaving} onLeave={props.onLeaveCircle} />}
           </ol>
@@ -197,6 +201,8 @@ function NothingYet({ name, isEveryone }: { name: string; isEveryone: boolean })
 // ---------- One line ----------
 
 type OneProps = Omit<TalkProps, 'page' | 'circle' | 'saying' | 'files'> & {
+  /** This room's own scroll box, for returning focus from a menu. */
+  toBox: () => HTMLElement | null
   /** A talk has just opened or folded by a press. */
   onToggled: () => void
 }
@@ -271,6 +277,11 @@ interface TalkOfProps extends OneProps {
   answers: readonly SaidView[]
 }
 
+interface SettleAction {
+  isBusy: boolean
+  onSettle: () => void
+}
+
 /** A message with the answers below it. A settled one is one line, until somebody opens it. */
 function Talk({ said, answers, ...props }: TalkOfProps) {
   const { settling, onSettle, onToggled, off } = props
@@ -286,7 +297,6 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   const id = useId()
   const key = saidKey(said.id)
   const sending = settling[key]
-  const inside = <Messages said={said} answers={answers} {...props} />
   const settle = (settled: boolean, then: () => void) => { onSettle(said.id, settled, then) }
   /** What is there after a talk was settled or opened: the button that does the opposite. */
   const goesOn = () => line.current?.querySelector<HTMLElement>('.room-settled-line, .room-again button') ?? line.current
@@ -294,8 +304,7 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
   if (said.settled === null) {
     return (
       <li ref={line} data-key={key} className="room-talk-of" tabIndex={-1}>
-        {inside}
-        {said.opened_again && <Again key={said.opened_again.at} said={said} opened={said.opened_again} sending={sending} off={off} returnTo={goesOn} onSettle={(then) => { settle(true, then) }} />}
+        <OpenTalk said={said} answers={answers} sending={sending} returnTo={goesOn} onSettleTalk={(then) => { settle(true, then) }} {...props} />
         <Refused what="Not settled.">{sending?.refused}</Refused>
       </li>
     )
@@ -313,13 +322,32 @@ function Talk({ said, answers, ...props }: TalkOfProps) {
         {isOpen && <OpenAgain sending={sending} off={off} returnTo={goesOn} onOpen={(then) => { settle(false, then) }} />}
       </div>
       <Refused what="Not opened.">{sending?.refused}</Refused>
-      {isOpen && <div id={id} className="room-settled-all">{inside}</div>}
+      {isOpen && <div id={id} className="room-settled-all"><Messages said={said} answers={answers} returnTo={goesOn} {...props} /></div>}
     </li>
   )
 }
 
 /** Nothing is on its way. */
 const still: Sending = { isSaving: false, refused: undefined }
+
+function OpenTalk({
+  said,
+  answers,
+  sending = still,
+  returnTo,
+  onSettleTalk,
+  ...props
+}: TalkOfProps & { sending: Sending | undefined; returnTo: () => HTMLElement | null; onSettleTalk: (then: () => void) => void }) {
+  const { isBusy, isOwn: isTheirs, send } = useSentOnce(sending)
+  const box = useGoesAway<HTMLDivElement>(returnTo, isTheirs)
+  const settle: SettleAction = { isBusy, onSettle: () => { if (!isBusy) send(onSettleTalk) } }
+  return (
+    <div ref={box}>
+      <Messages said={said} answers={answers} settle={settle} returnTo={returnTo} {...props} />
+      {said.opened_again && <Again key={said.opened_again.at} said={said} opened={said.opened_again} isBusy={isBusy} off={props.off} onSettle={settle.onSettle} />}
+    </div>
+  )
+}
 
 interface SettlesProps {
   sending: Sending | undefined
@@ -337,15 +365,13 @@ function OpenAgain({ sending = still, off, returnTo, onOpen }: SettlesProps & { 
   )
 }
 
-function Again({ said, opened, sending = still, off, returnTo, onSettle }: SettlesProps & { said: SaidView; opened: NonNullable<SaidView['opened_again']>; onSettle: (then: () => void) => void }) {
-  const { isBusy, isOwn: isTheirs, send } = useSentOnce(sending)
-  const box = useGoesAway<HTMLDivElement>(returnTo, isTheirs)
+function Again({ said, opened, isBusy, off, onSettle }: { said: SaidView; opened: NonNullable<SaidView['opened_again']>; isBusy: boolean; off: string | undefined; onSettle: () => void }) {
   const now = useNow()
   const had = opened.settled_by === 'owner' ? 'You' : opened.settled_by
   const by = opened.by === 'owner' ? 'you' : opened.by
   return (
-    <div ref={box} className={isOwn(said) ? 'room-again room-again-own' : 'room-again'}>
-      <Note icon="undo" color="acc" right={<Button look="text" isPending={isBusy} off={off} onPress={() => { send(onSettle) }}>Settle it</Button>}>
+    <div className={isOwn(said) ? 'room-again room-again-own' : 'room-again'}>
+      <Note icon="undo" color="acc" right={<Button look="text" isPending={isBusy} off={off} onPress={onSettle}>Settle it</Button>}>
         <Words>{`${had} had settled this. It is open again since ${by} ${opened.by_answer ? 'answered' : 'opened it'} ${atTime(opened.at, now)}.`}</Words>
       </Note>
     </div>
@@ -362,15 +388,15 @@ function Note({ icon, mark, color = 'mut', right, children }: { icon?: IconName;
   )
 }
 
-function Messages({ said, answers, ...props }: TalkOfProps) {
+function Messages({ said, answers, settle, returnTo, ...props }: TalkOfProps & { settle?: SettleAction; returnTo?: () => HTMLElement | null }) {
   return (
     <>
-      <Message said={said} {...props} />
+      <Message said={said} settle={settle} returnTo={returnTo} {...props} />
       {answers.length > 0 && (
         <ol className={isOwn(said) ? 'room-answers room-answers-own' : 'room-answers'}>
           {answers.map((one) => (
             <li key={saidKey(one.id)} data-key={saidKey(one.id)}>
-              <Message said={one} isAnswer {...props} />
+              <Message said={one} isAnswer returnTo={returnTo} {...props} />
             </li>
           ))}
         </ol>
@@ -396,31 +422,29 @@ function AnsweredBelow({ said, answers, here, others, onCopyLine }: TalkOfProps)
   )
 }
 
-function Message({ said, isAnswer = false, ...props }: OneProps & { said: SaidView; isAnswer?: boolean }) {
+function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProps & { said: SaidView; isAnswer?: boolean; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
   const { here, others, issue, fileHref, madeHref } = props
   const { by, at, text, outside, files, became } = said
   const all = [...here.agents, ...others]
   const nameOf = (one: NamedView) => all.find(({ id }) => id === one.to)?.name
   // What the core says about who is named. The words in the text can be anything.
   const names = said.names.map((one) => ('object' === typeof one.who ? nameOf(one) : nameSaid(one.who, undefined, issueOf({ here })))).filter((name) => name !== undefined)
-  const words = <Markdown text={text} outside={outside} names={names} />
-  const below = (
-    <>
-      {files.length > 0 && (
-        <div className="room-files">
-          {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}
-        </div>
-      )}
-      {became.map((made) => <Made key={JSON.stringify(made)} made={made} isOwn={isOwn(said)} issue={issue} href={madeHref(made)} />)}
-    </>
+  const hasWords = text !== '' || files.length === 0
+  const words = hasWords ? <Markdown text={text} outside={outside} names={names} /> : null
+  const attached = files.length > 0 && (
+    <div className="room-files">
+      {files.map((file) => <OneFile key={`${String(file.id)} ${String(file.version)}`} file={file} note="Open it here" href={fileHref(file)} />)}
+    </div>
   )
-  const more = <More said={said} {...props} />
+  const made = became.map((one) => <Made key={JSON.stringify(one)} made={one} isOwn={isOwn(said)} issue={issue} href={madeHref(one)} />)
+  const more = <More said={said} settle={settle} returnTo={returnTo} {...props} />
   if (isOwn(said)) {
     return (
       <div className="room-own" data-message>
         <p className="room-own-when">You, <When at={at} form="time" /></p>
-        <div className="room-own-line">{more}<div className="room-own-ground">{words}</div></div>
-        {below}
+        <div className="room-own-line">{more}{words ? <div className="room-own-ground">{words}</div> : attached}</div>
+        {words && attached}
+        {made}
         <HowFar names={said.names} crew={all} issue={issueOf({ here })} onCopyLine={props.onCopyLine} />
       </div>
     )
@@ -432,7 +456,8 @@ function Message({ said, isAnswer = false, ...props }: OneProps & { said: SaidVi
       <div className="room-said-all">
         <SaidHead name={by} family={agent?.family} at={at} outside={outside} />
         {words}
-        {below}
+        {attached}
+        {made}
       </div>
       {more}
     </div>
@@ -440,19 +465,20 @@ function Message({ said, isAnswer = false, ...props }: OneProps & { said: SaidVi
 }
 
 /** What there is to do with a message. */
-function More({ said, off, writing, onMake, onCopyLink }: OneProps & { said: SaidView }) {
+function More({ said, settle, returnTo, toBox, off, writing, onMake, onCopyLink }: OneProps & { said: SaidView; settle?: SettleAction | undefined; returnTo?: (() => HTMLElement | null) | undefined }) {
   const isWritten = writing.drafts[becomeDraft(said)] !== undefined
   const whose = isOwn(said) ? 'your message' : `the message of ${said.by}`
-  const list = () => document.querySelector<HTMLElement>('.room-scrolls')
+  const back = () => returnTo?.() ?? toBox()
   return (
     <span className="room-more">
-      <Menu label="This message" width={316} returnTo={list} button={<IconButton icon="more" label={`More about ${whose}`} size={28} />}>
+      <Menu label="This message" width={316} returnTo={back} button={<IconButton icon="more" label={`More about ${whose}`} size={28} />}>
         <MenuSection title="Make something of it">
           <MenuItem icon={<StatusMark kind="todo" size={17} silent />} note="Something to do" off={off} onAction={() => { onMake('issue', said) }}>An issue…</MenuItem>
           <MenuItem icon={<Icon name="seal" size={17} color="check" />} note={isWritten ? 'Go on with what you wrote' : 'Counts for everybody from now on'} off={off} onAction={() => { onMake('decision', said) }}>A decision…</MenuItem>
           <MenuItem icon={<Icon name="brain" size={17} color="mut" />} note={isWritten ? 'Go on with what you wrote' : 'Good to know. Kept in the shared brain'} off={off} onAction={() => { onMake('fact', said) }}>A fact…</MenuItem>
         </MenuSection>
         <MenuRule />
+        {settle && <MenuItem icon="check" off={off} isDisabled={settle.isBusy} onAction={() => { if (!settle.isBusy) settle.onSettle() }}>Settle it</MenuItem>}
         <MenuItem icon="link" onAction={() => { onCopyLink(said.id) }}>Copy a link to it</MenuItem>
       </Menu>
     </span>

@@ -44,7 +44,7 @@ export interface WriteProps {
   off: string | undefined
   field: RefObject<HTMLTextAreaElement | null>
   small: boolean
-  onSay: (text: string, names: Name[], then: () => void) => void
+  onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => void
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
 }
@@ -100,7 +100,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const send = () => {
     // A key sends as little as the button does.
     if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
-    onSay(text.trim(), chosen.map(({ name }) => name), () => {
+    onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
       writing.putAway(WORDS, text)
       // Whoever has written on meanwhile keeps the names, also in another field for the same room.
       // Those that are left without their text count for nothing, and go with the next letter.
@@ -144,7 +144,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
           keep(now, givenAfter({ text, given }, now, isTyped, all, caret))
           names.look()
         }}
-        icon={<Marked pieces={named} field={field} text={text} />}
+        icon={<Marked pieces={named} field={field} />}
         end={
           <>
             <AddFile onAdd={onAddFiles} off={off} />
@@ -194,10 +194,11 @@ function Foot({ id, here, chosen, tooLong, text }: { id: string; here: RoomHere;
 
 /** The ground behind each name that counts. A field can only show plain letters, so this lies
     behind it with the same text in the same place, and nobody hears it. */
-function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefObject<HTMLTextAreaElement | null>; text: string }) {
+function Marked({ pieces, field }: { pieces: readonly Piece[]; field: RefObject<HTMLTextAreaElement | null> }) {
   const box = useRef<HTMLDivElement>(null)
   const hasNames = pieces.some(({ is }) => is === 'name')
   useLayoutEffect(() => {
+    if (!hasNames) return
     const [at, under] = [field.current, box.current]
     if (!at || !under) return
     // A long text scrolls in its field, and has a scroll bar on some Macs.
@@ -214,7 +215,7 @@ function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefO
       at.removeEventListener('scroll', follow)
       sizes.disconnect()
     }
-  }, [field, text, hasNames])
+  }, [field, hasNames])
   if (!hasNames) return <span hidden />
   return (
     <div ref={box} className="room-marked" aria-hidden="true">
