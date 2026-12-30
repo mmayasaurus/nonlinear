@@ -435,6 +435,16 @@ test('a box is ticked with a press, with Space and with Enter', async ({ page })
   expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual([])
 })
 
+test('Tab from a number gives Space to the box in the next cell', async ({ page }) => {
+  await open(page)
+  await cell(page, 'TST-14', 'own 2').click()
+  await expect(field(page, 'Hours saved of TST-14')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('checkbox', { name: 'Show me first, TST-14' })).toBeChecked()
+  expect(await sent(page)).toEqual([['TST-14 own {"3":true}']])
+})
+
 test('in the last row Enter stays, and Tab goes from the last column to the next row and stays in the last cell', async ({ page }) => {
   await open(page)
   await goTo(page, 'TST-19', 'own 2')
@@ -606,6 +616,24 @@ test('what can’t be kept says why, and the field stays open with the words in 
 
 const drafts = (page: Page) => page.evaluate(() => (window as unknown as Page_).table.drafts)
 
+test('an unfinished address stays in the cell as a draft when another issue opens', async ({ page }) => {
+  await open(page, { all: '' })
+  await goTo(page, 'TST-14', 'own 6')
+  await page.keyboard.press('Enter')
+  const link = field(page, 'Link of TST-14')
+  await link.fill('https://example')
+  await cell(page, 'TST-15', 'title').click()
+  await expect(link).toHaveCount(0)
+  await expect(page.locator('.toast[data-stays]')).toContainText('Not saved yet. Your words are kept as a draft.')
+  expect(await drafts(page)).toEqual(['TST-14 own 6: https://example'])
+  await goTo(page, 'TST-14', 'own 6')
+  await page.keyboard.press('Enter')
+  await expect(link).toHaveValue('https://example')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => drafts(page)).toEqual([])
+  expect(await sent(page)).toEqual([])
+})
+
 test('what is typed is a draft with each letter, until the server has it', async ({ page }) => {
   // Nothing answers here.
   await open(page, { slow: '' })
@@ -689,6 +717,24 @@ test('Enter goes down from the last row in sight, and the next one comes into si
 })
 
 // ---------- Somebody else at the same time ----------
+
+test('clearing a note to start over keeps the first comparison even after another edit', async ({ page }) => {
+  await open(page, { all: '' })
+  await goTo(page, 'TST-14', 'own 4')
+  await page.keyboard.press('Enter')
+  const note = field(page, 'Notes of TST-14')
+  await note.fill('First try')
+  await others(page, 'TST-14', { own: { 4: 'Another note' } })
+  await pictures(page)
+  await note.fill('')
+  await expect(note).toHaveValue('')
+  await page.keyboard.insertText('Second try')
+  await page.keyboard.press('Enter')
+  const both = page.getByRole('alertdialog')
+  await expect(both).toContainText('Another note')
+  await expect(both).toContainText('Second try')
+  expect(await sent(page)).toEqual([])
+})
 
 test('a text that an agent changed while it was typed in: both are shown, and neither goes without a word', async ({ page }) => {
   await open(page)
@@ -959,6 +1005,27 @@ test('while it is asked, the cell shows what it would say, and the second answer
   expect(await sent(page)).toEqual([['TST-15 own {"1":10}']])
   await isAt(page, 'TST-15 own 1')
   await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
+})
+
+test('a status changed meanwhile leaves each question with its own issue', async ({ page }) => {
+  await open(page)
+  await choose(page, 'TST-14', 'TST-15')
+  await cell(page, 'TST-14', 'status').click()
+  await expect(menu(page)).toBeVisible()
+  await others(page, 'TST-14', { status: 5 })
+  await expect(cell(page, 'TST-14', 'status')).toHaveText('In review')
+  await menu(page).getByRole('menuitemradio', { name: 'Done', exact: true }).click()
+  await expect(asked(page, 2)).toBeVisible()
+  expect(await sent(page)).toEqual([])
+  await asked(page, 2).getByRole('button', { name: 'Change all 2' }).click()
+  const claim = page.getByRole('dialog', { name: /has this/ })
+  await expect(claim).toContainText('TST-15')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await claim.getByRole('button', { name: 'Leave it' }).click()
+  const both = page.getByRole('alertdialog')
+  await expect(both).toContainText('TST-14')
+  await both.getByRole('button', { name: /Keep In review/ }).click()
+  expect(await sent(page)).toEqual([])
 })
 
 test('the answer for one issue alone shows both values, if an agent changed that one meanwhile', async ({ page }) => {
@@ -1577,6 +1644,20 @@ test('the columns stand in the order that the view has', async ({ page }) => {
   await expect.poll(() => page.getByRole('columnheader').allTextContents()).toEqual(['Select', 'ID', 'Issue', 'Hours saved', 'Due', 'Status', ''])
 })
 
+test('Space and an arrow on the edge of a column do not resize it before Enter', async ({ page }) => {
+  await open(page)
+  const due = heading(page, 'Due')
+  const width = async () => Math.round((await due.boundingBox())?.width ?? 0)
+  const was = await width()
+  for (const key of ['Space', 'ArrowRight']) {
+    await page.getByRole('slider', { name: 'Width of Due' }).focus()
+    await page.keyboard.press(key)
+    await pictures(page)
+    expect(await width()).toBe(was)
+    expect((await kept(page)).widths).toBeUndefined()
+  }
+})
+
 test('a column is made wider with the pointer and with the keys, and stays so in the view', async ({ page }) => {
   await open(page)
   const due = heading(page, 'Due')
@@ -1809,6 +1890,29 @@ test('a press on the ID, the title or who has it opens the issue, and so does En
   await isAt(page, 'TST-12')
   await page.keyboard.press('Enter')
   expect(await opened()).toEqual(['TST-14', 'TST-15', 'TST-34', 'TST-12'])
+})
+
+test('when the server goes away, other issues and the arrows still work and the draft comes back', async ({ page }) => {
+  await open(page)
+  await cell(page, 'TST-14', 'own 2').click()
+  const hours = field(page, 'Hours saved of TST-14')
+  await hours.fill('9')
+  await give(page, { off: 'Not while Nonlinear doesn’t answer' })
+  await expect(hours).not.toBeEditable()
+  await cell(page, 'TST-15', 'title').click()
+  await expect(hours).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual(['TST-15'])
+  await expect(page.getByText('It is kept as a draft. You wrote: “9”')).toBeVisible()
+  await goTo(page, 'TST-15', 'own 2')
+  await page.keyboard.press('ArrowUp')
+  await isAt(page, 'TST-14 own 2')
+  await give(page, { off: null })
+  await pictures(page)
+  await page.keyboard.press('Enter')
+  await expect(hours).toHaveValue('9')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => drafts(page)).toEqual([])
+  expect(await sent(page)).toEqual([])
 })
 
 test('while nothing can be changed, a cell says why and stays closed, and words that were typed stay', async ({ page }) => {

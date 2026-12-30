@@ -232,7 +232,7 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     }
     return { text: there, from: there, seen: null }
   })
-  if (typed.text === typed.from && typed.from !== there) setTyped({ text: there, from: there, seen: null })
+  if (typed.seen === null && typed.from !== there) setTyped({ text: there, from: there, seen: null })
   const isOver = useRef(false)
   /** Something was typed since the cell was opened. */
   const hasTyped = useRef(false)
@@ -257,10 +257,9 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
       giveUp(way)
       return 'done'
     }
-    // The draft stays, and so does the field: nothing can be saved now.
-    if (off !== undefined) return 'stay'
-    // An older draft, and somebody only looked at it. Nobody asked to save it.
-    if (by !== 'enter' && !hasTyped.current) {
+    // Enter asks to save. Tab and a press elsewhere can leave a draft behind.
+    if (by === 'enter' && off !== undefined) return 'stay'
+    if (by !== 'enter' && (off !== undefined || !hasTyped.current)) {
       isOver.current = true
       sayNotSaved(column.name, row.id, text, drafts !== undefined)
       onClose(way)
@@ -268,12 +267,15 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     }
     const read = readTyped(text, change)
     if ('wrong' in read) {
-      toast({ text: read.wrong, wrong: true, ...(by === 'leaving' && { note: `${column.name} of ${row.id} is as it was. You wrote: “${text}”` }) })
-      if (by === 'leaving') {
-        giveUp()
-        return 'done'
+      if (by !== 'leaving') {
+        toast({ text: read.wrong, wrong: true })
+        return 'stay'
       }
-      return 'stay'
+      isOver.current = true
+      const note = drafts ? 'Not saved yet. Your words are kept as a draft.' : `You wrote: “${text}”`
+      toast({ text: read.wrong, note: `${column.name} of ${row.id}. ${note}`, wrong: true, stays: true })
+      onClose()
+      return 'done'
     }
     const saved = onSave((its) => change.edits(its, read.to), sayPlain(change.as, read.to, ''), {
       seen: seen ?? new Map([[row.id, from]]),
@@ -326,7 +328,9 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
           // Note every chosen row as it stands at the first letter.
           const first = seen ?? new Map(rows.map((one) => [one.id, asTyped(change.value(one))]))
           setTyped({ text: now, from, seen: first })
-          drafts?.write(row.id, column.id, now, from)
+          // The row can go before blur. Put the previous draft away as soon as the change is undone.
+          if (now === from) drafts?.putAway(row.id, column.id, text)
+          else drafts?.write(row.id, column.id, now, from)
         }}
       />
     </div>

@@ -11,5 +11,6 @@ export function asItWouldBe(row: IssueRow, edits: readonly Edit[], known: Known)
   if (its.length === 0) return row
   const now = rowWith(row, { edit: its }, new Map(), known, row.updated_at)
   const { fields } = row as { fields?: OwnValues }
-  return { ...now, ...(fields && { fields: ownWith(fields, its) }) }
+  const hasOwn = its.some(({ changes }) => changes.some(({ field }) => (field as string) === 'own'))
+  return { ...now, ...((fields || hasOwn) && { fields: ownWith(fields ?? {}, its) }) }
 }

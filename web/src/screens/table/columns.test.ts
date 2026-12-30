@@ -176,3 +176,21 @@ test('a cell that is asked about shows what it would say', () => {
   // What is for another issue changes nothing here.
   expect(with_(plain('own 2').edits([row('TST-15')], 9))).toEqual(its)
 })
+
+test('an issue with no fields yet shows its first value while the question is open', () => {
+  const its = row('TST-14')
+  expect(asItWouldBe(its, plain('own 2').edits([its], 9), known)).toMatchObject({ fields: { 2: 9 } })
+  expect(asItWouldBe(its, plain('title').edits([its], 'New title'), known)).not.toHaveProperty('fields')
+})
+
+test('only remaining choices count when sorting, and no remaining choice comes last either way', () => {
+  const gone = row('TST-14', { fields: { 6: [99] } })
+  const mixed = row('TST-15', { fields: { 6: [99, 12, 11] } })
+  const some = row('TST-34', { fields: { 6: [12] } })
+  const compare = column('own 6').compare(known)
+  const groups = [{ id: 'all', of: { by: 'nothing' as const }, rows: [gone, mixed, some] }]
+  expect(compare.isEmpty(gone)).toBe(true)
+  expect(compare.of(gone, gone)).toBe(0)
+  expect(sorted(groups, compare, true)[0]?.rows).toEqual([some, mixed, gone])
+  expect(sorted(groups, compare, false)[0]?.rows).toEqual([mixed, some, gone])
+})
