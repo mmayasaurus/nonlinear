@@ -25,7 +25,7 @@ fn start(dir: &Path, copy: CopyKind) -> App {
 #[test]
 fn the_key_is_saved_read_and_forgotten_through_safe() {
     let dir = TempDir::new().unwrap();
-    let app = start(dir.path(), CopyKind::Test);
+    let app = start(&dir.path().join("board"), CopyKind::Test);
     let before = app.store.newest().unwrap();
     let keys = app.linear_keys().unwrap();
     assert!(keys.get().unwrap().is_none());
@@ -41,6 +41,18 @@ fn the_key_is_saved_read_and_forgotten_through_safe() {
     assert!(app.safe.get(&name).unwrap().is_none());
     assert!(keys.get().unwrap().is_none());
     assert_eq!(app.store.newest().unwrap(), before);
+
+    let backup = app.store.back_up().unwrap();
+    let key = Secret::new("invented".into()).unwrap();
+    keys.keep(&key).unwrap();
+    let ready = app.store.get_ready_to_go_back(&backup.dir).unwrap();
+    let wait = app.store.takes_changes().unwrap_err().to_string();
+    let saved = keys.keep(&Secret::new("changed".into()).unwrap());
+    let forgotten = keys.forget();
+    assert_eq!(saved.unwrap_err().to_string(), wait);
+    assert_eq!(forgotten.unwrap_err().to_string(), wait);
+    assert_eq!(keys.get().unwrap().unwrap().open(), key.open());
+    ready.give_up();
 }
 
 #[test]

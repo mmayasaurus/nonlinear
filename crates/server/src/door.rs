@@ -289,7 +289,7 @@ impl App {
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
-            safe: crate::safe_for(&store, &settings.log)?,
+            safe: crate::safe_for(&store, &settings.log),
             store,
             settings,
             files: Semaphore::new(FILES_AT_ONCE),

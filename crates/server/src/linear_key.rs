@@ -36,11 +36,14 @@ impl Keys for LinearKeys<'_> {
     fn keep(&self, key: &Secret) -> Result<(), Error> {
         let name = self.0.store.make_linear_key_name().map_err(storage)?;
         let key = crate::Secret::new(key.open().as_bytes().to_vec());
+        self.0.store.takes_changes().map_err(storage)?;
         self.0.safe.put(&name, &key).map_err(storage)
     }
 
     fn forget(&self) -> Result<(), Error> {
-        if let Some(name) = self.0.store.linear_key_name().map_err(storage)? {
+        let name = self.0.store.linear_key_name().map_err(storage)?;
+        self.0.store.takes_changes().map_err(storage)?;
+        if let Some(name) = name {
             self.0.safe.take_away(&name).map_err(storage)?;
         }
         Ok(())
