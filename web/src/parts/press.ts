@@ -376,7 +376,7 @@ function see(now: Under) {
     else comeUp(again)
   })
   watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: WATCHED })
-  const line = one.closest('[data-key]')
+  const line = one.closest('[role=row][data-key]') ?? one.closest('[data-key]')
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
 
