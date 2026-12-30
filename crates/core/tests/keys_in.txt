@@ -446,7 +446,7 @@ password	password === "|{A16}|"
 password	password = r"|{A16}|"
 password	PASSWORD=|+{A16}|
 password	PASSWORD=|<{A16}|
-key	|ghp_{x20}{z16}|
+no	ghp_{x20}{z16}
 key	Authorization: |{L15}=|
 key	ENV API_KEY |{L16}|
 password	password='|{A6}[{A8}]!|'
