@@ -150,7 +150,12 @@ impl Jobs {
         // While one is under way a second would be refused, and its hour would be lost. The
         // next round asks again.
         let is_due_now = is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR);
-        if is_due_now && !store.is_backing_up() && check().is_ok() {
+        if self.last_round.is_none() {
+            // If that can't be read, the next hour's backup finds out why.
+            let _ = store.look_for_a_first_copy();
+        }
+        let is_time = is_due_now || store.wants_second_copy();
+        if is_time && !store.is_backing_up() && check().is_ok() {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
         }
@@ -558,6 +563,10 @@ fn backup_job(
                 live.name(Part::Trash);
             }
             live.name(Part::Backups);
+            // A second folder was chosen too late for this one.
+            if store.wants_second_copy() {
+                live.jobs_wanted.notify_one();
+            }
             // Often nobody waits for it.
             let _ = done.send(made);
         }

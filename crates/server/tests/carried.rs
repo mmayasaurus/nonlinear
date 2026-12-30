@@ -2121,20 +2121,13 @@ async fn where_backups_go() {
         };
     let copies = || std::fs::read_dir(&second).unwrap().count();
     let () = owner(&s, choose(Some(&second), None)).await;
-    // The first copy goes there by itself, and two backups at once are refused.
-    let begun = std::time::Instant::now();
-    while s.store.snapshots().unwrap().is_empty() || s.store.is_backing_up() {
-        assert!(begun.elapsed().as_secs() < 60, "no copy came");
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    s.clock.advance(61_000);
     let undo = choose(Some(&second), None);
     refused(&s, &s.owner(), Op::Owner(undo)).await;
     let made: BackedUp = owner(&s, OwnerOp::BackUpNow).await;
     let BackedUp::Made(snapshot) = made else {
         panic!("{made:?}");
     };
-    assert!(s.store.snapshots().unwrap().contains(&snapshot));
+    assert_eq!(s.store.snapshots().unwrap(), [snapshot]);
     assert!(copies() > 0);
     let () = owner(&s, choose(None, Some(&second))).await;
     let folder: String = s.one("SELECT value FROM settings WHERE key = 'backup.second_folder'");

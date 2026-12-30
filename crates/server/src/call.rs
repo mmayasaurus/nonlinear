@@ -1156,9 +1156,9 @@ impl Asked<'_> {
             OwnerOp::SetSecondBackupFolder { folder, from } => {
                 let set = store.set_second_backup_folder(ctx, folder.as_deref(), from.as_deref());
                 // Whoever chose it thinks that the work is in there now, and the next backup
-                // can be an hour away. It is made beside this, however slow that disk is.
-                if set.is_ok() && folder.is_some() && !store.is_backing_up() {
-                    jobs::back_up(store, &self.app.settings.log, &self.app.live);
+                // can be an hour away.
+                if store.wants_second_copy() {
+                    self.app.live.jobs_wanted.notify_one();
                 }
                 value(set)
             }
