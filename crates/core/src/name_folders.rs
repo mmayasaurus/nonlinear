@@ -197,7 +197,8 @@ impl Store {
             let at = change_time(tx, row.ask)?;
             // Nobody has to be told: whoever waits asks again at its next step.
             tx.conn.execute(
-                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2
+                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2,
+                     closed_itself = 0
                  WHERE id = ?3",
                 params![if counts { YES } else { NO }, at, row.ask],
             )?;
@@ -414,7 +415,7 @@ fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
     )?;
     tx.conn.execute(
         "UPDATE asks SET answer = NULL, answered_at = NULL, closed_at = NULL, told_at = NULL,
-             asked_at = ?1 WHERE id = ?2",
+             asked_at = ?1, closed_itself = 0 WHERE id = ?2",
         [change_time(tx, ask)?, ask],
     )?;
     is_asked(tx, ask, &text)

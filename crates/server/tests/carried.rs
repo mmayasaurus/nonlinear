@@ -2403,6 +2403,7 @@ async fn what_the_owner_is_told() {
             InboxKind::Asked,
             InboxKind::NeedsYourCheck,
             InboxKind::FromNonlinear,
+            InboxKind::NewFolder,
             InboxKind::Finished
         ]
     );

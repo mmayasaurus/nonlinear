@@ -583,6 +583,13 @@ fn an_answer_to_a_question_that_was_closed_counts() {
     let ask = question(&b).id;
     turn(&b, false);
     b.store.answer(&owner_ctx(), ask, "No").unwrap();
+    // It is the owner's answer now, and not what Nonlinear said when it closed the question.
+    let asks = b.store.waiting().unwrap().asks;
+    let its = asks.iter().find(|one| one.id == ask).unwrap();
+    assert_eq!(
+        (its.answer.as_deref(), its.closed_itself),
+        (Some("No"), false)
+    );
     assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
     turn(&b, true);
     assert_eq!(counts(&b, "agent-a", &there), NameCounts::No);
@@ -734,7 +741,9 @@ fn a_question_that_is_asked_again_is_no_older_than_before() {
     turn(&b, true);
     b.clock.advance(-MINUTE);
     assert_eq!(counts(&b, "agent-a", &there), NameCounts::Asked);
-    let again = question(&b).asked_at;
+    let open = question(&b);
+    assert!(!open.closed_itself, "{open:?}");
+    let again = open.asked_at;
     assert!(again > first, "{again} {first}");
     answer(&b, YES);
     assert!(folders(&b)[0].answered_at.unwrap() >= again);
