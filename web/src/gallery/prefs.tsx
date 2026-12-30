@@ -38,6 +38,7 @@ import type { Snapshot } from '../wire/Snapshot.ts'
 import { accounts as samples } from './crew-samples.ts'
 import { useMadeUpDrafts } from './lead-server.ts'
 import { NamesPage } from './part.tsx'
+import { PracticeExample, practicePages } from './practice.tsx'
 import './prefs.css'
 
 // Preferences, backups, history, trash and the first start, with made-up things in them.
@@ -217,6 +218,10 @@ const goesOn = (what: unknown) => {
 const leaves = say('It would go on without this.')
 
 const screens: Record<string, () => ReactElement> = {
+  PracticeFind: () => <General mac="allowed" practice />,
+  ...Object.fromEntries(practicePages.map((name) => ['Practice' + name, function Example() {
+    return <Around><PracticeExample page={name.replace(/Small$|Dark$/, '')} off={useAway()} /></Around>
+  }])),
   Preferences: () => <General mac="allowed" />,
   PreferencesOff: () => <General mac="off" />,
   PreferencesUnasked: () => <General mac="unasked" />,
@@ -402,11 +407,11 @@ const screens: Record<string, () => ReactElement> = {
   StartAgentLate: () => <Late />,
   StartNon: () => <FirstAgent {...quiet} accounts={accounts} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
-  BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
+  BarPractice: () => <Copy copy={{ practice: { filled: 'linear', since: now - 5 * HOUR } }} />,
 }
 
 /** What the address asks for: `&theme=` and `&mode=`. */
-const askedMode = asked.get('mode')
+const askedMode = asked.get('show')?.endsWith('Dark') && asked.get('show')?.startsWith('Practice') ? 'dark' : asked.get('mode')
 const shownLook: Look = {
   ...usualLook,
   theme: asked.get('theme') ?? usualLook.theme,
@@ -1025,7 +1030,7 @@ function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'sin
 /** Whether what was changed in Preferences has arrived: `&saving=failed`. */
 const saving = asked.get('saving') === 'failed' ? 'failed' : 'saved'
 
-function General({ mac: first }: { mac: MacNotices }) {
+function General({ mac: first, practice = false }: { mac: MacNotices; practice?: boolean }) {
   const off = useAway()
   // The Mac allows notices from some moment on. A test says when.
   const [mac, setMac] = useState(first)
@@ -1064,6 +1069,7 @@ function General({ mac: first }: { mac: MacNotices }) {
   return (
     <Around>
       <Preferences
+        practice={practice && <PracticeExample page="Find" off={off} />}
         saving={saving}
         name={{
           value: draft ?? name,

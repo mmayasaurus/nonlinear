@@ -426,6 +426,7 @@ fn help_is_there_for_each_command() {
 fn a_program_and_its_options_come_after_two_dashes() {
     let run = |words: &[&str]| match reads(words).cli {
         Cli {
+            practice: false,
             agent,
             json,
             command:

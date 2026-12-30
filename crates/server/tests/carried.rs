@@ -147,7 +147,23 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SessionFolders
             | WindowOp::CountTokens { .. }
             | WindowOp::WorkStats { .. } => what_was_used_and_what_was_done,
-            WindowOp::PickFolder { .. }
+            WindowOp::AskLinearKey
+            | WindowOp::LinearKey
+            | WindowOp::ForgetLinearKey
+            | WindowOp::PracticeOpen
+            | WindowOp::PracticeThrowAway { .. }
+            | WindowOp::PracticeDiscard
+            | WindowOp::PracticeAgents { .. }
+            | WindowOp::PracticeStart { .. }
+            | WindowOp::PracticeChoose(_)
+            | WindowOp::PracticeStop
+            | WindowOp::PracticeLook
+            | WindowOp::PracticeTeams
+            | WindowOp::PracticeSaveReport { .. }
+            | WindowOp::PracticeIssueUrl { .. }
+            | WindowOp::PracticeReport
+            | WindowOp::PracticeProgress
+            | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
@@ -2158,12 +2174,16 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
 
 #[tokio::test]
 async fn what_the_window_shows() {
-    let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
+    let (s, window, _) = with_a_window(CopyKind::Practice {
+        since: 1234,
+        filled: nonlinear_wire::PracticeFrom::Linear,
+    });
+    let (everyday, real, _) = with_a_window(CopyKind::Test);
     let fit = WindowOp::Fit {
-        folder: s.folder("no repository"),
+        folder: everyday.folder("no repository"),
     };
-    let report: Value = ask(&s, &window, Op::Window(fit)).await;
-    assert_eq!(report["at"], s.store.now());
+    let report: Value = ask(&everyday, &real, Op::Window(fit)).await;
+    assert_eq!(report["at"], everyday.store.now());
     assert_eq!(report["commit"], "");
     assert_eq!(report["points"].as_array().unwrap().len(), 8);
     let team = OwnerOp::AddTeam {
@@ -2203,7 +2223,13 @@ async fn what_the_window_shows() {
     assert_eq!(rows(finished(Some(now), 5)).await.0, [ids[0].clone()]);
 
     let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
-    assert_eq!(basics.copy, CopyKind::Practice { since: 1234 });
+    assert_eq!(
+        basics.copy,
+        CopyKind::Practice {
+            since: 1234,
+            filled: nonlinear_wire::PracticeFrom::Linear
+        }
+    );
     assert_eq!(basics.teams.len(), 2);
 
     let history = async |issue: Option<&str>, before, limit| -> Vec<HistoryLine> {
@@ -2468,7 +2494,19 @@ async fn what_the_owner_is_told() {
 
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
-    let (s, window, desk) = with_a_window(CopyKind::Practice { since: 1234 });
+    let (s, window, desk) = with_a_window(CopyKind::Practice {
+        since: 1234,
+        filled: nonlinear_wire::PracticeFrom::Linear,
+    });
+    for op in [
+        WindowOp::AskLinearKey,
+        WindowOp::LinearKey,
+        WindowOp::ForgetLinearKey,
+    ] {
+        s.call(&window, json!({"window":op})).await.refused(403);
+    }
+    assert!(desk.asked().is_empty());
+    let (s, window, desk) = with_a_window(CopyKind::Test);
     let chooses = |folder: &Path| {
         desk.prepare(Answers {
             folder: Some(folder.into()),
@@ -2574,6 +2612,14 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
 
     let (s, window, desk) = with_a_window(CopyKind::Everyday);
+    // Looking like the everyday window doesn't make a test folder the owner's.
+    desk.type_secret(nonlinear_server::Secret::new(b"invented".to_vec()));
+    let why = s
+        .call(&window, json!({"window":"ask_linear_key"}))
+        .await
+        .refused(400);
+    assert!(why.contains("test copy"));
+    assert_eq!(desk.asked(), [AskedOfMac::AskSecret]);
     desk.prepare(Answers {
         yes: true,
         ..Answers::default()

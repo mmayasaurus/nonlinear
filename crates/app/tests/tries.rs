@@ -4235,7 +4235,7 @@ fn hows(app: &App, window: &str) -> String {
 #[test]
 fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
     let mac = Mac::new();
-    let app = mac.start();
+    let mut app = mac.start();
     let page = app.page();
     let new = json!({ "window": { "new_window": { "address": "/" } } });
     assert_eq!(app.call(&page, &new)["status"], 200);
@@ -4279,6 +4279,34 @@ fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
     until("a hidden window", || {
         (app.windows()[&page]["visible"] == false).then_some(())
     });
+
+    // A writable copy must get the same chance on both close and Quit.
+    let folder = nonlinear_wire::practice_folder(&mac.data());
+    {
+        let store = Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap();
+        store.start_worked().unwrap();
+        store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let note = json!({"since":1,"filled":"made_up","agents":false,"after":0});
+        fs::write(folder.join(nonlinear_wire::PRACTICE_NOTE), note.to_string()).unwrap();
+    }
+    assert_eq!(
+        app.call(&page, &json!({"window":"practice_open"}))["status"],
+        200
+    );
+    let practice = app.window("practice-");
+    app.loaded(&practice);
+    answers(&app, &practice, "needs_you");
+    app.red(&practice);
+    until("Practice to be asked", || {
+        (hows(&app, &practice) == "begin").then_some(())
+    });
+    app.tell(&json!({"do":"quit"}));
+    until("Practice to be asked at Quit", || {
+        (hows(&app, &practice) == "begin begin").then_some(())
+    });
+    assert!(app.is_running());
+    assert_eq!(app.windows()[&practice]["visible"], true);
+    answers(&app, &practice, "done");
 }
 
 /// What a page saves when it hears that its window is to go gets to the server, because the

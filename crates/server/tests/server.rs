@@ -3300,6 +3300,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::LinkNon
             | WindowOp::KeptInCopies
             | WindowOp::CloseCopy
+            | WindowOp::PracticeStart { .. }
+            | WindowOp::PracticeTeams
+            | WindowOp::PracticeChoose(_)
+            | WindowOp::PracticeOpen
+            | WindowOp::PracticeDiscard
+            | WindowOp::PracticeAgents { .. }
+            | WindowOp::PracticeThrowAway { .. }
+            | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::BeforeJoin { .. }
@@ -3364,6 +3372,15 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
+        | WindowOp::AskLinearKey
+        | WindowOp::ForgetLinearKey
+        | WindowOp::PracticeOpen
+        | WindowOp::PracticeThrowAway { .. }
+        | WindowOp::PracticeDiscard
+        | WindowOp::PracticeAgents { .. }
+        | WindowOp::PracticeStart { .. }
+        | WindowOp::PracticeChoose(_)
+        | WindowOp::PracticeStop
         | WindowOp::SignIn { .. }
         | WindowOp::LinkNon
         | WindowOp::AtLogin { on: Some(_) }
@@ -3392,6 +3409,13 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
+        | WindowOp::PracticeLook
+        | WindowOp::PracticeTeams
+        | WindowOp::PracticeSaveReport { .. }
+        | WindowOp::PracticeIssueUrl { .. }
+        | WindowOp::PracticeReport
+        | WindowOp::PracticeProgress
+        | WindowOp::LinearKey
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
@@ -3640,6 +3664,13 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
+            WindowOp::PracticeLook
+            | WindowOp::PracticeTeams
+            | WindowOp::PracticeSaveReport { .. }
+            | WindowOp::PracticeIssueUrl { .. }
+            | WindowOp::PracticeReport
+            | WindowOp::PracticeProgress
+            | WindowOp::LinearKey => 403,
             WindowOp::NonLink => 400,
             WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }

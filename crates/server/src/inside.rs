@@ -36,13 +36,14 @@ const TO_THE_END: Duration = Duration::from_secs(20);
 /// How long a new look waits for the last one to be taken away.
 const TO_LET_GO: Duration = Duration::from_secs(5);
 
-/// A server that only shows what is in a folder. Dropping this stops it, without waiting.
+/// The server of a copy. Dropping this stops it, without waiting.
 pub struct Looked {
     pub port: u16,
     /// The key of its window. It goes into the page there and nowhere else.
     pub key: String,
     pub copy: CopyKind,
     pub folder: PathBuf,
+    pub(crate) server: Arc<std::sync::OnceLock<Weak<App>>>,
     stop: oneshot::Sender<()>,
     over: Receiver<()>,
 }
@@ -58,7 +59,11 @@ pub fn open(
     desk: Arc<dyn Desk>,
     log: &Log,
 ) -> Result<Looked, CoreError> {
-    open_told(folder, copy, desk, log, Settings::default().cloud)
+    let cloud = match copy {
+        CopyKind::Practice { .. } => None,
+        _ => Settings::default().cloud,
+    };
+    open_told(folder, copy, desk, log, cloud)
 }
 
 /// `open`, by a server that was told where iCloud Drive is, or that it isn't known. The
@@ -74,6 +79,7 @@ fn open_told(
     let store = Arc::new(Store::open(home, Arc::new(SystemClock))?);
     let window = Window::new(desk, copy)?;
     let key = window.key.clone();
+    let server = window.server.clone();
     let log = log.about("in the copy that is looked into");
     let settings = Settings {
         log: log.clone(),
@@ -129,6 +135,7 @@ fn open_told(
         .recv()
         .map_err(|error| failed(io::Error::other(error)))??;
     Ok(Looked {
+        server,
         port,
         key,
         copy,
@@ -321,6 +328,7 @@ impl Inside {
             }
         };
         let copy = Opened {
+            practice: false,
             port,
             key: looked.key.clone(),
             of: made.of,

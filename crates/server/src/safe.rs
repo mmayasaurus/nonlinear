@@ -69,6 +69,11 @@ const NOT_FOUND: OSStatus = -25300;
 /// there can it be seen what it has to say. Without it nobody finds an item that belongs to no row
 /// any more, or to a database that was begun anew.
 pub trait Safe: fmt::Debug + Send + Sync {
+    /// A trial at another home keeps keys in memory even in a finished app.
+    fn is_keychain(&self) -> bool {
+        false
+    }
+
     /// Nothing if there is none by that name.
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe>;
     /// Also over the one that is there.
@@ -83,8 +88,6 @@ pub trait Safe: fmt::Debug + Send + Sync {
 /// Never choose the place yourself, only this does. What the app calls everyday can be a folder
 /// for tests that a trial shows like that. This goes by how the folder was opened, and by whether
 /// `HOME` is the account's own: whoever tries out a finished app gives it another one.
-///
-/// `Safe` has no way yet to tell the first page that takes a key whether it stays only in memory.
 pub fn safe_for(store: &Arc<Store>, log: &Log) -> Arc<dyn Safe> {
     #[cfg(target_os = "macos")]
     if let Some(keychain) = real(store.is_everyday(), log, store) {
@@ -195,6 +198,22 @@ impl Secret {
     /// For the one moment in which it is used. What is copied from here isn't overwritten.
     pub fn open(&self) -> &[u8] {
         &self.0
+    }
+
+    /// Trim a paste, but never join two pieces that may be different keys.
+    pub fn trimmed(self) -> Result<Self, crate::NotTyped> {
+        let text = std::str::from_utf8(self.open()).map_err(|_| crate::NotTyped::Broken)?;
+        let key = text.trim();
+        if key.is_empty() {
+            return Err(crate::NotTyped::Empty);
+        }
+        if key.contains(char::is_whitespace) {
+            return Err(crate::NotTyped::Broken);
+        }
+        if key.len() == text.len() {
+            return Ok(self);
+        }
+        Ok(Self::new(key.as_bytes().to_vec()))
     }
 
     /// Only for keeping it here.
@@ -440,6 +459,10 @@ impl Keychain {
 
 #[cfg(any(target_os = "macos", test))]
 impl Safe for Keychain {
+    fn is_keychain(&self) -> bool {
+        true
+    }
+
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
         if !self.has_word()? {
             return Ok(None);

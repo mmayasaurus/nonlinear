@@ -1,0 +1,296 @@
+@layer screens {
+  .practice-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+
+    > aside {
+      flex: none;
+      width: 192px;
+      padding: 24px 14px;
+      border-right: 1px solid var(--line);
+      color: var(--mut);
+
+      li {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px;
+        border-radius: 7px;
+      }
+      [aria-current] {
+        background: var(--soft);
+        --ko: var(--soft);
+        color: var(--acc);
+        font-weight: 600;
+      }
+      p {
+        margin: 20px 9px;
+        font-size: 13px;
+      }
+    }
+  }
+
+  .practice-scroll {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    container: practice / inline-size;
+    scroll-padding-block: 16px 100px;
+
+    > div > .practice-stack {
+      max-width: 900px;
+      margin: auto;
+      padding: 30px 40px 0;
+    }
+  }
+
+  .practice-stack,
+  .practice-box,
+  .practice-find {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 14px;
+    overflow-wrap: anywhere;
+
+    h2 {
+      font-family: var(--font-head);
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    h3 {
+      font-family: var(--font-head);
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    p {
+      max-width: 68ch;
+      line-height: 1.45;
+    }
+    > .button {
+      align-self: start;
+    }
+  }
+
+  .practice-find {
+    gap: 7px;
+    padding-top: 6px;
+  }
+
+  .practice-line,
+  .practice-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+
+    > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+    > :first-child:not(.button, svg) {
+      margin-right: auto;
+    }
+  }
+
+  .practice-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    border-top: 1px solid var(--line);
+    padding: 14px 0;
+    background: var(--panel);
+    --ko: var(--panel);
+
+    > div {
+      flex: 1 1 155px;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .practice-box,
+  .practice-list {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+    padding: 16px 18px;
+    gap: 10px;
+  }
+  .practice-box ol {
+    padding-left: 22px;
+    list-style: decimal;
+
+    li {
+      padding: 5px;
+    }
+  }
+  .practice-list {
+    padding-block: 6px;
+    list-style: none;
+
+    > h3,
+    > .practice-line {
+      padding: 9px 0;
+    }
+    > .practice-line + .practice-line {
+      border-top: 1px solid var(--line);
+    }
+    .practice-line > div:first-child {
+      flex: 1 1 150px;
+    }
+    .practice-line > span,
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    .practice-line[data-picked] strong {
+      color: var(--acc);
+    }
+    .practice-line > .picker {
+      flex: 0 1 auto;
+    }
+  }
+  .practice-error {
+    padding: 12px 16px;
+    border-left: 3px solid var(--stuck);
+    background: var(--well);
+    --ko: var(--well);
+    overflow-wrap: anywhere;
+  }
+  .practice-time {
+    font-size: 30px;
+    color: var(--prog);
+  }
+  .practice-report {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+
+    p {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+
+    th,
+    td {
+      padding: 8px 4px;
+      border-bottom: 1px solid var(--line);
+
+      &:first-child {
+        text-align: left;
+      }
+    }
+  }
+  .practice-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .practice-nav {
+    padding: 10px 22px;
+    border-bottom: 1px solid var(--line);
+
+    h2 {
+      font-size: 16px;
+    }
+  }
+  .practice-compare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 34%);
+    padding: 24px 30px;
+    gap: 28px;
+    align-items: start;
+
+    section {
+      position: sticky;
+      top: 16px;
+      padding-left: 20px;
+      border-left: 1px solid var(--line);
+
+      h2 {
+        font-size: 17px;
+      }
+    }
+  }
+  .practice-dots {
+    display: flex;
+    gap: 3px;
+
+    span {
+      flex: 1;
+      height: 6px;
+      border-radius: 3px;
+      background: var(--line);
+    }
+    [data-mark="Right"] {
+      background: var(--done);
+    }
+    [data-mark="Wrong"] {
+      background: var(--stuck);
+    }
+    [data-here] {
+      outline: 1px solid var(--acc);
+      outline-offset: 1px;
+    }
+  }
+
+  @container prefs (width < 850px) {
+    .practice-body > aside {
+      width: 148px;
+      padding: 14px 6px;
+      font-size: 13px;
+    }
+  }
+  @container prefs (width < 630px) {
+    .practice-body {
+      flex-direction: column;
+
+      > aside {
+        width: auto;
+        padding: 4px;
+        border: none;
+
+        ol {
+          display: flex;
+          flex-wrap: wrap;
+        }
+        p {
+          display: none;
+        }
+      }
+    }
+  }
+  @container practice (width < 740px) {
+    .practice-scroll > div > .practice-stack {
+      padding: 16px 22px 0;
+      gap: 10px;
+    }
+    .practice-stack h2 {
+      font-size: 20px;
+    }
+    .practice-compare {
+      padding: 16px 20px;
+      gap: 16px;
+    }
+  }
+  @container practice (width < 580px) {
+    .practice-compare {
+      grid-template-columns: minmax(0, 1fr);
+
+      section {
+        position: static;
+        padding: 14px 0;
+        border: none;
+        border-top: 1px solid var(--line);
+      }
+    }
+  }
+}

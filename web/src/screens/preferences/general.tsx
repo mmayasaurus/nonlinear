@@ -56,6 +56,7 @@ export interface PreferencesProps {
   /** Which key sends comments, replies, answers and messages. */
   sendWith?: SendWith
   onSendWith?: (to: SendWith) => void
+  practice?: ReactNode
   /** The fixed place for the link, or why it can't be checked. */
   non: NonLink | string
   nonFailure?: string | undefined
@@ -72,7 +73,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, practice, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
@@ -155,6 +156,7 @@ export function Preferences({
             ))}
           </div>
         </Setting>
+        {practice}
       </PreferencesColumn>
     </div>
   )

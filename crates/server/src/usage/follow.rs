@@ -79,6 +79,9 @@ impl Counting {
 /// Looks for something new in the session files, each time after a while and at once when the
 /// owner has turned counting on. The window hears of it when there is something.
 pub(crate) async fn follow(app: Arc<App>) {
+    if app.is_practice() {
+        return;
+    }
     // So that the log has it once, and not each time.
     let mut has_failed = false;
     let mut day = app.store.last_days(1);
@@ -274,7 +277,7 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
 
 /// One reader for all windows. A request wakes it, but never waits for a program.
 pub(crate) async fn plans(app: Arc<App>) {
-    if app.settings.places.is_none() || app.is_only_looked_at() {
+    if app.is_practice() || app.settings.places.is_none() || app.is_only_looked_at() {
         return;
     }
     while !app.counting.is_over() {

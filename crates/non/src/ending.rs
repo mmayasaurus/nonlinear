@@ -95,6 +95,7 @@ pub(crate) fn crash(at: Option<&str>) -> String {
 /// Prints what came of a command, and decides the exit code.
 pub(crate) struct Ending {
     pub json: bool,
+    pub practice: bool,
     /// Something was to be changed. Once it is, trouble with printing is no failure.
     changes: bool,
     /// What couldn't be printed.
@@ -106,6 +107,7 @@ impl Ending {
     pub(crate) fn new(json: bool, changes: bool) -> Ending {
         Ending {
             json,
+            practice: false,
             changes,
             lost: Vec::new(),
             trouble: None,
@@ -129,6 +131,9 @@ impl Ending {
             Ok(done) => {
                 if self.json {
                     let mut document = json!({ "ok": done.ok, "notice": done.notice });
+                    if self.practice {
+                        document["practice"] = json!(true);
+                    }
                     // Only then, so that nobody has to look what is in it.
                     if let Some(more) = done.more {
                         document["more"] = json!(more);
@@ -138,15 +143,24 @@ impl Ending {
                     }
                     self.print(To::Output, What::Json(&document));
                 } else {
+                    if self.practice {
+                        self.print(To::Output, What::Text("Practice"));
+                    }
                     self.print(To::Output, What::Text(&done.text));
                 }
                 (WORKED, done.notice)
             }
             Err(failed) => {
                 if self.json {
-                    let document = json!({ "error": failed.json(), "notice": failed.notice });
+                    let mut document = json!({ "error": failed.json(), "notice": failed.notice });
+                    if self.practice {
+                        document["practice"] = json!(true);
+                    }
                     self.print(To::Output, What::Json(&document));
                 } else {
+                    if self.practice && failed.message != crate::client::REAL_BOARD {
+                        self.print(To::Errors, What::Text("Practice"));
+                    }
                     self.print(To::Errors, What::Text(&failed.text()));
                 }
                 (failed.code(), failed.notice.map(|notice| *notice))

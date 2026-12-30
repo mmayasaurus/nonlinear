@@ -18,6 +18,8 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
     assert!(pages::has_our_page("page-1"));
     assert!(pages::has_our_page("more-1"));
     assert!(pages::has_our_page("copy-4242"));
+    assert!(pages::has_our_page("practice-4242"));
+    assert!(!pages::is_ours("practice-4242"));
     assert!(!pages::is_ours("copy-4242"));
     assert!(!pages::has_our_page("licenses"));
 
