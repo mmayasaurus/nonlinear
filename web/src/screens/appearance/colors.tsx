@@ -189,10 +189,11 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
     setColor(to)
     onPick(asHex(to), false)
   }
-  const done = (to: Picked) => {
-    onPick(asHex(to), true)
-  }
   const { isOff, whileOff, why } = useOff(off)
+  const done = (to: Picked) => {
+    // What was typed when the server went away comes when the field is left. Then it waits, as a color that is moved.
+    onPick(asHex(to), !isOff)
+  }
   return (
     <div role="group" aria-label={`Pick a color for ${name}`} className="looks-picker" {...whileOff}>
       <ColorArea

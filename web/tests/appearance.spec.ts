@@ -890,7 +890,7 @@ test('a color that is moved when somebody leaves the page while the server is aw
   expect(await looks(page)).toHaveLength(1)
 })
 
-test('the number of a color that is typed when the server goes away isn’t sent, and stays', async ({ page }) => {
+test('the number of a color that is typed when the server goes away waits, and goes out once it is back', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   const field = picker(page).getByRole('textbox')
   await field.fill('#0a7a3c')
@@ -898,9 +898,11 @@ test('the number of a color that is typed when the server goes away isn’t sent
   await page.getByText('Every theme has a light and a dark side.').click()
   await expectSent(page)
   await expect(field).toHaveValue(/^#0a7a3c$/i)
+  // It waits as a color that is moved does: the window wears it, and it goes out by itself.
+  await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
   await others(page, 'away', false)
-  await field.press('Enter')
   await expect.poll(async () => (await lastOwn(page))?.light).toEqual({ acc: '#0a7a3c' })
+  expect(await looks(page)).toHaveLength(1)
 })
 
 test('a name for a look that somebody writes when the server goes away stays when they press elsewhere, and is named when its window closes', async ({ page }) => {
@@ -994,4 +996,27 @@ test('two looks never have the same number, also after one of them went to the t
   const keys = await page.getByRole('dialog', { name: 'Your saved looks' }).getByRole('listitem').evaluateAll((all) => all.map((one) => one.getAttribute('data-key')))
   expect(new Set(keys).size).toBe(keys.length)
   expect(keys).toHaveLength(5)
+})
+
+test('two colors that wait for the server are both kept, and go out together', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await page.clock.pauseAt(STILL)
+  await well(page, 'prog').click()
+  const before = await wears(page, 'prog')
+  await color(page).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => wears(page, 'prog')).not.toBe(before)
+  const gold = await wears(page, 'prog')
+  await well(page, 'acc').click()
+  const field = page.getByRole('group', { name: 'Pick a color for Accent' }).getByRole('textbox')
+  await field.fill('#0a7a3c')
+  await others(page, 'away', true)
+  await page.getByText('Every theme has a light and a dark side.').click()
+  await expect.poll(() => wears(page, 'acc')).toBe('#0a7a3c')
+  await page.clock.runFor(1_000)
+  await expectSent(page)
+  await others(page, 'away', false)
+  await page.clock.runFor(1_000)
+  await expect.poll(async () => (await lastOwn(page))?.light).toEqual({ prog: gold, acc: '#0a7a3c' })
+  expect(await looks(page)).toHaveLength(1)
 })

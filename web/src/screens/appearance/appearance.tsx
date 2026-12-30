@@ -39,6 +39,9 @@ export interface AppearanceProps {
   onWear: (look: WholeLook | null) => void
   /** What the look is from now on. `on`: the saved one that it comes from. */
   onLook: (look: WholeLook, on: number | null) => void
+  /** This page is left with a color that was picked, while the server is away. Keep it, and do it to the look as
+      that is once the server answers again. */
+  onLater: (change: (look: WholeLook) => WholeLook) => void
   /** With both sides. `then`: once the server has it, and not before. */
   onSave: (name: string, look: WholeLook, then: () => void) => void
   isSaving?: boolean
@@ -56,7 +59,8 @@ export interface AppearanceProps {
 
 const none: readonly BadFont[] = []
 const nameOfTheme = (theme: string) => themes.find(({ id }) => id === theme)?.name ?? 'this theme'
-const withMoved = (look: WholeLook, { side, color, hex }: Moved) => withOwn(look, side, changed(ownOf(look, side), color, hex))
+const withMoved = (look: WholeLook, all: readonly Moved[]) => all.reduce((now, { side, color, hex }) => withOwn(now, side, changed(ownOf(now, side), color, hex)), look)
+const noneMoved: readonly Moved[] = []
 
 /** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
@@ -64,11 +68,11 @@ export function Appearance(props: AppearanceProps) {
   /** What was changed here and hasn't come back yet, and the saved look that it comes from. */
   const [draft, setDraft] = useState<{ look: WholeLook; on: number | null } | null>(null)
   const on = draft ? draft.on : props.on
-  /** The one color that somebody moves right now. It isn't sent yet. */
-  const [moved, setMoved] = useState<Moved | null>(null)
+  /** The color that somebody moves right now. It isn't sent yet. While the server is away there can be more than one. */
+  const [moved, setMoved] = useState(noneMoved)
   const base = draft?.look ?? props.look
   // It goes on top of whatever is there, also of what another window chose in the middle of it.
-  const look = useMemo(() => (moved ? withMoved(base, moved) : base), [base, moved])
+  const look = useMemo(() => withMoved(base, moved), [base, moved])
   /** What the server had when that was begun. When that changes, the server has the last word. */
   const [seen, setSeen] = useState({ look: props.look, saving })
   if (seen.look !== props.look || seen.saving !== saving) {
@@ -77,28 +81,34 @@ export function Appearance(props: AppearanceProps) {
   }
   const set = (next: WholeLook, from: number | null = on) => {
     setDraft({ look: next, on: from })
-    setMoved(null)
+    setMoved(noneMoved)
     props.onLook(next, from)
   }
   const move = (next: Moved) => {
+    const others = moved.filter(({ side: on, color }) => color !== next.color || on !== next.side)
     // Another color begins: the one before is done.
-    if (moved && (moved.color !== next.color || moved.side !== next.side)) set(look)
-    setMoved(next)
+    if (others.length > 0 && off === undefined) {
+      set(look)
+      setMoved([next])
+    } else setMoved([...others, next])
   }
   const send = useEffectEvent(() => { set(look) })
   useEffect(() => {
     // What is moved when the server goes away stays, and goes out once it is back.
-    if (!moved || off !== undefined) return
+    if (moved.length === 0 || off !== undefined) return
     const timer = setTimeout(() => { send() }, RESTS)
     return () => { clearTimeout(timer) }
   }, [moved, off])
   // The window wears each step. Once there is nothing of its own here, it wears what the server has.
-  const isOwn = draft !== null || moved !== null
+  const isOwn = draft !== null || moved.length > 0
   const wear = useEffectEvent(() => { props.onWear(isOwn ? look : null) })
   useLayoutEffect(() => { wear() }, [look, isOwn])
   // Whoever leaves the page in the middle of a move means what they see.
   const leave = useEffectEvent(() => {
-    if (moved) props.onLook(look, on)
+    if (moved.length > 0) {
+      if (off === undefined) props.onLook(look, on)
+      else props.onLater((its) => withMoved(its, moved))
+    }
     props.onWear(null)
   })
   useEffect(() => () => { leave() }, [])

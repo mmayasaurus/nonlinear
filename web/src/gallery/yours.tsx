@@ -78,11 +78,30 @@ function useAway() {
   return { off: isAway ? AWAY : undefined, away: (is: boolean) => { setAway(is) } }
 }
 
+/** What a made-up server answers if it says no. */
+const FULL = 'The disk of this Mac is full.'
+
+/** Numbers for what is made here. None is ever given twice, also after something went to the trash. */
+function useNumbers(first: number) {
+  const next = useRef(first)
+  return () => next.current++
+}
+
+/** A reaction that waits for its answer. */
+interface Reacting {
+  to: string
+  emoji: string
+  /** It is being added. Otherwise it is being taken back. */
+  isNew: boolean
+}
+
 /** An issue that can be snoozed, with reactions and fields: `show=issue`. */
 function OnIssue() {
   const [snoozed, setSnoozed] = useState<Snoozed | null>(from.has('snoozed') ? { until: from.get('snoozed') === 'none' ? null : dayAway(5) } : null)
   const [marks, setMarks] = useState<Record<string, readonly Reaction[]>>({ 'comment 1': [{ emoji: '🎉' }], handoff: [{ emoji: '🙏' }] })
-  const [no, setNo] = useState<string>()
+  const [reacting, setReacting] = useState<readonly Reacting[]>([])
+  /** The server's no, by what the reaction is for. */
+  const [noes, setNoes] = useState<Readonly<Record<string, string | undefined>>>({})
   const [values, setValues] = useState<Partial<Record<string, Filled>>>(filled)
   const [all, setAll] = useState([...fields, ...(from.has('all') ? moreFields : [])])
   const [starts, setStarts] = useState<string | null>(from.has('starts') ? '2026-12-21' : null)
@@ -90,10 +109,39 @@ function OnIssue() {
     snooze: (until: Snoozed | null) => { setSnoozed(until) },
     fill: (id: number, value: OwnValue | null, by: string) => { setValues((now) => ({ ...now, [id]: value === null ? undefined : { value, by } })) },
     react: (key: string, now: readonly Reaction[]) => { setMarks((was) => ({ ...was, [key]: now })) },
-    refuseReaction: (says: string) => { setNo(says) },
+    /** To all that wait, or if none does to what is named. */
+    refuseReaction: (says: string, about?: string) => { refuse(reacting, says, about) },
+    reactionLands: () => {
+      for (const { to, emoji: one, isNew } of reacting) settle(to, one, isNew)
+      setReacting([])
+    },
     dropField: (id: number) => { setAll((now) => now.filter((one) => one.id !== id)) },
   })
   const nameOf = (to: ReactsTo) => ('comment' in to ? `comment ${String(to.comment)}` : 'handoff')
+  /** From now on it is there, or it is not. */
+  const settle = (to: string, one: string, isThere: boolean) => {
+    setMarks((now) => ({ ...now, [to]: (now[to] ?? []).flatMap((mark) => (mark.emoji !== one ? [mark] : isThere ? [{ emoji: one }] : [])) }))
+  }
+  const refuse = (all: readonly Reacting[], says: string, about?: string) => {
+    for (const { to, emoji: one, isNew } of all) settle(to, one, !isNew)
+    setReacting([])
+    const names = about === undefined ? all.map(({ to }) => to) : [about]
+    setNoes((now) => ({ ...now, ...Object.fromEntries(names.map((name) => [name, says])) }))
+  }
+  /** One goes to the server, and waits there as long as `save` says. */
+  const react = (to: ReactsTo, one: string, isNew: boolean) => {
+    const name = nameOf(to)
+    setNoes((now) => ({ ...now, [name]: undefined }))
+    setMarks((now) => {
+      const others = (now[name] ?? []).filter((mark) => mark.emoji !== one)
+      const its = { emoji: one, isGoing: true }
+      return { ...now, [name]: isNew ? [...others, its] : (now[name] ?? []).map((mark) => (mark.emoji === one ? its : mark)) }
+    })
+    const sent = { to: name, emoji: one, isNew }
+    if (how === 'yes') settle(name, one, isNew)
+    else if (how === 'refused') refuse([sent], FULL)
+    else setReacting((now) => [...now, sent])
+  }
   const yours = ({ note, does, endClaim }: YoursTools): IssueYours => ({
     snooze: {
       snoozed,
@@ -112,14 +160,14 @@ function OnIssue() {
     reactions: {
       all: emoji,
       of: (to) => marks[nameOf(to)] ?? [],
-      refused: () => no,
+      refused: (to) => noes[nameOf(to)],
       onReact: (to, one) => {
         note('react', to, one)
-        setMarks((now) => ({ ...now, [nameOf(to)]: [...(now[nameOf(to)] ?? []), { emoji: one, isGoing: how !== 'yes' }] }))
+        react(to, one, true)
       },
       onTakeBack: (to, one) => {
         note('take back', to, one)
-        if (how === 'yes') setMarks((now) => ({ ...now, [nameOf(to)]: (now[nameOf(to)] ?? []).filter((mark) => mark.emoji !== one) }))
+        react(to, one, false)
       },
     },
     starts: { on: starts, onChange: (was, to) => { note('starts', was, to); does('starts_on', () => { setStarts(to) }) } },
@@ -247,6 +295,7 @@ function WithFavorites() {
   const [agents, setAgents] = useState(onShift)
   const isSmall = useSmallWindow()
   const { off, away } = useAway()
+  const folderNumber = useNumbers(12)
   const [folder, setFolder] = useState<{ isSaving: boolean; refused?: string; lands?: () => void }>({ isSaving: false })
   useOthers({
     away,
@@ -291,11 +340,12 @@ function WithFavorites() {
             send('folder', name)
             const lands = () => {
               setFolder({ isSaving: false })
-              setNow((all) => ({ ...all, folders: [...all.folders, { id: 10 + all.folders.length, name, position: 99 }] }))
+              const id = folderNumber()
+              setNow((all) => ({ ...all, folders: [...all.folders, { id, name, position: 99 }] }))
               then()
             }
             if (how === 'yes') lands()
-            else setFolder(how === 'saving' ? { isSaving: true, lands } : { isSaving: false, refused: 'The disk of this Mac is full.' })
+            else setFolder(how === 'saving' ? { isSaving: true, lands } : { isSaving: false, refused: FULL })
           }}
         />
       }
@@ -376,12 +426,33 @@ function Looks() {
   const [part, setPart] = useState<AppearancePart>(parts.find((one) => one === from.get('part')) ?? 'colors')
   const [refused, setRefused] = useState<readonly BadFont[]>([])
   const [isLeft, setLeft] = useState(false)
-  const [isKeeping, setKeeping] = useState(false)
+  /** A look that is being saved: what lands once the server has it, or its no. */
+  const [keeping, setKeeping] = useState<{ lands?: () => void; refused?: string }>({})
+  const lookNumber = useNumbers(100 + savedLooks.length)
+  const fontNumber = useNumbers(20)
+  /** A color that waits until the server is back. */
+  const later = useRef<((look: WholeLook) => WholeLook) | null>(null)
   const [isAdding, setAdding] = useState(false)
   const { off, away } = useAway()
   const icons = useWholeLook(worn ?? look, own)
+  const sendLook = (to: WholeLook, by: number | null) => {
+    send('look', to, by)
+    if (how !== 'yes') {
+      setSaving('saving')
+      return
+    }
+    setLook(to)
+    setOn(by)
+  }
   useOthers({
-    away,
+    away: (is: boolean) => {
+      away(is)
+      if (is || !later.current) return
+      sendLook(later.current(look), on)
+      later.current = null
+    },
+    lookLands: () => { keeping.lands?.() },
+    refuseLook: (says: string) => { setKeeping({ refused: says }) },
     adding: (is: boolean) => { setAdding(is) },
     look: (to: WholeLook) => { setLook((now) => ({ ...now, ...to })) },
     fail: () => { setSaving('failed') },
@@ -403,27 +474,23 @@ function Looks() {
           saved={saved}
           own={own}
           onWear={setWorn}
-          onLook={(to, by) => {
-            send('look', to, by)
-            if (how !== 'yes') {
-              setSaving('saving')
-              return
-            }
-            setLook(to)
-            setOn(by)
-          }}
+          onLook={sendLook}
+          onLater={(change) => { later.current = change }}
           onSave={(name, to, then) => {
             send('save', name, to)
-            if (how !== 'yes') {
-              setKeeping(true)
-              return
+            const lands = () => {
+              const id = lookNumber()
+              setKeeping({})
+              setSaved((now) => [...now, { id, name, look: to }])
+              setOn(id)
+              setLook((now) => ({ ...to, mode: now.mode }))
+              then()
             }
-            setSaved((now) => [...now, { id: 100 + now.length, name, look: to }])
-            setOn(100 + saved.length)
-            setLook((now) => ({ ...to, mode: now.mode }))
-            then()
+            if (how === 'yes') lands()
+            else setKeeping(how === 'refused' ? { refused: FULL } : { lands })
           }}
-          isSaving={isKeeping}
+          isSaving={keeping.lands !== undefined}
+          saveRefused={keeping.refused}
           onName={(id, name, was) => {
             send('name', id, name, was)
             setSaved((now) => now.map((one) => (one.id === id ? { ...one, name } : one)))
@@ -438,7 +505,7 @@ function Looks() {
           }}
           onAddFont={(files) => {
             send('font', ...files.map(({ name }) => name))
-            const id = 20 + own.length
+            const id = fontNumber()
             // As the window does it: one font from the bytes of all its files, under a name that no
             // other one has. Here all that comes at once is one family.
             Promise.all(files.map(async (file) => new FontFace(`own-${String(id)}`, await file.arrayBuffer()).load()))
@@ -499,7 +566,7 @@ function Quick() {
         onCreate={(one, opens) => {
           send('create', one.title, opens)
           if (how === 'saving') setCreating(true)
-          else if (how === 'refused') setRefused('The disk of this Mac is full.')
+          else if (how === 'refused') setRefused(FULL)
           else done(one)
         }}
         isCreating={isCreating}
