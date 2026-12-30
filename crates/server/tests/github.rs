@@ -123,14 +123,6 @@ impl Gh {
         symlink(started(), self.path()).unwrap();
     }
 
-    /// Under another name first, because nobody may start half of it.
-    fn install_as(&self, script: &str) {
-        let new = self.dir.path().join("new");
-        fs::write(&new, script).unwrap();
-        fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
-        fs::rename(new, self.path()).unwrap();
-    }
-
     fn prints_with(&self, address: &str, tag: Option<&str>, exit: i32, printed: &str) {
         let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
         let answers = self.dir.path().join("answers");
@@ -1558,7 +1550,7 @@ fn one_that_is_always_too_slow_holds_up_no_other() {
         1,
     );
     assert_ne!(script, SCRIPT);
-    gh.install_as(&script);
+    stand_in(&gh.path(), &script);
     // It is asked to end at once then, because only one is ever at work.
     let s = open_with(&gh, |asking| {
         asking.patience = Duration::from_secs(3);
