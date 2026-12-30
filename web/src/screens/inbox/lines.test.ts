@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest'
-import { countUnread, sayInbox, sortInbox, type InboxKind, type InboxLine } from './lines.ts'
+import type { InboxKind } from '../../wire/InboxKind.ts'
+import type { InboxLine } from '../../wire/InboxLine.ts'
+import { sayInbox, sortInbox } from './lines.ts'
 
 const line = (id: number, kind: InboxKind, more: Partial<InboxLine> = {}): InboxLine => ({
-  id, at: id, kind, issue: 'TST-1', by: 'agent-a', text: null, pull: null, count: 1, read_at: null, ...more,
+  id, at: id, kind, issue: 'TST-1', ask: null, by: 'agent-a', text: null, outside: false, pull: null, checked: false, count: 1, read_at: null, done_at: null, ...more,
 })
 const ids = (lines: InboxLine[]) => lines.map(({ id }) => id)
 
@@ -17,7 +19,6 @@ test('what may need a look comes first, and what was there before stands below',
 test('what waits for the owner is never here as well', () => {
   const waits = (['asked', 'reported', 'needs_your_check', 'from_nonlinear'] as const).map((kind, id) => line(id, kind))
   expect(sortInbox(waits, 0)).toEqual({ look: [], well: [], before: [] })
-  expect(countUnread([...waits, line(8, 'stuck'), line(9, 'finished', { read_at: 10 })])).toBe(1)
 })
 
 test('several of the same are one line that says how many', () => {
@@ -27,7 +28,7 @@ test('several of the same are one line that says how many', () => {
 })
 
 test('an issue that an agent checked and that is done went well, and says who checked it', () => {
-  const checked = line(4, 'checked', { by: 'agent-d' })
+  const checked = line(4, 'finished', { by: 'agent-d', checked: true })
   expect(sayInbox(checked)).toBe('agent-d checked it, and it is done')
   expect(ids(sortInbox([checked], 0).well)).toEqual([4])
 })

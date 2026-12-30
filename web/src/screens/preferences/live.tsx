@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { toast } from '../../parts/toast.tsx'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
-import type { MacShows } from '../../wire/MacShows.ts'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
 import { PreferencesLook } from './look.tsx'
+import { AskTheMac, failed, useMac } from './mac-notices.tsx'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
-import { TellMe, TellMeOff } from './tell-me.tsx'
 import { tellings, type Telling } from './telling.ts'
 
 // Preferences, with what the store has.
@@ -93,16 +91,6 @@ function General() {
   const mac = useMac()
   const [notices, setNotice] = useNotices()
   const [asks, setAsks] = useState(false)
-  /** The Mac said no, and somebody is shown how to turn it on after all. */
-  const [helps, setHelps] = useState(false)
-  // Once the Mac allows them there is nothing left to show.
-  const isOver = helps && mac.says === 'allowed'
-  if (isOver) setHelps(false)
-  const said = useRef(mac.says)
-  useEffect(() => {
-    if (mac.says === 'allowed' && (said.current === 'off' || said.current === 'unasked')) toast({ text: 'Your Mac shows them now.' })
-    said.current = mac.says
-  }, [mac.says])
   return (
     <>
       <Preferences
@@ -123,34 +111,16 @@ function General() {
         }}
         off={off}
       />
-      <TellMe
-        isOpen={asks}
+      <AskTheMac
+        mac={mac}
         happened={null}
+        isOpen={asks}
         onClose={() => {
           setAsks(false)
         }}
-        onAsk={() => {
-          setAsks(false)
-          mac.ask((says) => {
-            if (says === 'off') setHelps(true)
-          })
-        }}
-      />
-      <TellMeOff
-        isOpen={helps}
-        onClose={() => {
-          setHelps(false)
-        }}
-        onOpenSettings={mac.openSettings}
       />
     </>
   )
-}
-
-/** What the Mac says isn't in the store: no event of ours tells of it, and asking it again is
-    never the same call twice. A no to a call is said at the edge. */
-const failed = (text: string) => (why: unknown) => {
-  toast({ text, note: why instanceof Error ? why.message : String(why), wrong: true })
 }
 
 /** Whether Nonlinear starts when the owner logs in. `on` is `null` until the Mac has said it. It
@@ -206,75 +176,4 @@ function useAtLogin(): { on: boolean | null; isSaving: boolean; set: (on: boolea
     )
   }
   return { on, isSaving, set }
-}
-
-/** What the Mac says about notices of Nonlinear, as it is now: the owner changes that outside
-    of the window. The app tells every window of it, and whoever comes back to one looks again. */
-function useMac() {
-  const store = useStore()
-  const isHere = useStanding().is === 'here'
-  const [says, setSays] = useState<MacShows>()
-  const isAsking = useRef(false)
-  useEffect(() => {
-    if (!isHere) return
-    let turn = 0
-    let again: ReturnType<typeof setTimeout> | undefined
-    const stop = () => {
-      turn += 1
-      clearTimeout(again)
-    }
-    const look = () => {
-      stop()
-      const mine = turn
-      // The Mac can time out while Nonlinear still answers. Keep the last answer meanwhile.
-      const read = (left: number) => {
-        store.call({ window: 'mac_shows' }).then(
-          (said) => {
-            if (turn === mine) setSays(said)
-          },
-          () => {
-            if (turn === mine && left > 0) again = setTimeout(() => { read(left - 1) }, 1_000)
-          },
-        )
-      }
-      read(2)
-    }
-    const heard = (event: Event) => {
-      const { detail } = event as CustomEvent<unknown>
-      if (detail === 'allowed' || detail === 'unasked' || detail === 'off' || detail === 'unable') {
-        stop()
-        setSays(detail)
-      }
-    }
-    look()
-    const listening = new AbortController()
-    window.addEventListener('nonlinear:notices', heard, listening)
-    window.addEventListener('focus', look, listening)
-    return () => {
-      stop()
-      listening.abort()
-    }
-  }, [store, isHere])
-  return {
-    says,
-    ask: (then: (says: MacShows) => void) => {
-      if (isAsking.current) return
-      isAsking.current = true
-      store
-        .call({ window: 'ask_for_notices' })
-        .then(
-          (now) => {
-            setSays(now)
-            then(now)
-          },
-          failed('Your Mac didn’t ask.'),
-        )
-        .finally(() => {
-          isAsking.current = false
-        })
-    },
-    openSettings: () => {
-      store.call({ window: 'open_notice_settings' }).catch(failed('The Mac’s settings weren’t opened.'))
-    },
-  }
 }

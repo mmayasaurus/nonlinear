@@ -6,7 +6,7 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
-import type { InboxLine } from '../screens/inbox/lines.ts'
+import type { InboxLine } from '../wire/InboxLine.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
@@ -311,7 +311,7 @@ const others = [
 const rowOf = (id: string) => [...rows, ...others].find((one) => one.id === id)
 
 const news = (id: number, kind: InboxLine['kind'], n: number, ago: number, more: Partial<InboxLine> = {}): InboxLine => ({
-  id, kind, issue: `TST-${String(n)}`, at: now - ago * MIN, by: null, text: null, pull: null, count: 1, read_at: null, ...more,
+  id, kind, issue: `TST-${String(n)}`, ask: null, at: now - ago * MIN, by: null, text: null, outside: false, pull: null, checked: false, count: 1, read_at: null, done_at: null, ...more,
 })
 const happened: InboxLine[] = [
   news(12, 'stuck', 21, 10, { by: 'agent-c', text: 'The import stops after the first page every time. I tried smaller batches and a slower pace. It stops at the same spot.' }),
@@ -319,7 +319,7 @@ const happened: InboxLine[] = [
   news(10, 'needs_somebody', 9, 87),
   news(9, 'pull_merged', 3, 1, { pull: 29 }), news(8, 'pull_merged', 31, 27, { pull: 30 }),
   news(7, 'finished', 29, 40, { by: 'agent-a' }), news(6, 'finished', 27, 61, { by: 'agent-e' }), news(5, 'finished', 32, 72, { by: 'agent-b' }),
-  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'checked', 30, 114, { by: 'agent-d' }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
+  news(4, 'pull_merged', 25, 95, { pull: 28 }), news(3, 'finished', 30, 114, { by: 'agent-d', checked: true }), news(2, 'finished', 22, 164, { by: 'agent-e' }),
   news(13, 'asked', 15, 8, { by: 'agent-b' }),
   news(1, 'pull_merged', 6, 24 * 60, { pull: 27, read_at: now - DAY }),
 ]
@@ -369,6 +369,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
       onOpen={setOpen}
       onRead={(read) => {
         setLines((all) => all.map((one) => (read.includes(one.id) ? { ...one, read_at: Date.now() } : one)))
+      }}
+      onReadAll={() => {
+        setLines((all) => all.map((one) => ({ ...one, read_at: one.read_at ?? Date.now() })))
       }}
       onGive={(issue) => {
         toast({ text: `This would ask who gets ${issue}` })

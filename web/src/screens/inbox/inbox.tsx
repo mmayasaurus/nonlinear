@@ -17,12 +17,13 @@ import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import type { InboxLine } from '../../wire/InboxLine.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
-import { sayInbox, sortInbox, type InboxKind, type InboxLine } from './lines.ts'
+import { sayInbox, sortInbox } from './lines.ts'
 import './inbox.css'
 
 /** The name of the draft of a comment, among the drafts of its issue. */
@@ -31,8 +32,8 @@ export const COMMENT = 'comment'
 export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   lines: readonly InboxLine[]
   /** When the owner was here before. It has to stay the same for as long as this visit lasts,
-      or the lines would go to another place while they are read. */
-  since: number
+      or the lines would go to another place while they are read. `null`: never. */
+  since: number | null
   crew: readonly CrewView[]
   /** The issue as it is now. */
   row: (issue: string) => IssueRow | undefined
@@ -42,9 +43,15 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** The number of the line that is open. `null`: the first one. */
   open: number | null
   onOpen: (line: number) => void
-  /** These lines were read, by their numbers. "Mark all as read" names each one that the page
-      shows, so a line that comes in at that moment stays new. */
+  /** These lines were read, by their numbers. */
   onRead: (lines: readonly number[]) => void
+  /** "Mark all as read": those too that aren't on the page yet. A line that comes in at that
+      moment stays new. */
+  onReadAll: () => void
+  /** There are earlier ones than those in `lines`. */
+  hasMore?: boolean
+  onMore?: () => void
+  isLoading?: boolean
   /** Opens the menu that gives the issue to somebody. Without it there is no button. */
   onGive?: (issue: string) => void
   waitingHref: string
@@ -53,8 +60,8 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
-  const { lines, since, open, onOpen, onRead, off } = props
-  const { look, well, before } = sortInbox(lines, since)
+  const { lines, since, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, off } = props
+  const { look, well, before } = sortInbox(lines, since ?? 0)
   const all = [...look, ...well, ...before]
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
   const shown = all.find(({ id }) => String(id) === isOpen)
@@ -78,8 +85,8 @@ export function Inbox(props: InboxProps) {
   const group = (key: string, title: string, some: readonly InboxLine[], more: Partial<PaneGroup>): PaneGroup[] =>
     some.length === 0
       ? []
-      : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={props.row(line.issue)} /> })) }]
-  const awayPart = <>While you were away<small>Since <When at={since} /></small></>
+      : [{ key, title, note: some.length, ...more, items: some.map((line) => ({ key: String(line.id), said: lineSaid(line, props), content: <Line line={line} row={rowOf(line, props)} /> })) }]
+  const awayPart = <>While you were away{since !== null && <small>Since <When at={since} /></small>}</>
   const groups = [
     ...group('look', 'May need a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
@@ -94,9 +101,7 @@ export function Inbox(props: InboxProps) {
         <Button
           icon="check"
           off={off}
-          onPress={() => {
-            if (unread.length > 0) onRead(unread)
-          }}
+          onPress={onReadAll}
         >
           Mark all as read
         </Button>
@@ -122,6 +127,7 @@ export function Inbox(props: InboxProps) {
               if (read.length > 0 && off === undefined) onRead(read)
             }}
           />
+          {hasMore && onMore && <More onMore={onMore} isLoading={isLoading} />}
         </div>
         {shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet><Empty title="This isn’t here any more.">Choose something else at the left.</Empty></Quiet>
@@ -131,13 +137,23 @@ export function Inbox(props: InboxProps) {
   )
 }
 
+/** "Show earlier ones". When those were the last, it goes, and the list has the focus. */
+function More({ onMore, isLoading }: { onMore: () => void; isLoading: boolean }) {
+  const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>('.inbox-list .pane-list'))
+  return (
+    <div ref={box} className="inbox-more">
+      <Button size="small" again isPending={isLoading} onPress={onMore}>Show earlier ones</Button>
+    </div>
+  )
+}
+
 /** A comment that was written here, and whose line went away meanwhile. It is still a draft
     of its issue, and the page of that issue shows it in its own field. Here it would be
     nowhere. Only what had a line during this visit: other drafts belong to other pages. */
 function Lost({ lines, useAllDrafts, write }: InboxProps) {
   const all = useAllDrafts()
-  const [had, setHad] = useState<ReadonlySet<string>>(() => new Set(lines.map(({ issue }) => issue)))
-  const now = new Set(lines.map(({ issue }) => issue))
+  const now = new Set(lines.flatMap(({ issue }) => issue ?? []))
+  const [had, setHad] = useState<ReadonlySet<string>>(now)
   if ([...now].some((issue) => !had.has(issue))) setHad(new Set([...had, ...now]))
   const drafts = Object.fromEntries(all.filter(({ name, about }) => name === COMMENT && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
   return (
@@ -156,22 +172,24 @@ function Lost({ lines, useAllDrafts, write }: InboxProps) {
   )
 }
 
-function lineSaid(line: InboxLine, { row }: InboxProps) {
-  return [line.read_at === null ? 'New' : '', sayInbox(line), line.issue, row(line.issue)?.title].filter(Boolean).join(', ')
+const rowOf = ({ issue }: InboxLine, { row }: Pick<InboxProps, 'row'>) => (issue === null ? undefined : row(issue))
+
+function lineSaid(line: InboxLine, props: InboxProps) {
+  return [line.read_at === null ? 'New' : '', sayInbox(line), line.issue, rowOf(line, props)?.title].filter(Boolean).join(', ')
 }
 
 function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
   const isNew = line.read_at === null
   return (
     <>
-      <span className="news-mark"><NewsMark kind={line.kind} /></span>
+      <span className="news-mark"><NewsMark line={line} /></span>
       <span className="news-words">
         <span className="news-first">
           <span className={isNew ? 'news-what news-what-new' : 'news-what'}><Words>{sayInbox(line)}</Words></span>
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{row ? `${line.issue}, ${row.title}` : line.issue}</Title></span>
+          <span className="news-about"><Title>{row ? `${row.id}, ${row.title}` : (line.issue ?? 'No issue')}</Title></span>
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
       </span>
@@ -179,23 +197,24 @@ function Line({ line, row }: { line: InboxLine; row: IssueRow | undefined }) {
   )
 }
 
-function NewsMark({ kind }: { kind: InboxKind }) {
+function NewsMark({ line: { kind } }: { line: InboxLine }) {
   switch (kind) {
-    case 'finished':
-    case 'checked': return <StatusMark kind="done" size={17} silent />
+    case 'finished': return <StatusMark kind="done" size={17} silent />
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
     case 'needs_somebody': return <FlagMark kind="needs_owner" size={17} silent />
+    case 'other': return <Icon name="inbox" size={17} />
     default: return <FlagMark kind="stuck" size={17} silent />
   }
 }
 
-function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: InboxLine }) {
-  const row = rowOf(line.issue)
+function Shown({ line, crew, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: InboxLine }) {
+  const row = rowOf(line, { row: rowNamed })
+  // The server has the ID of today, and the window can have a newer one.
+  const issue = row?.id ?? line.issue
   const says = sayInbox(line)
   // Only who has the issue is told about a comment on it.
   const has = row?.claim?.crew
-  const writing = useDrafts(line.issue)
   // What the line itself says needn't be said twice.
   const said = line.kind === 'stuck' ? 'stuck' : line.kind === 'needs_somebody' ? 'needs_owner' : undefined
   const flags = row ? flagsOf(row, today).filter((kind) => kind !== said) : []
@@ -203,15 +222,15 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
     <Opened
       face={
         line.by === null
-          ? <span className="news-face"><NewsMark kind={line.kind} /></span>
+          ? <span className="news-face"><NewsMark line={line} /></span>
           : <span className="opened-face"><Portrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} silent /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={<TextLink href={hrefOf(line.issue)}><Words>{row ? `${line.issue}, ${row.title}` : line.issue}</Words></TextLink>}
+      about={issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {line.text && (
         <div className="news-said">
-          <Quote text={line.text} />
+          <Quote text={line.text} outside={line.outside} />
           <p className="opened-note">{line.by && <><Words>{line.by}</Words>, </>}<When at={line.at} form="at" /></p>
         </div>
       )}
@@ -227,23 +246,29 @@ function Shown({ line, crew, row: rowOf, hrefOf, today, onGive, off, useSend, us
           })}
         </div>
       )}
-      {(has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={line.issue} has={has} writing={writing} off={off} useSend={useSend} useUnsaved={useUnsaved} />}
-      <div className="opened-acts">
-        <Button icon="mine" href={hrefOf(line.issue)}>{`Open ${line.issue}`}</Button>
+      {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
+      {issue !== null && <div className="opened-acts">
+        <Button icon="mine" href={hrefOf(issue)}>{`Open ${issue}`}</Button>
         {onGive && row?.finished_at === null && (
           <Button
             icon="crew"
             off={off}
             onPress={() => {
-              onGive(line.issue)
+              onGive(issue)
             }}
           >
             {has === undefined ? 'Give it to somebody' : 'Give it to somebody else'}
           </Button>
         )}
-      </div>
+      </div>}
     </Opened>
   )
+}
+
+/** The field for a comment, if somebody would read it or something is written there already. */
+function Comment({ id, useDrafts, ...rest }: Omit<WritesProps, 'issue' | 'writing'> & Pick<InboxProps, 'useDrafts'> & { id: string }) {
+  const writing = useDrafts(id)
+  return (rest.has !== undefined || textOf(writing, COMMENT) !== '') && <Writes issue={id} writing={writing} {...rest} />
 }
 
 interface WritesProps extends Pick<InboxProps, 'useSend' | 'useUnsaved' | 'off'> {
