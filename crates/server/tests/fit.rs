@@ -524,6 +524,40 @@ fn only_workflows_on_push_or_pull_request_count() {
 }
 
 #[test]
+fn workflow_events_can_start_on_the_next_line_or_after_a_byte_order_mark() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for (on, expected) in [
+        ("on:\n  [push, pull_request]", Some(true)),
+        ("on: {\n  push: {}\n}", Some(true)),
+        (
+            "on:\n  { workflow_dispatch: {},\n    pull_request: {} }",
+            Some(true),
+        ),
+        ("\u{feff}on: push", Some(true)),
+        (
+            "on: {\n  workflow_dispatch: {\n    inputs: {push: {}}\n  }\n}",
+            Some(false),
+        ),
+        ("on: *events", None),
+        ("on: 'workflow_dispatch", None),
+        ("on: [[push]]", None),
+        ("on: [push,", None),
+        ("on: { workflow_dispatch: {}", None),
+    ] {
+        fs::write(flows.join("one.yml"), format!("{on}\njobs: {{}}\n")).unwrap();
+        commit(tree);
+        assert_eq!(checks(tree), json!(expected), "{on}");
+    }
+    fs::write(flows.join("two.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), true);
+}
+
+#[test]
 fn a_later_check_counts_after_a_link_and_an_unreadable_workflow() {
     let dir = TempDir::new().unwrap();
     let tree = dir.path();
@@ -567,6 +601,45 @@ fn sixteen_workflows_without_an_answer_leave_the_next_one_unknown() {
 }
 
 #[test]
+fn everyone_waiting_for_the_same_folder_gets_the_whole_answer() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!(
+            r#"
+        case " $* " in
+          *" rev-parse "*) echo asked >> '{}'; sleep 4 ;;
+        esac
+        exec git "$@"
+    "#,
+            asked.display()
+        ),
+    );
+    let s = Open::with(|settings| settings.watching.git = script);
+    std::thread::scope(|scope| {
+        let ask = || s.asks(&json!({"fit":{"folder":tree}})).ok();
+        let first = scope.spawn(ask);
+        until("the look to start", || asked.exists());
+        let direct = scope.spawn(|| json!(nonlinear_server::fit::look(tree)));
+        let next = ask();
+        let report = first.join().unwrap();
+        assert_eq!(report["commit"], head);
+        assert_eq!(point(&report, "a_guide_for_agents")["there"], true);
+        assert_eq!(point(&report, "a_ready_file")["there"], false);
+        for other in [next, direct.join().unwrap()] {
+            assert_eq!(other, report);
+        }
+        assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
+    });
+}
+
+#[test]
 fn one_deadline_keeps_what_was_found_and_starts_no_more_git() {
     let dir = TempDir::new().unwrap();
     let tree = dir.path();
@@ -585,8 +658,8 @@ fn one_deadline_keeps_what_was_found_and_starts_no_more_git() {
           *" cat-file "*)
             echo file >> '{0}'
             case $(wc -l < '{0}') in
-              *1) sleep 0.6 ;;
-              *2) sleep 1.8 ;;
+              *1) sleep 2.1 ;;
+              *2) sleep 7 ;;
             esac ;;
         esac
         exec git "$@"
@@ -596,16 +669,16 @@ fn one_deadline_keeps_what_was_found_and_starts_no_more_git() {
     );
     let s = Open::with(|settings| {
         settings.watching.git = script;
-        settings.watching.patience = Duration::from_secs(2);
+        settings.watching.patience = Duration::from_secs(8);
     });
     let start = Instant::now();
     let report = s.asks(&json!({"fit":{"folder":tree}})).ok();
-    assert!(start.elapsed() < Duration::from_secs(4));
+    assert!(start.elapsed() < Duration::from_secs(14));
     assert_eq!(report["commit"], head);
     assert_eq!(point(&report, "a_guide_for_agents")["there"], true);
     assert_eq!(point(&report, "one_command_builds")["there"], Value::Null);
     assert_eq!(point(&report, "tests")["there"], Value::Null);
-    std::thread::sleep(Duration::from_millis(600));
+    std::thread::sleep(Duration::from_secs(2));
     assert_eq!(fs::read_to_string(asked).unwrap(), "file\nfile\n");
 }
 
@@ -618,11 +691,11 @@ fn two_looks_at_a_stalled_folder_start_only_one_worker() {
     let asked = tree.join("asked");
     stand_in(
         &script,
-        &format!("echo asked >> '{}'\nexec sleep 6", asked.display()),
+        &format!("echo asked >> '{}'\nexec sleep 20", asked.display()),
     );
     let s = Open::with(|settings| {
         settings.watching.git = script;
-        settings.watching.patience = Duration::from_secs(2);
+        settings.watching.patience = Duration::from_secs(8);
     });
     std::thread::scope(|scope| {
         let first = scope.spawn(|| s.asks(&json!({"fit":{"folder":tree}})).ok());
@@ -665,6 +738,19 @@ fn quit_does_not_wait_for_a_look() {
 }
 
 #[tokio::test]
+async fn a_fresh_look_still_has_time_after_the_window_clock_jumps() {
+    let (s, who, _) = talking();
+    let tree = s.folder("tree");
+    git(&tree, &["init", "-q"]);
+    let head = commit(&tree);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::time::resume();
+    let report = look(&s, &who, &tree).await;
+    assert_eq!(report["commit"], head);
+}
+
+#[tokio::test]
 async fn the_window_can_time_out_while_the_worker_is_still_stuck() {
     use nonlinear_server::{StandIn, Window};
     use nonlinear_wire::CopyKind;
@@ -698,11 +784,11 @@ async fn the_window_can_time_out_while_the_worker_is_still_stuck() {
     // Advance only the window's clock. The worker still waits on the real disk.
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(31)).await;
-    let answer = tokio::time::timeout(Duration::from_secs(1), first)
+    tokio::time::resume();
+    let answer = tokio::time::timeout(Duration::from_secs(3), first)
         .await
         .unwrap();
     assert_eq!(answer["commit"], "");
-    tokio::time::resume();
     let next = look(&s, &who, tree).await;
     assert_eq!(next["commit"], "");
     assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");

@@ -20,64 +20,97 @@ const TREE_BYTES: u64 = 64 * 1024 * 1024;
 const WORKFLOWS: usize = 16;
 
 pub fn look(folder: &Path) -> Fit {
-    let at = SystemClock.now();
-    let how = Watching::default();
-    let until = Instant::now() + how.patience;
     let (done, wait) = mpsc::channel();
-    let found = start(folder, &how, until, move || {
+    let look = start(folder, SystemClock.now(), &Watching::default(), move || {
         let _ = done.send(());
     });
-    let _ = wait.recv_timeout(until.saturating_duration_since(Instant::now()));
-    report(at, &found)
+    let _ = wait.recv_timeout(look.until.saturating_duration_since(Instant::now()));
+    report(look.at, &look.signs)
 }
 
 pub(crate) async fn for_window(folder: &Path, at: Ms, how: &Watching) -> Fit {
-    let until = Instant::now() + how.patience;
     let (done, wait) = tokio::sync::oneshot::channel();
-    let found = start(folder, how, until, move || {
+    let look = start(folder, at, how, move || {
         let _ = done.send(());
     });
     // On timeout, or if the thread couldn't start, say only what we know so far.
-    let _ = tokio::time::timeout_at(until.into(), wait).await;
-    report(at, &found)
+    let left = look.until.saturating_duration_since(Instant::now());
+    let _ = tokio::time::timeout(left, wait).await;
+    report(look.at, &look.signs)
+}
+
+struct InFlight {
+    at: Ms,
+    until: Instant,
+    signs: Mutex<Signs>,
+    waiters: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
 }
 
 // A disk may never answer, even about the folder itself. Only the worker touches
 // it. The worker keeps neither the server nor its runtime alive.
 fn start(
     folder: &Path,
+    at: Ms,
     how: &Watching,
-    until: Instant,
     done: impl FnOnce() + Send + 'static,
-) -> Arc<Mutex<Signs>> {
-    static BUSY: Mutex<BTreeMap<PathBuf, Weak<Mutex<Signs>>>> = Mutex::new(BTreeMap::new());
+) -> Arc<InFlight> {
+    static BUSY: Mutex<BTreeMap<PathBuf, Weak<InFlight>>> = Mutex::new(BTreeMap::new());
+    let until = Instant::now() + how.patience;
     let folder = PathBuf::from_iter(folder.components());
-    if !folder.is_absolute() || folder.components().any(|c| c == Component::ParentDir) {
-        return Arc::default();
-    }
     let mut busy = BUSY.lock().unwrap_or_else(PoisonError::into_inner);
-    busy.retain(|_, look| look.strong_count() > 0);
-    if let Some(looking) = busy.get(&folder).and_then(Weak::upgrade) {
-        return looking;
+    if let Some(look) = busy.get(&folder).and_then(Weak::upgrade) {
+        if Instant::now() < look.until {
+            look.waiters
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Box::new(done));
+        }
+        return look;
     }
-    let found = Arc::new(Mutex::new(Signs::default()));
-    busy.insert(folder.clone(), Arc::downgrade(&found));
+    let look = Arc::new(InFlight {
+        at,
+        until,
+        signs: Mutex::default(),
+        waiters: Mutex::default(),
+    });
+    if !folder.is_absolute() || folder.components().any(|c| c == Component::ParentDir) {
+        return look;
+    }
+    look.waiters
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Box::new(done));
+    busy.insert(folder.clone(), Arc::downgrade(&look));
     drop(busy);
 
-    let progress = Arc::clone(&found);
+    // Remove the entry before waking anyone. A new request can then see a new commit.
+    let finish = |folder: &Path, look: &InFlight| {
+        BUSY.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(folder);
+        let waiters =
+            std::mem::take(&mut *look.waiters.lock().unwrap_or_else(PoisonError::into_inner));
+        for done in waiters {
+            done();
+        }
+    };
+    let progress = Arc::clone(&look);
+    let worktree = folder.clone();
     let program = how.git.clone();
     let patience = how.patience;
-    let _ = thread::Builder::new().name("fit".into()).spawn(move || {
+    let worker = thread::Builder::new().name("fit".into()).spawn(move || {
         let git = Git {
-            worktree: &folder,
+            worktree: &worktree,
             program: &program,
             patience,
         };
-        inspect(&git, until, &progress);
-        drop(progress);
-        done();
+        inspect(&git, until, &progress.signs);
+        finish(&worktree, &progress);
     });
-    found
+    if worker.is_err() {
+        finish(&folder, &look);
+    }
+    look
 }
 
 fn report(at: Ms, found: &Mutex<Signs>) -> Fit {
@@ -260,13 +293,13 @@ fn inspect(git: &Git, until: Instant, progress: &Mutex<Signs>) -> Option<()> {
                         continue;
                     }
                     workflows += 1;
-                    match text() {
-                        Some(file) if checks_changes(&file) => {
+                    match text().as_deref().and_then(checks_changes) {
+                        Some(true) => {
                             checks = Some(true);
                             found().checks = checks;
                         }
                         None => checks = None,
-                        _ => {}
+                        Some(false) => {}
                     }
                 }
                 if blob.is_some() && !tests && test_file(name) {
@@ -344,64 +377,106 @@ fn test_script(script: &str) -> bool {
 
 // Only the events directly under "on" count. An input, branch or command
 // further in can have the very same name.
-fn checks_changes(file: &str) -> bool {
+fn checks_changes(file: &str) -> Option<bool> {
     fn word(s: &str) -> &str {
-        s.trim().trim_matches(['\'', '"'])
+        let s = s.trim();
+        for quote in ['\'', '"'] {
+            if let Some(word) = s.strip_prefix(quote).and_then(|s| s.strip_suffix(quote)) {
+                return word;
+            }
+        }
+        s
     }
-    fn event(s: &str) -> bool {
-        matches!(word(s), "push" | "pull_request")
+    fn event(s: &str) -> Option<bool> {
+        let name = word(s);
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+            return None;
+        }
+        Some(matches!(name, "push" | "pull_request"))
     }
 
     let mut root = None;
     let mut under_on = false;
-    let mut in_list = false;
     let mut level = None;
     let mut changes = false;
     let mut jobs = false;
-    for raw in file.lines() {
-        let line = raw.split('#').next().unwrap_or_default().trim_end();
+    let mut lines = file
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim_end())
+        .filter(|line| !line.is_empty() && line.trim_start() != "---");
+    while let Some(line) = lines.next() {
         let text = line.trim_start();
-        if text.is_empty() || text == "---" {
-            continue;
-        }
         let indent = line.len() - text.len();
         let (key, rest) = text.split_once(':').unwrap_or((text, ""));
-        if in_list {
-            changes |= text.trim_end_matches(']').split(',').any(event);
-            in_list = !text.ends_with(']');
-        } else if indent == *root.get_or_insert(indent) && !text.starts_with("- ") {
-            under_on = word(key) == "on";
-            jobs |= word(key) == "jobs";
-            if under_on {
-                let value = rest.trim();
-                if value.starts_with('[') {
-                    changes |= value.trim_matches(['[', ']']).split(',').any(event);
-                    in_list = !value.ends_with(']');
-                } else if value.starts_with('{') {
-                    let mut depth = 0;
-                    let entries = value.trim_matches(['{', '}']).split(|c| match c {
-                        '[' | '{' => {
-                            depth += 1;
-                            false
-                        }
-                        ']' | '}' => {
-                            depth -= 1;
-                            false
-                        }
-                        ',' => depth == 0,
-                        _ => false,
-                    });
-                    changes |= entries
-                        .filter_map(|s| s.split_once(':'))
-                        .any(|(name, _)| event(name));
-                } else {
-                    changes |= event(value);
-                }
-                under_on = value.is_empty();
+        let value = if indent == *root.get_or_insert(indent) && !text.starts_with("- ") {
+            if under_on && level.is_none() {
+                return None;
             }
+            jobs |= word(key) == "jobs";
+            under_on = word(key) == "on" && rest.trim().is_empty();
+            if word(key) != "on" || under_on {
+                continue;
+            }
+            rest.trim()
         } else if under_on && indent == *level.get_or_insert(indent) {
-            changes |= event(key.strip_prefix("- ").unwrap_or(key));
+            text
+        } else {
+            continue;
+        };
+        if !value.starts_with(['[', '{']) {
+            let name = value.strip_prefix("- ").unwrap_or(value);
+            changes |= event(name.split_once(':').map_or(name, |(key, _)| key))?;
+            continue;
+        }
+
+        // A list or map can span lines. Commas inside a branch list or an
+        // input definition don't start another event.
+        under_on = false;
+        let map = value.starts_with('{');
+        let mut ends = Vec::new();
+        let mut entry = String::new();
+        'flow: for part in std::iter::once(value).chain(lines.by_ref()) {
+            for (i, c) in part.char_indices() {
+                if ends.len() == 1 && (c == ',' || ends.last() == Some(&c)) {
+                    if !entry.trim().is_empty() {
+                        let name = if map {
+                            entry.split_once(':')?.0
+                        } else {
+                            &entry
+                        };
+                        changes |= event(name)?;
+                    }
+                    entry.clear();
+                }
+                match c {
+                    '[' | '{' if !map && !ends.is_empty() => return None,
+                    '[' => ends.push(']'),
+                    '{' => ends.push('}'),
+                    ']' | '}' => {
+                        if ends.pop() != Some(c) {
+                            return None;
+                        }
+                        if ends.is_empty() {
+                            if i + 1 != part.len() {
+                                return None;
+                            }
+                            break 'flow;
+                        }
+                    }
+                    ',' if ends.len() == 1 => {}
+                    _ if ends.len() == 1 => entry.push(c),
+                    _ => {}
+                }
+            }
+            entry.push(' ');
+        }
+        if !ends.is_empty() {
+            return None;
         }
     }
-    changes && jobs
+    if under_on && level.is_none() {
+        return None;
+    }
+    Some(changes && jobs)
 }
