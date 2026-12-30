@@ -1,7 +1,7 @@
 //! What can go wrong, in words a person can read.
 
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::ErrorCode;
 use serde_json::Value;
@@ -69,6 +69,11 @@ pub enum CoreError {
     AccountFolderGone(String),
     #[error("This account is called \"{0}\" now.")]
     AccountRenamed(String),
+    #[error("{}", match .0 {
+        Some(folder) => about_path("The second backup folder is now the one below.", folder),
+        None => "There is no second backup folder now.".to_owned(),
+    })]
+    SecondFolderChanged(Option<PathBuf>),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),

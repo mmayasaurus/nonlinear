@@ -278,8 +278,12 @@ fn what_would_undo_something_is_never_only_left_out() {
     for (call, field) in [
         (json!({ "stuck": { "id": "TST-1" } }), "why"),
         (
-            json!({ "owner": { "set_second_backup_folder": {} } }),
+            json!({ "owner": { "set_second_backup_folder": { "from": null } } }),
             "folder",
+        ),
+        (
+            json!({ "owner": { "set_second_backup_folder": { "folder": null } } }),
+            "from",
         ),
         (
             json!({ "owner": { "end_claim": { "id": "TST-1" } } }),
@@ -298,7 +302,10 @@ fn what_would_undo_something_is_never_only_left_out() {
         // Saying nothing in so many words is fine.
         let mut said = call;
         let mut inner = &mut said;
-        while inner.as_object().is_some_and(|o| o.len() == 1) && inner.get("id").is_none() {
+        while inner
+            .as_object()
+            .is_some_and(|o| o.len() == 1 && o.values().all(Value::is_object))
+        {
             inner = inner.as_object_mut().unwrap().values_mut().next().unwrap();
         }
         inner[field] = Value::Null;

@@ -2581,7 +2581,7 @@ fn the_steps_with_a_backup_bring_the_attached_files_back_too() {
         mac.fill(|bench| {
             let chosen = bench
                 .store
-                .set_second_backup_folder(&owner_ctx(), Some(&second));
+                .set_second_backup_folder(&owner_ctx(), Some(&second), None);
             chosen.unwrap();
             issue = bench.issue("work");
             let (sha, _) = bench

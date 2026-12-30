@@ -567,13 +567,13 @@ pub enum OwnerOp {
         #[serde(deserialize_with = "Option::deserialize")]
         limit: Option<u32>,
     },
-    /// If `folder` is `null`, there is none any more. Undoing a stop asks for `only_if_none`
-    /// to leave a newer choice alone.
+    /// Change the second folder only if it is still the one shown in `from`.
+    /// On either side, `null` means no second folder.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
         folder: Option<PathBuf>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        only_if_none: bool,
+        #[serde(deserialize_with = "Option::deserialize")]
+        from: Option<PathBuf>,
     },
     /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
     /// is a whole copy of the database.

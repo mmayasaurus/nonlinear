@@ -551,7 +551,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::SetSecondBackupFolder {
             folder: None,
-            only_if_none: false,
+            from: None,
         },
         OwnerOp::BackUpNow,
         OwnerOp::AddProject(NewProject {

@@ -352,8 +352,9 @@ fn fill(b: &Bench) {
 /// Chooses a second folder, and gives back the folder made in it.
 fn second(b: &Bench, chosen: &Path) -> PathBuf {
     let before = names(chosen);
+    let from = b.store.second_folder().unwrap().map(|one| one.chosen);
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(chosen))
+        .set_second_backup_folder(&owner_ctx(), Some(chosen), from.as_deref())
         .unwrap();
     let mut new = names(chosen);
     new.retain(|name| !before.contains(name));
@@ -2674,7 +2675,7 @@ fn a_folder_on_a_disk_that_never_answers_cant_be_chosen_and_nothing_is_left_ther
     let hangs = a_disk_that_hangs(chosen.path());
     let set = b
         .store
-        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()));
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None);
     let said = invalid(set);
     assert!(said.contains("doesn't answer"), "{said}");
     // It wakes up, and makes the folder that nobody waits for any more.
@@ -2682,13 +2683,14 @@ fn a_folder_on_a_disk_that_never_answers_cant_be_chosen_and_nothing_is_left_ther
     let until = Instant::now() + Duration::from_secs(20);
     let set = || {
         b.store
-            .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+            .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None)
     };
     while set().is_err() || names(chosen.path()).len() > 1 {
+        let from = b.store.second_folder().unwrap().map(|one| one.chosen);
         assert!(Instant::now() < until, "{:?}", names(chosen.path()));
         thread::sleep(Duration::from_millis(20));
         b.store
-            .set_second_backup_folder(&owner_ctx(), None)
+            .set_second_backup_folder(&owner_ctx(), None, from.as_deref())
             .unwrap();
         for own in names(chosen.path()) {
             let _ = fs::remove_dir(chosen.path().join(own));
@@ -3676,7 +3678,7 @@ fn a_choice_during_the_second_copy_ends_what_there_was_to_tell_of_it() {
                 if copy.starts_with(&own) {
                     let folder = another.then_some(new.path());
                     b.store
-                        .set_second_backup_folder(&owner_ctx(), folder)
+                        .set_second_backup_folder(&owner_ctx(), folder, own.parent())
                         .unwrap();
                     if !works {
                         fs::write(copy.join("nonlinear.db"), "").unwrap();
@@ -3924,7 +3926,7 @@ fn only_the_owner_chooses_the_second_folder() {
     let chosen = TempDir::new().unwrap();
     let e = b
         .store
-        .set_second_backup_folder(&agent.ctx(), Some(chosen.path()))
+        .set_second_backup_folder(&agent.ctx(), Some(chosen.path()), None)
         .unwrap_err();
     assert!(matches!(e, CoreError::Forbidden(_)), "{e}");
     assert_eq!(names(chosen.path()), [""; 0]);
@@ -3942,7 +3944,7 @@ fn a_second_folder_that_cant_serve_is_refused() {
     symlink(top.join("above"), top.join("to-above")).unwrap();
     let refused = |folder: PathBuf, why: &str| {
         let before = names(&folder);
-        let set = store.set_second_backup_folder(&owner_ctx(), Some(&folder));
+        let set = store.set_second_backup_folder(&owner_ctx(), Some(&folder), None);
         let message = invalid(set);
         assert!(message.contains(why), "{}: {message}", folder.display());
         assert_eq!(names(&folder), before);
@@ -3966,7 +3968,7 @@ fn a_second_folder_that_cant_serve_is_refused() {
     // Beside it is fine, also with a name that begins the same.
     fs::create_dir(top.join("above/data-2")).unwrap();
     store
-        .set_second_backup_folder(&owner_ctx(), Some(&top.join("above/data-2")))
+        .set_second_backup_folder(&owner_ctx(), Some(&top.join("above/data-2")), None)
         .unwrap();
 }
 
@@ -3992,7 +3994,7 @@ fn no_backup_goes_into_a_folder_named_as_the_real_one() {
     ] {
         let set = b
             .store
-            .set_second_backup_folder(&owner_ctx(), Some(&folder));
+            .set_second_backup_folder(&owner_ctx(), Some(&folder), None);
         let message = invalid(set);
         assert!(message.contains("is the real data folder"), "{message}");
     }
@@ -4033,7 +4035,7 @@ fn the_real_data_folder_cant_be_the_second_one() {
     ] {
         let set = b
             .store
-            .set_second_backup_folder(&owner_ctx(), Some(&folder));
+            .set_second_backup_folder(&owner_ctx(), Some(&folder), None);
         let message = invalid(set);
         assert!(message.contains("real data folder"), "{message}");
     }
@@ -4050,7 +4052,9 @@ fn the_second_folder_never_stands_in_a_sentence_of_ours() {
     let top = fs::canonicalize(place.path()).unwrap().join(WORDS);
     fs::create_dir(&top).unwrap();
     let refused = |folder: &Path| {
-        let set = b.store.set_second_backup_folder(&owner_ctx(), Some(folder));
+        let set = b
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(folder), None);
         stands_alone(&invalid(set), folder.to_str().unwrap());
     };
     refused(&b.dir.path().join(WORDS));
@@ -4059,7 +4063,9 @@ fn the_second_folder_never_stands_in_a_sentence_of_ours() {
     // Nothing can be made in it, and then it can't be waited for.
     for mode in [0o500, 0o300] {
         set_mode(&top, mode);
-        let set = b.store.set_second_backup_folder(&owner_ctx(), Some(&top));
+        let set = b
+            .store
+            .set_second_backup_folder(&owner_ctx(), Some(&top), None);
         set_mode(&top, 0o700);
         stands_alone(&invalid(set), top.to_str().unwrap());
     }
@@ -4073,7 +4079,7 @@ fn a_disk_that_cant_say_what_is_saved_cant_serve() {
     set_mode(chosen.path(), 0o300);
     let set = b
         .store
-        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()));
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None);
     set_mode(chosen.path(), 0o700);
     let message = invalid(set);
     assert!(message.contains("can't be used for backups"), "{message}");
@@ -4098,13 +4104,15 @@ fn every_choice_gets_a_folder_of_its_own() {
     assert_eq!(folders(&first).len(), planted.len());
 
     // The same request again makes no second folder.
+    let from = b.store.second_folder().unwrap().unwrap().chosen;
     let ctx = owner_ctx();
+    let other = TempDir::new().unwrap();
     for _ in 0..2 {
         b.store
-            .set_second_backup_folder(&ctx, Some(chosen.path()))
+            .set_second_backup_folder(&ctx, Some(other.path()), Some(&from))
             .unwrap();
     }
-    assert_eq!(names(chosen.path()).len(), 3);
+    assert_eq!(names(other.path()).len(), 1);
 }
 
 #[test]
@@ -4119,7 +4127,7 @@ fn a_choice_that_isnt_saved_leaves_no_folder() {
     };
     read_only(true);
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None)
         .unwrap_err();
     read_only(false);
     assert_eq!(names(chosen.path()), ["mine.txt"]);
@@ -4131,7 +4139,7 @@ fn a_choice_that_isnt_saved_leaves_no_folder() {
         .with_writer(|c| Ok(c.commit_hook(Some(|| true))?))
         .unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None)
         .unwrap_err();
     assert_eq!(names(chosen.path()), ["mine.txt"]);
 }
@@ -4157,7 +4165,7 @@ fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
         holding.recv().unwrap();
         s.spawn(|| {
             b.store
-                .set_second_backup_folder(&owner_ctx(), Some(chosen.path()))
+                .set_second_backup_folder(&owner_ctx(), Some(chosen.path()), None)
                 .unwrap();
         });
         // The folder is made all the same, so not inside the change.
@@ -4173,46 +4181,51 @@ fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
 }
 
 #[test]
-fn undoing_a_stop_keeps_a_second_folder_chosen_since() {
+fn a_late_change_keeps_a_second_folder_chosen_since() {
     let b = quick();
     let chosen = TempDir::new().unwrap();
-    second(&b, chosen.path());
-    let stop = || {
+    let old = chosen.path().canonicalize().unwrap();
+    second(&b, &old);
+    let stop = |from: &Path| {
         b.store
-            .set_second_backup_folder(&owner_ctx(), None)
-            .unwrap()
+            .set_second_backup_folder(&owner_ctx(), None, Some(from))
     };
     let undo = || {
         b.store
-            .choose_second_backup_folder(&owner_ctx(), Some(chosen.path()), true)
+            .set_second_backup_folder(&owner_ctx(), Some(&old), None)
     };
-    stop();
+    stop(&old).unwrap();
     let elsewhere = TempDir::new().unwrap();
     let new = second(&b, elsewhere.path());
-    undo().unwrap_err();
-    assert_eq!(b.store.second_folder().unwrap().unwrap().own, new);
-    assert_eq!(names(chosen.path()).len(), 1);
-    stop();
-    undo().unwrap();
-    assert_eq!(
-        b.store.second_folder().unwrap().unwrap().chosen,
-        chosen.path()
+    let now = b.store.second_folder().unwrap().unwrap().chosen;
+    assert!(
+        undo()
+            .unwrap_err()
+            .to_string()
+            .contains(now.to_str().unwrap())
     );
+    stop(&old).unwrap_err();
+    assert_eq!(b.store.second_folder().unwrap().unwrap().own, new);
+    assert_eq!(names(&old).len(), 1);
+    stop(&now).unwrap();
+    undo().unwrap();
+    assert_eq!(b.store.second_folder().unwrap().unwrap().chosen, old);
 }
 
 #[test]
 fn choosing_none_stops_the_second_copy_and_leaves_what_is_there() {
     let b = quick();
     b.store
-        .set_second_backup_folder(&owner_ctx(), None)
+        .set_second_backup_folder(&owner_ctx(), None, None)
         .unwrap();
     let events = "SELECT count(*) FROM events WHERE kind = 'backup.second_folder'";
     assert_eq!(live(&b, events), 0, "nothing changed");
     let chosen = TempDir::new().unwrap();
     let own = second(&b, chosen.path());
+    let from = b.store.second_folder().unwrap().unwrap().chosen;
     b.store.back_up().unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), None)
+        .set_second_backup_folder(&owner_ctx(), None, Some(&from))
         .unwrap();
     assert_eq!(live(&b, events), 2);
     b.clock.advance(HOUR);
@@ -4322,8 +4335,9 @@ fn trouble_with_a_folder_that_is_no_longer_chosen_is_over() {
     second(&b, other.path());
     assert_eq!(open_notices(&b, UNREACHABLE), []);
     gone();
+    let from = b.store.second_folder().unwrap().unwrap().chosen;
     b.store
-        .set_second_backup_folder(&owner_ctx(), None)
+        .set_second_backup_folder(&owner_ctx(), None, Some(&from))
         .unwrap();
     assert_eq!(open_notices(&b, UNREACHABLE), []);
     assert_eq!(answers(&b, UNREACHABLE), ["This no longer applies."; 2]);
