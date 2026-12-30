@@ -61,23 +61,22 @@ export function useLooking({ looks, rows, isAway = false }: LookingProps) {
   const onLetGo = useEffectEvent(close)
   useEffect(() => {
     if (!canLook) return
+    const letGo = () => {
+      const since = pressed.current
+      pressed.current = null
+      if (since !== null && performance.now() - since >= HELD) onLetGo()
+    }
     // With ⌥ it writes another sign, and is the same key.
     const up = ({ key, code }: globalThis.KeyboardEvent) => {
-      const since = key === ' ' || code === 'Space' ? pressed.current : null
-      if (since === null) return
-      pressed.current = null
-      if (performance.now() - since >= HELD) onLetGo()
-    }
-    // Nobody hears it go up while the window is behind another one.
-    const blur = () => {
-      pressed.current = null
+      if (key === ' ' || code === 'Space') letGo()
     }
     window.addEventListener('keyup', up, true)
-    window.addEventListener('blur', blur)
+    // Nobody hears it go up while the window is behind another one, so this counts as letting go.
+    window.addEventListener('blur', letGo)
     current = setOn
     return () => {
       window.removeEventListener('keyup', up, true)
-      window.removeEventListener('blur', blur)
+      window.removeEventListener('blur', letGo)
       if (current === setOn) current = undefined
     }
   }, [canLook])
