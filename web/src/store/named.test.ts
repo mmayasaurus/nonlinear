@@ -26,6 +26,11 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name({ owner: { set_waits_for_me: { limit: 6 } } })).toBe('The limit on new work')
 })
 
+test('what was said about names in folders has a name that tells the two apart', () => {
+  expect(name({ window: { answer_name_folder: { id: 3, counts: true } } })).toBe('Your answer about a name in a folder')
+  expect(name({ window: { ask_about_folders: { on: false } } })).toBe('Whether you are asked about new folders')
+})
+
 test('retiring and bringing back say whom, and an account is one', () => {
   const agent = { family: '', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: false }
   const all = { ...basics, crew: [{ ...agent, id: 3, name: 'agent-a' }], retired: [{ id: 4, name: 'agent-b', family: '', portrait: null, since: 0, finished: 0 }] }

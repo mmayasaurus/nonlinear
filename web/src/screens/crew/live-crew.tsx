@@ -24,6 +24,7 @@ import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
+import { useFoldersCard } from './live-folders.tsx'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -46,6 +47,7 @@ export function LiveCrew() {
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
+  const folders = useFoldersCard()
   // A name and what somebody is good at are one line each.
   const drop = useThrowAway({ ...writing, between: () => ' ' })
   // Who somebody is comes from what every page has: with what was changed here already on top,
@@ -92,6 +94,7 @@ export function LiveCrew() {
         retired={retired}
         accounts={accounts ?? []}
         links={links}
+        folders={folders}
         off={off}
         writing={writing}
         drop={drop}

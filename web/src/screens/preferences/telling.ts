@@ -9,6 +9,7 @@ export const tellings = [
   { id: 'from_nonlinear', name: 'Nonlinear itself has trouble', usual: true },
   { id: 'needs_somebody', name: 'An issue needs somebody', usual: false },
   { id: 'reported', name: 'An agent passed on my answer', usual: false },
+  { id: 'new_folder', name: 'An agent is in a new folder', usual: true },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']
@@ -40,6 +41,8 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return `${who} sent work back`
     case 'from_nonlinear':
       return 'Nonlinear itself had trouble'
+    case 'new_folder':
+      return 'Nonlinear asked you about a new folder'
     case 'needs_somebody':
       return 'An issue needed somebody'
     case 'reported':

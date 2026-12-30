@@ -28,6 +28,12 @@
     }
   }
 
+  /* For a page that fills whatever is around it, as in the window. */
+  .one-screen-fills {
+    display: flex;
+    height: 100%;
+  }
+
   .one-screen-alone {
     padding: 18px;
     font-size: 17px;

@@ -134,6 +134,17 @@ export const prefThing = (key: string) => `pref ${key}`
 
 const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
 
+/** Whether this answers for a folder. The number of one that isn't in a backup is given again after
+    going back to that, so in other data such an answer could be for another folder. */
+export const isForFolder = (op: Op): boolean =>
+  typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'answer_name_folder' in op.window
+
+/** The same answer about a folder, from somebody who has read by now which one is there. */
+export function hasSeen(op: Op, answered_at: number): Op {
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('answer_name_folder' in op.window)) return op
+  return { window: { answer_name_folder: { ...op.window.answer_name_folder, seen: answered_at } } }
+}
+
 /** Links belong to the edit too, but aren't fields in changesOf. */
 export function changesLinks(op: Op): boolean {
   return typeof op === 'object' && 'edit_issue' in op && ties.some((key) => op.edit_issue[key]?.length)
@@ -187,6 +198,8 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
+    if ('ask_about_folders' in op.window) return 'ask about folders'
     if ('count_tokens' in op.window) return 'count tokens'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
@@ -235,8 +248,12 @@ export function issuesOf(op: Op): string[] {
 export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
-  if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
-  if ('window' in op && typeof op.window === 'object' && 'count_tokens' in op.window) return 'usage'
+  if ('window' in op && typeof op.window === 'object') {
+    if ('change_hooks' in op.window) return 'crew'
+    if ('count_tokens' in op.window) return 'usage'
+    // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
+    if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
+  }
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'

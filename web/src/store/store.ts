@@ -20,7 +20,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { asksOthers, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
-import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
+import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { Turns } from './turns.ts'
 import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
@@ -1836,6 +1836,8 @@ export class Store {
   /** Nothing here is sent, retried or put on a field until the owner takes it along. */
   #fromBefore(entry: Before): Unsaved {
     const { op } = entry
+    const canAgain = !isForFolder(op)
+    const otherData = canAgain ? words.otherData : words.otherFolder
     const remove = () => {
       const i = this.#before.indexOf(entry)
       if (i < 0) return false
@@ -1843,10 +1845,10 @@ export class Store {
       return true
     }
     return {
-      ...entry, first: entry.key, state: 'only_here', says: this.#standing.is === 'over' ? words.over : words.otherData, needsYou: true, canDrop: true,
+      ...entry, first: entry.key, state: 'only_here', says: this.#standing.is === 'over' ? words.over : otherData, needsYou: true, canDrop: true, canAgain,
       answer: () => undefined,
       again: () => {
-        if (this.#previous || this.#standing.is === 'over' || !remove()) return
+        if (!canAgain || this.#previous || this.#standing.is === 'over' || !remove()) return
         const pref = prefOf(op)
         const draft = pref && isDraftKey(pref.key) && asDraft(pref.value)
         if (pref && draft) {
@@ -1908,7 +1910,7 @@ export class Store {
       is: (one) => {
         if (!one && !this.#beside.has(key)) return
         if (one?.needsYou === true && this.#beside.get(key)?.needsYou !== true) this.#noesBeside++
-        if (one) this.#beside.set(key, { ...one, key, first: key, answer: () => undefined })
+        if (one) this.#beside.set(key, { ...one, key, first: key, canAgain: true, answer: () => undefined })
         else this.#beside.delete(key)
         this.#draw()
       },

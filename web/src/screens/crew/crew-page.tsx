@@ -16,6 +16,7 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
 import { AgentMenu } from './agent-menu.tsx'
+import { FoldersCard, type FoldersCardProps } from './folders-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { No } from './no.tsx'
@@ -50,11 +51,13 @@ export interface CrewPageProps {
       as `onBringBack` is called. A no stands on the line of that agent until it is sent again.
       Drop it when the agent isn't retired any more: else it stands there the next time. */
   bringingBack?: Readonly<Record<number, Sending>>
+  /** How it stands with "Names in folders", the page behind this one, and where that is. */
+  folders?: FoldersCardProps | undefined
   off?: string | undefined
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, folders, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -116,6 +119,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
               does.onBringBack(one)
             }}
           />
+          {folders && <FoldersCard {...folders} />}
           </div>
         </section>
         {beside && <div className="crew-beside">{beside}</div>}

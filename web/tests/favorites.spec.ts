@@ -122,8 +122,14 @@ test('until the server has a new folder, its name stays in the field', async ({ 
 test('a line that goes in another window leaves the focus on the next one', async ({ page }) => {
   await openYours(page, 'favorites')
   await line(page, 'favorite 2').focus()
+  // No time passes until Enter, however slow the computer is.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1000))
   await others(page, 'drop', 2)
   await expect(line(page, 'favorite 3')).toBeFocused()
+  // Nobody can have seen yet that another one stands there.
+  await page.keyboard.press('Enter')
+  await expectSent(page)
+  await page.clock.resume()
   // A folder that is taken away leaves its favorites.
   await others(page, 'dropFolder', 1)
   await expect.poll(() => keys(page)).toContain('favorite 3')
@@ -243,6 +249,8 @@ test('a line that goes while the keys hold it leaves the keys free', async ({ pa
   await expect(line(page, 'favorite 3')).toHaveCount(0)
   await expect(page.locator('[data-drop-target]')).toHaveCount(0)
   await expectFocusKept(page)
+  // Another line has the focus now, so the keys rest for a moment.
+  await page.waitForTimeout(450)
   await page.keyboard.press('Alt+KeyF')
   await expectSent(page, ['star', false])
 })

@@ -176,6 +176,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::AnswerNameFolder {
             id: 1,
             counts: true,
+            seen: None,
         },
         WindowOp::AskAboutFolders { on: false },
         WindowOp::Chats(ChatOp::Models),

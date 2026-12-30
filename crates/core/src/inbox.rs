@@ -459,7 +459,8 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let kind = InboxKind::named(&name);
     let actor: Option<String> = r.get(8)?;
     let by = match kind {
-        InboxKind::FromNonlinear => None,
+        // Nonlinear asks about a folder, and the name in there is what it asks about.
+        InboxKind::FromNonlinear | InboxKind::NewFolder => None,
         // Whoever ended the claim, it was theirs.
         InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
@@ -477,7 +478,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
             let words: Option<String> = r.get(11)?;
             (words.or_else(|| reason.map(|why| let_go(&why))), false)
         }
-        InboxKind::Asked | InboxKind::FromNonlinear => (r.get(14)?, false),
+        InboxKind::Asked | InboxKind::FromNonlinear | InboxKind::NewFolder => (r.get(14)?, false),
         InboxKind::Reported => (r.get(15)?, false),
         // Of one that isn't known only the comment, which says itself whether somebody
         // outside wrote it.

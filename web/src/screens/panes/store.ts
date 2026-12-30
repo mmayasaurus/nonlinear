@@ -15,6 +15,8 @@ import type { What } from '../../wire/What.ts'
     the request, for whatever must not be there twice. */
 export interface Send extends Sending {
   send: (op: Op, then?: (answer?: unknown) => void, as?: { request: string; isRepeat: boolean }) => void
+  /** Lets go of what was refused. */
+  forget: () => void
 }
 
 /** `useField(what, field, shown)` of the store: a field of something that is there. It notes

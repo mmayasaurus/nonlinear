@@ -25,6 +25,10 @@ export const words = {
     'Your earlier choice may be saved. This one is only here. Copy it and check in a new window.',
   otherData:
     'Nonlinear works with other data now, such as from a backup, so this wasn’t saved there. Look at what is there, then save it again or let it go.',
+  /** The same of an answer about a folder. It names that by a number, which can be another one's in
+      other data. */
+  otherFolder:
+    'Nonlinear works with other data now, such as from a backup, so this answer wasn’t saved there. Let it go and look under “Waiting on you”. If the question is there, you can answer again.',
   /** Of an undo whose change was made before the owner went back to a backup. */
   notInThisData: 'Nonlinear works with other data now, such as from a backup. Look in the history whether that change is there.',
   unsureOnce: 'Nonlinear stopped answering before it said whether that worked. Look before you try again.',

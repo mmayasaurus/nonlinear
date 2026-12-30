@@ -7,7 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -46,6 +46,8 @@ export interface Unsaved {
   /** It can be let go now: somebody has to decide about it, or it only waits because
       Nonlinear is away. Not while it is being sent, and not once the server has it. */
   canDrop: boolean
+  /** Whether it may be sent again at all. */
+  canAgain: boolean
   /** It was sent, and nobody knows whether Nonlinear did it. Whoever lets it go is told so. */
   mayBeDone: boolean
   /** Lets it go, if `canDrop`. Gives back what takes that back, for an "Undo". */
@@ -483,8 +485,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done, shown } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; shown?: unknown
+    const { field, now, what, draft, changed, done, answered_at, shown } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -517,6 +519,8 @@ export class Line {
     else if (why.status >= 500 || one.unsure) one.mayBeDone = true
     one.unsure = false
     one.says = why.message
+    // The reason says which answer is there. Whoever saves this one again has read that.
+    if (why.status === 409 && answered_at !== undefined) one.op = hasSeen(one.op, answered_at)
     one.shown = why.status === 409 && typeof shown === 'string' && shown !== '' ? shown : undefined
     this.#noes += 1
     one.state = 'refused'
@@ -970,6 +974,7 @@ export class Line {
       ...(one.state === 'refused' && one.shown !== undefined && { shown: one.shown }),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),
+      canAgain: true,
       mayBeDone: one.state !== 'said' && (one.unsure || one.mayBeDone === true),
       ...(clash && { both: { ...clash, ...(now !== undefined && { now }), mine: mine?.change.to ?? null } }),
       again: () => {

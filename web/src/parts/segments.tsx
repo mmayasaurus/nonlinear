@@ -19,7 +19,7 @@ interface SegmentsProps<K extends string> extends CanBeOff {
   size?: 'small' | 'medium'
 }
 
-/** A few choices side by side, one of them chosen. */
+/** A few choices side by side, one of them chosen. Once one is, there always is one. */
 export function Segments<K extends string>({
   label,
   choices,
