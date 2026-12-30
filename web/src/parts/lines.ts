@@ -287,8 +287,8 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       watching.current?.disconnect()
       if (its) watching.current?.observe(its)
       // React puts the lines into their order, and the one with the focus loses it by that and has
-      // it back in the same moment. Nobody went there, and whoever had scrolled away stays there.
-      if (line?.hasFocus && line.key === key && line.had.one === target && !wasInSight.current) return
+      // it back in the same moment. Nobody went there, and whoever is scrolling away goes on.
+      if (line?.hasFocus && line.key === key && line.had.one === target) return
       // Nothing may move under the pointer while somebody presses. But the focus can also come
       // back from a menu to a line that an agent has moved far away meanwhile.
       stayInSight(() => its?.hasAttribute('data-focus-visible') === true || isOutOfSight(its))
