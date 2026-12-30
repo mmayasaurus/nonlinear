@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SavedLook, WholeLook } from '../yours/made-of.ts'
-import { chooseSaved, colorsOf, lostBy, nameOfLook, noteOfLook, saidLost, themeAlone, usualWhole, wearing, withBothSides } from './wear.ts'
+import { chooseSaved, colorsOf, lostBy, nameOfLook, noteOfLook, saidLost, takeBack, themeAlone, usualWhole, wearing, withBothSides } from './wear.ts'
 
 const look = (more: Partial<WholeLook> = {}): WholeLook => ({ ...usualWhole, ...more })
 const violet = '#744bbb'
@@ -161,4 +161,29 @@ test('a theme by itself has nothing of the look that was on it, and leaves the o
   const indigo = { light: { acc: violet }, dark: {} }
   const its = look({ mode: 'dark', rows: 'compact', fonts: { docs: { built: 'literata' } }, own: { ...mine.own, indigo } })
   expect(themeAlone(its)).toEqual(look({ mode: 'dark', own: { indigo } }))
+})
+
+const fleece = (light: object, dark: object = {}) => look({ own: { fleece: { light, dark } } })
+const step = (before: WholeLook, after: WholeLook, on: [number | null, number | null] = [null, null]) => ({ before: { look: before, on: on[0] }, after: { look: after, on: on[1] } })
+
+test('taking a step back brings back each thing that still stands as the step left it', () => {
+  const [before, after] = [look({ ...fleece({ acc: violet, done: '#0a6a3c' }), fonts: { head: { built: 'nunito' }, docs: { own: 3 } }, rows: 'compact' }), look({ icons: 'yarn', fonts: { docs: { built: 'inter' } } })]
+  expect(takeBack({ look: after, on: 3 }, step(before, after, [null, 3]))).toEqual({ look: before, on: null })
+  // Somebody chose another color, a font, a height and light or dark since.
+  const now = look({ ...fleece({ acc: '#123456' }, { ink: '#eeeeee' }), icons: 'yarn', fonts: { docs: { built: 'inter' }, code: { built: 'lexend' } }, mode: 'dark', theme: 'indigo' })
+  expect(takeBack({ look: now, on: null }, step(before, after, [null, 3]))).toEqual({
+    look: look({ own: { fleece: { light: { acc: '#123456', done: '#0a6a3c' }, dark: { ink: '#eeeeee' } } }, icons: 'pencil', rows: 'compact', fonts: { docs: { own: 3 }, head: { built: 'nunito' }, code: { built: 'lexend' } }, mode: 'dark', theme: 'indigo' }),
+    on: null,
+  })
+})
+
+test('what somebody took off since stays off', () => {
+  const [before, after] = [fleece({ acc: violet }), fleece({ acc: '#0a7a3c', done: '#0a6a3c' })]
+  expect(takeBack({ look: look(), on: 1 }, step(before, after, [1, 1])).look.own).toEqual({})
+  expect(takeBack({ look: fleece({ acc: '#0a7a3c' }), on: 1 }, step(before, after)).look.own).toEqual({ fleece: { light: { acc: violet }, dark: {} } })
+})
+
+test('an old card doesn’t come back onto a page that has another color since', () => {
+  const [before, after] = [fleece({ panel: '#fffbe6', card: '#fffdf4', acc: violet }), look()]
+  expect(takeBack({ look: fleece({ panel: '#eef6ff' }), on: null }, step(before, after)).look.own['fleece']?.light).toEqual({ acc: violet, panel: '#eef6ff' })
 })

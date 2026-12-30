@@ -121,27 +121,25 @@ export function Appearance(props: AppearanceProps) {
   const isSmall = useSmallWindow()
   const { name, id } = nameOfLook(look, saved, on)
   const isAsSaved = saved.some((one) => one.name === name)
+  /** Changes the look, and offers to take exactly that back. */
+  const setWithUndo = (next: WholeLook, from: number | null, text: string, note: string) => {
+    set(next, from)
+    offerBack(text, note, { before: { look, on }, after: { look: next, on: from } })
+  }
   const choose = ({ id: to, name: called, look: its }: SavedLook) => {
-    const before = look
-    const wasOn = on
-    set(chooseSaved(look, its), to)
+    const next = chooseSaved(look, its)
     // What nobody saved would be gone.
     const lost = lostBy(look, its, saved, on)
-    if (lost.length > 0) {
-      offerBack(`${called} is on`, saidLost(lost), ({ look: { mode } }) => ({ look: { ...before, mode }, on: wasOn }))
-    }
+    if (lost.length > 0) setWithUndo(next, to, `${called} is on`, saidLost(lost))
+    else set(next, to)
   }
   const toTheme = (its: Side) => {
-    const { theme } = look
-    const own = ownOf(look, its)
-    set(withOwn(look, its, {}))
-    offerBack(`${nameOfTheme(theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`, ({ look: to, on: since }) => ({ look: { ...withOwn({ ...to, theme }, its, own), theme: to.theme }, on: since }))
+    setWithUndo(withOwn(look, its, {}), on, `${nameOfTheme(look.theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`)
   }
   const toOneFont = () => {
     const { app, ...parts } = look.fonts
     const count = Object.keys(parts).length
-    set({ ...look, fonts: app ? { app } : {} })
-    offerBack('One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`, ({ look: to, on: since }) => ({ look: { ...to, fonts: { ...parts, ...to.fonts } }, on: since }))
+    setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`)
   }
   const save = (
     <SaveLook

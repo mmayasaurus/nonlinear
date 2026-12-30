@@ -85,7 +85,7 @@ test('before the claim of an agent ends, it is asked', async ({ page }) => {
   await page.keyboard.press('h')
   await line(page, /^Monday/).click()
   await ask.getByRole('button', { name: 'End the claim and snooze' }).click()
-  await expectSent(page, ['snooze', { until: at('21'), end_claim: 'agent-a' }])
+  await expectSent(page, ['snooze', { until: at('21'), end_claim: { crew: 'agent-a', since: expect.any(Number) } }])
   await expect(page.getByText('Nobody has it')).toBeVisible()
 })
 
@@ -422,4 +422,41 @@ test('VoiceOver hears of a line that it is snoozed, and until when', async ({ pa
   await openYours(page, 'snoozed')
   await expect(page.locator('[data-issue=TST-17]')).toHaveAccessibleName(/snoozed until Monday, December 21/i)
   await expect(page.locator('[data-issue=TST-13]')).toHaveAccessibleName(/snoozed until you wake it/i)
+})
+
+test('the question goes too if the same agent has the issue anew: that is another claim', async ({ page }) => {
+  await openYours(page, 'issue')
+  await page.keyboard.press('h')
+  await line(page, /^Monday/).click()
+  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toBeVisible()
+  await page.evaluate(() => {
+    const { madeUp } = window as unknown as { madeUp: { change: (by: (now: { claim: { since: number } }) => object) => void } }
+    madeUp.change((now) => ({ claim: { ...now.claim, since: now.claim.since + 60_000 } }))
+  })
+  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toHaveCount(0)
+  await expectSent(page)
+  await expectFocusKept(page)
+})
+
+test('and from a line of the list, where the claim that was asked about goes along', async ({ page }) => {
+  await openYours(page, 'snoozed')
+  await button(page, 'Show all').click()
+  await others(page, 'claim', 'TST-14', 'agent-a', 1_000)
+  const row = page.locator('[data-issue=TST-14]')
+  const ask = page.getByRole('dialog', { name: 'Snooze TST-14 until Monday?' })
+  const begin = async () => {
+    await row.focus()
+    await page.keyboard.press('h')
+    await line(page, /^Monday/).click()
+    await expect(ask).toBeVisible()
+  }
+  await begin()
+  await others(page, 'claim', 'TST-14', 'agent-a', 2_000)
+  await expect(ask).toHaveCount(0)
+  await expectSent(page)
+  // Keys rest for a moment after something closed by itself.
+  await page.clock.runFor(1_000)
+  await begin()
+  await ask.getByRole('button', { name: 'End the claim and snooze' }).click()
+  await expectSent(page, ['snooze', 'TST-14', { until: at('21'), end_claim: { crew: 'agent-a', since: 2_000 } }])
 })

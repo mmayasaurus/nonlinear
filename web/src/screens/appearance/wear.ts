@@ -2,7 +2,7 @@ import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react
 import { iconSets, type IconSet } from '../../icons/ink.tsx'
 import { listed } from '../../parts/listed.ts'
 import { blocksIn } from '../../theme/blocks.ts'
-import { derive, isDark, type Own } from '../../theme/derive.ts'
+import { changed, chosen, derive, isDark, type Own } from '../../theme/derive.ts'
 import { otherSide } from '../../theme/fix.ts'
 import { codeFonts, fonts } from '../../theme/fonts.ts'
 import { colors, themes, type Colors } from '../../theme/palettes.ts'
@@ -239,6 +239,54 @@ export function saidLost(lost: readonly Lost[]): string {
     and so do the colors of other themes. */
 export function themeAlone({ theme, mode, own }: WholeLook): WholeLook {
   return { ...usualWhole, theme, mode, own: Object.fromEntries(Object.entries(own).filter(([one]) => one !== theme)) }
+}
+
+/** What is on: a look, and the saved one that it comes from. */
+export interface On {
+  look: WholeLook
+  on: number | null
+}
+/** What one press changed: how all of it was before, and how that press left it. */
+export interface Step {
+  before: On
+  after: On
+}
+
+/** Takes one step back, for every "Undo" of a look. Each single thing that the step changed is again as it was, but only if
+    it still stands as the step left it. What somebody chose since stays. */
+export function takeBack(now: On, { before, after }: Step): On {
+  const back = <T>(of: (one: On) => T): T => (JSON.stringify(of(now)) === JSON.stringify(of(after)) ? of(before) : of(now))
+  const [its, was, left] = [now.look, before.look, after.look]
+  const jobs = new Set([...Object.keys(was.fonts), ...Object.keys(its.fonts)] as Job[])
+  const dressed = new Set([...Object.keys(was.own), ...Object.keys(its.own)])
+  const look: WholeLook = {
+    v: its.v,
+    theme: back((one) => one.look.theme),
+    mode: back((one) => one.look.mode),
+    rows: back((one) => one.look.rows),
+    icons: back((one) => one.look.icons),
+    fonts: Object.fromEntries([...jobs].flatMap((job) => {
+      const font = back((one) => one.look.fonts[job])
+      return font ? [[job, font]] : []
+    })),
+    own: Object.fromEntries([...dressed].flatMap((theme) => {
+      const side = (which: Side) => ownBack(ownOf({ ...its, theme }, which), ownOf({ ...was, theme }, which), ownOf({ ...left, theme }, which))
+      const [light, dark] = [side('light'), side('dark')]
+      return Object.keys(light).length + Object.keys(dark).length > 0 ? [[theme, { light, dark }]] : []
+    })),
+  }
+  return { look, on: back((one) => one.on) }
+}
+
+/** The same for the colors of one side: those from before, and over them each that is another one since. A color that
+    was worked out from that one doesn't come back, as when it was picked. */
+function ownBack(now: Own, before: Own, after: Own): Own {
+  const since = [...chosen, ...colors.filter((color) => !chosen.includes(color))].filter((color) => now[color] !== after[color])
+  return since.reduce<Own>((own, color) => {
+    const to = now[color]
+    const next = changed(own, color, to ?? '')
+    return to === undefined ? Object.fromEntries(Object.entries(next).filter(([one]) => one !== color)) : next
+  }, before)
 }
 
 /** Every look that is saved has two sides: the one that nobody colored is worked out. */

@@ -443,3 +443,84 @@ test('nothing can be picked while it is being added', async ({ page }) => {
   await button(page, 'Claims and status Project').click({ force: true })
   await expect(page.locator('.pop')).toHaveCount(0)
 })
+
+test('the line that has the mark is named by one word, as VoiceOver needs it', async ({ page }) => {
+  await openYours(page, 'quick', { words: 'tracker' })
+  await page.keyboard.press('ArrowDown')
+  await expect(option(page, /TST-21/)).toHaveAttribute('aria-selected', 'true')
+  const its = await words(page).getAttribute('aria-activedescendant')
+  // The browser reads a list of ids there, with a space between two.
+  expect(its).toMatch(/^\S+$/)
+  await expect(option(page, /TST-21/)).toHaveAttribute('id', its ?? '')
+})
+
+/** Both keys come in the same moment in which the list changes: nobody can have seen that yet. */
+const atOnce = (page: Page, change: [name: string, ...what: unknown[]], ...keys: string[]) =>
+  page.evaluate(async ({ change: [name, ...what], keys }) => {
+    const { does } = (window as unknown as { yours: { does: Record<string, (...what: unknown[]) => void> } }).yours
+    const frame = () => new Promise((then) => { setTimeout(then, 20) })
+    does[name]?.(...what)
+    await frame()
+    for (const key of keys) {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }))
+      await frame()
+    }
+  }, { change, keys })
+
+for (const [what, change] of [
+  ['the one that has the mark goes', ['lose', 'TST-21']],
+  ['the lines change their places', ['turn']],
+] as const) {
+  test(`an arrow and Enter open nothing that nobody has seen yet: ${what}`, async ({ page }) => {
+    await openYours(page, 'quick', { words: 'tracker' })
+    await page.keyboard.press('ArrowDown')
+    await expect(option(page, /TST-21/)).toHaveAttribute('aria-selected', 'true')
+    await page.clock.runFor(1_000)
+    await atOnce(page, [...change], what.endsWith('goes') ? 'ArrowDown' : 'ArrowUp', 'Enter')
+    await expect(page.locator('[aria-selected=true]')).toHaveCount(1)
+    await expectSent(page)
+    // Whoever has looked at it for a moment opens it.
+    await page.clock.runFor(1_000)
+    const its = await page.locator('[aria-selected=true] .quick-id').textContent()
+    await page.keyboard.press('Enter')
+    await expectSent(page, ['open', its])
+  })
+}
+
+test('nor does Enter add an issue, if the arrow led back to the words by that', async ({ page }) => {
+  await openYours(page, 'quick', { words: 'tracker' })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(option(page, /TST-34/)).toHaveAttribute('aria-selected', 'true')
+  await page.clock.runFor(1_000)
+  // The one above it goes, so it is the first now, and above that are the words.
+  await atOnce(page, ['lose', 'TST-21'], 'ArrowUp', 'Enter')
+  await expect(page.locator('[aria-selected=true]')).toHaveCount(0)
+  await expectSent(page)
+  await page.clock.runFor(1_000)
+  await page.keyboard.press('Enter')
+  await expectSent(page, ['create', 'tracker', false])
+})
+
+test('after an arrow alone, Enter opens at once', async ({ page }) => {
+  await openYours(page, 'quick', { words: 'tracker' })
+  await page.clock.runFor(1_000)
+  await atOnce(page, ['none'], 'ArrowDown', 'Enter')
+  await expectSent(page, ['open', 'TST-21'])
+})
+
+test('whoever writes on after a no finds what there is already, and the no is over', async ({ page }) => {
+  await openYours(page, 'quick', { save: 'refused' })
+  await page.keyboard.type('tracker')
+  await expect(page.getByRole('option')).not.toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('The disk of this Mac is full.')
+  await expect(page.getByRole('option')).toHaveCount(0)
+  await page.keyboard.type(' labels')
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await expect(page.getByRole('alert')).toHaveText('')
+  // The same no comes again, and is said again.
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('The disk of this Mac is full.')
+  await expectSent(page, ['create', 'tracker', false], ['create', 'tracker labels', false])
+})

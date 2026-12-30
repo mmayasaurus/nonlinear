@@ -182,6 +182,7 @@ function SnoozedList() {
     wake: (id: string) => { setOf((now) => new Map([...now].filter(([one]) => one !== id))) },
     snooze: (id: string, until: number | null) => { setOf((now) => new Map([...now, [id, { until }]])) },
     trash: (id: string) => { setRows((now) => now.filter((row) => row.id !== id)) },
+    claim: (id: string, crew: string, since: number) => { setRows((now) => now.map((row) => (row.id === id && row.claim ? { ...row, claim: { ...row.claim, crew, since } } : row))) },
     finish: (id: string) => { setRows((now) => now.map((row) => (row.id === id ? { ...row, finished_at: Date.now() } : row))) },
   })
   const wake = (id: string) => {
@@ -469,6 +470,7 @@ function Quick() {
   const [refused, setRefused] = useState<string>()
   const [isOpen, setOpen] = useState(true)
   const [lost, setLost] = useState<readonly string[]>([])
+  const [isTurned, setTurned] = useState(false)
   const done = (one: IssueDraft) => {
     setCreating(false)
     setRefused(undefined)
@@ -479,9 +481,11 @@ function Quick() {
     lands: () => { done(draft) },
     refuse: (says: string) => { setCreating(false); setRefused(says) },
     lose: (id: string) => { setLost((now) => [...now, id]) },
+    turn: () => { setTurned((now) => !now) },
     open: () => { setOpen(true) },
   })
   const typed = draft.title.toLowerCase().split(/\s+/).filter((one) => one.length > 2)
+  const found = madeRows.filter(({ id, title }) => !lost.includes(id) && typed.some((one) => title.toLowerCase().includes(one)))
   if (!isOpen) return <main className="yours-quick" tabIndex={-1}><p>The small window is closed.</p></main>
   return (
     <main className="yours-quick">
@@ -490,7 +494,7 @@ function Quick() {
         draft={draft}
         onChange={(now) => { setDraft(now) }}
         basics={basics}
-        found={madeRows.filter(({ id, title }) => !lost.includes(id) && typed.some((one) => title.toLowerCase().includes(one)))}
+        found={isTurned ? found.toReversed() : found}
         onOpenIssue={(id) => { send('open', id) }}
         onCreate={(one, opens) => {
           send('create', one.title, opens)

@@ -14,12 +14,15 @@ export const near: readonly Pick<Emoji, 'emoji' | 'name'>[] = [
 /** So many are shown at once. Whoever looks for one types on. */
 export const MOST = 60
 
+/** "Thumbs-up" is two words, whoever writes it. */
+const wordsIn = (text: string) => plain(text).split(/[\s-]+/).filter(Boolean)
+
 /** Those whose name, or another word for them, begins with each word that was typed. */
 export function byName(all: readonly Emoji[], typed: string): Emoji[] {
-  const asked = plain(typed).split(/\s+/).filter(Boolean)
+  const asked = wordsIn(typed)
   if (asked.length === 0) return []
   const fits = (words: string) => {
-    const its = plain(words).split(/[\s-]+/)
+    const its = wordsIn(words)
     return asked.every((word) => its.some((one) => one.startsWith(word)))
   }
   const found = all.filter(({ name, words }) => fits([name, ...words].join(' ')))

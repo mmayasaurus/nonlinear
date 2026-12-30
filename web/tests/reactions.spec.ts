@@ -95,8 +95,9 @@ test('one goes away in another window while it has the focus', async ({ page }) 
 
 test('a no of the server is said, and not while the server is away', async ({ page }) => {
   await openYours(page, 'issue')
-  await others(page, 'refuseReaction', 'That comment is in the trash.')
-  await expect(page.locator('.reactions').last()).toContainText('Not added. That comment is in the trash.')
+  await others(page, 'refuseReaction', 'That comment is in the trash.', 'comment 1')
+  await expect(box(page)).toContainText('Not added. That comment is in the trash.')
+  await expect(box(page, HANDOFF)).not.toContainText('That comment is in the trash.')
 
   await openYours(page, 'issue', { off: '1' })
   await add(page).click({ force: true })
@@ -123,6 +124,43 @@ for (const mode of ['light', 'dark']) {
 test('a no to taking one back doesn’t say that it wasn’t added', async ({ page }) => {
   await openYours(page, 'issue')
   await under(page).getByRole('button', { name: 'Party popper, take it back' }).click()
-  await others(page, 'refuseReaction', 'The disk of this Mac is full.')
+  await others(page, 'refuseReaction', 'The disk of this Mac is full.', 'comment 1')
   await expect(page.locator('.reactions').filter({ has: under(page) })).toContainText('Not taken back. The disk of this Mac is full.')
+})
+
+const HANDOFF = 'the handoff by agent-c'
+const box = (page: Page, about = COMMENT) => page.locator('.reactions').filter({ has: under(page, about) })
+
+test('a reaction that was refused is gone, can be tried again, and nothing is said below another one', async ({ page }) => {
+  await openYours(page, 'issue', { save: 'saving' })
+  const eyes = async () => {
+    await add(page).click()
+    await picks(page).getByRole('button', { name: 'Eyes' }).click()
+  }
+  await eyes()
+  await expect(under(page).getByRole('button', { name: 'Eyes, take it back' })).toBeVisible()
+  await others(page, 'refuseReaction', 'The disk of this Mac is full.')
+  await expect(box(page)).toContainText('Not added. The disk of this Mac is full.')
+  await expect(box(page, HANDOFF)).not.toContainText('The disk')
+  await expect(under(page).getByRole('button', { name: 'Eyes, take it back' })).toHaveCount(0)
+  await eyes()
+  await expectSent(page, ['react', { comment: 1 }, '👀'], ['react', { comment: 1 }, '👀'])
+  await expect(box(page)).not.toContainText('Not added.')
+  await others(page, 'reactionLands')
+  await under(page).getByRole('button', { name: 'Eyes, take it back' }).click()
+  await expect.poll(async () => (await sent(page)).length).toBe(3)
+})
+
+test('taking one back is sent once, and after a no it is there again', async ({ page }) => {
+  await openYours(page, 'issue', { save: 'saving' })
+  const party = under(page).getByRole('button', { name: 'Party popper, take it back' })
+  await party.focus()
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Enter')
+  await expectSent(page, ['take back', { comment: 1 }, '🎉'])
+  await others(page, 'refuseReaction', 'The disk of this Mac is full.')
+  await expect(box(page)).toContainText('Not taken back. The disk of this Mac is full.')
+  await party.press('Enter')
+  await expectSent(page, ['take back', { comment: 1 }, '🎉'], ['take back', { comment: 1 }, '🎉'])
+  await others(page, 'reactionLands')
+  await expect(party).toHaveCount(0)
 })

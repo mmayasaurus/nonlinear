@@ -312,3 +312,23 @@ test('nor are choices that nobody has closed yet, and that is said', async ({ pa
   await expectSent(page)
   await expect(page.getByRole('status').filter({ hasText: '“Good for” stays as it was' })).toContainText('Not while Nonlinear doesn’t answer')
 })
+
+test('a very small number comes back as it was typed, and shows all of itself', async ({ page }) => {
+  await openYours(page, 'issue')
+  const input = page.getByRole('textbox', { name: 'A number' })
+  for (const [typed, value_] of [['0.0000001', 1e-7], [`0.${'0'.repeat(24)}1`, 1e-25]] as const) {
+    await value(page, 2).click()
+    await input.fill(typed)
+    await input.press('Enter')
+    await expect(value(page, 2)).toContainText(typed)
+    await value(page, 2).click()
+    await expect(input).toHaveValue(typed)
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    expect((await sent(page)).at(-1)?.[3]).toBe(value_)
+  }
+  // Somebody else can fill in one that nobody would type.
+  await others(page, 'fill', 2, 1.2345678901234567e-9, 'agent-a')
+  await value(page, 2).click()
+  await expect(input).toHaveValue('0.0000000012345678901234567')
+})

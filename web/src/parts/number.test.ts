@@ -44,3 +44,14 @@ test('a number says itself with commas, and what it says is read as the same num
     expect(readNumber(inNumbers(much))).toEqual({ value: much === 0 ? 0 : much })
   }
 })
+
+test('the smallest and the biggest have all their digits, and are read as the same number', () => {
+  expect([1e-21, -1e-25, 1.5e-9, 1e21, 0.1234567890123456, 9_007_199_254_740_991, -0].map(inNumbers)).toEqual([
+    `0.${'0'.repeat(20)}1`, `-0.${'0'.repeat(24)}1`, '0.0000000015', '1,000,000,000,000,000,000,000', '0.1234567890123456', '9,007,199,254,740,991', '0',
+  ])
+  for (const much of [5e-324, 2.2250738585072014e-308, 1.2345678901234567e-9, 1.7976931348623157e308, 1.2345678901234567e25, 1e23, 1 / 3, -1234567.891]) {
+    expect(inNumbers(much)).not.toContain('e')
+    expect([much, readNumber(inNumbers(much))]).toEqual([much, { value: much }])
+  }
+  expect(readNumber(`0.${'0'.repeat(400)}1`)).toEqual(LONG)
+})

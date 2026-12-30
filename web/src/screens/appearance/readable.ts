@@ -23,23 +23,25 @@ const places: Partial<Record<Color, string>> = { side: 'the sidebar', panel: 'th
 /** Never rounded up: 4.49 says 4.4, because it isn't enough. */
 const said = (number: number) => (Math.floor(number * 10) / 10).toFixed(1)
 
+const isWords = ({ needs }: Rule) => needs === 4.5
+/** Words that can't be read, then marks that can't be told. Then words, and marks last: they need less. */
+const rank = (rule: Rule, much: number) => (much < rule.needs ? 0 : 2) + (isWords(rule) ? 0 : 1)
+/** On a light ground a color that can't be read is too pale, and on a dark one it is too dark. */
+const isOnDark = ({ on, over = on }: Rule, colors: Colors) => isDark(colors[over])
+
 /** How well one color can be read, where that is hardest. */
 export function looked(color: Color, colors: Colors): { isGood: boolean; says: string } {
   const [worst] = rules
     .filter((rule) => about(rule, color))
     .map((rule) => ({ rule, much: has(rule, colors) }))
     // Words first. Marks need less, and say something only if they are the ones that fail.
-    .sort((a, b) => a.much / a.rule.needs - b.much / b.rule.needs)
+    .sort((a, b) => rank(a.rule, a.much) - rank(b.rule, b.much) || a.much / a.rule.needs - b.much / b.rule.needs)
   if (!worst) return { isGood: true, says: '' }
   const isGood = worst.much >= worst.rule.needs
   if (isGood) return { isGood, says: `Easy to read: ${said(worst.much)} to 1` }
-  const what = worst.rule.needs === 4.5 ? 'words' : 'marks'
-  const how = isGround(color) ? 'Hard to read on' : `${isPaler(color, colors) ? 'Too pale' : 'Too dark'} for ${what}`
+  const how = isGround(color) ? 'Hard to read on' : `${isOnDark(worst.rule, colors) ? 'Too dark' : 'Too pale'} for ${isWords(worst.rule) ? 'words' : 'marks'}`
   return { isGood, says: `${how}: ${said(worst.much)} to 1` }
 }
-
-/** On a light page a color that can't be read is too pale, and on a dark one it is too dark. */
-const isPaler = (_: Color, { panel }: Colors) => !isDark(panel)
 
 /** Which of the nine can't be read well, and where. */
 export function troubled(colors: Colors): { colors: Color[]; says: string } {
@@ -54,8 +56,10 @@ export function troubled(colors: Colors): { colors: Color[]; says: string } {
   if (grounds.length > 0) return { colors: all, says: `Most things can’t be told from ${listed(grounds.map((one) => places[one] ?? one))}.` }
   const on = (['side', 'panel', 'card', 'well', 'soft', 'sel'] as const).filter((ground) => bad.some(({ rule }) => rule.on === ground)).slice(0, 2)
   const where = on.length > 0 ? ` ${listed(on.map((one) => `on ${places[one] ?? one}`))}` : ''
-  const one = all.length === 1
-  return { colors: all, says: `${one ? 'It is' : 'They are'} too ${isDark(colors.panel) ? 'dark' : 'pale'}${where}.` }
+  const onDark = new Set(bad.filter(({ rule }) => on.length === 0 || on.some((ground) => ground === rule.on)).map(({ rule }) => isOnDark(rule, colors)))
+  // On a light and on a dark ground at once, no one word is true of both.
+  const how = onDark.size > 1 ? 'hard to read' : onDark.has(true) ? 'too dark' : 'too pale'
+  return { colors: all, says: `${all.length === 1 ? 'It is' : 'They are'} ${how}${where}.` }
 }
 
 /** What the mending did. Only the nine are named: the others follow them. */
