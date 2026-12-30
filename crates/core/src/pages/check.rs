@@ -495,10 +495,31 @@ struct Still {
 
 impl Still {
     fn of(four: &Four) -> Self {
+        // A line that crossed a heading cannot tell us where the
+        // other lines stayed when the whole section moved too.
+        let sections = [BASE, FIRST, SECOND].map(|i| {
+            let mut heading = None;
+            four.parts[i]
+                .iter()
+                .map(|&key| {
+                    if matches!(four.part(key).kind, super::pieces::PieceKind::Heading(_))
+                        && four.places[key][..3].iter().all(|at| at.len() == 1)
+                    {
+                        heading = Some(key);
+                    }
+                    heading
+                })
+                .collect::<Vec<_>>()
+        });
         let mut all: Vec<[usize; TEXTS]> = four
             .places
             .iter()
             .filter(|at| at.iter().all(|at| at.len() == 1))
+            .filter(|at| {
+                [FIRST, SECOND]
+                    .iter()
+                    .all(|&i| sections[i][at[i][0]] == sections[BASE][at[BASE][0]])
+            })
             .map(|at| [at[BASE][0], at[FIRST][0], at[SECOND][0], at[NOW][0]])
             .collect();
         all.sort_unstable();

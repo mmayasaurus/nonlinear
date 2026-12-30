@@ -448,6 +448,95 @@ fn nothing_lost_doubled_or_mixed(
 }
 
 #[test]
+fn a_dispute_can_be_about_a_note_alone() {
+    let middle = "## A\n\n## B\n\nnote\n\n## C\n";
+    let left = "## A\n\nnote\n\n## B\n\n## C\n";
+    let right = "## A\n\n## B\n\n## C\n\nnote\n";
+    for (a, b) in [(left, right), (right, left)] {
+        let draft = Joined {
+            text: a.to_owned(),
+            places: vec![],
+            second: vec![],
+        };
+        assert!(heading_dispute([middle, a, b], &draft));
+    }
+    let base = "## Start\n\none\n\n## End\n\ntwo\n";
+    let first = base.replace("one", "one\n\nnote");
+    let second = base.replace("two", "two today");
+    let wrong = second.replace("today", "today\n\nnote");
+    for (a, b) in [(&first, &second), (&second, &first)] {
+        let inputs = [base, a.as_str(), b.as_str()];
+        let draft = Joined {
+            text: wrong.clone(),
+            places: vec![],
+            second: vec![],
+        };
+        assert!(heading_dispute(inputs, &draft));
+        assert!(!heading_dispute(inputs, &join(base, a, b)));
+    }
+}
+
+// Count a question as necessary only with evidence from the pages.
+// Here the random writers use ## headings and give each line its own words.
+fn heading_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
+    let saved = draft.text.as_str();
+    let surviving: HashSet<_> = saved.lines().filter(|s| s.starts_with("## ")).collect();
+    let [old, left, right, now] = [base, a, b, saved].map(|text| {
+        let mut title = "";
+        let mut lines = Vec::new();
+        for line in text.lines().filter(|s| !s.is_empty()) {
+            lines.push((line, title));
+            if surviving.contains(line) {
+                title = line;
+            }
+        }
+        lines
+    });
+    now.iter().any(|&(line, home)| {
+        if line.starts_with("## ") && base.lines().any(|s| s == line)
+            || draft
+                .places
+                .iter()
+                .flat_map(|p| [&p.first, &p.second])
+                .flatten()
+                .any(|s| s.lines().any(|l| l == line))
+        {
+            return false;
+        }
+        let [was, first, second] =
+            [&old, &left, &right].map(|page| page.iter().find(|p| p.0 == line).map(|p| p.1));
+        if let (Some(before), Some(x), Some(y)) = (was, first, second) {
+            if x == y {
+                return home != x;
+            }
+            if x != before && y != before && [x, y].iter().all(|h| old.iter().any(|p| p.0 == *h)) {
+                return true;
+            }
+        }
+        if [first, second].contains(&Some(home)) {
+            return was == Some(home) && [first, second].into_iter().flatten().any(|h| h != home);
+        }
+        // An earlier line shared with the other writer can bring a
+        // note under a new heading that split the section.
+        if home.is_empty() || old.iter().any(|p| p.0 == home) {
+            return first.is_some() || second.is_some();
+        }
+        for (writer, other) in [(&left, &right), (&right, &left)] {
+            if let Some(at) = writer.iter().position(|p| p.0 == line)
+                && writer[..at]
+                    .iter()
+                    .rev()
+                    .take_while(|p| !p.0.starts_with("## "))
+                    .any(|p| other.contains(&(p.0, home)) && old.contains(p))
+            {
+                return false;
+            }
+        }
+        first.is_some() || second.is_some()
+    })
+}
+
+#[test]
 fn nothing_is_ever_lost_or_doubled() {
     let mut dice = Dice::new("nothing_is_ever_lost_or_doubled");
     let all = rounds(10_000);
@@ -494,14 +583,16 @@ fn nothing_is_ever_lost_or_doubled() {
             // Keep the old totals. Separate questions that the four texts
             // require even when the two writers touched different lines.
             let draft = super::join::proposal(&page, &first, &second);
-            if !points_agree([&page, &first, &second], &draft) {
+            if !points_agree([&page, &first, &second], &draft)
+                || heading_dispute([&page, &first, &second], &draft)
+            {
                 required += u64::from(disjoint);
                 required_whole += u64::from(is_whole && !page.is_empty());
             }
         }
     }
     println!(
-        "{all} rounds, {given_up} given up ({required_whole} with a list dispute), {needless} asked on separate edits ({required} required by the lists)"
+        "{all} rounds, {given_up} given up ({required_whole} with a list or heading dispute), {needless} asked on separate edits ({required} required by the lists or headings)"
     );
     assert!(
         (given_up - required_whole) * 1_000 <= all,

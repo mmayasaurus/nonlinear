@@ -936,6 +936,345 @@ fn a_moved_box_stays_before_the_new_box_beside_it() {
     );
 }
 
+#[test]
+fn the_last_check_catches_a_lost_move_and_a_reversed_pair() {
+    let base = "## A\n\nfirst\n\nsecond\n\nthird\n\n## B\n\nlast\n";
+    let a = base.replace("last", "changed");
+    let b = base
+        .replace("second\n\n", "")
+        .replace("last", "second\n\nlast");
+    let added = base.replace("first", "first\n\nnew");
+    for (other, wrong, line) in [
+        (&b, a.clone(), "second"),
+        (
+            &added,
+            a.replace(
+                "first\n\nsecond\n\nthird",
+                "third\n\nnew\n\nsecond\n\nfirst",
+            ),
+            "first",
+        ),
+        (&added, format!("{a}\nnew\n"), "new"),
+    ] {
+        for (first, second) in [(&a, other), (other, &a)] {
+            let draft = Joined {
+                text: wrong.clone(),
+                places: vec![],
+                second: vec![],
+            };
+            let joined = super::join::checked(base, first, second, draft);
+            assert!(
+                joined.places.iter().any(|p| [&p.first, &p.second]
+                    .into_iter()
+                    .flatten()
+                    .any(|words| words.lines().any(|s| s == line))),
+                "{joined:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_copy_elsewhere_cant_hide_a_reversed_pair() {
+    let base = "# First\n\nsame\n\nkeep\n\n# Second\n\nsame\n\nend\n";
+    let a = base.replace("end", "finish");
+    let b = base.replace("keep", "keep\n\nanother");
+    let wrong = b
+        .replace("end", "finish")
+        .replace("same\n\nkeep", "keep\n\nsame");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let draft = Joined {
+            text: wrong.clone(),
+            places: Vec::new(),
+            second: Vec::new(),
+        };
+        let joined = super::join::checked(base, first, second, draft);
+        assert!(!joined.places.is_empty(), "{joined:?}");
+    }
+}
+
+#[test]
+fn a_note_stays_behind_a_line_after_two_new_headings() {
+    let base = "one\n\ntwo\n\nthree\n\n## End\n";
+    let a = base.replace("two", "two\n\nnew note");
+    let b = base.replace("two", "## More\n\n### Details\n\ntwo");
+    let want = b.replace("two", "two\n\nnew note");
+    same_lines_both_ways(base, &a, &b, &want);
+}
+
+#[test]
+fn a_question_about_list_order_leaves_the_sentences_outside_alone() {
+    let page = |points: &str| {
+        format!(
+            "# Week\n\nWe go on Saturday, all of us.\n\nThis is what we need.\n\n{points}\nIt is all that we need.\n\nAbout 80 for the week.\n"
+        )
+    };
+    let base = page(
+        "- [x] w1w w2w ends w3w the w4w w5w\n- [ ] dropped\n- [ ] to do\n- [ ] w6w w7w w8w w9w w10w\n- [ ] w11w w12w w13w the\n- [ ] yes\n- [ ] done\n",
+    );
+    let a = page(
+        "- [ ] dropped\n- [ ] to do\n- [ ] w6w w7w w8w w9w w10w\n- [ ] w11w w12w w13w the\n- [ ] done\n",
+    );
+    let b = page("- [ ] w18w w19w the w20w w21w w22w w23w\n- [ ] dropped\n- [ ] to do\n- [ ] w11w w12w w13w the\n- [x] w1w w2w ends w3w the w4w w5w\n- [ ] w6w w7w w8w w9w w10w\n- [ ] w14w w15w ends w16w page w17w\n- [ ] yes\n").replace("Saturday","Sunday").replace("80","95");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let joined = join(&base, first, second);
+        assert!(
+            joined.text.contains("Sunday") && joined.text.contains("95"),
+            "{joined:?}"
+        );
+        if joined.places.is_empty() {
+            assert!(joined.text.find("dropped") < joined.text.find("w6w"));
+        }
+    }
+}
+
+#[test]
+fn a_sort_with_two_pairs_of_equal_boxes_leaves_other_edits_alone() {
+    let page = |list: &str| {
+        format!(
+            "# Week\n\nWe go on Saturday, all of us.\n\n## List\n\n{list}\n\n## Costs\n\nAbout 80 for the week.\n"
+        )
+    };
+    let base = page("- [ ] open\n- [x] open\n- [ ] dropped\n- [ ] dropped");
+    let a = base.replacen("[ ] dropped", "[x] dropped", 1);
+    let b = page("- [ ] dropped\n- [ ] dropped\n- [ ] open\n- [ ] done\n- [x] open")
+        .replace("Saturday", "Sunday")
+        .replace("80", "95");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let joined = join(&base, first, second);
+        assert!(
+            joined.text.contains("Sunday") && joined.text.contains("95"),
+            "{joined:?}"
+        );
+    }
+}
+
+#[test]
+fn a_question_about_a_repeated_box_leaves_the_surrounding_edits_alone() {
+    let start = "# Week\n\nWe go on Saturday, all of us.\n\n## List\n\n";
+    let end = "\n## Costs\n\nAbout 80 for the week.\n";
+    let base = format!(
+        "{start}- [x] to do\n- [ ] dropped\n- [x] done\n- [x] to do\n- [x] yes\n- [x] open\n- [x] open\n{end}"
+    );
+    let a = base.replace("[ ] dropped", "[x] dropped");
+    let b = format!(
+        "{start}- [x] done\n- [ ] dropped\n- [x] dropped\n- [x] open\n- [x] to do\n- [x] yes\n{end}"
+    )
+    .replace("Saturday", "Sunday")
+    .replace("80", "95");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let joined = join(&base, first, second);
+        assert!(
+            joined.text.contains("Sunday") && joined.text.contains("95"),
+            "{joined:?}"
+        );
+        assert!(
+            joined
+                .places
+                .iter()
+                .all(|p| p.second.as_deref() != Some(second))
+        );
+    }
+}
+
+#[test]
+fn a_copy_elsewhere_cant_hide_two_different_moves() {
+    let base = "# A\n\nnote\n\n# B\n\nleft\n\n# C\n\nright\n\n# D\n\nnote\n";
+    let moved = |after: &str| {
+        base.replacen("note\n\n", "", 1)
+            .replace(after, &format!("{after}\n\nnote"))
+    };
+    let a = moved("left");
+    let b = moved("right");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let draft = Joined {
+            text: first.clone(),
+            places: vec![],
+            second: vec![],
+        };
+        let joined = super::join::checked(base, first, second, draft);
+        assert!(!joined.places.is_empty(), "{joined:?}");
+        assert_eq!(joined.text.matches("note").count(), 2);
+    }
+}
+
+#[test]
+fn equal_boxes_on_opposite_sides_of_a_line_both_move() {
+    let one = "## Section number 0 of page\n\n";
+    let two = "## Section number 1 of page\n\n";
+    let three = "## Section number 2 of page\n\n";
+    let repeat = "- [ ] dropped\n";
+    let keep = "- [ ] keep the middle\n";
+    let moved = "- [ ] move this\n";
+    let take = "- [ ] take this\n";
+    let end = "- [ ] last\n- stay 0\n- stay 1\n- [ ] stay 2\n";
+    let prose = "\nSome prose.\n\n\n";
+    let note = "\nA note beside it.\n\n";
+    let base = format!("{one}{repeat}{keep}{repeat}\n{two}{moved}{prose}{three}{take}{end}\n");
+    let a = format!("{one}{keep}{take}{repeat}\n{two}{moved}{prose}{three}{end}{repeat}\n");
+    let b = format!("{three}{moved}{take}{repeat}{note}{end}\n{one}{repeat}{keep}\n{two}{prose}");
+    let want =
+        format!("{three}{moved}{repeat}{note}{end}{repeat}\n{one}{keep}{take}\n{two}{prose}");
+    same_lines_both_ways(&base, &a, &b, &want);
+}
+
+#[test]
+fn moving_a_long_list_to_the_top_leaves_the_other_sections_together() {
+    let a = "## Section number 0 of page\n\n- keep the middle\n";
+    let b = "## Section number 1 of page\n\n";
+    let c = "## Section number 2 of page\n\n";
+    let end = "- last\n- stay 0\n\n";
+    let prose = "\nSome prose.\n\n\n";
+    let extra = "## Section number 3 of page\n\n- open\n- line 0\n- open\n\n## Section number 4 of page\n\n- open\n- line 1\n- open\n\n## Section number 5 of page\n\n- open\n- line 2\n- open\n\n";
+    let base = format!("{a}\n{b}- move this\n{prose}{c}- take this\n{end}{extra}");
+    let one = format!("{c}- move this\n- take this\n- new\n{end}{a}\n{b}{prose}{extra}");
+    let other = format!("{a}- take this\n\n{b}- move this\n{prose}{c}{end}{extra}");
+    let want = format!("{c}- move this\n- new\n{end}{a}- take this\n\n{b}{prose}{extra}");
+    same_lines_both_ways(&base, &one, &other, &want);
+    for (stay, note) in [("", "\nA note beside it.\n\n"), ("- stay 2\n", "")] {
+        let base = format!(
+            "{a}\n{b}- move this\n{prose}{stay}{c}- take this\n- last\n- stay 0\n- stay 1\n\n"
+        );
+        let take = |s: &str| {
+            s.replace("- take this\n", "")
+                .replace("- keep the middle\n", "- keep the middle\n- take this\n")
+        };
+        let other = format!(
+            "{c}- move this\n- take this\n- new\n{note}- last\n- stay 0\n- stay 1\n\n{a}\n{b}{prose}{stay}"
+        );
+        same_lines_both_ways(&base, &take(&base), &other, &take(&other));
+    }
+}
+
+#[test]
+fn split_section_keeps_the_lines_after_the_split() {
+    let one = "## S1\n\np1\n\n";
+    let middle = "p2\n\np3\n\n## S2\n\n";
+    let moved = "Move this paragraph here.\n\n";
+    let end = "q1\n";
+    let split = "### Part 2\n\n";
+    let base = format!("{one}{middle}{moved}{end}");
+    let a = format!("{one}{split}{middle}{moved}{end}");
+    let b = format!("{one}p2\n\n{moved}p3\n\n## S2\n\n{end}");
+    let want = b.replace("p2", &format!("{split}p2"));
+    same_lines_both_ways(&base, &a, &b, &want);
+    for after in ["p2", "p3", "p2 edited"] {
+        for new in ["A note here.", "#### Details\n- [ ] d1"] {
+            let old = after.split_whitespace().next().unwrap();
+            let b = base.replace(old, &format!("{after}\n\n{new}"));
+            let want = a.replace(old, &format!("{after}\n\n{new}"));
+            same_lines_both_ways(&base, &a, &b, &want);
+        }
+    }
+    let base = base.replace("p2", "Title line here");
+    let a = base.replace("Title line here", "### Title line here");
+    for new in ["- [ ] new", "A note here."] {
+        let b = base.replace("p3", &format!("{new}\n\np3"));
+        let want = a.replace("p3", &format!("{new}\n\np3"));
+        same_lines_both_ways(&base, &a, &b, &want);
+    }
+}
+
+#[test]
+fn before_the_first_heading_is_a_section_too() {
+    let moved = "- [ ] intro1\n";
+    let rest = "- [ ] intro2\n## Section 1\n- [ ] s1\n";
+    for (before, after) in [("", ""), ("## Start\n", ""), ("## Start\n", "Start\n\n")] {
+        let base = format!("{before}{moved}{rest}");
+        let a = format!("{after}{rest}{moved}");
+        for new in [
+            "### Details\n- [ ] d1\n",
+            "\nA note here.\n\n",
+            "- [ ] new\n",
+        ] {
+            let b = format!("{before}{moved}{new}{rest}");
+            let want = format!("{after}{new}{rest}{moved}");
+            same_lines_both_ways(&base, &a, &b, &want);
+        }
+    }
+}
+
+#[test]
+fn a_changed_line_before_a_move_doesnt_cancel_it() {
+    let one = "## Section 1\nSome prose.\n\n- first\n- second\n- third\n- fourth\n";
+    let two = "## Section 2\n";
+    let end = "## Section 3\n- [ ] end\n\n";
+    for line in ["A paragraph to move.\n\n", "- [ ] done\n"] {
+        let rest = "- [ ] dropped\n";
+        let keep = "- [ ] keep\n\n";
+        let base = format!("{one}{two}{keep}{line}{rest}{end}");
+        let b = format!("{one}{two}{keep}{rest}{end}{line}");
+        for before in [
+            "- [ ] keep\n\nA note here.\n\n",
+            "- [ ] keep\n- [ ] new\n\n",
+            "- [x] keep\n\n",
+            "- [ ] keep today\n\n",
+            "",
+        ] {
+            let a = format!("{two}{before}{line}{rest}{one}{end}");
+            let want = format!("{two}{before}{rest}{one}{end}{line}");
+            same_lines_both_ways(&base, &a, &b, &want);
+        }
+    }
+}
+
+#[test]
+fn a_heading_leaves_the_last_paragraph_in_its_section() {
+    let one = "## S1\n\nprose1\n\np1\n\n";
+    let two = "## S2\n\n";
+    let rest = "p2\n\np3\n\np4\n\n";
+    let three = "## S3\n\nprose3\n\nc1\n\n";
+    for (old, new, gone) in [
+        (
+            "A paragraph to move.\n\n",
+            "A paragraph to move today.\n\n",
+            "",
+        ),
+        ("- [ ] P\n\n", "- [x] P\n\n", ""),
+        ("P\n\n", "P\n\n", "gone1\n\n"),
+        ("", "New in first.\n\n", "gone1\n\n"),
+    ] {
+        let base = format!("{one}{gone}{two}{old}{rest}{three}");
+        let a = format!("{one}{gone}{new}{two}{rest}{three}");
+        for (heading, tail) in [(three, ""), ("## Added\n\n", three)] {
+            let b = format!("{one}{heading}{two}{old}{rest}{tail}");
+            let want = format!("{one}{new}{heading}{two}{rest}{tail}");
+            same_lines_both_ways(&base, &a, &b, &want);
+            if !gone.is_empty() {
+                let zero = "## S0\n\nbegin\n\n";
+                same_lines_both_ways(
+                    &format!("{zero}{base}"),
+                    &format!("{zero}{a}"),
+                    &format!("{zero}{gone}{b}"),
+                    &format!("{zero}{gone}{want}"),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn two_different_destinations_need_a_choice_at_the_paragraph() {
+    let a = "## Left\n\nleft\n\n";
+    let b = "## Middle\n\nmiddle\n\n";
+    let c = "## Right\n\nright\n\n";
+    let line = "A paragraph to move.\n\n";
+    let base = format!("{a}{b}{line}{c}");
+    let left = format!("{a}{line}{b}{c}");
+    let right = format!("{a}{b}{c}{line}");
+    for (first, second) in [(&left, &right), (&right, &left)] {
+        let joined = join(&base, first, second);
+        assert_eq!(joined.text.matches(line.trim()).count(), 1);
+        assert!(
+            joined.places.iter().any(|p| [&p.first, &p.second]
+                .into_iter()
+                .flatten()
+                .any(|s| s.contains(line.trim()))),
+            "{joined:?}"
+        );
+    }
+}
+
 fn same_lines_both_ways(base: &str, a: &str, b: &str, want: &str) {
     for (first, second) in [(a, b), (b, a)] {
         let joined = join(base, first, second);

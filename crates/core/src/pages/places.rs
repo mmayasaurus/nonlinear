@@ -11,7 +11,7 @@ use super::pieces::PieceKind;
 use super::words::words_of;
 
 // None stands for the text before the first heading.
-type Heading<'t> = Option<(&'t str, u8, usize)>;
+pub(super) type Heading<'t> = Option<(&'t str, u8, usize)>;
 
 pub(super) fn words(part: &super::compare::Part) -> String {
     label(&says(part))
@@ -135,9 +135,17 @@ pub(super) fn bounds(old: usize, a: usize, b: usize) -> (usize, usize) {
     (separate.min(a.max(b)), separate.max(a.min(b)))
 }
 
-/// Compare the words on the pages themselves. Each writer can rename
-/// one heading in an otherwise unchanged sequence of headings.
+#[cfg(test)]
 pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<String> {
+    inspect(pages, questions, &mut Vec::new()).0
+}
+
+/// Each writer can rename one heading in an otherwise unchanged sequence of headings.
+pub(super) fn inspect(
+    pages: [&Side; 4],
+    questions: &[Place],
+    order: &mut Vec<[[usize; 4]; 2]>,
+) -> (HashSet<String>, Option<[Range<usize>; 4]>) {
     let titles = pages.map(|page| {
         page.parts
             .iter()
@@ -146,6 +154,14 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             .collect::<Vec<_>>()
     });
     let mut lines = [const { Vec::new() }; 4];
+    // Keep the counts under their original headings when merging two
+    // lists would make equal points indistinguishable.
+    let mut labels = HashSet::new();
+    let distinct = pages[0]
+        .parts
+        .iter()
+        .filter(|p| matches!(p.kind, PieceKind::Item { .. }))
+        .all(|p| labels.insert(words(p)));
     let renamed = titles.each_ref().map(|names| {
         let mut changes = names.iter().zip(&titles[3]).filter(|(a, b)| a != b);
         match (changes.next(), changes.next()) {
@@ -155,6 +171,10 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
                     && !(titles[0].contains(&from) && titles[0].contains(&to))
                     && !names.contains(&to)
                     && !titles[3].contains(&from)
+                    && !(distinct
+                        && titles[1..3]
+                            .iter()
+                            .any(|side| side.contains(&from) && side.contains(&to)))
                     && names.iter().filter(|&&n| n == from).count() == 1
                     && titles[3].iter().filter(|&&n| n == to).count() == 1 =>
             {
@@ -171,6 +191,9 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             .zip(&titles[3])
             .all(|(&from, &to)| from == to || renamed[1..3].contains(&Some((from, to))));
     let mut homes = [const { Vec::new() }; 4];
+    let surviving: HashSet<_> = titles[3].iter().copied().collect();
+    let old: HashSet<_> = titles[0].iter().copied().collect();
+    let promoted: HashSet<_> = surviving.difference(&old).copied().collect();
     for (text, page) in pages.iter().enumerate() {
         let names = if renamed[text].is_some() || text == 0 && both {
             &titles[3]
@@ -189,14 +212,20 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
         for part in &page.parts {
             match part.kind {
                 PieceKind::Heading(level) => {
-                    heading = names.next().map(|name| {
+                    heading = names.next().and_then(|name| {
+                        if distinct && old.contains(name) && !surviving.contains(name) {
+                            return heading;
+                        }
                         if counts[name] == 1 {
-                            return (name, 0, 0);
+                            return Some((name, 0, 0));
                         }
                         let n = seen.entry((name, level)).or_insert(0);
                         *n += 1;
-                        (name, level, *n)
+                        Some((name, level, *n))
                     });
+                }
+                PieceKind::Text if promoted.contains(part.words) => {
+                    heading = Some((part.words, 0, 0));
                 }
                 PieceKind::Item { tick, .. } => {
                     lines[text].push(Point {
@@ -207,9 +236,7 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
                 }
                 _ => {}
             }
-            if !questions.is_empty() {
-                homes[text].push(heading);
-            }
+            homes[text].push(heading);
         }
     }
     let mut points = HashMap::new();
@@ -288,7 +315,8 @@ pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> HashSet<Stri
             wrong.insert(key.1);
         }
     }
-    wrong
+    let spans = super::law::wrong(pages, &homes, questions, &clear, order);
+    (wrong, spans)
 }
 
 /// In some languages a word is one letter. Keep going until the

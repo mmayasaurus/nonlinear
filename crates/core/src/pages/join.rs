@@ -46,30 +46,63 @@ pub struct Place {
 /// change every line.
 pub fn join(base: &str, first: &str, second: &str) -> Joined {
     let joined = proposal(base, first, second);
-    if first == base || second == base || first == second {
+    checked(base, first, second, joined)
+}
+
+pub(super) fn checked(base: &str, first: &str, second: &str, mut joined: Joined) -> Joined {
+    // A verbatim copy of the only change already has that writer's
+    // headings and order. Check the text itself before taking this shortcut.
+    if (second == base || first == second) && joined.text == first
+        || first == base && joined.text == with_ends(second, only_line_end(first))
+    {
         return joined;
     }
     // Look at the original pages, even if the join reordered whole lists
     // or set something aside. Never retry a move that fails this check.
     let sides = Sides::of(cut_all([base, first, second]));
     let now = Side::of(&joined.text);
-    let unanswered = |now: &Side, joined: &Joined| {
-        places::unanswered(
-            [&sides.base, &sides.first, &sides.second, now],
-            &joined.places,
-        )
+    let inspect = |now: &Side, questions: &mut Vec<Place>| {
+        let pages = [&sides.base, &sides.first, &sides.second, now];
+        let mut order = Vec::new();
+        let (wrong, mut spans) = places::inspect(pages, questions, &mut order);
+        let prior = questions.len();
+        for &[row, _] in &order {
+            // The line itself can read alike. Show where each writer had it.
+            let parts = row.map(|at| (at.saturating_sub(1)..=at).collect::<Vec<_>>());
+            let [was, first, second] = [0, 1, 2].map(|i| super::draft::spoken(pages[i], &parts[i]));
+            if first == second {
+                // Identical words at the line need both ends of the
+                // reversal in one question. Keep the edits outside it.
+                questions.truncate(prior);
+                let spans = spans.get_or_insert_with(|| pages.map(|p| p.parts.len()..0));
+                for pair in order.iter().flatten() {
+                    for (span, &at) in spans.iter_mut().zip(pair) {
+                        span.start = span.start.min(at);
+                        span.end = span.end.max(at + 1);
+                    }
+                }
+                break;
+            }
+            questions.push(Place {
+                piece: Some(now.parts[row[3]].piece),
+                parts: [parts[1].clone(), parts[2].clone()],
+                was,
+                first,
+                second,
+            });
+        }
+        (wrong, spans.or_else(|| places::doubled(pages)))
     };
-    let wrong = unanswered(&now, &joined);
-    let doubled = |now: &Side| places::doubled([&sides.base, &sides.first, &sides.second, now]);
-    let spans = doubled(&now);
+    let (wrong, spans) = inspect(&now, &mut joined.places);
     if wrong.is_empty() && spans.is_none() {
         return joined;
     }
     let stretches = Stretches::of(&sides, Posts::Any);
-    if let Some(asked) = stretches.ask_about(&now, &joined, &wrong, spans) {
+    if let Some(mut asked) = stretches.ask_about(&now, &joined, &wrong, spans) {
         let page = Side::of(&asked.text);
-        if doubled(&page).is_none()
-            && unanswered(&page, &asked).is_empty()
+        let (wrong, spans) = inspect(&page, &mut asked.places);
+        if spans.is_none()
+            && wrong.is_empty()
             && check::look([&sides.base, &sides.first, &sides.second], &asked, &page).is_empty()
         {
             return asked;
@@ -322,22 +355,65 @@ impl<'t> Sides<'t> {
         {
             return;
         }
-        // A heading inside prose can move by itself. Only put whole
-        // sections in order where the headings separate lists.
-        for (i, &(key, start)) in base.iter().enumerate() {
+        let pairs: Vec<_> = old.iter().enumerate().map(|(i, k)| (i, rank[k])).collect();
+        let kept = super::compare::in_order(&pairs);
+        let mixed = base.iter().enumerate().any(|(i, &(key, start))| {
             let end = base.get(i + 1).map_or(self.base.parts.len(), |h| h.1);
-            if rank[&key] != i
+            rank[&key] != i
                 && self.base.parts[start + 1..end]
                     .iter()
                     .any(|part| !matches!(part.kind, PieceKind::Item { .. }))
-            {
-                return;
+        });
+        if mixed {
+            // A heading in prose can move on its own. Keep lists together
+            // if repeated points obscure a move or following individual
+            // points would move more headings than the writers did.
+            let mut seen = HashSet::new();
+            let repeated = self.base.parts.iter().enumerate().any(|(i, part)| {
+                matches!(part.kind, PieceKind::Item { .. }) && !seen.insert(self.keys[0][i])
+            });
+            if !repeated {
+                let (side, keys) = if a == old {
+                    (&self.second, &self.keys[2])
+                } else {
+                    (&self.first, &self.keys[1])
+                };
+                let by = compare(&self.base, &self.keys[0], side, keys);
+                if base
+                    .iter()
+                    .filter(|&&(_, at)| matches!(by.fates[at], Fate::Same(_)))
+                    .count()
+                    >= kept.len()
+                {
+                    return;
+                }
+            }
+            let prose = |side: &Side, keys: &[u32]| {
+                let mut heading = None;
+                let mut paragraphs = HashMap::new();
+                for (part, &key) in side.parts.iter().zip(keys) {
+                    match part.kind {
+                        PieceKind::Heading(_) => heading = Some(key),
+                        PieceKind::Item { .. } => {}
+                        _ => paragraphs.entry(heading).or_insert_with(Vec::new).push(key),
+                    }
+                }
+                paragraphs
+            };
+            let paragraphs = prose(&self.base, &self.keys[0]);
+            for (side, i) in [(&self.first, 1), (&self.second, 2)] {
+                let now = prose(side, &self.keys[i]);
+                if paragraphs
+                    .iter()
+                    .any(|(key, lines)| now.get(key) != Some(lines))
+                {
+                    return;
+                }
             }
         }
         if a == old {
-            let pairs: Vec<_> = old.iter().enumerate().map(|(i, k)| (i, rank[k])).collect();
             self.moved.extend(second.iter().map(|&(_, at)| at));
-            for (_, i) in super::compare::in_order(&pairs) {
+            for (_, i) in kept {
                 self.moved.remove(&second[i].1);
             }
         }
@@ -497,19 +573,30 @@ impl<'a, 't> Work<'a, 't> {
         // Short words that one side took out here and wrote there can be the same or not. If the
         // other side made something else of them, somebody has to look.
         let mut unsure = HashSet::new();
+        let section = |side: &Side, start: usize| {
+            let from = start + 1;
+            let count = side.parts[from..]
+                .iter()
+                .take_while(|p| !matches!(p.kind, PieceKind::Heading(_)))
+                .count();
+            from..from + count
+        };
         let mut with_heading = None;
         let fates = self.by_first.fates.iter().zip(&self.by_second.fates);
         for (was, fates) in fates.enumerate() {
             let part = &self.sides.base.parts[was];
             // Moving a heading with its lines leaves them in their section.
             // The other writer can still move a line out of it.
-            with_heading = match fates {
-                (Fate::Moved(a), b) if matches!(part.kind, PieceKind::Heading(_)) => {
-                    matches!(b, Fate::Same(_)).then_some(a + 1)
-                }
-                (Fate::Moved(a), _) if with_heading == Some(*a) => Some(a + 1),
-                _ => None,
-            };
+            if matches!(part.kind, PieceKind::Heading(_)) {
+                with_heading = match fates {
+                    (Fate::Moved(a), Fate::Same(b)) => Some((
+                        section(&self.sides.first, *a),
+                        section(&self.sides.second, *b),
+                        *a,
+                    )),
+                    _ => None,
+                };
+            }
             let is_unsure = |side: &Side, change: &Change| {
                 if change.is_one_for_one() {
                     let other = &side.parts[change.now[0]];
@@ -557,8 +644,15 @@ impl<'a, 't> Work<'a, 't> {
                 {
                     unsure.insert(firsts + b);
                 }
-                (Fate::Moved(_), Fate::Moved(_)) if with_heading.is_some() => {
-                    self.movable.insert(was);
+                (Fate::Moved(a), Fate::Moved(b)) => {
+                    if let Some((ours, theirs, last)) = &mut with_heading
+                        && ours.contains(a)
+                    {
+                        if !theirs.contains(b) || *a > *last {
+                            self.movable.insert(was);
+                        }
+                        *last = (*last).max(*a);
+                    }
                 }
                 (Fate::Same(_), Fate::Moved(_)) => {
                     self.movable.insert(was);
