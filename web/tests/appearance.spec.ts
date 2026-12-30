@@ -978,6 +978,8 @@ test('with `save=refused` a look is refused at once, and can be sent again', asy
 test('two looks never have the same number, also after one of them went to the trash', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   const keep = async (name: string) => {
+    // A press right where the last one was isn't always one.
+    await page.mouse.move(5, 5)
     await button(page, 'Save this look…').click()
     await page.getByRole('textbox', { name: 'Name of the look' }).fill(name)
     await page.keyboard.press('Enter')
