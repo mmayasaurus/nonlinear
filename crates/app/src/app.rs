@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::{Clock, CoreError, GoingBack, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
-use serde_json::json;
+use serde_json::{Value, json};
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -30,7 +30,7 @@ use crate::notices::{Center, Later, Notices};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
-use crate::pages::{self, MORE, PAGE, Pages};
+use crate::pages::{self, COPY, MORE, PAGE, Pages};
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
 use crate::reasons::{self, Place, When};
@@ -45,8 +45,6 @@ use crate::{notice_center::NoticeCenter, notices::NoCenter};
 /// What the labels of the other windows begin with.
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
-/// The window on a copy of a backup that is looked into. The port of its server follows.
-const COPY: &str = "copy-";
 
 /// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
 /// comes into sight by itself: whoever starts the Mac wants to do something else first.
@@ -99,6 +97,8 @@ pub struct Nonlinear {
     count: AtomicU64,
     /// How many clicks on notices there were.
     clicks: AtomicU64,
+    /// How many times the Help menu asked for the guide. Only the latest wait counts.
+    guide: AtomicU64,
     bar: OnceLock<Bar>,
     /// The labels of windows that leave the full screen and hide after that.
     about_to_hide: Mutex<BTreeSet<String>>,
@@ -181,6 +181,7 @@ pub fn run() -> ExitCode {
             }
         })
         .setup(move |app| {
+            mac::help_has_its_key();
             let app = app.handle();
             #[cfg(not(feature = "trial"))]
             let outside = Arc::new(TheMac { app: app.clone() });
@@ -335,6 +336,7 @@ impl Nonlinear {
             note: Note::in_the_settings(settings, note::HAD_ONE),
             count: AtomicU64::new(0),
             clicks: AtomicU64::new(0),
+            guide: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
             copies: Mutex::default(),
@@ -1291,6 +1293,7 @@ impl Nonlinear {
             Entry::Open => self.show(),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
+            Entry::Guide => self.open_guide(),
             Entry::Licenses => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
@@ -1303,6 +1306,42 @@ impl Nonlinear {
                 thread::spawn(move || me.offer_the_link(true));
             }
         }
+    }
+
+    /// Tells the window in front to open or close the guide. If none is in front yet, opens the
+    /// first window and waits until its page hears the event to open the guide.
+    fn open_guide(self: &Arc<Self>) {
+        let turn = self.guide.fetch_add(1, Ordering::SeqCst) + 1;
+        let me = Arc::clone(self);
+        thread::spawn(move || {
+            let pages = Pages {
+                app: me.app.clone(),
+            };
+            let tell = |event: &str, open: bool| {
+                let detail = if open {
+                    json!({ "open": true })
+                } else {
+                    Value::Null
+                };
+                pages.tell_any_in_front(event, &detail)
+            };
+            let open = || {
+                let (done, waited) = mpsc::channel();
+                me.on_main(move |me| {
+                    if let Err(error) = me.first_window("/", true) {
+                        me.log.line(format!("a window couldn't be opened: {error}"));
+                    }
+                    let _ = done.send(());
+                });
+                let _ = waited.recv_timeout(A_WINDOW);
+            };
+            let wait = || {
+                thread::sleep(Duration::from_millis(50));
+                me.guide.load(Ordering::SeqCst) == turn
+                    && matches!(me.life().now, Now::Starting { .. } | Now::Running(_))
+            };
+            menu::open_guide(tell, open, wait, 200);
+        });
     }
 
     /// Whether the page about this start's problem is the one that counts, and has such a button.

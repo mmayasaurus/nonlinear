@@ -2,6 +2,8 @@ import { expect, test } from 'vitest'
 import { areas, capsFor, capsOfLine, isKeyFor, keyGroups, LINGERS, readKey, taken, type KeyPress, type Situation } from './keys.ts'
 
 const plain = { code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
+/** What a Mac web view actually sends for ⇧⌘?. */
+const macGuide: KeyPress = { ...plain, key: '/', code: 'Slash', metaKey: true, shiftKey: true }
 /** `⌘k`, `⇧x`, `c`, `ArrowUp`, as the browser says it. */
 function press(said: string): KeyPress {
   const [, signs = '', key = ''] = /^([⌘⇧⌥⌃]*)(.+)$/su.exec(said) ?? []
@@ -23,6 +25,10 @@ test('each key does what the list says, in the place that it belongs to', () => 
   expect(does('/', at('page'))).toBe('search')
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
+  expect(readKey(macGuide, at('page')).does).toBe('guide')
+  expect(does('⌘?', at('page'))).toBe('guide')
+  expect(does('⇧⌘?', at('page'))).toBe('guide')
+  expect(does('⌘/', at('page'))).toBeUndefined()
   expect(does('Escape', at('page'))).toBe('back')
   for (const [key, what] of [['ArrowUp', 'up'], ['k', 'up'], ['ArrowDown', 'down'], ['j', 'down'], ['Enter', 'open'], ['x', 'select'], ['⌘a', 'select-all'], [' ', 'pick-up']] as const) {
     expect(does(key, at('list')), key).toBe(what)
@@ -46,18 +52,22 @@ test('while a card is picked up, the arrows move it and no letter changes anythi
 })
 
 test('behind an open dialog or menu no key does anything', () => {
-  for (const key of ['c', 's', 'g', '/', '?', 'Escape', '⌘k', '⌘z', '⌘Enter']) {
+  for (const key of ['c', 's', 'g', '/', '?', '⌘?', 'Escape', '⌘k', '⌘z', '⌘Enter']) {
     expect(readKey(press(key), at('dialog')), key).toEqual({})
   }
+  expect(readKey(macGuide, at('dialog'))).toEqual({})
 })
 
-test('while somebody types, only ⌘K, ⌘Enter and Esc are ours', () => {
+test('while somebody types, only ⌘K, ⌘?, ⌘Enter and Esc are ours', () => {
   const typing = at('issue', { isTyping: true })
   const everyKey = ['a', 'c', 'g', 'i', 'j', 'k', 'l', 'm', 'p', 's', 'w', 'x', '/', '?', ' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '⌘z', '⌘a']
   for (const where of ['page', 'list', 'issue'] as const) {
     for (const key of everyKey) expect(readKey(press(key), { ...typing, where }), `${where} ${key}`).toEqual({})
   }
   expect(does('⌘k', typing)).toBe('command')
+  expect(readKey(macGuide, typing).does).toBe('guide')
+  expect(does('⌘?', typing)).toBe('guide')
+  expect(does('⇧⌘?', typing)).toBe('guide')
   expect(does('⌘Enter', typing)).toBe('send')
   expect(does('Escape', typing)).toBe('back')
 })
@@ -115,6 +125,10 @@ test('a key that is held down goes on only where that is wanted', () => {
   expect(held('ArrowLeft', 'moving').does).toBe('move-left')
   for (const key of ['x', 'c', 's', ' ', '⌘z', '⌘k', 'Enter']) expect(held(key), key).toEqual({})
   expect(held(' ', 'moving')).toEqual({})
+  // Repeats of ⌘? are swallowed everywhere so they don't reach the Mac's Help menu and flicker.
+  for (const situation of [at('page'), at('issue', { isTyping: true }), at('dialog')]) {
+    expect(readKey({ ...macGuide, repeat: true }, situation)).toEqual({ took: true })
+  }
 })
 
 test('a keyboard that writes other letters counts by the place of its keys', () => {
@@ -200,6 +214,7 @@ test('the caps on the screen are those that the drawings have', () => {
   expect(shown('Send, or create')).toEqual([['⌘', 'Enter']])
   expect(capsFor('waiting')).toEqual(['G', 'W'])
   expect(capsFor('undo')).toEqual(['⌘', 'Z'])
+  expect(capsFor('guide')).toEqual(['⌘', '?'])
   expect(capsFor('status')).toEqual(['S'])
   expect(capsFor('fill-page')).toEqual(['⇧', '⌘', 'Enter'])
 })

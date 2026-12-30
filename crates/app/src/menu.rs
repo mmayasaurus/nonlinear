@@ -4,11 +4,16 @@
 //! asked: see `mac.rs`.
 
 use tauri::image::Image;
-use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, SubmenuBuilder, WINDOW_SUBMENU_ID};
+use tauri::menu::{
+    AboutMetadata, HELP_SUBMENU_ID, Menu, MenuBuilder, MenuItem, SubmenuBuilder, WINDOW_SUBMENU_ID,
+};
 use tauri::tray::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, include_image};
 
 use crate::quit::AtWork;
+
+/// The event that tells the window in front to open or close the guide.
+pub const GUIDE: &str = "nonlinear:guide";
 
 /// What our own entries do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,16 +21,18 @@ pub enum Entry {
     Open,
     NewIssue,
     Waiting,
+    Guide,
     Licenses,
     LinkToNon,
 }
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 5] = [
+    const ALL: [Entry; 6] = [
         Entry::Open,
         Entry::NewIssue,
         Entry::Waiting,
+        Entry::Guide,
         Entry::Licenses,
         Entry::LinkToNon,
     ];
@@ -35,6 +42,7 @@ impl Entry {
             Entry::Open => "open",
             Entry::NewIssue => "new-issue",
             Entry::Waiting => "waiting",
+            Entry::Guide => "guide",
             Entry::Licenses => "licenses",
             Entry::LinkToNon => "link-to-non",
         }
@@ -45,11 +53,39 @@ impl Entry {
             "open" => Entry::Open,
             "new-issue" => Entry::NewIssue,
             "waiting" => Entry::Waiting,
+            "guide" => Entry::Guide,
             "licenses" => Entry::Licenses,
             "link-to-non" => Entry::LinkToNon,
             _ => return None,
         })
     }
+}
+
+/// What stands in the menu bar. The Mac puts its own search field into a menu of this name.
+pub const HELP: &str = "Help";
+
+/// Tells the window in front to open or close the guide (`false` = toggle). If no window is in
+/// front or its page doesn't listen yet, opens a window first and keeps asking it to open
+/// (`true`) until the page takes it, `wait` says stop, or `tries` runs out.
+pub fn open_guide(
+    mut tell: impl FnMut(&str, bool) -> bool,
+    open_window: impl FnOnce(),
+    mut wait: impl FnMut() -> bool,
+    tries: usize,
+) -> bool {
+    if tell(GUIDE, false) {
+        return true;
+    }
+    open_window();
+    for attempt in 0..tries {
+        if tell(GUIDE, true) {
+            return true;
+        }
+        if attempt + 1 < tries && !wait() {
+            return false;
+        }
+    }
+    false
 }
 
 /// The menus at the top of the screen while Nonlinear is in front. Without "Edit" the usual
@@ -98,8 +134,12 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .minimize_with_text("Minimize")
         .maximize_with_text("Zoom")
         .build()?;
+    // Its key is ⌘?, which Tauri 2.13 can't say: see `mac::help_has_its_key`.
+    let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, HELP)
+        .text(Entry::Guide.id(), "Open the guide")
+        .build()?;
     MenuBuilder::new(app)
-        .items(&[&first, &file, &edit, &view, &window])
+        .items(&[&first, &file, &edit, &view, &window, &help])
         .build()
 }
 

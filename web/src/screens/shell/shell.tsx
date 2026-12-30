@@ -1,5 +1,5 @@
 import { createPortal, flushSync } from 'react-dom'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
@@ -7,11 +7,12 @@ import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
-import type { Does } from '../../keys.ts'
+import { isKeyFor, type Does } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
-import { useGuide } from '../guide/use-guide.ts'
+import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -174,13 +175,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
-  const { isOpen, toggle } = guide
+  const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
   const panel = isOpen && (
     <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
   )
   useLayoutEffect(() => {
     if (isOpen) document.querySelector<HTMLElement>('.guide h2')?.focus()
-  }, [isOpen])
+  }, [isOpen, guideTurn])
   const row = useRow(titled.to === 'screen' ? (titled.at.issue ?? '') : '')
   /** The ID of an issue that the server says there isn't. Only it knows. */
   const [gone, setGone] = useState<string>()
@@ -288,10 +289,63 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
+  const beforeAlways = useRef<FocusBack>(undefined)
+  const isMenuOrList = open !== undefined && always.some(({ name, key }) => name === open && (key === 'command' || key === 'shortcuts'))
+  const canGuideHere = () => {
+    if (document.querySelector('.pop:not([data-exiting])') !== null) return false
+    if (document.querySelector('.veil:not([data-exiting]) [role=alertdialog]') !== null) return false
+    const veils = document.querySelectorAll('.veil:not([data-exiting])').length
+    return veils <= (isOver ? 1 : 0) + (isMenuOrList ? 1 : 0)
+  }
+  const actGuide = (openOnly: boolean) => {
+    if (!canGuideHere()) return
+    if (isMenuOrList) {
+      setOpen(undefined)
+      openGuide(undefined, { takes: true, returnTo: beforeAlways.current })
+      return
+    }
+    if (isOpen) {
+      if (!openOnly) closeGuide()
+    } else {
+      openGuide(undefined, { returnTo: captureFocus(isOver) })
+    }
+  }
+  const onMenuGuide = useEffectEvent((event: Event) => {
+    event.preventDefault()
+    const detail: unknown = event instanceof CustomEvent ? event.detail : undefined
+    const openOnly = typeof detail === 'object' && detail !== null && 'open' in detail && detail.open === true
+    actGuide(openOnly)
+  })
+  // Capture phase so a list or cell that stops keys from bubbling still lets the page handle ⌘?
+  // and swallow its repeats instead of letting them reach the Mac's Help menu.
+  const onGuideKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isComposing(event) || !isKeyFor('guide', event, { repeats: true })) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) actGuide(false)
+  })
+  useEffect(() => {
+    const onGuide = (event: Event) => {
+      onMenuGuide(event)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      onGuideKey(event)
+    }
+    window.addEventListener('nonlinear:guide', onGuide)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('nonlinear:guide', onGuide)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'guide') {
+      actGuide(false)
+      return true
+    }
     // The message may have gone, or the change may still be on its way.
     if (does === 'undo' && shown.to === 'screen' && !isOver && !isAlone) {
       return undoing.undoLast(shown.at.issue)
@@ -306,6 +360,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     const piece = always.find(({ key }) => key === does)
     if (piece) {
+      if (open === undefined) beforeAlways.current = captureFocus(isOver)
       setOpen(piece.name)
       return true
     }
@@ -437,7 +492,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }} />
             </Broke>
           )
         })}

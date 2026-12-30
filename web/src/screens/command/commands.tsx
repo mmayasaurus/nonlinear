@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { PriorityMark, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -151,7 +152,7 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
 }
 
 export type OnAnywhere =
-  | { what: Extract<Does, 'new' | 'search' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
+  | { what: Extract<Does, 'new' | 'search' | 'guide' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
   /** Undo this one, and no newer one that came since. */
   | { what: 'undo'; event: number }
   /** To a screen of the window. */
@@ -196,9 +197,9 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
     },
   })
   const [first] = anywhere(act, last, off, none)
-  const undo = first?.commands.filter(({ words }) => words === UNDO) ?? []
+  const always = first?.commands.filter(({ id }) => id !== 'new' && id !== 'search') ?? []
   return [
-    { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...undo] },
+    { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always] },
     { title: 'Go to', commands: places.map((one) => to(one)) },
   ].filter(({ commands }) => commands.length > 0)
 }
@@ -230,6 +231,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
         one('new', 'New issue', 'write'),
         one('search', 'Search everything', 'search'),
         undo,
+        one('guide', 'Open the guide for this screen', 'help'),
       ],
     },
     {
@@ -274,13 +276,42 @@ export function stillTrue(opened: readonly CommandGroup[], now: readonly Command
   return opened.map((group) => ({ ...group, commands: group.commands.flatMap(({ id }) => all.get(id) ?? []) }))
 }
 
+/** One hit from `findArticles`, with the plain words of its first paragraph if available. */
+export interface GuideHit {
+  article: { id: string; title: string }
+  why: string
+  summary?: string | undefined
+}
+
+/** At most so many articles stand in “From the guide” in the command menu. */
+const MOST_GUIDE = 4
+
+/** Articles from the guide, as lines for the last group of the command menu. */
+export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => void): Command[] {
+  return hits.slice(0, MOST_GUIDE).map(({ article, why, summary }) => ({
+    id: `guide ${article.id}`,
+    words: article.title,
+    icon: <Icon name="help" size={17} color="acc" />,
+    note: why.startsWith('Called ') ? why : (summary || why),
+    onDo: () => {
+      open(article.id)
+    },
+  }))
+}
+
 /** The lines of the menu for what is typed, in the order in which they stand.
 
     What begins with the typed words stands first, whatever it is: "trash" is the place Trash,
     and not "Put it in the trash". Then the things to do, because they are there at once, and
     the issues only after a moment: nothing above them moves when they come. `more` is what
-    to do if it isn't there, and always stands last. */
-export function arrange(groups: readonly CommandGroup[], issues: readonly IssueRow[], typed: string, more: readonly Command[] = []): Section[] {
+    to do if it isn't there, and `guide` is the last group, from the built-in guide. */
+export function arrange(
+  groups: readonly CommandGroup[],
+  issues: readonly IssueRow[],
+  typed: string,
+  more: readonly Command[] = [],
+  guide: readonly Command[] = [],
+): Section[] {
   const words = plain(typed.trim())
   const fit = groups.map(({ title, icon, commands }) => ({
     title, icon, lines: commands.filter((one) => hasWords(one.words, words)).map((command): Line => ({ id: command.id, command })),
@@ -295,6 +326,7 @@ export function arrange(groups: readonly CommandGroup[], issues: readonly IssueR
     ...fit.map((group) => ({ ...group, lines: rest(group.lines) })),
     { title: 'Issues', lines: rest(found) },
     { title: 'Not there?', lines: more.map((command): Line => ({ id: command.id, command })) },
+    { title: 'From the guide', lines: guide.map((command): Line => ({ id: command.id, command })) },
   ].filter(({ lines }) => lines.length > 0)
 }
 
