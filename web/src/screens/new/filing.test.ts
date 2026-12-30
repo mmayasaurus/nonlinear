@@ -4,6 +4,7 @@ import type { Carrier } from '../../store/carrier.ts'
 import { fewBasics, Listed, row, type Held } from '../../store/listed.ts'
 import { textOf } from '../../store/ops.ts'
 import { Store, type Patience } from '../../store/store.ts'
+import { readNotes } from '../files/noted.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
@@ -45,8 +46,9 @@ async function open(server: Carrier, patience: Partial<Patience> = {}, notes: Pa
   await until('the store to be there', () => store.standing().is === 'here')
   const its = new NewIssues(store, notesIn<Texts>(notes))
   const [close, tells] = [vi.fn<() => void>(), vi.fn<(text: string, events: readonly number[], issues: readonly string[], note?: string) => void>()]
-  its.onFiled({ changed: tells, sent: () => undefined })
-  return { store, its, close, tells }
+  const noted = vi.fn()
+  its.onFiled({ changed: tells, noted, sent: () => undefined })
+  return { store, its, close, tells, noted }
 }
 /** A page that can be gone from one moment to the next: whatever it sent goes on, and it hears of
     nothing any more. */
@@ -597,7 +599,7 @@ test('what New issue shows by itself is no line of its own in what isn’t saved
 test('with "Create another" the next one begins at the press, and a no brings the sent one back among the drafts', async () => {
   const server = one()
   server.byHand.add('file_issue')
-  const { its, close } = await open(server)
+  const { its, close, noted } = await open(server)
   its.shows(close)
   its.setAnother(true)
   its.change({ ...its.draft(its.now().open), title: 'Dye', team: 'WEB', priority: 2, owners: ['owner'] })
@@ -610,6 +612,7 @@ test('with "Create another" the next one begins at the press, and a no brings th
   ;(await waiting(server)).answer()
   await until('the first', () => its.now().filed !== undefined)
   expect(its.now().filed).toEqual({ id: 'TST-2', hasOwner: true })
+  expect(noted).toHaveBeenCalledExactlyOnceWith([2], ['TST-2'])
   expect(close).not.toHaveBeenCalled()
   its.create(false)
   ;(await waiting(server)).refuse(400, 'No.')
@@ -702,6 +705,41 @@ test('a file goes into the draft that it was chosen for, also when another one i
   await until('the file', () => its.draft(id).files.length === 1)
   expect(its.draft(id)).toMatchObject({ title: 'Dye', files: [{ name: 'a.csv' }] })
   expect(going(store, id)).toEqual(['a.csv attached'])
+})
+
+test('after a draft save fails and the page loads again, only the missing file is offered again', async () => {
+  vi.stubGlobal('sessionStorage', ofOneWindow())
+  const server = one()
+  const first = page(server)
+  const { its, store } = await open(first.carrier)
+  server.byHand.add('set_draft')
+  const { open: id } = its.now()
+  its.attach(id, [new File(['a'], 'a.csv')])
+  ;(await waiting(server)).refuse(400, 'Try again.')
+  await until('the no', () => store.drafts(aboutNew(id)).states['picks']?.state === 'refused')
+  // Another draft gets there, but the page goes before it hears the answer.
+  its.begin()
+  const other = its.now().open
+  its.attach(other, [new File(['b'], 'b.csv')])
+  const saved = await waiting(server)
+  expect(readNotes().map(({ name }) => name)).toEqual(['a.csv', 'b.csv'])
+  first.goes()
+  saved.answer()
+  store.close()
+  const next = await open(server)
+  expect(next.its.draft(other).files).toMatchObject([{ name: 'b.csv' }])
+  expect(next.its.draft(id).files).toEqual([])
+  vi.useFakeTimers()
+  try {
+    onTheirWay(next.store).saysWhatWasLost(vi.fn())
+    await vi.advanceTimersByTimeAsync(5_000)
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(says.mock.calls.map(([{ text }]) => text)).toEqual(['“a.csv” wasn’t attached.'])
+  expect(readNotes().map(({ name }) => name)).toEqual(['a.csv'])
+  says.mock.calls[0]?.[0].onGone?.()
+  expect(readNotes()).toEqual([])
 })
 
 test('the same contents under two names are two files, and under one name one', async () => {
