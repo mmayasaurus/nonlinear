@@ -100,8 +100,11 @@ export function tokensOf(
     other_issues: said.other_issues,
     no_issue: said.no_issue,
     counted_programs: said.counted_programs,
-    // The server has no prices, and doesn't know who was paid for.
-    would_have_cost: null,
+    would_have_cost: said.would_have_cost && {
+      dollars: said.would_have_cost.micros / 1_000_000,
+      without: said.would_have_cost.without.map((name) => name ?? 'a model that isn’t named'),
+    },
+    // The server doesn't know who was paid for.
     paid_in_span: null,
     is_reading: said.is_reading,
     files: said.files,

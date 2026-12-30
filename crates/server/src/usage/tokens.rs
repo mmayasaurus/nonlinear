@@ -387,6 +387,7 @@ impl<'a> Look<'a> {
             file: file.to_owned(),
             mark,
             answers: Vec::new(),
+            thinks: Vec::new(),
             odd: Vec::new(),
         });
         let last = self.parts.len() - 1;
@@ -453,10 +454,17 @@ impl<'a> Look<'a> {
             let part = &mut self.parts[last];
             match next {
                 Ok(Next::Line(long) | Next::Rest(long)) => {
-                    let Said { answers, is_odd } = lines.read(&line);
-                    let can_be = |one: &Answer| (FIRST..=self.now + AHEAD).contains(&one.at);
+                    let Said {
+                        answers,
+                        thinks,
+                        is_odd,
+                    } = lines.read(&line);
+                    let times = FIRST..=self.now + AHEAD;
+                    let can_be = |one: &Answer| times.contains(&one.at);
                     let is_odd = is_odd || !answers.iter().all(can_be);
                     let answers: Vec<Answer> = answers.into_iter().filter(can_be).collect();
+                    part.thinks
+                        .extend(thinks.filter(|one| times.contains(&one.at)));
                     self.answers += answers.len();
                     part.answers.extend(answers);
                     if is_odd {

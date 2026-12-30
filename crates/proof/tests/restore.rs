@@ -28,6 +28,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -268,6 +269,18 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
         .output()
         .unwrap();
     assert!(signed_on.status.success(), "{signed_on:?}");
+    // The hook of that program says with which model it works.
+    let used_a_tool = json!({
+        "hook_event_name": "PostToolUse", "session_id": "run-0", "cwd": b.folder,
+        "transcript_path": "/none.jsonl", "tool_name": "Bash",
+        "model": "claude-opus-5-6", "effort": { "level": "high" }
+    });
+    let mut hook = b.command(&["hook", "--program", "claude"]);
+    let mut hook = hook.stdin(Stdio::piped()).spawn().unwrap();
+    let mut says = hook.stdin.take().unwrap();
+    says.write_all(used_a_tool.to_string().as_bytes()).unwrap();
+    drop(says);
+    assert!(hook.wait().unwrap().success());
     b.ok(&["sign-off"]);
     b.ok(&["sign-on"]);
     let about = json!([

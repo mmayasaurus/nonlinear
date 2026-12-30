@@ -510,6 +510,17 @@ pub struct NoIssueTokens {
     pub sessions: i64,
 }
 
+/// What tokens would have cost, as far as their price is known.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WouldCost {
+    /// In millionths of a dollar.
+    pub micros: i64,
+    /// The models of which some isn't in that, because its price isn't known. `null` is one
+    /// whose name nobody said.
+    pub without: Vec<Option<String>>,
+}
+
 /// How far the first look at the old session files has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -548,6 +559,9 @@ pub struct Tokens {
     /// All others, and those in the trash.
     pub other_issues: Option<OtherTokens>,
     pub no_issue: Option<NoIssueTokens>,
+    /// What all of it would have cost at the prices for paid keys. `null` if there is no price
+    /// for any of it.
+    pub would_have_cost: Option<WouldCost>,
     /// Old files are still being read, so the numbers grow.
     pub is_reading: bool,
     /// How far that is. `null` if nothing old is being read, or if nobody has looked yet how

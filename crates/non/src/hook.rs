@@ -13,7 +13,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nonlinear_wire::{NameCounts, Op, Place, Report, Reported, SettingsOf, Start, name_key};
+use nonlinear_wire::{
+    NameCounts, Op, Place, Report, Reported, RunsWith, SettingsOf, Start, name_key,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -115,6 +117,11 @@ struct Event {
     transcript_path: Value,
     stop_hook_active: Value,
     background_tasks: Value,
+    /// Claude Code and Codex say both of these in most of their events, but Codex says no
+    /// effort (code.claude.com/docs/en/hooks and learn.chatgpt.com/docs/hooks, 2026-12-30).
+    model: Value,
+    /// `{ "level": "high" }`, or just the word.
+    effort: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
     /// What Grok Build calls the event. Beside it stands the same event, and most of the
@@ -182,6 +189,16 @@ impl Event {
     fn is_from_grok(&self, variable: impl Fn(&str) -> Option<OsString>) -> bool {
         let is_set = variable(GROK_EVENT).is_some_and(|event| !event.is_empty());
         is_set && self.groks_event_name.is_string()
+    }
+
+    /// With which model the agent works, if the program says so here. In a helper it is that of
+    /// the helper.
+    fn with(&self) -> Option<RunsWith> {
+        if self.agent_id.is_string() {
+            return None;
+        }
+        let effort = (self.effort.as_str()).or_else(|| self.effort["level"].as_str());
+        RunsWith::said(self.model.as_str(), effort)
     }
 
     fn waits(&self) -> bool {
@@ -302,6 +319,7 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     };
     // A shared hook discards personal news even if one agent has left since the lookup.
     let is_read = heard && names.len() <= 1;
+    client.with = event.with();
     let reply = client.call_with_notice(&place, Op::Run(report), Duration::ZERO, is_read);
     let (text, notice) = match reply {
         Ok(_) if names.len() > 1 => {
