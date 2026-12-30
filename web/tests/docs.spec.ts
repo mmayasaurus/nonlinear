@@ -1288,6 +1288,18 @@ test('a page that is opened by its address takes no focus by itself', async ({ p
 test.describe('Docs, all projects together', () => {
   const rows = (page: Page) => page.getByRole('table').getByRole('row')
 
+  test('the test page opens a page in its own project, and the same one once more', async ({ page }) => {
+    await open(page, { home: '' })
+    for (const time of ['first', 'second']) {
+      await rows(page).filter({ hasText: 'Working without internet' }).getByRole('link').click()
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Phone app')
+      await expect(title(page, 'Working without internet'), time).toBeVisible()
+      await expect(line(page, 'Working without internet')).toBeVisible()
+      await button(page, 'Docs').click()
+      await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Phone app')
+    }
+  })
+
   test('shows each project with its first pages, and every page with whose it is and how far it can be trusted', async ({ page }) => {
     await open(page, { home: '' })
     await expect(page.getByRole('heading', { level: 1, name: 'Docs' })).toBeVisible()
