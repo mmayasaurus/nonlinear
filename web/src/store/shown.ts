@@ -6,7 +6,9 @@ import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Op } from '../wire/Op.ts'
 import type { What } from '../wire/What.ts'
+import type { WhoChecksLine } from '../wire/WhoChecksLine.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { asLine, withLine } from './who-checks.ts'
 
 // What an issue looks like with a change that the server doesn't have yet. What isn't known
 // here stays as it is, until the server says it.
@@ -168,6 +170,13 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
     const next = { ...item }
     for (const { field, to } of changes) {
       if (!(field in item)) continue
+      // One line of them, and the rest stay as they are.
+      if (field === 'who_checks') {
+        const line = asLine(to)
+        const names = new Map(basics.projects.map(({ id, name }) => [id, name]))
+        if (line && 'who_checks' in next) Object.assign(next, { who_checks: withLine(next.who_checks as WhoChecksLine[], line, names) })
+        continue
+      }
       if (field === 'orchestrator') Object.assign(next, { shown_name: null })
       Object.assign(next, { [field]: field === 'labels' && 'labels' in next ? labels(next.labels as number[], to, basics) : to })
     }

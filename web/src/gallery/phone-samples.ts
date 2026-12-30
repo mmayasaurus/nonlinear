@@ -71,7 +71,7 @@ export const rows: IssueRow[] = [...new Map(base.map((row) => [row.id, {
   ...row, status: status[row.status_kind] ?? 2, priority: Number(row.id.slice(4)) % 5, project: Number(row.id.slice(4)) % 3 || null, outside: row.id === 'TST-9',
 }])).values()]
 export const known: Known = {
-  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses: [...choices.statuses], proof_rules: {}, agents_check: true, repos: [] }],
+  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses: [...choices.statuses], proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }],
   projects: [...choices.projects], labels: [...choices.labels], crew: [...faces],
 }
 

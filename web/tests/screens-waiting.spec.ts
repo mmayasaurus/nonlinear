@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, palettes, pointAt, press, typeBehind, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings', 'TeamProof']
 /** The screens with the most colors on them: these are looked at in every palette. */
 const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 

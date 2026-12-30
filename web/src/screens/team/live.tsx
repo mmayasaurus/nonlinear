@@ -3,7 +3,7 @@ import type { ReturnTo } from '../../parts/hanging.ts'
 import { PageHead } from '../../parts/page-head.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
-import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
 import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
@@ -82,13 +82,22 @@ function Lost({ team }: { team: TeamView }) {
 }
 
 function Page({ team, page }: { team: TeamView; page: string }) {
-  const edit = useNotedEdit()
-  const off = useNotNow()
   if (page === 'labels') return <LabelsPage team={team} />
   if (page === 'statuses') return <StatusesPage team={team} />
-  if (page === 'proof') return <Proof team={team} off={off} edit={edit} />
+  if (page === 'proof') return <ProofPage team={team} />
   if (page === 'github') return <GitHubPage team={team} />
   return <GeneralPage team={team} />
+}
+
+function ProofPage({ team }: { team: TeamView }) {
+  const edit = useNotedEdit()
+  const off = useNotNow()
+  const { projects } = useBasics()
+  const rows = useRows({ team: team.prefix })
+  // A type that an issue has can get a choice of its own, also if no rule names it yet.
+  const types = useMemo(() => [...new Set(rows.flatMap(({ type }) => type ?? []))].sort(), [rows])
+  const ofTeam = useMemo(() => projects.filter((project) => project.team === team.prefix), [projects, team.prefix])
+  return <Proof team={team} projects={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {

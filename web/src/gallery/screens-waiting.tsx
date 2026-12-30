@@ -2,6 +2,7 @@ import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNod
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
+import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
@@ -14,9 +15,11 @@ import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
 import { countWaiting } from '../screens/waiting/sort.ts'
 import { Waiting } from '../screens/waiting/waiting.tsx'
+import { asLine, lineNow, withLine } from '../store/who-checks.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { CrewView } from '../wire/CrewView.ts'
@@ -54,7 +57,7 @@ const crew: CrewView[] = (
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
 ].map(([kind = '', name = ''], id) => ({ id, name, kind, hidden: false }))
-const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }]
+const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
 
 const titles: Record<string, string> = {
   'TST-3': 'Copy the database off the Mac every night',
@@ -108,6 +111,7 @@ const check: IssueView = {
   status_kind: 'merged', stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, due_on: null, project: 1,
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, outside: false, handoffs: [], asks: [], waiting: false,
+  who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
   branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
     { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
@@ -585,6 +589,65 @@ function SwitchNow() {
 }
 
 /** What stands where the sidebar is. */
+// ---------- A team's page "Proof" ----------
+
+/** A team in which a type of work, a project and a type in a project have another choice. With
+    `?lines=none` it has only its own. */
+const proofTeam: TeamView = {
+  id: 1, prefix: 'TST', name: 'Test', statuses, repos: [],
+  proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
+  who_checks: [
+    { project: null, type: null, issues: 'other_kind', pulls: null },
+    ...(asked.get('lines') === 'none'
+      ? []
+      : [
+          { project: null, type: 'docs', issues: 'any_other', pulls: null } as const,
+          { project: 1, type: 'bug', issues: 'nobody', pulls: null } as const,
+          { project: 2, type: null, issues: 'owner', pulls: null } as const,
+        ]),
+  ],
+}
+const projectNames = new Map(projects.map(({ id, name }) => [id, name]))
+
+function ProofNow() {
+  const [team, setTeam] = useState(proofTeam)
+  const { store, isElsewhere, off } = useMade((op) => {
+    if (typeof op !== 'object' || !('edit' in op)) return undefined
+    for (const { field, from, to } of op.edit.flatMap(({ changes }) => changes)) {
+      if (field === 'proof_rules') {
+        setTeam((before) => ({ ...before, proof_rules: to as TeamView['proof_rules'] }))
+        continue
+      }
+      const [seen, wanted] = [asLine(from), asLine(to)]
+      if (field !== 'who_checks' || !seen || !wanted) return 'This page of the gallery only knows the two settings for proof.'
+      // As the server does it: what somebody saw has to be what is there.
+      if (JSON.stringify(lineNow(team.who_checks, wanted)) !== JSON.stringify(seen)) {
+        return 'The team TST has another setting for who checks by now, so nothing was saved. Look at what is there now, then decide.'
+      }
+      setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, wanted, projectNames) }))
+    }
+    return undefined
+  })
+  // What somebody does in another window meanwhile.
+  useAgent({
+    'other-window': () => {
+      setTeam((before) => ({ ...before, who_checks: withLine(before.who_checks, { project: 2, type: null, issues: 'nobody', pulls: null }, projectNames) }))
+    },
+    'project-in-trash': () => {
+      setTeam((before) => ({ ...before, who_checks: before.who_checks.filter(({ project }) => project !== 2) }))
+    },
+  })
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title={`Settings of ${team.name}`} />
+        <Proof {...store} off={off} team={team} projects={projects} types={['research']} />
+      </div>
+    </div>
+  )
+}
+
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
 export const screens: Record<string, () => ReactNode> = {
@@ -602,6 +665,7 @@ export const screens: Record<string, () => ReactNode> = {
   TeamSwitch: () => <h1 className="one-screen-alone">The team is at the top left</h1>,
   ProjectNew: () => <NewNow />,
   ProjectSettings: () => <SettingsNow />,
+  TeamProof: () => <ProofNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. */
@@ -609,7 +673,7 @@ export function OneScreen({ name }: { name: string }) {
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
-    font: usualLook.font,
+    font: asked.get('font') ?? usualLook.font,
   })
   const [store] = useState(madeUp)
   const [isElsewhere, setElsewhere] = useState(false)

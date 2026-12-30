@@ -7,6 +7,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, changeName } from './calls.ts'
 import { changesOf, draftPlace, insideOf, isDraftKey, prefOf, statusNumber } from './ops.ts'
 import type { SharedBasics } from './seen.ts'
+import { asLine, lineInWords } from './who-checks.ts'
 
 // A change in words, for whoever has to decide about one that isn't saved.
 
@@ -41,7 +42,7 @@ const fields: Record<Field, string> = {
   shown_name: 'name that is shown',
   state: 'state',
   proof_rules: 'rules for proof',
-  agents_check: 'rule for who checks',
+  who_checks: 'choice of who checks',
   repos: 'list of repositories',
   hidden: 'hidden status',
   position: 'place in the list',
@@ -163,6 +164,10 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects }:
   if (field === 'status') {
     const status = statusNumber(value)
     if (typeof status === 'number') return nameOfStatus(status, teams)
+  }
+  if (field === 'who_checks') {
+    const line = asLine(value)
+    return line && lineInWords(line, new Map(projects.map(({ id, name }) => [id, name])))
   }
   if (value === null || value === '') return field === 'priority' ? priorityName(0) : 'none'
   if (typeof value === 'boolean') return value ? 'yes' : 'no'

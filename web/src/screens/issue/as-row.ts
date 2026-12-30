@@ -41,7 +41,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     finished_at: issue.finished_at,
   }
   // Of its team only what the question asks about: the statuses.
-  const team: TeamView = { id: 0, prefix: issue.team, name: issue.team, statuses: [...choices.statuses], proof_rules: {}, agents_check: false, repos: [] }
+  const team: TeamView = { id: 0, prefix: issue.team, name: issue.team, statuses: [...choices.statuses], proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'owner', pulls: null }], repos: [] }
   const known: Known = {
     teams: [team],
     projects: [...choices.projects],

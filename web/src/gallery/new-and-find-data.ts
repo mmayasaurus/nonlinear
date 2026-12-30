@@ -24,8 +24,8 @@ const crew = (id: number, name: string, portrait: string) => ({ id, name, family
 
 export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
   teams: [
-    { id: 1, prefix: 'TST', name: 'Workshop', statuses: statuses(10), proof_rules: {}, agents_check: true, repos: [] },
-    { id: 2, prefix: 'WEB', name: 'Website', statuses: statuses(20), proof_rules: {}, agents_check: true, repos: [] },
+    { id: 1, prefix: 'TST', name: 'Workshop', statuses: statuses(10), proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] },
+    { id: 2, prefix: 'WEB', name: 'Website', statuses: statuses(20), proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] },
   ],
   projects: [
     project(1, 'TST', 'Claims and status', 'prog'), project(2, 'TST', 'Look and feel', 'check'), project(3, 'WEB', 'First page', 'rev'),

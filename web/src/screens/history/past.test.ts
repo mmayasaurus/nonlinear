@@ -48,7 +48,7 @@ describe('what happened, in words', () => {
     expect(says('brain.check_again_on')).toBe('agent-a changed the day on which an entry of the shared brain is checked again')
     expect(says('brain.checked_by')).toBe('agent-a changed who checked an entry of the shared brain')
     expect(says('project.agreement')).toBe('agent-a changed the text “How to work here” of a project')
-    expect(says('team.agents_check')).toBe('agent-a changed how the work of a team is checked')
+    expect(says('team.who_checks')).toBe('agent-a changed who checks an agent’s work in a team')
     expect(says('team.proof_rules')).toBe('agent-a changed the proof that the work of a team needs')
   })
 

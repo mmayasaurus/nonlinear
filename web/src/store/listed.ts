@@ -35,7 +35,7 @@ const statuses = (['todo', 'progress', 'review', 'done'] as const).map((kind, i)
 
 /** One team, `TST`, and nothing else. */
 export const fewBasics: Basics = {
-  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }],
+  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }],
   projects: [], labels: [], crew: [], retired: [], prefs: {}, unread: [], owner_name: null, copy: 'test', at: 1,
 }
 

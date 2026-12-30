@@ -128,6 +128,31 @@ const project = (nonlinear: Nonlinear, name: string) =>
   nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
 const projectNow = async (nonlinear: Nonlinear, id: number) => (await basics(nonlinear)).projects.find((one) => one.id === id)
 const field = (page: Page, name: string) => page.getByRole('textbox', { name })
+const ELSE = 'Something else for a project or a type of work'
+/** "Who checks an agent's work" on the page "Proof": the team's own choice, and the lines below it. */
+const whoChecks = (page: Page) => page.getByRole('radiogroup', { name: 'Who checks an agent’s work' })
+const elseList = (page: Page) => page.getByRole('list', { name: ELSE })
+/** Picks one of a list that a button opens. The pointer goes away first: see `away`. */
+async function pickIn(page: Page, opens: string, choice: string) {
+  await away(page)
+  await page.getByRole('dialog').getByRole('button', { name: new RegExp(`${opens}$`) }).click()
+  await expect(page.getByRole('option', { name: choice, exact: true })).toBeVisible()
+  await away(page)
+  await page.getByRole('option', { name: choice, exact: true }).click()
+}
+/** Keeps the next call that has this in it from the server until it is let go. */
+async function holdRequest(page: Page, has: string) {
+  let letGo = () => {}
+  const free = new Promise<void>((done) => (letGo = done))
+  let isHeld = false
+  await page.route('**/v1/call', async (route) => {
+    if (isHeld || !(route.request().postData() ?? '').includes(has)) return route.fallback()
+    isHeld = true
+    await free
+    await route.fallback()
+  })
+  return letGo
+}
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const inMenu = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 
@@ -1087,8 +1112,8 @@ test.describe('teams', () => {
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Fleece')
     await tab('Proof').click()
-    await page.locator('.team-each .switch').click()
-    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(false)
+    await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
+    await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
 
     await page.getByRole('link', { name: 'All issues' }).first().click()
     await expect(heading(page, 'All issues')).toBeVisible()
@@ -1097,7 +1122,7 @@ test.describe('teams', () => {
       await page.keyboard.press('Meta+z')
     }
     await undo()
-    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(true)
+    await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('other_kind')
     await undo()
     await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Wool')
     await undo()
@@ -1118,11 +1143,87 @@ test.describe('teams', () => {
     await line(page, 'Features').getByRole('radio', { name: 'Checks' }).click()
     await expect.poll(async () => (await team(nonlinear))?.proof_rules).toEqual({ '*': 'agent', chore: 'checks', docs: 'checks', bug: 'owner', feature: 'checks' })
     await expect(bugs(other).getByRole('radio', { name: 'You' })).toBeChecked()
-    await page.locator('.team-each .switch').click()
-    await expect.poll(async () => (await team(nonlinear))?.agents_check).toBe(false)
-    await expect(other.locator('.team-each')).toContainText('Off')
+    await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
+    await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
+    await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
     await expectRefusalIsSaid(page, () => line(page, 'Chores').getByRole('radio', { name: 'You' }).click())
     await expect(line(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
+    await away(page)
+    await expectRefusalIsSaid(page, () => whoChecks(page).getByRole('radio', { name: 'Nobody' }).click())
+    await expect(whoChecks(page).getByRole('radio', { name: 'Only me' })).toBeChecked()
+  })
+
+  test('who checks an agent’s work: a project gets another choice, an agent reads it, a second window follows, and ⌘Z takes it back', async ({ nonlinear, openWindow }) => {
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Website', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const issue = await file(nonlinear.call, 'Dye the wool', { project, kind: 'docs' })
+    const agent = await nonlinear.asAgent('agent-a')
+    const reads = async () => (await agent.call({ view: { id: issue } })).who_checks
+    expect(await reads()).toEqual({ who: 'other_kind', from: 'team', set_for: 'the team TST' })
+    const path = '/team/TST/settings/proof'
+    const [page, other] = [await openWindow({ path }), await openWindow({ path })]
+    const lines = async () => (await team(nonlinear))?.who_checks
+    const own = { project: null, type: null, issues: 'other_kind', pulls: null }
+    await expect(elseList(page)).toContainText('Nothing else yet.')
+
+    // A type that an issue of the team has is offered, and the page says what counts there now.
+    await button(page, /^Add: Something else/).click()
+    const dialog = page.getByRole('dialog', { name: ELSE })
+    await pickIn(page, 'Project', 'Website')
+    await expect(dialog.getByRole('status')).toHaveText('Now: Another kind of model (set for all of Test).')
+    await pickIn(page, 'Who checks an agent’s work', 'Only me')
+    await dialog.getByRole('button', { name: 'Add it' }).click()
+    await expect.poll(lines).toEqual([own, { project, type: null, issues: 'owner', pulls: null }])
+    await expect(elseList(page).getByRole('listitem')).toContainText(['Website'])
+    await expect(elseList(other).getByRole('listitem')).toContainText(['Website'])
+    expect(await reads()).toEqual({ who: 'owner', from: 'project', set_for: 'the project Website' })
+
+    // The nearest counts: the type in this project, set in the second window.
+    await button(other, /^Add: Something else/).click()
+    await pickIn(other, 'Project', 'Website')
+    await pickIn(other, 'Type of work', 'Docs')
+    await expect(other.getByRole('dialog', { name: ELSE }).getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
+    await pickIn(other, 'Who checks an agent’s work', 'Nobody')
+    await other.getByRole('dialog', { name: ELSE }).getByRole('button', { name: 'Add it' }).click()
+    await expect.poll(async () => (await lines())?.length).toBe(3)
+    expect(await reads()).toEqual({ who: 'nobody', from: 'type_in_project', set_for: 'the type docs in the project Website' })
+    await expect(elseList(page).getByRole('listitem')).toHaveCount(2)
+    await expect(elseList(page).getByRole('listitem').last()).toContainText('Docs in Website')
+    // Docs are at "Checks" in this team, and the line says that it doesn't count there now.
+    await expect(elseList(page).getByRole('listitem').last()).toContainText('Doesn’t count now: this type is at “Checks”.')
+
+    // Each window takes back its own change, and the history has both in words.
+    await page.locator('main').focus()
+    await page.keyboard.press('Meta+z')
+    await expect.poll(async () => (await lines())?.map((one) => one.type)).toEqual([null, 'docs'])
+    await other.locator('main').focus()
+    await other.keyboard.press('Meta+z')
+    await expect.poll(lines).toEqual([own])
+    await expect(elseList(page)).toContainText('Nothing else yet.')
+    expect(await reads()).toEqual({ who: 'other_kind', from: 'team', set_for: 'the team TST' })
+    const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 20 } } })
+    const said = history.filter(({ what }) => what === 'team.who_checks').map(({ before, after }) => [before, after])
+    expect(said).toEqual([[`docs in Website: Nobody`, null], ['Website: Only me', null], [null, 'docs in Website: Nobody'], [null, 'Website: Only me']])
+  })
+
+  test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/team/TST/settings/proof', mayComplain: true })
+    const now = async () => (await team(nonlinear))?.who_checks[0]?.issues
+    // This window's change is on its way when another one changes the same line.
+    const send = await holdRequest(page, '"who_checks"')
+    await whoChecks(page).getByRole('radio', { name: 'Nobody' }).click()
+    const own = (issues: string) => ({ project: null, type: null, issues, pulls: null })
+    await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from: own('other_kind'), to: own('owner') }] }] })
+    send()
+    // Nothing is written over. The window asks, and shows what is there.
+    await expect(page.getByText('The choice of who checks is another one by now')).toBeVisible()
+    expect(await now()).toBe('owner')
+    await expect(whoChecks(page).getByRole('radio', { name: 'Only me' })).toBeChecked()
+    await expect(button(page, 'Keep Only me')).toBeVisible()
+    // The owner's answer decides. It expects to find what the question showed.
+    await button(page, 'Change it to Nobody').click()
+    await expect.poll(now).toBe('nobody')
+    await expect(whoChecks(page).getByRole('radio', { name: 'Nobody' })).toBeChecked()
+    await expect(page.getByText('The choice of who checks is another one by now')).toHaveCount(0)
   })
 })
 

@@ -1,14 +1,29 @@
-import type { ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
+import { ProjectMark } from '../../icons/marks.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { Switch } from '../../parts/tick.tsx'
+import { isSamePlace, lineNow, nearest, whoChoices, whoName, type Place } from '../../store/who-checks.ts'
+import type { ProjectView } from '../../wire/ProjectView.ts'
+import type { SetFor } from '../../wire/SetFor.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import type { WhoChecks } from '../../wire/WhoChecks.ts'
+import type { WhoChecksLine } from '../../wire/WhoChecksLine.ts'
 import type { FromStore } from '../panes/store.ts'
+import './settings.css'
 
 export interface ProofProps extends Pick<FromStore, 'edit'> {
   team: TeamView
+  /** The projects of this team that aren't in the trash. A project can have another choice of
+      who checks than its team. */
+  projects?: readonly Pick<ProjectView, 'id' | 'name' | 'color'>[]
+  /** The types of work that issues of this team have, beside those that the page knows. */
+  types?: readonly string[]
   off?: string | undefined
 }
 
@@ -27,13 +42,16 @@ const usual = [
   { id: 'feature', name: 'Features', says: 'Something new' },
 ] as const
 
+/** What the page calls a type of work: its own name for the usual ones, and else as it is written. */
+const typeName = (type: string) => usual.find(({ id }) => id === type)?.name ?? type
+
 const quietly = () => {
   // The window says what was refused, and the page shows what is there.
 }
 
-/** Who has to look before an issue of a team is done, by its type. */
-export function Proof({ team, off, edit }: ProofProps) {
-  const { proof_rules: rules, agents_check: isOn } = team
+/** Who has to look before an issue of a team is done, by its type, and who checks an agent's work. */
+export function Proof({ team, projects = [], types = [], off, edit }: ProofProps) {
+  const { proof_rules: rules } = team
   const levelOf = (kind: string) => ways.find(({ id }) => id === (rules[kind] ?? rules[OTHERS]))?.id ?? 'agent'
   // A type that somebody else made a rule for has its line too.
   const own = Object.keys(rules).filter((kind) => kind !== OTHERS && !usual.some(({ id }) => id === kind)).sort()
@@ -65,22 +83,7 @@ export function Proof({ team, off, edit }: ProofProps) {
             <span className="team-line-shown">Always you</span>
           </li>
         </ul>
-        <div className="team-each">
-          <p>
-            <strong>Agents check each other’s work</strong>
-            <span>A waiting check comes before new work. If you turn this off, those checks wait for you.</span>
-          </p>
-          <Switch
-            label="Agents check each other’s work"
-            isSelected={isOn}
-            off={off}
-            onChange={(to) => {
-              edit([{ what: { team: team.prefix }, changes: [{ field: 'agents_check', from: isOn, to }] }]).catch(quietly)
-            }}
-          >
-            {isOn ? 'On' : 'Off'}
-          </Switch>
-        </div>
+        <WhoChecksHere team={team} projects={projects} types={[...new Set([...usual.map(({ id }) => id), ...own, ...types])]} levelOf={levelOf} off={off} edit={edit} />
       </div>
     </div>
   )
@@ -93,5 +96,204 @@ function Line({ name, says, children }: { name: ReactNode; says: string; childre
       <span className="team-line-means">{says}</span>
       {children}
     </li>
+  )
+}
+
+// ---- Who checks an agent's work ----
+
+const HEAD = 'Who checks an agent’s work'
+const ELSE = 'Something else for a project or a type of work'
+const keyOf = ({ project, type }: Place) => `${String(project ?? 0)} ${type ?? OTHERS}`
+
+/** What kind of line it is, as the nearest one counts. */
+const kindOf = ({ project, type }: Place): SetFor => (project !== null ? (type !== null ? 'type_in_project' : 'project') : type !== null ? 'type' : 'team')
+
+interface WhoProps extends Pick<ProofProps, 'team' | 'off' | 'edit'> {
+  projects: NonNullable<ProofProps['projects']>
+  types: readonly string[]
+  levelOf: (kind: string) => string
+}
+
+/** The one setting, on this page and nowhere else: the team's choice, and below it every project
+    and type of work that has another one. */
+function WhoChecksHere({ team, projects, types, levelOf, off, edit }: WhoProps) {
+  const [isAdding, setAdding] = useState(false)
+  const list = useNextLine()
+  const [head, more] = [useId(), useId()]
+  const lines = team.who_checks
+  const own = lineNow(lines, { project: null, type: null })
+  const others = lines.filter(({ project, type }) => project !== null || type !== null)
+  /** One line gets another choice, or goes with `null`. What it expects to find is what the page shows. */
+  const set = (place: Place, issues: WhoChecks | null) => {
+    const from = lineNow(lines, place)
+    if (off !== undefined || from.issues === issues) return
+    // What is chosen for pull requests stays with its line. It goes with the line.
+    const to = { ...from, issues, pulls: issues === null ? null : from.pulls }
+    edit([{ what: { team: team.prefix }, changes: [{ field: 'who_checks', from: { ...from }, to }] }]).catch(quietly)
+  }
+  const nameOf = (place: Place) => {
+    const project = projects.find(({ id }) => id === place.project)?.name ?? 'A project'
+    if (place.project === null) return typeName(place.type ?? OTHERS)
+    return place.type === null ? project : `${typeName(place.type)} in ${project}`
+  }
+  return (
+    <section className="who-checks" aria-labelledby={head}>
+      <div className="who-checks-head">
+        <h2 id={head}>{HEAD}</h2>
+        <p>For finished issues at “Another agent”. At “Checks” the checks have to pass, and at “You” it is you.</p>
+      </div>
+      <Segments label={HEAD} choices={whoChoices} value={own.issues ?? 'other_kind'} off={off} onChange={(to) => { set(own, to) }} />
+      <p className="who-checks-note" data-loud={own.issues === 'nobody' || undefined}>
+        {own.issues === 'nobody'
+          ? '“Done” then only means that an agent said so.'
+          : 'At first: Another kind of model. If none is on shift, any other agent. With “Nobody”, “Done” only means that an agent said so.'}
+      </p>
+      <div className="who-checks-head who-checks-else">
+        <div>
+          <h2 id={more}>{ELSE}</h2>
+          <p>The nearest counts: the type in this project, the project, the type in <Words>{team.name}</Words>, <Words>{team.name}</Words>.</p>
+        </div>
+        <Button icon="plus" off={off} label={`Add: ${ELSE}`} onPress={() => { setAdding(true) }}>Add…</Button>
+      </div>
+      <ul ref={list} className="team-list" aria-labelledby={more}>
+        {others.map((line) => (
+          <Other
+            key={keyOf(line)}
+            line={line}
+            name={nameOf(line)}
+            color={projects.find(({ id }) => id === line.project)?.color}
+            level={line.type === null ? undefined : ways.find(({ id }) => id === levelOf(line.type ?? OTHERS))}
+            off={off}
+            onChange={(issues) => { set(line, issues) }}
+          />
+        ))}
+        {others.length === 0 && <li className="team-list-none">Nothing else yet. Every project and every type of work goes by the choice above.</li>}
+      </ul>
+      {isAdding && <Adding team={team} projects={projects} types={types} off={off} onClose={() => { setAdding(false) }} onAdd={set} />}
+    </section>
+  )
+}
+
+/** What a line is about, below its name. */
+const abouts: Record<SetFor, string> = {
+  team: '',
+  project: 'Project · Every type of work',
+  type: 'Type of work · Every project',
+  type_in_project: 'Type of work in a project · The nearest',
+}
+
+interface OtherProps {
+  line: WhoChecksLine
+  name: string
+  color: string | null | undefined
+  /** The level of proof that its type has by the rules above, if the line is about one type. */
+  level: (typeof ways)[number] | undefined
+  off: string | undefined
+  onChange: (issues: WhoChecks | null) => void
+}
+
+/** One project or type of work that has another choice than its team. */
+function Other({ line, name, color, level, off, onChange }: OtherProps) {
+  return (
+    <li className="team-line who-line" data-key={keyOf(line)}>
+      <span className="who-line-mark">{line.project === null ? <Icon name="docs" size={16} color="mut" /> : <ProjectMark color={color} />}</span>
+      <span className="who-line-where">
+        <strong><Words>{name}</Words></strong>
+        <span>{abouts[kindOf(line)]}</span>{' '}
+        {line.issues === 'nobody' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
+        {/* The choice counts at one level alone. Whoever set another level for this type hears it. */}
+        {level && level.id !== 'agent' && <span>Doesn’t count now: this type is at “{level.name}”.</span>}
+      </span>
+      <Picker
+        label={`Who checks: ${name}`}
+        look="pill"
+        caret
+        none="Who checks"
+        choices={whoChoices}
+        value={line.issues}
+        off={off}
+        side="bottom end"
+        onChange={onChange}
+      />
+      <Button look="quiet" off={off} label={`Remove: ${name}`} onPress={() => { onChange(null) }}>Remove</Button>
+    </li>
+  )
+}
+
+/** The numbers that stand for "every project" and "every type" in the two lists. */
+const EVERY = 0
+
+interface AddingProps extends Pick<WhoProps, 'team' | 'projects' | 'types' | 'off'> {
+  onClose: () => void
+  onAdd: (place: Place, issues: WhoChecks) => void
+}
+
+/** A small window to give a project, a type of work, or a type in a project another choice. */
+function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
+  const [project, setProject] = useState(EVERY)
+  const [type, setType] = useState(OTHERS)
+  const [who, setWho] = useState<WhoChecks | null>(null)
+  const place: Place = { project: project === EVERY ? null : project, type: type === OTHERS ? null : type }
+  const isWhole = place.project === null && place.type === null
+  const now = nearest(team.who_checks, place)
+  const isThere = !isWhole && team.who_checks.some((line) => isSamePlace(line, place))
+  const setFor: Record<SetFor, string> = {
+    team: `all of ${team.name}`,
+    type: 'this type in every project',
+    project: 'the whole project',
+    type_in_project: 'this type in this project',
+  }
+  return (
+    <Dialog
+      title={ELSE}
+      width={520}
+      isOpen
+      onClose={onClose}
+      actions={
+        <>
+          <Button onPress={onClose}>Cancel</Button>
+          <Button
+            look="primary"
+            isDisabled={isWhole || who === null}
+            off={off}
+            onPress={() => {
+              if (who !== null) onAdd(place, who)
+              onClose()
+            }}
+          >
+            {isThere ? 'Change it' : 'Add it'}
+          </Button>
+        </>
+      }
+    >
+      <div className="team-new who-new">
+        <Picker
+          label="Project"
+          showLabel
+          look="field"
+          size="medium"
+          none="Every project"
+          choices={[{ id: EVERY, name: 'Every project' }, ...projects.map(({ id, name }) => ({ id, name }))]}
+          value={project}
+          onChange={setProject}
+        />
+        <Picker
+          label="Type of work"
+          showLabel
+          look="field"
+          size="medium"
+          none="Every type"
+          choices={[{ id: OTHERS, name: 'Every type' }, ...types.map((id) => ({ id, name: typeName(id) }))]}
+          value={type}
+          onChange={setType}
+        />
+        <Picker label={HEAD} showLabel look="field" size="medium" none="Choose who checks" choices={whoChoices} value={who} onChange={setWho} />
+        <p className="who-new-now" role="status">
+          {isWhole
+            ? `Choose a project, a type of work, or both. For all of ${team.name}, use the choice at the top of the page.`
+            : `Now: ${whoName(now.who)} (set for ${setFor[now.from]}).`}
+        </p>
+      </div>
+    </Dialog>
   )
 }

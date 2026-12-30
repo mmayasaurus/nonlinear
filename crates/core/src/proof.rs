@@ -782,7 +782,7 @@ fn nearest(columns: &str, row: Option<&str>) -> String {
 /// Who checks finished issues, as SQL for each row `i` of `issues`: the word of the choice.
 /// `rows.rs` asks so for many issues at once, and `who_checks` below is the same for one.
 pub(crate) fn who_checks_each() -> String {
-    let nearest = nearest("w.issues", Some("i"));
+    let nearest = nearest("w.issues AS who", Some("i"));
     format!("coalesce(({nearest}), '{}')", WhoChecks::OtherKind.word())
 }
 

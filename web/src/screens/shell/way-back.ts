@@ -41,6 +41,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   rename_crew: 'goes back',
   rename_account: 'goes back',
   move_crew: 'goes back',
+  // A team that began with another team's settings goes into the trash, with all it took.
+  add_team_like: 'goes back',
   undo: 'goes back',
 
   comment: isNew('Put it in the trash instead.'),

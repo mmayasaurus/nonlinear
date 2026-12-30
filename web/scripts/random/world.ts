@@ -620,6 +620,7 @@ export class World {
       type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
+      who_checks: { who: 'other_kind', from: 'team', set_for: `the team ${row.team}` },
       waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
       done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],

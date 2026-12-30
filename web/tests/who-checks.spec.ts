@@ -1,0 +1,237 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
+import { isOnlySlow } from './said.ts'
+import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
+
+// "Who checks an agent's work" on the page "Proof" of a team, with made-up data:
+// `gallery.html?only=TeamProof`. `real-teams.spec.ts` tries the same against a real server.
+
+/** Opens the page alone, and gives back everything that it says. */
+async function open(page: Page, look: Record<string, string> = {}): Promise<string[]> {
+  const said: string[] = []
+  await page.addInitScript(() => {
+    window.addEventListener('nonlinear-press-held', (event) => {
+      const { why, on } = (event as CustomEvent<{ why: string; on: string }>).detail
+      console.info(`A press was held back (${why}): ${on}`)
+    })
+  })
+  page.on('console', (message) => { if (!isOnlySlow(message)) said.push(`${message.type()}: ${message.text()}`) })
+  page.on('pageerror', (error) => said.push(`error: ${error.message}`))
+  const query = new URLSearchParams({ only: 'TeamProof', mode: 'light', ...look })
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${query.toString()}`)
+  await expect(page.locator('.one-screen')).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  return said
+}
+
+const HEAD = 'Who checks an agent’s work'
+const ELSE = 'Something else for a project or a type of work'
+const line = (project: number | null, type: string | null, issues: string | null) => ({ project, type, issues, pulls: null })
+const edit = (from: object, to: object) => JSON.stringify({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from, to }] }] })
+/** Everything that went to the server, in its order. */
+const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).getByRole('listitem')
+/** What the window would say isn't saved. */
+const notSaved = (page: Page) => page.getByRole('list', { name: 'What isn’t saved' }).getByRole('listitem')
+const own = (page: Page) => page.getByRole('radiogroup', { name: HEAD })
+const choice = (page: Page, name: string) => own(page).getByRole('radio', { name, exact: true })
+/** What a list is closed on: its button, by the end of its name. The choice stands before it. */
+const picker = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`${name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+const others = (page: Page) => page.getByRole('list', { name: ELSE })
+const rows = (page: Page) => others(page).getByRole('listitem')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const meanwhile = (page: Page, what: string) => page.evaluate((does) => window.dispatchEvent(new CustomEvent('gallery-do', { detail: does })), what)
+/** Picks one of a list that a button opens. */
+async function pick(page: Page, opens: string, choice: string) {
+  // The button can stand where a line of the list before it stood.
+  await page.mouse.move(0, 0)
+  await picker(page, opens).click()
+  await chooseOption(page, choice)
+}
+/** A press on what has just come up under a pointer that hasn't moved is held back, as a
+    hand's would be: see src/parts/press.ts. So the pointer goes away first. */
+async function chooseOption(page: Page, name: string) {
+  await expect(page.getByRole('option', { name, exact: true })).toBeVisible()
+  await page.mouse.move(0, 0)
+  await page.getByRole('option', { name, exact: true }).click()
+}
+
+for (const { name, colorScheme, size, ...look } of looks) {
+  test(`${name}: the page can be read, and has nothing to complain about`, async ({ page }) => {
+    await page.setViewportSize(size === 'usual' ? { width: 1440, height: 900 } : { width: 960, height: 640 })
+    const said = await open(page, { mode: colorScheme, ...look })
+    await expect(page.getByRole('heading', { name: HEAD, exact: true })).toBeVisible()
+    await expect(rows(page)).toHaveCount(3)
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, name)
+    await expectBigEnough(page, 'main')
+    // And the small window in which a line is added.
+    await button(page, `Add: ${ELSE}`).click()
+    await expect(page.getByRole('dialog', { name: ELSE })).toBeVisible()
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, `${name}, adding`)
+    await expectBigEnough(page, '[role=dialog]')
+    expect(said).toEqual([])
+  })
+}
+
+test('the page says what the setting is, which lines have another choice, and where each counts', async ({ page }) => {
+  await open(page)
+  await expect(page.getByRole('region', { name: HEAD })).toMatchAriaSnapshot(`
+    - region "Who checks an agent’s work":
+      - heading "Who checks an agent’s work" [level=2]
+      - paragraph: For finished issues at “Another agent”. At “Checks” the checks have to pass, and at “You” it is you.
+      - radiogroup "Who checks an agent’s work":
+        - radio "Another kind of model" [checked]
+        - radio "Any other agent"
+        - radio "Only me"
+        - radio "Nobody"
+      - paragraph: "At first: Another kind of model. If none is on shift, any other agent. With “Nobody”, “Done” only means that an agent said so."
+      - heading "Something else for a project or a type of work" [level=2]
+      - paragraph: "The nearest counts: the type in this project, the project, the type in Test, Test."
+      - 'button "Add: Something else for a project or a type of work"': Add…
+      - list "Something else for a project or a type of work":
+        - listitem:
+          - strong: Docs
+          - text: "Type of work · Every project Doesn’t count now: this type is at “Checks”."
+          - 'button "Any other agent Who checks: Docs"': Any other agent
+          - 'button "Remove: Docs"': Remove
+        - listitem:
+          - strong: Bugs in Claims and status
+          - text: Type of work in a project · The nearest “Done” then only means that an agent said so.
+          - 'button "Nobody Who checks: Bugs in Claims and status"': Nobody
+          - 'button "Remove: Bugs in Claims and status"': Remove
+        - listitem:
+          - strong: Phone app
+          - text: Project · Every type of work
+          - 'button "Only me Who checks: Phone app"': Only me
+          - 'button "Remove: Phone app"': Remove
+  `)
+  // "Something else for pull requests" isn't there yet: nobody reviews pull requests here so far.
+  await expect(page.getByText('pull request', { exact: false }).filter({ hasText: 'Something else' })).toHaveCount(0)
+})
+
+test('the team’s own choice is one press, and “Nobody” says what it means', async ({ page }) => {
+  await open(page)
+  await choice(page, 'Only me').click()
+  await expect(sent(page)).toHaveText([edit(line(null, null, 'other_kind'), line(null, null, 'owner'))])
+  await expect(choice(page, 'Only me')).toBeChecked()
+  await choice(page, 'Nobody').click()
+  await expect(sent(page)).toHaveCount(2)
+  await expect(sent(page).last()).toHaveText(edit(line(null, null, 'owner'), line(null, null, 'nobody')))
+  await expect(page.locator('.who-checks-note')).toHaveText('“Done” then only means that an agent said so.')
+  // The same choice once more sends nothing.
+  await page.mouse.move(0, 0)
+  await page.clock.install()
+  await page.clock.runFor(1500)
+  await choice(page, 'Nobody').click()
+  await expect(sent(page)).toHaveCount(2)
+})
+
+test('a line gets another choice, or goes, and the next line has the focus then', async ({ page }) => {
+  await open(page)
+  await pick(page, 'Who checks: Phone app', 'Any other agent')
+  await expect(sent(page)).toHaveText([edit(line(2, null, 'owner'), line(2, null, 'any_other'))])
+  await expect(picker(page, 'Who checks: Phone app')).toContainText('Any other agent')
+  // Taken away: what it expects to find is the line as the page shows it now.
+  await button(page, 'Remove: Docs').focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).last()).toHaveText(edit(line(null, 'docs', 'any_other'), line(null, 'docs', null)))
+  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page).first()).toContainText('Bugs in Claims and status')
+  // Never on nothing: the next line has it.
+  await expect(rows(page).first()).toBeFocused()
+  await button(page, 'Remove: Bugs in Claims and status').click()
+  await button(page, 'Remove: Phone app').click()
+  await expect(others(page)).toContainText('Nothing else yet. Every project and every type of work goes by the choice above.')
+})
+
+test('adding a line says what counts there now, and waits until it is about something', async ({ page }) => {
+  await open(page)
+  await button(page, `Add: ${ELSE}`).click()
+  const dialog = page.getByRole('dialog', { name: ELSE })
+  const add = dialog.getByRole('button', { name: 'Add it' })
+  await expect(add).toBeDisabled()
+  await expect(dialog.getByRole('status')).toHaveText('Choose a project, a type of work, or both. For all of Test, use the choice at the top of the page.')
+  // A project of the team: the page says what counts there now, and by which line.
+  await pick(page, 'Project', 'Look and feel')
+  await expect(dialog.getByRole('status')).toHaveText('Now: Another kind of model (set for all of Test).')
+  await expect(add).toBeDisabled()
+  // A type that an issue of the team has is offered too.
+  await picker(page, 'Type of work').click()
+  await expect(page.getByRole('option', { name: 'research', exact: true })).toBeVisible()
+  await chooseOption(page, 'Docs')
+  await expect(dialog.getByRole('status')).toHaveText('Now: Any other agent (set for this type in every project).')
+  await pick(page, HEAD, 'Only me')
+  await add.click()
+  await expect(dialog).toHaveCount(0)
+  await expect(sent(page)).toHaveText([edit(line(3, 'docs', null), line(3, 'docs', 'owner'))])
+  // It stands where the server puts it: its project by name, after the project's own line.
+  await expect(rows(page)).toHaveCount(4)
+  await expect(rows(page).nth(2)).toContainText('Docs in Look and feel')
+  await expect(rows(page).nth(2)).toContainText('Type of work in a project · The nearest')
+})
+
+test('a place that has a line already is changed, not added twice', async ({ page }) => {
+  await open(page)
+  await button(page, `Add: ${ELSE}`).click()
+  const dialog = page.getByRole('dialog', { name: ELSE })
+  await pick(page, 'Project', 'Phone app')
+  await expect(dialog.getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
+  await pick(page, HEAD, 'Nobody')
+  await dialog.getByRole('button', { name: 'Change it' }).click()
+  await expect(sent(page)).toHaveText([edit(line(2, null, 'owner'), line(2, null, 'nobody'))])
+  await expect(rows(page)).toHaveCount(3)
+  // Cancel and Esc change nothing.
+  await button(page, `Add: ${ELSE}`).click()
+  await pick(page, 'Type of work', 'Chores')
+  await page.getByRole('dialog', { name: ELSE }).getByRole('button', { name: 'Cancel' }).click()
+  await expect(sent(page)).toHaveCount(1)
+})
+
+test('a team without anything else says so', async ({ page }) => {
+  await open(page, { lines: 'none' })
+  await expect(rows(page)).toHaveCount(1)
+  await expect(others(page)).toContainText('Nothing else yet.')
+  await expectNoBarriers(page)
+})
+
+test('what the server refuses is said, and the page shows what is there', async ({ page }) => {
+  await open(page, { fails: '' })
+  await choice(page, 'Nobody').click()
+  await expect(notSaved(page)).toHaveCount(1)
+  await expect(choice(page, 'Another kind of model')).toBeChecked()
+  await pick(page, 'Who checks: Phone app', 'Nobody')
+  await expect(notSaved(page)).toHaveCount(2)
+  await expect(picker(page, 'Who checks: Phone app')).toContainText('Only me')
+  await button(page, 'Remove: Docs').click()
+  await expect(notSaved(page)).toHaveCount(3)
+  await expect(rows(page)).toHaveCount(3)
+})
+
+test('a change that crosses one of another window is refused, never written over', async ({ page }) => {
+  await open(page)
+  // The answer is held back, and meanwhile another window gives the same line another choice.
+  await meanwhile(page, 'holds')
+  await pick(page, 'Who checks: Phone app', 'Any other agent')
+  await meanwhile(page, 'other-window')
+  await expect(picker(page, 'Who checks: Phone app')).toContainText('Nobody')
+  await meanwhile(page, 'answers')
+  await expect(notSaved(page)).toHaveCount(1)
+  await expect(notSaved(page)).toContainText('The team TST has another setting for who checks by now, so nothing was saved.')
+  await expect(picker(page, 'Who checks: Phone app')).toContainText('Nobody')
+  // A line whose project went into the trash meanwhile goes from the page by itself.
+  await meanwhile(page, 'project-in-trash')
+  await expect(rows(page)).toHaveCount(2)
+})
+
+test('while Nonlinear doesn’t answer, nothing is sent and each control says why', async ({ page }) => {
+  await open(page, { away: '' })
+  await choice(page, 'Only me').click({ force: true })
+  await button(page, 'Remove: Docs').click({ force: true })
+  await button(page, `Add: ${ELSE}`).click({ force: true })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(3)
+  await button(page, `Add: ${ELSE}`).focus()
+  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+})
