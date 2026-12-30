@@ -1156,13 +1156,18 @@ fn is_away_for_long(conn: &Connection, now: Ms) -> Result<bool, CoreError> {
 /// a new one counts. What can't be listed or removed stays, and is tried again
 /// after the next backup. Those that are `held` stay whatever the rules say.
 fn clear_old(top: &Path, now: Ms, made: &Path, held: &[Ms], keep_going: &dyn Fn() -> bool) {
+    if !keep_going() {
+        return;
+    }
     if let Ok(all) = snapshots_in(top) {
         let times: Vec<Ms> = all.iter().map(|snapshot| snapshot.at).collect();
         let mut gone = no_longer_needed(&times, now);
         gone.retain(|at| !held.contains(at));
         take_away_old(&all, made, &gone, keep_going);
     }
-    take_away_emptied(top, now, made, keep_going);
+    if keep_going() {
+        take_away_emptied(top, now, made, keep_going);
+    }
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {

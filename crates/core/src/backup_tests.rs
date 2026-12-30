@@ -682,3 +682,71 @@ fn a_disk_that_wakes_after_release_gets_no_more_instructions() {
     let left = fs::read_dir(folder).unwrap().next().unwrap().unwrap();
     assert_eq!(left.metadata().unwrap().len(), 0);
 }
+
+#[test]
+fn an_interrupted_read_never_blames_the_copy_from_before_a_start() {
+    for close in [false, true] {
+        let b = Bench::quick();
+        let top = b.store.backups();
+        let part = top.join("files/aa");
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("a".repeat(64)), "unused").unwrap();
+        let copies = b.dir.path().join("before-start");
+        let copy = copies.join("3");
+        fs::create_dir_all(&copy).unwrap();
+        for name in [DATABASE, "nonlinear.db-wal"] {
+            fs::copy(b.dir.path().join(name), copy.join(name)).unwrap();
+        }
+
+        let swapped = std::cell::Cell::new(None);
+        let meddle = Meddle {
+            before: &|_, step| {
+                if step != crate::LetGoStep::Copying || !b.store.may_go_on() {
+                    return;
+                }
+                // Pause inside through_a_copy, between copying the database and its log.
+                if fs::read_dir(&copies).unwrap().flatten().any(|entry| {
+                    crate::before_start::is_unfinished(&entry.file_name().to_string_lossy())
+                        && entry.path().join(DATABASE).exists()
+                }) {
+                    if close {
+                        assert!(b.store.end_without_waiting());
+                    } else {
+                        swapped.set(Some(Swapped::new(&b, |_| ())));
+                    }
+                }
+            },
+            ..Meddle::NOT
+        };
+        let look = b.store.let_go_in(
+            super::BackupFolder::First,
+            &top,
+            &b.store.running.known,
+            &meddle,
+        );
+        assert!(!b.store.may_go_on());
+        if let Some(other) = swapped.take() {
+            other.put_back(&b);
+        }
+        if let Some(went) = look {
+            b.store.note_let_go(went, None);
+        }
+        let warnings = b.store.files_may_stay_longer();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(b.store.take_let_go().is_empty());
+    }
+}
+
+#[test]
+fn clearing_checks_before_each_look_at_the_disk() {
+    let top = TempDir::new().unwrap();
+    for allowed in [false, true] {
+        let checks = std::cell::Cell::new(0);
+        super::clear_old(top.path(), 0, top.path(), &[], &|| {
+            checks.set(checks.get() + 1);
+            allowed
+        });
+        // Even an empty folder gets listed twice if the disk is still ours.
+        assert_eq!(checks.get(), if allowed { 2 } else { 1 });
+    }
+}

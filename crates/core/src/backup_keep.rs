@@ -374,6 +374,9 @@ pub(crate) fn holds_only(dir: &Path, names: &[&str]) -> io::Result<bool> {
 /// it, all of it stays. This never removes a folder with whatever is in it:
 /// should something arrive meanwhile, the last step fails.
 fn take_away(dir: &Path, only: &[&str], keep_going: &dyn Fn() -> bool) -> io::Result<()> {
+    if !keep_going() {
+        return Ok(());
+    }
     // In the order in which they go. What a crash leaves of it is then either
     // whole or counts as empty.
     let names = with_the_macs(only);

@@ -425,7 +425,11 @@ impl Reader<'_> {
                 &self.store.dir().join(COPIES),
                 db,
                 &beside(LOG),
-                &|| self.store.may_go_on(),
+                &|| {
+                    #[cfg(test)]
+                    (self.meddle.before)(self.folder, LetGoStep::Copying);
+                    self.store.may_go_on()
+                },
                 |conn| asked(conn, copy),
             )?,
             Some(_) => return Err(Doubt::CantRead(copy)),
@@ -638,7 +642,12 @@ impl Store {
                 if !more() {
                     return Ok(None);
                 }
-                let needs = reader.needs(&db, copy).map_err(|doubt| {
+                let needs = reader.needs(&db, copy);
+                // Losing the data folder tells us nothing about this copy.
+                if matches!(needs, Err(Doubt::Moved)) || (needs.is_err() && !more()) {
+                    return Ok(None);
+                }
+                let needs = needs.map_err(|doubt| {
                     // A backup and a copy from before a start are called as their folders.
                     let (name, among) = match copy {
                         CopyOf::BeforeAnUpgrade => (db.file_name(), Among::Data),
@@ -657,7 +666,11 @@ impl Store {
         if !more() {
             return Ok(None);
         }
-        needed.extend(self.named_now()?);
+        let current = self.named_now();
+        if !more() {
+            return Ok(None);
+        }
+        needed.extend(current?);
         known.keep_only_those_of(top, dir, &there);
         Ok(Some(needed))
     }

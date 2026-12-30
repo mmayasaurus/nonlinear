@@ -185,3 +185,9 @@ fn whatever_is_there_now_is_gone_by_the_day_that_is_said() {
         assert!(seen < by && by - seen <= 2 * DAY, "{}", (by - seen) / HOUR);
     }
 }
+
+#[test]
+fn removal_after_release_does_not_even_look_for_the_folder() {
+    let top = TempDir::new().unwrap();
+    take_away(&top.path().join("gone"), &[], &|| false).unwrap();
+}

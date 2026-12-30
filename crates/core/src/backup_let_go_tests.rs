@@ -118,3 +118,23 @@ fn where_the_disk_cant_promise_it_a_look_comes_before_the_move() {
         ));
     }
 }
+
+#[test]
+fn a_folder_that_disappears_during_sync_is_not_a_failed_file() {
+    let top = TempDir::new().unwrap();
+    let here = std::cell::Cell::new(true);
+    let round = super::Round {
+        top: top.path(),
+        aside: top.path().join(super::ASIDE),
+        now: 0,
+        needed: Default::default(),
+        known: &super::Known::default(),
+        meddle: &Meddle::NOT,
+        in_place: &|| here.replace(false),
+        touched: [top.path().join("gone")].into(),
+        out: super::LetGo::of(super::BackupFolder::Second),
+    };
+    let out = round.finish();
+    assert_eq!(out.nothing_because, Some(super::Doubt::Moved));
+    assert_eq!(out.failed, 0);
+}

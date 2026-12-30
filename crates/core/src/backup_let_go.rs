@@ -214,6 +214,8 @@ pub enum LetGoStep {
     /// A file was read to its end and is what its name says. Next it is moved or removed, if
     /// it is still the same file.
     Read,
+    #[cfg(test)]
+    Copying,
     /// A copy of the database was read. Next it is looked whether it is still the same file.
     CopyRead,
 }
@@ -763,6 +765,10 @@ impl Round<'_> {
                 return self.out;
             }
             if sync_folder(folder).is_err() {
+                if !(self.in_place)() {
+                    self.out.stopped_by(Doubt::Moved.into());
+                    return self.out;
+                }
                 self.out.failed += 1;
             }
         }
@@ -803,7 +809,8 @@ impl Store {
         known: &Known,
         meddle: &Meddle,
     ) -> Option<LetGo> {
-        if !self.may_go_on() || self.is_going_back() || !(meddle.keep_going)() {
+        let more = || self.may_go_on() && (meddle.keep_going)();
+        if !more() || self.is_going_back() {
             return None;
         }
         let mut out = LetGo::of(folder);
@@ -830,6 +837,9 @@ impl Store {
         let aside = top.join(ASIDE);
         let all =
             listed(top, meddle, false).and_then(|here| Ok((here, listed(&aside, meddle, false)?)));
+        if !more() {
+            return None;
+        }
         let (here, there) = match all {
             Ok(all) => all,
             Err(why) => {
@@ -837,15 +847,13 @@ impl Store {
                 return Some(out);
             }
         };
-        if !(meddle.keep_going)() {
-            return None;
-        }
         // Without a file there is nothing to ask the copies for, and that takes long.
         if here.named.is_empty() && there.named.is_empty() {
             return Some(out);
         }
         let needed = match self.needed_in(folder, top, known, meddle) {
             Ok(needed) => needed?,
+            Err(_) if !more() => return None,
             Err(why) => {
                 out.stopped_by(why);
                 return Some(out);
@@ -872,7 +880,7 @@ impl Store {
         }
         let mut out = round.finish();
         // Log what moved before the pause, but keep the last warning in the trash.
-        out.complete = self.may_go_on() && (meddle.keep_going)();
+        out.complete = more();
         (out.complete || out.moved() > 0).then_some(out)
     }
 }
