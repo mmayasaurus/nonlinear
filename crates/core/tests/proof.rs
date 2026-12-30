@@ -3128,6 +3128,60 @@ fn a_check_from_a_run_first_named_during_the_work_still_waits() {
 }
 
 #[test]
+fn the_run_that_worked_on_an_unchecked_part_cannot_check_the_whole() {
+    for (claimed, worker, checker, same) in [
+        (false, ("one", None), ("one", None), true),
+        (true, ("one", None), ("wrapper", Some("one")), true),
+        (
+            true,
+            ("wrapper", Some("one")),
+            ("wrapper", Some("two")),
+            false,
+        ),
+    ] {
+        let (b, whole, a, z) = two();
+        let mut part = common::new_issue("A part");
+        part.parent = Some(whole.clone());
+        part.kind = Some("docs".into());
+        let part = common::create(&b, part);
+        let on_shift = |agent: &Agent, (run, program): (&str, Option<&str>)| {
+            let agent = sign_in(&b, agent, b.dir.path(), Some(run));
+            if let Some(program) = program {
+                let place = Spot::look_up(&Place {
+                    program: "test".into(),
+                    folder: b.dir.path().into(),
+                    worktree: None,
+                    session: Some(run.into()),
+                    program_run: Some(program.into()),
+                    settings: None,
+                })
+                .unwrap();
+                assert_eq!(
+                    b.store.session_for(agent.id, &place).unwrap(),
+                    Some(agent.session.clone())
+                );
+            }
+            agent
+        };
+        let a = on_shift(&a, worker);
+        if claimed {
+            b.store.claim(&a.ctx(), &part, false, &[]).unwrap();
+        }
+        assert_eq!(
+            b.store.done(&a.ctx(), &part, "Built.").unwrap(),
+            Outcome::Done
+        );
+        set_status(&b, &whole, "needs_check");
+        let z = on_shift(&z, checker);
+        if same {
+            own_work(takes(&b, &z, &whole));
+        } else {
+            takes(&b, &z, &whole).unwrap();
+        }
+    }
+}
+
+#[test]
 fn work_without_a_claim_keeps_its_run_and_folder() {
     for how in ["done", "resolve", "handoff"] {
         for same in [true, false] {

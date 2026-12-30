@@ -247,6 +247,11 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let project = owner(server, json!({ "owner": { "add_project": project } }));
     let status = json!({ "team": "TST", "name": "Being tried", "kind": "progress" });
     owner(server, json!({ "owner": { "add_status": status } }));
+    let checks = |issues: Option<&str>| json!({ "project": null, "type": "bug", "issues": issues, "pulls": null });
+    let checks =
+        json!({ "field": "who_checks", "from": checks(None), "to": checks(Some("owner")) });
+    let checks = json!({ "edit": [{ "what": { "team": "OTH" }, "changes": [checks] }] });
+    owner(server, checks);
 
     let [a, b] = ["agent-a", "agent-b"].map(|name| {
         let new = json!({ "name": name, "family": name, "teams": ["TST", "OTH"] });
