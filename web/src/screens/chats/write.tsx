@@ -59,15 +59,17 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
 
   const isNothing = isEmpty && why === undefined && around === undefined
   const sending = useKeepsFocus<HTMLDivElement>(isNothing, () => field.current)
-  const guard = useSendGuard(`${text}\0${files.map(({ key }) => key).join('\0')}`, isSaving, saving.say?.refused)
+  const guard = useSendGuard(isSaving)
 
   const send = () => {
     // A key sends as little as the button does.
-    if (isEmpty || isSaving || why !== undefined || around !== undefined || guard.isHeld()) return
-    guard.hold()
-    does.onSay(text, () => { writing.takeOut(WORDS, text) })
-    // The button turns itself off when the field is empty again.
-    field.current?.focus()
+    if (isEmpty || isSaving || why !== undefined || around !== undefined) return
+    guard.run(() => {
+      const started = does.onSay(text, () => { writing.takeOut(WORDS, text) })
+      // The button turns itself off when the field is empty again.
+      if (started !== false) field.current?.focus()
+      return started
+    })
   }
 
   return (

@@ -47,7 +47,7 @@ export interface WriteProps {
   off: string | undefined
   field: RefObject<HTMLTextAreaElement | null>
   small: boolean
-  onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => void
+  onSay: (text: string, names: Name[], files: readonly string[], then: () => void) => unknown
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
 }
@@ -101,19 +101,21 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const isEmpty = text.trim() === '' && files.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
-  const guard = useSendGuard(`${text}\0${files.map(({ key }) => key).join('\0')}`, saying.isSaving, saying.refused)
+  const guard = useSendGuard(saying.isSaving)
   const send = () => {
     // A key sends as little as the button does.
-    if (isEmpty || saying.isSaving || why !== undefined || around !== undefined || guard.isHeld()) return
-    guard.hold()
-    onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
-      writing.putAway(WORDS, text)
-      // Whoever has written on meanwhile keeps the names, also in another field for the same room.
-      // Those that are left without their text count for nothing, and go with the next letter.
-      if (latest.current === text) writing.throwAway(NAMES)
+    if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
+    guard.run(() => {
+      const started = onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
+        writing.putAway(WORDS, text)
+        // Whoever has written on meanwhile keeps the names, also in another field for the same room.
+        // Those that are left without their text count for nothing, and go with the next letter.
+        if (latest.current === text) writing.throwAway(NAMES)
+      })
+      // The button turns itself off once the field is empty, and would lose the focus.
+      if (started !== false) field.current?.focus()
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
 
   return (

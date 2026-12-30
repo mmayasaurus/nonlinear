@@ -10,24 +10,30 @@ export const SendWithContext = createContext<SendKey | undefined>(undefined)
     `undefined` so `fallback` applies); outside it uses `fallback`. */
 export const useSendWith = (fallback: SendKey = 'command'): SendKey => use(SendWithContext) ?? fallback
 
-/** Guards against a second Enter (or press) sending the same content twice before React commits
-    `isSaving` or clears the field after `then`. Releases as soon as `content` changes, `isSaving`
-    finishes (true -> false), or `refused` arrives so retries still work. */
-export function useSendGuard(content: string, isSaving: boolean, refused?: string) {
-  const held = useRef<{ content: string; sawSaving: boolean } | null>(null)
+/** Keeps a second press from starting a duplicate request before React commits `isSaving`.
+    Shuts only between the start of a real request and its end: if `start` returns `false`
+    (nothing started, such as a warning from `useSend`) it opens at once, and otherwise it
+    opens as soon as the component commits with `isSaving` false. */
+export function useSendGuard(isSaving: boolean) {
+  const shut = useRef(false)
   useLayoutEffect(() => {
-    const now = held.current
-    if (!now) return
-    if (isSaving) {
-      now.sawSaving = true
-    } else if (now.content !== content || now.sawSaving || refused !== undefined) {
-      held.current = null
-    }
-  }, [content, isSaving, refused])
+    if (!isSaving) shut.current = false
+  })
   return {
-    isHeld: () => held.current !== null && held.current.content === content,
-    hold: () => {
-      held.current = { content, sawSaving: isSaving }
+    isShut: () => isSaving || shut.current,
+    run: (start: () => unknown): boolean => {
+      if (isSaving || shut.current) return false
+      shut.current = true
+      try {
+        if (start() === false) {
+          shut.current = false
+          return false
+        }
+        return true
+      } catch (error) {
+        shut.current = false
+        throw error
+      }
     },
   }
 }

@@ -23,7 +23,7 @@ import { aboutNow, issueAt, type About } from './about.ts'
 import { CommandMenu } from './command-menu.tsx'
 import { anywhereAmong, onIssue, onSeveral, type Command, type CommandGroup, type OnIssue, type OnSeveral, type Reached } from './commands.tsx'
 import { Doing, type Do } from './doing.tsx'
-import { latelyIssueIds, resolveLately, type LatelyIcon } from './lately.ts'
+import { latelyFileIds, latelyIssueIds, resolveLately, useLatelyFiles, type LatelyIcon } from './lately.ts'
 
 /** So many issues at most stand in the menu. For the others there is Search. */
 const MOST = 30
@@ -67,6 +67,11 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     () => (lately ? latelyIssueIds(lately.addresses, store.calledNow) : []),
     [lately, store],
   )
+  const latelyFiles = useMemo(
+    () => (lately ? latelyFileIds(lately.addresses, store.calledNow) : []),
+    [lately, store],
+  )
+  const fileAnswers = useLatelyFiles(latelyFiles)
   const needed = [...new Set([...(isOpen || here === undefined ? ids : [here]), ...latelyIds])]
   const older = needed.filter((id) => store.row(id) === undefined)
   const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
@@ -75,10 +80,16 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
 
   // Its lines stay as they were when it opened, and none comes in under somebody's hands. So it
   // waits for them. Not for long: the rest of the menu is there without them.
+  const filesWaiting = latelyFiles.some(({ id }) => {
+    const got = fileAnswers.get(id)
+    return got?.answer === undefined && got?.problem === undefined
+  })
   const isMissing =
     isOpen &&
     off === undefined &&
-    ((older.length > 0 && asked === undefined) || (lately?.isWaiting === true && lately.addresses.length === 0))
+    ((older.length > 0 && asked === undefined) ||
+      filesWaiting ||
+      (lately?.isWaiting === true && lately.addresses.length === 0))
   const [isLate, setIsLate] = useState(false)
   if (isLate && !isOpen) setIsLate(false)
   useEffect(() => {
@@ -158,6 +169,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       rowOf: (id) => store.row(id) ?? asked?.rows.find((row) => row.id === id),
       calledNow: store.calledNow,
       icons,
+      fileOf: (id) => {
+        const got = fileAnswers.get(id)
+        if (got?.answer) return got.answer
+        if (got?.problem !== undefined && off === undefined) return 'gone'
+        return undefined
+      },
     })
     if (items.length === 0) return []
     return [
@@ -177,7 +194,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         })),
       },
     ]
-  }, [lately, offered, basics, store, asked, go])
+  }, [lately, offered, basics, store, asked, fileAnswers, off, go])
 
   const [typed, setTyped] = useState('')
   const canOpen = isBuilt('/issue/:issue')

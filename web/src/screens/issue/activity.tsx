@@ -297,24 +297,25 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
   const field = commentField ?? ownField
   const draft = writing.drafts.comment?.text ?? ''
   const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
-  const refused = writing.saving.comment?.state === 'refused' ? writing.saving.comment.says : undefined
   const off = use(AllOff)
   const sendWith = useSendWith()
-  const guard = useSendGuard(draft, isSaving, refused)
+  const guard = useSendGuard(isSaving)
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a
     // no the same words are tried again. Other words are another comment.
-    if (draft.trim() === '' || isSaving || off !== undefined || guard.isHeld()) return
-    guard.hold()
-    if (sentFrom(writing, 'comment') === draft.trim()) writing.onAgain('comment')
-    else {
-      onComment(draft.trim(), () => {
-        writing.takeOut('comment', draft)
-      })
-    }
-    // The button turns itself off when the field is empty again.
-    field.current?.focus()
+    if (draft.trim() === '' || isSaving || off !== undefined) return
+    guard.run(() => {
+      const started =
+        sentFrom(writing, 'comment') === draft.trim()
+          ? writing.onAgain('comment')
+          : onComment(draft.trim(), () => {
+              writing.takeOut('comment', draft)
+            })
+      // The button turns itself off when the field is empty again.
+      if (started !== false) field.current?.focus()
+      return started
+    })
   }
   return (
     <div

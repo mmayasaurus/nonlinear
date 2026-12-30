@@ -76,7 +76,7 @@ export interface TalkProps extends IssuesHere, Undoing {
   below: BelowAll
   onTakeOffer: (offer: number, then: () => void) => void
   onLeaveOffer: (offer: number, then: () => void) => void
-  onAnswer: (ask: number, answer: string, then: () => void) => void
+  onAnswer: (ask: number, answer: string, then: () => void) => unknown
   /** One sentence below the line: what a message can set off, and what not. */
   foot: string
   /** The same chat on the page Chats. */
@@ -232,7 +232,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
                   />
                 )),
                 ...(its?.asks ?? []).map((one) => (
-                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} writing={writing} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => { onAnswer(one.id, words, then) }} />
+                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} writing={writing} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => onAnswer(one.id, words, then)} />
                 )),
               ]
             })}
@@ -260,12 +260,11 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
               {...{ writing, files, saving }}
               does={{
                 ...does,
-                onSay: (words, then) => {
+                onSay: (words, then) =>
                   does.onSay(ask(issue, words), () => {
                     then()
                     if (issue !== null) writing.putAway(ABOUT, issue)
-                  })
-                },
+                  }),
               }}
               isBusy={isBusy(chat)}
               notNow={whyNoSending(page, about)}

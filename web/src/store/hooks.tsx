@@ -231,12 +231,12 @@ export function useUnshown(): readonly Unsaved[] {
 }
 
 export interface Sending {
-  /** Sends it. `then` comes once the server has it, also if the form is gone by then. While one
-      is on its way a second one does nothing: Enter twice is one thing, not two. `as`: the number
-      of the request, for a form that has to know it when it is gone itself. With `isRepeat` it
-      went out under this number before, and takes the place of the one that waits in the list of
-      what isn't saved. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => void
+  /** Sends it, returning whether a request was started (`false` if one is already on its way,
+      the reply expired, or a warning asks the owner to confirm first). `then` comes once the
+      server has it, also if the form is gone by then. `as`: the number of the request, for a
+      form that has to know it when it is gone itself. With `isRepeat` it went out under this
+      number before, and takes the place of the one that waits in the list of what isn't saved. */
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => boolean
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined
@@ -287,19 +287,19 @@ export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Se
     ...(refused !== undefined && one?.shown !== undefined && { shown: one.shown }),
     forget,
     send: (op, then, as) => {
-      if (isOnItsWay.current) return
+      if (isOnItsWay.current) return false
       // Only the owner in Not saved can take an earlier change along or let it go.
-      if (one?.before !== undefined && same(one.op, op)) return
+      if (one?.before !== undefined && same(one.op, op)) return false
       if (one?.before === undefined && one?.mayBeDone && one.needsYou) {
         if (same(one.op, op)) {
           isOnItsWay.current = true
           setSent({ key: one.key, retry: true })
           one.again()
-          return
+          return true
         }
         if (!same(sent?.warned, op)) {
           setSent({ key: one.key, refused: words.mayAlready, warned: op })
-          return
+          return false
         }
       }
       isOnItsWay.current = true
@@ -323,6 +323,7 @@ export function useSend(onSent?: (answer: Promise<unknown>, op: Op) => void): Se
           setSent((now) => (now === mine ? { ...mine, refused: says } : now))
         },
       )
+      return true
     },
   }
 }

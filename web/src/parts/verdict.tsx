@@ -76,9 +76,9 @@ export interface VerdictProps {
   /** Accepts it: `(text, then) => send({ check: { id, pass: true, text } }, then)`. Without
       words of the owner's the text is "Accepted.", because the server asks for one. `then` has
       to be called once the server has it, and not before. */
-  onAccept: (text: string, then: () => void) => void
+  onAccept: (text: string, then: () => void) => unknown
   /** Sends it back with what is missing. `then` as above. */
-  onSendBack: (text: string, then: () => void) => void
+  onSendBack: (text: string, then: () => void) => unknown
   /** Why nothing can be sent now. What is written can still be written. */
   off?: string | undefined
   /** What the team calls the two statuses, if not this. */
@@ -120,7 +120,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   const sendWith = useSendWith()
-  const guard = useSendGuard(lacks, isBusy, sending.refused)
+  const guard = useSendGuard(isBusy)
   const mayNot = off !== undefined || allOff !== undefined
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
@@ -131,14 +131,17 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
 
   const accept = () => {
     if (mayNot || isBusy) return
-    sentIt.sent()
-    onAccept(seen.trim() || ACCEPTED, sent(saw, seen))
+    guard.run(() => {
+      sentIt.sent()
+      return onAccept(seen.trim() || ACCEPTED, sent(saw, seen))
+    })
   }
   const sendBack = () => {
-    if (mayNot || isBusy || lacks.trim() === '' || guard.isHeld()) return
-    guard.hold()
-    sentIt.sent()
-    onSendBack(lacks.trim(), sent(missing, lacks))
+    if (mayNot || isBusy || lacks.trim() === '') return
+    guard.run(() => {
+      sentIt.sent()
+      return onSendBack(lacks.trim(), sent(missing, lacks))
+    })
   }
   const cancel = () => {
     // While it is on its way, the issue goes back whatever is pressed here.

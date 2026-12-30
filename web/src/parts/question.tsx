@@ -68,7 +68,7 @@ export interface QuestionProps {
       `(answer, then) => send({ owner: { answer: { ask: ask.id, answer } } }, then)`.
       `then` has to be called once the server has it, and not before. It puts away what was
       written, unless somebody has written on meanwhile. */
-  onAnswer: (answer: string, then: () => void) => void
+  onAnswer: (answer: string, then: () => void) => unknown
   /** Why nothing can be sent now. What is written can still be written. */
   off?: string | undefined
   /** Before the name of who asks: a `Portrait`. */
@@ -164,7 +164,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
   const isBusy = isGoing || isTaken
-  const guard = useSendGuard(text, isBusy, sending.refused)
+  const guard = useSendGuard(isBusy)
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
@@ -175,23 +175,27 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
 
   const choose = (answer: string) => {
     if (mayNot || isBusy) return
-    sentIt.sent()
-    onAnswer(answer, () => {
-      sentIt.taken()
-      setTaken(true)
+    guard.run(() => {
+      sentIt.sent()
+      return onAnswer(answer, () => {
+        sentIt.taken()
+        setTaken(true)
+      })
     })
   }
   const own = () => {
-    if (mayNot || isBusy || text.trim() === '' || guard.isHeld()) return
-    guard.hold()
-    sentIt.sent()
-    onAnswer(text.trim(), () => {
-      sentIt.taken()
-      setTaken(true)
-      writing.putAway(name, text)
+    if (mayNot || isBusy || text.trim() === '') return
+    guard.run(() => {
+      sentIt.sent()
+      const started = onAnswer(text.trim(), () => {
+        sentIt.taken()
+        setTaken(true)
+        writing.putAway(name, text)
+      })
+      // The button turns itself off once the field is empty, and would lose the focus.
+      if (started !== false) field.current?.focus()
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
   const markOf = (answer: string) => {
     const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far'].filter((one) => one !== false)

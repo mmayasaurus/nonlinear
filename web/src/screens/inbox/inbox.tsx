@@ -448,22 +448,24 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
   const op: Op = { comment: { id: issue, body: text.trim() } }
   // Also if it was sent before somebody looked at another line and came back.
   const isGoing = isOnItsWay(useUnsaved(), op) || sending.isSaving
-  const guard = useSendGuard(text, isGoing, sending.refused)
+  const guard = useSendGuard(isGoing)
   const field = useRef<HTMLTextAreaElement>(null)
   const sentIt = useSentIt(isGoing)
   // The field goes when nobody has the issue any more and nothing is written.
   const box = useGoesAway<HTMLDivElement>(undefined, sentIt.isOwn)
   const write = () => {
-    if (off !== undefined || isGoing || text.trim() === '' || guard.isHeld()) return
-    guard.hold()
-    sentIt.sent()
-    // It isn't said here that the server took it: the field stays, and what goes on in it
-    // later has nothing to do with this one.
-    sending.send(op, () => {
-      writing.putAway(COMMENT, text)
+    if (off !== undefined || isGoing || text.trim() === '') return
+    guard.run(() => {
+      sentIt.sent()
+      // It isn't said here that the server took it: the field stays, and what goes on in it
+      // later has nothing to do with this one.
+      const started = sending.send(op, () => {
+        writing.putAway(COMMENT, text)
+      })
+      // The button turns itself off once the field is empty, and would lose the focus.
+      if (started) field.current?.focus()
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
   return (
     <div

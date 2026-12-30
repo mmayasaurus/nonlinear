@@ -88,3 +88,18 @@ test('Send with "command" (⌘Enter everywhere) requires ⌘Enter in chats, whil
     expect(preventDefault).toHaveBeenCalledTimes(1)
   })
 })
+
+test('when onSay reports nothing was started, the guard opens immediately for the next press', () => {
+  const onSay = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  runWrite({ onSay }, undefined, (box, target) => {
+    const preventDefault = vi.fn()
+    const enter = () => {
+      box.onKeyDown({ key: 'Enter', target, preventDefault, nativeEvent: { isComposing: false, keyCode: 13 } })
+    }
+    enter()
+    enter()
+    enter()
+    expect(onSay).toHaveBeenCalledTimes(2)
+    expect(preventDefault).toHaveBeenCalledTimes(3)
+  })
+})

@@ -150,7 +150,7 @@ interface AsksProps extends CardProps {
   ask: AskView
   writing: Drafting
   sending: Sending | undefined
-  onAnswer: (answer: string, then: () => void) => void
+  onAnswer: (answer: string, then: () => void) => unknown
 }
 
 /** So many letters of an answer stand on its button, and so many of a text in a card. */
@@ -204,7 +204,7 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
   const sent = useSentIt(isGoing)
   const box = useGoesAway<HTMLElement>(returnTo, sent.isOwn)
   const isBusy = isGoing || isTaken
-  const guard = useSendGuard(text, isBusy, sending?.refused)
+  const guard = useSendGuard(isBusy)
   const { asked, more } = questionOf(ask.question)
   const answers = ask.choices.map(choiceOf)
   const hasWhy = answers.some(({ why }) => why !== '')
@@ -213,25 +213,32 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
 
   const choose = (answer: string) => {
     if (mayNot || isBusy) return
-    setPressed({ is: 'choice', answer })
-    sent.sent()
-    onAnswer(answer, () => {
-      sent.taken()
-      setTaken(true)
+    guard.run(() => {
+      sent.sent()
+      const started = onAnswer(answer, () => {
+        sent.taken()
+        setTaken(true)
+      })
+      if (started !== false) setPressed({ is: 'choice', answer })
+      return started
     })
   }
   const own = () => {
-    if (mayNot || isBusy || text.trim() === '' || guard.isHeld()) return
-    guard.hold()
-    setPressed({ is: 'own' })
-    sent.sent()
-    onAnswer(text.trim(), () => {
-      sent.taken()
-      setTaken(true)
-      writing.putAway(name, text)
+    if (mayNot || isBusy || text.trim() === '') return
+    guard.run(() => {
+      sent.sent()
+      const started = onAnswer(text.trim(), () => {
+        sent.taken()
+        setTaken(true)
+        writing.putAway(name, text)
+      })
+      if (started !== false) {
+        setPressed({ is: 'own' })
+        // The button turns itself off once the field is empty, and would lose the focus.
+        field.current?.focus()
+      }
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
 
   return (

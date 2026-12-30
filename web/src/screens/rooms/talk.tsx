@@ -64,7 +64,7 @@ function RoomTalkOf(props: TalkProps & { small?: boolean }) {
         onSay={(text, names, going, then) => {
           // Both of the two hear what is written in their talk.
           const all: Name[] = both ? both.map((crew) => ({ crew })) : names
-          props.onSay({ room: here.room, text, names: all, answers: null }, going, then)
+          return props.onSay({ room: here.room, text, names: all, answers: null }, going, then)
         }}
       />
     </section>
