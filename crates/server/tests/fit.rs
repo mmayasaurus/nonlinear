@@ -515,6 +515,13 @@ fn only_workflows_on_push_or_pull_request_count() {
         ("\"on\":\n  'push':\n    branches: [main]", true),
         ("on:\n  - pull_request", true),
         ("on: { push: {branches: [main]} }", true),
+        ("on: {push: {branches: [main, feat#1]}}", true),
+        ("on:\n  push: {\n    branches: [main]\n  }", true),
+        (
+            "on:\n  workflow_dispatch: {\n    inputs: {}\n  }\n  push:",
+            true,
+        ),
+        ("on:\n  schedule:\n  - { cron: '0 0 * * *' }\n  push:", true),
     ] {
         let body = format!("{on}\n'jobs':\n  check:\n    steps:\n      - run: echo push");
         fs::write(flows.join("one.yaml"), body).unwrap();
@@ -542,6 +549,8 @@ fn workflow_events_can_start_on_the_next_line_or_after_a_byte_order_mark() {
             "on: {\n  workflow_dispatch: {\n    inputs: {push: {}}\n  }\n}",
             Some(false),
         ),
+        ("events: &events [push]\non: *events", Some(true)),
+        ("on: push\non: workflow_dispatch", None),
         ("on: *events", None),
         ("on: 'workflow_dispatch", None),
         ("on: [[push]]", None),
@@ -555,6 +564,72 @@ fn workflow_events_can_start_on_the_next_line_or_after_a_byte_order_mark() {
     fs::write(flows.join("two.yml"), CHECK).unwrap();
     commit(tree);
     assert_eq!(checks(tree), true);
+}
+
+fn workflow_answer(body: &str) -> Value {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::create_dir_all(tree.join(".github/workflows")).unwrap();
+    fs::write(tree.join(".github/workflows/one.yml"), body).unwrap();
+    // This comes later in the tree. A timeout or a crashed worker would miss it.
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
+    let head = commit(tree);
+    let report = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(report["commit"], head);
+    assert_eq!(point(&report, "tests")["there"], true);
+    point(&report, "checks_on_github")["there"].clone()
+}
+
+#[test]
+fn quotes_and_hashes_in_a_workflow_do_not_hide_a_push() {
+    let workflow = "on: {
+  workflow_dispatch: {inputs: {note: {description: NOTE}}},
+  push: {}
+}
+jobs:
+  test:
+    steps:
+      - run: echo }";
+    for note in [
+        r#""Issue #123""#,
+        "'use {'",
+        r#""say \"}\"""#,
+        "'it''s [a, b]'",
+    ] {
+        let body = workflow.replace("NOTE", note);
+        assert_eq!(workflow_answer(&body), true, "{note}");
+    }
+}
+
+#[test]
+fn a_workflow_can_be_written_as_a_single_mapping() {
+    for body in [
+        r#"{"on": "push", "jobs": {}}"#,
+        "{\n  \"on\": [\"pull_request\"],\n  \"jobs\": {}\n}",
+        "{on: push, jobs: {}}",
+    ] {
+        assert_eq!(workflow_answer(body), true, "{body}");
+    }
+}
+
+fn limited_workflow(value: &str) {
+    let mut body = format!("on: push\njobs: {{}}\nvalues: {value}\n#");
+    body.push_str(&"x".repeat(64 * 1024 - body.len()));
+    assert_eq!(workflow_answer(&body), Value::Null);
+}
+
+#[test]
+fn a_workflow_full_of_anchors_stays_within_the_limit() {
+    let anchors = (0..3000)
+        .map(|n| format!("&a{n} [one], *a{n}, "))
+        .collect::<String>();
+    limited_workflow(&format!("[{anchors}]"));
+}
+
+#[test]
+fn a_workflow_a_thousand_levels_deep_stays_within_the_limit() {
+    limited_workflow(&format!("{}push{}", "[".repeat(1000), "]".repeat(1000)));
 }
 
 #[test]

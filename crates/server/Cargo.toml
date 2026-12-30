@@ -25,6 +25,7 @@ jiff = { workspace = true }
 # Says which home folder an account really has, whatever HOME says.
 nix = { workspace = true, features = ["user"] }
 notify = { workspace = true }
+noyalib = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["net"] }

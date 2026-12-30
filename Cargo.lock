@@ -2895,6 +2895,7 @@ dependencies = [
  "nonlinear-core",
  "nonlinear-wire",
  "notify",
+ "noyalib",
  "p256",
  "proptest",
  "rand 0.10.5",
@@ -2958,6 +2959,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
 dependencies = [
  "bitflags",
+]
+
+[[package]]
+name = "noyalib"
+version = "0.0.65"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed30659ad0dfec75af515cee2927caf08038ba330d5a39ca89de64e57453a39"
+dependencies = [
+ "hashbrown 0.17.2",
+ "indexmap 2.15.0",
+ "memchr",
+ "rustc-hash",
+ "serde_core",
+ "smallvec",
 ]
 
 [[package]]

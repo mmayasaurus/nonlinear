@@ -375,108 +375,36 @@ fn test_script(script: &str) -> bool {
         && exit.next().is_none())
 }
 
-// Only the events directly under "on" count. An input, branch or command
-// further in can have the very same name.
+// Only events directly under "on" count. An input or branch can have the same name.
 fn checks_changes(file: &str) -> Option<bool> {
-    fn word(s: &str) -> &str {
-        let s = s.trim();
-        for quote in ['\'', '"'] {
-            if let Some(word) = s.strip_prefix(quote).and_then(|s| s.strip_suffix(quote)) {
-                return word;
-            }
-        }
-        s
-    }
-    fn event(s: &str) -> Option<bool> {
-        let name = word(s);
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
-            return None;
-        }
-        Some(matches!(name, "push" | "pull_request"))
-    }
+    use noyalib::{DuplicateKeyPolicy, ParserConfig, ParserLimits, Value as Yaml};
 
-    let mut root = None;
-    let mut under_on = false;
-    let mut level = None;
-    let mut changes = false;
-    let mut jobs = false;
-    let mut lines = file
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim_end())
-        .filter(|line| !line.is_empty() && line.trim_start() != "---");
-    while let Some(line) = lines.next() {
-        let text = line.trim_start();
-        let indent = line.len() - text.len();
-        let (key, rest) = text.split_once(':').unwrap_or((text, ""));
-        let value = if indent == *root.get_or_insert(indent) && !text.starts_with("- ") {
-            if under_on && level.is_none() {
-                return None;
-            }
-            jobs |= word(key) == "jobs";
-            under_on = word(key) == "on" && rest.trim().is_empty();
-            if word(key) != "on" || under_on {
-                continue;
-            }
-            rest.trim()
-        } else if under_on && indent == *level.get_or_insert(indent) {
-            text
-        } else {
-            continue;
-        };
-        if !value.starts_with(['[', '{']) {
-            let name = value.strip_prefix("- ").unwrap_or(value);
-            changes |= event(name.split_once(':').map_or(name, |(key, _)| key))?;
-            continue;
-        }
-
-        // A list or map can span lines. Commas inside a branch list or an
-        // input definition don't start another event.
-        under_on = false;
-        let map = value.starts_with('{');
-        let mut ends = Vec::new();
-        let mut entry = String::new();
-        'flow: for part in std::iter::once(value).chain(lines.by_ref()) {
-            for (i, c) in part.char_indices() {
-                if ends.len() == 1 && (c == ',' || ends.last() == Some(&c)) {
-                    if !entry.trim().is_empty() {
-                        let name = if map {
-                            entry.split_once(':')?.0
-                        } else {
-                            &entry
-                        };
-                        changes |= event(name)?;
-                    }
-                    entry.clear();
-                }
-                match c {
-                    '[' | '{' if !map && !ends.is_empty() => return None,
-                    '[' => ends.push(']'),
-                    '{' => ends.push('}'),
-                    ']' | '}' => {
-                        if ends.pop() != Some(c) {
-                            return None;
-                        }
-                        if ends.is_empty() {
-                            if i + 1 != part.len() {
-                                return None;
-                            }
-                            break 'flow;
-                        }
-                    }
-                    ',' if ends.len() == 1 => {}
-                    _ if ends.len() == 1 => entry.push(c),
-                    _ => {}
-                }
-            }
-            entry.push(' ');
-        }
-        if !ends.is_empty() {
-            return None;
-        }
+    if file.trim().is_empty() {
+        return Some(false);
     }
-    if under_on && level.is_none() {
-        return None;
-    }
-    Some(changes && jobs)
+    // Limit nesting and alias expansion even when the file itself is small.
+    let config = ParserConfig::new()
+        .with_limits(ParserLimits::strict())
+        .max_document_length(MAX_TEXT)
+        .max_total_scalar_bytes(MAX_TEXT)
+        .duplicate_key_policy(DuplicateKeyPolicy::Error);
+    let yaml: Yaml = noyalib::from_str_with_config(file, &config).ok()?;
+    let workflow = yaml.as_mapping()?;
+    let event = |name: &str| matches!(name, "push" | "pull_request");
+    let changes = match workflow.get("on") {
+        None => false,
+        Some(Yaml::String(name)) => event(name),
+        Some(Yaml::Sequence(names)) => {
+            let mut found = false;
+            for name in names {
+                found |= event(name.as_str()?);
+            }
+            found
+        }
+        Some(Yaml::Mapping(events)) => {
+            events.contains_key("push") || events.contains_key("pull_request")
+        }
+        _ => return None,
+    };
+    Some(changes && workflow.contains_key("jobs"))
 }

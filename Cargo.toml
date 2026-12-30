@@ -90,6 +90,8 @@ objc2-web-kit = { version = "0.3", default-features = false }
 serde = "1"
 # A place in a column is a number with many digits, and each of them counts.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# Reads the events in a GitHub workflow. Its six dependencies are already here.
+noyalib = { version = "0.0.65", default-features = false }
 thiserror = "2"
 sha2 = "0.11"
 rand = "0.10"
