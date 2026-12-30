@@ -573,7 +573,7 @@ pub fn translate_with_files(
         pages(raw, Kind::History, |rows| copy.history(rows))?,
     );
     for &kind in Kind::ALL {
-        if counts.contains_key(&kind) || kind == Kind::File {
+        if !kind.originals_only() {
             continue;
         }
         let mut first = None;
@@ -1150,6 +1150,17 @@ impl Copy<'_> {
         order: Vec<(i64, String, String)>,
         choices: &Choices,
     ) -> Result<(), Error> {
+        // Only a previous parent assignment needs a removal. Most issues never had one.
+        let previous = self
+            .store
+            .read(|conn| {
+                let mut rows = conn
+                    .prepare("SELECT theirs FROM imported_ids WHERE source=?1 AND kind='parent'")?;
+                Ok(rows
+                    .query_map([LINEAR], |r| r.get(0))?
+                    .collect::<Result<BTreeSet<String>, _>>()?)
+            })
+            .map_err(|_| Error::Save)?;
         let mut parents = Vec::new();
         let mut later = Vec::new();
         let mut batch = Batch::default();
@@ -1170,10 +1181,13 @@ impl Copy<'_> {
                 for alias in &issue.aliases {
                     pending.insert(alias.clone(), id.clone());
                 }
-                if let Some(parent) = reference(&row, "parent") {
+                let parent = reference(&row, "parent");
+                if parent.is_some()
+                    || (row.get("parent").is_some_and(Value::is_null) && previous.contains(&id))
+                {
                     parents.push(ParentIn {
                         child: id.clone(),
-                        parent: Some(parent.into()),
+                        parent: parent.map(String::from),
                     });
                 }
                 if Links::may_have_links(&issue.description) {
@@ -1279,8 +1293,11 @@ impl Copy<'_> {
                     }
                     self.file_names.insert(issue.into(), names);
                 }
-                let name = if let Some(name) = known.and_then(|id| self.previous_files.remove(&id))
-                {
+                let name = if let Some(id) = known {
+                    // The source ID survives the trash. Only a visible attachment can be opened.
+                    let Some(name) = self.previous_files.remove(&id) else {
+                        continue;
+                    };
                     name
                 } else {
                     let names = self.file_names.entry(issue.into()).or_default();
@@ -1322,7 +1339,9 @@ impl Copy<'_> {
                 Some(n) => Some(n),
                 None => self.ours("file", &theirs)?,
             };
-            if let Some(n) = number {
+            if let Some(n) = number
+                && !self.report.refused.contains_key(&(Kind::File, theirs))
+            {
                 self.links
                     .files
                     .entry(issue.into())

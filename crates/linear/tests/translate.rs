@@ -483,6 +483,10 @@ fn the_copy_and_a_second_read_of_the_same_pages() {
     assert_eq!(s.basics(CopyKind::Test).unwrap(), basics);
     assert_eq!(s.view_issue("TST-1").unwrap(), i);
     assert_eq!(s.history(Some("TST-1"), None, 20).unwrap(), history);
+    first["parent"] = Value::Null;
+    keep(&raw, Kind::Issue, vec![first]);
+    translate(&raw, &choices, s, &|_| {}).unwrap();
+    assert!(s.view_issue("TST-1").unwrap().parent.is_none());
 }
 
 #[test]
@@ -663,5 +667,22 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
         after
             .description
             .starts_with(&format!("[File](/issue/TST-1/file/{})", new.id))
+    );
+    s.trash(
+        &owner_ctx(),
+        nonlinear_core::TrashKind::File,
+        &first.id.to_string(),
+    )
+    .unwrap();
+    translate(&raw, &Default::default(), s, &|_| {}).unwrap();
+    let now = s.view_issue("TST-1").unwrap();
+    assert!(
+        now.comments[0]
+            .body
+            .contains("](https://uploads.linear.app/a/one.png)")
+    );
+    assert!(
+        now.description
+            .contains("https://uploads.linear.app/a/one.png")
     );
 }

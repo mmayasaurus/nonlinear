@@ -41,6 +41,11 @@ fn the_copy_and_what_linear_says_afterwards() {
     team.data["comments"][2]["issueId"] = json!("ABC-1");
     team.data["comments"][2]["issue"] = json!({"id":"ABC-1","team":{"id":"ABC"}});
     team.data["comments"][2]["initiative"] = json!({"id":"initiative"});
+    team.data["projects"][0]["externalLinks"] = json!(
+        (0..11)
+            .map(|i| json!({"id":format!("external-{i}")}))
+            .collect::<Vec<_>>()
+    );
     let team = Arc::new(Mutex::new(team));
     let remote = team.clone();
     let server = Server::new(move |r| {
@@ -65,16 +70,22 @@ fn the_copy_and_what_linear_says_afterwards() {
     let stop = Stop::default();
     let fetched = linear.fetch(&["TST".into()], &raw, &|_| {}, &stop).unwrap();
     assert!(fetched.hidden.is_empty());
+    let b = Bench::empty();
+    let store = &b.store;
+    raw.records
+        .borrow_mut()
+        .remove(&(Kind::Comment, "comment-162".into()))
+        .unwrap();
+    // Older versions of the two refused comments are still on the board.
+    nonlinear_linear::translate(&raw, &suggest(&raw).unwrap(), store, &|_| {}).unwrap();
     {
         let mut rows = raw.records.borrow_mut();
-        rows.remove(&(Kind::Comment, "comment-162".into())).unwrap();
         for id in ["comment-0", "comment-1"] {
             rows.get_mut(&(Kind::Comment, id.into())).unwrap()["body"] =
                 json!("x".repeat(nonlinear_wire::MAX_TEXT + 1));
         }
     }
-    let b = Bench::empty();
-    let store = &b.store;
+
     let translated = translate_with_files(&raw, &suggest(&raw).unwrap(), store, &|_| {}, &|url| {
         Ok(url
             .ends_with("/one")
@@ -92,11 +103,12 @@ fn the_copy_and_what_linear_says_afterwards() {
                              "updatedAt":"2026-01-04T00:00:00Z"}),
         );
     }
-    let count = || {
-        let mut report = compare(&linear, &raw, store, &fetched, &translated, &stop).unwrap();
+    let count_with = |source: &nonlinear_linear::Linear| {
+        let mut report = compare(source, &raw, store, &fetched, &translated, &stop).unwrap();
         report.took = Duration::ZERO;
         report
     };
+    let count = || count_with(&linear);
     let before = server.calls();
     let report = count();
     for r in &server.requests()[before..] {
@@ -193,6 +205,37 @@ fn the_copy_and_what_linear_says_afterwards() {
         && o.why.contains('4')
         && o.why.contains('3')));
     team.lock().unwrap().data["teams"][0]["issueCount"] = json!(4);
+    // Losing a child page says nothing about its parent or the other lists.
+    let remote = team.clone();
+    let children = Server::new(move |r| match r.name.as_str() {
+        "CountComments" if r.variables["id"] == "TST-2" => Reply::error(403, "FORBIDDEN"),
+        "CountProjectLinks" => Reply::error(403, "FORBIDDEN"),
+        _ => remote.lock().unwrap().answer(r),
+    })
+    .unwrap();
+    let partial = count_with(&children.linear());
+    for (kind, id) in [(Kind::Comment, "TST-2"), (Kind::ProjectLink, "p")] {
+        assert!(
+            partial
+                .odd
+                .iter()
+                .any(|o| o.kind == kind && o.id == id && o.incomplete)
+        );
+    }
+    assert_eq!(
+        partial
+            .lines
+            .iter()
+            .filter(|l| l.linear.is_none())
+            .map(|l| l.kind)
+            .collect::<Vec<_>>(),
+        [Kind::ProjectLink, Kind::Comment]
+    );
+    // Only the change on the unreadable issue is uncertain.
+    let mut changes = report.changed_meanwhile.clone();
+    changes.retain(|change| !change.contains("comment-4"));
+    assert_eq!(partial.changed_meanwhile, changes);
+    assert_eq!(partial.missing, report.missing);
     let remote = team.clone();
     let restricted = Server::new(move |r| match r.name.as_str() {
         "CountProjects"
@@ -203,15 +246,7 @@ fn the_copy_and_what_linear_says_afterwards() {
         _ => remote.lock().unwrap().answer(r),
     })
     .unwrap();
-    let limited = compare(
-        &restricted.linear(),
-        &raw,
-        store,
-        &fetched,
-        &translated,
-        &stop,
-    )
-    .unwrap();
+    let limited = count_with(&restricted.linear());
     for kind in [
         Kind::Customer,
         Kind::TeamMembership,

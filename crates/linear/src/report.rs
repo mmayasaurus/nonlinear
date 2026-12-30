@@ -217,7 +217,7 @@ impl Linear {
                             _ => &[],
                         };
                         for &(child, more, field) in children {
-                            self.count_list(
+                            let result = self.count_list(
                                 more,
                                 field,
                                 json!({"id":id}),
@@ -231,7 +231,8 @@ impl Linear {
                                     all.entry(child).or_default().insert(key, stamp);
                                     Ok(())
                                 },
-                            )?;
+                            );
+                            record_gap(result, hidden, child, Some(team), Some(&id))?;
                         }
                         all.entry(kind).or_default().insert(id, stamp);
                         Ok(())
@@ -357,6 +358,10 @@ fn here(store: &Store) -> Result<(LocalIds, BTreeMap<String, u64>), Error> {
                 WHEN 'relation' THEN EXISTS(SELECT 1 FROM relations WHERE id=ours)
                 WHEN 'comment' THEN EXISTS(SELECT 1 FROM comments WHERE id=ours AND emptied_at IS NULL)
                 WHEN 'link' THEN EXISTS(SELECT 1 FROM links WHERE id=ours AND emptied_at IS NULL)
+                WHEN 'parent' THEN 0
+                WHEN 'history' THEN 0
+                WHEN 'file' THEN 0
+                ELSE 1
              END
              UNION ALL SELECT 'person',theirs FROM people WHERE source=?1
              UNION ALL SELECT 'history',theirs FROM imported_history WHERE source=?1 AND emptied_at IS NULL"
@@ -385,7 +390,8 @@ fn here(store: &Store) -> Result<(LocalIds, BTreeMap<String, u64>), Error> {
                     Some(("external", key)) => (Kind::ExternalUser, key.into()),
                     _ => continue,
                 },
-                _ => continue,
+                // An unfamiliar mapping cannot tell us whether a record arrived.
+                _ => return Ok(None),
             };
             all.entry(kind).or_default().insert(key);
         }
@@ -398,8 +404,10 @@ fn here(store: &Store) -> Result<(LocalIds, BTreeMap<String, u64>), Error> {
         )?;
         let files = statement.query_map([LINEAR], |r| Ok((r.get(0)?,r.get::<_,i64>(1)?.unsigned_abs())))?
             .collect::<Result<_, _>>()?;
-        Ok((all, files))
-    }).map_err(|_| Error::Save)
+        Ok(Some((all, files)))
+    }).map_err(|_| Error::Save)?.ok_or_else(|| Error::Storage(
+        "The copy has a kind of record this version cannot count. Check for an update.".into()
+    ))
 }
 
 fn name(kind: Kind, id: &str, row: &Value, stamp: &Stamp) -> String {
@@ -449,6 +457,13 @@ pub fn compare(
         && let Some(issues) = current.get(&Kind::Issue)
     {
         counted_issues.extend(issues.keys().cloned());
+        for gap in &gaps {
+            if gap.kind == Kind::Comment
+                && let Some(issue) = &gap.id
+            {
+                counted_issues.remove(issue);
+            }
+        }
     }
     let mut seen = BTreeSet::new();
     for (hidden, what) in fetched
@@ -501,6 +516,7 @@ pub fn compare(
             pages(raw, kind, |rows| {
                 for (id, row) in rows {
                     if made.contains(&id)
+                        && !translated.refused.contains_key(&(kind, id))
                         && let Some(group) = row["parent"]["id"].as_str()
                     {
                         made.insert(group.to_owned());
@@ -539,12 +555,12 @@ pub fn compare(
                 line.fetched += 1;
                 let key = (kind, id.clone());
                 let refusal = translated.refused.get(&key);
-                if made.contains(&id) {
+                // An older version can still be here after the update was refused.
+                if refusal.is_none() && made.contains(&id) {
                     line.here += 1;
                 } else if refusal.is_none()
                     && (translated.kept.contains(&key)
-                        || (!translated.made.contains_key(&kind)
-                            && translated.kept_only.contains_key(&kind)))
+                        || (kind.originals_only() && translated.kept_only.contains_key(&kind)))
                 {
                     line.kept_only += 1;
                 } else if live
@@ -588,7 +604,10 @@ pub fn compare(
     }
     for (id, name) in &translated.uploads {
         stop.check()?;
-        if let Some(size) = files.get(id) {
+        let refusal = translated.refused.get(&(Kind::File, id.clone()));
+        if let Some(size) = files.get(id)
+            && refusal.is_none()
+        {
             report.files.0 += 1;
             report.files.1 += size;
         } else {
@@ -596,13 +615,9 @@ pub fn compare(
                 kind: Kind::File,
                 id: id.clone(),
                 name: name.clone(),
-                why: translated
-                    .refused
-                    .get(&(Kind::File, id.clone()))
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        "This file did not arrive. Check its link in Linear.".into()
-                    }),
+                why: refusal.cloned().unwrap_or_else(|| {
+                    "This file did not arrive. Check its link in Linear.".into()
+                }),
             });
         }
     }
@@ -662,8 +677,16 @@ impl Report {
                     "{n} records stayed as they were here because someone changed or claimed them. "
                 )),
             }
+            match self.changed_meanwhile.len() {
+                0 => {}
+                1 => out.push_str("1 record changed in Linear during the copy. "),
+                n => out.push_str(&format!("{n} records changed in Linear during the copy. ")),
+            }
             match unknown {
-                0 if self.missing.is_empty() && self.kept_here == 0 => {
+                0 if self.missing.is_empty()
+                    && self.kept_here == 0
+                    && self.changed_meanwhile.is_empty() =>
+                {
                     out.push_str("The copy could not be verified. ")
                 }
                 0 => {}
