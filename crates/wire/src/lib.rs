@@ -12,6 +12,7 @@ mod hooks;
 mod paid;
 mod path;
 pub mod phone;
+mod process;
 mod pulls;
 mod quote;
 mod reads;
@@ -55,6 +56,7 @@ pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
+pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
@@ -66,8 +68,9 @@ pub use rows::{
 };
 pub use seen::number_of;
 pub use server_file::{
-    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_NUMBER, EVERYDAY_FOLDER, FolderId, Health,
-    NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder, hex,
+    ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
+    FolderId, Health, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder,
+    hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size};

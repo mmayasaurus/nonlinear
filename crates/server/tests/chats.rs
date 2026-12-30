@@ -6,8 +6,9 @@ mod common;
 use axum::{body::Body, http::Method};
 use common::open::Open;
 use common::{Agent, Server, request};
-use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::testing::stand_in;
+use nonlinear_core::testing::{owner_ctx, shown};
+use nonlinear_core::{Store, TrashId, TrashKind};
 use nonlinear_server::talk::{Heard, Prepared};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::{AiProgram, ChatPlace, CopyKind, NewChat, NewChatFile, SaidState};
@@ -24,6 +25,15 @@ fn window() -> (Server, Agent) {
     let s = Server::with(|settings| settings.window = Some(window));
     let who = Agent { key, ..s.owner() };
     (s, who)
+}
+
+/// The call that empties the trash of this chat, as the list of the trash shows it now.
+fn empties(store: &Store, chat: impl ToString) -> Value {
+    let chat = TrashId {
+        kind: TrashKind::Chat,
+        id: chat.to_string(),
+    };
+    json!({"owner":{"empty_trash":shown(store, &[chat])}})
 }
 
 fn kept(s: &Server) -> i64 {
@@ -669,6 +679,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Whoami
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
+            | Op::RunsAs { .. }
             | Op::RunsOn
             | Op::SignOff
             | Op::WhoseRun
@@ -1092,17 +1103,180 @@ async fn the_trash_stops_a_chat_and_only_emptying_takes_its_empty_folder() {
         .ok();
     assert!(path.is_dir());
     assert_eq!(fake.ended(), [chat]);
-    s.call(
-        &page,
-        json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}}),
-    )
-    .await
-    .ok();
+    s.call(&page, empties(&s.store, 1)).await.ok();
     assert!(!path.exists());
 }
 
 #[tokio::test]
-async fn a_start_clears_only_empty_numbered_folders_and_never_follows_a_link() {
+async fn a_yes_to_a_draft_clears_only_the_chat_that_was_shown() {
+    let (s, page) = window();
+    let chat = kept(&s);
+    let folder = s.file("chats/1");
+    fs::create_dir_all(&folder).unwrap();
+    let key = "draft.chat.1";
+    s.store
+        .set_draft(
+            &owner_ctx(),
+            key,
+            None,
+            json!({"from":"","text":"Keep this."}),
+            None,
+        )
+        .unwrap();
+    let trash = || s.store.trash(&owner_ctx(), TrashKind::Chat, "1").unwrap();
+    trash();
+    let first = empties(&s.store, chat);
+    let refusal = s.call(&page, first.clone()).await;
+    assert_eq!(refusal.status, 409);
+    let confirm = |request: &Value, refusal: &Value| {
+        let these = &request["owner"]["empty_trash"];
+        let anyway = refusal["detail"]["shown"].as_str().unwrap();
+        json!({"owner":{"empty_trash":{"these":these,"anyway":anyway}}})
+    };
+    s.store
+        .put_back(&owner_ctx(), TrashKind::Chat, "1")
+        .unwrap();
+    trash();
+    let stale = s.call(&page, confirm(&first, &refusal.body)).await;
+    assert_eq!(stale.status, 400);
+    assert!(folder.is_dir());
+    assert!(s.store.pref(key).unwrap().is_some());
+    let next = empties(&s.store, chat);
+    let refusal = s.call(&page, next.clone()).await;
+    assert_eq!(refusal.status, 409);
+    let answer = s.call(&page, confirm(&next, &refusal.body)).await.ok();
+    assert_eq!(answer["finished"], true);
+    assert!(!folder.exists());
+    assert!(s.store.pref(key).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn putting_the_newer_database_back_keeps_a_file_from_the_older_one() {
+    let (s, page) = window();
+    assert_eq!(kept(&s), 1);
+    let older = s.store.back_up().unwrap().dir.join("nonlinear.db");
+    assert_eq!(kept(&s), 2);
+    fs::create_dir_all(s.file("chats/2")).unwrap();
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"2"}]}}))
+        .await
+        .ok();
+    let answer = s.call(&page, empties(&s.store, 2)).await.ok();
+    assert_eq!(answer["finished"], true);
+    assert!(!s.file("chats/2").exists());
+
+    // Set the newer database aside, outside the copies Nonlinear knows about.
+    let stop = |s: Server| (s.dir, s.clock);
+    let db = s.file("nonlinear.db");
+    let newer = s.file("set-aside.db");
+    let (dir, clock) = stop(s);
+    fs::rename(&db, &newer).unwrap();
+    fs::copy(older, &db).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    s.store.after_going_back().unwrap();
+    let chat = kept(&s);
+    let folder = s.file(&format!("chats/{chat}"));
+    fs::create_dir(&folder).unwrap();
+    let report = folder.join("report.md");
+    fs::write(&report, "kept").unwrap();
+
+    let (dir, clock) = stop(s);
+    fs::rename(newer, db).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    assert_eq!(fs::read_to_string(report).unwrap(), "kept");
+    assert!(kept(&s) > chat);
+}
+
+#[test]
+fn a_backup_cannot_empty_a_chat_folder_from_another_day() {
+    put_back_while_emptying(false);
+}
+
+#[test]
+fn a_copy_with_its_own_log_cannot_empty_a_chat_folder_from_another_day() {
+    put_back_while_emptying(true);
+}
+
+fn stopped_while_emptying() -> Server {
+    let (s, _) = window();
+    let chat = kept(&s);
+    fs::create_dir_all(s.file("chats/1")).unwrap();
+    let kind = TrashKind::Chat;
+    let id = chat.to_string();
+    s.store.trash(&owner_ctx(), kind, &id).unwrap();
+    let rows = shown(&s.store, &[TrashId { kind, id }]);
+    assert!(!s.store.empty_trash(&owner_ctx(), &rows).unwrap().finished);
+    s
+}
+
+#[test]
+fn one_folder_already_gone_does_not_keep_the_others_at_a_restart() {
+    let s = stopped_while_emptying();
+    let kind = TrashKind::Chat;
+    let id = kept(&s).to_string();
+    let other = s.file("chats/2");
+    fs::create_dir(&other).unwrap();
+    s.store.trash(&owner_ctx(), kind, &id).unwrap();
+    let rows = shown(&s.store, &[TrashId { kind, id }]);
+    s.store.empty_trash(&owner_ctx(), &rows).unwrap();
+    fs::remove_dir(s.file("chats/1")).unwrap();
+    let s = s.again();
+    assert!(!other.exists());
+    assert!(s.store.finish_emptying().unwrap());
+}
+
+#[test]
+fn even_the_original_database_put_back_by_hand_leaves_a_new_folder_alone() {
+    let s = stopped_while_emptying();
+    let db = s.file("nonlinear.db");
+    let saved = s.file("saved.db");
+    let folder = s.file("chats/1");
+    let (dir, clock) = (s.dir, s.clock);
+    drop((s.router, s.app, s.store));
+    fs::rename(&db, &saved).unwrap();
+    fs::rename(&folder, dir.path().join("old")).unwrap();
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("report.md"), "kept").unwrap();
+    fs::rename(saved, db).unwrap();
+    let s = Server::on(dir, clock.clone(), clock, |_| ());
+    assert_eq!(s.read("chats/1/report.md"), "kept");
+}
+
+fn put_back_while_emptying(with_log: bool) {
+    let s = stopped_while_emptying();
+    let dir = tempfile::TempDir::new().unwrap();
+    if with_log {
+        for name in ["nonlinear.db", "nonlinear.db-wal"] {
+            fs::copy(s.file(name), dir.path().join(name)).unwrap();
+        }
+    } else {
+        let backup = s.store.back_up().unwrap();
+        fs::copy(
+            backup.dir.join("nonlinear.db"),
+            dir.path().join("nonlinear.db"),
+        )
+        .unwrap();
+    }
+    fs::create_dir_all(dir.path().join("chats/1")).unwrap();
+    let report = "chats/1/report.md";
+    fs::write(dir.path().join(report), "kept").unwrap();
+    let s = Server::on(dir, s.clock.clone(), s.clock.clone(), |_| ());
+    assert_eq!(s.read(report), "kept");
+    assert!(s.store.finish_emptying().unwrap());
+    let kept = |s: &Server| {
+        s.lines
+            .all()
+            .iter()
+            .filter(|line| line.contains("Chat folders kept after going back: 1"))
+            .count()
+    };
+    assert_eq!(kept(&s), 1);
+    let s = s.again();
+    assert_eq!(s.read(report), "kept");
+    assert_eq!(kept(&s), 0);
+}
+
+#[tokio::test]
+async fn a_start_keeps_folders_without_a_record_and_never_follows_a_link() {
     use std::fs;
     use std::os::unix::fs::symlink;
     let (s, _) = window();
@@ -1113,10 +1287,27 @@ async fn a_start_clears_only_empty_numbered_folders_and_never_follows_a_link() {
     fs::write(s.file("chats/3/kept"), "stay").unwrap();
     symlink(s.file("chats/1"), s.file("chats/5")).unwrap();
     let s = s.again();
-    assert!(!s.file("chats/2").exists());
-    for name in ["1", "3/kept", "04", "other", "5"] {
+    for name in ["1", "2", "3/kept", "04", "other", "5"] {
         assert!(s.file(&format!("chats/{name}")).exists());
     }
+}
+
+#[tokio::test]
+async fn emptying_a_new_chat_leaves_the_folders_of_another_database_alone() {
+    let (s, page, _) = talking();
+    fs::create_dir_all(s.file("chats/1")).unwrap();
+    fs::write(s.file("chats/1/report.md"), "kept").unwrap();
+    fs::create_dir(s.file("chats/5")).unwrap();
+    let chat = begin(&s, &page).await;
+    assert_eq!(chat, 6);
+    assert!(s.file("chats/6").is_dir());
+    s.call(&page, json!({"owner":{"trash":[{"kind":"chat","id":"6"}]}}))
+        .await
+        .ok();
+    s.call(&page, empties(&s.store, chat)).await.ok();
+    assert!(!s.file("chats/6").exists());
+    assert_eq!(s.read("chats/1/report.md"), "kept");
+    assert!(s.file("chats/5").is_dir());
 }
 
 #[tokio::test]
@@ -1363,10 +1554,10 @@ fn a_child_holding_the_output_open_cannot_hide_a_broken_answer() {
 #[tokio::test]
 async fn a_chat_never_starts_in_a_folder_with_instructions_in_it() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let folder = s.store.dir().join("chats/1");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("AGENTS.md"), "kept").unwrap();
-    let chat = begin(&s, &page).await;
     s.call(&page, say(chat, "one")).await.ok();
     assert!(fake.begun().is_empty());
     assert_eq!(page_of(&s, &page, chat).await["said"][0]["state"], "waits");
@@ -1699,12 +1890,7 @@ async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("keep"), "safe").unwrap();
     symlink(&outside, path.join(".cache/link")).unwrap();
-    s.call(
-        &page,
-        json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}}),
-    )
-    .await
-    .ok();
+    s.call(&page, empties(&s.store, 1)).await.ok();
     assert!(!path.exists());
     assert_eq!(fs::read_to_string(outside.join("keep")).unwrap(), "safe");
 }
@@ -1712,10 +1898,11 @@ async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
 #[tokio::test]
 async fn the_wait_names_the_instructions_in_the_folder() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let path = s.file("chats/1");
     fs::create_dir_all(&path).unwrap();
     fs::write(path.join("CLAUDE.md"), "stay").unwrap();
-    let chat = begin(&s, &page).await;
+    s.call(&page, say(chat, "one")).await.ok();
     let open = page_of(&s, &page, chat).await;
     assert!(
         open["chat"]["state"]["waits"]["problem"]
@@ -2558,10 +2745,10 @@ async fn an_answer_too_long_ends_here_even_before_the_next_save() {
 #[tokio::test]
 async fn a_link_cannot_be_a_chat_folder_even_if_it_is_empty() {
     let (s, page, fake) = talking();
+    let chat = kept(&s);
     let outside = tempfile::TempDir::new().unwrap();
     fs::create_dir_all(s.file("chats")).unwrap();
     std::os::unix::fs::symlink(outside.path(), s.file("chats/1")).unwrap();
-    let chat = begin(&s, &page).await;
     s.call(&page, say(chat, "one")).await.ok();
     assert!(fake.begun().is_empty());
 }
@@ -3070,6 +3257,7 @@ fn an_account_cannot_go_while_its_chat_is_still_stopping() {
 async fn a_rules_folder_must_be_empty_and_never_a_link() {
     for link in [false, true] {
         let (s, page, fake) = talking();
+        let chat = kept(&s);
         let dir = s.file("chats/1/.claude");
         let rules = dir.join("rules");
         fs::create_dir_all(&dir).unwrap();
@@ -3081,7 +3269,7 @@ async fn a_rules_folder_must_be_empty_and_never_a_link() {
             fs::create_dir(&rules).unwrap();
             fs::write(rules.join("one.md"), "instructions").unwrap();
         }
-        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty());
         let open = page_of(&s, &page, chat).await;
         assert!(
@@ -3102,10 +3290,11 @@ async fn a_rules_folder_must_be_empty_and_never_a_link() {
 async fn instructions_beside_the_cache_stop_a_start() {
     for name in [".claude/CLAUDE.md", "GEMINI.md"] {
         let (s, page, fake) = talking();
+        let chat = kept(&s);
         let path = s.file("chats/1").join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "keep").unwrap();
-        let chat = begin(&s, &page).await;
+        s.call(&page, say(chat, "one")).await.ok();
         assert!(fake.begun().is_empty(), "{name}");
         let open = page_of(&s, &page, chat).await;
         assert!(
@@ -3118,12 +3307,7 @@ async fn instructions_beside_the_cache_stop_a_start() {
 }
 
 async fn empty_one_chat(s: &Server, page: &Agent) -> Value {
-    s.call(
-        page,
-        json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}}),
-    )
-    .await
-    .ok()
+    s.call(page, empties(&s.store, 1)).await.ok()
 }
 
 #[tokio::test]
@@ -3171,6 +3355,65 @@ async fn the_answer_says_when_a_chat_folder_could_not_go() {
     assert_eq!(answer["finished"], false);
     assert!(s.file("elsewhere").is_dir());
     assert!(folder.is_symlink());
+    let mut jobs = nonlinear_server::Jobs::new(s.app.clone());
+    jobs.round();
+    assert!(s.store.has_traces().unwrap());
+    assert!(!s.store.waits_only_for_files().unwrap());
+    let notice = || {
+        s.store.open_asks().unwrap().iter().any(|ask| {
+            ask.question.starts_with("What you removed from the trash")
+                && ask.question.contains("chats")
+        })
+    };
+    assert!(notice());
+    fs::rename(&folder, s.file("link")).unwrap();
+    fs::rename(s.file("elsewhere"), &folder).unwrap();
+    jobs.round();
+    assert!(!folder.exists());
+    assert!(!s.store.has_traces().unwrap());
+    assert!(!notice());
+}
+
+#[tokio::test]
+async fn a_folder_added_while_clearing_is_not_a_failure() {
+    let (s, _) = window();
+    let add = || {
+        let id = kept(&s).to_string();
+        let kind = TrashKind::Chat;
+        s.store.trash(&owner_ctx(), kind, &id).unwrap();
+        let rows = shown(&s.store, &[TrashId { kind, id }]);
+        s.store
+            .empty_trash_with(
+                &owner_ctx(),
+                &nonlinear_wire::EmptyTrash::These(rows),
+                || false,
+            )
+            .unwrap();
+    };
+    add();
+    assert!(
+        s.store
+            .clear_chat_folders(|id| {
+                if id == 1 {
+                    add();
+                }
+                true
+            })
+            .unwrap()
+    );
+    assert!(s.store.finish_emptying().unwrap());
+}
+
+#[tokio::test]
+async fn another_emptying_retries_a_chat_folder_too() {
+    let s = stopped_while_emptying();
+    let folder = s.file("chats/1");
+    let again = s
+        .call(&s.owner(), json!({"owner":{"empty_trash":[]}}))
+        .await
+        .ok();
+    assert_eq!(again["finished"], true);
+    assert!(!folder.exists());
 }
 
 #[tokio::test]
@@ -3372,6 +3615,7 @@ async fn emptying_stops_at_a_pause_during_the_file_list_or_the_write() {
                 &chat.to_string(),
             )
             .unwrap();
+        let empty = empties(&s.store, chat);
         let mut pause = Some(Arc::downgrade(&s.app));
         if listing {
             let listen = move |event: AuthContext<'_>| {
@@ -3405,7 +3649,6 @@ async fn emptying_stops_at_a_pause_during_the_file_list_or_the_write() {
                 })
                 .unwrap();
         }
-        let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":chat.to_string(),"at":s.store.now()}]}});
         let reply = s.call(&page, empty).await;
         assert_eq!(
             s.store.trashed().unwrap().items.len(),
@@ -3482,7 +3725,7 @@ fn trash_during_start() -> (Open, Arc<Slow>, std::net::TcpStream, Value) {
     common::open::until("a start", || slow.inner.begun().len() == 2);
     s.window(&json!({"owner":{"trash":[{"kind":"chat","id":"1"}]}}))
         .ok();
-    let empty = json!({"owner":{"empty_trash":[{"kind":"chat","id":"1","at":s.store.now()}]}});
+    let empty = empties(&s.store, 1);
     (s, slow, pending, empty)
 }
 

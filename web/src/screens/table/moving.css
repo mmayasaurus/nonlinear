@@ -1,0 +1,17 @@
+/* The grip of a line that can be moved: `TableColumns` and `FieldNew` in docs/mockups. */
+@layer screens {
+  .table-grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 28px;
+    margin: 0 -6px;
+    border-radius: 6px;
+    cursor: grab;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+    }
+  }
+}

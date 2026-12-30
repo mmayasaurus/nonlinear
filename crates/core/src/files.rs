@@ -7,6 +7,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -19,7 +20,7 @@ use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::issues::{find_issue, issue_name, one_line, touch};
-use crate::sent::is_attached;
+use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::{BeforePause, sync_folder};
 use crate::{Actor, Attached, AttachedFile, CoreError, Ctx, NewFile, Store, Tx, search};
@@ -91,15 +92,17 @@ impl Store {
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
         let named = file_name(name);
-        let attached = self.write(ctx, "attach", &(issue, name, sha, from), |tx| {
+        let input = (issue, name, sha, from);
+        let attached = self.write_naming(ctx, "attach", &input, &[sha], |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
             let name = named?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, issue.id, &name, &saved, from)
+            add_version(tx, self.dir(), issue.id, &name, &saved, from)
         })?;
-        // Whoever attaches the newest version once more changes nothing, but has sent it again.
-        self.without_history(|tx| is_attached(tx, sha))?;
+        // Whoever attaches the newest version once more changes nothing, but has sent it again. It
+        // is attached whatever comes of this. A note that stays goes a day later.
+        let _ = self.without_history(|tx| is_attached(tx, sha));
         Ok(attached)
     }
 
@@ -275,7 +278,7 @@ impl Brought {
         let name = self.name?;
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
-        add_version(tx, issue, &name, &saved, None).map(drop)
+        add_version(tx, &self.dir, issue, &name, &saved, None).map(drop)
     }
 }
 
@@ -414,7 +417,8 @@ pub(crate) fn real_folder(dir: &Path, path: &Path, found: &Metadata) -> Result<(
 
 /// Copies into a new file beside the others, and gives it its final name only
 /// once all of it is safely on the disk. Right before that `note` gets its hash and when it
-/// was written.
+/// was written. If the file is there already and has to keep its time, `note` gives that back.
+/// The new copy still takes its place, because the old one can be damaged.
 ///
 /// With `naming`, only one is between the two at a time. Whoever sends the same file at the
 /// same moment could note theirs in between otherwise, and then the note would be about a
@@ -427,13 +431,16 @@ fn save(
     from: impl Read,
     limit: u64,
     naming: &Mutex<()>,
-    note: impl FnOnce(&str, i64) -> Result<(), CoreError>,
+    note: impl FnOnce(&str, i64) -> Result<Option<SystemTime>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
     let (copy, sha, size) = unfinished(dir, from, limit)?;
-    let found = copy.as_file().metadata();
     // A crash in an earlier one left nothing in here to be wrong.
     let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
-    note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))?;
+    is_later_than_the_one_there(copy.path(), dir, &sha)?;
+    let found = copy.as_file().metadata();
+    if let Some(time) = note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))? {
+        set_time(copy.path(), time).map_err(|e| write_failed(dir, e))?;
+    }
     finish(dir, copy, &sha)?;
     Ok((sha, size))
 }
@@ -870,6 +877,7 @@ fn size_column(size: u64) -> i64 {
 /// holds this already, nothing changes.
 fn add_version(
     tx: &Tx,
+    dir: &Path,
     issue: i64,
     name: &str,
     saved: &Saved,
@@ -910,6 +918,7 @@ fn add_version(
             (id, name.to_owned(), 1)
         }
     };
+    is_named_from_now(tx, dir, &saved.sha)?;
     let size = size_column(saved.size);
     tx.conn.execute(
         "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
@@ -922,7 +931,6 @@ fn add_version(
         after["from"] = json!(from);
     }
     tx.event("attachment.add", Some(issue), Value::Null, after)?;
-    is_attached(tx, &saved.sha)?;
     Ok(Attached {
         id,
         version,

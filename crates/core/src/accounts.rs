@@ -234,8 +234,21 @@ impl Kept {
 }
 
 /// A folder that was waiting to go when the backup was made may be in use again.
+/// An unreadable `accounts` setting is skipped so it never blocks settling a restored backup.
 pub(crate) fn leave_folders_alone(conn: &Connection) -> Result<bool, CoreError> {
-    let mut kept = Kept::read(conn)?;
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [SETTING],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(text) = text else {
+        return Ok(false);
+    };
+    let Ok(mut kept) = serde_json::from_str::<Kept>(&text) else {
+        return Ok(false);
+    };
     let mut left = false;
     for one in &mut kept.removed {
         if one.left.take().is_some() {

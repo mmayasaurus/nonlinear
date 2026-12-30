@@ -43,6 +43,7 @@ mod edit_issue;
 mod edit_one;
 mod edit_rules;
 mod emptying;
+mod emptying_ties;
 mod error;
 mod events;
 mod files;
@@ -80,6 +81,7 @@ mod pull_ids;
 mod pull_moves;
 mod pull_text;
 mod pulls;
+mod put_back;
 mod reads;
 mod relations;
 mod remains;
@@ -91,12 +93,14 @@ mod rows;
 mod runs;
 mod search;
 mod sent;
+mod shape;
 mod sizes;
 mod snippets;
 mod stats;
 mod stats_times;
 mod store;
 mod stuck;
+mod table_files;
 mod team_settings;
 mod teams;
 #[cfg(feature = "testing")]
@@ -177,6 +181,7 @@ pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
 pub use remains::{FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
+pub use runs::{Launched, Nameless};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

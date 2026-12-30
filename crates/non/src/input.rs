@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use nonlinear_wire::{MAX_CALL, MAX_TEXT, for_a_shell, quoted};
 
 use crate::args::{Asks, Command};
-use crate::from_where::may_be_read;
+use crate::from_where::{ReadFrom, may_be_read};
 use crate::output::{To, What, print};
 use crate::words::id_of;
 
@@ -16,14 +16,15 @@ const DASH: &str = "-";
 
 /// Puts what is on standard input in the place of a `-`, if there is one, and what is in
 /// a file where its path was named. `dash_is_text` says that one among the words stands
-/// for itself. Nothing is read from `home`, the data folder.
+/// for itself. Nothing is read from `home`, the data folder. Gives back which file it was, and
+/// nothing may be sent before somebody has looked where that is.
 pub(crate) fn fill(
     command: &mut Command,
     home: &Path,
     dash_is_text: bool,
     quietly: bool,
-) -> Result<(), String> {
-    let written = from_file(command, home)?;
+) -> Result<Option<ReadFrom>, String> {
+    let (written, from) = from_file(command, home)?.unzip();
     let is_dash = |desc: &Option<String>| desc.as_deref() == Some(DASH);
     let describes = description(command).is_some_and(|(_, desc)| is_dash(desc));
     let read = from_input(command, home, dash_is_text, quietly)?;
@@ -45,7 +46,7 @@ pub(crate) fn fill(
     if let (Some(text), Some((_, desc))) = (written, description(command)) {
         *desc = Some(text);
     }
-    Ok(())
+    Ok(from.flatten())
 }
 
 /// The path of a file and the text that a command can take for a description.
@@ -61,9 +62,12 @@ fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Opti
     }
 }
 
+/// A text, and the file that it is from.
+type Written = (String, Option<ReadFrom>);
+
 /// The text of the file that the command names for a description, if it names one. As
 /// elsewhere, a path that is only a - is standard input.
-fn from_file(command: &mut Command, home: &Path) -> Result<Option<String>, String> {
+fn from_file(command: &mut Command, home: &Path) -> Result<Option<Written>, String> {
     let Some((file, desc)) = description(command) else {
         return Ok(None);
     };
@@ -79,12 +83,13 @@ fn from_file(command: &mut Command, home: &Path) -> Result<Option<String>, Strin
         format!("This file can't be opened, so nothing was done. Details: {error}\n{name}")
     })?;
     may_be_read(&file, home)?;
+    let from = ReadFrom::of(&file, &path);
     let place = "this file";
     let text = all_of(file, place)
         .and_then(|all| all.map(|all| as_text(all, place)).transpose())
         .map_err(|why| format!("{why}\n{name}"))?;
     if let Some(text) = text.filter(|text| text.chars().count() <= MAX_TEXT) {
-        return Ok(Some(text));
+        return Ok(Some((text, from)));
     }
     // A new one has no ID yet.
     let id = id_of(command).unwrap_or("ABC-12");
