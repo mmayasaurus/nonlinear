@@ -43,7 +43,7 @@ pub(crate) struct Labels {
 }
 
 /// What can have labels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub(crate) enum On {
     Issue(i64),
     Project(i64),

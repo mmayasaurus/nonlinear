@@ -27,6 +27,14 @@ pub trait Desk: Send + Sync {
     /// Lets the owner choose a folder, under this one line. None if they didn't.
     fn pick_folder(&self, why: &str) -> Option<PathBuf>;
 
+    /// The same for a file.
+    fn pick_file(&self, why: &str) -> Option<PathBuf>;
+
+    /// Asks the owner in a small window of the Mac itself, which no script in our page can
+    /// press. `words` say all that will be, and `button` is the one that says yes. Only that
+    /// one is a yes.
+    fn yes(&self, words: &str, button: &'static str) -> bool;
+
     /// Lets the owner choose where a copy of the file `from` goes, and puts it there. It
     /// begins with this name. Gives back where it is, or None if they didn't save it.
     ///
@@ -293,6 +301,10 @@ pub struct Answers {
     /// The folder that is chosen, and in which copies are saved. None is a dialog that was
     /// closed again.
     pub folder: Option<PathBuf>,
+    /// The file that is chosen.
+    pub file: Option<PathBuf>,
+    /// What the owner answers in the Mac's own window.
+    pub yes: bool,
     /// Whether the app starts when the owner logs in.
     pub at_login: bool,
     /// The folder that stands for the Mac's Trash. Without one there is no Trash.
@@ -307,6 +319,8 @@ impl Default for Answers {
     fn default() -> Answers {
         Answers {
             folder: None,
+            file: None,
+            yes: false,
             at_login: false,
             trash: None,
             mac_shows: MacShows::Unasked,
@@ -321,6 +335,13 @@ impl Default for Answers {
 pub enum AskedOfMac {
     PickFolder {
         why: String,
+    },
+    PickFile {
+        why: String,
+    },
+    Yes {
+        words: String,
+        button: String,
     },
     SaveAs {
         name: String,
@@ -442,6 +463,18 @@ impl StandIn {
 impl Desk for StandIn {
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.note(AskedOfMac::PickFolder { why: why.into() }).folder
+    }
+
+    fn pick_file(&self, why: &str) -> Option<PathBuf> {
+        self.note(AskedOfMac::PickFile { why: why.into() }).file
+    }
+
+    fn yes(&self, words: &str, button: &'static str) -> bool {
+        let asked = AskedOfMac::Yes {
+            words: words.into(),
+            button: button.into(),
+        };
+        self.note(asked).yes
     }
 
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {

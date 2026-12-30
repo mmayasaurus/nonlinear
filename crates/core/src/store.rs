@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -339,6 +339,7 @@ impl Store {
     /// Even if the last words of a chat couldn't be saved, still fold in the log.
     pub fn stop_saving(&self) -> Result<(), CoreError> {
         self.stop_chat_input();
+        self.save_doubted();
         let saved = self.chat_save();
         self.stopping.store(true, Ordering::SeqCst);
         drop(lock(&self.writer));
@@ -495,7 +496,11 @@ impl Store {
             // However it ended: the time above is used up then, and whoever saves next
             // wouldn't wait at all.
             writer.busy_timeout(BUSY_TIMEOUT)?;
-            Ok(folded?)
+            let folded = folded?;
+            if !folded.0 {
+                self.home.note_log();
+            }
+            Ok(folded)
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
@@ -555,6 +560,36 @@ impl Store {
         } else {
             None
         }
+    }
+
+    /// Closes the database and gives the folder back, although somebody still has this store.
+    /// Only for the very end of a program: a thread that waits for a disk that never answers
+    /// can't be ended, and neither can its program then. It would keep the folder until the Mac
+    /// is restarted, and the next start would say that Nonlinear is already open.
+    ///
+    /// Nothing can be saved or read here after that. Says no, and keeps the folder, if somebody
+    /// is still saving.
+    pub fn end_without_waiting(&self) -> bool {
+        self.stopping.store(true, Ordering::SeqCst);
+        let Some(mut writer) = lock_now(&self.writer) else {
+            return false;
+        };
+        self.home.begin_let_go();
+        // As in `fold_in_the_log`: the log stays with the database that was opened.
+        if self.is_in_place() {
+            let close = |conn: &mut Connection| {
+                if let Ok(nothing) = Connection::open_in_memory() {
+                    *conn = nothing;
+                }
+            };
+            let looking = self.readers.all.iter().chain([&self.key_reader]);
+            for mut conn in looking.filter_map(lock_now) {
+                close(&mut conn);
+            }
+            close(&mut writer);
+        }
+        self.home.let_go();
+        true
     }
 
     pub fn limits(&self) -> Limits {
@@ -720,6 +755,7 @@ impl Store {
 
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
+        self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
         self.save_words(true).map(drop)
     }
@@ -776,6 +812,43 @@ impl Store {
         run().map_err(|e| name_folder(e, &self.home.dir))
     }
 
+    /// Whether Nonlinear is stopping.
+    pub(crate) fn is_stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// Best-effort note to the database that never waits for a busy writer.
+    pub(crate) fn try_without_history<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<Option<T>, CoreError> {
+        let Ok(mut conn) = self.writer.try_lock() else {
+            return Ok(None);
+        };
+        if self.stopping.load(Ordering::SeqCst) || self.is_going_back() {
+            return Ok(None);
+        }
+        let run = |conn: &mut Connection| {
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let shifts = RefCell::default();
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let value = f(&tx)?;
+            let news = self.commit(transaction, shifts.into_inner())?;
+            Ok::<_, CoreError>((value, news))
+        };
+        conn.busy_timeout(Duration::from_millis(50))?;
+        let outcome = run(&mut conn);
+        let _ = conn.busy_timeout(BUSY_TIMEOUT);
+        drop(conn);
+        match outcome {
+            Ok((value, news)) => {
+                self.news.tell(news);
+                Ok(Some(value))
+            }
+            Err(error) => Err(name_folder(error, &self.home.dir)),
+        }
+    }
+
     /// The only way anything is saved. Gives back the number of the newest event, if
     /// there are new ones, for `News::tell` once the writer is free.
     fn commit(
@@ -791,6 +864,7 @@ impl Store {
             self.may_commit.store(false, Ordering::SeqCst);
             committed
         })?;
+        self.home.note_log();
         Ok(self.news.saved(newest))
     }
 
@@ -933,6 +1007,15 @@ fn at_one_moment<T>(
     // Never committed: dropping it just lets go of that moment.
     let moment = reader.transaction_with_behavior(TransactionBehavior::Deferred)?;
     f(&moment)
+}
+
+/// The connection, if nobody is using it at this moment.
+fn lock_now(conn: &Mutex<Connection>) -> Option<MutexGuard<'_, Connection>> {
+    match conn.try_lock() {
+        Ok(conn) => Some(conn),
+        Err(TryLockError::Poisoned(conn)) => Some(conn.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
 }
 
 fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {

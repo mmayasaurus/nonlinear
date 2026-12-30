@@ -20,7 +20,7 @@ use crate::backup_keep::take_away_copy;
 use crate::backup_make::{DATABASE, is_sound};
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, damaged, damaged_before_start, disk_words, is_damaged};
-use crate::files::make_folder;
+use crate::files::{make_folder, still_ours};
 use crate::guarded;
 use crate::home::{INDEX, JOURNAL, LOG};
 use crate::made_here::{has_all_it_had, is_only_ours, is_untouched, note_what_it_holds};
@@ -262,7 +262,7 @@ fn keep(home: &Home, untold: &[ToTell], at: &dyn Fn(Step)) -> Result<u64, Box<dy
     make_folder(&home.dir, &copies)?;
     // Its name is only safe from a power cut once the folder it is in is synced.
     sync_folder(&home.dir)?;
-    take_away_unfinished(&copies, true);
+    take_away_unfinished(&copies, true, &|| true);
     let (highest, mut numbers) = numbered(&copies, is_only_ours)?;
     if let Some(newest) = numbers.iter().max() {
         // A start that is refused later, as when its port is taken, leaves both files as
@@ -292,7 +292,7 @@ fn keep(home: &Home, untold: &[ToTell], at: &dyn Fn(Step)) -> Result<u64, Box<dy
     });
     if made.is_err() {
         // It may be what fills the disk.
-        let _ = take_away_copy(&partial);
+        let _ = take_away_copy(&partial, &|| true);
     }
     made?;
     numbers.push(number);
@@ -318,7 +318,7 @@ fn take_away_old(copies: &Path, number: u64, at: &dyn Fn(Step)) -> io::Result<()
     let going = unfinished_folder(copies)?;
     rename_in(copies, &old, &going)?;
     at(Step::OldOneHasNoNumber);
-    let gone = take_away_copy(&going);
+    let gone = take_away_copy(&going, &|| true);
     // As when somebody has locked a file in it. The number is only for a whole copy. What is
     // left of any other stays without one, and every start that makes a copy tries to clear it.
     if gone.is_err() && is_only_ours(&going, number) {
@@ -357,15 +357,26 @@ fn clear_what_was_left(home: &Home) {
     let copies = home.dir.join(COPIES);
     // No link is followed.
     if fs::symlink_metadata(&copies).is_ok_and(|found| found.is_dir()) {
-        take_away_unfinished(&copies, true);
+        take_away_unfinished(&copies, true, &|| true);
     }
 }
 
 /// Only in before-start can an unfinished folder have such a name. Elsewhere only
 /// files go: the text beside a second backup, or a copy begun before an upgrade.
-pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) -> bool {
+/// A folder with that name in the second backup folder may be a backup kept by hand.
+pub(crate) fn take_away_unfinished(
+    folder: &Path,
+    also_copies: bool,
+    keep_going: &dyn Fn() -> bool,
+) -> bool {
     let mut removed = false;
+    if !keep_going() {
+        return removed;
+    }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !keep_going() {
+            break;
+        }
         if !entry.file_name().to_str().is_some_and(is_unfinished) {
             continue;
         }
@@ -374,10 +385,10 @@ pub(crate) fn take_away_unfinished(folder: &Path, also_copies: bool) -> bool {
         removed |= match entry.file_type() {
             Ok(kind) if also_copies && kind.is_dir() => {
                 // A folder with anything else in it stays, even on success.
-                take_away_copy(&entry.path()).is_ok()
+                take_away_copy(&entry.path(), keep_going).is_ok()
                     && matches!(entry.path().try_exists(), Ok(false))
             }
-            Ok(kind) if kind.is_file() => fs::remove_file(entry.path()).is_ok(),
+            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()).is_ok(),
             _ => false,
         };
     }
@@ -438,13 +449,32 @@ pub(crate) fn beside_the_copies(dir: &Path, name: &str) -> Option<PathBuf> {
 /// A file beside the copies for the owner alone, which has no name of its own until all of
 /// it is safely on the disk. It goes by itself if it never gets one.
 pub(crate) fn unfinished(copies: &Path, what: &[u8]) -> io::Result<NamedTempFile> {
+    unfinished_while(copies, what, &|| true)
+}
+
+pub(crate) fn unfinished_while(
+    copies: &Path,
+    what: &[u8],
+    keep_going: &dyn Fn() -> bool,
+) -> io::Result<NamedTempFile> {
     let mut file = tempfile::Builder::new()
         .prefix(BEGUN)
         .rand_bytes(RANDOM)
         .permissions(Permissions::from_mode(0o600))
         .tempfile_in(copies)?;
-    file.write_all(what)?;
-    wait_for_the_disk(file.as_file())?;
+    // A second disk can go to sleep even while making the empty file.
+    let check = || {
+        keep_going()
+            .then_some(())
+            .ok_or_else(|| io::Error::from(ErrorKind::Interrupted))
+    };
+    still_ours(&mut file, &check)?;
+    let written = file.write_all(what);
+    still_ours(&mut file, &check)?;
+    written?;
+    let waited = wait_for_the_disk(file.as_file());
+    still_ours(&mut file, &check)?;
+    waited?;
     Ok(file)
 }
 
