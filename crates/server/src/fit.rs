@@ -388,7 +388,10 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
     let mut groups: Vec<(usize, usize)> = Vec::new();
     let mut anchors = BTreeMap::new();
     let mut bytes_left = MAX_TEXT;
-    let mut aliases = 0;
+    // A line like "%TAG ! long:" gives each "!" in the file a long name. No workflow needs one.
+    if file.lines().any(|line| line.starts_with('%')) {
+        return None;
+    }
     for item in Parser::new_from_str(file) {
         if Instant::now() >= until {
             return None;
@@ -409,10 +412,8 @@ fn checks_changes(file: &str, until: Instant) -> Option<bool> {
             }
             MappingStart(id, _) => (*id, 2 * 1024),
             SequenceStart(id, _) => (*id, 1024),
-            Alias(_) if aliases < 100 => {
-                aliases += 1;
-                (0, 0)
-            }
+            // It isn't followed here, so any number of them is fine. 0 stands for no anchor at all.
+            Alias(id) if *id != 0 => (0, 0),
             _ => return None,
         };
         if let Some((_, left)) = groups.last_mut() {
@@ -507,6 +508,14 @@ fn decoded_workflow_text_has_the_same_size_limit_as_the_file() {
 }
 
 #[test]
+fn many_jobs_can_share_what_an_anchor_names() {
+    let shared = "\n    - *step".repeat(500);
+    let file = format!("on: push\njobs:\n  one:\n    - &step {{run: test}}{shared}");
+    let until = Instant::now() + Watching::default().patience;
+    assert_eq!(checks_changes(&file, until), Some(true));
+}
+
+#[test]
 fn a_workflow_follows_an_event_alias_only_once() {
     for (events, expected) in [
         ("name: &n push\non: *n", Some(true)),
@@ -515,6 +524,10 @@ fn a_workflow_follows_an_event_alias_only_once() {
         ("events: &e [schedule]\non: *e", Some(false)),
         ("name: &n push\nevents: &e [*n]\non: *e", None),
         ("events: &e [*e]\non: *e", None),
+        ("on: &e [*e]", None),
+        ("--- &all\non: *all\npush: {}", None),
+        ("on: push\nenv: {a: *nobody}", None),
+        ("%TAG ! tag:long,2025:\n---\non: push", None),
     ] {
         let file = format!("{events}\njobs: {{}}");
         let until = Instant::now() + Watching::default().patience;
