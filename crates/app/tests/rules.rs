@@ -343,9 +343,9 @@ fn tauri_is_built_with_what_it_needs_and_no_more() {
 fn only_one_file_reaches_other_programs() {
     only_in("tauri_plugin_opener", &[("outside.rs", 1)]);
     only_in("rfd", &[("outside.rs", 3)]);
-    // The driver means the key with that name.
-    let keys = with("NSEventModifierFlags::Command")["trial.rs"];
-    only_in("Command", &[("trial.rs", keys)]);
+    // The key on the keyboard may have that name, but nothing that starts a program.
+    let key = with("NSEventModifierFlags::Command");
+    assert_eq!(with_word("Command"), key, "Command");
     for other in ["NSWorkspace", "NSTask", "posix_spawn", "execv", "execve"] {
         only_in(other, &[]);
     }

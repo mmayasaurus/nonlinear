@@ -29,6 +29,10 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
       now: event.timeStamp,
     })
   const onFirst = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented) {
+      begun.current = undefined
+      return
+    }
     if (isComposing(event) || begun.current === undefined) return
     const { does, took, begun: since } = read(event)
     // Anything else goes its usual way, and comes back here at the end of it.
@@ -43,9 +47,9 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
       begun.current = undefined
       return
     }
-    const { does, begun: since } = read(event)
+    const { does, took, begun: since } = read(event)
     begun.current = since
-    if (does && act(does)) event.preventDefault()
+    if (took || (does && act(does))) event.preventDefault()
   })
   useEffect(() => {
     const first = (event: KeyboardEvent) => {

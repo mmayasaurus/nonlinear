@@ -35,12 +35,12 @@ test('the panel gives the screen’s own actions first and has a way to search w
   if (!trash) throw new Error('There is no article for the trash.')
   function Screen({ here }: { here: boolean }) {
     const guide = useGuide({ to: 'nowhere', why: 'address' })
-    return <Panel guide={{ ...guide, article: here && trash ? { ...trash, keys: ['list'] } : undefined }} at={{}} />
+    return <Panel guide={{ ...guide, article: here && trash ? { ...trash, keys: ['anywhere', 'list'] } : undefined }} at={{}} />
   }
   const missing = renderToStaticMarkup(<Screen here={false} />)
   expect(missing).toContain('Search the guide')
   expect(missing).toContain('no article')
   const panel = renderToStaticMarkup(<Screen here />)
-  expect(panel).toMatch(/On this screen.*Trash.*What you can do here.*Bring something back.*Keys here.*<kbd>.*Related.*Claims/s)
+  expect(panel).toMatch(/On this screen.*Trash.*What you can do here.*Bring something back.*Keys here.*Open the guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
   expect(panel).not.toMatch(/Show me|Ask the guide|<img/)
 })

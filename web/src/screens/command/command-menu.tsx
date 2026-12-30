@@ -1,6 +1,7 @@
 import { use, useLayoutEffect, useRef, useState, type ContextType, type ReactNode, type RefObject } from 'react'
 import { MenuStateContext } from 'react-aria-components/Menu'
 import { setInteractionModality } from 'react-aria/useFocusVisible'
+import { articles } from '../../guide/articles.ts'
 import { Flag, flagKind, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { capsFor } from '../../keys.ts'
@@ -10,13 +11,14 @@ import { Found } from '../../parts/found.tsx'
 import { MOVES } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useVirtualLines } from '../../parts/lines.ts'
-import { MenuItem, MenuLines, MenuSection } from '../../parts/menu.tsx'
+import { MenuItem, MenuLines, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { hasWords } from '../../parts/plain.ts'
 import { isByWheel, MOVED, WHEELED } from '../../parts/press.ts'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { arrange, canDo, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
+import { findArticles, wordsOf } from '../guide/search.ts'
+import { arrange, canDo, fromTheGuide, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
 import { lineAt, useSteadyPress } from './steady-press.ts'
 import './command-menu.css'
 
@@ -40,6 +42,8 @@ export interface CommandMenuProps {
   onSearchEverything?: ((words: string) => void) | undefined
   onNewIssue?: ((title: string) => void) | undefined
   onShortcuts: () => void
+  /** Without this the menu doesn't offer articles from the guide. */
+  onGuide?: ((id?: string) => void) | undefined
 }
 
 /** Do something, or find an issue. */
@@ -53,7 +57,7 @@ export function CommandMenu(props: CommandMenuProps) {
 }
 
 /** It is there only while the menu is open, so it begins anew each time. */
-function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts }: CommandMenuProps) {
+function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts, onGuide }: CommandMenuProps) {
   const [typed, setTyped] = useState('')
   const [opened, setOpened] = useState(isWaiting ? undefined : groups)
   if (!opened && !isWaiting) setOpened(groups)
@@ -162,7 +166,11 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
             },
           }] : []),
         ]
-  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more)
+  const guide =
+    words === '' || !onGuide
+      ? []
+      : fromTheGuide(findArticles(articles, words, { inBody: false }).map((hit) => ({ ...hit, summary: wordsOf(hit.article).first })), onGuide)
+  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
   const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the
@@ -266,60 +274,78 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
             <span>
               <Keys press={['Enter']} /> Do it
             </span>
-            <Button
-              look="quiet"
-              size="small"
-              icon={<Keys press={capsFor('shortcuts')} />}
-              onPress={() => {
-                onClose()
-                onShortcuts()
-              }}
-            >
-              All shortcuts
-            </Button>
+            <span className="command-foot-actions">
+              <Button
+                look="quiet"
+                size="small"
+                icon={<Keys press={capsFor('shortcuts')} />}
+                onPress={() => {
+                  onClose()
+                  onShortcuts()
+                }}
+              >
+                All shortcuts
+              </Button>
+              {onGuide && (
+                <Button
+                  look="quiet"
+                  size="small"
+                  icon={<Keys press={capsFor('guide')} />}
+                  onPress={() => {
+                    onClose()
+                    onGuide()
+                  }}
+                >
+                  Guide
+                </Button>
+              )}
+            </span>
           </div>
         }
       >
-        {sections.map(({ title, icon, isQuiet, lines }) => (
-          <MenuSection key={title} {...(isQuiet ? { label: title } : { title, ...(icon && { icon }) })}>
-            {lines.map(({ id, command: one, issue }) =>
-              issue ? (
-                <MenuItem
-                  key={id}
-                  id={id}
-                  text={`${issue.id} ${issue.title}`}
-                  icon={
-                    <LineLead listRef={list}>
-                      <StatusMark kind={issue.status_kind} size={17} />
-                    </LineLead>
-                  }
-                  right={<About issue={issue} crew={crew} />}
-                  onAction={choose(id)}
-                >
-                  <span className="command-issue">
-                    <span className="command-id">
-                      <Found words={words}>{issue.id}</Found>
+        {sections.flatMap(({ title, icon, isQuiet, lines }, index) => {
+          const section = (
+            <MenuSection key={title} {...(isQuiet ? { label: title } : { title, ...(icon && { icon }) })}>
+              {lines.map(({ id, command: one, issue }) =>
+                issue ? (
+                  <MenuItem
+                    key={id}
+                    id={id}
+                    text={`${issue.id} ${issue.title}`}
+                    icon={
+                      <LineLead listRef={list}>
+                        <StatusMark kind={issue.status_kind} size={17} />
+                      </LineLead>
+                    }
+                    right={<About issue={issue} crew={crew} />}
+                    onAction={choose(id)}
+                  >
+                    <span className="command-issue">
+                      <span className="command-id">
+                        <Found words={words}>{issue.id}</Found>
+                      </span>
+                      <Title found={words}>{issue.title}</Title>
                     </span>
-                    <Title found={words}>{issue.title}</Title>
-                  </span>
-                </MenuItem>
-              ) : (
-                <MenuItem
-                  key={id}
-                  id={id}
-                  text={one.words}
-                  icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
-                  off={one.off}
-                  note={one.note}
-                  right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
-                  onAction={choose(id)}
-                >
-                  {title === 'Not there?' ? one.words : <Found words={words}>{one.words}</Found>}
-                </MenuItem>
-              ),
-            )}
-          </MenuSection>
-        ))}
+                  </MenuItem>
+                ) : (
+                  <MenuItem
+                    key={id}
+                    id={id}
+                    text={one.words}
+                    icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
+                    off={one.off}
+                    note={one.note}
+                    right={one.id === 'search-everything' ? 'Comments, files, shared brain' : one.caps && <Keys press={one.caps} />}
+                    onAction={choose(id)}
+                  >
+                    {title === 'Not there?' ? one.words : <Found words={words}>{one.words}</Found>}
+                  </MenuItem>
+                ),
+              )}
+            </MenuSection>
+          )
+          return title === 'From the guide' && index > 0 ? [<MenuRule key="guide-rule" />, section] : [section]
+        })}
       </MenuLines>
     </div>
   )

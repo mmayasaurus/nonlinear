@@ -711,11 +711,17 @@ fn key_event(name: &str, flags: NSEventModifierFlags, window: isize) -> Option<R
         "r" => ("r", 15),
         "w" => ("w", 13),
         "[" => ("[", 33),
+        "?" => ("?", 44),
         _ => return None,
     };
-    let text = NSString::from_str(text);
+    // With ⌘ the Mac gives the key as it is without Shift, and beside it the sign with Shift.
+    let (says, flags) = match name {
+        "?" => ("/", flags | NSEventModifierFlags::Shift),
+        _ => (text, flags),
+    };
+    let (says, text) = (NSString::from_str(says), NSString::from_str(text));
     NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-        NSEventType::KeyDown, NSPoint::new(0.0, 0.0), flags, 0.0, window, None, &text, &text,
+        NSEventType::KeyDown, NSPoint::new(0.0, 0.0), flags, 0.0, window, None, &says, &text,
         false, code,
     )
 }

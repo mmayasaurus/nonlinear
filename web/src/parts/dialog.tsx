@@ -77,7 +77,7 @@ export function Dialog({
   const restoreFocus = useFocusBack(isOpen, returnTo)
   return (
     <ModalOverlay
-      className="veil"
+      className={width <= 560 ? 'veil veil-narrow' : 'veil'}
       isDismissable={!stays}
       isOpen={isOpen}
       onOpenChange={(open) => {

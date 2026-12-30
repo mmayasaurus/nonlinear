@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
 import { expect, expectWellMade, looks, test } from './nonlinear.ts'
+import { file, there } from './real-parts.ts'
 import { expectNothingCutOff } from './well-made.ts'
 
 const sign = (page: Page) => page.getByRole('button', { name: 'Open guide for this screen' })
@@ -8,6 +9,15 @@ const panel = (page: Page) => page.getByRole('complementary', { name: 'Guide' })
 const search = (page: Page) => panel(page).getByLabel('Search the guide')
 const lead = (page: Page, detail: string) =>
   page.evaluate((path) => window.dispatchEvent(new CustomEvent('nonlinear:go', { detail: path })), detail)
+/** What a Mac web view actually sends for ⌘? (`⇧⌘/`). Returns whether the page prevented it. */
+const pressGuide = (page: Page, { repeat = false }: { repeat?: boolean } = {}) =>
+  page.evaluate((isRepeat) => {
+    const event = new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, repeat: isRepeat, bubbles: true, cancelable: true })
+    return !(document.activeElement ?? window).dispatchEvent(event)
+  }, repeat)
+/** The app's Help menu event. Returns whether the page took it (`preventDefault`). */
+const helpMenu = (page: Page, detail: { open: true } | null = null) =>
+  page.evaluate((given) => !window.dispatchEvent(new CustomEvent('nonlinear:guide', { cancelable: true, detail: given })), detail)
 
 test('only a press opens the guide, which follows the screen until another article is chosen', async ({ openWindow }) => {
   const page = await openWindow({ path: '/trash' })
@@ -82,6 +92,12 @@ test('the guide goes above a dialog without taking its focus or dismissing it', 
   const title = dialog.getByRole('textbox', { name: 'Title' })
   await expect(title).toBeFocused()
   await expect(guide).toHaveAttribute('data-react-aria-top-layer')
+  // With room for both, the dialog moves aside just far enough.
+  await page.setViewportSize({ width: 1200, height: 900 })
+  const start = (one: typeof guide) => one.evaluate((el) => el.getBoundingClientRect().left)
+  const end = await dialog.evaluate((el) => el.getBoundingClientRect().right)
+  // 16 px, and the line around the dialog.
+  expect(await start(guide) - end).toBe(17)
   await expect(guide).toContainText('no article')
   await search(page).fill('recover')
   await guide.getByRole('button', { name: /Bring something back/ }).click()
@@ -93,6 +109,30 @@ test('the guide goes above a dialog without taking its focus or dismissing it', 
   await guide.getByRole('button', { name: 'Close guide' }).click()
   await expect(title).toHaveValue('')
   await expect(dialog).toBeVisible()
+  // Opened by ⌘? or the Help menu over New issue, closing restores focus and caret position.
+  await title.fill('Dye the wool')
+  await title.evaluate((el) => { (el as HTMLTextAreaElement).setSelectionRange(3, 3) })
+  const caret = () => title.evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await caret()).toEqual([3, 3])
+  expect(await helpMenu(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(guide).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await caret()).toEqual([3, 3])
+  // The hand comes from elsewhere: what comes up under a pointer that rests takes no press at once.
+  await page.mouse.move(5, 5)
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await guide.getByRole('button', { name: 'Close guide' }).click()
+  await expect(guide).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await caret()).toEqual([3, 3])
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
   for (const [path, name] of [['/projects/new', 'Add a project'], ['/teams/new', 'Add a team']] as const) {
@@ -119,6 +159,118 @@ test('the guide is local, also in a backup after the server goes away', async ({
   await expect(panel(page).getByRole('heading', { name: 'Steps' })).toBeVisible()
   await expect(panel(page).locator('a[href="/new"], a[href$="/new"]')).toHaveCount(0)
   expect(requests).toEqual([])
+})
+
+test('⌘? and the Help menu toggle the guide, restore focus, and stay quiet behind menus', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/trash' })
+  const guide = panel(page)
+  await expect(sign(page)).toBeVisible()
+  await page.keyboard.press('?')
+  const list = page.getByRole('dialog', { name: 'Shortcuts' })
+  await expect(list).toBeVisible()
+  await expect(list.locator('.shortcuts-line', { hasText: 'Open the guide for this screen' }).locator('kbd')).toHaveText(['⌘', '?'])
+  await expect(list.getByText('Looking for how something works?')).toBeVisible()
+  await expect(list.getByText('Read in Docs')).toHaveCount(0)
+  await list.getByRole('button', { name: 'Open the guide' }).click()
+  await expect(list).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  // ⌘? works while typing in the guide, and closes it.
+  await search(page).focus()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  // After ⌘? twice from a field, focus returns there so typing goes to the field, not the page.
+  await lead(page, '/search')
+  const find = page.getByRole('searchbox', { name: 'Search everything' })
+  await expect(find).toBeFocused()
+  await page.keyboard.type('wool')
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  // Held down, repeats are prevented without toggling the guide.
+  expect(await pressGuide(page, { repeat: true })).toBe(true)
+  await expect(guide).toBeVisible()
+  // Help menu "open" (when showing a hidden window) leaves an already-open guide open.
+  expect(await helpMenu(page, { open: true })).toBe(true)
+  await expect(guide).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(find).toBeFocused()
+  await page.keyboard.press('c')
+  await expect(find).toHaveValue('woolc')
+  await expect(page.getByRole('dialog', { name: 'New issue' })).toHaveCount(0)
+  // The Help menu toggles it, and does nothing behind another menu.
+  expect(await helpMenu(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  expect(await helpMenu(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  await expect(page.getByRole('menu', { name: 'Test, go to another team' })).toBeVisible()
+  expect(await helpMenu(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  // An in-place field stays open across ⌘? twice, keeps its caret, and saves when left elsewhere.
+  const id = await file(nonlinear.call, 'Dye the wool')
+  await lead(page, `/issue/${id}`)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Dye the wool' }).click()
+  const title = page.getByRole('textbox', { name: 'Title' })
+  await expect(title).toBeFocused()
+  await title.evaluate((el) => { (el as HTMLTextAreaElement).setSelectionRange(3, 3) })
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await expect(title).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await title.evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([3, 3])
+  await page.keyboard.press('c')
+  await expect(title).toHaveValue('Dyec the wool')
+  await expect(page.getByRole('dialog', { name: 'New issue' })).toHaveCount(0)
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await lead(page, '/trash')
+  await expect.poll(async () => (await there(nonlinear, id)).title).toBe('Dyec the wool')
+})
+
+test('⌘K opens the guide for this screen and lists From the guide last', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/trash' })
+  const guide = panel(page)
+  const menu = page.getByRole('dialog', { name: 'Command menu' })
+  await expect(sign(page)).toBeVisible()
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Open the guide for this screen/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  // Choosing this screen's own article from ⌘K keeps following the screen, with no Back row.
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  await page.keyboard.type('trash')
+  const trashGroup = menu.getByRole('group').last()
+  await expect(trashGroup.getByRole('presentation').first()).toHaveText('From the guide')
+  await trashGroup.getByRole('menuitem', { name: /^Trash/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  await expect(guide.getByRole('button', { name: 'Back to Trash' })).toHaveCount(0)
+  await lead(page, '/preferences')
+  await expect(guide).toContainText('no article')
+  await lead(page, '/trash')
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  await page.keyboard.type('recover')
+  const lastGroup = menu.getByRole('group').last()
+  await expect(lastGroup.getByRole('presentation').first()).toHaveText('From the guide')
+  await lastGroup.getByRole('menuitem', { name: /Bring something back from the trash/ }).click()
+  await expect(menu).toHaveCount(0)
+  const article = guide.getByRole('heading', { name: 'Bring something back from the trash', exact: true })
+  await expect(article).toBeFocused()
+  // Asked for again behind ⌘K, the article stays, and ⌘? closes the guide and not the menu.
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  expect(await helpMenu(page, { open: true })).toBe(true)
+  await expect(article).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(menu).toBeVisible()
 })
 
 for (const { name, ...look } of looks) {
