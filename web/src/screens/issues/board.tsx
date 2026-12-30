@@ -470,7 +470,6 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
       if (isFirst) setSaid(`${from.row.id} can’t go there.`)
       return
     }
-    setAsking(null)
     inHand.current = next
     hand.onCarry(next)
     const count = hand.groups.find(({ id }) => id === next.to)?.rows.filter(({ id }) => id !== next.row.id).length ?? 0
@@ -605,6 +604,8 @@ function useCarrying({ hand, whyNoMove, props, focusOn, isInSight }: CarryingPro
       if (!way || id === undefined) return false
       event.preventDefault()
       event.stopPropagation()
+      // The question about the last move is on its way, and has the keys once it is there.
+      if (asking) return true
       const card = isOn ? pickUp(hand.groups, id, 'keys') : null
       if (card) move(card, way, true, event.repeat)
       else if (!isOn && !event.repeat) sayWhy(whyNoMove ?? (hand && orderWhy(hand.sortBy)))

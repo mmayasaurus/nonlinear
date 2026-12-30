@@ -243,6 +243,16 @@ test.describe('the list and the board', () => {
     await seen(page)
     await row(page, first).focus()
     await page.keyboard.press('Alt+ArrowLeft')
+    // Until the question is there, another move doesn't take it away. It comes within milliseconds.
+    await page.evaluate(async (id) => {
+      const press = (key: string, type: string) => document.activeElement?.dispatchEvent(new KeyboardEvent(type, { key, altKey: key !== 'Alt', bubbles: true, cancelable: true }))
+      for (const end = performance.now() + 700; performance.now() < end && !document.querySelector('[role=dialog]');) {
+        document.querySelector<HTMLElement>(`[data-column] [data-issue="${id}"]`)?.focus()
+        press('ArrowRight', 'keydown')
+        press('Alt', 'keyup')
+        await new Promise((go) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = go; port2.postMessage(0) })
+      }
+    }, first)
     await expect(ask).toBeVisible()
     await seen(page)
     await expect(ask).toBeFocused()
