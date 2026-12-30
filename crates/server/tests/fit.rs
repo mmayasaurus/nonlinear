@@ -5,8 +5,14 @@ mod common;
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::open::{Open, Sender, until};
+use nonlinear_core::testing::stand_in;
 use std::process::{Command, Stdio};
+use tempfile::TempDir;
 
 use common::{Agent, Server, talking};
 use serde_json::{Value, json};
@@ -85,10 +91,7 @@ async fn each_point_is_there_not_there_or_not_known() {
         ("src/tests/smoke.rs", "#[test] fn it_works() {}"),
         ("package.json", r#"{"scripts":{"build":"touch ran"}}"#),
         ("AGENTS.md", "outside words"),
-        (
-            ".github/workflows/checks.yml",
-            "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test",
-        ),
+        (".github/workflows/checks.yml", CHECK),
         (".nonlinear/ready.json", r#"{"v":1,"ready":["touch ran"]}"#),
     ] {
         let path = tree.join(file);
@@ -179,7 +182,7 @@ async fn it_changes_no_file() {
     let head = commit(&tree);
     fs::write(tree.join("AGENTS.md"), "still writing").unwrap();
     let script = tree.join("monitor");
-    nonlinear_core::testing::stand_in(&script, "touch ran");
+    stand_in(&script, "touch ran");
     let config = tree.join(".git/config");
     let mut setup = fs::read_to_string(&config).unwrap();
     setup.push_str("[include]\npath = ../other\n");
@@ -245,21 +248,24 @@ async fn a_link_or_an_unreadable_file_is_not_a_no() {
     let tree = s.folder("tree");
     git(&tree, &["init", "-q"]);
     let outside = s.folder("outside");
-    fs::write(outside.join("ready.json"), "outside words").unwrap();
-    for name in [".nonlinear", ".github", "AGENTS.md"] {
-        std::os::unix::fs::symlink(&outside, tree.join(name)).unwrap();
-    }
+    fs::write(outside.join("ready.json"), r#"{"v":1,"ready":["one"]}"#).unwrap();
+    fs::create_dir(outside.join("workflows")).unwrap();
+    fs::write(outside.join("workflows/ci.yml"), CHECK).unwrap();
+    fs::write(outside.join("guide"), "A real guide").unwrap();
+    symlink(&outside, tree.join(".nonlinear")).unwrap();
+    symlink(&outside, tree.join(".github")).unwrap();
+    symlink(outside.join("guide"), tree.join("AGENTS.md")).unwrap();
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
     fs::write(
         tree.join("package.json"),
         r#"{"scripts":{"build":"outside words"}}"#,
     )
     .unwrap();
     let head = commit(&tree);
-    let hash = git(&tree, &["rev-parse", "HEAD:package.json"]);
-    let blob = tree.join(".git/objects").join(&hash[..2]).join(&hash[2..]);
-    fs::rename(blob, outside.join("blob")).unwrap();
+    hide_blob(&tree, "package.json");
     let answer = look(&s, &who, &tree).await;
     assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "tests")["there"], true);
     for what in [
         "a_ready_file",
         "a_guide_for_agents",
@@ -300,7 +306,7 @@ async fn a_test_after_fifty_thousand_files_is_seen() {
 
 #[test]
 fn a_readme_in_tests_and_an_empty_guide_are_not_evidence() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let dir = TempDir::new().unwrap();
     let tree = dir.path();
     git(tree, &["init", "-q"]);
     fs::create_dir(tree.join("tests")).unwrap();
@@ -310,8 +316,11 @@ fn a_readme_in_tests_and_an_empty_guide_are_not_evidence() {
     fs::write(tree.join("AGENTS.md"), "  \n").unwrap();
     fs::create_dir(tree.join(".nonlinear")).unwrap();
     fs::write(tree.join(".nonlinear/ready.json"), "not json").unwrap();
-    commit(tree);
+    fs::write(tree.join("Cargo.toml"), "[package]\nname = 'one'").unwrap();
+    let head = commit(tree);
     let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "one_command_builds")["there"], true);
     let seen = [
         "tests",
         "a_guide_for_agents",
@@ -319,12 +328,12 @@ fn a_readme_in_tests_and_an_empty_guide_are_not_evidence() {
         "checks_on_github",
     ]
     .map(|what| point(&answer, what)["there"].clone());
-    assert_eq!(seen, [Value::Null, Value::Null, Value::Null, Value::Null]);
+    assert_eq!(seen, [Value::Null, Value::Null, Value::Null, json!(false)]);
 }
 
 #[test]
 fn a_build_can_be_declared_without_a_package_script() {
-    let dir = tempfile::TempDir::new().unwrap();
+    let dir = TempDir::new().unwrap();
     let tree = dir.path();
     git(tree, &["init", "-q"]);
     fs::write(
@@ -337,4 +346,364 @@ fn a_build_can_be_declared_without_a_package_script() {
     commit(tree);
     let answer = json!(nonlinear_server::fit::look(tree));
     assert_eq!(point(&answer, "one_command_builds")["there"], true);
+}
+
+const CHECK: &str =
+    "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test";
+
+fn hide_blob(tree: &Path, name: &str) {
+    let hash = git(tree, &["rev-parse", &format!("HEAD:{name}")]);
+    let blob = tree.join(".git/objects").join(&hash[..2]).join(&hash[2..]);
+    fs::rename(blob, tree.join(&hash)).unwrap();
+}
+
+#[test]
+fn a_missing_blob_is_unknown_and_keeps_the_other_answers() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A real guide").unwrap();
+    fs::write(tree.join("one.test.ts"), "test()").unwrap();
+    fs::create_dir_all(tree.join(".github/workflows")).unwrap();
+    fs::write(tree.join(".github/workflows/ci.yml"), CHECK).unwrap();
+    fs::create_dir(tree.join(".nonlinear")).unwrap();
+    fs::write(
+        tree.join(".nonlinear/ready.json"),
+        r#"{"v":1,"ready":["one"]}"#,
+    )
+    .unwrap();
+    let head = commit(tree);
+    for name in [
+        "AGENTS.md",
+        ".github/workflows/ci.yml",
+        ".nonlinear/ready.json",
+    ] {
+        hide_blob(tree, name);
+    }
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "tests")["there"], true);
+    for what in ["a_guide_for_agents", "a_ready_file", "checks_on_github"] {
+        assert_eq!(point(&answer, what)["there"], Value::Null, "{what}");
+    }
+}
+
+#[test]
+fn a_replacement_cannot_change_the_commit_we_report() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let empty = commit(tree);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    git(tree, &["replace", &head, &empty]);
+    assert!(git(tree, &["ls-tree", "HEAD"]).is_empty());
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], true);
+}
+
+#[test]
+fn a_missing_guide_never_starts_a_fetch() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    hide_blob(tree, "AGENTS.md");
+    let fetch = tree.join("fetch");
+    let ran = tree.join("ran");
+    stand_in(&fetch, &format!("touch '{}'\nexit 1", ran.display()));
+    for (key, value) in [
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", tree.to_str().unwrap()),
+        ("remote.origin.uploadpack", fetch.to_str().unwrap()),
+        ("protocol.file.allow", "always"),
+    ] {
+        git(tree, &["config", key, value]);
+    }
+    let answer = json!(nonlinear_server::fit::look(tree));
+    assert!(!ran.exists());
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], Value::Null);
+}
+
+#[test]
+fn every_git_read_has_its_own_settings_and_both_fetch_guards() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    let head = commit(tree);
+    let script = tree.join("ask");
+    stand_in(
+        &script,
+        r#"
+        [ "$GIT_CONFIG_GLOBAL" = /dev/null ] || exit 1
+        [ "$GIT_CONFIG_SYSTEM" = /dev/null ] || exit 1
+        [ "$GIT_NO_LAZY_FETCH" = 1 ] || exit 1
+        [ "$GIT_ALLOW_PROTOCOL" = none ] || exit 1
+        exec git "$@"
+    "#,
+    );
+    let s = Open::with(|settings| settings.watching.git = script);
+    let answer = s.asks(&json!({"fit":{"folder":tree}})).ok();
+    assert_eq!(answer["commit"], head);
+    assert_eq!(point(&answer, "a_guide_for_agents")["there"], true);
+}
+
+#[test]
+fn a_test_script_must_do_more_than_print_an_error() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    for (script, expected) in [
+        (r#"echo "Error: no test specified" && exit 1"#, Value::Null),
+        ("echo 'NO TEST SPECIFIED' && exit 1", Value::Null),
+        ("  printf 'later' ; exit 2  ", Value::Null),
+        ("echo 'later' && exit 1", Value::Null),
+        ("echo 'later'; exit 1;", Value::Null),
+        ("printf 'later'\nexit 1", Value::Null),
+        ("echo testing && npm run unit", json!(true)),
+        ("node --test", json!(true)),
+    ] {
+        let package = json!({"scripts":{"test":script}});
+        fs::write(tree.join("package.json"), package.to_string()).unwrap();
+        let head = commit(tree);
+        let report = json!(nonlinear_server::fit::look(tree));
+        assert_eq!(report["commit"], head);
+        assert_eq!(point(&report, "tests")["there"], expected, "{script}");
+    }
+}
+
+#[test]
+fn a_link_with_a_slash_or_a_dot_still_leads_outside() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path().join("tree");
+    fs::create_dir(&tree).unwrap();
+    git(&tree, &["init", "-q"]);
+    commit(&tree);
+    symlink(&tree, dir.path().join("link")).unwrap();
+    for path in ["link/", "link/.", "link", "tree/../tree"] {
+        let report = nonlinear_server::fit::look(&dir.path().join(path));
+        assert!(report.commit.is_empty(), "{path}");
+        assert!(report.points.iter().all(|p| p.there.is_none()));
+    }
+}
+
+fn checks(tree: &Path) -> Value {
+    let report = json!(nonlinear_server::fit::look(tree));
+    assert_eq!(report["commit"], git(tree, &["rev-parse", "HEAD"]));
+    point(&report, "checks_on_github")["there"].clone()
+}
+
+#[test]
+fn only_workflows_on_push_or_pull_request_count() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for (on, expected) in [
+        ("on: workflow_dispatch # push", false),
+        ("# on: push\non: schedule", false),
+        ("on:\n  workflow_dispatch:\n    inputs:\n      push:", false),
+        ("on: [workflow_dispatch, 'pull_request']", true),
+        ("on: [workflow_dispatch,\n  push]", true),
+        ("\"on\":\n  'push':\n    branches: [main]", true),
+        ("on:\n  - pull_request", true),
+        ("on: { push: {branches: [main]} }", true),
+    ] {
+        let body = format!("{on}\n'jobs':\n  check:\n    steps:\n      - run: echo push");
+        fs::write(flows.join("one.yaml"), body).unwrap();
+        commit(tree);
+        assert_eq!(checks(tree), expected, "{on}");
+    }
+}
+
+#[test]
+fn a_later_check_counts_after_a_link_and_an_unreadable_workflow() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    symlink("elsewhere", flows.join("a.yml")).unwrap();
+    fs::write(flows.join("b.yml"), "on: workflow_dispatch\njobs: {}").unwrap();
+    fs::write(flows.join("c.yml"), "missing").unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), Value::Null);
+    fs::write(flows.join("d.yml"), CHECK).unwrap();
+    commit(tree);
+    hide_blob(tree, ".github/workflows/c.yml");
+    assert_eq!(checks(tree), true);
+}
+
+#[test]
+fn sixteen_workflows_without_an_answer_leave_the_next_one_unknown() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let flows = tree.join(".github/workflows");
+    fs::create_dir_all(&flows).unwrap();
+    for n in 1..=16 {
+        fs::write(
+            flows.join(format!("{n:02}.yml")),
+            "on: workflow_dispatch\njobs: {}",
+        )
+        .unwrap();
+    }
+    commit(tree);
+    assert_eq!(checks(tree), false);
+    fs::write(flows.join("17.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), Value::Null);
+    symlink("elsewhere", flows.join("00.yml")).unwrap();
+    fs::write(flows.join("16.yml"), CHECK).unwrap();
+    commit(tree);
+    assert_eq!(checks(tree), true);
+}
+
+#[test]
+fn one_deadline_keeps_what_was_found_and_starts_no_more_git() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    fs::write(tree.join("AGENTS.md"), "A guide").unwrap();
+    fs::write(tree.join("Cargo.toml"), "[package]").unwrap();
+    fs::write(tree.join("package.json"), r#"{"scripts":{"test":"test"}}"#).unwrap();
+    let head = commit(tree);
+    let script = tree.join("slow");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!(
+            r#"
+        case " $* " in
+          *" cat-file "*)
+            echo file >> '{0}'
+            case $(wc -l < '{0}') in
+              *1) sleep 0.6 ;;
+              *2) sleep 1.8 ;;
+            esac ;;
+        esac
+        exec git "$@"
+    "#,
+            asked.display()
+        ),
+    );
+    let s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(2);
+    });
+    let start = Instant::now();
+    let report = s.asks(&json!({"fit":{"folder":tree}})).ok();
+    assert!(start.elapsed() < Duration::from_secs(4));
+    assert_eq!(report["commit"], head);
+    assert_eq!(point(&report, "a_guide_for_agents")["there"], true);
+    assert_eq!(point(&report, "one_command_builds")["there"], Value::Null);
+    assert_eq!(point(&report, "tests")["there"], Value::Null);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(fs::read_to_string(asked).unwrap(), "file\nfile\n");
+}
+
+#[test]
+fn two_looks_at_a_stalled_folder_start_only_one_worker() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("echo asked >> '{}'\nexec sleep 6", asked.display()),
+    );
+    let s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(2);
+    });
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| s.asks(&json!({"fit":{"folder":tree}})).ok());
+        until("the look to start", || asked.exists());
+        let next = s.asks(&json!({"fit":{"folder":tree.join(".")}})).ok();
+        assert_eq!(next["commit"], "");
+        assert_eq!(first.join().unwrap()["commit"], "");
+        assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
+    });
+}
+
+#[test]
+fn quit_does_not_wait_for_a_look() {
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("touch '{}'\nexec sleep 6", asked.display()),
+    );
+    let mut s = Open::with(|settings| {
+        settings.watching.git = script;
+        settings.grace = Duration::from_secs(12);
+    });
+    let key = s.key.clone();
+    let page = Sender {
+        port: s.port,
+        key: &key,
+        is_page: true,
+    };
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| page.asks(&json!({"fit":{"folder":tree}})));
+        until("the look to start", || asked.exists());
+        let elapsed = s.stop();
+        first.join().unwrap().refused(503);
+        assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+    });
+}
+
+#[tokio::test]
+async fn the_window_can_time_out_while_the_worker_is_still_stuck() {
+    use nonlinear_server::{StandIn, Window};
+    use nonlinear_wire::CopyKind;
+    use std::sync::Arc;
+
+    let dir = TempDir::new().unwrap();
+    let tree = dir.path();
+    git(tree, &["init", "-q"]);
+    let script = tree.join("waiting");
+    let asked = tree.join("asked");
+    stand_in(
+        &script,
+        &format!("echo asked >> '{}'\nexec sleep 5", asked.display()),
+    );
+    let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = window.key.clone();
+    let s = Server::with(|settings| {
+        settings.window = Some(window);
+        settings.watching.git = script;
+        settings.watching.patience = Duration::from_secs(30);
+    });
+    let who = Agent { key, ..s.owner() };
+    let first = look(&s, &who, tree);
+    tokio::pin!(first);
+    while !asked.exists() {
+        tokio::select! {
+            _ = &mut first => panic!("the look ended before git was asked"),
+            () = tokio::time::sleep(Duration::from_millis(10)) => {}
+        }
+    }
+    // Advance only the window's clock. The worker still waits on the real disk.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(31)).await;
+    let answer = tokio::time::timeout(Duration::from_secs(1), first)
+        .await
+        .unwrap();
+    assert_eq!(answer["commit"], "");
+    tokio::time::resume();
+    let next = look(&s, &who, tree).await;
+    assert_eq!(next["commit"], "");
+    assert_eq!(fs::read_to_string(asked).unwrap(), "asked\n");
 }

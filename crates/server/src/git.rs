@@ -154,20 +154,25 @@ impl Git<'_> {
     }
 
     /// Only built-in questions about a commit, with no filters or replacement objects.
-    pub(crate) fn read(&self, args: &[&str], limit: u64) -> Option<Vec<u8>> {
+    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
         let mut command = self.guarded();
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
             .args(["--no-pager", "--no-replace-objects"])
             .args(args);
-        self.run(command, None, limit).ok()
+        self.run(command, None, limit, until).ok()
     }
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that
     /// it ignores.
     fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
-        self.run(self.command(by), Some(question), u64::MAX)
+        self.run(
+            self.command(by),
+            Some(question),
+            u64::MAX,
+            Instant::now() + self.patience,
+        )
     }
 
     fn run(
@@ -175,9 +180,12 @@ impl Git<'_> {
         mut command: Command,
         question: Option<Vec<u8>>,
         limit: u64,
+        until: Instant,
     ) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
-        let until = Instant::now() + self.patience;
+        if Instant::now() >= until {
+            return Err(NoAnswer::Silent);
+        }
         let mut git = Running(command.spawn().map_err(silent)?);
         let (Some(mut to), Some(from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
             return Err(NoAnswer::Silent);
@@ -200,7 +208,8 @@ impl Git<'_> {
             let _ = said.send(from.read_to_end(&mut all).map(|_| all));
         };
         named().spawn(take).map_err(silent)?;
-        let Ok(Ok(answer)) = answer.recv_timeout(self.patience) else {
+        let Ok(Ok(answer)) = answer.recv_timeout(until.saturating_duration_since(Instant::now()))
+        else {
             return Err(NoAnswer::Silent);
         };
         if answer.len() as u64 > limit {
