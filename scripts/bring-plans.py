@@ -4,13 +4,15 @@ one, an issue for each task that isn't finished, what waits for what, and what o
 decide.
 
     scripts/bring-plans.py                 print all of it. Nothing is asked and nothing changed
-    scripts/bring-plans.py --projects      the names and goals of the projects, to copy
+    scripts/bring-plans.py --projects      the names and goals of the projects, to paste into "Add a project"
     scripts/bring-plans.py --check         only what is wrong in the plans and the two lists
     scripts/bring-plans.py --look          compare with the board, and say what --do would do
     scripts/bring-plans.py --do            do it
 
     --only NAME      this project only. Repeat it for each
     --no-questions   ask the owner nothing yet. A later run without this asks what is missing
+    --in-turn        ask the owner only what holds up an issue that could begin now. A later run
+                     asks the next ones, once what their issues wait for is finished
     --team PREFIX    the team, if the projects of several teams have the same names
     --non PATH       the program `non`, if it isn't the one that the shell finds
     --plans FOLDER   another folder with plans
@@ -626,6 +628,11 @@ class Issue:
         if self.begun:
             pulls, missing = self.begun
             said += ["", f"It is begun{f' ({pulls})' if pulls else ''}. Still missing: {missing}"]
+        if self.questions:
+            # Also for a question that isn't asked yet, or somebody could begin without the answer.
+            said += ["", "The owner decides first, so don't begin without an answer:"]
+            said += [f"- {question['question']}" for question in self.questions]
+            said += ["If nobody has asked that here yet, this does: `scripts/bring-plans.py --do --in-turn`"]
         return "\n".join(said)
 
 
@@ -880,8 +887,8 @@ class Board:
                 there.setdefault(one["name"], []).append(one)
         missing = [name for name in names if name not in there]
         if missing:
-            raise Wrong("These projects aren't there, so nothing was added. Only the owner can make them, with "
-                        "\"New project\" in the window. Their goals: --projects\n  " + "\n  ".join(missing))
+            raise Wrong("These projects aren't there, so nothing was added. Only the owner can make them: "
+                        "\"Add a project\" in the window takes the whole list that --projects prints.\n  " + "\n  ".join(missing))
         # Also those that aren't brought now: what is brought can wait for an issue of theirs.
         teams = {name: {one["team"] for one in there.get(name, [])} for name, *_ in PROJECTS}
         several = [name for name in teams if len(teams[name]) > 1]
@@ -922,8 +929,8 @@ OVER = ("done", "canceled", "duplicate")  # The kinds of status in which an issu
 class Bringing:
     """Compares the plans with the board, and makes the one like the other."""
 
-    def __init__(self, all_of_it, board, names, team, really):
-        self.all, self.board, self.really = all_of_it, board, really
+    def __init__(self, all_of_it, board, names, team, really, asks="all"):
+        self.all, self.board, self.really, self.asks = all_of_it, board, really, asks
         self.projects = board.projects(names, team)
         self.ids = board.brought(team)
         self.missing = set()  # Tasks that this run couldn't add, and what waits for them.
@@ -1054,8 +1061,18 @@ class Bringing:
             self.ids[issue.key] = (identity, "", "")
             self.say(f"new      {identity}  {issue.title}  ({issue.key}){later}")
         self.did["new"] += 1
-        for question in issue.questions:
+        for question in issue.questions if self.is_time(issue) else []:
             self.question(issue, question)
+
+    def is_time(self, issue, view=None):
+        """Whether the owner is asked now what this issue needs."""
+        if self.asks != "in turn" or not issue.questions:
+            return self.asks != "none"
+        if any(key in self.all.issues and key not in self.ids for key in issue.waits):
+            return False
+        if view is None and not self.really:
+            return not any(key in self.all.issues for key in issue.waits)
+        return not (view or self.board.ask("view", self.ids[issue.key][0]))["blocked_by"]
 
     def question(self, issue, question):
         if self.really:
@@ -1108,7 +1125,7 @@ class Bringing:
         if view["status_kind"] in OVER:
             return  # It is over, whatever the plan says since.
         for question in issue.questions:
-            if not was_asked(question, view["asks"]):
+            if not was_asked(question, view["asks"]) and self.is_time(issue, view):
                 self.question(issue, question)
         if same:
             return
@@ -1170,7 +1187,7 @@ def print_projects(all_of_it, names):
     for name in names:
         here = [issue for issue in all_of_it.issues.values() if issue.project == name]
         if here:
-            print(f"{name}\n{all_of_it.goals[name]}\n({len(here)} issues)\n")
+            print(f"{name}\n{all_of_it.goals[name]}\n")
 
 
 def print_issue(all_of_it, issue):
@@ -1201,7 +1218,9 @@ def main(given):
     what.add_argument("--look", action="store_true")
     what.add_argument("--do", action="store_true")
     parser.add_argument("--only", action="append", metavar="NAME")
-    parser.add_argument("--no-questions", action="store_true")
+    asks = parser.add_mutually_exclusive_group()
+    asks.add_argument("--no-questions", action="store_const", const="none", dest="asks", default="all")
+    asks.add_argument("--in-turn", action="store_const", const="in turn", dest="asks")
     parser.add_argument("--team", metavar="PREFIX")
     parser.add_argument("--non", default="non", metavar="PATH")
     parser.add_argument("--plans", default=str(HERE / PLANS), metavar="FOLDER")
@@ -1212,9 +1231,6 @@ def main(given):
         for name in asked.only or []:
             if name not in names:
                 raise Wrong(f"There is no project \"{name}\" in this script. All of them: --projects")
-        if asked.no_questions:
-            for issue in all_of_it.issues.values():
-                issue.questions = []
         with_issues = {issue.project for issue in all_of_it.issues.values()}
         names = [name for name in names if name in with_issues and (not asked.only or name in asked.only)]
         if asked.projects:
@@ -1225,7 +1241,7 @@ def main(given):
             if asked.do and not os.environ.get("NONLINEAR_AGENT"):
                 raise Wrong("Say which agent of the crew files the issues: NONLINEAR_AGENT=its name. It has to be "
                             "on shift. Nothing was added.")
-            Bringing(all_of_it, Board(asked.non), names, asked.team, asked.do).run()
+            Bringing(all_of_it, Board(asked.non), names, asked.team, asked.do, asked.asks).run()
             return 0
         elif not asked.check:
             for issue in all_of_it.issues.values():
