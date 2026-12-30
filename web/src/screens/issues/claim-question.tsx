@@ -85,7 +85,8 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
           count={asked.edits.length}
           on={asked.on}
           onAnswer={(isYes) => {
-            setAsked(null)
+            // The old popup can close after its row went and the question was asked anew.
+            setAsked((now) => now === asked ? null : now)
             if (isYes) (asked.send ?? onEdit)(confirmed(edits, ends))
           }}
         />

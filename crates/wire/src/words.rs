@@ -74,3 +74,12 @@ impl Handoff {
         }
     }
 }
+
+/// The reason given on both a claim and a request for work.
+pub fn waiting_for_owner(waiting: u32) -> String {
+    match waiting {
+        0 => "The owner has paused new work.".into(),
+        1 => "1 thing waits for the owner.".into(),
+        n => format!("{n} things wait for the owner."),
+    }
+}

@@ -47,3 +47,12 @@ test('a label or a project with another name makes a card look different, as far
   // A color takes no room.
   expect(look({ labels: known.labels.map((one) => ({ ...one, color: '#123456' })) })).toBe(look())
 })
+
+test('a card that moved on for the third time says so, and that can make it higher', () => {
+  const [card] = madeUp
+  if (!card) throw new Error('Nothing is made up.')
+  const look = (times?: number) => cardLook(card, { show: usual, known, movedOn: new Map(times === undefined ? [] : [[card.id, times]]) })
+  expect(look(2)).toBe(look())
+  expect(look(3)).not.toBe(look())
+  expect(look(4)).not.toBe(look(3))
+})

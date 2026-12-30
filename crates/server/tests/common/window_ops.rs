@@ -208,6 +208,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
             text: word.into(),

@@ -8,12 +8,9 @@ use std::thread;
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{
-    PlaceKind as Kind, Placed, SecondFolder, Store, look_at_place, name_of_place,
-};
+use nonlinear_core::{Placed, SecondFolder, Store, look_at_place, name_of_place};
 use nonlinear_wire::{
-    BackupsView, BeforeGoingBack, Cloud, FromBefore, Leftover, PlaceKind, PlaceState, SecondPlace,
-    Since,
+    BackupsView, BeforeGoingBack, Cloud, FromBefore, Leftover, PlaceState, SecondPlace, Since,
 };
 
 use crate::desk::Desk;
@@ -119,7 +116,7 @@ fn second_place(second: SecondFolder, data: PathBuf, cloud: Option<PathBuf>) -> 
         None => name_of_place(&second.chosen, cloud.as_deref()),
     };
     SecondPlace {
-        kind: kind_of(kind),
+        kind,
         name,
         // What its disk says counts for more than what was noted when it was last there.
         last_copy: placed.and_then(|placed| placed.newest).or(second.last_copy),
@@ -168,7 +165,7 @@ fn look_at_with(
         _ => PlaceState::Away,
     };
     SecondPlace {
-        kind: kind_of(kind),
+        kind,
         name,
         folder: folder.to_owned(),
         last_copy: None,
@@ -194,14 +191,6 @@ fn a_disk_that_never_answers_doesnt_hold_the_data_folder() {
     drop(store.close().unwrap());
     let _home = nonlinear_core::Home::open(b.dir.path()).unwrap();
     release.send(()).unwrap();
-}
-
-fn kind_of(kind: Kind) -> PlaceKind {
-    match kind {
-        Kind::Cloud => PlaceKind::Cloud,
-        Kind::Disk => PlaceKind::Disk,
-        Kind::Folder => PlaceKind::Folder,
-    }
 }
 
 /// What the owner has to know before Nonlinear goes back to a backup.
