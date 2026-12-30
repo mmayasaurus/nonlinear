@@ -702,7 +702,7 @@ fn ask_until(
             thread::sleep(PAUSE);
         }
     };
-    if out.is_too_long || err.is_too_long {
+    if !answered && (out.is_too_long || err.is_too_long) {
         // The first part of it could say something that the rest takes back.
         return Ok(Said::default());
     }

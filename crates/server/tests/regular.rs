@@ -517,7 +517,7 @@ fn cut_off(clock: &Arc<Trap>) -> (TempDir, Arc<Store>) {
     for name in ["nonlinear.db", "nonlinear.db-wal"] {
         fs::copy(first.dir.path().join("data").join(name), data.join(name)).unwrap();
     }
-    fs::write(data.join("server.json"), "{}").unwrap();
+    fs::write(data.join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
     assert!(store.found().cut_off);
     (dir, Arc::new(store))
