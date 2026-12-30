@@ -207,10 +207,12 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     change(false, true)
   })
   /** React Aria gives the focus back with the next picture. If the button went too, a window around it
-      could take the focus for itself before that, and would keep it. */
-  const giveBack = useEffectEvent(() => {
-    if (!returnTo || document.activeElement !== document.body) return
-    const to = restoreFocus({ defaultTarget: null })
+      could take the focus for itself before that, and would keep it. Without a `returnTo` React Aria
+      would look for a button beside it, also on the page behind a dialog, where nothing can have it.
+      `around`: the dialog or the page that the button stood in. */
+  const giveBack = useEffectEvent((around: HTMLElement | null | undefined) => {
+    if (document.activeElement !== document.body) return
+    const to = returnTo ? restoreFocus({ defaultTarget: null }) : ifShown(around)
     if (to !== document.body) to?.focus({ preventScroll: true })
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
@@ -226,6 +228,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     listenForPresses()
     isClosed.current = false
     let its = what()
+    const around = its?.closest<HTMLElement>('main, [role=dialog], [role=alertdialog]')
     const line = lineOf(its)
     const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
     const first = place()
@@ -275,7 +278,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
       queueMicrotask(() => {
         if (isThere()) return
         close()
-        giveBack()
+        giveBack(around)
       })
     }
   }, [isOpen])
