@@ -753,11 +753,13 @@ impl Store {
         self.read(|conn| {
             let step = crate::prefs::pref(conn, "welcome.step")?;
             match step.as_ref().and_then(|step| step.as_str()) {
-                None | Some("") => {
+                Some("you" | "team" | "backup" | "accounts" | "agent") => Ok(true),
+                Some("over") => Ok(false),
+                // Not begun, or a step of another version, which the page takes for not begun.
+                _ => {
                     let sql = "SELECT NOT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)";
                     Ok(conn.query_row(sql, [], |r| r.get(0))?)
                 }
-                Some(step) => Ok(step != "over"),
             }
         })
     }

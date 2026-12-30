@@ -7,7 +7,8 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 // How far the first start has come. It is kept with the owner's choices, so it goes on where
 // somebody stopped, in whichever window and after whichever start.
 
-/** The step that is open, by its name. `over`: the last one was done, or left for later. */
+/** The step that is open, by its name. `over`: the last one was done, or left for later. The core
+    knows the names too: `is_being_set_up` in `inbox.rs`. */
 export type HowFar = 'you' | 'team' | 'backup' | 'accounts' | 'agent' | 'over'
 const all: readonly unknown[] = ['you', 'team', 'backup', 'accounts', 'agent', 'over']
 const isHowFar = (one: JsonValue): one is HowFar | '' => one === '' || all.includes(one)

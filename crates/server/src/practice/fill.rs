@@ -230,20 +230,14 @@ fn start(
     } else {
         None
     };
-    if cleanup(&data, desk)? {
-        // A retry after the exchange only finishes putting the previous copy away.
-        return Ok(Value::Null);
-    }
+    cleanup(&data, desk)?;
     let resume = ordinary(&work, true)?;
-    let run = if resume {
+    let mut run = if resume {
         let run = saved(&work)?;
         if run.teams != teams {
             return Err(Refusal::invalid(
                 "Continue with the same teams, or move the unfinished copy to the Trash first.",
             ));
-        }
-        if run.replaces != replaces {
-            return Err(problem().into());
         }
         run
     } else {
@@ -254,6 +248,11 @@ fn start(
         }
     };
     let linear = linear?;
+    // The owner may have thrown away the previous copy while the run was stopped.
+    if run.replaces.map(|id| id.inode) != replaces.map(|id| id.inode) {
+        run.replaces = replaces;
+        write(&work, RUN, &run)?;
+    }
     let mut worker = practice
         .worker
         .lock()
@@ -311,6 +310,11 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
                 ));
             }
             if !ordinary(&work, true)? || replaced(&folder, &work)? {
+                // Linear refused the first question, so there is no folder yet. The owner still
+                // has to get out of the stopped run, to choose other teams.
+                if practice.job().take().is_some() {
+                    return Ok(Value::Null);
+                }
                 return Err(Refusal::invalid(
                     "There is no unfinished copy. Look at Practice again.",
                 ));
@@ -370,16 +374,19 @@ fn replaced(folder: &Path, work: &Path) -> Result<bool, Refusal> {
     if note(folder)?.is_none() || !ordinary(&folder.join(RUN), false)? || note(work)?.is_none() {
         return Ok(false);
     }
-    Ok(saved(folder)?.replaces == Some(FolderId::of(work).map_err(disk)?))
+    // The folders are on the same disk. Its device number can change at restart.
+    let work = FolderId::of(work).map_err(disk)?;
+    Ok(saved(folder)?
+        .replaces
+        .is_some_and(|old| old.inode == work.inode))
 }
 
-pub(super) fn cleanup(data: &Path, desk: &Arc<dyn Desk>) -> Result<bool, Refusal> {
+pub(super) fn cleanup(data: &Path, desk: &Arc<dyn Desk>) -> Result<(), Refusal> {
     let work = unfinished(data);
-    if !ordinary(&work, true)? || !replaced(&practice_folder(data), &work)? {
-        return Ok(false);
+    if ordinary(&work, true)? && replaced(&practice_folder(data), &work)? {
+        trash(desk, &work)?;
     }
-    trash(desk, &work)?;
-    Ok(true)
+    Ok(())
 }
 
 impl Practice {
@@ -549,7 +556,7 @@ fn fill(
     board()?.in_place()?;
     board()?.store.takes_changes()?;
     let old = if let Some(id) = run.replaces {
-        if !ordinary(&folder, true)? || FolderId::of(&folder).ok() != Some(id) {
+        if !ordinary(&folder, true)? || FolderId::of(&folder).map_err(disk)?.inode != id.inode {
             return Err(problem().into());
         }
         close(&mut open, desk, true)?;

@@ -160,6 +160,7 @@ pub use go_back::{
 };
 #[cfg(feature = "testing")]
 pub use go_back::{go_back_with, take_away_leftover_with};
+pub use guarded::open as open_guarded;
 pub use home::Home;
 pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};

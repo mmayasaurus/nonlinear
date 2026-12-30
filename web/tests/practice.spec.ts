@@ -86,6 +86,8 @@ for (const look of twoPalettes) {
     await page.setViewportSize({ width: 960, height: 640 })
     for (const state of ['Find', 'KeySmall', 'Teams', 'WhoSmall', 'Runs', 'Report', 'Again', 'Away', 'CompareSmall']) {
       await show(page, state, look)
+      // The bar with the buttons stays at the bottom. At the end nothing is under it.
+      await page.locator('.practice-scroll').evaluateAll((all) => { for (const one of all) one.scrollTo(0, one.scrollHeight) })
       await expectNoBarriers(page, state === 'Again' || state === 'Away' ? '.dialog' : 'main')
       expect(await page.locator('main, .prefs-scroll, .practice-scroll, .dialog-body').evaluateAll((items) =>
         items.every((one) => one.scrollWidth <= one.clientWidth + 1)), state).toBe(true)

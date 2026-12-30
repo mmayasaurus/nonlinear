@@ -90,6 +90,8 @@ pub(crate) async fn answer(
                 | WindowOp::Brain { .. }
                 | WindowOp::Alike { .. }
                 | WindowOp::ReadList { .. }
+                // Asked before a pasted list is added.
+                | WindowOp::MadeBy { .. }
                 | WindowOp::InStatuses { .. }
                 | WindowOp::TimeSpent { .. }
                 | WindowOp::AsText { .. }

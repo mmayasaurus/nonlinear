@@ -4,6 +4,7 @@ import { Day, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -88,7 +89,7 @@ function Details({ issue, links }: { issue: IssueView; links: WebLink[] }) {
       {issue.labels.map((label, i) => <span key={i}><AsNamed>{label}</AsNamed>{issue.labels_outside[i] && <FromOutside />}</span>)}
       {issue.due_on && <span>Due <Day on={issue.due_on} /></span>}
     </div>
-    <p className="practice-text"><Words>{issue.description}</Words></p>
+    <Markdown text={issue.description} outside={issue.outside} />
     {links.length > 0 && <h3>Links</h3>}
     {links.map((link) => <div key={link.id}>
       <strong><Title>{link.title}</Title></strong> {link.outside && <FromOutside />}
@@ -101,7 +102,7 @@ function Details({ issue, links }: { issue: IssueView; links: WebLink[] }) {
     <h3>Comments · {issue.comments.length}</h3>
     {issue.comments.map((comment) => <div key={comment.id}>
       <strong><AsNamed>{comment.author}</AsNamed></strong> <When at={comment.at} /> {comment.outside && <FromOutside />}
-      <p className="practice-text"><Words>{comment.body}</Words></p>
+      <Markdown text={comment.body} outside={comment.outside} />
     </div>)}
   </>
 }
