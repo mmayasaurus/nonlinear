@@ -762,6 +762,8 @@ test.describe('Waiting on you', () => {
     await button(page, 'No limit').press('Enter')
     await expect(limit).toContainText('No limit')
     expect(await saved()).toBeNull()
+    // No shortcut counts while the small window goes.
+    await expect(input).toHaveCount(0)
     await page.locator('main').focus()
     await page.keyboard.press('Meta+z')
     await expect(top).toContainText('2 agents are on hold')

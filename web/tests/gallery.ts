@@ -165,7 +165,9 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
         one.toggleAttribute('data-looked-at', selector !== undefined)
       }
     }, what)
-  const axe = new AxeBuilder({ page })
+  // What React Aria has just read out stays in the page for seven seconds, also if the button that
+  // it was about is gone.
+  const axe = new AxeBuilder({ page }).exclude('[data-live-announcer]')
   if (onlyColors) axe.withRules(COLOR_RULES)
   if (inside) {
     axe.include(inside)
