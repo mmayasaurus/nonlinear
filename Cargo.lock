@@ -2830,6 +2830,7 @@ dependencies = [
 name = "nonlinear-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "base64 0.22.1",
  "comrak",
  "heck",
@@ -2838,6 +2839,7 @@ dependencies = [
  "nonlinear-wire",
  "proptest",
  "rand 0.10.5",
+ "regex",
  "rusqlite",
  "rusqlite_migration",
  "rustix",

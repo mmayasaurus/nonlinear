@@ -406,7 +406,7 @@ pub fn fill(conn: &Connection, now: Ms, issues: i64) -> rusqlite::Result<()> {
             all,
             "issues(id, team_id, number, title, description, type, area, status_id, board_order,
                  priority, project_id, parent_id, touches, due_on, stuck_reason, created_by,
-                 created_at, updated_at, finished_at)",
+                 created_at, updated_at, status_since, finished_at)",
             format!(
                 "i + 1, {team}, i + 1, 'An issue with the number ' || (i + 1), '{description}',
                  'feature', 'area ' || (i % 20),
@@ -418,7 +418,7 @@ pub fn fill(conn: &Connection, now: Ms, issues: i64) -> rusqlite::Result<()> {
                  -i, i % 5, iif(i % 4 = 0, NULL, i % 4), iif(i % 10 = 3, i - 1, NULL),
                  json_array('src/part-' || (i % 97) || '/a.rs', 'docs/' || i || '.md'),
                  iif(i % 8 = 0, '2023-12-24', NULL), iif(i % 40 = 6, 'No idea.', NULL), 'owner',
-                 {now} - i * 60000, {now} - i * 1000,
+                 {now} - i * 60000, {now} - i * 1000, {now} - i * 60000,
                  CASE WHEN i >= {issues} THEN {now} - 20 * 86400000 - i * 60000
                       WHEN i % 10 IN (0, 9) THEN {now} - i % 13 * 86400000 END"
             ),

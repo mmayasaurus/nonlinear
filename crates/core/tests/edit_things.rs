@@ -401,6 +401,9 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
 fn a_renamed_status_changes_no_rule() {
     let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("An issue");
+    let since = b.store.now();
+    b.clock.advance(10);
     let (old, new): (Vec<_>, Vec<_>) = statuses(&b)
         .into_iter()
         .map(|status| {
@@ -415,8 +418,8 @@ fn a_renamed_status_changes_no_rule() {
         statuses.iter().map(|status| status.kind.clone()).collect()
     };
     assert_eq!(kinds(&statuses(&b)), kinds(&old));
+    assert_eq!(row(&b, &id).status_since, since);
     // From the beginning to the end.
-    let id = b.issue("An issue");
     let kind = || row(&b, &id).status_kind;
     assert_eq!(kind(), "todo");
     let list = b

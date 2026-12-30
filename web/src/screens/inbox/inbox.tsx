@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
@@ -9,7 +9,7 @@ import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { Field } from '../../parts/field.tsx'
 import { flagWords } from '../../parts/flag-words.ts'
-import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { TextLink } from '../../parts/link.tsx'
@@ -20,6 +20,11 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { StatusView } from '../../wire/StatusView.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
+import { EndClaimQuestion } from '../issue/end-claim.tsx'
+import { crewNowOf, GiveMenu } from '../issue/holder.tsx'
+import type { CrewNow } from '../issue/props.ts'
 import { flagsOf } from '../issues/flags.ts'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
@@ -40,6 +45,9 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
       would go to another place while they are read. */
   began: number
   crew: readonly CrewView[]
+  teams?: readonly TeamView[] | undefined
+  /** The agents that can take work in `team`, with what each is doing now. */
+  crewNow?: ((team: string) => readonly CrewNow[]) | undefined
   /** The issue as it is now. */
   row: (issue: string) => IssueRow | undefined
   hrefOf: (issue: string) => string
@@ -53,14 +61,16 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** "Mark all as read": those too that aren't on the page yet. A line that comes in at that
       moment stays new. */
   onReadAll: () => void
+  /** How many unread lines there are in all, including any on earlier pages. */
+  unreadCount?: number | undefined
   /** There are earlier ones than those in `lines`. */
   hasMore?: boolean
   onMore?: () => void
   isLoading?: boolean
   /** Why the lines couldn't be read just now. Those that are there stay. */
   problem?: string | undefined
-  /** Opens the menu that gives the issue to somebody. Without it there is no button. */
-  onGive?: (issue: string) => void
+  /** Gives the issue to `to`, ending `from`'s claim if one was shown. Without it there is no button. */
+  onGive?: (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
   waitingHref: string
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
@@ -74,7 +84,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
-  const { lines, since, began, open, onOpen, onRead, onReadAll, hasMore = false, onMore, isLoading = false, problem, off } = props
+  const { lines, since, began, open, onOpen, onRead, onReadAll, unreadCount, hasMore = false, onMore, isLoading = false, problem, off } = props
   const { look, well, before } = sortInbox(lines, began)
   const all = [...look, ...well, ...before]
   const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
@@ -118,6 +128,7 @@ export function Inbox(props: InboxProps) {
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
   const unread = all.filter(({ read_at: at }) => at === null).map(({ id }) => id)
+  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore)
   return (
     <Screen
       title="Inbox"
@@ -125,7 +136,7 @@ export function Inbox(props: InboxProps) {
       right={
         <Button
           icon="check"
-          off={off}
+          off={off ?? (hasUnread ? undefined : 'Nothing is unread')}
           onPress={onReadAll}
         >
           Mark all as read
@@ -241,7 +252,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, crew, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
@@ -284,19 +295,88 @@ function Shown({ line, crew, row: rowNamed, hrefOf, today, onGive, off, useSend,
       {issue !== null && <Comment {...{ id: issue, has, off, useSend, useUnsaved, useDrafts }} />}
       {issue !== null && <div className="opened-acts">
         <Button icon="mine" href={hrefOf(issue)}>{`Open ${issue}`}</Button>
-        {onGive && row?.finished_at === null && (
-          <Button
-            icon="crew"
+        {onGive && row && row.finished_at === null && row.status_kind !== 'needs_check' && (
+          <GiveIssue
+            key={issue}
+            row={row}
+            crew={crewNow ? crewNow(row.team) : crewNowOf(crew, undefined, row.team)}
+            statuses={teams?.find(({ prefix }) => prefix === row.team)?.statuses ?? []}
+            onGive={onGive}
             off={off}
-            onPress={() => {
-              onGive(issue)
-            }}
-          >
-            {has === undefined ? 'Give it to somebody' : 'Give it to somebody else'}
-          </Button>
+          />
         )}
       </div>}
     </Opened>
+  )
+}
+
+/** Gives the issue of an inbox line to an agent, asking first if that ends a claim. */
+function GiveIssue({ row, crew, statuses, onGive, off }: {
+  row: IssueRow
+  crew: readonly CrewNow[]
+  statuses: readonly StatusView[]
+  onGive: NonNullable<InboxProps['onGive']>
+  off: string | undefined
+}) {
+  const { id, claim, status, status_kind: statusKind } = row
+  const [asks, setAsks] = useState<{ crew: string; since: number; to: string } | null>(null)
+  const [closed, setClosed] = useState(0)
+  const [isPending, setPending] = useState(false)
+  const anchor = useRef<HTMLSpanElement>(null)
+  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
+    setAsks(null)
+    setClosed(closed + 1)
+  }
+  useLayoutEffect(() => {
+    if (closed > 0) restKeys()
+  }, [closed])
+  const others = crew.filter(({ name }) => name !== claim?.crew)
+  if (others.length === 0) return null
+  const returnTo = () => anchor.current?.closest('.opened-acts')?.querySelector<HTMLElement>('a') ?? null
+  const give = (to: string, from: { crew: string; since: number } | null) => {
+    const answer = onGive(id, to, from)
+    if (!(answer instanceof Promise)) return
+    setPending(true)
+    const done = () => {
+      setPending(false)
+    }
+    answer.then(done, done)
+  }
+  const statusName = statuses.find((one) => one.id === status)?.name ?? 'its status'
+  return (
+    <span ref={anchor}>
+      <GiveMenu
+        issue={id}
+        others={others}
+        returnTo={returnTo}
+        button={
+          <Button icon="crew" off={off} isPending={isPending}>
+            {claim === null ? 'Give it to somebody' : 'Give it to somebody else'}
+          </Button>
+        }
+        onPick={(to) => {
+          if (claim) setAsks({ crew: claim.crew, since: claim.since, to })
+          else give(to, null)
+        }}
+      />
+      {claim && (
+        <EndClaimQuestion
+          ending={{ crew: claim.crew, kind: claim.kind, status: statusName, statusKind }}
+          statuses={statuses}
+          to={asks?.to ?? null}
+          about={`${id}, ${row.title}`}
+          anchor={anchor}
+          isOpen={asks !== null}
+          onClose={() => { setAsks(null) }}
+          returnTo={returnTo}
+          isPending={isPending}
+          off={off}
+          onYes={() => {
+            if (asks) give(asks.to, { crew: asks.crew, since: asks.since })
+          }}
+        />
+      )}
+    </span>
   )
 }
 

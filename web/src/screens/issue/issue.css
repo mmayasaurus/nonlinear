@@ -746,6 +746,10 @@
       width: 100%;
     }
   }
+  /* Only for the keys: what is in it stands in the column by itself. */
+  .issue-facts-all {
+    display: contents;
+  }
   .issue-facts .picker-button,
   .issue-value .button {
     height: 28px;

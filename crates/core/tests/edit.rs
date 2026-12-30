@@ -1235,9 +1235,12 @@ fn whatever_gives_an_issue_another_status_puts_it_at_the_top() {
             set(&b, &id, Field::Order, json!(row(&b, &id).order), to).unwrap();
         }
     }
+    b.clock.advance(10);
     let top = |kind: &str, why: &str| {
         let row = row(&b, &moved);
         assert_eq!(row.status_kind, kind, "{why}");
+        assert_eq!(row.status_since, b.store.now(), "{why}");
+        b.clock.advance(10);
         assert_eq!(column(&b, row.status)[0], moved, "{why}");
         assert_eq!(row.order, -12.0, "{why}");
         // Out of the way of the next one.

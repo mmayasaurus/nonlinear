@@ -4,6 +4,7 @@ import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
+import { isEmpty } from './draft.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
 
 // Every draft that the store keeps, as things that somebody was writing: which belong together,
@@ -34,6 +35,14 @@ function formOf({ about, name }: Kept): string | undefined {
 }
 
 export const isIssue = (about: string) => /^[A-Z][A-Z0-9]*-\d+$/.test(about)
+
+/** A new issue that is on its way to the server is no draft now, and one with nothing but a team
+    has nothing that anybody would write again. */
+export function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
+  if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
+  if (id === creating || id in unsure) return true
+  return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
+}
 
 /** All that is kept, the one that was written last first, as the store has them. */
 export function keptThings(all: readonly Kept[]): KeptThing[] {

@@ -388,6 +388,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await openYours(page, 'snoozed')
   await button(page, 'Show all').click()
   await button(page, 'Display').click()
+  await button(page, 'How long it has waited').click()
   await page.getByRole('button', { name: /Finished issues/ }).click()
   await page.getByRole('option', { name: 'None' }).click()
   // The list is closed, and then the window around it.
@@ -398,6 +399,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await expect(page.getByText('Everything here is finished or snoozed')).toBeVisible()
   await button(page, 'Show what is snoozed').click()
   await expect(page.locator('[data-issue=TST-14]')).toBeVisible()
+  await expect(page.locator('[data-issue] .issue-waited')).toHaveCount(0)
 })
 
 test('with a filter, what is snoozed and out of sight isn’t counted', async ({ page }) => {

@@ -20,7 +20,7 @@ use nonlinear_core::{
     Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
     SaidState, Store, SystemClock, TrashKind, Tuning,
 };
-use nonlinear_server::{Source, read_session_files};
+use nonlinear_server::{Source, read_session_files, states};
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
 use std::collections::BTreeMap;
@@ -503,7 +503,7 @@ fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
         let is_it = named("id") || (named("issue") && fields.contains_key("title"));
         if is_it && fields.contains_key("claim") {
             assert_eq!(fields["claim"]["crew"], "agent-a");
-            for field in ["claim", "updated_at"] {
+            for field in ["claim", "updated_at", "status_since"] {
                 fields[field] = viewed[field].clone();
             }
             // The agent's own handoff stays, and has the reason in it now.
@@ -557,6 +557,16 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     let old = Place::new();
     some_chats(&old);
     what_nobody_asks_for_yet(&old);
+    let work = old.top.join("work folder");
+    fs::create_dir(&work).unwrap();
+    fs::write(work.join("one"), "kept").unwrap();
+    let saved = states::keep(
+        &open(&old),
+        &work,
+        states::Why::First,
+        states::Look::ByMarks,
+    )
+    .unwrap();
     let mut server = Running::start(&old.top);
     server.is_quiet();
     let made = some_of_everything(&server, &old);
@@ -638,6 +648,14 @@ fn a_backup_that_is_put_into_a_new_folder_has_everything() {
     server.stops();
     restored.stops();
     is_the_same(&Look::at(&old.data), &Look::at(&new.data));
+
+    let original = open(&old).file_state(saved.state).unwrap();
+    let restored_list = open(&new).file_state(saved.state).unwrap();
+    assert_eq!(original.list, restored_list.list);
+    assert!(original.whole && !restored_list.whole);
+    says(
+        "A backup has the lists of saved work folders. Their files are in \"states\" in the original data folder.",
+    );
 
     let chats = |place: &Place| {
         let store = open(place);
@@ -760,7 +778,7 @@ fn is_the_same(old: &Look, new: &Look) {
         (
             "issues",
             "SELECT issue_id FROM claims WHERE ended_at IS NULL",
-            &["status_id", "board_order", "updated_at"],
+            &["status_id", "status_since", "board_order", "updated_at"],
         ),
         (
             "handoffs",

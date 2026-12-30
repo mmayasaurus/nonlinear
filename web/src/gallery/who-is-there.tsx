@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -95,7 +96,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     'pause-ends': () => { setPauses((now) => now.slice(1)) },
     'changes-more': () => { setList((now) => ({ ...now, back: now.back.slice(1) })) },
     'talk-changes': () => { setTalk((now) => ({ ...now, talk: 'more', numbers: { ...now.numbers, an_hour: 20, rounds: 6 } })) },
-    away: () => { setOff(AWAY) },
+    away: () => { flushSync(() => { setOff(AWAY) }) },
     fails: () => { store.fail(true) },
     works: () => { store.fail(false) },
     holds: () => { store.hold(true) },

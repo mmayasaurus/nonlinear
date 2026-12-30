@@ -359,3 +359,24 @@ fn git_gets_none_of_its_settings_from_whoever_started_the_server() {
     // A program in the worktree could pass for git if it were started from there.
     assert_eq!(command.get_current_dir(), None);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn asking_only_for_ignore_rules_also_checks_for_developer_tools() {
+    let b = Bench::new();
+    let absent = b.script("missing", "exit 1");
+    let git = Git {
+        program: Path::new(APPLES),
+        worktree: &b.tree(),
+        patience: LONG,
+    };
+    assert!(can_be_started(
+        git.program,
+        OsStr::new(""),
+        Path::new(FINDS_TOOLS)
+    ));
+    assert_eq!(
+        git.ask_with(By::Rules, b"./out/\0".to_vec(), &absent),
+        Err(NoAnswer::Silent)
+    );
+}

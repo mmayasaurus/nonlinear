@@ -146,7 +146,7 @@ const check: IssueView = {
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
   who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
-  branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, updated_at: yesterday, finished_at: null,
+  branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, status_since: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
     { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
     { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null, gone_file: null },
@@ -454,7 +454,7 @@ const projects = [claims, project(2, 'Phone app', 'rev'), project(3, 'Look and f
 const row = (n: number, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id: `TST-${String(n)}`, team: 'TST', title, status: 1, status_kind: 'todo', priority: 3, type: null, area: null, project: 1,
   parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0,
-  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
+  due_on: null, order: n, outside: false, created_at: now - 9 * DAY, status_since: now - 9 * DAY, updated_at: now - HOUR, created_by: OWNER, finished_at: null, ...more,
 })
 const has = (name: string) => ({ crew: name, kind: 'work', since: now - HOUR, last_heard: now - 2 * MIN, running_quiet: false, ends_at: now + 28 * MIN })
 const late = dayOf(now - 2 * DAY)
@@ -541,6 +541,7 @@ function InboxNow({ from }: { from: NewsLine[] }) {
       since={now - 192 * MIN}
       began={now}
       crew={crew}
+      teams={known.teams}
       row={(id) => {
         const one = rowOf(id)
         if (!one || id !== 'TST-21') return one
@@ -556,8 +557,8 @@ function InboxNow({ from }: { from: NewsLine[] }) {
       onReadAll={() => {
         setLines((all) => all.map((one) => ({ ...one, read_at: one.read_at ?? Date.now() })))
       }}
-      onGive={(issue) => {
-        toast({ text: `This would ask who gets ${issue}` })
+      onGive={(issue, to) => {
+        toast({ text: `This would give ${issue} to ${to}` })
       }}
       waitingHref="#waiting"
       roomHref={(one) => `#room-${one.room_name}`}
@@ -597,6 +598,9 @@ function MineNow() {
         // As the server does it: without the flag, TST-21 isn't one of the owner's any more.
         const without = edits.flatMap(({ what, changes }) => ('issue' in what && changes.some(({ field, to }) => field === 'flagged' && to === false) ? [what.issue] : []))
         setAll((before) => before.map((row) => (without.includes(row.id) ? { ...row, flags: row.flags.filter((flag) => flag !== 'flagged') } : row)))
+      }}
+      onTrash={(ids) => {
+        setAll((before) => before.filter(({ id }) => !ids.includes(id)))
       }}
       off={awayAtFirst}
     />

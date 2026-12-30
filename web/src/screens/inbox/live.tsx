@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
+import { toast } from '../../parts/toast.tsx'
 import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, usePref, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { inParts } from '../../store/in-parts.ts'
 import type { Answered } from '../../store/store.ts'
@@ -8,6 +9,8 @@ import type { InboxLine } from '../../wire/InboxLine.ts'
 import type { InboxPage } from '../../wire/InboxPage.ts'
 import { STEP } from '../history/reader.ts'
 import { useOlderRows } from '../history/titles.ts'
+import { byWork, CREW } from '../crew/live-asks.ts'
+import { crewNowOf } from '../issue/holder.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useKept } from '../shell/around.ts'
@@ -79,8 +82,10 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
 
 export function WhatHappened() {
   const store = useStore()
-  const { crew } = useBasics()
+  const { crew, teams } = useBasics()
   const off = useNotNow()
+  const unreadCount = useHowManyUnread()
+  const { answer: members } = useAnswer(CREW, byWork)
   const [count, setCount] = useKept('lines', STEP)
   const { parts, answers, lines, hasMore, isLoading, problem } = useLines(count)
   const [isMore, setIsMore] = useState(false)
@@ -117,7 +122,8 @@ export function WhatHappened() {
   if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
   return (
     <Inbox
-      {...{ lines, since, began, crew, row, today, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      {...{ lines, since, began, crew, teams, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      crewNow={(team) => crewNowOf(crew, members, team)}
       write={store.write}
       hrefOf={(issue) => addressOf('/issue/:issue', { issue })}
       open={open === '' ? null : Number(open)}
@@ -129,6 +135,16 @@ export function WhatHappened() {
         store.call({ owner: { mark_read: { all: { page_at: pageAt } } } }).catch(() => {
           // The window says what was refused, and why.
         })
+      }}
+      onGive={(id, to, from) => {
+        const next = crew.find(({ name }) => name === to)?.id ?? null
+        if (next === null) return
+        return store.call({ owner: { end_claim: { id, move_to: next, had: from } } }).then(
+          () => { toast({ text: `${to} has ${id} now.` }) },
+          () => {
+            // The window says what was refused, and why.
+          },
+        )
       }}
       onMore={() => {
         setIsMore(true)

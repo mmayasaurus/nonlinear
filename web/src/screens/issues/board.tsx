@@ -6,10 +6,11 @@ import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
+import { toast } from '../../parts/toast.tsx'
 import type { Place } from '../../store/store.ts'
 import { claimIn, statusNumber } from '../../store/ops.ts'
 import type { Group } from './arrange.ts'
-import { pickUp, putDown, statusIn, step, type Carried, type Way } from './carry.ts'
+import { orderWhy, pickUp, putDown, statusIn, step, type Carried, type Way } from './carry.ts'
 import { useAsked } from './claim-question.tsx'
 import { toStatus } from './edits.ts'
 import { finishes } from './flags.ts'
@@ -17,6 +18,7 @@ import { GroupHead } from './list.tsx'
 import { roomOf, useNear, type Near } from './near.ts'
 import { CardInside, Look } from './row.tsx'
 import { useRows, type RowsProps } from './rows.ts'
+import type { SortBy } from './view.ts'
 import { groupHead, issues, rowSaid } from './words.tsx'
 import './issues.css'
 
@@ -32,6 +34,8 @@ interface BoardProps extends RowsProps {
   hidden: readonly Group[]
   /** Cards can be moved by hand. */
   hand?: Hand | undefined
+  /** Why cards can't be moved on this board right now. Shown when Space is pressed on a card. */
+  whyNoMove?: string | undefined
 }
 
 export interface Hand {
@@ -42,6 +46,8 @@ export interface Hand {
   onPlace: (place: Place) => void
   /** The order in the columns is the one that is set by hand. */
   isByHand: boolean
+  /** How the columns are sorted. */
+  sortBy: SortBy
 }
 
 export type OpenColumns = Readonly<Record<string, boolean>>
@@ -77,14 +83,14 @@ export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, o
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, hand, ...props }: BoardProps) {
+export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, hand, whyNoMove, ...props }: BoardProps) {
   const { groups, chosen } = props
   // A card that is held has left its column only for the eye.
   const real = hand?.groups ?? groups
   const only = useMemo(() => (room === 'least' ? onlyOpen(real) : undefined), [room, real])
   // What is folded can't be chosen.
   const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room, only)) }, true)
-  const carrying = useCarrying({ hand, props, focusOn })
+  const carrying = useCarrying({ hand, whyNoMove, props, focusOn })
   const board = useRef<HTMLDivElement>(null)
   const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, room, only)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
@@ -240,7 +246,8 @@ interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'lit' | 'list
 }
 
 /** The cards of a column. */
-function Cards({ group, props: { known, today, chosen }, lit, list, carrying, name, scrolled }: CardsProps) {
+function Cards({ group, props: { known, today, chosen, show }, lit, list, carrying, name, scrolled }: CardsProps) {
+  const waits = show.includes('in_status')
   const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
   const cards = useRef<HTMLDivElement>(null)
   /** Where it stood. Its list says that it stands at the top while it has no lines yet. */
@@ -274,7 +281,7 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
         data-choosing={chosen.size > 0 || undefined}
         items={group.rows}
         // A card that was picked up looks so at once, and not only once it has moved.
-        dependencies={[known, today, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
+        dependencies={[known, today, waits, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
         // So that the arrow keys to the left and right are free for the next column.
         keyboardNavigationBehavior="tab"
         {...list}
@@ -283,7 +290,7 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
         {(row) => (
           <GridListItem
             id={row.id}
-            textValue={rowSaid(row, known, today)}
+            textValue={rowSaid(row, known, today, undefined, waits)}
             className="issue-card"
             data-issue={row.id}
             data-carried={carrying.isHeld(row.id) || undefined}
@@ -315,6 +322,7 @@ const ways: Record<string, Way> = { ArrowLeft: 'left', ArrowRight: 'right', Arro
 
 interface CarryingProps {
   hand: Hand | undefined
+  whyNoMove: string | undefined
   props: RowsProps
   focusOn: (id: string) => void
 }
@@ -324,10 +332,19 @@ type Carrying = ReturnType<typeof useCarrying>
 /** Moving cards by hand. With the pointer it is React Aria's dragging. With the keys Space picks
     a card up, the arrows move it, and Space puts it down: see `moving` in web/src/keys.ts. Nothing
     is changed before it is put down, and it is asked first if that ends a claim. */
-function useCarrying({ hand, props, focusOn }: CarryingProps) {
+function useCarrying({ hand, whyNoMove, props, focusOn }: CarryingProps) {
   const { known, chosen, off } = props
   const change = useAsked()
   const [said, setSaid] = useState('')
+  const notice = useRef<(() => void) | undefined>(undefined)
+  const sayWhy = (text: string | undefined) => {
+    if (text === undefined) return
+    notice.current?.()
+    notice.current = toast({ text })
+  }
+  useEffect(() => () => {
+    notice.current?.()
+  }, [])
   /** Where a card was dropped a moment ago. React Aria chooses what was dropped, so that one sees
       where it is, and it asks again until that is so. It leaves it at the focus if nothing can be
       chosen in the list, and that is all we want. */
@@ -341,7 +358,8 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       window.clearTimeout(timer)
     }
   }, [dropped])
-  const isOn = hand !== undefined && off === undefined
+  const canMoveAny = hand !== undefined && (hand.isByHand || hand.groups.length > 1)
+  const isOn = canMoveAny && off === undefined
   const carried = hand?.carried ?? null
   const nameOf = (id: string) => {
     const group = hand?.groups.find((one) => one.id === id)
@@ -397,8 +415,13 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     event.preventDefault()
     event.stopImmediatePropagation()
     const way = ways[event.key]
-    if (way) move(step(hand.groups, carried, way, known, hand.isByHand))
-    else if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+    if (way) {
+      if ((way === 'up' || way === 'down') && !hand.isByHand) {
+        if (!event.repeat) sayWhy(orderWhy(hand.sortBy))
+      } else {
+        move(step(hand.groups, carried, way, known, hand.isByHand))
+      }
+    } else if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
       setSaid(`${carried.row.id} is put down in ${nameOf(carried.to)}.`)
       put(carried)
     } else if (event.key === 'Escape' || event.key === 'Tab') leave()
@@ -450,26 +473,51 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     setDropped(group.id)
     if (carried) put({ ...carried, to: group.id, at })
   }
-  const fits = (group: Group) => carried !== null && statusIn(group, carried.row.team, known) !== undefined
+  const canDrop = (group: Group) => {
+    if (carried === null) return false
+    const status = statusIn(group, carried.row.team, known)
+    return status !== undefined && (hand?.isByHand === true || status !== carried.row.status)
+  }
   return {
     isOn,
     said,
     isDropped: (group: Group) => dropped === group.id,
     isHeld: (id: string) => isByKeys && carried.row.id === id,
-    fits,
+    canDrop,
     drop,
     /** Says whether it was for this. */
     onKeyDown: (event: KeyboardEvent): boolean => {
-      const { key, target, metaKey, ctrlKey, altKey, shiftKey } = event
-      if (!isOn || key !== ' ' || metaKey || ctrlKey || altKey || shiftKey) return false
+      const { key, target, metaKey, ctrlKey, altKey, shiftKey, repeat } = event
+      if (key !== ' ' || metaKey || ctrlKey || altKey || shiftKey) return false
       const id = target instanceof HTMLElement ? target.dataset['issue'] : undefined
-      const card = id === undefined ? null : pickUp(hand.groups, id, 'keys')
+      if (id === undefined) return false
+      if (!isOn) {
+        const why = whyNoMove ?? (hand ? orderWhy(hand.sortBy) : undefined)
+        if (why === undefined) return false
+        event.preventDefault()
+        event.stopPropagation()
+        if (!repeat) sayWhy(why)
+        return true
+      }
+      const card = pickUp(hand.groups, id, 'keys')
       if (!card) return false
+      if (!hand.isByHand && !hand.groups.some((col) => {
+        const status = statusIn(col, card.row.team, known)
+        return status !== undefined && status !== card.row.status
+      })) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!repeat) sayWhy(orderWhy(hand.sortBy))
+        return true
+      }
       event.preventDefault()
       event.stopPropagation()
       hand.onCarry(card)
       const count = hand.groups.find((one) => one.id === card.to)?.rows.length ?? 0
-      setSaid(`${card.row.id} is picked up. ${nameOf(card.to)}, ${String(card.at + 1)} of ${String(count)}. The arrow keys move it, Space puts it down, and Esc leaves it where it was.`)
+      const how = hand.isByHand
+        ? 'The arrow keys move it, Space puts it down, and Esc leaves it where it was.'
+        : 'The left and right arrow keys move it to another column, Space puts it down, and Esc leaves it where it was.'
+      setSaid(`${card.row.id} is picked up. ${nameOf(card.to)}, ${String(card.at + 1)} of ${String(count)}. ${how}`)
       return true
     },
     /** What React Aria's dragging needs for a column. */
@@ -477,7 +525,7 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       isDisabled: !isOn,
       getItems: (keys: Set<string | number>) => [...keys].map((id) => ({ [CARD]: String(id), 'text/plain': String(id) })),
       acceptedDragTypes: [CARD],
-      getDropOperation: () => (fits(group) ? ('move' as const) : ('cancel' as const)),
+      getDropOperation: () => (canDrop(group) ? ('move' as const) : ('cancel' as const)),
       onDragStart: ({ keys }: { keys: Set<string | number> }) => {
         const [first] = keys
         if (first !== undefined) hand?.onCarry(pickUp(hand.groups, String(first), 'pointer'))
@@ -485,12 +533,14 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       onDragEnd: () => {
         hand?.onCarry(null)
       },
-      onReorder: ({ target }: Beside) => {
-        drop(group, besides(group, target, carried))
-      },
-      onInsert: ({ target }: Beside) => {
-        drop(group, besides(group, target, carried))
-      },
+      ...(hand?.isByHand && {
+        onReorder: ({ target }: Beside) => {
+          drop(group, besides(group, target, carried))
+        },
+        onInsert: ({ target }: Beside) => {
+          drop(group, besides(group, target, carried))
+        },
+      }),
       onRootDrop: () => {
         drop(group, group.rows.length)
       },
@@ -517,7 +567,7 @@ function Strip({ carrying, group, children }: { carrying: Carrying; group: Group
   const { dropProps, isDropTarget } = useDrop({
     ref: box,
     isDisabled: !carrying.isOn,
-    getDropOperation: (types) => (types.has(CARD) && carrying.fits(group) ? 'move' : 'cancel'),
+    getDropOperation: (types) => (types.has(CARD) && carrying.canDrop(group) ? 'move' : 'cancel'),
     onDrop: () => {
       carrying.drop(group, 0)
     },

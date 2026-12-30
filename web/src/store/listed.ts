@@ -25,7 +25,7 @@ export function row(id: string, more: Partial<IssueRow> = {}): IssueRow {
     priority: 0, type: 'feature', area: null, project: null, parent: null, labels: [], owners: [],
     claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0,
     comments: 0, due_on: null, order: Number(id.replace(/^.*-/, '')), outside: false, created_by: 'owner', created_at: 0, updated_at: 0,
-    finished_at: null, ...more,
+    status_since: 0, finished_at: null, ...more,
   }
 }
 

@@ -1,5 +1,7 @@
 import { Heading } from 'react-aria-components/Dialog'
-import { capsOfLine, keyGroups, type Does } from '../../keys.ts'
+import { Icon } from '../../icons/icon.tsx'
+import { capsFor, capsOfLine, keyGroups, type Does } from '../../keys.ts'
+import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -10,10 +12,12 @@ interface ShortcutsProps {
   onClose: () => void
   /** Whether what a key does is there in this window. Without it all of them are. */
   isThere?: ((does: Does) => boolean) | undefined
+  /** Opens the guide for the screen behind this list. */
+  onGuide?: (() => void) | undefined
 }
 
 /** The list of all shortcuts. It comes from `src/keys.ts`, as what the keys do. */
-export function Shortcuts({ isOpen, onClose, isThere = () => true }: ShortcutsProps) {
+export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: ShortcutsProps) {
   const groups = keyGroups
     .map((group) => ({ ...group, lines: group.lines.filter(({ does }) => does.some(({ id }) => isThere(id))) }))
     .filter(({ lines }) => lines.length > 0)
@@ -48,6 +52,26 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true }: ShortcutsPr
           ))}
         </div>
       </Scroller>
+      {onGuide && (
+        <footer className="shortcuts-guide">
+          <Icon name="help" size={20} color="acc" />
+          <div className="shortcuts-guide-words">
+            <strong>Looking for how something works?</strong>
+            <span>Open the guide for this screen.</span>
+          </div>
+          <Button
+            look="secondary"
+            size="medium"
+            onPress={() => {
+              onClose()
+              onGuide()
+            }}
+          >
+            Open the guide
+            <Keys press={capsFor('guide')} silent />
+          </Button>
+        </footer>
+      )}
     </Dialog>
   )
 }

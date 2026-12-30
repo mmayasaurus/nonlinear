@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { MenuItem } from '../parts/menu.tsx'
 import { IconButton } from '../parts/button.tsx'
 import { draftAfter, restAfter, type Draft, type Sending } from '../parts/drafts.ts'
@@ -189,7 +190,7 @@ function All({ place }: { place: string }) {
     window.addEventListener('gallery-model-goes', (event) => { setGoneModels((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
     window.addEventListener('gallery-knows', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: it.page }]))) }, listening)
     window.addEventListener('gallery-hears', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: undefined }]))) }, listening)
-    window.addEventListener('gallery-off', () => { setOff(true) }, listening)
+    window.addEventListener('gallery-off', () => { flushSync(() => { setOff(true) }) }, listening)
     window.addEventListener('gallery-on', () => { setOff(false) }, listening)
     return () => { listening.abort() }
   }, [])

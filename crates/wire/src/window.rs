@@ -80,6 +80,8 @@ pub enum WindowOp {
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },
+    /// Each status number and the total milliseconds spent in it, across visits.
+    InStatuses { id: String },
     /// Answers an issue as Markdown, for somebody who pastes it somewhere: the text that
     /// `non view` prints for the owner, with the times in this Mac's time zone, with every
     /// comment in the order in which they were written, and without the lines that name a

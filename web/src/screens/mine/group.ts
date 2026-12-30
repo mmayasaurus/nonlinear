@@ -17,7 +17,7 @@ export function groupMine(rows: readonly IssueRow[], { you, isFiled, now }: Mine
     const [isOwn, isFlagged, filed] = [row.owners.includes(you), row.flags.includes('flagged'), isFiled(row.id)]
     if (row.finished_at !== null) {
       const isLately = row.status_kind === 'done' && row.finished_at > now - TWO_WEEKS
-      if (isLately && (isOwn || filed)) groups.done.push(row)
+      if (isLately && (isOwn || isFlagged || filed)) groups.done.push(row)
     } else if (isOwn) groups.own.push(row)
     else if (isFlagged) groups.flagged.push(row)
     else if (filed) groups.filed.push(row)

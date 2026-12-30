@@ -71,8 +71,13 @@ export function isRecent({ status_kind, finished_at }: IssueRow, finished: View[
   return finished_at === null || dayAt(finished_at) >= later(today, { days: -14 })
 }
 
+export function daysInStatus(since: number, today: string): number {
+  return Math.max(0, daysTo(today, dayAt(since)))
+}
+
 function holds(row: IssueRow, { by, is, any }: Condition, today: string): boolean {
   if (any.length === 0) return true
+  if (by === 'in_status') return (daysInStatus(row.status_since, today) > Number(any[0])) === is
   const has = valuesOf(row, by, today)
   return any.some((one) => (one === null ? has.length === 0 : has.includes(one))) === is
 }
@@ -83,6 +88,7 @@ export function valuesOf(row: IssueRow, by: Condition['by'], today: string): Exc
   switch (by) {
     case 'flag': return flagsOf(row, today)
     case 'status': return [row.status]
+    case 'in_status': return [daysInStatus(row.status_since, today)]
     case 'who': return all(row.claim?.crew ?? null)
     case 'priority': return [row.priority]
     case 'label': return row.labels
@@ -248,6 +254,7 @@ function inOrder(sortBy: View['sortBy'], statusRank: (row: IssueRow) => Rank): C
     (one.status === other.status ? 0 : byRank(statusRank(one), statusRank(other))) || one.order - other.order
   const first: Record<View['sortBy'], Compare> = {
     hand: byHand,
+    in_status: (one, other) => one.status_since - other.status_since,
     priority: (one, other) => urgency(one.priority) - urgency(other.priority),
     updated: (one, other) => other.updated_at - one.updated_at,
     created: (one, other) => other.created_at - one.created_at,

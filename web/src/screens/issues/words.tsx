@@ -8,7 +8,8 @@ import { listed } from '../../parts/listed.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Snoozed } from '../yours/made-of.ts'
 import { untilWords } from '../yours/snooze-times.ts'
-import type { GroupOf } from './arrange.ts'
+import { counted } from '../said/said.ts'
+import { daysInStatus, type GroupOf } from './arrange.ts'
 import { flagsOf } from './flags.ts'
 import type { Known } from './view.ts'
 
@@ -108,8 +109,21 @@ export function statusOf({ team, status, status_kind }: IssueRow, { teams }: Kno
   return teams.find(({ prefix }) => prefix === team)?.statuses.find(({ id }) => id === status)?.name ?? statusName(status_kind)
 }
 
-/** What VoiceOver says of a whole row or card. `snoozed`: that it is put away, where that shows. */
-export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Snoozed): string {
+/** How long an issue has been in its status, by days of the calendar. */
+export function waited(since: number, today: string): string {
+  const days = daysInStatus(since, today)
+  if (days === 0) return 'Today'
+  return days < 7 ? counted(days, 'day') : counted(Math.floor(days / 7), 'week')
+}
+
+export function waitedSaid({ status_since }: IssueRow, today: string): string {
+  const time = waited(status_since, today)
+  return time === 'Today' ? 'In this status since today' : `In this status for ${time}`
+}
+
+/** What VoiceOver says of a whole row or card. `snoozed`: that it is put away, where that shows.
+    `waits`: how long it has been in its status, where that shows. */
+export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Snoozed, waits = false): string {
   const status = statusOf(row, known)
   const flags = flagsOf(row, today)
   return [
@@ -118,5 +132,6 @@ export function rowSaid(row: IssueRow, known: Known, today: string, snoozed?: Sn
     row.priority > 0 ? `${priorityName(row.priority)} priority` : null,
     ...flags.map((kind) => flagSaid(kind, row)),
     row.claim && `${whoName(row.claim.crew)} ${row.claim.kind === 'check' ? 'checks it' : 'has it'}`,
+    waits && !snoozed && waitedSaid(row, today).replace('In', 'in'),
   ].filter(Boolean).join(', ')
 }

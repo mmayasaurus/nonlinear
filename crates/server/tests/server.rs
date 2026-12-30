@@ -3370,6 +3370,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ChangesSince { .. }
         | WindowOp::Brain { .. }
         | WindowOp::Alike { .. }
+        | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
         | WindowOp::PickFolder { .. }

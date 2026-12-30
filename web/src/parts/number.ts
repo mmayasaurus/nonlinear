@@ -2,7 +2,7 @@
 // American English comes first: "1,000" is a thousand.
 
 const FORM = 'Write a number, such as 4 or 2.5.'
-const LONG = 'That number has too many digits to be kept exactly.'
+export const TOO_MANY_DIGITS = 'That number has too many digits to be kept exactly.'
 
 /** Three digits behind each comma: "12,500", "1,000,000.5". */
 const inThousands = /^([-+]?)([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?$/
@@ -47,7 +47,7 @@ export function readNumber(typed: string): { value: number } | { wrong: string }
   const part = digits.part.slice(0, end)
   const written = part === '' ? whole : `${whole}.${part}`
   const much = Number(written)
-  if (!Number.isFinite(much) || inNumbers(much).replaceAll(',', '') !== written) return { wrong: LONG }
+  if (!Number.isFinite(much) || inNumbers(much).replaceAll(',', '') !== written) return { wrong: TOO_MANY_DIGITS }
   // There is no 0 below 0.
   return { value: digits.sign === '-' && much !== 0 ? -much : much }
 }

@@ -41,7 +41,7 @@ function row(number: number, more: Partial<IssueRow> = {}): IssueRow {
     id: `TST-${String(number)}`, team: 'TST', title: `Issue ${String(number)}`, status: on, status_kind: kinds[on] ?? 'todo',
     priority: 0, type: null, area: null, project: null, parent: null, labels: [], owners: [], claim: null, flags: [],
     done_means: [0, 0], children: [0, 0], files: 0, pulls: [], pulls_in_all: 0, comments: 0, due_on: null, order: number,
-    outside: false, created_by: 'owner', created_at: number, updated_at: number, finished_at: null, ...more,
+    outside: false, created_by: 'owner', created_at: number, updated_at: number, status_since: number, finished_at: null, ...more,
   }
 }
 const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, ends_at: 100, running_quiet: false })
@@ -53,6 +53,13 @@ const shape = (groups: Group[]) => groups.map(({ id, rows }) => [id, ...ids([{ i
 const left = (rows: IssueRow[], ...filter: Condition[]) => ids(arrange(rows, view({ filter, groupBy: 'nothing' }), today, known))
 
 // ---------- Filters ----------
+
+test('more than seven days in review changes at local midnight, longest first', () => {
+  const rows = [row(1, { status: 5, status_since: daysAgo(7) }), row(2, { status: 5, status_since: daysAgo(8) }), row(3, { status_since: daysAgo(9) })]
+  const how = view({ sortBy: 'in_status', filter: [{ by: 'status', is: true, any: [5] }, { by: 'in_status', is: true, any: [7] }] })
+  expect(ids(arrange(rows, how, today, known))).toEqual([2])
+  expect(ids(arrange(rows, how, '2026-12-27', known))).toEqual([2, 1])
+})
 
 test.each<[string, Omit<Condition, 'is'>, Partial<IssueRow>, Partial<IssueRow>]>([
   ['status', { by: 'status', any: [4] }, { status: 4 }, { status: 3 }],
@@ -123,7 +130,7 @@ test('overdue is a flag that the window works out, and a finished issue has none
   const late = row(1, { due_on: '2026-12-24', flags: ['stuck', 'flagged'] })
   expect(flagsOf(late, today)).toEqual(['stuck', 'overdue', 'flagged'])
   expect(flagsOf(late, '2026-12-24')).toEqual(['stuck', 'flagged'])
-  const done = row(2, { due_on: '2026-12-24', status: 7, finished_at: daysAgo(1) })
+  const done = row(2, { due_on: '2026-12-24', status: 7, finished_at: daysAgo(1), flags: ['flagged'] })
   expect(flagsOf(done, today)).toEqual([])
   const rows = [late, row(3, { due_on: '2026-12-01' }), row(4), done]
   expect(left(rows, { by: 'flag', is: true, any: ['overdue'] })).toEqual([1, 3])

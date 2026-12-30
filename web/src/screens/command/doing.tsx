@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
+import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { hadOf } from '../../store/ops.ts'
 import type { Edit } from '../../wire/Edit.ts'
@@ -56,25 +57,6 @@ export function Doing({ what, rows: chosen, onEdit, onEnd }: DoingProps) {
 }
 
 type Anchor = ReturnType<typeof anchorFor>
-
-/** The command menu holds the focus until it has left the page, and gives it back a picture later.
-    What opens before that would lose it again at once, and wouldn't know where it came from. */
-function useVeilIsGone(): boolean {
-  const [isGone, setIsGone] = useState(false)
-  useEffect(() => {
-    if (isGone) return
-    let left = 3
-    let frame = requestAnimationFrame(function look() {
-      if (document.querySelector('.veil') === null) left -= 1
-      if (left === 0 || (left < 3 && document.activeElement !== document.body)) setIsGone(true)
-      else frame = requestAnimationFrame(look)
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-    }
-  }, [isGone])
-  return isGone
-}
 
 /** It stays when its menu has closed: a choice that ends a claim is asked about after that. */
 function Choice({ what, rows, known, anchor, off }: { what: Changing; rows: readonly IssueRow[]; known: Known; anchor: Anchor; off: string | undefined }) {
