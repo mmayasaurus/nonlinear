@@ -99,7 +99,7 @@ test('split areas render three groups and the cross-area link from data', async 
   await toCrew.click()
 
   const crew = nav(page, 'Crew and accounts')
-  await expect(crew.getByRole('heading', { level: 2 })).toHaveText(['Crew', 'Accounts', 'Tools'])
+  await expect(crew.getByRole('heading', { level: 2 })).toHaveText(['Crew', 'Accounts', 'Tools', /^On shift now/])
   await expect(crew.getByRole('link', { name: 'Preferences', exact: true })).toBeVisible()
 })
 
