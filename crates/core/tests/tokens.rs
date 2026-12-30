@@ -1263,8 +1263,10 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
                 format!("{opus} {rate}"),
                 "{turned} {nameless}"
             );
-            let cost = tokens(&b).would_have_cost.unwrap();
-            assert_eq!(cost.without, []);
+            let shown = tokens(&b);
+            assert_eq!(shown.would_have_cost.unwrap().without, []);
+            let models = shown.models.iter().map(|one| one.name.as_deref());
+            assert_eq!(models.collect::<Vec<_>>(), [Some(opus)]);
         }
     }
 

@@ -104,7 +104,8 @@ impl Row {
 }
 
 /// The rows of these days. Who it was can have become known only after it was counted: whoever
-/// signs on by hand has read something before that.
+/// signs on by hand has read something before that. A row without anything is one that its
+/// answers have left for another one.
 fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT program, run, day, account, model,
@@ -113,7 +114,8 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
                  JOIN sessions ON sessions.id = session_id
                  WHERE session_runs.run = token_days.run ORDER BY started_at LIMIT 1), 0)),
              issue_id, input, output, cache_read, cache_write, cache_write_long, rate
-         FROM token_days WHERE day BETWEEN ?1 AND ?2",
+         FROM token_days WHERE day BETWEEN ?1 AND ?2
+             AND input + output + cache_read + cache_write > 0",
     )?;
     let rows = statement
         .query_map(params![days.first(), days.last()], |r| {
@@ -363,11 +365,9 @@ fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
 
 /// At the prices for paid keys. Nothing if there is no price for anything.
 fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
-    // Without the rows that have no tokens left: the answer in them went to another rate.
-    let rows = (rows.iter()).filter(|row| row.tokens() + row.read_again > 0);
-    let costs = rows.clone().filter_map(|row| row.cost);
+    let costs = rows.iter().filter_map(|row| row.cost);
     let sum = costs.reduce(i64::saturating_add)?;
-    let unknown = rows.filter(|row| row.cost.is_none());
+    let unknown = rows.iter().filter(|row| row.cost.is_none());
     let without: BTreeSet<Option<String>> = unknown
         .map(|row| (!row.model.is_empty()).then(|| row.model.clone()))
         .collect();
