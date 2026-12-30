@@ -4,7 +4,7 @@
 use std::future::poll_fn;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::TcpStream;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
@@ -351,10 +351,12 @@ async fn whoever_takes_no_answer_goes_although_they_have_said_more() {
 /// More come at once than a short queue holds, while nobody takes them. Each of them says all it
 /// has to say and hangs up. Linux tells them that all went well also if the queue is full, and
 /// then throws some of them away. A Mac lets them wait outside, or tells them at once that there
-/// was no room (since macOS 27). Whoever hears that comes again.
+/// was no room (since macOS 27). Whoever hears that comes again. Now and then such a Mac drops
+/// one and tells nobody: 3 of 400 waited here for 45 minutes. So nobody waits longer than `HEARS`.
 #[tokio::test(flavor = "multi_thread")]
 async fn whoever_got_in_is_heard_however_many_came_at_once() {
     const MANY: usize = 400;
+    const HEARS: Duration = Duration::from_secs(5);
     may_open_more_files(2 * MANY as u64);
     let listener = listen(0).await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -370,6 +372,7 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
                     // A Mac can say so also after it took the words. Until somebody has heard them
                     // and hangs up, nothing is sure.
                     if cfg!(target_os = "macos") {
+                        to.set_read_timeout(Some(HEARS))?;
                         to.read_exact(&mut [0; 1])
                             .or_else(|error| match error.kind() {
                                 ErrorKind::UnexpectedEof => Ok(()),
@@ -396,34 +399,45 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
     };
     // Until all of them have hung up, or no more get in.
     let _ = timeout(YOUNG, all_sent()).await;
-    let all_heard = async {
-        for heard in 0..MANY {
-            let next = timeout(PATIENCE.silence, listener.accept()).await;
-            let (stream, _) = next
-                .unwrap_or_else(|_| panic!("only {heard} came"))
-                .unwrap();
-            let mut bytes = [0; 3];
-            let mut read = 0;
-            while read < bytes.len() {
-                stream.readable().await.unwrap();
-                match stream.try_read(&mut bytes[read..]) {
-                    Ok(0) => panic!("number {heard} was cut off"),
-                    Ok(more) => read += more,
-                    Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
-                }
+    // Both at once, so that a sender that failed says why, and nobody waits for it here. Whoever
+    // came again can be heard twice, so this goes on until all of them are through.
+    let mut sending = pin!(all_sent());
+    let (mut heard, mut are_through) = (0, false);
+    while heard < MANY || !are_through {
+        let next = tokio::select! {
+            () = &mut sending, if !are_through => {
+                are_through = true;
+                continue;
             }
-            assert_eq!(&bytes, b"GET");
+            next = timeout(PATIENCE.silence, listener.accept()) => next,
+        };
+        let (stream, _) = next
+            .unwrap_or_else(|_| panic!("only {heard} came"))
+            .unwrap();
+        let mut bytes = [0; 3];
+        let mut read = 0;
+        while read < bytes.len() {
+            stream.readable().await.unwrap();
+            match stream.try_read(&mut bytes[read..]) {
+                Ok(0) => panic!("number {heard} was cut off"),
+                Ok(more) => read += more,
+                Err(error) => assert_eq!(error.kind(), ErrorKind::WouldBlock),
+            }
         }
-    };
-    // Both at once, so that a sender that failed says why, and nobody waits for it here.
-    tokio::join!(all_sent(), all_heard);
+        assert_eq!(&bytes, b"GET");
+        heard += 1;
+    }
 }
 
-/// The system ended the connection before anybody here had seen it.
+/// The system ended the connection before anybody here had seen it, or seems to have done so
+/// without a word. A time that is up has two names.
 fn turned_away(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
-        ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
+        ErrorKind::ConnectionReset
+            | ErrorKind::BrokenPipe
+            | ErrorKind::WouldBlock
+            | ErrorKind::TimedOut
     )
 }
 
