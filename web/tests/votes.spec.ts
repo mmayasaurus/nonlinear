@@ -584,7 +584,8 @@ test('when Nonlinear stops answering while an any-number estimate is open, Enter
 
   await others(page, { off: 'Not while Nonlinear doesn’t answer' })
   await expect(dialog).toBeVisible()
-  await expect(field).toHaveAttribute('readonly')
+  // It goes on taking letters, and only sending waits.
+  await expect(field).toBeEditable()
   await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
 
   await field.focus()

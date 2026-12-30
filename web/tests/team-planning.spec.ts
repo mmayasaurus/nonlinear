@@ -167,7 +167,8 @@ test('when Nonlinear stops answering while "Split it above" is open, Enter does 
 
   await others(page, { off: 'Not while Nonlinear doesn’t answer' })
   await expect(dialog).toBeVisible()
-  await expect(field).toHaveAttribute('readonly')
+  // It goes on taking letters, and only sending waits.
+  await expect(field).toBeEditable()
   await field.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toBeVisible()
