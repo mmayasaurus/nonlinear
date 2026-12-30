@@ -202,13 +202,13 @@ test('without a name of the owner’s it is “your orchestrator”', async ({ p
 
 test('while Nonlinear doesn’t answer nothing is sent, and what is written stays', async ({ page }) => {
   await open(page, 'board')
-  await field(page).fill('Are you there?')
+  await field(page).fill('Are you')
   await page.evaluate(() => { window.lead.off('Not while Nonlinear doesn’t answer') })
-  await expect(field(page)).toHaveAttribute('readonly')
+  await page.keyboard.type(' there?')
+  await expect(panel(page).getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([])
   await page.evaluate(() => { window.lead.off(null) })
-  await expect(field(page)).not.toHaveAttribute('readonly')
   await expect(field(page)).toHaveValue('Are you there?')
   await page.keyboard.press('Enter')
   await expect.poll(() => did(page)).toEqual([['say', 'Are you there?']])
@@ -2414,11 +2414,20 @@ test('a plan that needs no address says so, and offers no empty list', async ({ 
 })
 
 test('a file that is let go over the panel goes along, and while Nonlinear is away it says why it doesn’t', async ({ page }) => {
-  const letGo = () => page.evaluate(() => {
+  const drag = (over: string, types: readonly string[]) => page.evaluate(([over, types]) => {
     const data = new DataTransfer()
     data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))
-    document.querySelector('.lead-talk')?.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))
-  })
+    const { left, top, width, height } = document.querySelector(over)?.getBoundingClientRect() ?? new DOMRect()
+    // What a hand would let it go on.
+    const at = document.elementFromPoint(left + width / 2, top + height / 2)
+    for (const type of types) at?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }))
+  }, [over, types] as const)
+  const letGo = async () => {
+    // It comes across the issue, which shows that it takes files too.
+    await drag('.issue-main', ['dragenter'])
+    await expect(page.locator('.drop-over')).toBeVisible()
+    await drag('.lead-talk', ['dragenter', 'drop'])
+  }
   await open(page, 'issue')
   await letGo()
   await expect(panel(page).getByRole('list', { name: 'Goes along' })).toContainText('plan.txt')

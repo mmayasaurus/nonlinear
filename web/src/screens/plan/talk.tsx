@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { use, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -153,6 +153,12 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
       aria-label={`Talk with ${lead.name}`}
       // A page beside it takes what is pasted anywhere on it. This is for the chat.
       onPaste={(event) => { event.stopPropagation() }}
+      // Or the page beside it would lay its own ground over everything, and take the file.
+      onDragEnter={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        event.stopPropagation()
+      }}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
         event.preventDefault()
@@ -383,11 +389,12 @@ interface AboutIssueProps {
 function AboutIssue({ issue, kind, onLetGo, field, children }: AboutIssueProps) {
   const around = useRef<HTMLDivElement>(null)
   const chip = useWidth(around, '--lead-chip')
+  const off = use(AllOff)
   const onKeyDown = (event: KeyboardEvent) => {
     const line = field()
     if (event.key !== 'Backspace' || issue === null || !line || event.target !== line) return
-    // Nothing in the line changes while it only can be read.
-    if (line.readOnly || line.selectionStart !== 0 || line.selectionEnd !== 0) return
+    // A key does as little as the button does.
+    if (off !== undefined || line.selectionStart !== 0 || line.selectionEnd !== 0) return
     event.preventDefault()
     onLetGo()
   }

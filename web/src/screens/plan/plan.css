@@ -35,6 +35,16 @@
     --ko: var(--panel);
   }
 
+  /* What is let go on the chat is for the chat. So what an issue shows while files are held over it
+     leaves the chat free. */
+  .drop-files .lead-beside > .lead-talk {
+    position: relative;
+    z-index: 4;
+  }
+  .drop-files:has(.lead-beside[data-open]) > .drop-over {
+    padding-right: 396px;
+  }
+
   /* In a small window both are narrower. */
   @container lead-both (width < 860px) {
     .lead-beside > .lead-talk {
