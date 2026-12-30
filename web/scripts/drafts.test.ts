@@ -39,6 +39,11 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
       // A declaration, the issue itself, or one of the builders exercised below.
       if (arg.includes(': string') || ['id', 'line.issue', 'issue.id', 'of'].includes(arg)
         || /^(aboutOf\(|aboutAgent\(|ask\.issue \?\? )/.test(arg)) continue
+      // A page of Docs. "How" and "wrong" are written in its box about whether it is still right.
+      if (arg.startsWith('`page-${') || (arg === 'about' && code.includes('const about = `page-${'))) {
+        for (const field of ['name', 'text', 'how', 'wrong']) check('page-100', field)
+        continue
+      }
       const about = arg === 'ABOUT'
         ? /const (?:ABOUT|\[ABOUT, NAME\]) = \[?'([^']+)'/.exec(code)?.[1]
         : /^'([^']+)'$/.exec(arg)?.[1]
