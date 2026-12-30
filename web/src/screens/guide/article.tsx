@@ -21,7 +21,12 @@ interface ArticleProps {
 export function Article({ article, at = {}, onArticle }: ArticleProps) {
   const components: Components = {
     h2: ({ children }) => <h3 className="markdown-title markdown-title-2">{children}</h3>,
-    table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,
+    h3: ({ children }) => <h4 className="markdown-title markdown-title-3">{children}</h4>,
+    table: ({ children }) => (
+      <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
+        <table>{children}</table>
+      </div>
+    ),
     img: () => null,
     a: ({ node, children }) => {
       const form = formOf(node)
@@ -43,7 +48,7 @@ export function Article({ article, at = {}, onArticle }: ArticleProps) {
     },
   }
   return (
-    <article className="markdown">
+    <article key={article.id} className="markdown">
       <h2 className="markdown-title markdown-title-1"><Words>{article.title}</Words></h2>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={(url) => url.startsWith('guide:') ? url : undefined}>
         {article.text}
