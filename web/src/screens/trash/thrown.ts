@@ -6,9 +6,10 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import { counted } from '../said/said.ts'
 
 /** The same thing has the same key as long as it isn't put back. The line of the history that put
-    it there never comes a second time, and its time can. */
-export function keyOf({ kind, id, event }: ShownInTrash): string {
-  return `${kind} ${id} ${String(event)}`
+    it there never comes a second time, and its time can. If other projects are shared now, that
+    needs another tick. */
+export function keyOf({ kind, id, event, shared_projects }: ShownInTrash): string {
+  return `${kind} ${id} ${String(event)} ${JSON.stringify(shared_projects ?? [])}`
 }
 
 export interface DraftQuestion {
@@ -34,7 +35,7 @@ export function calledInTrash({ kind, id, title }: TrashItem): string {
 const who = (author: string | null) => (author === 'owner' ? 'you' : author)
 
 /** What it is, what it holds and where it was: "Issue with 2 files and 14 comments". */
-export function heldInWords({ kind, holds, on, author, fact, project }: TrashItem): string {
+export function heldInWords({ kind, holds, on, author, fact, project, shared_projects }: TrashItem): string {
   const issues = holds.open_issues + holds.finished_issues
   const all = [
     holds.projects > 0 && counted(holds.projects, 'project'),
@@ -52,12 +53,18 @@ export function heldInWords({ kind, holds, on, author, fact, project }: TrashIte
       return `Issue${inside}`
     case 'project':
       return `Project${inside}`
-    case 'team':
-      return `Team${inside}`
+    case 'team': {
+      const shared = shared_projects.map(({ title, teams }) =>
+        `“${title}” goes only if you remove ${teams.length === 2 ? 'both ' : ''}${listed(teams)} together`,
+      )
+      return [`Team${inside}`, ...shared].join('. ')
+    }
     case 'crew':
       return `Agent${inside}`
     case 'chat':
       return `Chat${inside}`
+    case 'link':
+      return `Link${there}`
     case 'file':
       return `File${there}${holds.versions > 1 ? `, ${counted(holds.versions, 'version')}` : ''}`
     case 'comment':

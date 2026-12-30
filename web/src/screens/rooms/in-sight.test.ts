@@ -7,7 +7,7 @@ const said = (id: number, more: Partial<SaidView> = {}): Line => ({
   said: { id: { message: id }, by: 'agent-a', at: id, text: '', outside: false, answers: null, names: [], files: [], became: [], settled: null, opened_again: null, ...more },
 })
 const asks = (id: number, at = id): Line => ({
-  asks: { id, issue: 'TST-1', crew: 'agent-a', question: 'Which?', choices: [], pick: null, reason: null, meanwhile: null, asked_at: at, answer: null, answered_at: null, reported_by: null, reopened_at: null },
+  asks: { id, issue: 'TST-1', crew: 'agent-a', question: 'Which?', choices: [], pick: null, reason: null, meanwhile: null, asked_at: at, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false },
 })
 const handoff = (at: number, by = 'agent-a'): Line => ({
   handoff: { tried: '', works: '', next: '', branch: null, reason: null, automatic: false, at, by, last_heard: null },

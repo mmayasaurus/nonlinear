@@ -47,7 +47,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/9 | begun | #70, #86 | The list and the board are built. Real data comes with pull request 116, which is open. |
 | 1b/10 | begun | #86 | The page is built. Real data comes with pull request 116, which is open. |
 | 1b/11 | begun | #75, #86, #113 | The window for a new issue, search and the command menu are built. Real data comes with pull request 117, which is open. |
-| 1b/12 | begun | #47, #86 | "Waiting on you" gets real data with pull request 116, which is open. The inbox, and the notices on the Mac tied to it, aren't in a pull request yet. |
+| 1b/12 | begun | #47, #86 | "Waiting on you" gets real data with pull request 116, which is open. The inbox and the notices on the Mac work with real data on the branch `inbox-live`, which isn't in a pull request yet. A notice on a real Mac still has to be looked at. |
 | 1b/13 | begun | #75, #86 | The screens are built. Real data comes with pull request 116, which is open. |
 | 1b/14 | begun | #58, #86 | The page of a file is built. Real data comes with pull requests 116 and 117, which are open. |
 | 1b/15 | begun | #69, #111, #154 | History and trash work with real data. ⌘Z on every screen comes with pull requests 116 and 117, which are open. |

@@ -16,7 +16,7 @@ test('the three notices about attached files are known by their first sentence, 
   const whats = [...core.matchAll(/(?:what: |PUT_BACK: &str = )"([^"]+)"/g)].map(([, what = '']) => what)
   const asks = whats.map((what, id) => ({
     id, issue: null, crew: null, question: `${what} And more.`, choices: [], pick: null, reason: null, meanwhile: null,
-    asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+    asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
   }))
   expect(asks.length).toBeGreaterThan(5)
   expect(filesFound(asks).map(({ what, isRight }) => [what, isRight])).toEqual([

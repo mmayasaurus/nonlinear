@@ -24,7 +24,7 @@ import { Segments } from '../parts/segments.tsx'
 import { Settings, SettingsLine } from '../parts/settings.tsx'
 import { Chip, Switch, Tick } from '../parts/tick.tsx'
 import { toast, Toasts, type ToastWords } from '../parts/toast.tsx'
-import { Verdict } from '../parts/verdict.tsx'
+import { OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
 import type { AskView } from '../wire/AskView.ts'
 import { usualLook, useLook } from '../theme/look.ts'
@@ -148,6 +148,7 @@ const notSaved = (more: Partial<NotSavedLine>) => (
 const asked: AskView = {
   id: 12, issue: 'TST-14', crew: 'agent-a', question: 'Which one?', choices: ['One'], pick: null, reason: null, meanwhile: null,
   asked_at: 1_766_000_000_000, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+  closed_itself: false,
 }
 const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
   <Question
@@ -321,6 +322,7 @@ export const places: Record<string, Words> = {
   'TextLink, to the internet': (text) => <TextLink href="https://example.com/">{text}</TextLink>,
   'TextLink, that can’t lead there': (text) => <TextLink href="nowhere">{text}</TextLink>,
   'Tick': (text) => <Tick label={text} />,
+  'OnlyYou, who checked': (text) => <OnlyYou issue={{ owner_accepts: true, own_proof_level: null, waiting_check_by: text }} />,
   'Verdict, why it was not sent': (text) => verdict(text),
   'Verdict, the name of a status': (text) => verdict(undefined, { done: text }),
   'YouWereWriting, where': (text) => <YouWereWriting drafts={{ one: { from: '', text: 'Words' } }} write={nothing} throwAway={nothing} gone={() => text} />,

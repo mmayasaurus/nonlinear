@@ -1739,6 +1739,8 @@ fn finishing_an_issue_in_any_way_ends_its_claim() {
         let v = view(&b, &id);
         assert_eq!(v.claim, None, "{kind}");
         assert_eq!(v.status_kind, kind);
+        let (_, _, detail) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
+        assert_eq!(detail["finished"], true, "{kind}");
         // Somebody was at it, and may want to know why it is over.
         let says = format!("The owner moved it to \"{}\".", v.status);
         assert_eq!(v.handoffs[0].reason.as_deref(), Some(&*says));
@@ -1814,7 +1816,8 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         // taken back without a word to them, whichever way they took it.
         let advice = message.contains("claim it again first.");
         assert_eq!(advice, to_do == "claim", "{message}");
-        let ask = message.ends_with(" Ask the owner before you claim it again.");
+        let ask = message.ends_with(" To go on, ask the owner first.");
+        assert_eq!(detail["can_claim"], to_do == "claim", "{message}");
         assert_eq!(ask, to_do == "ask", "{message}");
         // In all of these but "claim" it was the owner who ended it.
         assert_eq!(detail["by_owner"], to_do != "claim", "{message}");

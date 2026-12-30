@@ -18,8 +18,10 @@ impl Store {
             let mut statement = conn.prepare(&format!(
                 "SELECT projects.id, teams.prefix, projects.name, state,
                      (SELECT count(*) FROM issues JOIN statuses s ON s.id = status_id
-                      WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open})
-                 FROM projects JOIN teams ON teams.id = projects.team_id
+                      WHERE project_id = projects.id AND issues.trashed_at IS NULL AND {open}),
+                     EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=projects.id)
+                 FROM projects JOIN teams ON teams.id = projects.team_id OR teams.id IN
+                     (SELECT team_id FROM project_teams WHERE project_id = projects.id)
                  WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL
                    -- As `may_work_in` says it.
                    AND (NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1)
@@ -29,6 +31,7 @@ impl Store {
             let mut projects: Vec<ProjectLine> = statement
                 .query_map([crew], |r| {
                     Ok(ProjectLine {
+                        outside: r.get(5)?,
                         id: r.get(0)?,
                         team: r.get(1)?,
                         name: r.get(2)?,

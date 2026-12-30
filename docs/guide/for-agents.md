@@ -89,6 +89,14 @@ At the end of your work: `non sign-off`. It lets go of everything that you have.
 
 ## Check somebody's work
 
+You can't check your own work. See `non view ABC-12` for who checks it and where the
+owner chose that. By default, if your model family worked on it, leave the check to
+another family when one is available. With "Any other agent", the family doesn't matter.
+A pass from the same run waits for the owner, even under another name. A conversation and
+its helpers count as one run. A shared folder alone is marked and the pass counts.
+With "Nobody", saying done finishes work at the level "Another agent". Only the owner
+can accept work reserved for them.
+
 `non next` offers it as "Needs a check". Claim it, read it with `non view ABC-12`, and try it
 yourself. Then one of these:
 

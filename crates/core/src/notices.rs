@@ -1,16 +1,21 @@
-//! Telling an agent what its questions have come to, and what its issues are called now.
+//! Telling an agent what its questions have come to, what its issues are called now, and
+//! what the owner did about an issue that it has or had: gave it to the agent, said
+//! something on it, or ended its claim. Each is told once, at the agent's next command.
 //!
 //! Looking and marking are two steps, because a reply can get lost on its way:
 //! a notice may be heard twice, and is never lost.
 
 use std::collections::BTreeMap;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::{Value, json};
 
+use crate::claims::{CLAIM_SHIFT, how_it_was_lost};
+use crate::crew::{self, SHIFTS};
+use crate::issues::quoted_from;
 use crate::sizes::NEWS;
 use crate::store::SYSTEM;
-use crate::{CoreError, Ms, Notice, NoticeAsk, NoticeMove, Store};
+use crate::{CoreError, Limits, Ms, Notice, NoticeAsk, NoticeMove, NoticeNews, Spot, Store};
 
 /// Something the asker hasn't heard yet.
 struct News {
@@ -28,22 +33,101 @@ impl Store {
     /// Every reply asks this. A failure means "no notice", and must never fail
     /// the reply that the notice would go with.
     pub fn notice_for(&self, crew: i64) -> Result<Option<Notice>, CoreError> {
-        let (news, moves) = self.read(|conn| Ok((news(conn, crew)?, moves(conn, crew)?)))?;
-        if news.is_empty() && moves.is_empty() {
+        self.notice_after(crew, None, None)
+    }
+
+    /// The same for an answer that says `said` already. If that tells the agent of a claim
+    /// that it lost, the notice doesn't say it a second time, but it is about that claim
+    /// all the same: so whoever marks the notice marks this too, and the agent hears it
+    /// once. Such a notice can have an empty line.
+    pub fn notice_after(
+        &self,
+        crew: i64,
+        spot: Option<&Spot>,
+        said: Option<&str>,
+    ) -> Result<Option<Notice>, CoreError> {
+        if self.is_going_back() {
             return Ok(None);
         }
-        let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
-        lines.extend((!news.is_empty()).then(|| line(&news)));
-        Ok(Some(Notice {
-            line: lines.join(" "),
-            asks: news.into_iter().map(|one| one.about).collect(),
-            moves: moves.into_iter().map(|one| one.about).collect(),
-        }))
+        let when = (self.now(), self.limits());
+        let found = self.read(|conn| notice(conn, crew, spot, when, said))?;
+        Ok((!self.is_going_back()).then_some(found).flatten())
+    }
+
+    /// The same for an answer that is sent now. If it says that the owner gave the agent an
+    /// issue, that is noted: nobody may ever say that it was heard, but from now on the
+    /// agent can know of the issue, and so it has to hear if it loses it.
+    pub fn notice_to_send(
+        &self,
+        crew: i64,
+        spot: Option<&Spot>,
+        said: Option<&str>,
+    ) -> Result<Option<Notice>, CoreError> {
+        if self.is_going_back() {
+            return Ok(None);
+        }
+        // Most replies have nothing new to note. Check in the same snapshot as the
+        // answer, so that an assignment can't slip in between the two.
+        let when = (self.now(), self.limits());
+        let answer = self.read(|conn| {
+            let pending: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM claims
+                 WHERE crew_id = ?1 AND ended_at IS NULL AND given = 0)",
+                [crew],
+                |r| r.get(0),
+            )?;
+            if pending {
+                Ok(None)
+            } else {
+                Ok(Some(notice(conn, crew, spot, when, said)?))
+            }
+        })?;
+        if let Some(answer) = answer {
+            return Ok((!self.is_going_back()).then_some(answer).flatten());
+        }
+        // The owner can take an issue away or give another one. Choose and note
+        // the very same list while nobody else can change it.
+        let mut answer = None;
+        let noted = self.without_history(|tx| {
+            if self.is_going_back() {
+                return Ok(());
+            }
+            answer = notice(tx.conn, crew, spot, (tx.now, tx.limits), said)?;
+            if let Some(notice) = &answer {
+                let given: Vec<_> = notice
+                    .news
+                    .iter()
+                    .filter(|n| n.given)
+                    .map(|n| n.claim)
+                    .collect();
+                tx.conn.execute(
+                    "UPDATE claims SET given = 2, end_untold = NULL
+                     WHERE given = 0 AND id IN (SELECT value FROM json_each(?1))",
+                    [serde_json::to_string(&given)?],
+                )?;
+            }
+            Ok(())
+        });
+        // A failure to save the note mustn't cost the agent its answer.
+        if noted.is_err() && answer.is_none() {
+            return self.notice_after(crew, spot, said);
+        }
+        Ok(answer)
     }
 
     /// Marks a notice as heard. A question that has changed since the notice was
     /// made stays due, and so does one that someone else asked.
     pub fn told(&self, crew: i64, notice: &Notice) -> Result<(), CoreError> {
+        self.told_in(crew, None, notice)
+    }
+
+    /// A shift can confirm only its own news, even if another shift is over.
+    pub fn told_in(
+        &self,
+        crew: i64,
+        spot: Option<&Spot>,
+        notice: &Notice,
+    ) -> Result<(), CoreError> {
         let mut asks: BTreeMap<(i64, Ms), &NoticeAsk> = BTreeMap::new();
         for about in &notice.asks {
             asks.insert((about.ask, about.changed_at), about);
@@ -53,20 +137,27 @@ impl Store {
                 )));
             }
         }
-        if notice.moves.len() > NEWS {
+        // Three things can be said about each claim.
+        if notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
             return Err(CoreError::Invalid(format!(
                 "A notice is about {NEWS} issues at most. Give back the one you got."
             )));
         }
         // Looked at first, so that nothing is written when nothing is left.
         let left = self.read(|conn| {
+            let recipient = Recipient::new(conn, crew, spot, (self.now(), self.limits()))?;
             for about in &notice.moves {
-                if unheard(conn, crew, about)?.is_some() {
+                if unheard(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
                 }
             }
             for about in asks.values() {
-                if untold(conn, crew, about)?.is_some() {
+                if untold(conn, crew, &recipient, about)?.is_some() {
+                    return Ok(true);
+                }
+            }
+            for about in &notice.news {
+                if unheard_of(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -76,8 +167,9 @@ impl Store {
             return Ok(());
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
+            let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             for about in &notice.moves {
-                let Some(issue) = unheard(tx.conn, crew, about)? else {
+                let Some(issue) = unheard(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
                 tx.conn.execute(
@@ -93,18 +185,46 @@ impl Store {
             }
             for about in asks.values() {
                 // Looked up again: it may have been marked or changed just now.
-                let Some(issue) = untold(tx.conn, crew, about)? else {
+                let Some(untold) = untold(tx.conn, crew, &recipient, about)? else {
+                    continue;
+                };
+                if untold.first {
+                    tx.conn.execute(
+                        "UPDATE asks SET told_at = ?1 WHERE id = ?2",
+                        [tx.now, about.ask],
+                    )?;
+                }
+                for session in untold.shifts {
+                    tx.conn.execute(
+                        "UPDATE ask_shifts SET told_at = ?1 WHERE ask_id = ?2 AND session_id = ?3",
+                        params![tx.now, about.ask, session],
+                    )?;
+                }
+                tx.event(
+                    "ask.told",
+                    Some(untold.issue),
+                    Value::Null,
+                    json!({ "ask": about.ask, "crew": crew }),
+                )?;
+            }
+            for about in &notice.news {
+                let Some(issue) = unheard_of(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
                 tx.conn.execute(
-                    "UPDATE asks SET told_at = ?1 WHERE id = ?2",
-                    [tx.now, about.ask],
+                    "UPDATE claims SET given = iif(?2 AND given <> 1, 1, given),
+                         end_untold = iif(?3 OR (?2 AND ended_at IS NULL), NULL, end_untold),
+                         told_comment = max(coalesce(told_comment, 0), coalesce((
+                             SELECT max(comments.id) FROM comments
+                             WHERE comments.issue_id = claims.issue_id AND comments.id <= ?4), 0))
+                     WHERE id = ?1",
+                    params![about.claim, about.given, about.ended, about.comment],
                 )?;
                 tx.event(
-                    "ask.told",
+                    "claim.told",
                     Some(issue),
                     Value::Null,
-                    json!({ "ask": about.ask, "crew": crew }),
+                    json!({ "claim": about.claim, "crew": crew }),
                 )?;
             }
             Ok(())
@@ -112,49 +232,336 @@ impl Store {
     }
 }
 
-/// The issue of a question that still waits to be marked: the crew member asked
-/// it, that change is its latest, and it hasn't heard of it.
-fn untold(conn: &Connection, crew: i64, about: &NoticeAsk) -> Result<Option<i64>, CoreError> {
+fn notice(
+    conn: &Connection,
+    crew: i64,
+    spot: Option<&Spot>,
+    when: (Ms, Limits),
+    said: Option<&str>,
+) -> Result<Option<Notice>, CoreError> {
+    let recipient = Recipient::new(conn, crew, spot, when)?;
+    let news = news(conn, crew, &recipient)?;
+    let moves = moves(conn, crew, &recipient)?;
+    let claims = of_claims(conn, crew, &recipient, when, said)?;
+    if news.is_empty() && moves.is_empty() && claims.is_empty() {
+        return Ok(None);
+    }
+    let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
+    lines.extend((!news.is_empty()).then(|| line(&news)));
+    lines.extend(commented(&claims));
+    // One that the answer tells of already has no words here.
+    let lost = claims.iter().filter(|one| one.about.ended);
+    lines.extend(
+        lost.map(|one| one.says.clone())
+            .filter(|says| !says.is_empty()),
+    );
+    // A title never stands inside a sentence, so what has one comes last, each on
+    // lines of its own.
+    let mut parts = Vec::new();
+    if !lines.is_empty() {
+        parts.push(lines.join(" "));
+    }
+    let given = claims.iter().filter(|one| one.about.given);
+    parts.extend(given.map(|one| one.says.clone()));
+    Ok(Some(Notice {
+        line: parts.join("\n"),
+        asks: news.into_iter().map(|one| one.about).collect(),
+        moves: moves.into_iter().map(|one| one.about).collect(),
+        news: claims.into_iter().map(|one| one.about).collect(),
+    }))
+}
+
+/// Something about a claim that its agent hasn't heard, and the words for it.
+struct OfClaim {
+    about: NoticeNews,
+    /// The issue's ID.
+    name: String,
+    says: String,
+}
+
+/// A comment of the owner's that the holder of a claim hasn't heard of. What was there
+/// when the claim began is in the brief.
+const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.author = 'owner'
+    AND comments.trashed_at IS NULL
+    AND comments.id > max(claims.after_comment, coalesce(claims.told_comment, 0))";
+
+struct Recipient<'a> {
+    spot: Option<&'a Spot>,
+    session: Option<String>,
+}
+
+impl<'a> Recipient<'a> {
+    /// Look again in the snapshot that supplies or confirms the news.
+    fn new(
+        conn: &Connection,
+        crew: i64,
+        spot: Option<&'a Spot>,
+        (now, limits): (Ms, Limits),
+    ) -> Result<Self, CoreError> {
+        let Some(at) = spot else {
+            return Ok(Self {
+                spot,
+                session: None,
+            });
+        };
+        let session = match crew::session_for_command(conn, crew, at, (now, limits)) {
+            Ok(found) => found.map(|s| s.id),
+            Err(CoreError::StandDown {
+                code: crate::StandDownCode::NameInUse,
+                ..
+            }) => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self { spot, session })
+    }
+
+    fn hears(&self, row: &rusqlite::Row) -> rusqlite::Result<bool> {
+        let Some(at) = self.spot else {
+            return Ok(true);
+        };
+        if let Some(shift) = row.get::<_, Option<String>>("shift")? {
+            return Ok(self.session.as_ref() == Some(&shift));
+        }
+        at.was_at(row)
+    }
+
+    fn issue(&self, row: &rusqlite::Row) -> rusqlite::Result<Option<i64>> {
+        Ok(self.hears(row)?.then_some(row.get(0)?))
+    }
+}
+
+/// What a crew member hasn't heard about its claims: which issues the owner gave it, on
+/// which of its issues the owner said something, and which claims it lost. Never more of
+/// each than can be marked at once. Nothing about an issue in the trash, apart from the
+/// claim that ended because it went there.
+fn of_claims(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient,
+    when: (Ms, Limits),
+    said: Option<&str>,
+) -> Result<Vec<OfClaim>, CoreError> {
+    let mut all = Vec::new();
+    let news = |claim, name: String, says| OfClaim {
+        about: NoticeNews {
+            claim,
+            given: false,
+            comment: None,
+            ended: false,
+        },
+        name,
+        says,
+    };
+    let there = "i.trashed_at IS NULL AND t.trashed_at IS NULL";
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside, {CLAIM_SHIFT}
+         FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given <> 1 AND {there}
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        if !recipient.hears(row)? {
+            continue;
+        }
+        let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
+        let says = format!(
+            "The owner gave you {name}. Run `non brief {name}`, then work on it. Its title:\n{}",
+            quoted_from(&title, row.get(3)?)
+        );
+        let mut one = news(row.get(0)?, name, says);
+        one.about.given = true;
+        all.push(one);
+    }
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, t.prefix || '-' || i.number,
+             (SELECT max(comments.id) FROM comments WHERE {UNHEARD_COMMENT}) AS newest, {CLAIM_SHIFT}
+         FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND newest IS NOT NULL AND {there}
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        if !recipient.hears(row)? {
+            continue;
+        }
+        let mut one = news(row.get(0)?, row.get(1)?, String::new());
+        one.about.comment = row.get(2)?;
+        all.push(one);
+    }
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, claims.issue_id, t.prefix || '-' || i.number, {CLAIM_SHIFT}
+         FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+         WHERE claims.crew_id = ?1 AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL
+         ORDER BY claims.id"
+    ))?;
+    let mut rows = statement.query([crew])?;
+    while let Some(row) = rows.next()? {
+        if !recipient.hears(row)? {
+            continue;
+        }
+        let Some(says) = how_it_was_lost(conn, when, row.get(1)?, crew, row.get(0)?, said)? else {
+            continue;
+        };
+        let mut one = news(row.get(0)?, row.get(2)?, says);
+        one.about.ended = true;
+        all.push(one);
+    }
+    let mut counts = [0; 3];
+    all.retain(|one| {
+        let kind = match &one.about {
+            NoticeNews { given: true, .. } => 0,
+            NoticeNews { ended: true, .. } => 1,
+            _ => 2,
+        };
+        counts[kind] += 1;
+        counts[kind] <= NEWS
+    });
+    Ok(all)
+}
+
+/// One sentence for all the issues that the owner said something on.
+fn commented(claims: &[OfClaim]) -> Option<String> {
+    let on = claims.iter().filter(|one| one.about.comment.is_some());
+    let names: Vec<&str> = on.map(|one| one.name.as_str()).collect();
+    let run = match names.as_slice() {
+        [] => return None,
+        [only] => format!("Run `non comments {only}`."),
+        _ => "Run `non comments` with each ID.".into(),
+    };
+    Some(format!(
+        "The owner commented on {}. {run}",
+        names.join(", ")
+    ))
+}
+
+/// The issue of a piece of news that still waits to be marked: the claim is the crew
+/// member's, and what is said of it is so and hasn't been heard.
+fn unheard_of(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient,
+    about: &NoticeNews,
+) -> Result<Option<i64>, CoreError> {
+    let sql = format!(
+        "SELECT claims.issue_id, {CLAIM_SHIFT} FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE claims.id = :claim AND claims.crew_id = :crew AND (
+             (:given AND claims.given <> 1 AND claims.ended_at IS NULL)
+             OR (:ended AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL)
+             OR EXISTS(SELECT 1 FROM comments WHERE {UNHEARD_COMMENT} AND comments.id <= :comment))"
+    );
+    let values = named_params! {
+        ":claim": about.claim,
+        ":crew": crew,
+        ":given": about.given,
+        ":ended": about.ended,
+        ":comment": about.comment,
+    };
     Ok(conn
+        .query_row(&sql, values, |r| recipient.issue(r))
+        .optional()?
+        .flatten())
+}
+
+/// Which shifts of a question this recipient is confirming for.
+struct UntoldAsk {
+    issue: i64,
+    first: bool,
+    shifts: Vec<String>,
+}
+
+/// The issue of a question that still waits to be marked: the crew member asked
+/// it, that change is its latest, and this shift hasn't heard of it.
+fn untold(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient,
+    about: &NoticeAsk,
+) -> Result<Option<UntoldAsk>, CoreError> {
+    let first = conn
         .query_row(
-            "SELECT issue_id FROM asks
-             WHERE id = ?1 AND crew_id = ?2 AND told_at IS NULL
-               AND iif(closed_at IS NULL, reopened_at, answered_at) = ?3",
+            &format!(
+                "SELECT a.issue_id, s.shift, s.folder, s.worktree, s.run, s.program
+                 FROM asks a LEFT JOIN {SHIFTS} s ON s.id = a.session_id
+                 WHERE a.id = ?1 AND a.crew_id = ?2 AND a.told_at IS NULL
+                   AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
+            ),
             params![about.ask, crew, about.changed_at],
-            |r| r.get(0),
+            |r| recipient.issue(r),
         )
-        .optional()?)
+        .optional()?
+        .flatten();
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.issue_id, w.session_id, s.shift, s.folder, s.worktree, s.run, s.program
+         FROM ask_shifts w JOIN asks a ON a.id = w.ask_id
+         LEFT JOIN {SHIFTS} s ON s.id = w.session_id
+         WHERE w.ask_id = ?1 AND a.crew_id = ?2 AND w.told_at IS NULL
+           AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) = ?3"
+    ))?;
+    let mut rows = statement.query(params![about.ask, crew, about.changed_at])?;
+    let mut issue = first;
+    let mut shifts = Vec::new();
+    while let Some(r) = rows.next()? {
+        if let Some(id) = recipient.issue(r)? {
+            issue = Some(id);
+            shifts.push(r.get(1)?);
+        }
+    }
+    Ok(issue.map(|issue| UntoldAsk {
+        issue,
+        first: first.is_some(),
+        shifts,
+    }))
 }
 
 /// What a crew member hasn't heard, oldest question first. Never more than can be
 /// marked at once: the rest comes with the next notice. Nothing is said about an
 /// issue while it is in the trash, nor about a question that has no time of when it
 /// changed: a notice is marked by that.
-fn news(conn: &Connection, crew: i64) -> Result<Vec<News>, CoreError> {
-    let mut statement = conn.prepare(
+fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>, CoreError> {
+    let mut statement = conn.prepare(&format!(
         "SELECT a.id, iif(a.closed_at IS NULL, a.reopened_at, a.answered_at),
-             t.prefix || '-' || i.number, a.closed_at IS NULL
-         FROM asks a
+             t.prefix || '-' || i.number, a.closed_at IS NULL,
+             s.shift, s.folder, s.worktree, s.run, s.program
+         FROM (
+             SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at
+             FROM asks WHERE crew_id = ?1 AND told_at IS NULL
+             UNION ALL
+             SELECT a.id, a.issue_id, a.crew_id, w.session_id, a.closed_at, a.reopened_at,
+                 a.answered_at
+             -- CROSS keeps the order: `asks` only grows, and every reply looks here.
+             FROM ask_shifts w CROSS JOIN asks a ON a.id = w.ask_id
+             WHERE a.crew_id = ?1 AND w.told_at IS NULL
+         ) a
+         LEFT JOIN {SHIFTS} s ON s.id = a.session_id
          JOIN issues i ON i.id = a.issue_id
          JOIN teams t ON t.id = i.team_id
-         WHERE a.crew_id = ?1 AND a.told_at IS NULL
-           AND iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) IS NOT NULL
+         WHERE iif(a.closed_at IS NULL, a.reopened_at, a.answered_at) IS NOT NULL
            AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-         ORDER BY a.id",
-    )?;
-    let news = statement
-        .query_map([crew], |r| {
-            Ok(News {
-                about: NoticeAsk {
-                    ask: r.get(0)?,
-                    changed_at: r.get(1)?,
-                },
-                name: r.get(2)?,
-                reopened: r.get(3)?,
-            })
-        })?
-        .take(NEWS)
-        .collect::<Result<_, _>>()?;
+         ORDER BY a.id"
+    ))?;
+    let mut news = Vec::new();
+    let mut rows = statement.query([crew])?;
+    while let Some(r) = rows.next()? {
+        let ask: i64 = r.get(0)?;
+        if news.last().is_some_and(|last: &News| last.about.ask == ask) || !recipient.hears(r)? {
+            continue;
+        }
+        news.push(News {
+            about: NoticeAsk {
+                ask,
+                changed_at: r.get(1)?,
+            },
+            name: r.get(2)?,
+            reopened: r.get(3)?,
+        });
+        if news.len() == NEWS {
+            break;
+        }
+    }
     Ok(news)
 }
 
@@ -178,42 +585,57 @@ const UNHEARD: &str = "events.issue_id = claims.issue_id AND events.kind = 'issu
 
 /// What its issues are called now, for those that it knows under another ID. One that went
 /// away and is back has the ID that it knows.
-fn moves(conn: &Connection, crew: i64) -> Result<Vec<Move>, CoreError> {
+fn moves(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<Move>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT claims.id,
              (SELECT max(id) FROM events WHERE {UNHEARD}) AS last,
              (SELECT before ->> 'issue' FROM events WHERE {UNHEARD} ORDER BY id LIMIT 1) AS knows,
-             t.prefix || '-' || i.number AS now
-         FROM claims JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
+             t.prefix || '-' || i.number AS now, {CLAIM_SHIFT}
+         FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
          WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND last IS NOT NULL
            AND knows <> now AND i.trashed_at IS NULL AND t.trashed_at IS NULL
          ORDER BY claims.id"
     ))?;
-    let moves = statement
-        .query_map([crew], |r| {
-            Ok(Move {
-                about: NoticeMove {
-                    claim: r.get(0)?,
-                    event: r.get(1)?,
-                },
-                knows: r.get(2)?,
-                now: r.get(3)?,
-            })
-        })?
-        .take(NEWS)
-        .collect::<Result<_, _>>()?;
+    let mut moves = Vec::new();
+    let mut rows = statement.query([crew])?;
+    while let Some(r) = rows.next()? {
+        if !recipient.hears(r)? {
+            continue;
+        }
+        moves.push(Move {
+            about: NoticeMove {
+                claim: r.get(0)?,
+                event: r.get(1)?,
+            },
+            knows: r.get(2)?,
+            now: r.get(3)?,
+        });
+        if moves.len() == NEWS {
+            break;
+        }
+    }
     Ok(moves)
 }
 
 /// The issue of a move that still waits to be marked: it is one of the claim's issue, the
 /// crew member has that claim, and hasn't heard of it.
-fn unheard(conn: &Connection, crew: i64, about: &NoticeMove) -> Result<Option<i64>, CoreError> {
+fn unheard(
+    conn: &Connection,
+    crew: i64,
+    recipient: &Recipient,
+    about: &NoticeMove,
+) -> Result<Option<i64>, CoreError> {
     let sql = format!(
-        "SELECT claims.issue_id FROM claims JOIN events ON {UNHEARD}
-         WHERE claims.id = ?1 AND claims.crew_id = ?2 AND ended_at IS NULL AND events.id = ?3"
+        "SELECT claims.issue_id, {CLAIM_SHIFT} FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
+         JOIN events ON {UNHEARD}
+         WHERE claims.id = ?1 AND claims.crew_id = ?2 AND claims.ended_at IS NULL AND events.id = ?3"
     );
     let values = [about.claim, crew, about.event];
-    Ok(conn.query_row(&sql, values, |r| r.get(0)).optional()?)
+    Ok(conn
+        .query_row(&sql, values, |r| recipient.issue(r))
+        .optional()?
+        .flatten())
 }
 
 /// The news as one line: answers first, each issue named once.

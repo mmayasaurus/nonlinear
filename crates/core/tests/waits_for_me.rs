@@ -231,7 +231,7 @@ fn no_limit_needs_no_extra_query_to_offer_or_take_work() {
             );
             assert!(
                 !sql.contains("SELECT count(*) FROM asks")
-                    && !sql.contains("SELECT i.proof_level, t.proof_rules, i.type, t.agents_check"),
+                    && !sql.contains("SELECT i.proof_level, t.proof_rules, i.type, "),
                 "{sql}"
             );
         }

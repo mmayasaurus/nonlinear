@@ -2100,7 +2100,12 @@ mod between_calls {
                         Ok(c.query_row("SELECT max(id) FROM events", [], |r| r.get(0))?)
                     })
                     .unwrap();
-                let row = nonlinear_wire::ShownInTrash { kind, id, event };
+                let row = nonlinear_wire::ShownInTrash {
+                    kind,
+                    id,
+                    event,
+                    shared_projects: vec![],
+                };
                 store.empty_trash(&owner_ctx(), &[row]).unwrap();
             }
             Authorization::Allow

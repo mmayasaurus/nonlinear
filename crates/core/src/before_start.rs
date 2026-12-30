@@ -361,15 +361,17 @@ fn clear_what_was_left(home: &Home) {
     }
 }
 
-/// Only in before-start can an unfinished copy have such a name. In the second backup
-/// folder only the text can, and a folder with that name may be a backup kept by hand.
+/// Only in before-start can an unfinished folder have such a name. Elsewhere only
+/// files go: the text beside a second backup, or a copy begun before an upgrade.
+/// A folder with that name in the second backup folder may be a backup kept by hand.
 pub(crate) fn take_away_unfinished(
     folder: &Path,
     also_copies: bool,
     keep_going: &dyn Fn() -> bool,
-) {
+) -> bool {
+    let mut removed = false;
     if !keep_going() {
-        return;
+        return removed;
     }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         if !keep_going() {
@@ -380,12 +382,17 @@ pub(crate) fn take_away_unfinished(
         }
         // Says what the entry itself is, so no link is followed. There is nothing to do
         // about a failure but to leave it.
-        let _ = match entry.file_type() {
-            Ok(kind) if also_copies && kind.is_dir() => take_away_copy(&entry.path(), keep_going),
-            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()),
-            _ => Ok(()),
+        removed |= match entry.file_type() {
+            Ok(kind) if also_copies && kind.is_dir() => {
+                // A folder with anything else in it stays, even on success.
+                take_away_copy(&entry.path(), keep_going).is_ok()
+                    && matches!(entry.path().try_exists(), Ok(false))
+            }
+            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()).is_ok(),
+            _ => false,
         };
     }
+    removed
 }
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may
@@ -694,6 +701,29 @@ pub(crate) fn goes_by_its_own_log(conn: &Connection, home: &Home) -> Result<(), 
         return Err(somebody_has_it_open(home));
     }
     Ok(())
+}
+
+/// Whether a database that looks damaged to the store's own connection is that. If somebody
+/// else has the old one open, a sound one that was put in its place is read by the old index,
+/// and if it has more pages than that counts, SQLite calls it damaged. It can't be asked for
+/// its log then either. But the index still says so: whoever is alone has begun it anew, and
+/// without a log it counts nothing.
+///
+/// Only for while this program has no connection to the database, as `counted` says.
+pub(crate) fn why_damaged(home: &Home, error: CoreError) -> CoreError {
+    if !is_damaged(&error) {
+        return error;
+    }
+    let has_no_log = home
+        .size(LOG)
+        .is_ok_and(|size| size.is_none_or(|size| size == 0));
+    let counts = counted(&home.dir.join(INDEX))
+        .is_ok_and(|counted| counted.is_some_and(|counted| counted.in_log > 0));
+    if has_no_log && counts {
+        somebody_has_it_open(home)
+    } else {
+        error
+    }
 }
 
 /// How many entries SQLite finds in the log, up to the last one that it can read. This only

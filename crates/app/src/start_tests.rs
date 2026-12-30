@@ -77,7 +77,7 @@ fn a_database_that_is_there_is_opened_whatever_anybody_says() {
     may(&folder, [Start::Go, Start::Go, Start::Go]);
     // Also after a hard stop.
     fs::write(folder.join("nonlinear.db-wal"), "some").unwrap();
-    fs::write(folder.join("server.json"), "{}").unwrap();
+    fs::write(folder.join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     may(&folder, [Start::Go, Start::Go, Start::Go]);
 }
 

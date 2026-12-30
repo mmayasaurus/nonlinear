@@ -21,8 +21,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, Report, ShownInTrash, Sign,
-    SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
+    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, ReadLines, Report, SERVER_FILE,
+    ShownInTrash, Sign, SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -596,6 +596,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             kind: TrashKind::Fact,
             id: "1".into(),
             event: 1,
+            shared_projects: vec![],
         }])),
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
@@ -633,6 +634,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Next".into(),
             like: "TST".into(),
         },
+        OwnerOp::MarkRead(ReadLines::All { page_at: 1 }),
         OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
@@ -666,6 +668,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
+        news: Vec::new(),
     };
     let ask = NewAsk {
         issue: id(),
@@ -923,6 +926,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::Links { id: id() }, true),
     ]
 }
 
@@ -1222,7 +1226,7 @@ async fn the_notice_comes_once() {
     }
     let nowhere = request(Method::GET, "/v1/nowhere", Some(&a.key));
     let nowhere = s.send(nowhere.body(Body::empty()).unwrap()).await;
-    assert_eq!((nowhere.status, nowhere.notice()), (404, Some(line)));
+    assert_eq!((nowhere.status, nowhere.notice()), (404, None));
 
     let told = json!({ "told": { "notice": first.body["notice"] } });
     let told = s.call(&a, told).await;
@@ -1246,12 +1250,19 @@ async fn hearing_a_notice_for_somebody_else_does_nothing() {
     assert!(s.call(&a, json!("whoami")).await.notice().is_some());
     // Nor does another run get to say so for one that has an issue.
     let claim = json!({ "claim": { "id": "TST-1" } });
-    s.call(&a.run("run-1"), claim).await.ok();
+    let first = a.run("run-1");
+    s.call(&first, claim).await.ok();
     let other = a.run("run-2");
     s.call(&other, json!({ "told": { "notice": notice } }))
         .await
         .refused(409);
-    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+    // An unnamed command here still goes to the first run's session.
+    let here = s.call(&a, json!("whoami")).await;
+    let named = s.call(&first, json!("whoami")).await;
+    assert!(named.body["ok"]["session"]["id"].is_string());
+    assert_eq!(here.body["ok"]["session"], named.body["ok"]["session"]);
+    assert_eq!(here.body["notice"], notice);
+    assert_eq!(named.body["notice"], notice);
 }
 
 /// Every text in a value is replaced with a made-up word, each another one.
@@ -1499,7 +1510,7 @@ async fn a_restored_copy_gives_agents_new_keys() {
     let keys = [&a.key, &b.key, &s.owner().key, &s.reader().key];
     for file in fs::read_dir(&home).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
-        assert!(!name.contains("key") && name != "server.json", "{name}");
+        assert!(!name.contains("key") && name != SERVER_FILE, "{name}");
     }
     let database = fs::read(home.join("nonlinear.db")).unwrap();
     for key in keys {
@@ -1776,7 +1787,7 @@ async fn half_written_key_files_go_at_the_start_and_nothing_else_does() {
         ".owner.key-aB3xYz",
         ".read.key-000000",
         ".keys.json-ABCDEF",
-        ".server.json-zzzzzz",
+        &format!(".{SERVER_FILE}-zzzzzz"),
     ];
     let others = [
         ".keys.json-aB3xY",
@@ -2247,8 +2258,8 @@ async fn what_is_said_about_a_run_is_for_that_run_alone() {
         json!({ "run": "ended" }),
     ] {
         let answer = says("run-2", op).await;
-        // The notice that comes with it is for the other one.
-        assert_ne!(answer.body["notice"], Value::Null);
+        // The question came from a different shift.
+        assert_eq!(answer.body["notice"], Value::Null);
         assert_eq!(answer.body["ok"], json!({ "known": false, "issues": [] }));
     }
     for op in [
@@ -3331,6 +3342,7 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::MacStop { .. } => true,
         },
         WindowOp::SetPref { .. }
+        | WindowOp::AddLink { .. }
         | WindowOp::SetDraft { .. }
         | WindowOp::AddAccount(_)
         | WindowOp::RenameAccount { .. }
@@ -3347,10 +3359,19 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. } => true,
         WindowOp::Rows(_)
+        | WindowOp::Waiting
+        | WindowOp::Inbox { .. }
+        | WindowOp::Numbers
+        | WindowOp::MacNotices
         | WindowOp::Basics
         | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
+        | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
@@ -3373,11 +3394,6 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
         | WindowOp::OpenNoticeSettings
-        | WindowOp::Alike { .. }
-        | WindowOp::TimeSpent { .. }
-        | WindowOp::AsText { .. }
-        | WindowOp::Brain { .. }
-        | WindowOp::HasEvent(_)
         | WindowOp::Limits
         | WindowOp::Tokens { .. }
         | WindowOp::SessionFolders
@@ -3996,4 +4012,122 @@ async fn an_old_key_of_a_backup_is_dead_every_way_in_and_locks_no_account() {
                 .unwrap_or_else(|why| panic!("acc_after locked (by_window={by_window}): {why}"));
         }
     }
+}
+
+/// "Who checks an agent's work" through the door: the owner sets it line by line, a change
+/// that crosses another one comes back with what is there, and an agent can only read it.
+#[tokio::test]
+async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
+    let s = Server::new();
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let owner = s.owner();
+    let project = json!({ "team": "TST", "name": "Website" });
+    let project = s.call(&owner, json!({ "owner": { "add_project": project } }));
+    let project = project.await.ok();
+    let line = |project: Value, kind: Option<&str>, issues: Option<&str>| json!({ "project": project, "type": kind, "issues": issues, "pulls": null });
+    let edit = |from: Value, to: Value| {
+        let change = json!({ "field": "who_checks", "from": from, "to": to });
+        json!({ "edit": [{ "what": { "team": "TST" }, "changes": [change] }] })
+    };
+    let lines = || {
+        let basics = s.store.basics(nonlinear_core::CopyKind::Test).unwrap();
+        serde_json::to_value(&basics.teams[0].who_checks).unwrap()
+    };
+    let none = || json!(null);
+    assert_eq!(lines(), json!([line(none(), None, Some("other_kind"))]));
+
+    // No agent changes it, in whichever line.
+    let nobody = edit(
+        line(none(), None, Some("other_kind")),
+        line(none(), None, Some("nobody")),
+    );
+    let refused = s.call(&a, nobody.clone()).await.refused(403);
+    assert!(
+        refused.starts_with("Only the owner changes a team"),
+        "{refused}"
+    );
+    assert_eq!(lines(), json!([line(none(), None, Some("other_kind"))]));
+
+    // The owner does: a project, and a type of work.
+    let site = edit(
+        line(project.clone(), None, None),
+        line(project.clone(), None, Some("owner")),
+    );
+    let events = s.call(&owner, site.clone()).await.ok();
+    assert_eq!(events.as_array().unwrap().len(), 1, "{events}");
+    let docs = edit(
+        line(none(), Some("docs"), None),
+        line(none(), Some("Docs"), Some("any_other")),
+    );
+    s.call(&owner, docs).await.ok();
+    assert_eq!(
+        lines(),
+        json!([
+            line(none(), None, Some("other_kind")),
+            line(none(), Some("docs"), Some("any_other")),
+            line(project.clone(), None, Some("owner")),
+        ])
+    );
+    // A second window that saw the page before: nothing is written over, and it hears what
+    // is there, so that it can ask.
+    let late = edit(
+        line(project.clone(), None, None),
+        line(project.clone(), None, Some("nobody")),
+    );
+    let crossed = s.call(&owner, late).await;
+    assert_eq!(crossed.status, 409, "{}", crossed.body);
+    assert_eq!(
+        crossed.body["message"],
+        "The team TST has another setting for who checks by now, so nothing was saved. Look at \
+         what is there now, then decide."
+    );
+    let detail = &crossed.body["detail"];
+    assert_eq!(detail["now"], line(project.clone(), None, Some("owner")));
+    assert_eq!(detail["field"], "who_checks");
+    assert_eq!(detail["changed"], json!({ "team": "TST" }));
+    // What can't be kept is refused in words.
+    let odd = edit(
+        line(none(), None, Some("other_kind")),
+        line(none(), None, Some("anybody")),
+    );
+    let refused = s.call(&owner, odd).await.refused(400);
+    assert!(
+        refused.contains("other_kind, any_other, owner or nobody"),
+        "{refused}"
+    );
+
+    // An agent reads it on the issue, and is refused by the line that says so.
+    let new = json!({ "title": "one", "team": "TST", "project": project });
+    let new = json!({ "create": { "issue": new, "anyway": true } });
+    let id = s.call(&owner, new).await.ok();
+    let id = id.as_str().unwrap().to_owned();
+    let view = s.call(&a, json!({ "view": { "id": id } })).await.ok();
+    assert_eq!(
+        view["who_checks"],
+        json!({ "who": "owner", "from": "project", "set_for": "the project Website" })
+    );
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let done = s.call(&a, json!({ "done": { "id": id, "text": "Built it." } }));
+    assert_eq!(
+        done.await.ok(),
+        json!({ "needs_check": { "level": "owner" } })
+    );
+    let refused = s
+        .call(&b, json!({ "claim": { "id": id } }))
+        .await
+        .refused(400);
+    assert_eq!(
+        refused,
+        format!(
+            "Only the owner checks {id} (set for the project Website), so it waits for the owner."
+        )
+    );
+    // The history has each change in words.
+    let said = s.store.history(None, None, 50).unwrap();
+    let about: Vec<&str> = said
+        .iter()
+        .filter(|one| one.what == "team.who_checks")
+        .filter_map(|one| one.after.as_deref())
+        .collect();
+    assert_eq!(about, ["docs: Any other agent", "Website: Only me"]);
 }

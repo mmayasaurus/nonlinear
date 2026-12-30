@@ -25,7 +25,7 @@ export const faces = members.map(({ crew }) => crew)
 
 const ask = (id: number, issue: string | null, crew: string | null, question: string, more: Partial<AskView> = {}): AskView => ({
   id, issue, crew, question, choices: [], pick: null, reason: null, meanwhile: null, asked_at: NOW - 8 * MIN,
-  answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+  answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, ...more,
 })
 
 export const asks: AskView[] = [
@@ -71,7 +71,7 @@ export const rows: IssueRow[] = [...new Map(base.map((row) => [row.id, {
   ...row, status: status[row.status_kind] ?? 2, priority: Number(row.id.slice(4)) % 5, project: Number(row.id.slice(4)) % 3 || null, outside: row.id === 'TST-9',
 }])).values()]
 export const known: Known = {
-  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses: [...choices.statuses], proof_rules: {}, agents_check: true, repos: [] }],
+  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses: [...choices.statuses], proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }],
   projects: [...choices.projects], labels: [...choices.labels], crew: [...faces],
 }
 
@@ -94,7 +94,7 @@ export const answered: Waits = { id: 'w2', is: 'answer', thing: 'ask-15', issue:
 export const made: Waits = { id: 'w3', is: 'new', issue: null, says: 'Show the time of the last backup in the menu bar', at: NOW - 2 * MIN }
 
 const news = (id: number, at: number, kind: NewsLine['kind'], issue: string, by: string | null, more: Partial<NewsLine> = {}): NewsLine => ({
-  id, at: NOW - at, kind, issue, by, text: null, pull: null, count: 1, read_at: null, ...more,
+  id, at: NOW - at, kind, issue, by, text: null, pull: null, checked: false, count: 1, read_at: null, ...more,
 })
 export const away = {
   since: NOW - 4 * HOUR,
@@ -104,7 +104,7 @@ export const away = {
     news(29, 100 * MIN, 'needs_somebody', 'TST-9', null),
   ],
   well: [
-    news(28, 50 * MIN, 'finished', 'TST-29', 'agent-a'), news(27, 90 * MIN, 'checked', 'TST-24', 'agent-c'),
+    news(28, 50 * MIN, 'finished', 'TST-29', 'agent-a'), news(27, 90 * MIN, 'finished', 'TST-24', 'agent-c', { checked: true }),
     news(26, 95 * MIN, 'pull_merged', 'TST-29', null, { pull: 26 }), news(25, 200 * MIN, 'finished', 'TST-22', 'agent-h'),
   ],
 }
@@ -117,7 +117,7 @@ export const rest = [news(18, 6 * HOUR, 'finished', 'TST-8', 'agent-b'), news(17
 const hit = (kind: string, id: string, by: string, snippet: string, at: number): SearchHit => {
   const row = rows.find((one) => one.id === id)
   return {
-    kind, id, by, snippet, at: NOW - at, title: row?.title ?? '', outside: false, authors: [by], reported: false, row,
+    kind, id, by, by_person: false, snippet, at: NOW - at, title: row?.title ?? '', outside: false, authors: [by], reported: false, row,
     place: kind === 'comment' ? 'comment' : snippet === '' ? 'title' : 'description',
     project: null, comment: kind === 'comment' ? 1 : null, file: null, versions: null,
   }

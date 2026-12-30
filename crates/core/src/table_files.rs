@@ -33,6 +33,12 @@ impl TableFile {
         TableFile { sql, then: None }
     }
 
+    #[cfg(test)]
+    pub(crate) fn checksum(&self) -> String {
+        use sha2::{Digest, Sha256};
+        nonlinear_wire::hex(&Sha256::digest(self.sql))
+    }
+
     /// One that also does something in Rust. It may do nothing but use the connection that it
     /// is given, because it is also run on a database in memory. None does that yet.
     #[cfg(test)]
@@ -81,11 +87,13 @@ pub(crate) fn bring_up_to_date(
     conn.pragma_update(None, "foreign_keys", false)?;
     let mark = shape::mark_after(files)?;
     let end: Then = Arc::new(move |tx| {
+        // Even this write can set off a trigger in the database.
+        shape::note(tx, &mark)?;
         let broken = "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)";
         if tx.query_row(broken, [], |row| row.get(0))? {
             return Err(HookError::Hook(BROKEN_TIE.into()));
         }
-        Ok(shape::note(tx, &mark)?)
+        Ok(())
     });
     let steps = files.iter().enumerate().map(|(at, file)| {
         let is_last = at + 1 == files.len();

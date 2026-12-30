@@ -22,7 +22,7 @@ import { holdPage, isGone, readNotes, thisPage, writeNotes, type Noted } from '.
 /** What becomes of a file once the server has its bytes: it goes on an issue, or into the draft of
     a new one. Kept with the file, so it has to work without the page that gave it. `place`: what
     that is called by then, because an issue can go to another team meanwhile. */
-export type Takes = (file: { name: string; sha: string; place: string }) => Op | undefined
+export type Takes = (file: { name: string; sha: string; place: string }) => Op | undefined | Promise<Op | undefined>
 
 /** Where files go. */
 export interface Goes {
@@ -355,7 +355,7 @@ export class OnTheirWay {
       }
       // Stopped in the last moment: it is on the disk, and nobody attaches it.
       if (!this.#change(key, { part: 1, sha, inTrash: false })) return
-      const op = takes({ name: bytes.name, sha, place: this.#store.calledNow(place) })
+      const op = await takes({ name: bytes.name, sha, place: this.#store.calledNow(place) })
       if (!op) {
         const note = { name: bytes.name, size: bytes.size, place, address, sha, page: thisPage }
         const known = this.#inDraft.some((one) => one.place === place && one.sha === sha && one.name === bytes.name)

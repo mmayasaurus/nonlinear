@@ -5,7 +5,11 @@
  */
 export type HistoryLine = { 
 /**
- * The event's number.
+ * A line from before the import. Its negative number is only for paging.
+ */
+imported: boolean, 
+/**
+ * A local event has a positive number.
  */
 event: number, 
 /**
@@ -17,6 +21,10 @@ step: number | null, at: number,
  * `owner`, `system` or a crew member's name of today.
  */
 by: string, 
+/**
+ * `by` is a person from outside, not a member of the crew.
+ */
+by_person: boolean, 
 /**
  * The ID that its issue has today, also if that is in the trash. None if it is
  * about no issue.
