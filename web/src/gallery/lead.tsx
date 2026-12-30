@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Portrait } from '../icons/portraits.tsx'
 import { Button } from '../parts/button.tsx'
 import { Empty } from '../parts/empty.tsx'
@@ -153,7 +154,7 @@ export function useLead(sample: LeadSample, first: Readonly<Record<string, strin
     issues: setIssues,
     page: setPage,
     below: setBelow,
-    off: (why) => { setOff(why ?? undefined) },
+    off: (why) => { flushSync(() => { setOff(why ?? undefined) }) },
     changedSince: () => { isChanged.current = true },
     ask: () => { const last = page.said.at(-1); if (last) setBelow((all) => ({ ...all, [last.id]: { asks: [question] } })) },
   }))

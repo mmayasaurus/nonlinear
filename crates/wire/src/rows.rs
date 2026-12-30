@@ -63,6 +63,7 @@ pub struct IssueRow {
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
+    pub status_since: Ms,
 }
 
 /// Why an issue needs a look. One that is finished has none.

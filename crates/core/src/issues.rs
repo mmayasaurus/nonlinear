@@ -702,8 +702,8 @@ fn insert_issue(
     tx.conn.execute(
         "INSERT INTO issues(team_id, number, title, description, type, area, status_id, priority,
              project_id, parent_id, touches, outside, created_by, created_at, updated_at,
-             board_order)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15)",
+             board_order, status_since)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, ?15, ?14)",
         params![
             team,
             number,

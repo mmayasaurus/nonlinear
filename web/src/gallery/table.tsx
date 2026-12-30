@@ -59,7 +59,7 @@ export function undoRows(now: readonly OwnRow[], before: readonly OwnRow[], edit
         }
         next = { ...next, fields: Object.fromEntries(fields) }
       } else if (field === 'status') {
-        next = { ...next, status: old.status, status_kind: old.status_kind, finished_at: old.finished_at }
+        next = { ...next, status: old.status, status_kind: old.status_kind, status_since: old.status_since, finished_at: old.finished_at }
       } else if (field === 'flagged') {
         const was = old.flags.includes('flagged')
         const rest: IssueRow['flags'] = next.flags.filter((flag) => flag !== 'flagged')

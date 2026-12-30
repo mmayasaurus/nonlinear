@@ -55,6 +55,8 @@ pub(crate) struct Way {
     pub order: Option<f64>,
     /// When it was finished, if that was earlier than now.
     pub finished_at: Option<Ms>,
+    /// An undo puts back the start of the previous visit.
+    pub status_since: Option<Ms>,
     /// A new choice on the board can count as a failed check.
     pub by_hand: bool,
     /// The number of the pull request that moves it, if one does. The history says so.
@@ -337,19 +339,29 @@ pub(crate) fn move_issue(tx: &Tx, issue: i64, kind: &str, way: Way) -> Result<()
 /// Gives an issue a status, and ends its claim if that finishes it. Nothing else does,
 /// apart from moving it to another team. One that has this status already is left alone.
 pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), CoreError> {
-    let (from, from_name, from_kind, from_order, was_finished): (
+    let (from, from_name, from_kind, from_order, was_finished, since): (
         i64,
         String,
         String,
         f64,
         Option<Ms>,
+        Ms,
     ) = tx.conn.query_row(
         "SELECT statuses.id, statuses.name, statuses.kind, issues.board_order,
-             issues.finished_at
+             issues.finished_at, issues.status_since
          FROM issues JOIN statuses ON statuses.id = issues.status_id
          WHERE issues.id = ?1",
         [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
     )?;
     if to.id == from {
         return Ok(());
@@ -367,6 +379,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         owned_by_somebody_here(tx, issue)?;
     }
     // From one "done" to another, such as "Released", it stays finished since the first one.
+    let status_since = way.status_since.unwrap_or(tx.now);
     let stays = was_finished.filter(|_| from_kind == to.kind);
     let finished = finishes(&to.kind).then(|| way.finished_at.or(stays).unwrap_or(tx.now));
     let order = match way.order {
@@ -378,17 +391,18 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     let stuck = stuck_now(tx.conn, issue)?.filter(|_| unstick);
     let was_below = above(tx.conn, issue)?;
     tx.conn.execute(
-        "UPDATE issues SET status_id = ?1, board_order = ?6, finished_at = ?2, updated_at = ?3,
+        "UPDATE issues SET status_id = ?1, status_since = ?7, board_order = ?6, finished_at = ?2, updated_at = ?3,
              stuck_reason = iif(?5, NULL, stuck_reason),
              stuck_at = iif(?5, NULL, stuck_at),
              stuck_by = iif(?5, NULL, stuck_by)
          WHERE id = ?4",
-        params![to.id, finished, tx.now, issue, unstick, order],
+        params![to.id, finished, tx.now, issue, unstick, order, status_since],
     )?;
     let mut said = Said::of_issue(issue)
         .note("status", json!(from_name), json!(to.name))
         .note("kind", json!(from_kind), json!(to.kind))
         .note("column", json!(from), json!(to.id))
+        .note("status_since", json!(since), json!(status_since))
         .note("above", json!(was_below), json!(above(tx.conn, issue)?))
         .field(
             Field::Status,

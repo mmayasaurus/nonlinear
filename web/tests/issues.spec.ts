@@ -2494,6 +2494,41 @@ test('a filter narrows what shows, says so, and one press takes it off', async (
   await expect(filters).toHaveCount(0)
 })
 
+test('the wait on rows and cards and its filter count on at midnight', { tag: '@clock' }, async ({ page }) => {
+  const late = await page.evaluate(() => new Date(2026, 11, 26, 23, 58).getTime())
+  await page.clock.install({ time: late })
+  await open(page)
+  await expect(row(page, 'TST-14')).toBeVisible()
+  await page.evaluate(() => {
+    const rows = window.gallery.rows.filter(({ id }) => id === 'TST-14' || id === 'TST-40')
+    window.gallery.give({ rows: rows.map((one) => ({
+      ...one, status_since: one.id === 'TST-14' ? Date.now() : new Date(2026, 11, 23, 12).getTime(),
+    })) })
+  })
+  const issue = row(page, 'TST-14')
+  const today = issue.getByRole('img', { name: 'In this status since today' })
+  await expect(today).toHaveCount(0)
+  await press(page, 'Display')
+  await press(page, 'How long it has waited')
+  await page.keyboard.press('Escape')
+  await expect(today).toHaveText('Today')
+  await expect(issue).toHaveAccessibleName(/, in this status since today$/)
+  await expect(row(page, 'TST-40').getByRole('img', { name: 'In this status for 3 days' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Board' }).click()
+  await expect(issue.locator('.issue-card-top')).toContainText('Today')
+  await expect(issue).toHaveAccessibleName(/, in this status since today$/)
+  await page.getByRole('radio', { name: 'List' }).click()
+  await page.setViewportSize({ width: 400, height: 800 })
+  await expect(issue.locator('.issue-row-who + .issue-waited')).toBeVisible()
+  await press(page, 'Filter')
+  await page.getByRole('menuitem', { name: 'In this status for more than … days' }).click()
+  await page.getByRole('textbox', { name: 'Days', exact: true }).fill('0')
+  await press(page, 'Apply filter')
+  await expect.poll(() => ids(page)).toEqual(['TST-40'])
+  await page.clock.fastForward('03:00')
+  await expect(issue.getByRole('img', { name: 'In this status for 1 day' })).toBeVisible()
+})
+
 test('Display groups, sorts and says what each row shows', async ({ page }) => {
   await open(page)
   await press(page, 'Display')
@@ -2564,6 +2599,7 @@ for (const layout of ['list', 'board']) {
     await page.setViewportSize({ width: 726, height: 574 })
     await open(page, { layout, font: 'lexend' })
     await expect(row(page, 'TST-14')).toBeVisible()
+    if (layout === 'board') await give(page, { show: ['number', 'who', 'priority', 'in_status'] })
     await row(page, 'TST-14').click({ modifiers: ['Meta'] })
     const wrong = await page.evaluate(() => {
       const found: string[] = []

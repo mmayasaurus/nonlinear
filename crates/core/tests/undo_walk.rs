@@ -1171,7 +1171,7 @@ fn lost(all: [&Values; 4], asked: &[ChangedSince], retired: bool) -> Vec<String>
             }
             // An issue that goes back to its team gets the project that it had there.
             ["issues", _, "project_id"] => over(Field::Project),
-            [_, _, "finished_at"] => turned("status_id"),
+            [_, _, "finished_at" | "status_since"] => turned("status_id"),
             // That belongs to the group, and a label has it for as long as it is in there. One in
             // the trash goes by the others when it comes back. And if what holds was as before
             // already, because a group for every team says the same by now, then nothing is
@@ -1486,8 +1486,8 @@ fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
     let lines = lines_after(&walk.world.b, at);
     let event = lines.iter().find(|line| line.can_undo).unwrap().event;
     let mine = values(&walk.world.b);
-    walk.happens(&Happens::Step(Step::Done(None, 0)));
     walk.happens(&Happens::Step(Step::Pass(1)));
+    walk.happens(&Happens::Step(Step::Done(None, 0)));
     let b = &walk.world.b;
     let theirs = values(b);
     let finished = ["issues", "1", "finished_at"].map(String::from);

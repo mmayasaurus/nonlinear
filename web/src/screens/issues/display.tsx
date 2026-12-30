@@ -23,10 +23,11 @@ interface DisplayProps {
 }
 
 const sortNames: Record<SortBy, string> = {
-  hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', due: 'Due', title: 'Title',
+  hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', due: 'Due', title: 'Title', in_status: 'Longest in status',
 }
 const showNames: Record<Show, string> = {
   number: 'Number', priority: 'Priority', who: 'Who has it', labels: 'Labels', due: 'Due', done_means: 'Done means', files: 'Files', comments: 'Comments',
+  in_status: 'How long it has waited',
 }
 const finishedNames: Record<View['finished'], string> = { none: 'None', '2 weeks': 'Last 2 weeks', all: 'All' }
 
@@ -101,7 +102,7 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
               </Chip>
             ))}
           </div>
-          <p className="issue-display-note">Flags always show.</p>
+          <p className="issue-display-note">Flags always show. How long counts from when an issue came into its status.</p>
         </div>
         )}
         <div className="issue-display-part issue-display-foot">

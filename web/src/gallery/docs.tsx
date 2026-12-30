@@ -151,7 +151,7 @@ export function DocsScreens() {
       setLate(false)
     },
     away: () => {
-      setOff(AWAY)
+      flushSync(() => { setOff(AWAY) })
     },
     back: () => {
       setOff(undefined)

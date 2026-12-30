@@ -42,6 +42,7 @@ CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,
   title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', type TEXT, area TEXT, status_id INTEGER NOT NULL REFERENCES statuses,
+  status_since INTEGER NOT NULL,                              -- when it came into this status
   board_order REAL NOT NULL,                                  -- its place in its status's column, the lowest at the top
   flagged_at INTEGER,                                         -- when the owner put a flag on it
   stuck_reason TEXT, stuck_at INTEGER, stuck_by TEXT, priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4),

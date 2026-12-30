@@ -175,6 +175,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
         Op::Window(WindowOp::ReadList { .. }) => ("read_list", Shows),
+        Op::Window(WindowOp::InStatuses { .. }) => ("in statuses", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),

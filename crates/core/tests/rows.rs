@@ -434,6 +434,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             created_at: view.created_at,
             updated_at: view.updated_at,
             finished_at: view.finished_at,
+            status_since: view.status_since,
         };
         prop_assert_eq!(row, same);
     }
@@ -599,6 +600,59 @@ fn an_issue_with_three_problems_has_three_flags() {
 }
 
 // ---- Which rows ----
+
+#[test]
+fn time_in_a_status_survives_comments_and_undo() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let since = || row(&b, &id).status_since;
+    let first = row(&b, &id).status;
+    let began = b.clock.now();
+    b.clock.advance(10);
+    set_status(&b, &id, "review");
+    let event = newest_event(&b);
+    b.clock.advance(20);
+    b.store
+        .comment(&owner_ctx(), &id, "Still looking.")
+        .unwrap();
+    assert_eq!(since(), began + 10);
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert_eq!(since(), began);
+    assert_eq!(b.store.in_statuses(&id).unwrap(), [(first, 30)]);
+    set_status(&b, &id, "done");
+    let done = row(&b, &id).status;
+    b.clock.advance(5);
+    set_status(&b, &id, "todo");
+    b.clock.advance(5);
+    let totals = b.store.in_statuses(&id).unwrap();
+    assert!(
+        totals.contains(&(first, 35)) && totals.contains(&(done, 5)),
+        "{totals:?}"
+    );
+}
+
+#[test]
+fn time_in_a_status_after_an_undo_over_another_change() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let first = row(&b, &id).status;
+    b.clock.advance(100);
+    set_status(&b, &id, "review");
+    let review = row(&b, &id).status;
+    b.clock.advance(100);
+    let back = common::asked::undo(&b, newest_event(&b)).unwrap().events[0];
+    b.clock.advance(100);
+    set_status(&b, &id, "progress");
+    let progress = row(&b, &id).status;
+    b.clock.advance(100);
+    common::asked::undo_anyway(&b, back).unwrap();
+    b.clock.advance(600);
+    let totals: HashMap<_, _> = b.store.in_statuses(&id).unwrap().into_iter().collect();
+    assert_eq!(
+        totals,
+        HashMap::from([(first, 300), (progress, 100), (review, 600)])
+    );
+}
 
 #[test]
 fn finished_issues_leave_after_14_days() {
