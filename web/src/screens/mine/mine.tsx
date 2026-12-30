@@ -7,7 +7,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { LookPanel, useLooking, type Looks } from '../issues/look.tsx'
+import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
 import { Look, RowInside } from '../issues/row.tsx'
 import type { Known } from '../issues/view.ts'
 import { rowSaid } from '../issues/words.tsx'
@@ -130,17 +130,8 @@ function Lines({ lines, known, today, hrefOf, onEdit, looks, off }: Pick<MyIssue
           }
         </GridList>
       </div>
-      {looks && looking.row && (
-        <LookPanel
-          {...{ looks, known, today, line, around, returnTo }}
-          row={looking.row}
-          words={looking.words}
-          onGo={looking.lookAt}
-          onClose={() => {
-            looking.lookAt(null)
-          }}
-        />
-      )}
+      {looks && <LookSaid>{looking.said}</LookSaid>}
+      {looks && looking.row && <LookPanel {...{ looks, known, today, line, around, returnTo }} {...looking.panel} row={looking.row} />}
     </Look>
   )
 }

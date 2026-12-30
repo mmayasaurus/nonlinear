@@ -2,8 +2,10 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Comp
 import { createPortal } from 'react-dom'
 import { useOverlayPosition } from 'react-aria/useOverlayPosition'
 import { capsFor, isKeyFor } from '../../keys.ts'
-import { PAUSE, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
+import { PAUSE, useGoesAway, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { wasPressedIn } from '../../parts/press.ts'
 import { scrollerOf } from '../../parts/scrolled.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { LookedAt } from './look-inside.tsx'
@@ -43,38 +45,68 @@ export function useLooking({ looks, rows, isAway = false }: LookingProps) {
   const row = on === null ? undefined : rows.find(({ id }) => id === on)
   // It went out of the list. The look never goes over to another issue by itself.
   if (on !== null && (!row || isAway)) setOn(null)
-  /** What scrolls in the panel. Tab leads there from the row, if there is more than fits. */
+  /** What VoiceOver hears of an issue, once it is there. */
+  const [said, setSaid] = useState({ id: '', text: '' })
+  /** What scrolls in the panel. Tab leads there from the row. */
   const words = useRef<HTMLDivElement>(null)
   /** When Space went down, as long as it is down. */
   const pressed = useRef<number | null>(null)
+  /** Whoever sits here closed it. Then the keys go on at once, wherever they were. */
+  const isShut = useRef(false)
   const canLook = looks !== undefined
+  const close = () => {
+    isShut.current = true
+    setOn(null)
+  }
+  const onLetGo = useEffectEvent(close)
   useEffect(() => {
     if (!canLook) return
-    const up = ({ key }: globalThis.KeyboardEvent) => {
-      const since = key === ' ' ? pressed.current : null
+    // With ⌥ it writes another sign, and is the same key.
+    const up = ({ key, code }: globalThis.KeyboardEvent) => {
+      const since = key === ' ' || code === 'Space' ? pressed.current : null
       if (since === null) return
       pressed.current = null
-      if (performance.now() - since >= HELD) setOn(null)
+      if (performance.now() - since >= HELD) onLetGo()
+    }
+    // Nobody hears it go up while the window is behind another one.
+    const blur = () => {
+      pressed.current = null
     }
     window.addEventListener('keyup', up, true)
+    window.addEventListener('blur', blur)
     current = setOn
     return () => {
       window.removeEventListener('keyup', up, true)
+      window.removeEventListener('blur', blur)
       if (current === setOn) current = undefined
     }
   }, [canLook])
+  useEffect(() => {
+    if (on === null) pressed.current = null
+    else isShut.current = false
+  }, [on])
   return {
     /** The issue that is looked at. */
     row,
-    words,
-    lookAt: setOn,
+    /** For the `LookPanel`. */
+    panel: {
+      words,
+      onGo: setOn,
+      onClose: close,
+      isShut: () => isShut.current,
+      onSay: (id: string, text: string) => {
+        setSaid((now) => (now.id === id && now.text === text ? now : { id, text }))
+      },
+    },
+    /** For `LookSaid`. */
+    said: row !== undefined && said.id === row.id ? said.text : '',
     /** For `onKeyDownCapture` of what stands around the lists. Says whether the key was for this. */
     onKey: (event: KeyboardEvent<HTMLElement>): boolean => {
       const { target, currentTarget, repeat, key, code, metaKey, ctrlKey, altKey, shiftKey } = event
       // What is pressed in something that hangs on a row comes here too.
       if (!canLook || !(target instanceof HTMLElement) || !currentTarget.contains(target)) return false
       const press = { key, code, metaKey, ctrlKey, altKey, shiftKey, repeat: false }
-      if (key === 'Tab' && !shiftKey && target.dataset['issue'] !== undefined && words.current?.tabIndex === 0) {
+      if (key === 'Tab' && !shiftKey && target.dataset['issue'] !== undefined && words.current) {
         event.preventDefault()
         event.stopPropagation()
         words.current.focus()
@@ -89,15 +121,22 @@ export function useLooking({ looks, rows, isAway = false }: LookingProps) {
       if (repeat) return true
       const isOpening = !isEnd && row === undefined
       pressed.current = isOpening ? performance.now() : null
-      setOn(isOpening && id !== undefined ? id : null)
+      if (isOpening && id !== undefined) setOn(id)
+      else close()
       return true
     },
   }
 }
 
+/** For the screen, beside its list, whether there is a look or not: VoiceOver reads only what comes
+    into something that it knows already. */
+export function LookSaid({ children }: { children: string }) {
+  return <div className="unseen" role="status"><Words>{children}</Words></div>
+}
+
 /** Between the panel and the row, and between the panel and the edge of the window, in pixels. */
 const [GAP, EDGE] = [8, 12]
-/** It is never higher than this. */
+/** It is never higher than this. Beside a card, look.css says it. */
 const HIGH = 700
 /** How wide it is below or above a row, and beside a card. */
 const [WIDE, SLIM] = [580, 440]
@@ -133,9 +172,9 @@ export function standsAt(its: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>
   return { side, width: isBeside ? Math.min(SLIM, room[side]) : Math.min(WIDE, window.innerWidth - 2 * EDGE) }
 }
 
-interface PanelProps extends LookedAt {
+interface PanelProps extends Omit<LookedAt, 'onSay'> {
   looks: Looks
-  /** From `useLooking`. */
+  /** From `useLooking`, as all of `panel`. */
   words: RefObject<HTMLDivElement | null>
   /** The row with the focus, from `useLines`. */
   line: Anchor
@@ -145,22 +184,25 @@ interface PanelProps extends LookedAt {
   /** The focus went to another row. */
   onGo: (id: string) => void
   onClose: () => void
+  isShut: () => boolean
+  onSay: LookedAt['onSay']
   returnTo: ReturnTo
 }
 
 /** What hangs on a row or lies over the page. While somebody is in there, the look waits below. */
-const OVER = '.pop, .veil, [role=dialog], [role=alertdialog]'
+export const OVER = '.pop, .veil, [role=dialog], [role=alertdialog]'
 
 /** The panel with the look. It never takes the focus by itself. */
-export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, returnTo, ...its }: PanelProps) {
+export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, isShut, returnTo, ...its }: PanelProps) {
   const { id } = its.row
-  const box = useRef<HTMLElement>(null)
+  // Somebody can be reading in it when it goes. Then the row gets the keys back, or the next one.
+  const box: RefObject<HTMLElement | null> = useGoesAway<HTMLElement>(returnTo, () => isShut() || (box.current !== null && wasPressedIn(box.current)))
   const [stands, setStands] = useState<Stands>({ side: 'bottom', width: WIDE })
   const placed = useOverlayPosition({
     targetRef: line, overlayRef: box, placement: placements[stands.side],
     offset: GAP, containerPadding: EDGE, maxHeight: HIGH, shouldFlip: false, isOpen: true, onClose: null,
   })
-  const before = useRef<{ x: number; y: number; high: number } | null>(null)
+  const before = useRef<{ x: number; y: number; wide: number; high: number } | null>(null)
   const away = useRef(0)
   /** Whether not all of it fits, and whether it goes on below. */
   const [scrolls, setScrolls] = useState(false)
@@ -175,7 +217,9 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     setScrolls(scrollHeight > clientHeight)
     setMore(scrollHeight - scrollTop - clientHeight > 4)
     const has = document.activeElement
-    const isHere = !has || has === document.body || has.tagName === 'MAIN' || around.current?.contains(has) === true || box.current?.contains(has) === true
+    // The bar for several stands around the lists too, and has an Esc of its own.
+    const isInList = around.current?.contains(has) === true && has?.closest('[role=grid]') != null
+    const isHere = !has || has === document.body || has.tagName === 'MAIN' || isInList || box.current?.contains(has) === true
     if (!isHere && !has.closest(OVER)) {
       onClose()
       return
@@ -185,17 +229,19 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     if (at && now !== undefined && now !== id) onGo(now)
     const rect = at?.getBoundingClientRect()
     const list = scrollerOf(at)?.getBoundingClientRect()
-    if (!rect || (list && (rect.bottom <= list.top || rect.top >= list.bottom))) {
+    // A board also goes to the side.
+    const board = around.current?.getBoundingClientRect()
+    if (!rect || (list && (rect.bottom <= list.top || rect.top >= list.bottom)) || (board && (rect.right <= board.left || rect.left >= board.right))) {
       // Whoever scrolls away from the row has left it.
       if (++away.current > PATIENCE) onClose()
       return
     }
     away.current = 0
     const { x, y } = rect
-    const high = rect.height
+    const [wide, high] = [rect.width, rect.height]
     const { current: was } = before
-    if (was?.x === x && was.y === y && was.high === high) return
-    before.current = { x, y, high }
+    if (was?.x === x && was.y === y && was.wide === wide && was.high === high) return
+    before.current = { x, y, wide, high }
     const next = standsAt(rect, isCard, window, was ? stands.side : undefined)
     // On another side it is placed when that is drawn.
     if (next.side !== stands.side || next.width !== stands.width) setStands(next)
@@ -231,6 +277,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     <section
       ref={box}
       className="look"
+      data-side={stands.side}
       aria-label={`A look at ${id}`}
       style={{ ...placed.overlayProps.style, width: stands.width, zIndex: undefined }}
       // A press on its words leaves the focus where it is. A link in them can still be pressed.
@@ -246,7 +293,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
         if (isEnd) onClose()
       }}
     >
-      <div ref={words} className="look-words" data-more={isMore || undefined} {...(scrolls && { role: 'group', 'aria-label': `All about ${id}`, tabIndex: 0 })}>
+      <div ref={words} className="look-words" data-more={isMore || undefined} role="group" aria-label={`All about ${id}`} tabIndex={0}>
         <Inside {...its} />
       </div>
       <p className="look-foot">

@@ -106,10 +106,21 @@ test('it never goes over to another issue by itself, and no key counts on a line
   await page.keyboard.up('Alt')
   expect(await sent(page)).toHaveLength(1)
   await hasFocus(page, 'TST-23')
-  // Whoever goes somewhere else has left it.
+  // Somebody reads in it when it goes: the keys go back to the lists, and rest for what nobody has seen.
   await page.clock.runFor(500)
   await page.keyboard.press('Space')
   await shows(page, 'TST-23')
+  await page.keyboard.press('Tab')
+  await expect(anyLook(page).getByRole('group')).toBeFocused()
+  await others(page, 'TST-23', 'status', 7)
+  await isGone(page)
+  await until(page, () => expect(page.locator('[data-issue]:focus')).toHaveCount(1, { timeout: 100 }))
+  await page.keyboard.press('Enter')
+  expect(await page.evaluate(() => window.gallery.opened)).toEqual([])
+  // Whoever goes somewhere else has left it.
+  await page.clock.runFor(500)
+  await page.keyboard.press('Space')
+  await until(page, () => expect(anyLook(page)).toHaveCount(1, { timeout: 100 }))
   await page.getByRole('button', { name: 'Filter', exact: true }).focus()
   await isGone(page)
 })

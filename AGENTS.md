@@ -914,8 +914,8 @@ What the window does for a screen, and what the screen does itself:
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
 - **A look at an issue** with Space, from `web/src/screens/issues/look.tsx`: the list, the board and
-  "My issues" have it. `Issues` takes `looks={LiveLook}`, and another list takes `useLooking` and
-  `LookPanel`, as `mine.tsx` does. The focus stays on the row, so every key there is for the issue that
+  "My issues" have it. `Issues` takes `looks={LiveLook}`, and another list takes `useLooking`,
+  `LookPanel` and `LookSaid`, as `mine.tsx` does. The focus stays on the row, so every key there is for the issue that
   shows. Never make a `Popup` of it: that takes the focus, and no shortcut counts while one is open.
 - **A card moves by keyboard** for as long as ⌥ is held, and is put down when that is let go. So a way
   over three columns is one change, and only the last column asks about a claim.

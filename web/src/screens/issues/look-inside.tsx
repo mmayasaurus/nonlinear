@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Flag, FlagMark, FromOutside, LabelDot, labelName, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { OurPortrait } from '../../icons/portraits.tsx'
@@ -25,6 +25,9 @@ export interface LookedAt {
   known: Known
   /** Like "2026-12-26". */
   today: string
+  /** What VoiceOver hears of it, once it is there. The focus stays on the row, so nobody would hear
+      by themselves that anything opened. */
+  onSay: (id: string, text: string) => void
 }
 
 /** In milliseconds. Whoever goes along the rows without a pause asks only for the one at which they
@@ -34,9 +37,10 @@ const STAYS = 100
 /** A look at an issue, with what the store has: the same question as on its page. */
 export function LiveLook(props: LookedAt) {
   const { id } = props.row
-  const { issue, problem } = useIssue(useSettled(id, STAYS))
-  // Never the words of one issue below the title of another.
-  return <LookInside {...props} issue={issue?.id === id ? issue : undefined} problem={problem} />
+  const settled = useSettled(id, STAYS)
+  const { issue, problem } = useIssue(settled)
+  // Never the words of one issue below the title of another, nor what went wrong with it.
+  return <LookInside {...props} issue={issue?.id === id ? issue : undefined} problem={settled === id ? problem : undefined} />
 }
 
 interface LookInsideProps extends LookedAt {
@@ -50,7 +54,7 @@ const LINES = 6
 
 /** An issue at a glance. What waits for an answer stands first, then who has it, what has to be so for
     it to be done, its text, its parts, and what was said last. Nothing can be changed in it. */
-export function LookInside({ row, known, today, issue, problem }: LookInsideProps) {
+export function LookInside({ row, known, today, issue, problem, onSay }: LookInsideProps) {
   const { id, title, priority, due_on: due } = row
   const project = known.projects.find((one) => one.id === row.project)
   const labels = row.labels.flatMap((label) => known.labels.find((one) => one.id === label) ?? [])
@@ -59,10 +63,13 @@ export function LookInside({ row, known, today, issue, problem }: LookInsideProp
   const last = issue?.comments.at(-1)
   // The question itself says that somebody waits, once it is there.
   const flags = flagsOf(row, today).filter((kind) => kind !== 'waiting_on_you' || asks.length === 0)
+  const said = issue ? lookSaid(issue, asks) : problem === undefined ? '' : `A look at ${id}. ${problem}`
+  const say = useEffectEvent(onSay)
+  useEffect(() => {
+    say(id, said)
+  }, [id, said])
   return (
     <>
-      {/* The focus stays on the row, so without this nobody would hear that anything opened. */}
-      <div className="unseen" role="status">{issue && <Words>{lookSaid(issue, asks)}</Words>}</div>
       <header className="look-head">
         <p className="look-about">
           <span className="look-id">{id}</span>
@@ -185,7 +192,7 @@ function Who({ row: { claim, status_kind: kind }, issue, known }: { row: IssueRo
       </p>
       {issue?.stuck != null && issue.stuck !== '' && (
         <div className="look-stuck">
-          <FlagMark kind="stuck" size={18} silent />
+          <FlagMark kind="stuck" size={18} />
           <Cut><Markdown text={quotedText(issue.stuck)} /></Cut>
         </div>
       )}

@@ -18,7 +18,7 @@ import { canCarry, withCarried, type Carried } from './carry.ts'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
-import { LookPanel, useLooking, type Looks } from './look.tsx'
+import { LookPanel, LookSaid, useLooking, type Looks } from './look.tsx'
 import { cardLook, type RowsLook } from './row.tsx'
 import type { RowKey } from './rows.ts'
 import { search } from './search.ts'
@@ -447,19 +447,8 @@ export function Issues(props: IssuesProps) {
           </div>
           {beside && <aside className="issues-strip">{beside}</aside>}
         </div>
-        {looks && looking.row && (
-          <LookPanel
-            {...{ looks, known, today, line, returnTo }}
-            row={looking.row}
-            words={looking.words}
-            around={place}
-            isCard={isBoard}
-            onGo={looking.lookAt}
-            onClose={() => {
-              looking.lookAt(null)
-            }}
-          />
-        )}
+        {looks && <LookSaid>{looking.said}</LookSaid>}
+        {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} row={looking.row} around={place} isCard={isBoard} />}
         {open?.what === 'snooze' && single && snoozing && (
           <SnoozeRow
             row={single}
