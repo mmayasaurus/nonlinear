@@ -1152,6 +1152,95 @@ test.describe('the wheel, and an agent in the same list', () => {
       })).toEqual([])
     })
   }
+
+  test('a line whose words change by themselves while the list rolls has to lie there for 0.4 seconds', async ({ page }) => {
+    for (const [wait, presses] of [[300, []], [410, ['something else']]] as const) {
+      const { list } = await lines(page)
+      await turn(page, list, 80)
+      await lies(page, 'line 8')
+      await list.getByRole('button', { name: 'line 8', exact: true }).evaluate((one) => {
+        if (one.firstChild) one.firstChild.nodeValue = 'something else'
+      })
+      await page.clock.runFor(wait)
+      await press(page)
+      expect(await pressedLines(page), `${String(wait)} ms`).toEqual(presses)
+    }
+  })
+
+  test('a line that comes under the pointer because text above grew while the list rolls waits', async ({ page }) => {
+    const { list } = await lines(page)
+    await list.evaluate((list) => {
+      const above = document.createElement('p')
+      above.textContent = 'one'
+      above.style.cssText = 'margin: 0; line-height: 40px; white-space: pre-line'
+      list.firstElementChild?.replaceWith(above)
+    })
+    await turn(page, list, 80)
+    await lies(page, 'line 8')
+    await list.evaluate((list) => {
+      const words = list.firstElementChild?.firstChild
+      if (words) words.nodeValue = 'one\ntwo'
+    })
+    await lies(page, 'line 7')
+    await page.clock.runFor(300)
+    await press(page)
+    expect(await pressedLines(page)).toEqual([])
+    await page.clock.runFor(110)
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 7'])
+  })
+
+  test('a scroll of one list doesn’t end the rolling of a second list that rolls right after it', async ({ page }) => {
+    const { list } = await lines(page)
+    await list.evaluate((list) => {
+      const row = list.children[5] as HTMLElement
+      row.setAttribute('role', 'row')
+      row.dataset['key'] = 'one'
+    })
+    await page.mouse.move(5, 5)
+    await pointAt(page, list.locator('[data-key="one"]'))
+    await list.evaluate((list) => new Promise<void>((done) => {
+      const other = document.body.appendChild(document.createElement('div'))
+      const row = list.children[5] as HTMLElement
+      other.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      other.dispatchEvent(new Event('scroll'))
+      const between = new MessageChannel()
+      between.port1.onmessage = () => { row.dataset['key'] = 'two' }
+      between.port2.postMessage(null)
+      list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      list.dispatchEvent(new Event('scroll'))
+      const after = new MessageChannel()
+      after.port1.onmessage = () => { other.remove(); done() }
+      after.port2.postMessage(null)
+    }))
+    await stands(page)
+    await press(page)
+    expect(await pressedLines(page)).toEqual(['line 6'])
+  })
+
+  for (const [what, happens] of [
+    ['an agent’s change', (list: Locator) => changesBelow(list)],
+    ['a scroll of the page', (list: Locator) => list.evaluate((list) => new Promise<void>((done) => {
+      list.addEventListener('scroll', () => { done() }, { once: true })
+      list.scrollTop += 5
+    }))],
+  ] as const) {
+    test(`a wait that a screen asks for isn’t shortened by ${what} in a noted list`, async ({ page }) => {
+      const { list } = await lines(page)
+      await turn(page, list, 80)
+      await agentAdds(page)
+      await lies(page, 'line 7')
+      await page.clock.runFor(200)
+      await rests(page)
+      await happens(list)
+      await page.clock.runFor(300)
+      await press(page)
+      expect(await pressedLines(page)).toEqual([])
+      await page.clock.runFor(1250)
+      await press(page)
+      expect(await pressedLines(page)).toEqual(['line 7'])
+    })
+  }
 })
 
 // While a long list of React Aria rolls, and for 0.3 seconds after, its lines let the pointer

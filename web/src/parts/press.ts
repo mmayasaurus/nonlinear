@@ -127,6 +127,8 @@ let changes: MutationObserver | undefined
     the wheel's. What an agent changes comes in a turn of its own. */
 let isRolling = false
 let rolled: MessageChannel | undefined
+/** Which roll is on now. An older message on `rolled` doesn't end a newer one. */
+let rolls = 0
 /** How far each list was scrolled when the page last heard of it. */
 const heard = new WeakMap<Element, Place>()
 /** The press that is held back now, until its click. */
@@ -266,15 +268,19 @@ function forget() {
   changes?.disconnect()
   if (note?.drawing !== undefined) cancelAnimationFrame(note.drawing)
   note = undefined
+  isRolling = false
+  rolls++
+}
+
+function onListChange() {
+  // What the wheel has rolled already is written down once the page hears of that.
+  if (!isRolling && !isRolledUnheard()) writeDown('agent')
 }
 
 function start(list: Element | Document): Note {
   forget()
-  changes ??= new MutationObserver(() => {
-    // What the wheel has rolled already is written down once the page hears of that.
-    if (!isRolling && !isRolledUnheard()) writeDown('agent')
-  })
-  changes.observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
+  changes ??= new MutationObserver(onListChange)
+  changes.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] })
   return (note = { list, lay: new Map(), drawing: undefined })
 }
 
@@ -292,14 +298,16 @@ function roll(list: Element | Document) {
     })
   })
   isRolling = true
+  const id = ++rolls
   if (!rolled) {
     rolled = new MessageChannel()
-    rolled.port1.onmessage = () => {
+    rolled.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (data !== rolls) return
       isRolling = false
       writeDown('wheel')
     }
   }
-  rolled.port2.postMessage(null)
+  rolled.port2.postMessage(id)
 }
 
 function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
@@ -348,6 +356,8 @@ function see(now: Under) {
   watching ??= new MutationObserver(() => {
     const again = whatTakes(under.one)
     if (isSame(again, under)) return
+    // `watching` can be older than `changes`, so it hears the same change first.
+    if (changes && changes.takeRecords().length > 0) onListChange()
     // While a list rolls, the element of a line that goes out of sight is used again for another
     // one. Nobody brought that one but the wheel. With other words it is the same line, though.
     if (isRolling && again.line !== under.line) see(again)
@@ -364,6 +374,17 @@ function seeByWheel(now: Under) {
   see(now)
 }
 
+/** Keeps whichever wait lasts longer here, so an older note can't shorten a newer one. */
+function holdFor(next: NonNullable<typeof came>) {
+  // Whoever has moved the pointer since this was noted has aimed anew.
+  if (next.place && last && apart(next.place, last) > MOVED) return
+  if (came && (!came.place || (last !== undefined && apart(came.place, last) <= MOVED)) && came.at + came.during > next.at + next.during) {
+    came = { ...came, what: next.what }
+    return
+  }
+  came = next
+}
+
 function comeUp(now: Under, place = last) {
   const lay = layOf(now)
   if (lay && !lay.brought) {
@@ -371,9 +392,9 @@ function comeUp(now: Under, place = last) {
     return
   }
   see(now)
-  if (lay?.brought) came = { ...lay.brought, what: now }
+  if (lay?.brought) holdFor({ ...lay.brought, what: now })
   // Nothing that takes a press: then there is nothing to hold back either.
-  else if (now.one) came = { at: performance.now(), during: SEEN, place, what: now }
+  else if (now.one) holdFor({ at: performance.now(), during: SEEN, place, what: now })
 }
 
 /** The pointer says where it is, and over what. */
@@ -502,7 +523,7 @@ function onRest(event: Event) {
     press until the pointer has moved, or 1.5 seconds have gone by. The keys go on at once:
     for those there is `restKeys`. */
 export function restPresses() {
-  came = { at: performance.now(), during: SEEN, place: last, what: under }
+  holdFor({ at: performance.now(), during: SEEN, place: last, what: under })
 }
 
 // Whose doing it was that something went away: whoever sits here, or somebody else. After
