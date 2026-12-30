@@ -28,14 +28,20 @@ pub struct ListPreview {
 /// The same limit applies when a title is filed.
 pub const TITLE_LIMIT: usize = 500;
 
-/// Read without looking anything up. Keep indentation as a stack of earlier lines,
-/// so even a list that keeps going deeper needs no recursion.
+/// Read without looking anything up.
 pub fn read(text: &str) -> Vec<Listed> {
+    read_with_heading(text).0
+}
+
+/// Also tell the command which line went into a description as a heading.
+pub fn read_with_heading(text: &str) -> (Vec<Listed>, Option<String>) {
     let mut list: Vec<Listed> = Vec::new();
+    // Keep a stack so even a list that keeps going deeper needs no recursion.
     let mut parents = Vec::new();
     let text = text.replace("\r\n", "\n");
     let mut lines = text.split(breaks_line).peekable();
     let mut heading = None;
+    let mut taken = None;
     while let Some(raw) = lines.next() {
         let line = trimmed(raw);
         if line.is_empty() {
@@ -59,18 +65,19 @@ pub fn read(text: &str) -> Vec<Listed> {
                 }));
         if fence.is_some() || table {
             let mut block = raw.to_owned();
+            // Without outer pipes the next row is the divider, even if it looks like "- | -".
+            let mut divider = table && !line.starts_with('|');
             while let Some(next) = lines.peek() {
-                if table {
+                if table && !divider {
                     let row = trimmed(next);
                     let bullet = item(row).0 != row;
                     if !row.contains('|')
-                        || (bullet
-                            && (indentation(next) < indent
-                                || (line.starts_with('|') && !row.starts_with('|'))))
+                        || (bullet && (indentation(next) <= indent || line.starts_with('|')))
                     {
                         break;
                     }
                 }
+                divider = false;
                 block.push('\n');
                 block.push_str(next);
                 let end = fence.is_some_and(|(mark, width)| {
@@ -127,6 +134,7 @@ pub fn read(text: &str) -> Vec<Listed> {
         let mut next = Listed::new(words, under, ticked);
         if !ticked && let Some(title) = heading.take() {
             next.append(title);
+            taken = Some(title.to_owned());
         }
         parents.push((indent, list.len()));
         list.push(next);
@@ -137,7 +145,7 @@ pub fn read(text: &str) -> Vec<Listed> {
             None => list.push(Listed::new(title, None, false)),
         }
     }
-    list
+    (list, taken)
 }
 
 // A variation selector or the last tag of a flag belongs to the letter before it.

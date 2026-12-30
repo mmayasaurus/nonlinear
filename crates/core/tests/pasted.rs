@@ -1030,6 +1030,8 @@ fn a_bullet_with_a_pipe_can_follow_a_table_without_a_blank_line() {
         "  | a | b |\n  | - | - |\n  | - abc | def |",
         "| a | b |\n| - | - |",
         "  a | b\n  - | -\n  c | d",
+        "a | b\n--- | ---\nc | d",
+        "a | b\n- | -\nc | d",
     ] {
         let lines = read(&format!("- Compare\n{table}\n- Support HTTP/2 | HTTP/3"));
         assert_eq!(lines.len(), 2, "{lines:?}");

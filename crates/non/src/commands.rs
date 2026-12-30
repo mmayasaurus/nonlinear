@@ -917,7 +917,8 @@ impl Ready {
             let mut shown: Vec<(usize, String)> = Vec::new();
             // Map even skipped lines to the nearest parent that will be filed.
             let mut chosen: Vec<Option<usize>> = Vec::new();
-            for line in nonlinear_wire::pasted::read(text) {
+            let (lines, heading) = nonlinear_wire::pasted::read_with_heading(text);
+            for line in lines {
                 let above = line.under.and_then(|i| chosen[i]);
                 if line.ticked {
                     chosen.push(above);
@@ -947,7 +948,10 @@ impl Ready {
                 anyway: *anyway,
             };
             return self.change(command, op, |_, ids: Vec<String>| {
-                let mut text = if ids.len() == 1 {
+                let mismatch = ids.len() != shown.len();
+                let mut text = if mismatch {
+                    "Nonlinear sent the wrong number of issue IDs. Check `non list` before filing again.".into()
+                } else if ids.len() == 1 {
                     "Filed one issue.".into()
                 } else {
                     format!("Filed {} issues.", ids.len())
@@ -955,6 +959,13 @@ impl Ready {
                 if *outside {
                     text.push('\n');
                     text.push_str(nonlinear_wire::OUTSIDE);
+                }
+                if let Some(title) = heading {
+                    text.push_str("\nTaken as a heading:\n");
+                    text.push_str(&quoted("", &title));
+                }
+                if mismatch {
+                    return text;
                 }
                 for (id, (depth, title)) in ids.iter().zip(shown) {
                     let indent = "  ".repeat(depth);

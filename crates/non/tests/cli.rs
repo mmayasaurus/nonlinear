@@ -533,6 +533,35 @@ fn it_is_never_said_who_somebody_is_by_a_file_further_up() {
 }
 
 #[test]
+fn create_from_a_list_warns_when_the_number_of_ids_is_wrong() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = team.agent("agent-a");
+    for ids in [json!(["TST-1"]), json!(["TST-1", "TST-2", "TST-3"])] {
+        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(ids.clone()));
+        let made = a.non_with(&["create", "--from", "-"], Some(b"- First\n- Second"));
+        assert_eq!(made.code, Some(0), "{made:?}");
+        assert!(made.out.contains("wrong number of issue IDs"), "{made:?}");
+        assert!(made.out.contains("non list"), "{made:?}");
+        assert!(!made.out.contains("TST-1"), "{made:?}");
+    }
+}
+
+#[test]
+fn create_from_a_list_says_what_it_took_as_a_heading() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let list = b"Fix login\n- Fix logout\n- Fix signup";
+    let made = a.non_with(&["create", "--from", "-"], Some(list));
+    assert_eq!(made.code, Some(0), "{made:?}");
+    assert!(made.out.contains("Filed 2 issues."), "{made:?}");
+    assert!(
+        made.out.contains("Taken as a heading:\n> Fix login"),
+        "{made:?}"
+    );
+    assert_eq!(a.ok(&["view", "TST-1"])["description"], "Fix login");
+}
+
+#[test]
 fn create_from_a_pipe_names_parts_and_refuses_the_whole_list_on_a_duplicate() {
     let team = Team::new();
     let a = team.agent("agent-a");
