@@ -4,11 +4,11 @@ use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nonlinear_core::{
     Store,
-    file_states::{Entry, List, Marks, in_time},
+    file_states::{Entry, List, Marks, in_time, plain_size},
 };
 use rustix::fd::OwnedFd;
 use rustix::fs::{
@@ -24,10 +24,7 @@ pub fn keep(store: &Store, folder: &Path, why: Why, look: Look) -> Result<StateK
 
 fn read_flags() -> OFlags {
     // Never wait on a pipe that took a file's place.
-    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
-    #[cfg(target_os = "linux")]
-    let flags = flags | OFlags::NOATIME;
-    flags
+    OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK
 }
 
 // Only names read from an open directory reach here. Reopen each component
@@ -48,10 +45,18 @@ fn unreadable() -> Kept {
 }
 
 fn cache(dir: &OwnedFd) -> bool {
-    const TAG: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886806bc55";
     let Ok(info) = statat(dir, "CACHEDIR.TAG", AtFlags::SYMLINK_NOFOLLOW) else {
         return false;
     };
+    cache_tag(dir, &info)
+}
+
+fn cache_tag(dir: &OwnedFd, info: &Stat) -> bool {
+    const TAG: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    #[cfg(target_os = "macos")]
+    if info.st_flags & 0x4000_0000 != 0 {
+        return false;
+    }
     if FileType::from_raw_mode(info.st_mode) != FileType::RegularFile {
         return false;
     }
@@ -62,13 +67,20 @@ fn cache(dir: &OwnedFd) -> bool {
     File::from(file).read_exact(&mut start).is_ok() && &start == TAG
 }
 
-fn marks(info: &Stat) -> Marks {
-    Marks {
-        device: info.st_dev as u64,
+fn identity(info: &Stat) -> (u64, u64) {
+    (i128::from(info.st_dev) as u64, info.st_ino)
+}
+
+fn marks(info: &Stat, start: (i64, u32)) -> Option<Marks> {
+    let marks = Marks {
+        device: identity(info).0,
         number: info.st_ino,
         modified: (info.st_mtime, info.st_mtime_nsec as u32),
         changed: (info.st_ctime, info.st_ctime_nsec as u32),
-    }
+    };
+    // A second edit within the disk's clock tick may have the same times.
+    let earlier = |(sec, ns): (i64, u32)| (sec.saturating_add(i64::from(ns == 0)), ns) < start;
+    (earlier(marks.modified) && earlier(marks.changed)).then_some(marks)
 }
 
 fn put(list: &mut List, path: &Path, kept: Kept) -> Result<(), CantKeep> {
@@ -97,6 +109,7 @@ impl Found {
         &mut self,
         root: &OwnedFd,
         folder: &Path,
+        data: (u64, u64),
         until: Option<Instant>,
     ) -> Result<(), CantKeep> {
         let mut todo = vec![PathBuf::new()];
@@ -109,6 +122,9 @@ impl Found {
                 put(&mut self.list, &parent, unreadable())?;
                 continue;
             };
+            if identity(&fstat(&dir).map_err(|_| cant_read(&folder.join(&parent)))?) == data {
+                return Err(separate());
+            }
             if !parent.as_os_str().is_empty() && cache(&dir) {
                 put(
                     &mut self.list,
@@ -245,6 +261,20 @@ impl Found {
     }
 }
 
+fn separate() -> CantKeep {
+    CantKeep::Invalid("Choose a work folder separate from Nonlinear’s data folder.".into())
+}
+
+fn contains(parent: (u64, u64), child: &Path) -> Result<bool, CantKeep> {
+    for path in child.ancestors() {
+        let info = fs::metadata(path).map_err(|_| cant_read(path))?;
+        if (info.dev(), info.ino()) == parent {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn keep_with(
     store: &Store,
     folder: &Path,
@@ -266,21 +296,25 @@ pub fn keep_with(
         .user
         .as_ref()
         .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()));
-    let data = store.dir();
+    let data = store.dir().canonicalize().map_err(|_| separate())?;
     let root = open(&folder, read_flags() | OFlags::DIRECTORY, Mode::empty())
         .map_err(|_| cant_read(&folder))?;
     let number = fstat(&root).map_err(|_| cant_read(&folder))?;
     let disk = folder
         .parent()
-        .is_none_or(|above| !fs::metadata(above).is_ok_and(|m| m.dev() == number.st_dev as u64));
+        .is_none_or(|above| !fs::metadata(above).is_ok_and(|m| m.dev() == identity(&number).0));
     if !options.confirmed && (disk || user.is_some_and(|home| home.starts_with(&folder))) {
         return Err(CantKeep::Invalid("Ask first before keeping a home folder or a whole disk. Choose a smaller folder or confirm this one.".into()));
     }
-    if data.starts_with(&folder) || folder.starts_with(data) {
-        return Err(CantKeep::Invalid(
-            "Choose a work folder separate from Nonlinear’s data folder.".into(),
-        ));
+    let meta = fs::metadata(&data).map_err(|_| separate())?;
+    let data_id = (meta.dev(), meta.ino());
+    if contains(identity(&number), &data)? || contains(data_id, &folder)? {
+        return Err(separate());
     }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let scan_at = (now.as_secs() as i64, now.subsec_nanos());
     let mut found = Found::default();
     // The work folder and the saved copies can each take most of a
     // second to check. Neither needs to wait for the other.
@@ -288,28 +322,33 @@ pub fn keep_with(
     let previous = std::thread::scope(|scope| {
         let reading = last.and_then(|id| {
             std::thread::Builder::new()
-                .spawn_scoped(scope, move || store.file_state(id))
+                .spawn_scoped(scope, move || store.state_for_keep(id, until))
                 .ok()
         });
-        found.scan(&root, &folder, until)?;
+        found.scan(&root, &folder, data_id, until)?;
         found.ignored(&folder, options, until)?;
         match reading.and_then(|thread| thread.join().ok()) {
             Some(result) => result.map(Some),
-            None => last.map(|id| store.file_state(id)).transpose(),
+            None => last.map(|id| store.state_for_keep(id, until)).transpose(),
         }
     })?;
+    store.takes_changes()?;
     in_time(until)?;
-    let total = found
+    let limit = options.file_bytes.unwrap_or(u64::MAX);
+    let (count, total) = found
         .files
         .iter()
-        .fold(0u64, |n, (_, s)| n.saturating_add(s.st_size as u64));
+        .filter(|(_, s)| s.st_size as u64 <= limit)
+        .fold((0u64, 0u64), |(n, bytes), (_, s)| {
+            (n + 1, bytes.saturating_add(s.st_size as u64))
+        });
     if !options.confirmed
-        && (options.files.is_some_and(|n| found.files.len() as u64 > n)
-            || options.bytes.is_some_and(|n| total > n))
+        && (options.files.is_some_and(|n| count > n) || options.bytes.is_some_and(|n| total > n))
     {
+        let what = if count == 1 { "file" } else { "files" };
         return Err(CantKeep::Invalid(format!(
-            "Ask first before keeping these {} files ({total} bytes). Choose a smaller folder or confirm this one.",
-            found.files.len()
+            "Ask first before keeping {count} {what} ({}). Choose a smaller folder or confirm this one.",
+            plain_size(total)
         )));
     }
     let folder = name(&folder)?;
@@ -321,13 +360,13 @@ pub fn keep_with(
         in_time(until)?;
         let key = name(&path)?;
         let size = info.st_size as u64;
-        let mode = u32::from(info.st_mode) & 0o7777;
-        let before = marks(&info);
+        let mode = u64::from(info.st_mode) as u32 & 0o7777;
+        let mut before = marks(&info, scan_at);
         let same = last.and_then(|s| s.list.paths.get(key)).filter(|entry| {
             matches!(entry.kept,Kept::File {size:n,mode:m,..} if n==size && m==mode)
-                && entry.marks.as_ref() == Some(&before)
+                && before.is_some()
+                && entry.marks == before
         });
-        let limit = options.file_bytes.unwrap_or(u64::MAX);
         let kept = if size > limit {
             Kept::LeftOut(StateLeftOut::TooBig { bytes: size })
         } else if let Some(entry) = same {
@@ -341,21 +380,29 @@ pub fn keep_with(
                     Mode::empty(),
                 )
             });
-            match opened {
-                Ok(fd)
-                    if fstat(&fd).is_ok_and(|s| {
-                        FileType::from_raw_mode(s.st_mode) == FileType::RegularFile
-                            && s.st_dev == info.st_dev
-                            && s.st_ino == info.st_ino
-                    }) =>
-                {
-                    store.keep_state_file(&mut File::from(fd), limit, options.copies, until)?
+            match opened.and_then(|fd| fstat(&fd).map(|now| (fd, now))) {
+                Ok((fd, now)) if FileType::from_raw_mode(now.st_mode) == FileType::RegularFile => {
+                    if identity(&now) != identity(&info) {
+                        // An editor may have replaced the file since the scan.
+                        before = marks(&now, scan_at);
+                    }
+                    if now.st_size as u64 > limit {
+                        Kept::LeftOut(StateLeftOut::TooBig {
+                            bytes: now.st_size as u64,
+                        })
+                    } else {
+                        store.keep_state_file(&mut File::from(fd), limit, options.copies, until)?
+                    }
                 }
                 _ => unreadable(),
             }
         };
         // Reading marks again after copying could bless a later edit as already kept.
-        let marks = matches!(kept, Kept::File { .. }).then_some(before);
+        let marks = if matches!(kept, Kept::File { .. }) {
+            before
+        } else {
+            None
+        };
         list.paths.insert(key.to_owned(), Entry { kept, marks });
     }
     in_time(until)?;
@@ -370,7 +417,14 @@ pub fn keep_with(
                 .eq(list.paths.iter().map(|(p, e)| (p, &e.kept)))
     };
     let (state, new) = match previous {
-        Some(last) if last.whole && same(&last.list) => (last.id, false),
+        Some(last) if last.whole && same(&last.list) => {
+            store.takes_changes()?;
+            in_time(until)?;
+            if last.list != list {
+                store.refresh_marks(&last, &list);
+            }
+            (last.id, false)
+        }
         _ => store.remember_state(folder, why, options.turn, &list, until)?,
     };
     let left_out = list
@@ -388,4 +442,38 @@ pub fn keep_with(
         git_unanswered: list.git_unanswered,
         took_ms: u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX),
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_cache_tag_that_is_only_in_the_cloud_is_never_opened() {
+        let folder = tempfile::TempDir::new().unwrap();
+        fs::write(
+            folder.path().join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .unwrap();
+        let dir = open(
+            folder.path(),
+            read_flags() | OFlags::DIRECTORY,
+            Mode::empty(),
+        )
+        .unwrap();
+        let mut info = statat(&dir, "CACHEDIR.TAG", AtFlags::SYMLINK_NOFOLLOW).unwrap();
+        info.st_flags |= 0x4000_0000;
+        assert!(!cache_tag(&dir, &info));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn another_users_readable_folders_and_files_can_be_opened() {
+        let root = open("/", read_flags() | OFlags::DIRECTORY, Mode::empty()).unwrap();
+        let bin = below(&root, Path::new("usr/bin")).unwrap();
+        openat(bin, "env", read_flags(), Mode::empty()).unwrap();
+    }
 }

@@ -103,7 +103,7 @@ fn read_pending(conn: &Connection) -> rusqlite::Result<Option<Pending>> {
 /// Notes in a database that is being opened that it was put back, if it was, and that no key
 /// from before opens anything any more: the server makes new ones. Also clears backup-only
 /// handles (`companion_heard`, chat `their_id`, pending second-copy marker, removed account
-/// folders) and advances crew and chat numbers above those in other copies.
+/// folders) and advances crew, chat and saved folder numbers above those in other copies.
 pub(crate) fn note(
     conn: &mut Connection,
     dir: &Path,
@@ -140,7 +140,7 @@ pub(crate) fn note(
         conn.query_row("SELECT coalesce(max(id), 0) FROM chat_said", [], |row| {
             row.get(0)
         })?;
-    let (crew, chats) = highest_known(dir, chats, true);
+    let (crew, chats, states) = highest_known(dir, chats, true);
 
     let tx = conn.transaction()?;
     tx.execute(
@@ -165,7 +165,7 @@ pub(crate) fn note(
     // touch them even if `settle` fails at start.
     let left_folders = crate::accounts::leave_folders_alone(&tx)?;
     crate::emptying::leave_chat_folders_alone(&tx, None, found)?;
-    for (table, last) in [("crew", crew), ("chats", chats)] {
+    for (table, last) in [("crew", crew), ("chats", chats), ("file_states", states)] {
         if last > 0 {
             raise_number(&tx, table, last)?;
         }
@@ -187,16 +187,16 @@ pub(crate) fn note(
 }
 
 /// Another copy can know a number even after a chat folder or a key has gone.
-/// Only a restore needs crew numbers. Read them on the same visit to each copy.
+/// Only a restore needs crew and saved state numbers. Read them on the same visit to each copy.
 pub(crate) fn highest_known(
     dir: &Path,
     cache: &std::sync::OnceLock<i64>,
-    with_crew: bool,
-) -> (i64, i64) {
-    if !with_crew && let Some(&known) = cache.get() {
-        return (0, known);
+    restoring: bool,
+) -> (i64, i64, i64) {
+    if !restoring && let Some(&known) = cache.get() {
+        return (0, known, 0);
     }
-    let (mut crew, mut chats) = (0, 0);
+    let (mut crew, mut chats, mut states) = (0, 0, 0);
     let mut complete = true;
     let set_aside = format!("{CREW_FILE}.set-aside");
     for place in ["", BACKUPS, COPIES] {
@@ -229,7 +229,7 @@ pub(crate) fn highest_known(
                 if !kind.is_file() {
                     continue;
                 }
-                if with_crew
+                if restoring
                     && (name == CREW_FILE || name.starts_with(&set_aside))
                     && let Ok(text) = fs::read_to_string(&path)
                     && let Ok(keys) = serde_json::from_str::<BTreeMap<String, String>>(&text)
@@ -269,12 +269,17 @@ pub(crate) fn highest_known(
                 }
             };
             let read = |conn: &Connection| {
-                let crew = if with_crew {
+                let crew = if restoring {
                     highest_in_db(conn, "crew")
                 } else {
                     Ok(0)
                 };
-                (crew, highest_in_db(conn, "chats"))
+                let states = if restoring {
+                    highest_in_db(conn, "file_states")
+                } else {
+                    Ok(0)
+                };
+                (crew, highest_in_db(conn, "chats"), states)
             };
             let mut numbers = None;
             if place == COPIES {
@@ -293,7 +298,7 @@ pub(crate) fn highest_known(
                     _ => complete = false,
                 }
             }
-            let Some((last_crew, last_chat)) =
+            let Some((last_crew, last_chat, last_state)) =
                 numbers.or_else(|| open_as_it_is(&db).ok().map(|conn| read(&conn)))
             else {
                 complete = false;
@@ -302,12 +307,13 @@ pub(crate) fn highest_known(
             complete &= last_crew.is_ok() && last_chat.is_ok();
             crew = crew.max(last_crew.unwrap_or_default());
             chats = chats.max(last_chat.unwrap_or_default());
+            states = states.max(last_state.unwrap_or_default());
         }
     }
     if complete {
         let _ = cache.set(chats);
     }
-    (crew, chats)
+    (crew, chats, states)
 }
 
 fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {

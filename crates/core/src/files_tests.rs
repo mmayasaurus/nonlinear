@@ -343,6 +343,7 @@ fn a_file_that_changed_while_it_was_copied_is_saved_again() {
     fs::write(&file, b"old").unwrap();
     let mut times = 0;
     let kept = copy_still(
+        &Bench::quick().store,
         dir.path(),
         &mut File::open(&file).unwrap(),
         3,
@@ -373,6 +374,7 @@ fn a_file_that_never_holds_still_is_named_after_three_copies_and_the_rest_is_kep
     fs::write(&file, [0]).unwrap();
     let mut times = 0;
     let kept = copy_still(
+        &Bench::quick().store,
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
@@ -390,6 +392,7 @@ fn a_file_that_never_holds_still_is_named_after_three_copies_and_the_rest_is_kep
         crate::file_states::Kept::LeftOut(crate::file_states::StateLeftOut::BeingWritten)
     );
     let rest = copy_still(
+        &Bench::quick().store,
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
@@ -410,6 +413,7 @@ fn a_file_that_grows_over_the_limit_during_the_last_copy_is_named_by_size() {
     let file = dir.path().join("source");
     fs::write(&file, b"a").unwrap();
     let kept = copy_still(
+        &Bench::quick().store,
         dir.path(),
         &mut File::open(&file).unwrap(),
         1,
@@ -422,4 +426,150 @@ fn a_file_that_grows_over_the_limit_during_the_last_copy_is_named_by_size() {
         kept,
         crate::file_states::Kept::LeftOut(crate::file_states::StateLeftOut::TooBig { bytes: 2 })
     );
+}
+
+#[test]
+fn a_start_clears_unfinished_state_files_without_following_links() {
+    use std::os::unix::fs::symlink;
+    let (dir, upload) = with_a_leftover();
+    let tmp = dir.path().join("states/files/tmp");
+    fs::create_dir_all(&tmp).unwrap();
+    let state = tmp.join("save-half");
+    fs::write(&state, "unfinished").unwrap();
+    fs::write(tmp.join("mine"), "other").unwrap();
+    let external = dir.path().join("elsewhere");
+    fs::write(&external, "mine").unwrap();
+    symlink(&external, tmp.join("save-link")).unwrap();
+    opened_after_clearing(dir.path(), || Ok(())).unwrap();
+    assert!(!upload.exists() && !state.exists());
+    assert!(tmp.join("mine").exists() && tmp.join("save-link").is_symlink());
+    let other = TempDir::new().unwrap();
+    symlink(dir.path().join("states"), other.path().join("states")).unwrap();
+    fs::write(&state, "other").unwrap();
+    opened_after_clearing(other.path(), || Ok(())).unwrap();
+    assert!(state.exists());
+    let mut tries = 0;
+    opened_after_clearing(dir.path(), || {
+        tries += 1;
+        if state.exists() {
+            Err(CoreError::Internal("full".into()))
+        } else {
+            Ok(())
+        }
+    })
+    .unwrap();
+    assert_eq!(tries, 2);
+}
+
+#[test]
+fn a_pause_stops_a_waiting_state_copy_and_its_list() {
+    use crate::file_states::Why;
+    let b = Bench::quick();
+    let store = &b.store;
+    let path = b.dir.path().join("source");
+    fs::write(&path, "data").unwrap();
+    for list in [false, true] {
+        let gate = store.naming.lock().unwrap();
+        thread::scope(|s| {
+            let (tx, rx) = channel();
+            let path = &path;
+            s.spawn(move || {
+                let result = if list {
+                    store
+                        .remember_state("work", Why::First, None, &Default::default(), None)
+                        .map(drop)
+                } else {
+                    store
+                        .keep_state_file(&mut File::open(path).unwrap(), 20, Some(3), None)
+                        .map(drop)
+                };
+                tx.send(result).unwrap();
+            });
+            let early = rx.recv_timeout(Duration::from_millis(300));
+            let restore = s.spawn(|| store.take_no_changes().unwrap().0);
+            while !store.is_going_back() {
+                thread::yield_now();
+            }
+            drop(gate);
+            let _paused = restore.join().unwrap();
+            assert!(early.is_err(), "a file was named while saving was paused");
+            assert!(matches!(
+                rx.recv_timeout(Duration::from_secs(5)),
+                Ok(Err(CoreError::GoingBack))
+            ));
+        });
+    }
+}
+
+#[test]
+fn a_link_in_the_store_is_never_a_source_read_error() {
+    let dir = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    let path = dir.path().join("one");
+    fs::write(&path, "one").unwrap();
+    std::os::unix::fs::symlink(other.path(), dir.path().join("files")).unwrap();
+    let saved = copy_still(
+        &Bench::quick().store,
+        dir.path(),
+        &mut File::open(path).unwrap(),
+        100,
+        Some(3),
+        None,
+        || {},
+    );
+    assert!(saved.is_err(), "{saved:?}");
+}
+
+#[test]
+fn the_deadline_also_holds_during_the_check_of_a_copy() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("one");
+    fs::write(&path, "one").unwrap();
+    let bench = Bench::quick();
+    let end = std::time::Instant::now() + Duration::from_millis(100);
+    let result = copy_still(
+        &bench.store,
+        dir.path(),
+        &mut File::open(path).unwrap(),
+        100,
+        Some(3),
+        Some(end),
+        || thread::sleep(Duration::from_millis(110)),
+    );
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+fn a_file_that_shrank_after_passing_the_limit_is_tried_again() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("one");
+    fs::write(&path, "ab").unwrap();
+    let mut file = File::open(&path).unwrap();
+    assert!(
+        super::copy_and_hash(
+            dir.path(),
+            (&mut file).take(2),
+            &mut io::sink(),
+            u64::MAX,
+            None
+        )
+        .unwrap()
+        .1 > 1
+    );
+    fs::write(path, "a").unwrap();
+    assert_eq!(super::after_limit(&file, 1), None);
+}
+
+#[test]
+fn checking_old_copies_stops_at_the_deadline() {
+    let dir = TempDir::new().unwrap();
+    let (copy, sha, size) = super::unfinished(dir.path(), &b"a"[..], 2, None).unwrap();
+    super::finish(dir.path(), copy, &sha).unwrap();
+    let files = [(sha.as_str(), size)];
+    assert!(super::all_kept(dir.path(), files.into_iter(), None));
+    assert!(!super::all_kept(
+        dir.path(),
+        files.into_iter(),
+        Some(std::time::Instant::now())
+    ));
 }

@@ -619,7 +619,7 @@ fn a_turn_with_nothing_changed_adds_under_a_second() {
 }
 
 #[test]
-fn even_an_empty_folder_has_a_list_and_one_line_in_the_history() {
+fn even_an_empty_folder_has_a_list_and_one_event() {
     let f = Folder::new();
     let at = f.store.newest().unwrap().event;
     let saved = f.keep();
@@ -698,6 +698,20 @@ fn a_files_marks_are_read_before_its_copy() {
     let f = Folder::new();
     f.git(&["init", "-q"]);
     f.write("one", "old");
+    fs::File::options()
+        .write(true)
+        .open(f.path.join("one"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    assert!(
+        fs::metadata(f.path.join("one"))
+            .unwrap()
+            .modified()
+            .unwrap()
+            < SystemTime::now() - Duration::from_secs(30),
+        "the old time could share a tick with the new one"
+    );
     let before = fs::metadata(f.path.join("one")).unwrap();
     let mut opts = Options::default();
     opts.watching.git = f.top.path().join("git");
@@ -950,4 +964,308 @@ fn a_copy_across_disks_is_checked_without_a_clone() {
         !f.path.join("mixed").exists(),
         !f.store.dir().join("STATES").exists()
     );
+}
+
+fn forked_history() -> (Folder, PathBuf) {
+    let mut f = Folder::new();
+    f.write("one", "common");
+    f.keep();
+    let old = f.store.back_up().unwrap();
+    f.clock.advance(61_000);
+    f.write("one", "in the backup");
+    f.keep();
+    let newer = f.store.back_up().unwrap();
+    // As when a database has been put back by hand, with the newer
+    // backup and the private copies still beside it.
+    let dir = f.top.path().join("other");
+    let backup = dir.join("backups").join(newer.dir.file_name().unwrap());
+    fs::create_dir_all(&backup).unwrap();
+    fs::copy(old.dir.join("nonlinear.db"), dir.join("nonlinear.db")).unwrap();
+    fs::copy(newer.dir.join("nonlinear.db"), backup.join("nonlinear.db")).unwrap();
+    fs::rename(f.store.dir().join("states"), dir.join("states")).unwrap();
+    f.store = Arc::new(Store::open(Home::open(&dir).unwrap(), f.clock.clone()).unwrap());
+    f.store.start_worked().unwrap();
+    f.store.after_going_back().unwrap();
+    f.clock.advance(61_000);
+    f.write("one", "since then");
+    (f, backup)
+}
+
+#[test]
+fn a_database_put_back_by_hand_skips_state_ids_in_newer_backups() {
+    let (f, _) = forked_history();
+    assert_eq!(f.keep().state, 3);
+}
+
+fn both_histories_survive(id: i64) {
+    let (mut f, backup) = forked_history();
+    let saved = f.keep();
+    // Both collisions can already exist in data made before the fix.
+    f.store
+        .write(&nonlinear_core::testing::owner_ctx(), "seed", &(), |tx| {
+            tx.conn.execute(
+                "UPDATE file_states SET id=?1 WHERE id=?2",
+                [id, saved.state],
+            )?;
+            tx.event(
+                "note",
+                None,
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )
+        })
+        .unwrap();
+    let data = f.store.dir().to_owned();
+    let ready = f.store.get_ready_to_go_back(&backup).unwrap();
+    drop(f.store);
+    go_back(ready, Home::open(&data).unwrap()).unwrap();
+    f.store = Arc::new(Store::open(Home::open(&data).unwrap(), f.clock.clone()).unwrap());
+    f.store.after_going_back().unwrap();
+    let ids = f
+        .store
+        .state_numbers(f.path.canonicalize().unwrap().to_str().unwrap())
+        .unwrap();
+    assert_eq!(ids.len(), 3);
+    for (n, text) in ["common", "in the backup", "since then"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(f.store.file_state(ids[n]).unwrap().number, n as i64 + 1);
+        assert_eq!(f.bytes(ids[n], "one"), text.as_bytes());
+    }
+    assert!(ids[2] > id);
+    assert!(
+        f.store
+            .open_asks()
+            .unwrap()
+            .iter()
+            .any(|q| q.question.contains("new number")
+                && !q.question.contains("after the backup is only in there"))
+    );
+}
+
+#[test]
+fn both_states_survive_a_reused_id() {
+    both_histories_survive(2);
+}
+
+#[test]
+fn both_states_survive_a_reused_place_in_the_folder() {
+    both_histories_survive(3);
+}
+
+#[test]
+fn another_spelling_of_the_data_folder_is_never_kept() {
+    let f = Folder::new();
+    let top = f.top.path();
+    let data = top.join("WorkArea/Data");
+    fs::create_dir_all(data.join("inside")).unwrap();
+    let other = top.join("workarea/data");
+    if !other.exists() {
+        return;
+    } // Only a disk that ignores case.
+    let store = Store::open(Home::open(&other).unwrap(), f.clock.clone()).unwrap();
+    store.start_worked().unwrap();
+    let link = top.join("link");
+    symlink(&data, &link).unwrap();
+    for path in [&data, &link, &link.join("inside"), &top.join("WorkArea")] {
+        assert!(
+            states::keep(&store, path, Why::First, Look::ByMarks).is_err(),
+            "{path:?}"
+        );
+        assert!(!store.dir().join("states").exists());
+    }
+}
+
+#[test]
+fn a_saved_list_never_appears_in_history() {
+    let f = Folder::new();
+    let before = f.store.history(None, None, 100).unwrap();
+    f.keep();
+    assert_eq!(
+        f.store.history(None, None, 100).unwrap().len(),
+        before.len()
+    );
+}
+
+#[test]
+fn a_removed_folder_under_a_link_still_has_a_size() {
+    let mut f = Folder::new();
+    let link = f.top.path().join("link");
+    symlink(&f.path, &link).unwrap();
+    f.path = link.join("parent/work");
+    fs::create_dir_all(&f.path).unwrap();
+    f.write("one", "kept");
+    f.keep();
+    fs::rename(link.join("parent"), link.join("away")).unwrap();
+    let room = states::room(&f.store, &f.path).unwrap();
+    assert_eq!((room.states, room.bytes), (1, 4));
+}
+
+#[test]
+fn a_file_too_large_to_keep_never_counts_toward_either_question() {
+    let f = Folder::new();
+    f.write("one", "a");
+    f.write("two", "too big");
+    let opts = Options {
+        files: Some(1),
+        bytes: Some(1),
+        file_bytes: Some(1),
+        ..Options::default()
+    };
+    let saved = states::keep_with(&f.store, &f.path, Why::First, Look::ByMarks, &opts).unwrap();
+    assert_eq!(
+        saved.left_out,
+        [("two".into(), StateLeftOut::TooBig { bytes: 7 })]
+    );
+}
+
+#[test]
+fn the_question_about_room_uses_familiar_units() {
+    let f = Folder::new();
+    f.write("one", &"a".repeat(4096));
+    let opts = Options {
+        bytes: Some(1),
+        ..Options::default()
+    };
+    let error = states::keep_with(&f.store, &f.path, Why::First, Look::ByMarks, &opts).unwrap_err();
+    assert!(error.to_string().contains("4 KB"), "{error}");
+}
+
+#[test]
+fn a_touch_is_read_again_only_once() {
+    let f = Folder::new();
+    f.write("one", "same");
+    let first = f.keep();
+    fs::File::options()
+        .write(true)
+        .open(f.path.join("one"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(f.keep().state, first.state);
+    let path = f.store.state_path(&hash(b"same")).unwrap();
+    let old = fs::metadata(&path).unwrap();
+    assert_eq!(f.keep().state, first.state);
+    assert_eq!(fs::metadata(path).unwrap().ino(), old.ino());
+}
+
+#[test]
+fn an_atomic_save_during_the_scan_is_kept() {
+    let f = Folder::new();
+    f.git(&["init", "-q"]);
+    f.write("one", "old");
+    let replacement = f.top.path().join("replacement");
+    fs::write(&replacement, "new words").unwrap();
+    let mut opts = Options::default();
+    opts.watching.git = f.top.path().join("git");
+    stand_in(
+        &opts.watching.git,
+        &format!(
+            "cat >/dev/null\nmv '{}' '{}'",
+            replacement.display(),
+            f.path.join("one").display()
+        ),
+    );
+    let saved = states::keep_with(&f.store, &f.path, Why::First, Look::ByMarks, &opts).unwrap();
+    assert_eq!(f.bytes(saved.state, "one"), b"new words");
+}
+
+#[test]
+fn a_file_with_a_time_in_the_scan_tick_is_read_again() {
+    let f = Folder::new();
+    f.write("one", "old");
+    fs::File::options()
+        .write(true)
+        .open(f.path.join("one"))
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_secs(1))
+        .unwrap();
+    let state = f.keep();
+    assert!(
+        f.store.file_state(state.state).unwrap().list.paths["one"]
+            .marks
+            .is_none()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "sets a Finder lock on a throwaway file"]
+fn a_finder_locked_file_keeps_its_lock_and_its_copy_is_private() {
+    use std::os::macos::fs::MetadataExt as _;
+    let f = Folder::new();
+    f.write("one", "locked");
+    let path = f.path.join("one");
+    let set = |flags: &str, file: &Path| {
+        Command::new("/usr/bin/chflags")
+            .args([flags])
+            .arg(file)
+            .status()
+            .unwrap()
+            .success()
+    };
+    assert!(set("uchg", &path));
+    let before = fs::metadata(&path).unwrap().st_flags();
+    let result = states::keep(&f.store, &f.path, Why::First, Look::EveryFile);
+    let after = fs::metadata(&path).unwrap().st_flags();
+    assert!(set("nouchg", &path));
+    let tmp = f.store.dir().join("states/files/tmp");
+    let leftovers = fs::read_dir(tmp)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect::<Vec<_>>();
+    for file in &leftovers {
+        assert!(set("nouchg", file));
+    }
+    assert_eq!(before, after);
+    let state = result.unwrap();
+    assert_eq!(f.bytes(state.state, "one"), b"locked");
+    assert!(leftovers.is_empty());
+    assert_eq!(
+        fs::metadata(f.store.state_path(&hash(b"locked")).unwrap())
+            .unwrap()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn a_restore_during_an_unchanged_scan_stops_the_keeper() {
+    let f = Folder::new();
+    f.git(&["init", "-q"]);
+    f.keep();
+    let backup = f.store.back_up().unwrap();
+    f.clock.advance(61_000);
+    let mut options = Options::default();
+    options.watching.git = f.top.path().join("git");
+    options.watching.patience = Duration::from_secs(30);
+    let asked = f.top.path().join("asked");
+    let answer = f.top.path().join("answer");
+    stand_in(
+        &options.watching.git,
+        &format!(
+            "cat >/dev/null\n: > '{}'\nwhile [ ! -f '{}' ]; do sleep 0.01; done",
+            asked.display(),
+            answer.display()
+        ),
+    );
+    std::thread::scope(|scope| {
+        let keeping = scope
+            .spawn(|| states::keep_with(&f.store, &f.path, Why::Before, Look::ByMarks, &options));
+        let start = Instant::now();
+        while !asked.exists() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ready = f.store.get_ready_to_go_back(&backup.dir).unwrap();
+        fs::write(answer, "").unwrap();
+        let result = keeping.join().unwrap();
+        ready.give_up();
+        assert!(
+            matches!(result, Err(nonlinear_core::CoreError::GoingBack)),
+            "{result:?}"
+        );
+    });
 }

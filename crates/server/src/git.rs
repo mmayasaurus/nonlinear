@@ -63,13 +63,6 @@ pub(crate) struct Ignored {
 impl Git<'_> {
     /// Whether git answers at all for this worktree.
     pub(crate) fn answers(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            let path = env::var_os("PATH").unwrap_or_default();
-            if !can_be_started(self.program, &path, Path::new(FINDS_TOOLS)) {
-                return false;
-            }
-        }
         self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
@@ -147,6 +140,27 @@ impl Git<'_> {
     /// Gives git a list of names, each with a zero behind it, and gives back those that
     /// it ignores.
     fn ask(&self, by: By, question: Vec<u8>) -> Result<Vec<u8>, NoAnswer> {
+        self.ask_with(
+            by,
+            question,
+            #[cfg(target_os = "macos")]
+            Path::new(FINDS_TOOLS),
+        )
+    }
+
+    fn ask_with(
+        &self,
+        by: By,
+        question: Vec<u8>,
+        #[cfg(target_os = "macos")] finds_tools: &Path,
+    ) -> Result<Vec<u8>, NoAnswer> {
+        #[cfg(target_os = "macos")]
+        {
+            let path = env::var_os("PATH").unwrap_or_default();
+            if !can_be_started(self.program, &path, finds_tools) {
+                return Err(NoAnswer::Silent);
+            }
+        }
         let silent = |_| NoAnswer::Silent;
         let until = Instant::now() + self.patience;
         let mut git = Running(self.command(by).spawn().map_err(silent)?);

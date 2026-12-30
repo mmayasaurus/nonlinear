@@ -88,6 +88,7 @@ impl Store {
             // Draft saves and unchanged warnings must never crowd out a page of history.
             let last = format!(
                 "AND events.kind <> 'draft.set' {theirs}
+                 AND NOT (events.kind = 'note' AND events.op IS 'keep_state')
                  AND NOT (kind='issue.outside' AND before=after
                     AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
                  ORDER BY events.id DESC LIMIT"

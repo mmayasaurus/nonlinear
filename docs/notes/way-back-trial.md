@@ -55,17 +55,41 @@ Mac. The release test used a local repository on the test volume, with
 deadline. The Mac was shared. These timings include waiting for writes.
 
 All times below are in seconds. The first two runs missed the bound.
-The last run checked the saved copies while reading the work folder.
+The third run checked the saved copies while reading the work folder.
+The three repeats used that same approach after the second review.
+The final run on 30 December also checked for a restore during a scan
+that found no changes.
 
 | Run | First save | Unchanged | 50 edits | Read every file |
 | --- | ---: | ---: | ---: | ---: |
 | Check the path of each copy | 358.421 | 1.534 | 1.053 | 281.536 |
 | Open each folder of copies once | 480.042 | 3.202 | 2.774 | 469.223 |
 | Check both folders at once | 148.792 | 0.234 | 0.476 | 169.718 |
+| Repeat 1 | 293.455 | 0.611 | 0.978 | 276.492 |
+| Repeat 2 | 229.133 | 0.391 | 0.796 | 260.533 |
+| Repeat 3 | 359.958 | 0.634 | 3.480 | 498.686 |
+| Final check | 228.417 | 0.233 | 4.737 | 299.819 |
 
-The last run met the bound. The first saves varied too much to say how
-much of the difference came from the code. Repeat on a quiet Mac with
+All four checks met the bound for unchanged files. The first saves
+varied too much to say how much of the difference came from the code.
+Repeat on a quiet Mac with
 `cargo test --release --locked -p nonlinear-server -j 4 --test states_keep -- --ignored --nocapture --test-threads=1 a_turn_with_nothing_changed_adds_under_a_second`.
+
+## Second review
+
+A Finder lock on the source also locked a clone on this Mac. An ordinary
+copy kept the original locked, left no unfinished file and was private
+to the owner. Keeping the six-byte file across disks took 86 ms and then
+13 ms on the two repeats.
+
+Two saves with a reused number survived going back to a backup. A test
+filled the 32 MiB note for going back. The saved files stayed in the
+previous data folder. Moving that folder away made the list incomplete.
+Moving it back made the file available again.
+
+The plan starts the first save in the background when a chat gets its
+folder. A turn can still wait up to 20 seconds for its own save, then
+start with a message that there is no way back for that turn.
 
 ## Still to try
 

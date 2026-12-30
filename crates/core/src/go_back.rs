@@ -8,7 +8,8 @@
 //! 2. The chosen backup is copied into a new folder beside the data folder, whose name begins
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
 //!    is copied. Each file gets a line in that note as it is made. Saved work folders
-//!    come along with their lists, even newer ones. The data folder is as it was.
+//!    come along with their lists, even newer ones. If their marks fill the note,
+//!    the lists still come along and the files remain in the original folder.
 //! 3. The numbers in that copy go on above those that were given out until now. If those can't
 //!    be read any more, the note says so, and then the owner's notice. Every claim and
 //!    every session in it is ended, each claim with a handoff that says why. Unfinished answers
@@ -175,6 +176,12 @@ struct Note {
     states: Made,
     #[serde(default)]
     states_stayed: bool,
+    #[serde(default)]
+    added_states: usize,
+    #[serde(default)]
+    renumbered_states: usize,
+    #[serde(default)]
+    states_elsewhere: bool,
 }
 
 /// Where the data folder keeps the names of the folders from before. It is a setting,
@@ -186,6 +193,10 @@ const FROM_BEFORE: &str = "folders_from_before";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Kept {
     name: String,
+    // Only when there were too many marks for the note. A name alone
+    // must never send a reader into a replacement folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    states: Option<u64>,
     /// When Nonlinear went back.
     at: Ms,
     /// When the backup was made that it went back to.
@@ -493,6 +504,9 @@ impl Store {
             brought: Made::default(),
             states: Made::default(),
             states_stayed: false,
+            added_states: 0,
+            renumbered_states: 0,
+            states_elsewhere: false,
             earlier: self.read(kept_from_before).unwrap_or_default(),
         };
         let first = Extra {
@@ -513,7 +527,10 @@ impl Store {
             Err(_) => take_brought_backups(&copy, &note.brought),
         }
         note.states.writing = note.brought.writing.take();
-        note.states_stayed = bring_states(self.dir(), &copy, &mut note.states).is_err();
+        if let Err(error) = bring_states(self.dir(), &copy, &mut note.states) {
+            note.states_stayed = true;
+            note.states_elsewhere = error.kind() == ErrorKind::FileTooLarge;
+        }
         note.states.writing = None;
         if note.states_stayed {
             take_brought_states(&copy, &note.states);
@@ -526,12 +543,28 @@ impl Store {
             let _ = take_away_in_steps(&copy, &|| (), Some(known));
             refused(&why)
         };
-        save(&copy, &note).map_err(|e| given_up(unsaved(e), &note))?;
+        // The rewritten note also has the words for the owner. If those
+        // no longer fit, leave just the saved copies in the original folder.
+        let mut save_note = |note: &mut Note| match save(&copy, note) {
+            Err(e) if e.kind() == ErrorKind::FileTooLarge && !note.states.files.is_empty() => {
+                take_brought_states(&copy, &note.states);
+                note.states = Made::default();
+                note.states_stayed = true;
+                note.states_elsewhere = true;
+                save(&copy, note)
+            }
+            other => other,
+        };
+        save_note(&mut note).map_err(|e| given_up(unsaved(e), &note))?;
         at(Step::Copied);
         let (ended, untold, again, check_accounts, left_folders) = self
-            .end_claims_in(&copy, found.at, &current, &mut note.states_stayed)
+            .end_claims_in(&copy, found.at, &current, &mut note)
             .map_err(|why| given_up(why, &note))?;
-        let states_stayed = note.states_stayed;
+        let (states_stayed, added, renumbered) = (
+            note.states_stayed,
+            note.added_states,
+            note.renumbered_states,
+        );
         // Opening the copy may have made an upgrade backup and added it to the note.
         note = own_note(&copy)
             .filter(|current| current.ending == ending)
@@ -554,13 +587,15 @@ impl Store {
         note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
         note.states_stayed = states_stayed;
+        note.added_states = added;
+        note.renumbered_states = renumbered;
         let more = restored.missing.len().saturating_sub(NAMED);
         note.more_missing = u32::try_from(more).unwrap_or(u32::MAX);
         note.missing = restored.missing.iter().take(NAMED).cloned().collect();
         note.made
             .record(&copy, &copy.join(DATABASE))
             .map_err(|e| given_up(unsaved(e), &note))?;
-        save(&copy, &note)
+        save_note(&mut note)
             .map_err(unsaved)
             .map_err(|why| given_up(why, &note))?;
         at(Step::Ready);
@@ -621,7 +656,7 @@ impl Store {
         copy: &Path,
         to: Ms,
         current: &AsItIs,
-        states_stayed: &mut bool,
+        note: &mut Note,
     ) -> Result<(usize, Vec<Untold>, Again, bool, bool), CoreError> {
         let home = Home::open(copy)?.only_what_is_there();
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
@@ -686,8 +721,12 @@ impl Store {
         }
         // A damaged database mustn't prevent going back. The original
         // folder still holds every list and all of its files.
-        if !*states_stayed && crate::file_states::bring_lists(self, &opened).is_err() {
-            *states_stayed = true;
+        match crate::file_states::bring_lists(self, &opened) {
+            Ok((added, renumbered)) => {
+                note.added_states = added;
+                note.renumbered_states = renumbered;
+            }
+            Err(_) => note.states_stayed = true,
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -796,6 +835,31 @@ impl Store {
                 .map_err(|e| CoreError::Internal(disk_words_for(self.dir(), &e)))?;
         }
         Ok(went)
+    }
+
+    /// Look again each time. A folder that was missing can be back,
+    /// and the disk can have a different device number after a restart.
+    pub(crate) fn earlier_states(&self) -> Result<Vec<PathBuf>, CoreError> {
+        let Some(above) = self.dir().parent() else {
+            return Ok(Vec::new());
+        };
+        let device = which_folder(self.dir()).map(|(dev, _)| dev);
+        Ok(self
+            .read(kept_from_before)?
+            .into_iter()
+            .filter_map(|old| {
+                let id = old.states?;
+                if Path::new(&old.name).file_name()? != old.name.as_str() {
+                    return None;
+                }
+                let folder = above.join(&old.name);
+                if which_folder(&folder)? != (device?, id) {
+                    return None;
+                }
+                let states = folder.join("states");
+                is_real_folder(&states).then_some(states)
+            })
+            .collect())
     }
 
     /// The folders with everything as it was before Nonlinear went back to a backup, the
@@ -1091,7 +1155,8 @@ fn name_what_was_before(data: &Path, above: &Path, note: &Note) -> Result<PathBu
 fn write_note(folder: &Path, note: &Note) -> io::Result<()> {
     let bytes = serde_json::to_vec(note)?;
     if bytes.len() as u64 > LONGEST {
-        return Err(io::Error::other(
+        return Err(io::Error::new(
+            ErrorKind::FileTooLarge,
             "Too many files to keep track of in this copy.",
         ));
     }
@@ -1241,6 +1306,10 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
     all.retain(|kept| kept.name != name);
     all.push(Kept {
         name: name.to_owned(),
+        states: note
+            .original
+            .filter(|_| note.states_elsewhere)
+            .map(|(_, ino)| ino),
         at: note.at,
         to: note.to,
     });
@@ -1391,13 +1460,22 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             )
         }
     };
-    let states = if note.states_stayed {
-        " Nonlinear couldn't bring the saved files along. Look in the states folder in the folder from before."
+    let mut states = String::new();
+    if note.added_states > 0 {
+        states.push_str(" The lists of saved work folders came along.");
+    }
+    if note.renumbered_states > 0 {
+        states.push_str(
+            " Where two copies had the same number, both were kept and one got a new number.",
+        );
+    }
+    if note.states_elsewhere {
+        states.push_str(" Too many saved files to list here. They stayed in the states folder in the folder from before. Keep that folder so Nonlinear can find them.");
+    } else if note.states_stayed {
+        states.push_str(" Nonlinear couldn't bring the saved files along. Look in the states folder in the folder from before.");
     } else if !note.states.files.is_empty() {
-        " The saved files from before each turn came along too."
-    } else {
-        ""
-    };
+        states.push_str(" Saved work folders came along too.");
+    }
     let unchecked = match note.unchecked_backups {
         0 => String::new(),
         n => {
@@ -1478,10 +1556,14 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         note.more_missing,
         "The backup doesn't have these attached files whole, so they are missing now",
     );
+    let later = if note.added_states == 0 && (note.states.files.is_empty() || note.states_stayed) {
+        "What was done after the backup is only in there."
+    } else {
+        "Other work since the backup is only in that folder."
+    };
     let text = format!(
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
-         beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
-         after the backup is only in there. Every claim that was open in the backup was ended, \
+         beside Nonlinear's data folder, and nothing in it was changed.{hidden} {later} Every claim that was open in the backup was ended, \
          with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{states}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
@@ -1612,5 +1694,103 @@ impl Store {
             )?;
             Ok(Some(counted))
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod state_tests {
+    use super::*;
+    use crate::file_states::Why;
+    use crate::testing::TestClock;
+
+    #[test]
+    fn the_last_state_mark_never_overflows_the_note() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let coming = dir.path().join(crate::backups_along::STATES_COMING);
+        fs::create_dir(&coming).unwrap();
+        let path = coming.join("one");
+        fs::write(&path, "one").unwrap();
+        let file = fs::File::create(dir.path().join("note")).unwrap();
+        file.set_len(LONGEST - 1).unwrap();
+        let mut marks = Made {
+            writing: Some(Arc::new(
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(dir.path().join("note"))
+                    .unwrap(),
+            )),
+            ..Made::default()
+        };
+        assert!(marks.record(&coming, &path).is_err());
+        assert!(file.metadata().unwrap().len() <= LONGEST);
+    }
+
+    #[test]
+    fn even_when_the_state_marks_do_not_fit_the_backup_can_be_put_back() {
+        let top = tempfile::TempDir::new().unwrap();
+        let clock = Arc::new(TestClock::new());
+        let home = Home::open(&top.path().join("data")).unwrap();
+        let store = Arc::new(Store::open(home, clock.clone()).unwrap());
+        store.start_worked().unwrap();
+        let backup = store.back_up().unwrap();
+        clock.advance(61_000);
+        let path = top.path().join("one");
+        fs::write(&path, "kept").unwrap();
+        let kept = store
+            .keep_state_file(&mut fs::File::open(path).unwrap(), 100, Some(3), None)
+            .unwrap();
+        let crate::file_states::Kept::File { ref sha, .. } = kept else {
+            panic!()
+        };
+        let sha = sha.clone();
+        let mut list = crate::file_states::List::default();
+        list.paths.insert(
+            "one".into(),
+            crate::file_states::Entry { kept, marks: None },
+        );
+        let (id, _) = store
+            .remember_state("work", Why::First, None, &list, None)
+            .unwrap();
+        let at = store.dir().to_owned();
+        let ready = store
+            .ready_in_steps(&backup.dir, &|_| (), |folder, note| {
+                if note.states.files.is_empty() {
+                    return write_note(folder, note);
+                }
+                let mut full = note.clone();
+                full.states
+                    .files
+                    .insert(PathBuf::from("a".repeat(LONGEST as usize)), [0; 7]);
+                write_note(folder, &full)
+            })
+            .unwrap();
+        drop(store);
+        let went = go_back(ready, Home::open(&at).unwrap()).unwrap();
+        let store = Store::open(Home::open(&at).unwrap(), clock).unwrap();
+        store.after_going_back().unwrap();
+        let state = store.file_state(id).unwrap();
+        assert!(state.whole);
+        assert!(
+            store
+                .state_path(&state.list_sha)
+                .unwrap()
+                .starts_with(&went.kept_as)
+        );
+        assert_eq!(fs::read(store.state_path(&sha).unwrap()).unwrap(), b"kept");
+        let away = top.path().join("away");
+        fs::rename(&went.kept_as, &away).unwrap();
+        assert!(!store.file_state(id).unwrap().whole);
+        fs::rename(&away, &went.kept_as).unwrap();
+        assert!(store.file_state(id).unwrap().whole);
+        assert!(
+            store
+                .open_asks()
+                .unwrap()
+                .iter()
+                .any(|q| q.question.contains("states folder")
+                    && q.question.contains("lists")
+                    && !q.question.contains("after the backup is only in there"))
+        );
     }
 }
