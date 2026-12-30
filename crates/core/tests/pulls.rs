@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use common::bin::{empty, put_back, trash};
 use common::edits::{basics, change_it, set};
-use common::{create, new_issue, newest_event, row_id, seed};
+use common::{create, new_issue, newest_event, row_id, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     CoreError, Field, Followed, HistoryLine, Ms, NewHandoff, PullMark, PullState, RepoFacts,
@@ -513,6 +513,62 @@ fn merged_with_enough_proof_is_done_and_without_needs_a_check() {
     let view = merged(&id);
     assert_eq!(view.status_kind, "needs_check");
     assert!(view.owner_accepts);
+}
+
+/// A merge goes by the same rules as an agent that says done. So where nobody checks an
+/// agent's work, merged work at the level "Another agent" is done. At "Checks" a line that
+/// isn't met still needs a look, and at "You" it is the owner.
+#[test]
+fn merged_work_goes_by_who_checks_as_saying_done_does() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let choose = |from: &str, to: &str| {
+        let team = What::Team("TST".into());
+        change_it(&b, team, Field::WhoChecks, who(from), who(to)).unwrap();
+    };
+    let mut number = 0;
+    let mut merged = |id: &str| {
+        number += 1;
+        let one = pull(number, id, later(&b));
+        look(&b, slice::from_ref(&one));
+        look(&b, &[now(&one, Merged, later(&b))]);
+        b.store.view_issue(id).unwrap()
+    };
+    choose("other_kind", "nobody");
+    // "Another agent": done, also with a line that nobody showed to work.
+    let id = with_lines(&b, "bug", 1, 0);
+    claim(&b, &a, &id);
+    let view = merged(&id);
+    assert_eq!((view.status_kind.as_str(), view.claim), ("done", None));
+    assert!(view.finished_at.is_some());
+    // "Checks": the checks have to pass.
+    let id = with_lines(&b, "chore", 1, 0);
+    claim(&b, &a, &id);
+    let view = merged(&id);
+    assert_eq!(view.status_kind, "needs_check");
+    assert!(!view.owner_accepts);
+    // "You": the owner.
+    let id = with_lines(&b, "bug", 0, 0);
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    let view = merged(&id);
+    assert_eq!(view.status_kind, "needs_check");
+    assert!(view.owner_accepts);
+
+    // "Only me": it waits for the owner. Any other choice: for another agent.
+    for (from, to, owner) in [
+        ("nobody", "owner", true),
+        ("owner", "any_other", false),
+        ("any_other", "other_kind", false),
+    ] {
+        choose(from, to);
+        let id = with_lines(&b, "bug", 1, 1);
+        claim(&b, &a, &id);
+        let view = merged(&id);
+        assert_eq!(view.status_kind, "needs_check", "{to}");
+        assert_eq!(view.owner_accepts, owner, "{to}");
+    }
 }
 
 #[test]

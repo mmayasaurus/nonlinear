@@ -237,20 +237,7 @@ impl Store {
             }
             add_comment(tx, issue.id, "resolution", text, None)?;
             let level = proof_level(tx.conn, issue.id)?;
-            let unproven: bool = tx.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND met_at IS NULL)",
-                [issue.id],
-                |r| r.get(0),
-            )?;
-            // At this level, with every line proven, nobody has to look. So it is
-            // done even where the owner does the team's checks: that setting only
-            // says who looks at work that needs a look.
-            if level == "checks" && !unproven {
-                move_to(tx, issue.id, "done")?;
-                return Ok(Outcome::Done);
-            }
-            // With "Nobody" an agent's own word is enough, at this level alone.
-            if level == "agent" && checks_issue(tx.conn, issue.id)?.who == WhoChecks::Nobody {
+            if nobody_has_to_look(tx.conn, issue.id)? {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
             }
@@ -758,9 +745,29 @@ fn families_on_shift(
 
 // ---- Who checks an agent's work ----
 
+/// Whether work that is said to be done is done with that, and nobody has to look. An agent
+/// that says done goes by this, and so does a pull request that merges.
+///
+/// At the level "Checks" it is so with every line of "Done means" proven, also where only
+/// the owner checks: that setting says who looks at work that needs a look. At the level
+/// "Another agent" it is so where nobody checks an agent's work, and at that level alone.
+pub(crate) fn nobody_has_to_look(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    let level = proof_level(conn, issue)?;
+    if level == "checks" {
+        let unproven: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND met_at IS NULL)",
+            [issue],
+            |r| r.get(0),
+        )?;
+        return Ok(!unproven);
+    }
+    Ok(level == "agent" && checks_issue(conn, issue)?.who == WhoChecks::Nobody)
+}
+
 /// The nearest line of "Who checks an agent's work" for a team, a project and a type. Those
 /// are the first three values that come with the question, or what a row of `issues` has
-/// under this name. A project or a type that is `NULL` has only the lines above it.
+/// under this name. A project or a type that is `NULL` has only the lines above it. A
+/// project in the trash took its lines along: they count for nothing until it is back.
 fn nearest(columns: &str, row: Option<&str>) -> String {
     let of = |column: &str, value: &str| match row {
         Some(row) => format!("{row}.{column}"),
@@ -775,6 +782,8 @@ fn nearest(columns: &str, row: Option<&str>) -> String {
         "SELECT {columns} FROM who_checks w
          WHERE w.team_id = {team} AND w.project_id IN ({WHOLE_TEAM}, coalesce({project}, {WHOLE_TEAM}))
            AND w.type IN ('{EVERY_TYPE}', coalesce({kind}, '{EVERY_TYPE}'))
+           AND NOT EXISTS(SELECT 1 FROM projects away
+                          WHERE away.id = w.project_id AND away.trashed_at IS NOT NULL)
          ORDER BY w.project_id = {WHOLE_TEAM}, w.type = '{EVERY_TYPE}' LIMIT 1"
     )
 }

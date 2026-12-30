@@ -91,6 +91,11 @@ Read these before you change anything. The project owner is "the owner".
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+- **Who checks an agent's work** is decided in one place: `who_checks` in
+  `crates/core/src/proof.rs`, for a finished issue and for a pull request, by the nearest line
+  of the table `who_checks`. For many issues at once take `who_checks_each` from there, and
+  for whether work is done as soon as somebody says so, `nobody_has_to_look`. Read the table
+  nowhere else to decide something.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data

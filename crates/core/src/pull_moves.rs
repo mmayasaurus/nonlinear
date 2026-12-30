@@ -8,7 +8,8 @@ use nonlinear_wire::PullState;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
-use crate::issues::{is_there, issue_name, known_issue, proof_level};
+use crate::issues::{is_there, issue_name, known_issue};
+use crate::proof::nobody_has_to_look;
 use crate::pull_ids::begins_with;
 use crate::pulls::When;
 use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
@@ -254,12 +255,7 @@ fn those_that_count(
 /// agent says that it is done. Whoever has it by now hasn't said so, and maybe opened another
 /// one or none at all. So its claim ends with a handoff that says what happened.
 fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
-    let unproven: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND met_at IS NULL)",
-        [issue],
-        |r| r.get(0),
-    )?;
-    let is_done = proof_level(tx.conn, issue)? == "checks" && !unproven;
+    let is_done = nobody_has_to_look(tx.conn, issue)?;
     let to = if is_done { "done" } else { NEEDS_CHECK };
     claims::end_by_a_merge(tx, issue, merged, to)?;
     let way = Way {

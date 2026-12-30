@@ -304,6 +304,47 @@ fn a_project_takes_its_lines_into_the_trash_and_brings_them_back() {
     );
 }
 
+/// The lines of a project went into the trash with it, so they count for nothing until it is
+/// back. No issue can be asked about meanwhile: none comes back without its project.
+#[test]
+fn a_line_of_a_project_in_the_trash_counts_for_nothing() {
+    let b = Bench::quick();
+    let website = project(&b, "Website");
+    let site = line(Some(website), None, Some("owner"));
+    set(&b, line(Some(website), None, None), site).unwrap();
+    let mut new = new_issue("An issue");
+    new.project = Some(website);
+    let id = create(&b, new);
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    let checks = || {
+        let view = b.store.view_issue(&id).unwrap();
+        let rows = b.store.rows(Rows::Current { team: None }).unwrap();
+        let row = rows.rows.iter().find(|row| row.id == id).unwrap();
+        let flagged = row.flags.contains(&Flag::NeedsYourCheck);
+        (view.who_checks.who, view.who_checks.from, flagged)
+    };
+    let asked = || {
+        let what = Checked::Issue;
+        b.store
+            .who_checks("TST", Some(website), None, what)
+            .unwrap()
+    };
+    assert_eq!(checks(), (WhoChecks::Owner, From::Project, true));
+    // By itself first, and then its project: so it has a place of its own in the trash.
+    trash(&b, TrashKind::Issue, &id);
+    trash(&b, TrashKind::Project, website);
+    assert_eq!(asked(), (WhoChecks::OtherKind, From::Team));
+    let alone = b.store.put_back(&owner_ctx(), TrashKind::Issue, &id);
+    assert!(invalid(alone).contains("can't come back alone"));
+    put_back(&b, TrashKind::Project, website);
+    assert_eq!(asked(), (WhoChecks::Owner, From::Project));
+    put_back(&b, TrashKind::Issue, &id);
+    assert_eq!(checks(), (WhoChecks::Owner, From::Project, true));
+    assert_eq!(asked(), (WhoChecks::Owner, From::Project));
+}
+
 #[test]
 fn a_team_goes_with_all_of_its_lines() {
     let b = Bench::quick();
