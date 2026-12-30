@@ -142,6 +142,11 @@ const note = (one: Omit<Mine, 'at'>) => {
   mine = [...mine, { ...one, at: performance.now() }].slice(-MOST)
   tellAll()
 }
+/** Gives back what is noted after this moment. */
+const fromNow = () => {
+  const began = performance.now()
+  return () => mine.filter(({ at }) => at > began)
+}
 const forget = (which: (one: Mine) => boolean) => {
   mine = mine.filter((one) => !which(one))
   tellAll()
@@ -195,9 +200,27 @@ const onFocus = (tell: () => void) => {
   }
 }
 
-/** `freshen`: whoever comes back to this window can press ⌘Z before it has asked again, and the last
-    change can be one from another window. Nothing: what is here is of now. */
-function useLastOne(): [LastOne & { lines: History | undefined }, freshen: () => Promise<void> | undefined] {
+/** For so long ⌘Z waits for its answer. After that somebody may be busy with something else, and
+    nothing goes back behind their back. */
+const WAITS = 3_000
+
+/** What can go back at this moment, for ⌘Z. What the window has can be old: it asks for nothing while
+    it is behind another one, and a question can fail. An old answer names an older change, and
+    taking that back would cost somebody their work without a word. */
+function linesNow(store: Store, needsMore: (here: Here) => boolean): Promise<Here> {
+  const ask = async ([limit, ...more]: readonly number[]): Promise<Here> => {
+    const { lines, looked_to: lookedTo } = await store.call(asks(limit ?? LINES[0]))
+    const here = { lines, lookedTo }
+    return more.length > 0 && lines.length >= (limit ?? 0) && needsMore(here) ? ask(more) : here
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new Error('It took too long.')) }, WAITS)
+    ask(LINES).then(resolve, reject).finally(() => { clearTimeout(timer) })
+  })
+}
+
+/** What the command menu names. */
+function useLastOne(): LastOne & { lines: History | undefined } {
   const store = useStore()
   const data = useWhichData()
   const its = useSyncExternalStore(onMine, mineNow)
@@ -209,20 +232,6 @@ function useLastOne(): [LastOne & { lines: History | undefined }, freshen: () =>
   const hasKeys = useSyncExternalStore(onFocus, hasFocus, hasFocus)
   // No key gets to a window behind another one, and nobody opens its command menu. It asks again
   // when it comes to the front.
-  const wasAway = useRef(false)
-  useLayoutEffect(() => {
-    if (!hasKeys) wasAway.current = true
-  }, [hasKeys])
-  const going = useRef<Promise<void>>(undefined)
-  const freshen = useCallback(() => {
-    if (!wasAway.current) return undefined
-    // The key can come before this window has drawn that it is in front, and only then it asks.
-    going.current ??= new Promise((drawn) => { setTimeout(drawn) }).then(() => store.askAgain(asks(limit))).catch(() => undefined).then(() => {
-      wasAway.current = false
-      going.current = undefined
-    })
-    return going.current
-  }, [store, limit])
   const read = useLook(hasKeys || kept?.data !== data ? asks(limit) : undefined, { anyIssue: true, parts: anything })
   // While more lines come, keep only those from this data. A number in a backup can mean another change.
   const answer = read?.data === data ? read.answer : undefined
@@ -239,8 +248,7 @@ function useLastOne(): [LastOne & { lines: History | undefined }, freshen: () =>
   if (answer && needsMore && answer.lines.length >= limit && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
   else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.lines.slice(0, LINES[0]), lookedTo: answer.lines.at(LINES[0] - 1)?.event ?? 0 }, takenIn(store, over, unsaved)).needsMore) setStep(0)
-  const lastOne = useMemo(() => ({ last, none, lines }), [last, none, lines])
-  return [lastOne, freshen]
+  return useMemo(() => ({ last, none, lines }), [last, none, lines])
 }
 
 /** What is taken back. `data`: which one the event is from. In any other that number is something
@@ -429,9 +437,8 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     }
   }), [store])
 
-  const [lastOne, freshen] = useLastOne()
-  // A key can come at any moment, and also twice before anything is drawn again. It means what the
-  // command menu would name then.
+  const lastOne = useLastOne()
+  // Whoever chooses it in the command menu has read which one it is.
   const lines = useRef(lastOne.lines)
   useLayoutEffect(() => {
     lines.current = lastOne.lines
@@ -454,11 +461,6 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     const goBack = (here?: string, isNamed = false, after = 0): boolean => {
       const data = store.whichData()
       const isNow = store.notNow() === undefined
-      const fresh = isNamed || !isNow ? undefined : freshen()
-      if (fresh) {
-        fresh.then(() => { setTimeout(() => { goBack(here, false, after) }) }, () => undefined)
-        return true
-      }
       if (!isNamed) {
         // What belongs to other data gets no answer any more.
         const waits = going.findLast((one) => one.data === data && one.place > after)
@@ -480,13 +482,30 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           saysNo(store, newest)
           return true
         }
+        if (isNotNow(store)) return true
+        const madeSince = fromNow()
+        const which = (lines: Here) => {
+          // What is changed while the answer is on its way isn't what the key was for.
+          const later = new Set(madeSince())
+          return decide(madeIn(store, mine.filter((one) => !later.has(one))), lines, new Set([...takenIn(store, takenBack), ...[...later].flatMap(({ event }) => event ?? [])]))
+        }
+        linesNow(store, (lines) => which(lines).needsMore).then((lines) => {
+          if (store.whichData() !== data) toast(isInOtherData)
+          else takeLast(which(lines).last, data, here)
+        }, () => {
+          toast({ text: 'It wasn’t taken back.', note: words.lastUnknown, wrong: true })
+        })
+        return true
       }
       if (lines.current?.data !== data) {
         toast({ text: 'It wasn’t taken back.', note: words.noAnswerToThis, wrong: true })
         return true
       }
-      const { last } = decide(madeIn(store, mine), lines.current, takenIn(store, takenBack))
+      return takeLast(decide(madeIn(store, mine), lines.current, takenIn(store, takenBack)).last, data, here)
+    }
+    const takeLast = (last: Last | null, data: number, here?: string): boolean => {
       if (!last) return false
+      const isNow = store.notNow() === undefined
       const { event, issues, isMine } = last
       const about = issues.length > 0 ? `on ${few(issues)}.` : `on no issue${last.text === undefined ? '.' : `: ${last.text}`}`
       const sub = isMine ? `The last change of this window was ${about}` : `Your last change was this: ${last.words}.`
@@ -514,7 +533,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
         const close = toast({ text, ...(more !== undefined && { note: more }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first, 0, undefined, data) } } })
       },
     }
-  }, [store, send, freshen])
+  }, [store, send])
 
   const close = () => {
     setAsking((now) => now && { ...now, isOpen: false })

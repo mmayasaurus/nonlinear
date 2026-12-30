@@ -66,15 +66,18 @@ test('⌘Z waits for the history of the backup even when only that read failed',
     expect(pressKey()).toBe(true)
     expect(draw()).toBe(words.noAnswerToThis)
     expect(pressKey()).toBe(true)
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ note: words.noAnswerToThis }))
+    expect(undo).not.toHaveBeenCalled()
     // Until the read comes, even a change noted here could have gone back elsewhere.
     if (!undoing) throw new Error('The screen did not open.')
     undoing.noted([6], [])
     expect(draw()).toBe(words.noAnswerToThis)
     expect(pressKey()).toBe(true)
     expect(undo).not.toHaveBeenCalled()
-    await vi.waitFor(() => { expect(server.held[0]?.name).toBe('can_go_back') })
-    server.held[0]?.answer({ lines: [{ ...line, event: 8 }], looked_to: null })
+    // Each of those keys asked for itself, and gets no answer either.
+    await vi.waitFor(() => { expect(server.held.length).toBeGreaterThan(3) })
+    server.answers['can_go_back'] = () => ({ lines: [{ ...line, event: 8 }], looked_to: null })
+    server.byHand.clear()
+    for (const held of [...server.held]) held.refuse(500, 'Try again.')
     await vi.waitFor(() => { expect(draw()).toBe('8') })
     expect(pressKey()).toBe(true)
     await vi.waitFor(() => { expect(undo).toHaveBeenCalledExactlyOnceWith({ owner: { undo: { event: 8, anyway: null } } }) })
@@ -146,6 +149,29 @@ async function withHistory(events: readonly number[]) {
   if (!undoing) throw new Error('The screen did not open.')
   return { server, store, undoing, draw }
 }
+
+test('⌘Z takes nothing back while nobody says which change was the last one, and then the right one', async () => {
+  const { server, store, undoing } = await withHistory([91])
+  try {
+    const undo = vi.fn(() => ({ events: [93], message: 'Taken back.', needs_account: [] }))
+    server.answers['undo'] = undo
+    // The window has read of 91 only. Another one has made 92 since, and the question fails.
+    server.byHand.add('can_go_back')
+    const asked = async () => {
+      await vi.waitFor(() => { expect(server.held.length).toBeGreaterThan(0) })
+      return server.held[0]
+    }
+    expect(undoing.undoLast()).toBe(true)
+    ;(await asked())?.refuse(500, 'It broke.')
+    await vi.waitFor(() => { expect(toast).toHaveBeenCalledWith(expect.objectContaining({ note: words.lastUnknown })) })
+    expect(undo).not.toHaveBeenCalled()
+    expect(undoing.undoLast()).toBe(true)
+    ;(await asked())?.answer({ lines: [92, 91].map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null })) as never, looked_to: null })
+    await vi.waitFor(() => { expect(undo).toHaveBeenCalledExactlyOnceWith({ owner: { undo: { event: 92, anyway: null } } }) })
+  } finally {
+    store.close()
+  }
+})
 
 test('an undo that waits for Nonlinear and is let go took nothing back, so ⌘Z is about that change again', async () => {
   const { server, store, undoing, draw } = await withHistory([22, 21])
