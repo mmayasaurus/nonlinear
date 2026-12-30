@@ -2,7 +2,8 @@
 //! So it is what happened with the name of the agent who did it, and the issue with its title,
 //! and never more than that.
 
-use nonlinear_server::{MacNotice, NoticeKind};
+use nonlinear_server::MacNotice;
+use nonlinear_wire::InboxKind;
 use nonlinear_wire::{Hidden, as_seen, hidden_in, is_hidden, is_readable_line};
 use sha2::{Digest, Sha256};
 
@@ -70,22 +71,24 @@ fn happened(one: &MacNotice) -> String {
     let who = who.filter(|who| !who.is_empty());
     let who = who.as_deref().unwrap_or("An agent");
     match one.kind {
-        NoticeKind::Asked => format!("{who} asks you something"),
-        NoticeKind::Reported => format!("{who} passed on your answer"),
-        NoticeKind::Stuck => format!("{who} is stuck"),
-        NoticeKind::NeedsYourCheck => "Something needs your check".into(),
-        NoticeKind::NeedsSomebody => "An issue needs somebody".into(),
-        NoticeKind::FromNonlinear => "Nonlinear itself has trouble".into(),
-        NoticeKind::NewFolder => "Nonlinear asks you something".into(),
-        NoticeKind::SentBack => format!("{who} sent work back"),
-        NoticeKind::Finished => format!("{who} finished an issue"),
-        NoticeKind::PullMerged => "A pull request is merged".into(),
+        InboxKind::Asked => format!("{who} asks you something"),
+        InboxKind::Reported => format!("{who} passed on your answer"),
+        InboxKind::Stuck => format!("{who} is stuck"),
+        InboxKind::NeedsYourCheck => "Something needs your check".into(),
+        InboxKind::NeedsSomebody => "An issue needs somebody".into(),
+        InboxKind::FromNonlinear => "Nonlinear itself has trouble".into(),
+        InboxKind::NewFolder => "Nonlinear asks you something".into(),
+        InboxKind::SentBack => format!("{who} sent work back"),
+        InboxKind::Finished => format!("{who} finished an issue"),
+        InboxKind::PullMerged => "A pull request is merged".into(),
+        // Never told: this version has no words for it.
+        InboxKind::Other => "Something happened".into(),
     }
 }
 
 fn about(one: &MacNotice) -> String {
     // Anybody can have named that folder, and the file in it says a name. So neither is here.
-    if one.kind == NoticeKind::NewFolder {
+    if one.kind == InboxKind::NewFolder {
         return "An agent has started in a new folder.".into();
     }
     let title = one.title.as_deref().map(|title| clean(title, TITLE));
@@ -99,31 +102,20 @@ fn about(one: &MacNotice) -> String {
 }
 
 /// Whether the owner has to do something about it.
-fn needs_the_owner(kind: NoticeKind) -> bool {
+fn needs_the_owner(kind: InboxKind) -> bool {
     match kind {
-        NoticeKind::Asked
-        | NoticeKind::Stuck
-        | NoticeKind::NeedsYourCheck
-        | NoticeKind::NeedsSomebody
-        | NoticeKind::FromNonlinear
-        | NoticeKind::NewFolder => true,
-        NoticeKind::Reported
-        | NoticeKind::SentBack
-        | NoticeKind::Finished
-        | NoticeKind::PullMerged => false,
+        InboxKind::Asked
+        | InboxKind::Stuck
+        | InboxKind::NeedsYourCheck
+        | InboxKind::NeedsSomebody
+        | InboxKind::FromNonlinear
+        | InboxKind::NewFolder => true,
+        InboxKind::Reported
+        | InboxKind::SentBack
+        | InboxKind::Finished
+        | InboxKind::PullMerged
+        | InboxKind::Other => false,
     }
-}
-
-/// Whether it stands under "Waiting on you". Everything else stands in the Inbox.
-fn waits(kind: NoticeKind) -> bool {
-    matches!(
-        kind,
-        NoticeKind::Asked
-            | NoticeKind::Reported
-            | NoticeKind::NeedsYourCheck
-            | NoticeKind::FromNonlinear
-            | NoticeKind::NewFolder
-    )
 }
 
 fn count_needs(all: &[MacNotice]) -> usize {
@@ -159,15 +151,15 @@ fn id(one: &MacNotice) -> Option<&str> {
                 .all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
     };
     let issue = one.issue.as_deref().filter(plain);
-    issue.filter(|_| one.kind != NoticeKind::NewFolder)
+    issue.filter(|_| one.kind != InboxKind::NewFolder)
 }
 
 /// The page where all of them are.
 fn where_to(all: &[MacNotice]) -> String {
     let first = all.first().and_then(id);
     match first {
-        Some(first) if all.iter().all(|one| id(one) == Some(first)) => format!("/issues/{first}"),
-        _ if all.iter().any(|one| waits(one.kind)) => "/waiting".into(),
+        Some(first) if all.iter().all(|one| id(one) == Some(first)) => format!("/issue/{first}"),
+        _ if all.iter().any(|one| one.kind.waits()) => "/waiting".into(),
         _ => "/inbox".into(),
     }
 }

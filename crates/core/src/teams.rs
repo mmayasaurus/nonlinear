@@ -7,32 +7,21 @@ use crate::board::{above, top_of};
 use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
+use crate::inbox::{self, About};
 use crate::issues::Found;
 use crate::put_back::first_number;
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
 use crate::things::{Thing, begin};
-use crate::{Actor, CoreError, Ctx, Field, MadeLike, Ms, Store, Tx, What};
+use crate::{Actor, CoreError, Ctx, Field, InboxKind, MadeLike, Ms, Store, Tx, What};
 
 const PREFIX_LIMIT: usize = 7;
 
 /// How much proof an issue needs, by its type. `*` is every other type.
-const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
+pub(crate) const PROOF_RULES: &str = r#"{"*":"agent","chore":"checks","docs":"checks"}"#;
 
-/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
-/// never the name.
-const STATUSES: [(&str, &str, bool); 9] = [
-    ("Triage", "triage", true),
-    ("Backlog", "backlog", false),
-    ("To do", "todo", false),
-    ("In progress", "progress", false),
-    ("In review", "review", false),
-    ("Needs a check", "needs_check", false),
-    ("Done", "done", false),
-    ("Canceled", "canceled", false),
-    ("Duplicate", "duplicate", false),
-];
+pub(crate) use nonlinear_wire::STATUSES;
 
 /// The kinds of status that finish an issue. An issue of any other kind is open.
 const FINISHED: [&str; 3] = ["done", "canceled", "duplicate"];
@@ -50,6 +39,7 @@ pub(crate) fn open_condition(kind_column: &str) -> String {
 
 /// A status an issue can be moved to.
 pub(crate) struct Status {
+    pub outside: bool,
     pub id: i64,
     pub name: String,
     pub kind: String,
@@ -65,8 +55,8 @@ pub(crate) struct Way {
     pub order: Option<f64>,
     /// When it was finished, if that was earlier than now.
     pub finished_at: Option<Ms>,
-    /// It goes back to where it was. So nobody says anything about the work with it.
-    pub back: bool,
+    /// A new choice on the board can count as a failed check.
+    pub by_hand: bool,
     /// The number of the pull request that moves it, if one does. The history says so.
     pub pull: Option<u32>,
     /// Only a claim has ended. Nobody has said anything about the work with it, and the history
@@ -103,12 +93,15 @@ impl Store {
         self.write(ctx, "add_team_like", &(prefix, name, like), |tx| {
             let source = team_id(tx.conn, like)?;
             let team = insert_team(tx, prefix, name)?;
-            crate::team_settings::copy_settings(tx, source, team)?;
+            let who_checks = crate::team_settings::copy_settings(tx, source, team)?;
             let mut took = vec!["Statuses".into()];
             if crate::label_settings::copy_labels(tx, source, team)? > 0 {
                 took.push("Labels".into());
             }
             took.push("Proof rules".into());
+            if who_checks {
+                took.push("Who checks, by type of work".into());
+            }
             Ok(MadeLike {
                 team,
                 took,
@@ -241,10 +234,11 @@ fn status_where(
 ) -> Result<Option<Status>, CoreError> {
     Ok(conn
         .query_row(
-            &format!("SELECT id, name, kind, hidden FROM statuses WHERE {condition}"),
+            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE {condition}"),
             values,
             |r| {
                 Ok(Status {
+                    outside:r.get(4)?,
                     id: r.get(0)?,
                     name: r.get(1)?,
                     kind: r.get(2)?,
@@ -304,7 +298,11 @@ pub(crate) fn shows(status: &Status) -> Result<(), CoreError> {
     if status.hidden {
         return Err(CoreError::Invalid(format!(
             "The status \"{}\" is hidden, so an issue can't be moved to it. Show it again first.",
-            status.name
+            if status.outside {
+                nonlinear_wire::status_word(&status.kind)
+            } else {
+                &status.name
+            }
         )));
     }
     Ok(())
@@ -356,6 +354,15 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    // Moving work back by hand counts as a failed check.
+    if way.by_hand
+        && from_kind == claims::NEEDS_CHECK
+        && to.kind != claims::NEEDS_CHECK
+        && !finishes(&to.kind)
+        && crate::proof::ask_for_a_checker(tx.conn, issue)?
+    {
+        crate::edit_issue::set_proof_level(tx, issue, &json!("agent"))?;
+    }
     if finishes(&from_kind) && !finishes(&to.kind) {
         owned_by_somebody_here(tx, issue)?;
     }
@@ -399,6 +406,15 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         said = said.field(Field::NotStuck, json!(stuck), Value::Null);
     }
     said.save(tx, "issue.status")?;
+    if from_kind == claims::NEEDS_CHECK && to.kind != claims::NEEDS_CHECK {
+        inbox::check_is_over(tx, issue)?;
+    }
+    // A pull request has its own line about the merge.
+    if way.pull.is_none() && finished.is_some() && !finishes(&from_kind) {
+        let said = inbox::said_in_this_change(tx, issue)?;
+        let about = About::issue(issue).comment(said);
+        inbox::tell(tx, InboxKind::Finished, about)?;
+    }
     if finished.is_some()
         && let Some(claim) = claims::holder(tx.conn, issue)?
     {
@@ -416,7 +432,7 @@ pub(crate) fn status_value(status: i64, finished_at: Option<Ms>) -> Value {
     }
 }
 
-fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+pub(crate) fn clean_prefix(prefix: &str) -> Result<String, CoreError> {
     let starts_with_letter = prefix.starts_with(|c: char| c.is_ascii_alphabetic());
     if !starts_with_letter
         || prefix.len() > PREFIX_LIMIT
@@ -426,7 +442,11 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
             "A team's prefix is 1 to 7 letters or digits, and starts with a letter.".into(),
         ));
     }
-    let prefix = prefix.to_ascii_uppercase();
+    Ok(prefix.to_ascii_uppercase())
+}
+
+fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
+    let prefix = clean_prefix(prefix)?;
     let name = readable_name(name)?;
     let holder: Option<(bool, bool)> = tx
         .conn

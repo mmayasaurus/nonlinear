@@ -615,12 +615,12 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   const list = page.getByRole('listbox', { name: 'What happened' })
   const lines = list.locator('.pane-item')
   await expect(lines).toHaveCount(12)
-  await expect(lines.first()).toContainText('agent-c is stuck')
+  await expect(lines.first()).toContainText('agent-c got stuck')
   await expect(list).not.toContainText('asks something')
   await expect(page.getByText('While you were away')).toBeVisible()
   await expect(page.locator('.news-flags')).toHaveText('Waiting on youOverdue by 2 daysFlagged by you')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(11)
-  await expect(lines.filter({ hasText: 'TST-30' })).toContainText('agent-d checked it, and it is done')
+  await expect(lines.filter({ hasText: 'TST-30' })).toContainText('agent-d checked it, and it passed')
 
   // The first one opened by itself. Enter on it reads it, although it is open already.
   await lines.first().focus()
@@ -628,7 +628,7 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(10)
   // So does a press on a line that is open.
   await page.keyboard.press('ArrowDown')
-  await title(page, 'agent-d sent it back')
+  await title(page, 'agent-d sent work back')
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(9)
   await page.reload()
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(11)
@@ -657,7 +657,7 @@ test('the Inbox has what may need a look first, and nothing that waits for an an
   await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
   await button(page, 'Mark all as read').click()
   await expect(list.getByRole('img', { name: 'New' })).toHaveCount(0)
-  await expect(lines.first()).toContainText('agent-c is stuck')
+  await expect(lines.first()).toContainText('agent-c got stuck')
 })
 
 test('a long Inbox draws only what is in sight, and a line that goes by itself lets the keys rest', async ({ page }) => {
@@ -670,7 +670,7 @@ test('a long Inbox draws only what is in sight, and a line that goes by itself l
   await lines.first().click()
   await page.keyboard.press('ArrowDown')
   await until(page, () => expect(lines.nth(1)).toBeFocused({ timeout: 100 }))
-  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'agent-d sent it back' })).toBeVisible({ timeout: 100 }))
+  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'agent-d sent work back' })).toBeVisible({ timeout: 100 }))
   // An agent takes the line away that has the focus. The next one gets it, and the Enter that
   // was meant for the old one doesn't open the new one.
   await meanwhile(page, 'second-gone')
@@ -683,7 +683,7 @@ test('a long Inbox draws only what is in sight, and a line that goes by itself l
   // After a pause the keys are the owner's again.
   await page.clock.runFor(500)
   await page.keyboard.press('Enter')
-  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'Nobody has it any more' })).toBeVisible({ timeout: 100 }))
+  await until(page, () => expect(page.getByRole('heading', { level: 2, name: 'An issue needed somebody' })).toBeVisible({ timeout: 100 }))
 })
 
 test('a comment from the Inbox says where it goes, is sent once, and stays if its line or the server goes', async ({ page }) => {
@@ -700,8 +700,8 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   // The field takes letters while it is on its way, and they are a new draft.
   await expect(write).toBeFocused()
   await page.keyboard.type(' Then stop.')
-  await option(page, /agent-d sent it back/).click()
-  await option(page, /agent-c is stuck/).click()
+  await option(page, /agent-d sent work back/).click()
+  await option(page, /agent-c got stuck/).click()
   await expect(write).toHaveValue('Try one page only. Then stop.')
   await expect(working(page)).toHaveCount(1)
   await write.press('Meta+Enter')
@@ -714,8 +714,8 @@ test('a comment from the Inbox says where it goes, is sent once, and stays if it
   // Another line is looked at while the next one is on its way. It doesn't go out again.
   await meanwhile(page, 'holds')
   await page.keyboard.press('Meta+Enter')
-  await option(page, /agent-d sent it back/).click()
-  await option(page, /agent-c is stuck/).click()
+  await option(page, /agent-d sent work back/).click()
+  await option(page, /agent-c got stuck/).click()
   await expect(write).toHaveValue(' Then stop.')
   await expect(working(page)).toHaveCount(1)
   await write.press('Meta+Enter')

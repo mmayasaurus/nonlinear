@@ -86,7 +86,7 @@ impl InFile {
             repo: self.repo.clone(),
             repo_unknown: self.repo_unknown,
         };
-        let reply = client.call(place, op, Duration::ZERO)?;
+        let reply = client.call_with_notice(place, op, Duration::ZERO, false)?;
         // Whatever this doesn't know is no yes.
         Ok(shaped(&reply.ok).unwrap_or(NameCounts::NotNow))
     }

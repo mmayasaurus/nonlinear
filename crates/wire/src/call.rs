@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use crate::{
     Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, Process, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Notice, Process, ProofFile, ReadLines, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId,
+    WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -41,6 +42,9 @@ pub struct Call<O = Op> {
     /// nothing new.
     pub request_id: Uuid,
     pub place: Place,
+    // Whether the agent will see the notice that comes with the answer.
+    #[serde(default)]
+    pub is_read: bool,
     pub op: O,
 }
 
@@ -181,6 +185,10 @@ pub enum Op {
     },
     /// Answers a list of `CommentView`, oldest first.
     Comments {
+        id: String,
+    },
+    /// The web links on one issue, oldest first.
+    Links {
         id: String,
     },
     /// Which file an attachment is, by its number. Without a version it is the
@@ -461,6 +469,8 @@ pub enum OwnerOp {
     RejectReport {
         ask: i64,
     },
+    /// The owner has read these lines of the Inbox. Answers how many of them were unread.
+    MarkRead(ReadLines),
     /// Moves the claim on an issue to the crew member `move_to`, or ends it if
     /// that is `null`. `had` is as in `Place`: who had the issue when it was shown. If that
     /// isn't who has it now, nothing happens.

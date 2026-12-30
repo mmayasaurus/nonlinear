@@ -3,9 +3,9 @@ import { expect, test } from 'vitest'
 import { happenedInWords, tellings } from './telling.ts'
 
 test('there is a switch for every kind of notice that the Mac can show, by its own name', () => {
-  const desk = readFileSync(new URL('../../../../crates/server/src/desk.rs', import.meta.url), 'utf8')
-  const kinds = /pub enum NoticeKind \{([^}]*)\}/.exec(desk)?.[1] ?? ''
-  const names = [...kinds.matchAll(/^ {4}([A-Z]\w+),$/gm)].map(([, name = '']) => name.replace(/(?<=.)[A-Z]/g, (letter) => `_${letter}`).toLowerCase())
+  const kinds = /export type InboxKind = (.*);/.exec(readFileSync(new URL('../../wire/InboxKind.ts', import.meta.url), 'utf8'))?.[1] ?? ''
+  // `other` is written by a later version, and never told.
+  const names = [...kinds.matchAll(/"(\w+)"/g)].flatMap(([, name = '']) => (name === 'other' ? [] : [name]))
   expect(names).toContain('new_folder')
   expect(tellings.map(({ id }) => id).sort()).toEqual(names.sort())
 })

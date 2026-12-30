@@ -1065,6 +1065,7 @@ test('an event that changes nothing on a screen is no reason to take the same da
   const saved = outcome(store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine')))
   server.comeBack('two')
   expect(await saved).toBe('kept')
+  expect(server.names()).toContain('has_event')
 })
 
 test('once its stream has ended, a window sends nothing more on its word, also while it still waits for something', async () => {
@@ -1290,6 +1291,127 @@ test('when an agent was last heard comes without an event, once a minute', async
   await until('the time', () => store.row('TST-1')?.claim?.last_heard === 2)
   const named = server.sent.filter(({ op }) => JSON.stringify(op).includes('"these"'))
   expect(JSON.stringify(named.map(({ op }) => op))).not.toContain('TST-2')
+})
+
+test('an agent whose session ran out leaves shift without an event, once a minute, and is back the same way', async () => {
+  const pass = onAClock()
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const server = new Listed([row('TST-1')], { crew: [member(true)] })
+  let onShift = true
+  server.answers['crew'] = () => [{ crew: member(onShift), working: false, last_heard: 1, work: { has: [], checks: [], asks: [], stuck: [] } }]
+  const store = await open(server)
+  const crewOp = { window: 'crew' as const }
+  store.watch(crewOp, { parts: ['crew'] })
+  await until('the crew', () => store.answered(crewOp).answer !== undefined)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+
+  // The session expires by time alone, with no event.
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const basicsBefore = server.names().filter((name) => name === 'basics').length
+  // Less than a minute: not asked yet.
+  for (let i = 0; i < 3; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'basics').length).toBe(basicsBefore)
+  // After a minute: both basics and the watched crew answer refresh.
+  for (let i = 0; i < 2; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('shift to end', () => store.basics()?.crew[0]?.on_shift === false)
+  await until('crew answer to update', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === false
+  })
+
+  // It is heard from again, and that is no event either. Whoever was alone on shift is back too.
+  onShift = true
+  server.basics = { ...server.basics, crew: [member(true)] }
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('back on shift', () => store.basics()?.crew[0]?.on_shift === true)
+  await until('crew answer to say so', () => {
+    const list = store.answered(crewOp).answer as { crew: { on_shift: boolean } }[] | undefined
+    return list?.[0]?.crew.on_shift === true
+  })
+
+  // Returning to a crew read that was unwatched while the shift ended doesn't keep the stale answer.
+  const stopAccounts = store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts loaded', () => store.answered({ window: 'accounts' }).answer !== undefined)
+  stopAccounts()
+  onShift = false
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const sentBefore = server.names().filter((name) => name === 'accounts').length
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await until('second shift end', () => store.basics()?.crew[0]?.on_shift === false)
+  // Unwatched: forgotten rather than refetched while away, then fetched fresh on return.
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
+  store.watch({ window: 'accounts' }, { parts: ['crew'] })
+  await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+  // Each time that would start the owner's AI programs. So the clock alone never does it.
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
+})
+
+test('without a crew nothing is asked each minute', async () => {
+  const pass = onAClock()
+  const server = new Listed([row('TST-1')])
+  const store = await open(server)
+  expect(store.basics()?.crew).toEqual([])
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+})
+
+test('a window that nobody sees asks for nobody each minute, and at once when it is seen again', async () => {
+  const pass = onAClock()
+  const page = Object.assign(new EventTarget(), { documentElement: new EventTarget(), visibilityState: 'visible' })
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', new EventTarget())
+  const member = (on_shift: boolean) => ({
+    id: 1, name: 'agent-a', family: 'one', portrait: null, strengths: '', account: null,
+    teams: [], teams_in_trash: [], on_shift,
+  })
+  const claim = { crew: 'agent-a', kind: 'work', since: 0, last_heard: 1, ends_at: 100, running_quiet: false }
+  const server = new Listed([row('TST-1', { claim })], { crew: [member(true)] })
+  const store = await open(server)
+  const see = (visibilityState: string) => {
+    page.visibilityState = visibilityState
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  see('hidden')
+  await settled()
+  server.basics = { ...server.basics, crew: [member(false)] }
+  const asked = server.sent.length
+  for (let i = 0; i < 9; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.sent.length).toBe(asked)
+  expect(store.basics()?.crew[0]?.on_shift).toBe(true)
+  // Not a minute later: whoever looks at it now sees how it is now.
+  see('visible')
+  await until('the shift to end', () => store.basics()?.crew[0]?.on_shift === false)
 })
 
 test('both texts can go into one, one below the other', async () => {

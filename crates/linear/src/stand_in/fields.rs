@@ -21,7 +21,7 @@ pub(super) fn field(parent: &str, name: &str) -> Option<&'static str> {
         "IssueLabel" => "name description color isGroup groupType lastAppliedAt parent:IssueLabel team:Team inheritedFrom:IssueLabel creator:User",
         "ProjectLabel" => "name description color isGroup groupType parent:ProjectLabel team:Team inheritedFrom:ProjectLabel creator:User",
         "ProjectStatus" => "name type description position color indefinite",
-        "ProjectMilestone" => "name description targetDate sortOrder status progress project:Project",
+        "ProjectMilestone" => "name description targetDate sortOrder status progress project:Project documentContent:DocumentContent",
         "Project" => "history:+Change attachments:+ProjectAttachment members:+User documentContent:DocumentContent lastAppliedTemplate:Template name description content startDate targetDate startDateResolution targetDateResolution
             priority sortOrder color icon url slugId labelIds trashed startedAt completedAt canceledAt
             creator:User lead:User status:ProjectStatus teams:+Team externalLinks:+ExternalLink

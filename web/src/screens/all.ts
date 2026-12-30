@@ -4,6 +4,7 @@ import { crewPages } from './crew/settings-search.ts'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
+import { useHowManyUnread, WhatHappened } from './inbox/live.tsx'
 import { IssueScreen } from './issue/screen.tsx'
 import { TeamIssues } from './issues/screen.tsx'
 import { Mine } from './mine/live.tsx'
@@ -36,7 +37,7 @@ export const screens: readonly Line[] = [
 
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
-  { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox' },
+  { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
   // The team that the window shows, and its projects.

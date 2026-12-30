@@ -81,7 +81,7 @@ test('one that was refused says why, stays when the next ones come, and can be s
 
 test('what is too big isn’t sent, and a name that is there already says which version it becomes', () => {
   const { store, ends } = madeUp()
-  const there = [{ id: 1, name: 'a.txt', outside: false, versions: [{ version: 2, sha: '', size: 1, author: 'owner', at: 0 }] }]
+  const there = [{ id: 1, name: 'a.txt', outside: false, versions: [{ version: 2, sha: '', size: 1, author: 'owner', author_is_person: false, at: 0 }] }]
   const big = file('big.mov')
   Object.defineProperty(big, 'size', { value: MOST + 1 })
   attaching(store, 'TST-5', there).onAttach([big, file('x.txt'), file('a.txt'), file('a.txt')])

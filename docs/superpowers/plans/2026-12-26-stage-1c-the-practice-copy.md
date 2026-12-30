@@ -45,7 +45,7 @@ Those of 1b, and:
 
 ## Decisions made in this plan
 
-- **Raw first.** Every record is kept as the JSON that came, in a table `import_raw` of the same database that it is translated into, also on the day of the real move. Each page that is kept is one change with one event, `import.page`, with the kind and the number of records in it and nothing else. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
+- **Raw first.** Every record is kept as the JSON that came, in the table `import_raw` in the same database as its translation, under the source `linear`, also on the day of the real move. Each page that is kept is one change with one event, `import.page`, with the kind and the number of records in it and nothing else. Cycles, milestones, documents, initiatives, templates, views and customers aren't shown before their stage, but they are there.
 - **People stay people.** The import never adds crew and never guesses. The owner says "this person is me" and, if they want, "this one is agent X". Everybody else stays a name on what they wrote. In Linear an author is a user, somebody outside (`ExternalUser`), a program (`ActorBot`), or nobody any more, if the account was deleted. A program often has no number, so it goes by its kind and name.
 - **A new practice copy knows the crew.** Its database starts empty, so before the first page is fetched it gets the crew's names, families and portraits, the owner's name and the look of the window from the board that it was started from. No claims, no work, no keys.
 - **A project can have several teams, here and there.** It stays one project. The first copied team that it names leads it (`projects.team_id`), and the others stand in `project_teams`, which the core makes before the last task of 1b. An issue may be in a project of any of its teams, and in no other one. If that table isn't there yet when this is built, Task 3 makes it: the table, and `in_this_team` in `crates/core/src/projects.rs`, which today knows only the team that leads.
@@ -193,14 +193,14 @@ A list that has more is followed for that issue alone, 100 at a time. 5,000 issu
 ```sql
 CREATE TABLE import_raw(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
   PRIMARY KEY(source, kind, id)) STRICT;                      -- source: 'linear' here. 9e's other trackers and files use the same two tables
-CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(kind, of)) STRICT;
+CREATE TABLE import_marks(source TEXT NOT NULL, kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source, kind, of)) STRICT;
 CREATE TABLE imported_ids(source TEXT NOT NULL, kind TEXT NOT NULL, theirs TEXT NOT NULL, team_id INTEGER NOT NULL REFERENCES teams, ours INTEGER NOT NULL,
   PRIMARY KEY(source, kind, theirs, team_id)) STRICT;                 -- team_id: what is there once for each team, such as a label. A project of several teams has the one that leads
 CREATE INDEX imported_from ON imported_ids(kind, ours);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues, at INTEGER NOT NULL,
-  who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT, outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL) STRICT;
+  who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT, outside INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, theirs TEXT NOT NULL) STRICT;
 CREATE INDEX imported_history_by_issue ON imported_history(issue_id);
-CREATE UNIQUE INDEX imported_history_once ON imported_history(issue_id, theirs, what);
+CREATE UNIQUE INDEX imported_history_once ON imported_history(source, issue_id, theirs, what);
 CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
   UNIQUE(source, theirs)) STRICT;                              -- theirs: user:<id>, external:<id> or bot:<type>:<name>
 CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, url TEXT NOT NULL, title TEXT NOT NULL,

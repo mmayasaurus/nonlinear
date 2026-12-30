@@ -113,7 +113,7 @@ const past = (
   more: Partial<PastLine> = {},
 ): PastLine => ({
   event: 100_000 - minutesAgo, at: minusMinutes(minutesAgo), by, issue: 'TST-14', what, before, after, can_undo,
-  step: null, together: 0, undone: false, undone_by: null, why_not: null, outside: false, ...more,
+  by_person: false, imported: false, step: null, together: 0, undone: false, undone_by: null, why_not: null, outside: false, ...more,
 })
 const wrote = 'Two agents can take the same issue at the same moment. Make it one step: the first agent gets the issue and the second is told who has it.'
 const history: PastLine[] = [
@@ -173,12 +173,12 @@ const issues: Record<string, { title: string; href: string }> = {
 }
 
 const holds: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 /** The line of the made-up history that put it there: 903 for number 3. */
 const lineOf = (id: string) => 900 + Number(id.replace('TST-', ''))
 const thrown = (kind: TrashItem['kind'], id: string, title: string, at: number, more: Partial<TrashItem>): TrashItem => ({
-  kind, id, title, by: 'owner', at, event: lineOf(id), holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], ...more,
+  kind, id, title, by: 'owner', at, event: lineOf(id), holds, on: null, author: null, fact: null, project: null, outside: false, copy_with: [], shared_projects: [], ...more,
 })
 const inTrash: InTrash = {
   items: [

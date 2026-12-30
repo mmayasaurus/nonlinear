@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
-  kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', authors: ['agent-a'], reported: false, at: 0, place: 'title',
+  kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', by_person: false, authors: ['agent-a'], reported: false, at: 0, place: 'title',
   project: null, comment: null, file: null, versions: null, ...more,
 })
 const hits = [hit('learned', '4'), hit('comment', 'TST-21'), hit('issue', 'TST-35'), hit('comment', 'TST-21'), hit('issue', 'TST-21'), hit('file', 'TST-21', { snippet: 'marker.csv', file: 9, versions: 2 }), hit('rule', '4'), hit('decision', '5')]
@@ -46,6 +46,7 @@ test('below the name of a file stands its issue, and how many versions it has if
   expect(aboutFile({ ...aFile, versions: 2 })).toBe('On TST-21, Bring them over, 2 versions')
   // An older server doesn't say how many.
   expect(aboutFile({ ...aFile, versions: null })).toBe('On TST-21, Bring them over')
+  expect(aboutFile({ ...aFile, title: '', versions: 3 })).toBe('On TST-21, 3 versions')
 })
 
 test('while the answer for the typed words isn’t there, only what fits them stays, and nothing says that nothing was found', () => {

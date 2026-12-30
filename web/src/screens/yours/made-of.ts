@@ -93,7 +93,8 @@ export interface PickedChoices {
   remove: readonly number[]
 }
 
-/** What stands in a field of one issue, and who wrote it: `owner`, or a name of the crew. */
+/** What stands in a field of one issue, and who wrote it: `owner`, a name of the crew, or an imported
+    person's name, which says "from outside" wherever the core gives it. */
 export interface Filled {
   value: OwnValue
   by: string

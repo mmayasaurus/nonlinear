@@ -8,7 +8,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import { Opened, Quote } from '../panes/panes.tsx'
 import { useSmallWindow } from '../shell/sidebar.tsx'
 import { Answers } from './answers.tsx'
-import { Filed, filedBy } from './filed.tsx'
+import { Filed, filedBy, isFromElsewhere } from './filed.tsx'
 import type { InTriage, TriageAnswer, TriageTeam } from './made-of.ts'
 import { Picks } from './picks.tsx'
 import { isSuggested, useSeen } from './seen.ts'
@@ -49,13 +49,14 @@ export function Shown(given: Omit<ShownProps, 'onEdit'> & Pick<OfTeams, 'onEdit'
   const who = filedBy(issue)
   // In the smallest window what it is set to stands further down, below the suggestions.
   const isSmall = useSmallWindow()
-  const isStillAt = !outside && at !== null && row(at)?.claim?.crew === by
+  const isTheirs = isFromElsewhere(issue)
+  const isStillAt = !isTheirs && at !== null && row(at)?.claim?.crew === by
   const picks = <Fragment key="picks"><Picks {...props} /></Fragment>
   const ideas = <Fragment key="ideas"><Suggestions {...props} seen={seen} /></Fragment>
   return (
     <Opened
       face={<span className="opened-face"><Filed issue={issue} crew={known.crew} size={52} /></span>}
-      who={<Words>{`${who} ${outside ? 'sent' : by === 'owner' ? 'filed' : 'found'} this`}</Words>}
+      who={<Words>{`${who} ${isTheirs ? 'sent' : by === 'owner' ? 'filed' : 'found'} this`}</Words>}
       about={<TextLink href={hrefOf(id)}><Words>{at === null ? id : `${id}, while at work on ${at}`}</Words></TextLink>}
       foot={<Answers {...props} />}
     >

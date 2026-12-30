@@ -171,7 +171,8 @@ export interface PieceView {
   /** The keys of those that come before it. */
   after: readonly string[]
   who: Doer
-  /** Never whoever does it. `null`: only the checks that a program does. */
+  /** Never whoever does it. The team's setting "Who checks an agent's work" says who it may be: the
+      core finds the line that counts, and no page does. `null`: only the checks that a program does. */
   checked_by?: Doer | null
 }
 

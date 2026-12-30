@@ -4,7 +4,7 @@ import { awayDays, awaySays, comesBack, countTriage, isGone, missing, nextOf, on
 
 const issue = (n: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
-  created_at: n, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
+  created_at: n, description: '', estimate: null, created_by: 'agent-a', creator_is_person: false, done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
 })
 const ids = (all: readonly InTriage[]) => all.map(({ id }) => id)
 

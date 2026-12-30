@@ -43,7 +43,7 @@ const prioritySuggestion: Suggestion = {
 
 const issueWith = (suggestions: readonly Suggestion[]): InTriage => ({
   id: 'TST-53', title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
-  created_at: 1, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions, links: [],
+  created_at: 1, description: '', estimate: null, created_by: 'agent-a', creator_is_person: false, done_means: [], found_at: null, away: null, suggestions, links: [],
 })
 
 function findPress(node: ReactNode, label: string): (() => void) | undefined {

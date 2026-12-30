@@ -21,7 +21,7 @@ if (!baseTeam) throw new Error('The made-up things have no team.')
 
 const issue: InTriage = {
   id: 'TST-53', title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
-  created_at: 1, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions: [], links: [],
+  created_at: 1, description: '', estimate: null, created_by: 'agent-a', creator_is_person: false, done_means: [], found_at: null, away: null, suggestions: [], links: [],
 }
 
 function propsFor(team: TeamView, drafts: Record<string, { from: string; text: string }> = {}) {

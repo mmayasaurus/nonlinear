@@ -132,6 +132,8 @@ function asked(folder: NameFolder, answer: string, answered_at: number): FolderA
   return {
     id: folder.ask, issue: null, crew: null, question: ASKED, choices: [...WAYS], pick: null, reason: null, meanwhile: null,
     asked_at: folder.asked_at, answer, answered_at, reported_by: null, reopened_at: null, folder,
+    // Without an answer of the owner's only turning the question off can have ended it.
+    closed_itself: folder.counts === null,
   }
 }
 

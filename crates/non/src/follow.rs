@@ -154,7 +154,9 @@ impl Follow {
             // A report from a revoked key names just the run.
             place.settings = None;
         }
-        client.call(&place, op, wait).map(|answer| answer.ok)
+        client
+            .call_with_notice(&place, op, wait, false)
+            .map(|answer| answer.ok)
     }
 
     /// Looks which process the program is, and tells the server until that is noted. Then it

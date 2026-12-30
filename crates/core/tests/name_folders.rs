@@ -12,7 +12,8 @@ use common::edits::invalid;
 use common::{MINUTE, newest_event, seed};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, AskView, CoreError, Ctx, NameCounts, NameFolder, Report, SignOn, Spot, Start, TrashKind,
+    Actor, AskView, CoreError, Ctx, InboxKind, NameCounts, NameFolder, Report, SignOn, Spot, Start,
+    TrashKind,
 };
 use nonlinear_wire::Place;
 
@@ -141,6 +142,12 @@ fn the_owner_is_asked_about_a_new_folder_once() {
         (path, "agent-a", None, ask.id, ask.asked_at)
     );
     assert_eq!((its.repo.clone(), its.answered_at), (None, None));
+    // The Mac hears that it is about a folder, and neither which one nor the name.
+    let told = b.store.worth_a_notice(0, 10).unwrap();
+    let told: Vec<_> = (told.iter())
+        .map(|one| (one.kind, &one.by, &one.issue, &one.title))
+        .collect();
+    assert_eq!(told, [(InboxKind::NewFolder, &None, &None, &None)]);
     // It says so in the history, and is no change to anything of the owner's.
     let lines = lines_after(&b, at);
     let [line] = &lines[..] else {

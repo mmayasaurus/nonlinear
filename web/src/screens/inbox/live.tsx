@@ -1,0 +1,140 @@
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useClock } from '../../parts/ago.tsx'
+import { dayAt } from '../../parts/days.ts'
+import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, usePref, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { inParts } from '../../store/in-parts.ts'
+import type { Answered } from '../../store/store.ts'
+import type { InboxLine } from '../../wire/InboxLine.ts'
+import type { InboxPage } from '../../wire/InboxPage.ts'
+import { useLook } from '../find/look.ts'
+import { STEP } from '../history/reader.ts'
+import { AT_ONCE } from '../history/titles.ts'
+import { Screen } from '../panes/panes.tsx'
+import { Problem } from '../panes/sending.tsx'
+import { useKept } from '../shell/around.ts'
+import { useChoice } from '../shell/router.tsx'
+import { addressOf } from '../shell/screen.ts'
+import { Inbox } from './inbox.tsx'
+
+// "Inbox", with what the store has.
+
+interface Part {
+  window: { inbox: { filter: 'happened'; before: number | null; limit: number } }
+}
+
+/** How many lines of the Inbox weren't read. The core counts them, for every place that shows it. */
+export function useHowManyUnread(): number | undefined {
+  return useAnswer({ window: 'numbers' }, { parts: ['inbox'] }).answer?.unread
+}
+
+function useLines(count: number) {
+  const store = useStore()
+  const data = useWhichData()
+  const read = useMemo(
+    () => inParts((part: Part) => store.answered(part) as Answered<InboxPage>, ({ lines }) => lines, ({ id }: InboxLine) => id),
+    [store],
+  )
+  const now = useSyncExternalStore(store.subscribe, () =>
+    read(String(data), (before, limit) => ({ window: { inbox: { filter: 'happened', before, limit } } }), count),
+  )
+  const asked = JSON.stringify(now.parts)
+  useEffect(() => {
+    // A line says who did it by the name of today.
+    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part, { parts: ['inbox', 'crew'] }))
+    return () => {
+      for (const end of ends) end()
+    }
+  }, [store, asked])
+  return now
+}
+
+/** When the owner was here before and when this visit began, and notes that they are here now. Both
+    stay the same for this visit, also when somebody goes to an issue and comes back. */
+function useVisit(newest: number | undefined, isOff: boolean): { since: number | null; began: number } {
+  const [last, setLast] = usePref<number>('inbox.visited', 0)
+  const [since, setSince] = useKept<number | null | undefined>('since', undefined)
+  const [keptBegan, setBegan] = useKept<number | undefined>('began', undefined)
+  const [first] = useState(last === 0 ? null : last)
+  const [now] = useState(() => Date.now())
+  const isHere = useEffectEvent(() => {
+    // A window that nobody looks at shows nothing to anybody.
+    if (!isOff && document.hasFocus()) setLast(Date.now())
+  })
+  useEffect(() => {
+    if (newest === undefined) return
+    if (since === undefined) setSince(first)
+    if (keptBegan === undefined) setBegan(now)
+    isHere()
+    const again = new AbortController()
+    window.addEventListener('focus', () => { isHere() }, again)
+    return () => {
+      again.abort()
+    }
+  }, [newest, since, setSince, first, keptBegan, setBegan, now])
+  return { since: since === undefined ? first : since, began: keptBegan ?? now }
+}
+
+export function WhatHappened() {
+  const store = useStore()
+  const { crew } = useBasics()
+  const off = useNotNow()
+  const [count, setCount] = useKept('lines', STEP)
+  const { answers, lines, hasMore, isLoading, problem } = useLines(count)
+  const [isMore, setIsMore] = useState(false)
+  if (isMore && !isLoading) setIsMore(false)
+  const isThere = answers.length > 0
+  // The number of the event that each page is of. What came to a line after that stays new.
+  const pageAt = Math.min(...answers.map(({ at }) => at))
+  const { since, began } = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
+  const [open, setOpen] = useChoice('open', '', ['', ...lines.map(({ id }) => String(id))])
+
+  // An issue that was finished more than 14 days ago isn't among those that the window has.
+  const older = [...new Set(lines.flatMap(({ issue }) => (issue !== null && store.row(store.calledNow(issue)) === undefined ? [issue] : [])))].sort().slice(0, AT_ONCE)
+  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
+  const row = (issue: string) => {
+    const now = store.calledNow(issue)
+    return store.row(now) ?? asked?.rows.find(({ id }) => id === now || id === issue)
+  }
+
+  /** What is being said to be read, as it stands: a press and the choice that comes of it are
+      two, and the answer can take a moment. Once that is there, a press counts anew: the core
+      leaves a line alone that changed after this page was read. */
+  const said = useRef(new Set<string>())
+  const read = (ids: readonly number[]) => {
+    const name = ({ id, at }: InboxLine) => `${String(id)} ${String(at)}`
+    const some = lines.filter((line) => line.read_at === null && ids.includes(line.id) && !said.current.has(name(line)))
+    if (some.length === 0) return
+    for (const line of some) said.current.add(name(line))
+    store.call({ owner: { mark_read: { these: { lines: some.map(({ id }) => id), page_at: pageAt } } } }).catch(() => {
+      // The window says what was refused, and why.
+    }).finally(() => {
+      for (const line of some) said.current.delete(name(line))
+    })
+  }
+  const today = useClock(dayAt)
+  if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
+  return (
+    <Inbox
+      {...{ lines, since, began, crew, row, today, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      write={store.write}
+      hrefOf={(issue) => addressOf('/issue/:issue', { issue })}
+      open={open === '' ? null : Number(open)}
+      onOpen={(line) => {
+        setOpen(String(line))
+      }}
+      onRead={read}
+      onReadAll={() => {
+        store.call({ owner: { mark_read: { all: { page_at: pageAt } } } }).catch(() => {
+          // The window says what was refused, and why.
+        })
+      }}
+      onMore={() => {
+        setIsMore(true)
+        setCount(count + STEP)
+      }}
+      // What comes anew by itself is no loading: the button would wait each time an agent works.
+      isLoading={isLoading && isMore}
+      waitingHref={addressOf('/waiting', {})}
+    />
+  )
+}

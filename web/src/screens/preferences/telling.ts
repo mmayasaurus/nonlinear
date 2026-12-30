@@ -22,8 +22,9 @@ export interface Happened {
   at: number
 }
 
-/** The same as a sentence, without its end: "agent-a got stuck". */
-export function happenedInWords({ what, by }: Happened): string {
+/** The same as a sentence, without its end: "agent-a got stuck". A line of the Inbox says it with
+    these words too. */
+export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): string {
   const who = by ?? 'Somebody'
   switch (what) {
     case 'asked':

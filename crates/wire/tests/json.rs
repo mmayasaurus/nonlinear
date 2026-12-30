@@ -17,6 +17,7 @@ fn call(op: Value) -> Value {
     json!({
         "request_id": "6f2b1c1e-0b6c-4a53-9f0e-0a4d3c1b2a19",
         "place": { "program": "non", "folder": "/work", "worktree": null, "session": null },
+        "is_read": true,
         "op": op,
     })
 }
@@ -361,8 +362,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert!(from_value::<Rows>(unknown).is_err());
 
     let line = json!({
-        "event": 9, "step": 8, "at": 1, "by": "agent-a", "issue": "TST-1", "what": "issue.status",
-        "before": "To do", "after": null, "can_undo": false, "undone": true, "outside": true,
+        "event": 9, "step": 8, "at": 1, "by": "agent-a", "by_person": false, "issue": "TST-1", "what": "issue.status",
+        "before": "To do", "after": null, "imported": false, "can_undo": false, "undone": true, "outside": true,
         "together": 2, "undone_by": "owner",
         "why_not": "This was taken back already, so nothing changed.",
     });
@@ -662,12 +663,12 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "project", "label", "fact", "crew", "team", "chat"
+            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team", "chat"
         ])
     );
     let holds = json!({
         "open_issues": 1, "finished_issues": 2, "projects": 3, "labels": 4, "files": 5,
-        "versions": 6, "comments": 7, "facts": 8, "messages": 9,
+        "versions": 6, "comments": 7, "facts": 8, "messages": 9, "project_leads": [[1, "TST"]],
     });
     same::<Trash>(json!([
         {
@@ -679,7 +680,7 @@ fn the_trash_and_an_undo_look_like_this() {
         {
             "items": [{
                 "kind": "comment", "id": "4", "title": "Hm.", "by": "owner", "at": 1, "event": 9,
-                "holds": holds, "on": "TST-1", "author": "agent-a", "fact": null,
+                "holds": holds, "shared_projects": [], "on": "TST-1", "author": "agent-a", "fact": null,
                 "project": null, "outside": true, "copy_with": [],
             }],
             "in_backups_until": 5, "other_copies": 3, "unfinished": true,
@@ -706,7 +707,12 @@ fn the_trash_and_an_undo_look_like_this() {
         { "kind": "issue", "id": "TST-1", "held_by": { "crew": "agent-a", "since": 1234 } },
     ]));
     assert!(from_value::<ToTrash>(unknown).is_err());
-    let these = json!([{ "kind": "file", "id": "4", "event": 5 }]);
+    let these = json!([
+        { "kind": "file", "id": "4", "event": 5 },
+        { "kind": "team", "id": "TST", "event": 6, "shared_projects": [
+            { "id": 7, "title": "Shared", "teams": ["TST","TST2"] }
+        ] }
+    ]);
     same::<ShownInTrash>(these.clone());
     same::<OwnerOp>(json!([
         { "empty_trash": these },

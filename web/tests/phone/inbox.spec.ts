@@ -25,11 +25,11 @@ test('while you were away: what may need a look first, and what went well in one
       - heading "3 may need a look" [level=3]
       - list:
         - listitem:
-          - link /agent-b is stuck .* TST-21, Bring issues over from another tracker New/
+          - link /agent-b got stuck .* TST-21, Bring issues over from another tracker New/
         - listitem:
-          - link /agent-c sent it back .* TST-28, .* New/
+          - link /agent-c sent work back .* TST-28, .* New/
         - listitem:
-          - link /Nobody has it any more .* TST-9, Draw the pencil icon set New/
+          - link /An issue needed somebody .* TST-9, Draw the pencil icon set New/
       - button "4 went well 3 finished, 1 pull request merged"
   `)
   await expect(button(page, /went well/)).toHaveAttribute('aria-expanded', 'false')
@@ -49,16 +49,16 @@ test('what matters and the rest are two parts', async ({ page }) => {
   await expect(page.getByRole('tabpanel')).toContainText('agent-c answered you')
   await expect(page.getByRole('tabpanel').getByRole('heading', { name: 'Before that' })).toBeVisible()
   await tap(page, page.getByRole('tab', { name: 'The rest 2' }))
-  await expect(page.getByRole('tabpanel')).toContainText('agent-b finished it')
+  await expect(page.getByRole('tabpanel')).toContainText('agent-b finished an issue')
 })
 
 test('a line leads to its issue, and has been read then', async ({ page }) => {
   await open(page, 'PhoneInbox')
-  await tap(page, page.getByRole('link', { name: /agent-b is stuck/ }))
+  await tap(page, page.getByRole('link', { name: /agent-b got stuck/ }))
   await expect(page.getByRole('heading', { level: 1, name: 'Bring issues over from the old tracker' })).toBeVisible()
   await expect.poll(() => asked(page)).toEqual(['read 31'])
   await page.goBack()
-  await expect(page.getByRole('link', { name: /agent-b is stuck/ }).getByRole('img', { name: 'New' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /agent-b got stuck/ }).getByRole('img', { name: 'New' })).toHaveCount(0)
 })
 
 test('one press marks all of it as read, and then there is nothing to press', async ({ page }) => {

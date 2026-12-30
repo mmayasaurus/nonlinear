@@ -54,10 +54,12 @@ export function titleOf(hit: Hit): string {
   return hit.kind === 'comment' ? `${nameOf(hit.by)} on ${hit.id}` : hit.title
 }
 
-/** Below the name of a file: the issue it is on, and how many versions it has if there is more
-    than one. */
+/** The second line of a file hit: which issue it is on, and how many versions it has when
+    there is more than one. */
 export function aboutFile({ id, title, versions }: Hit): string {
-  return `On ${id}, ${title}${versions !== null && versions > 1 ? `, ${counted(versions, 'version')}` : ''}`
+  const issue = title === '' ? id : `${id}, ${title}`
+  const count = versions !== null && versions > 1 ? `, ${counted(versions, 'version')}` : ''
+  return `On ${issue}${count}`
 }
 
 /** Before the words of a fact: who it is from. */

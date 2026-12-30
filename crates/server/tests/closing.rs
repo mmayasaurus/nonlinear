@@ -12,7 +12,7 @@ use std::sync::Arc;
 use common::open::{Open, open};
 use common::wait_for_the_last_hold;
 use nonlinear_server::close;
-use nonlinear_wire::{CopyKind, ServerFile};
+use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 use running::{DATABASE, INDEX, LOG, Running, copy_folder};
 use rusqlite::Connection;
 use serde_json::json;
@@ -38,7 +38,7 @@ fn what_says_that_a_server_runs_goes_once_everything_is_closed_in_order() {
         let mut s = Open::on(dir, CopyKind::Test, |_| ());
         let data = s.dir.path().join("data");
         let (away, aside) = (s.dir.path().join("away"), s.dir.path().join("aside"));
-        let sign = data.join("server.json");
+        let sign = data.join(SERVER_FILE);
         s.issue("two");
         // Something of it is still at work, and so has the store.
         let store = Arc::clone(&s.store);

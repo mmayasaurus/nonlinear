@@ -5,6 +5,7 @@ import type { NewCrew } from "./NewCrew.ts";
 import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
+import type { ReadLines } from "./ReadLines.ts";
 import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
 
@@ -15,7 +16,7 @@ export type OwnerOp = { "add_team": { prefix: string, name: string, } } | { "add
 /**
  * The team's prefix.
  */
-team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { issue: NewIssue, anyway: boolean, 
+team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "mark_read": ReadLines } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { issue: NewIssue, anyway: boolean, 
 /**
  * As in `Op::Create`.
  */

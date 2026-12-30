@@ -12,7 +12,7 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
 import { useGuide } from '../guide/use-guide.ts'
-import { byWork, CREW, useAskedEvery } from '../crew/live-asks.ts'
+import { byWork, CREW } from '../crew/live-asks.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -22,6 +22,7 @@ import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
+import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
@@ -444,6 +445,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       </Around>
       <FilesFromBefore />
       <NameChanged />
+      <FromTheMac isStarting={start !== undefined} />
       <Toasts>
         <NotSaved />
       </Toasts>
@@ -566,8 +568,6 @@ interface LiveSettingsSideProps {
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const { answer: crew } = useAnswer(CREW, byWork)
-  // Who is on shift, and when they were last heard from, changes with the time alone.
-  useAskedEvery(CREW, 60_000)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
