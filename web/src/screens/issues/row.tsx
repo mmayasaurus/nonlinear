@@ -14,8 +14,6 @@ import { Title } from '../../parts/title.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { SnoozedUntil, type Snoozing } from '../yours/snoozed-row.tsx'
-import { counted } from '../said/said.ts'
-import { daysInStatus } from './arrange.ts'
 import { toFlagged } from './edits.ts'
 import { Size } from '../estimates/size-mark.tsx'
 import type { Estimates } from '../planning/made-of.ts'
@@ -23,7 +21,7 @@ import { ordinal } from '../planning/words.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
-import { Face, FlagWords, flagWhy, statusOf, whoName } from './words.tsx'
+import { Face, FlagWords, flagWhy, statusOf, waited, waitedSaid, whoName } from './words.tsx'
 
 /** What all rows and cards of a list have in common. It comes to them past the list, so a
     change here draws only those that are in sight. */
@@ -100,7 +98,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
           {row.claim && <><Who row={row} size={20} /><span className="issue-row-name">{whoName(row.claim.crew)}</span></>}
         </span>
       )}
-      {show.includes('in_status') ? <Waited row={row} /> : !snoozed && (
+      {!snoozed && (show.includes('in_status') ? <Waited row={row} /> :
         <span className="issue-row-when">
           <When at={row.updated_at} form="day" />
         </span>
@@ -109,19 +107,12 @@ export function RowInside({ row, isChosen }: InsideProps) {
   )
 }
 
-export function waited(since: number, today: string): string {
-  const days = daysInStatus(since, today)
-  if (days === 0) return 'Today'
-  return days < 7 ? counted(days, 'day') : counted(Math.floor(days / 7), 'week')
-}
-
 function Waited({ row }: { row: IssueRow }) {
   const { today } = use(Look)
-  const time = waited(row.status_since, today)
-  const says = time === 'Today' ? 'In this status since today' : `In this status for ${time}`
+  const says = waitedSaid(row, today)
   return (
     <span className="issue-waited" role="img" aria-label={says} title={says}>
-      <Icon name="away" size={14} />{time}
+      <Icon name="away" size={14} />{waited(row.status_since, today)}
     </span>
   )
 }

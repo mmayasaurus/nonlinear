@@ -240,7 +240,8 @@ interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'lit' | 'list
 }
 
 /** The cards of a column. */
-function Cards({ group, props: { known, today, chosen }, lit, list, carrying, name, scrolled }: CardsProps) {
+function Cards({ group, props: { known, today, chosen, show }, lit, list, carrying, name, scrolled }: CardsProps) {
+  const waits = show.includes('in_status')
   const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
   const cards = useRef<HTMLDivElement>(null)
   /** Where it stood. Its list says that it stands at the top while it has no lines yet. */
@@ -274,7 +275,7 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
         data-choosing={chosen.size > 0 || undefined}
         items={group.rows}
         // A card that was picked up looks so at once, and not only once it has moved.
-        dependencies={[known, today, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
+        dependencies={[known, today, waits, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
         // So that the arrow keys to the left and right are free for the next column.
         keyboardNavigationBehavior="tab"
         {...list}
@@ -283,7 +284,7 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
         {(row) => (
           <GridListItem
             id={row.id}
-            textValue={rowSaid(row, known, today)}
+            textValue={rowSaid(row, known, today, undefined, waits)}
             className="issue-card"
             data-issue={row.id}
             data-carried={carrying.isHeld(row.id) || undefined}

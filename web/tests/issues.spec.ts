@@ -2512,9 +2512,11 @@ test('the wait on rows and cards and its filter count on at midnight', { tag: '@
   await press(page, 'How long it has waited')
   await page.keyboard.press('Escape')
   await expect(today).toHaveText('Today')
+  await expect(issue).toHaveAccessibleName(/, in this status since today$/)
   await expect(row(page, 'TST-40').getByRole('img', { name: 'In this status for 3 days' })).toBeVisible()
   await page.getByRole('radio', { name: 'Board' }).click()
   await expect(issue.locator('.issue-card-top')).toContainText('Today')
+  await expect(issue).toHaveAccessibleName(/, in this status since today$/)
   await page.getByRole('radio', { name: 'List' }).click()
   await page.setViewportSize({ width: 400, height: 800 })
   await expect(issue.locator('.issue-row-who + .issue-waited')).toBeVisible()
@@ -2597,6 +2599,7 @@ for (const layout of ['list', 'board']) {
     await page.setViewportSize({ width: 726, height: 574 })
     await open(page, { layout, font: 'lexend' })
     await expect(row(page, 'TST-14')).toBeVisible()
+    if (layout === 'board') await give(page, { show: ['number', 'who', 'priority', 'in_status'] })
     await row(page, 'TST-14').click({ modifiers: ['Meta'] })
     const wrong = await page.evaluate(() => {
       const found: string[] = []

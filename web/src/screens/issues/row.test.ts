@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { cardLook, waited } from './row.tsx'
+import { cardLook } from './row.tsx'
+import { waited } from './words.tsx'
 import type { Known, Show } from './view.ts'
 
 test('the wait counts local dates, even across a short night or a clock set back', () => {

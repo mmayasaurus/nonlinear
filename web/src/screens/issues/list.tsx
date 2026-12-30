@@ -43,7 +43,7 @@ export function IssueList({ label, ...props }: ListProps) {
                   {waiting && line === groups[0] && <span className="issue-waited-head">In this status for</span>}
                 </GridListItem>
               ) : (
-                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id)) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
                 </GridListItem>
               )
