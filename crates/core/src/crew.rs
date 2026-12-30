@@ -949,7 +949,7 @@ fn insert_crew(
     hash: &[u8],
 ) -> Result<i64, CoreError> {
     let name_key = free_name_key(tx.conn, name, None)?;
-    accounts::is_known(tx.conn, new.account_label.as_deref())?;
+    let account = accounts::as_listed(tx.conn, new.account_label.as_deref())?;
     tx.conn.execute(
         "INSERT INTO crew(name, name_key, family, portrait, strengths, account_label)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
@@ -959,7 +959,7 @@ fn insert_crew(
             new.family,
             new.portrait,
             new.strengths,
-            new.account_label
+            account
         ],
     )?;
     let id = tx.conn.last_insert_rowid();
