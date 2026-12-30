@@ -90,8 +90,9 @@ const nothingWhileClosed = { keyboardDelegate: {} } as const
 const aLetter = /^[\p{L}\p{N}]$/u
 
 /** A value that is picked from a list. Something that isn't in the list can't be typed. Closed, it
-    never changes: Enter, Space, any arrow and a press open it. So does a letter, and the list then
-    stands at the first choice that begins with it, or has searched for it. */
+    never changes: Enter, Space, any arrow and a press open it. So does a letter, or a number that a
+    choice begins with, and the list then stands at the first choice that begins with it, or has
+    searched for it. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
   const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230, side = 'bottom start' } = props
@@ -175,7 +176,10 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
             const { key, ctrlKey, metaKey, altKey, shiftKey } = event
             const isPlain = !ctrlKey && !metaKey && !altKey
             const isAside = (key === 'ArrowLeft' || key === 'ArrowRight') && isPlain && !shiftKey
-            const isLetter = aLetter.test(key) && isPlain && !isComposing(event.nativeEvent)
+            // A number can be a key of the page, as 1 is "Take it" in Triage. It is for the list only if
+            // something in there begins with it.
+            const fits = !/^\p{N}$/u.test(key) || open.isOpen || choices.some(({ name }) => name.startsWith(key))
+            const isLetter = aLetter.test(key) && fits && isPlain && !isComposing(event.nativeEvent)
             if ((!isAside && !isLetter) || isOff) {
               event.continuePropagation()
               return
