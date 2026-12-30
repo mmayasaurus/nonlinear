@@ -155,5 +155,8 @@ test('Moved tracks Take it out again per issue so a refused take-out does not co
   // Once the row has left the list and the effect cleans up, a later external removal is not exempt.
   rows = movedRows.filter(({ id }) => id !== 'TST-15')
   draw(view())
+  // The list asks right after it was drawn.
+  expect(isOwn?.('TST-15')).toBe(true)
+  await flush()
   expect(isOwn?.('TST-15')).toBe(false)
 })
