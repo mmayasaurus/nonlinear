@@ -147,6 +147,7 @@ async fn knowing_a_hash_cant_make_a_chats_file_public() {
     for op in [
         json!({"attach":{"issue":issue,"name":"a.txt","sha":sha}}),
         json!({"create":{"issue":{"title":"two","files":[{"name":"a.txt","sha":sha}]},"anyway":true}}),
+        json!({"create_many":{"issues":[{"title":"two","files":[{"name":"a.txt","sha":sha}]}],"under":[null]}}),
     ] {
         s.call(&s.owner(), op).await.refused(404);
     }
@@ -694,6 +695,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
             | Op::Create { .. }
+            | Op::CreateMany { .. }
             | Op::Edit(_)
             | Op::EditIssue { .. }
             | Op::Relate { .. }
@@ -707,6 +709,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::AddTeam { .. }
+                | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -781,6 +784,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HasEvent(_)
                 | WindowOp::Brain { .. }
                 | WindowOp::Alike { .. }
+                | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
                 | WindowOp::AsText { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {

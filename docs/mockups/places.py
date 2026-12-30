@@ -53,8 +53,9 @@ def forall(p):
     row = lambda inner, first=False: f'<li style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px 0 16px; {"" if first else "border-top: 1px solid var(--line)"}">{inner}</li>'
     files = row(f'<span style="flex: 1; {B}">Files that agents make</span>{select(p, MAC, p.ic("mac", 15, MUT), label="Files that agents make: " + MAC)}', True)
     may = row(f'<span style="flex: 1; {B}">Agents may add places, and take things away there</span>{switch(False, "No")}')
-    more = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", "6", "By kind of work, and what leaves this Mac. You don’t need these.")}</li>'
-    return f'<ul aria-label="For all projects" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{files}{may}{more}</ul>'
+    backups_row = row(f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: block; {B}">Backups</span><span style="display: block; {SMALL}; {MUT}">Backups have a page of their own.</span></span><a href="Backups.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Open Backups</a>')
+    more = f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", "5", "By kind of work, and what leaves this Mac. You don’t need these.")}</li>'
+    return f'<ul aria-label="For all projects" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{files}{may}{backups_row}{more}</ul>'
 def places(p, over=""):
     h = lambda t, more="", top=0: f'<div style="display: flex; align-items: center; gap: 2px; min-height: 32px; margin: {top}px 0 8px"><h2 style="margin: 0; font-size: 15px; font-weight: 700">{t}</h2>{more}</div>'
     top = h("Where your work is saved", info("Places") + f'<span style="flex: 1"></span><a href="AddPlace.dc.html" style="{SEC}">{p.ic("plus", 16)}Add a place</a>')
@@ -83,7 +84,7 @@ def AddPlace():
     return page("Adding a place", p, places(p, veil(d, 22)))
 
 # ------------------------------------------------ What a project saves where
-KINDS = [("Documents", (DRIVE, ""), ""), ("Attachments", (MAC, "As for all projects:"), ""), ("Conversations", (MAC, "As for all projects:"), R2), ("Backups", (MAC, "As for all projects:"), "")]
+KINDS = [("Documents", (DRIVE, ""), ""), ("Attachments", (MAC, "As for all projects:"), ""), ("Conversations", (MAC, "As for all projects:"), R2)]
 def saves(p):
     """The line of a project's settings: one choice in sight, and each kind of work by itself under "More options"."""
     also = lambda kind, at: f'<button aria-haspopup="listbox" aria-label="{kind}: also a copy in {at or "…"}" style="border: 0; padding: 0 4px; height: 32px; background: none; {SMALL}; font-weight: {500 if at else 400}; white-space: nowrap; {"" if at else MUT}">Also a copy in {at or "…"}</button>'

@@ -113,11 +113,22 @@ def triagelist(p, on, small=False):
     theirs = [one(cloudface(p, 24 if small else 32), who if small else f"{who}, NON-{n}", when, t, n == on, "" if small else f'<span style="display: block; margin-top: 2px">{outside(p)}</span>') for n, who, when, t in SENT]
     away = f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left">{p.ic("chevron", 13, MUT)}<span style="{B}">Put away</span><span style="{SMALL}; {MUT}">2, the next comes back on Monday</span></button>'
     return f'<section aria-label="What waits for your yes" style="flex: 0 0 {244 if small else 390}px; box-sizing: border-box; padding: {8 if small else 14}px {6 if small else 10}px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: {6 if small else 14}px">{part("Found by your agents", ours_)}{part("Sent from outside", theirs)}{away}</section>'
-def suggestion(p, first, what, why, by=""):
-    """One suggestion: what it would set, and why. One press takes it, one turns it down."""
+def suggestion(p, first, what, why, by="", where=""):
+    """One suggestion: unified look for issues, pages and rules, always with Take it, Change it, Leave it."""
     who = by and p.av(by, 24) or f'<span style="flex: none; width: 24px; display: flex; justify-content: center">{p.ic("same", 19, "color: var(--acc)")}</span>'
-    no = f'<button aria-label="No, not this" style="width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close", 15)}</button>'
-    return f'<li style="display: flex; align-items: center; gap: 12px; padding: 10px 8px 11px 14px{"" if first else "; border-top: 1px solid var(--line)"}">{who}<span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: center; gap: 7px; font-weight: 700">{what}</span><span style="{MUT}; {SMALL}">{why}</span></span><span style="flex: none; display: flex; align-items: center; gap: 2px">{act("Use it")}{no}</span></li>'
+    where_h = f'<span style="margin-left: auto; {SMALL}; {MUT}; white-space: nowrap">{where}</span>' if where else ""
+    acts = (
+        f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 36px; margin-top: 7px">'
+        f'{act("Take it")}{act("Change it")}{act("Leave it")}</div>'
+    )
+    return (
+        f'<li style="padding: 9px 14px 10px{"" if first else "; border-top: 1px solid var(--line)"}">'
+        f'<div style="display: flex; align-items: flex-start; gap: 12px">{who}'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.42">'
+        f'<span style="display: flex; align-items: center; gap: 7px; font-weight: 700">{what}{where_h}</span>'
+        f'<span style="display: block; {MUT}; {SMALL}">{why}</span></span></div>'
+        f'{acts}</li>'
+    )
 def answers(p, small=False):
     """The five answers. A key stands beside those that have one, if there is room."""
     cap = lambda k: "" if small else kbd(k)
@@ -180,7 +191,7 @@ def update(p):
     num = lambda n, t: f'<li style="display: flex; align-items: baseline; gap: 6px"><button style="{LINK}; font-size: 15px; font-weight: 700">{n}</button>{t}</li>'
     return (f'<section aria-label="Latest update" style="padding: 15px 16px 14px; border-radius: 10px; background: var(--well); --ko: var(--well)">'
             f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px">{H2("Latest update")}<span style="{SMALL}; {MUT}">Monday</span></div>'
-            f'<p style="margin: 10px 0 0">{health("risk", 17)}</p><p style="margin: 6px 0 0; line-height: 1.55; text-wrap: pretty">The import stops after the first page, so the second step will take until next week. Everything that is finished holds.</p>'
+            f'<p style="margin: 10px 0 0">{health("risk", 17)}</p><p style="margin: 6px 0 0; line-height: 1.55; text-wrap: pretty">The import stops after the first page, so the second milestone will take until next week. Everything that is finished holds.</p>'
             f'<p style="margin: 10px 0 0; display: flex; align-items: center; gap: 8px; {SMALL}; {MUT}">{p.av("Distaff", 20)}Written by Distaff, published by you</p>'
             f'<div style="margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--line)"><h3 style="margin: 0 0 5px; {SMALL}; font-weight: 500; {MUT}">Counted by Nonlinear, December 7 to 13</h3><ul style="{UL}; display: flex; gap: 16px; {SMALL}">{"".join(num(*c) for c in counted)}</ul></div>'
             f'<div style="margin-top: 13px; display: flex; gap: 7px">{act("Write the next one…")}</div></section>')
@@ -188,7 +199,7 @@ def ProjectPlan(small=False, mode="Light"):
     p = Page()
     weeks, early, late = pace(WEEKS, NOW)
     goal = f'<p style="margin: 0; max-width: 62ch; font-size: {15 if small else 17}px; line-height: 1.45">Every issue has one agent at most, and you always see who has what.</p>'
-    steps = f'<section>{head("Steps", f"{sum(s[2] == "done" for s in STEPS)} of {len(STEPS)} finished", add(p, "Add a step"))}<ul style="{UL}; margin-top: 4px; border-bottom: 1px solid var(--line)">{"".join(steprow(p, i, small=small) for i in range(len(STEPS)))}</ul></section>'
+    steps = f'<section>{head("Milestones", f"{sum(s[2] == "done" for s in STEPS)} of {len(STEPS)} finished", add(p, "Add a milestone"))}<ul style="{UL}; margin-top: 4px; border-bottom: 1px solid var(--line)">{"".join(steprow(p, i, small=small) for i in range(len(STEPS)))}</ul></section>'
     said = f'<p style="margin: 3px 0 {8 if small else 16}px; font-size: 15px; line-height: 1.5">If it goes on like the last {weeks} weeks, it is finished <strong>between {day(early)} and {day(late)}</strong>.</p>'
     under = [(BEGAN + datetime.timedelta(14 * i), short(BEGAN + datetime.timedelta(14 * i))) for i in range(4)] + [(TODAY, "Today")]
     course = f'<section>{head("Issues, week by week", "", f"<button style=\"{LINK}; {SMALL}\">Show as a table</button>")}{said}<figure aria-label="Issues of the project, week by week: {NOW[0]} in all, {NOW[1]} begun, {NOW[2]} done" style="margin: 0">{graph(COURSE, 50, [(0, "0"), (20, "20"), (40, "40")], 104 if small else 288, under)}</figure></section>'
@@ -267,10 +278,10 @@ def CycleNow(small=False, mode="Light"):
 # ------------------------------------------------ The roadmap: initiatives, the smaller ones below them, and their projects
 MARKS = dict(PROJ) | {"Rooms": "--ask"}
 # name: in all, done, what somebody said and when, what stands below the name, until when
-WORK = {"Claims and status": (NOW[0], NOW[2], ("risk", "You, on Monday"), f"Step {HERE + 1} of {len(STEPS)}: {STEPS[HERE][0]}", "January 29"),
-        "GitHub": (21, 21, None, "All 3 steps finished", "December 11"),
+WORK = {"Claims and status": (NOW[0], NOW[2], ("risk", "You, on Monday"), f"Milestone {HERE + 1} of {len(STEPS)}: {STEPS[HERE][0]}", "January 29"),
+        "GitHub": (21, 21, None, "All 3 milestones finished", "December 11"),
         "Phone app": (16, 2, None, "Waits for Claims and status", "In March"),
-        "Look and feel": (22, 14, ("on", "You, on Monday"), "Step 2 of 3: Dark, as good as light", "January 25"),
+        "Look and feel": (22, 14, ("on", "You, on Monday"), "Milestone 2 of 3: Dark, as good as light", "January 25"),
         "Rooms": (9, 0, None, "", "")}
 # how deep, name, its goal, what somebody said and when, its own projects, until when, open
 GOALS = [(0, "Linear isn’t needed any more", "All our work lives here, on our own Mac", ("risk", "You, on Monday"), [], "First quarter of 2027", True),
@@ -323,7 +334,7 @@ LOOKS = [("Triage", "Triage", Triage), ("ProjectPlan", "A project: how it is goi
 # name: (title on the canvas, how it is drawn, small)
 PN = [
  [("Triage", "Triage: what the agents found waits for a yes", Triage, False), ("TriageEmpty", "Triage: nothing waits, and the first question", TriageEmpty, False)],
- [("ProjectPlan", "A project: steps, how it is going, and the latest update", ProjectPlan, False)],
+ [("ProjectPlan", "A project: milestones, how it is going, and the latest update", ProjectPlan, False)],
  [("CycleNow", "The running cycle, and the next one", CycleNow, False), ("Roadmap", "The roadmap: goals, smaller goals and their projects", Roadmap, False)],
  [(f"{n}Dark", f"{t}, dark", (lambda d: lambda: d(mode="Dark"))(d), False) for n, t, d in LOOKS],
  [(f"{n}Small", f"{t}, smallest window", (lambda d: lambda: d(True))(d), True) for n, t, d in LOOKS],
