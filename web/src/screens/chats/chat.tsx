@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { IconButton } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
@@ -20,6 +20,7 @@ import { useAfterMenu } from '../issue/in-place.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
+import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel } from './pick.tsx'
 import { NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
@@ -59,8 +60,9 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   const last = said.at(-1)
   const box = useFollowing(said[0]?.id, last?.id, said.findLast(({ by }) => by === 'owner')?.id)
+  const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
-  const section = useGoesAway<HTMLElement>(undefined, () => saving.trash?.isSaving ?? false)
+  const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
   const menu = useRef<HTMLButtonElement>(null)
   // The field comes once the menu has given the focus back.
   const begun = useRef('')
@@ -141,7 +143,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             <h2 className="chat-name">
               <Title lines={1}>{name}</Title>
             </h2>
-            {place !== undefined && <span className="chat-place">· <Words>{place}</Words>{isAway && ' · No answer'}</span>}
+            {place !== undefined && <span className="chat-place" data-away={isAway || undefined}>· <Words>{place}</Words>{isAway && ' · No answer'}</span>}
           </>
         )}
         <span className="chat-panes">
