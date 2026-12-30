@@ -57,7 +57,7 @@ const DAY = 24 * HOUR
 const now = Date.now()
 const today = dayAt(now)
 const asked = new URLSearchParams(window.location.search)
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const awayAtFirst = asked.has('away') ? AWAY : undefined
 
 const crew: CrewView[] = (
@@ -348,7 +348,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
         actions: (
           <>
             <Button look="primary" off={off}>Choose another folder…</Button>
-            <Button href="#backups">Look at the backups</Button>
+            <Button href="#backups">View backups</Button>
           </>
         ),
         note: 'This goes away by itself once the folder can be reached. If you close it and nothing changes, it comes back after a day.',

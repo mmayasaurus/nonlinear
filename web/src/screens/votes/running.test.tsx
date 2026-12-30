@@ -26,14 +26,14 @@ test('when numbers show at once, each voted agent’s estimate and reason stand 
   expect(html).toContain('Two screens.')
   expect(html).toContain('Estimate </span>8')
   expect(html).toContain('Not yet')
-  expect(html).toContain('The numbers show as they come in.')
-  expect(html).not.toContain('Nobody sees a number before it is over.')
+  expect(html).toContain('Votes are visible as they come in.')
+  expect(html).not.toContain('All estimates stay hidden until voting ends.')
 })
 
 test('when numbers wait until the end, no estimate or reason shows while the vote runs', () => {
   const html = renderToStaticMarkup(<VoteRuns vote={vote(false)} estimates={estimates} crew={crew} writing={writing} onVote={noop} onEnd={noop} />)
   expect(html).toContain('Has voted')
-  expect(html).toContain('Nobody sees a number before it is over.')
+  expect(html).toContain('All estimates stay hidden until voting ends.')
   expect(html).not.toContain('Two screens.')
   expect(html).not.toContain('Estimate </span>5')
 })

@@ -31,14 +31,14 @@ export function AgentMenu({ name, onChange, onShowSignOn, onPause, onTakeBack, o
       {...(returnTo && { returnTo })}
     >
       <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
-        {isWriting ? 'Go on writing' : 'Change it'}
+        {isWriting ? 'Resume draft' : 'Edit'}
       </MenuItem>
       <MenuItem icon="send" onAction={onShowSignOn}>
-        Show how to sign on
+        Sign-on instructions
       </MenuItem>
       <MenuRule />
-      {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause…</MenuItem>}
-      {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Take back since…</MenuItem>}
+      {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause new work…</MenuItem>}
+      {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Undo changes since…</MenuItem>}
       {(onPause ?? onTakeBack) && <MenuRule />}
       <MenuItem icon="moon" off={off} onAction={onRetire}>
         Retire…

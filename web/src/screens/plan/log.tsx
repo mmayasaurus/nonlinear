@@ -32,7 +32,7 @@ export function Log({ lines, lead, face, ownerName, planHref }: LogProps) {
           <Portrait name={lead.start} face={face} size={48} silent />
           <div className="lead-top-words">
             <p className="lead-log-above"><TextLink href={planHref} look="words">Plan</TextLink></p>
-            <h2 tabIndex={-1}>What happened, and why</h2>
+            <h2 tabIndex={-1}>What happened and why</h2>
           </div>
         </header>
         {days.map(({ key, lines: its }, i) => (

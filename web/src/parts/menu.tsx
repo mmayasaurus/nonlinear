@@ -262,7 +262,7 @@ export function Reached({ children }: { children: ReactNode }) {
 }
 
 export function Nothing({ children }: { children: ReactNode }) {
-  return <p className="pop-nothing"><AnyWords>{children ?? 'Nothing has this name.'}</AnyWords></p>
+  return <p className="pop-nothing"><AnyWords>{children ?? 'No matches.'}</AnyWords></p>
 }
 
 /** The line to search with, at the top of a menu or a picker. */

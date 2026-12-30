@@ -91,14 +91,14 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
           </Asks>
         )}
         {isKnown && isIdle && (
-          <Empty title={`${crew.name} has nothing now`}>
+          <Empty title={`${crew.name} has no claims`}>
             {crew.on_shift
-              ? 'It can take one by itself. You can also make it the owner of one.'
-              : 'It can take one when it is back. Until then you can make it the owner of one.'}
+              ? 'The agent can claim an issue. You can also assign it as an owner.'
+              : 'The agent can claim an issue when it returns. You can assign it as an owner now.'}
           </Empty>
         )}
-        <Part title="Has now">{work.has.map((row) => line(row, since(row), { showsProof: true }))}</Part>
-        <Part title="Is checking">{work.checks.map((row) => line(row, since(row)))}</Part>
+        <Part title="Claimed">{work.has.map((row) => line(row, since(row), { showsProof: true }))}</Part>
+        <Part title="Checking">{work.checks.map((row) => line(row, since(row)))}</Part>
         <Part title="Also owns">{work.owns.map((row) => line(row, null))}</Part>
         <Part title="In the last day">
           {work.lately.map(({ row, what, at }) => (
@@ -108,8 +108,8 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
         </Part>
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
-          {missing === 'loading' && <p className="work-rest work-soon">Looking up what else it owns and did…</p>}
-          {typeof missing === 'object' && <p className="work-rest"><Words>{`What else it owns and did couldn’t be loaded. ${missing.problem}`}</Words></p>}
+          {missing === 'loading' && <p className="work-rest work-soon">Loading other issues and recent work…</p>}
+          {typeof missing === 'object' && <p className="work-rest"><Words>{`Couldn’t load other issues and recent work. ${missing.problem}`}</Words></p>}
         </div>
       </Scroller>
     </aside>

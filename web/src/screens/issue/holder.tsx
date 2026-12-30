@@ -53,13 +53,13 @@ export interface GiveMenuProps {
 export function GiveMenu({ issue, others, onPick, returnTo, button }: GiveMenuProps) {
   return (
     <Menu
-      label={`Give ${issue} to`}
+      label={`Assign claim on ${issue} to`}
       width={330}
       {...(returnTo && { returnTo })}
       button={button}
-      foot={`It then has ${issue} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
+      foot={`The agent keeps its current claims and takes ${issue} too. Only agents on shift can take a claim.`}
     >
-      <MenuSection title={`Give ${issue} to`}>
+      <MenuSection title={`Assign claim on ${issue} to`}>
         {others.map((one) => (
           <MenuItem
             key={one.name}
@@ -85,7 +85,7 @@ export function finishedBy({ comments }: IssueView) {
 }
 
 /** Why nobody can be given the issue now, where the server would refuse it. */
-const ONLY_A_CHECK = 'It can’t be given to anybody: the work is finished and only needs a check.'
+const ONLY_A_CHECK = 'Work is finished. Only a check remains, so you can’t assign a work claim.'
 
 /** Who has it, and what you can do about that. */
 export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onGive }: HolderProps) {
@@ -122,7 +122,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       issue={id}
       others={others}
       returnTo={() => holder.current}
-      button={<Button size="snug" isPending={isGoing}>Give it to…</Button>}
+      button={<Button size="snug" isPending={isGoing}>{claim ? 'Reassign claim…' : 'Assign claim…'}</Button>}
       onPick={(name) => {
         // Whoever has it would lose it. So that is asked first.
         if (claim) setAsks({ crew: claim.crew, since: claim.since, to: name })
@@ -133,7 +133,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       }}
     />
   )
-  const nobody = claim ? 'There is nobody else to give it to.' : 'There is nobody to give it to yet.'
+  const nobody = claim ? 'No other agent can take this claim.' : 'No agents can take this claim yet.'
   const why = kind === 'needs_check' ? ONLY_A_CHECK : !isOver && others.length === 0 ? nobody : undefined
   const card = (face: ReactNode, who: string, how: ReactNode, foot: string, acts?: ReactNode, note?: string) => (
     <section ref={holder} tabIndex={-1} className="issue-holder" aria-label={who}>
@@ -165,12 +165,12 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       <>
         {card(
           <Face of={crew} people={people} size={44} />,
-          claim.kind === 'check' ? `${crew} is checking this` : `${crew} has this`,
+          claim.kind === 'check' ? `${crew} is checking this` : `Claimed by ${crew}`,
           <>
             For <Lasting since={since} />,<br />
             heard from <Ago at={heard} short />
           </>,
-          `If ${crew} goes quiet for 30 minutes, the claim ends by itself and its notes stay here.`,
+          `If ${crew} is inactive, the claim ends automatically after 30 minutes with activity updates or 2 hours without them. The agent’s notes stay here.`,
           <>
             <Button
               size="snug"
@@ -213,11 +213,11 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       <Face of={last.author} people={people} size={44} plain={last.outside || last.author_is_person} />,
       `${called(last.author)} did this`,
       <>
-        It waits for you
+        Needs your review
         <br />
         since <When at={last.at} form="on" />
       </>,
-      'Nobody has it now. If you send it back, it goes to To do with your words, for whoever takes it next.',
+      'This issue is unclaimed. Send it back to move it to “To do” with your feedback for the next agent.',
     )
   }
   const empty = (
@@ -225,13 +225,13 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
       <Icon name="nobody" size={26} />
     </span>
   )
-  if (isOver) return alone(empty, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
+  if (isOver) return alone(empty, 'Unclaimed', 'Closed', 'Change the status to resume work.')
   if (kind === 'needs_check') {
-    if (issue.owner_accepts) return alone(empty, 'Nobody has it', 'It waits for you', 'You can accept it or send it back.')
-    return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
+    if (issue.owner_accepts) return alone(empty, 'Unclaimed', 'Needs your review', 'You can accept it or send it back.')
+    return alone(empty, 'Unclaimed', 'Needs a check', 'An agent who didn’t work on this issue will see it when asking for work.', undefined, why)
   }
-  if (findsAgain !== undefined) return alone(empty, 'Nobody has it', 'No agent is offered it now', findsAgain, give || undefined, why)
-  return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)
+  if (findsAgain !== undefined) return alone(empty, 'Unclaimed', 'No agent is offered it now', findsAgain, give || undefined, why)
+  return alone(empty, 'Unclaimed', 'An agent can claim it', 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)
 }
 
 /** The buttons of whoever has it now. When that changes they go, and the box around them gets

@@ -66,7 +66,7 @@ test('what is planned is held against what was really finished', () => {
   expect(said(12, [9, 14])).toBe('You usually finish 9 to 14. 12 are planned.')
   expect(said(1, [9, 9])).toBe('You usually finish 9. 1 is planned.')
   expect(said(0, [9, 14])).toBe('You usually finish 9 to 14. Nothing is planned yet.')
-  expect(said(5, null)).toBe('How many you usually finish isn’t known yet. 5 are planned.')
+  expect(said(5, null)).toBe('There’s no typical completion rate yet. 5 are planned.')
 })
 
 test('what was said about projects is counted, and those of which nobody said anything are too', () => {
@@ -105,5 +105,5 @@ test('how long was worked is whole hours, and nothing if nobody worked', () => {
 test('how often an update is asked for', () => {
   expect(everyWords({ weeks: 1, weekday: 1 })).toBe('An update is asked for every Monday.')
   expect(everyWords({ weeks: 2, weekday: 5 })).toBe('An update is asked for every second Friday.')
-  expect(everyWords({ weeks: null, weekday: 1 })).toBe('No update is asked for.')
+  expect(everyWords({ weeks: null, weekday: 1 })).toBe('No updates requested.')
 })

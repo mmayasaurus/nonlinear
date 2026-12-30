@@ -56,7 +56,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
         <span className="there-way">
           <TextLink href={backHref}>Who is there</TextLink>
           <Icon name="chevron" size={13} color="mut" />
-          <span>Talk between agents</span>
+          <span>Agent conversations</span>
         </span>
       }
     >
@@ -68,7 +68,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
             </p>
             <Refused what="Not changed.">{refused === undefined || isSaving ? undefined : refused}</Refused>
             <Choices
-              label="How much they may talk"
+              label="Conversation limits"
               hideLabel
               look="steps"
               off={off}
@@ -79,7 +79,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
             <div className="there-card agent-talk-all">
               <div>
                 <h2>{EVERYBODY}</h2>
-                <p id={about}>One such message uses the plan of everybody who is at work.</p>
+                <p id={about}>Each broadcast uses every active agent’s plan.</p>
               </div>
               <Switch label={EVERYBODY} aria-describedby={about} off={off} isSelected={view.everybody} onChange={(everybody) => { onChange({ everybody }) }}>{''}</Switch>
             </div>
@@ -88,7 +88,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
                 <MayBeOff again aria-expanded={isOpen} {...(isOpen && { 'aria-controls': id })} onPress={() => { setOpen(!isOpen) }}>
                   <Icon name="chevron" size={13} color="mut" />
                   <strong>More options</strong> <span className="agent-talk-count">{numberLines.length}</span>
-                  <span className="agent-talk-about">The numbers behind it. Each can be your own, or have no limit.</span>
+                  <span className="agent-talk-about">Set each limit separately or leave it unlimited.</span>
                 </MayBeOff>
               </h2>
               {isOpen && (
@@ -109,7 +109,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
             </section>
             <section className="agent-talk-today">
               <h2>Today <small>How often each was told of others’ messages.</small></h2>
-              {heard.length === 0 ? <p className="there-card agent-talk-none">Nobody was told of one today.</p> : (
+              {heard.length === 0 ? <p className="there-card agent-talk-none">No agents received message notifications today.</p> : (
                 <ul className="there-card">
                   {heard.map(({ agent, told, read }) => (
                     <li key={agent.id}>
@@ -120,7 +120,7 @@ export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off
                   ))}
                 </ul>
               )}
-              <p>No program says how much of a plan that took.</p>
+              <p>No program reports how much of the plan this used.</p>
             </section>
           </div>
         </div>

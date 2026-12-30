@@ -37,7 +37,7 @@ export interface FilesProps {
 }
 
 /** What "Try again" does first if the file whose version it is lies in the trash. */
-export const againName = (inTrash: boolean) => (inTrash ? 'Put it back and try again' : 'Try again')
+export const againName = (inTrash: boolean) => (inTrash ? 'Restore and retry' : 'Try again')
 
 const notAttached = new Set<Going['state']>(['too_big', 'refused', 'stopped'])
 
@@ -93,7 +93,7 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
             }
           }}
         >
-          {isGoing ? 'Stop all of them' : 'Attach'}
+          {isGoing ? 'Stop all' : 'Attach'}
         </Button>
         <FileTrigger ref={chooser} allowsMultiple onSelect={(chosen) => { if (chosen && chosen.length > 0) onAttach([...chosen]) }} />
       </div>
@@ -104,7 +104,7 @@ export function Files({ files, going, fileHref, onAttach, onStop, onStopAll, onA
         </ul>
       )}
       {files.length === 0 && going.length === 0 && (
-        <p className="files-none">Nothing is attached yet. Drop files anywhere on this page, or paste them.</p>
+        <p className="files-none">No attachments yet. Drop files anywhere on this page or paste them here.</p>
       )}
     </section>
   )
@@ -171,7 +171,7 @@ function OnItsWay({ file, onStop, onAgain, onTakeAway, off }: OnItsWayProps) {
             </Button>
           )}
           {isLeft
-            ? <IconButton icon="close" iconSize={15} size={28} label={`Take away the line about ${name}`} onPress={() => { onTakeAway(key) }} />
+            ? <IconButton icon="close" iconSize={15} size={28} label={`Dismiss ${name}`} onPress={() => { onTakeAway(key) }} />
             : <Button size="small" label={`Stop ${name}`} onPress={() => { onStop(key) }}>Stop</Button>}
         </Goes>
       )}
@@ -186,8 +186,8 @@ function saysOf(file: Going): string {
     case 'going':
       return sentOf(file.sent, file.size)
     case 'next':
-      if (file.isHeld) return 'Waits, because the version before it wasn’t attached. Try that one again, or take it away'
-      return file.version === null ? 'Comes next' : `Comes next, as version ${String(file.version)}`
+      if (file.isHeld) return 'Waiting for the previous version to attach. Retry it or remove it.'
+      return file.version === null ? 'Queued' : `Queued as version ${String(file.version)}`
     case 'too_big':
       return tooBig(file.size)
     case 'refused':

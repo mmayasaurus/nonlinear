@@ -40,8 +40,8 @@ test('sizes, as the server says them', () => {
 })
 
 test('too big says how big, and never that 500 MB is more than 500 MB', () => {
-  expect(tooBig(620 * MB)).toMatch(/^620 MB is too big, so it wasn’t sent\. A file can have 500 MB at most\./)
-  expect(tooBig(MOST + 1)).toMatch(/^A little more than 500 MB is too big/)
+  expect(tooBig(620 * MB)).toMatch(/^620 MB exceeds the 500 MB limit\. The file wasn’t sent\./)
+  expect(tooBig(MOST + 1)).toMatch(/^A little more than 500 MB exceeds the 500 MB limit/)
 })
 
 test('two pictures that are pasted don’t become versions of each other', () => {

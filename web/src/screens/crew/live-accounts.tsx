@@ -65,7 +65,7 @@ export function useLiveAccounts() {
   useAskedOnReturn(ACCOUNTS, isOld)
 
   // Before the first answer nobody knows which names are taken.
-  const addOff = off ?? (answer ? undefined : 'Not before your AI programs have answered')
+  const addOff = off ?? (answer ? undefined : 'Waiting for your AI programs')
   return { answer, problem, off, addOff, signingIn, signIn, neverMind, isAsking, askNow, askedAt }
 }
 

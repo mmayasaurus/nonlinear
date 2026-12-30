@@ -110,12 +110,12 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   switches.get(`${first.name} comes back`)?.(false)
   await flush()
   expect(isOwn?.(key)).toBe(false)
-  menuActions.get(`${first.name}::Make one now`)?.()
+  menuActions.get(`${first.name}::Create issue now`)?.()
   await flush()
   expect(isOwn?.(key)).toBe(false)
 
   // Put it in the trash: owner's doing while in flight, not after a refusal, and refusal still shows.
-  menuActions.get(`${first.name}::Put it in the trash`)?.()
+  menuActions.get(`${first.name}::Move to Trash`)?.()
   await Promise.resolve()
   await Promise.resolve()
   expect(isOwn?.(key)).toBe(true)
@@ -129,7 +129,7 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   expect(refused).toContain('The server said no.')
 
   // Accepted trash counts as the owner's doing until the row is gone.
-  menuActions.get(`${first.name}::Put it in the trash`)?.()
+  menuActions.get(`${first.name}::Move to Trash`)?.()
   await Promise.resolve()
   await Promise.resolve()
   settleTrash.yes()

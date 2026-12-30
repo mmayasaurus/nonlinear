@@ -39,7 +39,7 @@ export function OwnFields({ fields, people, writing }: OwnFieldsProps) {
   if (fields.all.length === 0) return null
   return (
     <section className="own-fields" aria-labelledby="own-fields">
-      <h2 id="own-fields">Own fields</h2>
+      <h2 id="own-fields">Custom fields</h2>
       <dl>
         {fields.all.map((field) => (
           <OneField key={field.id} field={field} filled={fields.filled[String(field.id)]} {...{ fields, people, writing }} />

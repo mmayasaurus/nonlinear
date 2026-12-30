@@ -85,15 +85,15 @@ export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>
 
 export function AboutCycles() {
   return (
-    <About what="What a cycle is">
-      A cycle is a short time with a beginning and an end. You choose what you want to see done by then. What isn’t done moves on to the next one.
+    <About what="About cycles">
+      A cycle is a short period with a start and end date. Choose what to finish by then. Unfinished issues move to the next cycle.
     </About>
   )
 }
 
 /** Instead of numbers that aren't here: they come, or why they can't. */
 export function Counting({ off }: { off: string | undefined }) {
-  return <p className="plan-quiet">{off === undefined ? 'Counting…' : 'Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.'}</p>
+  return <p className="plan-quiet">{off === undefined ? 'Counting…' : 'Nonlinear isn’t responding. The numbers will appear when it reconnects.'}</p>
 }
 
 /** The drafts of something, with a way to say what stood there: `writeOver(name, text, shown)`, as

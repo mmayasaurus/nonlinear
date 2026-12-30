@@ -208,7 +208,7 @@ export const isForOutside = (only_if: readonly RuleCondition[]) =>
 
 /** "Both have to be so." Nothing for one. */
 export function allHaveToBe(count: number): string | undefined {
-  if (count === 0) return 'Without one it counts for all that comes in.'
-  return count === 1 ? undefined : count === 2 ? 'Both have to be so.' : 'All of them have to be so.'
+  if (count === 0) return 'Without a condition, this rule applies to every new arrival.'
+  return count === 1 ? undefined : count === 2 ? 'Both conditions must match.' : 'All conditions must match.'
 }
 

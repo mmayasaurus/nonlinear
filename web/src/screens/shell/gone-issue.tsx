@@ -49,7 +49,7 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
       (why: unknown) => {
         setGoing(false)
         store.unsaved().find((one) => one.first === key && one.needsYou)?.drop()
-        toast({ text: `${it} wasn’t put back.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
+        toast({ text: `Couldn’t restore ${it}.`, note: why instanceof Error ? why.message : String(why), wrong: true, stays: true })
       },
     )
   }
@@ -63,13 +63,13 @@ export function GoneIssue({ id, says, home }: GoneIssueProps) {
           title={says.replace(/\.$/, '')}
           actions={
             <>
-              {item && <Button look="primary" icon="undo" off={off} isPending={isGoing} onPress={() => { putBack(item.id) }}>Put it back</Button>}
+              {item && <Button look="primary" icon="undo" off={off} isPending={isGoing} onPress={() => { putBack(item.id) }}>Restore</Button>}
               {toHome}
             </>
           }
         >
           {item && <>{whoName(item.by)} put it there, <Ago at={item.at} />. </>}
-          {isWriting && 'Your words are kept as a draft.'}
+          {isWriting && 'Your text is saved as a draft.'}
         </Empty>
         <YouWereWriting {...writing} gone={placeInWords} />
       </div>

@@ -115,7 +115,7 @@ test('it is filed once however often somebody presses, and then the draft goes',
   expect(close).not.toHaveBeenCalled()
   held.answer()
   await until('the end', () => close.mock.calls.length === 1)
-  expect(tells).toHaveBeenCalledExactlyOnceWith('TST-2 is filed.', [2], ['TST-2'], undefined)
+  expect(tells).toHaveBeenCalledExactlyOnceWith('Created TST-2.', [2], ['TST-2'], undefined)
   expect(its.now()).toMatchObject({ creating: undefined, begins: { team: 'TST', project: 7, priority: 0, parent: null } })
   expect(its.now().open).not.toBe(id)
   await until('the drafts to go', () => server.drafts.size === 0)
@@ -138,7 +138,7 @@ test('an answer that gets lost files nothing twice, and the fields wake up meanw
   server.cut()
   held.lose({ done: true })
   await until('the fields to wake up', () => its.now().creating === undefined)
-  expect(its.now().unsure[id]).toMatch(/Kept only in this window|hasn’t said whether this was saved/)
+  expect(its.now().unsure[id]).toMatch(/only in this window|hasn’t confirmed the save/)
   // Nothing goes twice, whatever somebody presses.
   its.create(false)
   write(its, 'Dye the wool')
@@ -186,7 +186,7 @@ test('likely copies are said in words for whoever sits here, and the next press 
   its.create(false)
   ;(await waiting(server)).refuse(409, 'File it again and add anyway.', { issues: [{ id: 'TST-1' }] })
   await until('the no', () => id in its.now().refused)
-  expect(its.now().refused[id]).toMatch(/press “Create issue” again/)
+  expect(its.now().refused[id]).toMatch(/choose “Create issue” again/)
   its.create(true)
   const { call } = await waiting(server)
   expect(call.op).toMatchObject({ owner: { file_issue: { anyway: true } } })
@@ -261,13 +261,13 @@ test('the page is loaded anew before the answer, and the same words go out as th
   its.shows(close)
   expect(its.draft(id).title).toBe('Dye')
   await until('the word', () => id in its.now().unclear)
-  expect(its.now().unclear[id]).toMatch(/loaded anew/)
+  expect(its.now().unclear[id]).toMatch(/page reloaded/)
   its.create(true)
   ;(await waiting(server)).answer()
   await until('the end', () => close.mock.calls.length === 1)
   expect(new Set(calls(server).map((call) => JSON.stringify(call))).size).toBe(1)
   expect(server.rows.size).toBe(2)
-  expect(tells.mock.calls[0]?.[0]).toBe('TST-2 is filed.')
+  expect(tells.mock.calls[0]?.[0]).toBe('Created TST-2.')
   await until('the draft to go', () => server.drafts.size === 0 && !store.hasUnsaved())
   // Once there is an answer, there is no note.
   expect([...notes.kept.values()].join()).not.toContain(id)
@@ -309,7 +309,7 @@ test('a browser that keeps nothing: the draft from before says that it may be fi
   const { open: id } = before.its.now()
   await until('the draft', () => kept(server, id) === 'Dye' && kept(server, id, 'picks') !== null && server.basics.prefs['new.open'] === id)
   const { its } = await open(server, {}, box)
-  expect(its.now().unclear).toEqual({ [id]: 'This browser keeps nothing for this page. If you pressed “Create issue” before the page was loaded, look first whether the issue is there.' })
+  expect(its.now().unclear).toEqual({ [id]: 'This browser doesn’t save information for this page. If you chose “Create issue” before reloading, check for the issue first.' })
   write(its, 'Dye it')
   expect(its.now().unclear).toEqual({})
 })
@@ -400,7 +400,7 @@ test('after a fault, what is in the trash by now is filed anew once somebody pre
   expect([...notes.kept.values()].join()).toContain(anew.call.request_id)
   anew.answer()
   await until('the end', () => close.mock.calls.length === 1)
-  expect(tells.mock.calls.map(([text]) => text)).toEqual(['TST-3 is filed.'])
+  expect(tells.mock.calls.map(([text]) => text)).toEqual(['Created TST-3.'])
   await until('the draft to go', () => server.drafts.size === 0)
   expect([...server.rows.keys()]).toEqual(['TST-1', 'TST-3'])
   expect([...notes.kept.values()].join()).not.toContain(id)
@@ -429,7 +429,7 @@ test('loaded anew, the same words written again are filed anew if the issue is i
   await until('the new one', () => requests(server) === 2)
   ;(await waiting(server)).answer()
   await until('the end', () => tells.mock.calls.length === 1)
-  expect(tells.mock.calls[0]?.[0]).toBe('TST-3 is filed.')
+  expect(tells.mock.calls[0]?.[0]).toBe('Created TST-3.')
 })
 
 test('what went into the trash before anybody heard that it is filed stays there, and the draft stays too', async () => {
@@ -461,7 +461,7 @@ test('what went into the trash before anybody heard that it is filed stays there
   its.create(false)
   ;(await waiting(server)).answer()
   await until('the end', () => close.mock.calls.length === 1)
-  expect(tells.mock.calls[0]?.[0]).toBe('TST-3 is filed.')
+  expect(tells.mock.calls[0]?.[0]).toBe('Created TST-3.')
 })
 
 test('an answer that comes straight away is taken at its word, and holds up nobody', async () => {
@@ -479,7 +479,7 @@ test('an answer that comes straight away is taken at its word, and holds up nobo
   its.setAnother(false)
   its.create(false)
   await until('the end', () => tells.mock.calls.length === 1)
-  expect(tells.mock.calls[0]?.[0]).toBe('TST-3 is filed.')
+  expect(tells.mock.calls[0]?.[0]).toBe('Created TST-3.')
 })
 
 test('if nobody can say whether it is in the trash, the draft stays, and the next press asks again', async () => {
@@ -505,14 +505,14 @@ test('if nobody can say whether it is in the trash, the draft stays, and the nex
   server.byHand.delete('rows')
   for (const one of server.held.filter(({ name }) => name === 'rows')) one.refuse(500, 'Something broke.')
   await isFault(its, id)
-  expect(its.now().unclear[id]).toMatch(/^Something broke\. .*never filed twice/)
+  expect(its.now().unclear[id]).toMatch(/^Something broke\. .*won’t create a duplicate/)
   expect(its.draft(id).title).toBe('Dye')
   expect(tells).not.toHaveBeenCalled()
   its.create(false)
   ;(await waiting(server)).answer()
   await until('the end', () => close.mock.calls.length === 1)
   expect(requests(server)).toBe(1)
-  expect(tells.mock.calls.map(([text]) => text)).toEqual(['TST-2 is filed.'])
+  expect(tells.mock.calls.map(([text]) => text)).toEqual(['Created TST-2.'])
 })
 
 test('if the server goes away while it is asked whether the issue is there, the fields wake up', async () => {
@@ -543,7 +543,7 @@ test('if the server goes away while it is asked whether the issue is there, the 
   ;(await waiting(server)).answer()
   await until('the end', () => close.mock.calls.length === 1)
   expect(requests(server)).toBe(1)
-  expect(tells.mock.calls.map(([text]) => text)).toEqual(['TST-2 is filed.'])
+  expect(tells.mock.calls.map(([text]) => text)).toEqual(['Created TST-2.'])
 })
 
 test('with "Create another" a request that goes again makes room for the next one too', async () => {
@@ -580,7 +580,7 @@ test('two windows file the same draft at once, and the second one hears that it 
   first?.answer()
   second?.refuse(409, 'File it again and add anyway.', { issues: [{ id: 'TST-9', title: 'Dye it all' }, { id: 'TST-2', title: 'Dye' }] })
   await until('the word', () => says.mock.calls.length === 1)
-  expect(says).toHaveBeenCalledWith({ text: 'TST-2 was filed already, from another window.' })
+  expect(says).toHaveBeenCalledWith({ text: 'TST-2 was already created in another window.' })
   await until('nothing more to be said', () => !(id in there.its.now().refused))
 })
 
@@ -808,7 +808,7 @@ test('a file that comes after its draft was thrown away makes no draft of its ow
   its.forget([id])
   come()
   await until('the word', () => says.mock.calls.length === 1)
-  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: '“colors.txt” wasn’t attached.', note: 'The draft that it was for isn’t there any more.' }))
+  expect(says).toHaveBeenCalledWith(expect.objectContaining({ text: '“colors.txt” wasn’t attached.', note: 'The draft for this file is no longer available.' }))
   expect(its.draft(id).files).toEqual([])
   // It is nowhere else, so the window has it until somebody lets it go.
   expect(going(store, id)).toEqual(['colors.txt refused'])
@@ -1208,7 +1208,7 @@ const inBetween: [string, (now: Pasted) => Promise<AtTheEnd>, number, number, 'a
     server.change('TST-1', { title: 'Alpha' })
     press(first)
     await answered(first)
-    expect(first.its.now().refused[id]).toMatch(/press the Add button again/)
+    expect(first.its.now().refused[id]).toMatch(/choose Add again/)
     press(first)
     return first
   }, 2, 2, 'added'],
@@ -1319,7 +1319,7 @@ test('a stale paste conversion never overwrites newer words, and a second window
   await until('title arrived in window 1', () => here.its.draft(id).title === 'Independent title from window 2')
   held.answer()
   await until('filing done', () => here.tells.mock.calls.length === 1)
-  expect(here.tells).toHaveBeenCalledWith('2 issues added', [expect.any(Number)], ['TST-2', 'TST-3'], 'What you wrote since then is still a draft.')
+  expect(here.tells).toHaveBeenCalledWith('2 issues added', [expect.any(Number)], ['TST-2', 'TST-3'], 'Later edits are still in your draft.')
   expect(here.its.draft(id).title).toBe('Independent title from window 2')
 })
 

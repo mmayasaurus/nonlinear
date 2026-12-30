@@ -31,17 +31,17 @@ export interface ProofProps extends Pick<FromStore, 'edit'> {
 }
 
 const ways = [
-  { id: 'checks', name: 'Checks', icon: 'check', says: 'Done as soon as its pull request is merged, if every line of “Done means” is shown to work.' },
-  { id: 'agent', name: 'Another agent', icon: 'crew', says: 'Somebody looks who didn’t work on it, if possible with another AI.' },
-  { id: 'owner', name: 'You', icon: 'person', says: 'Only you can say that it is done.' },
+  { id: 'checks', name: 'Checks', icon: 'check', says: 'When an agent finishes work or a qualifying pull request merges, the issue moves to Done if all requirements are marked as met. Otherwise it needs a check.' },
+  { id: 'agent', name: 'Another agent', icon: 'crew', says: 'An agent who didn’t work on this issue reviews it, preferably with a different kind of AI.' },
+  { id: 'owner', name: 'You', icon: 'person', says: 'Only you can accept the work.' },
 ] as const satisfies readonly { id: string; name: string; icon: IconName; says: string }[]
 
 /** What "Another agent" comes to, by the team's choice of who checks an agent's work. */
 const looks: Record<WhoChecks, string> = {
   other_kind: ways[1].says,
-  any_other: 'Somebody looks who didn’t work on it.',
-  owner: 'You look, because below you chose “Only me”.',
-  nobody: 'Nobody looks, because below you chose “Nobody”. “Done” only means that an agent said so.',
+  any_other: 'An agent who didn’t work on this issue reviews it.',
+  owner: 'You review this work because you chose “Only me”.',
+  nobody: 'You selected “No review” below. “Done” means only that an agent marked the work complete.',
 }
 
 /** Every other type of issue, as the server writes it. */
@@ -74,7 +74,7 @@ export function Proof({ team, projects = [], ofTeam = projects, types = [], off,
   return (
     <div className="settings" data-place="team-proof">
       <div>
-        <p className="settings-intro">Who has to look before an issue is done?</p>
+        <p className="settings-intro">Who reviews completed work?</p>
         <div className="team-ways">
           {ways.map(({ id, name, icon, says }) => (
             <div key={id}>
@@ -83,10 +83,10 @@ export function Proof({ team, projects = [], ofTeam = projects, types = [], off,
             </div>
           ))}
         </div>
-        <ul className="team-list" aria-label="Who has to look, by the type of an issue">
+        <ul className="team-list" aria-label="Reviewers by issue type">
           {kinds.map(({ id, name, says }) => (
             <Line key={id} name={<Words>{name}</Words>} says={says}>
-              <Segments label={`Who has to look: ${name}`} choices={ways.map((way) => ({ id: way.id, name: way.name }))} value={levelOf(id)} off={off} onChange={(to) => { change(id, to) }} />
+              <Segments label={`Reviewer for ${name}`} choices={ways.map((way) => ({ id: way.id, name: way.name }))} value={levelOf(id)} off={off} onChange={(to) => { change(id, to) }} />
             </Line>
           ))}
           <li className="team-line">
@@ -113,7 +113,7 @@ function Line({ name, says, children }: { name: ReactNode; says: string; childre
 // ---- Who checks an agent's work ----
 
 const HEAD = 'Who checks an agent’s work'
-const ELSE = 'Something else for a project or a type of work'
+const ELSE = 'Exceptions by project or work type'
 const keyOf = ({ project, type }: Place) => `${String(project ?? 0)} ${type ?? OTHERS}`
 
 /** What kind of line it is, as the nearest one counts. */
@@ -152,13 +152,13 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
     <section className="who-checks" aria-labelledby={head}>
       <div className="who-checks-head">
         <h2 id={head}>{HEAD}</h2>
-        <p>For finished issues at “Another agent”. At “Checks” the checks have to pass, and at “You” it is you.</p>
+        <p>Applies to “Another agent”. “Checks” uses the requirements above. “You” always requires your review.</p>
       </div>
       <Segments label={HEAD} choices={whoChoices} value={own.issues ?? 'other_kind'} off={off} onChange={(to) => { set(own, to) }} />
       <p className="who-checks-note" data-loud={own.issues === 'nobody' || undefined}>
         {own.issues === 'nobody'
           ? '“Done” then only means that an agent said so.'
-          : 'At first: Another kind of model. If none is on shift, any other agent. With “Nobody”, “Done” only means that an agent said so.'}
+          : 'By default, an agent using a different kind of model reviews the work. If none is on shift, any other agent can review it. With “No review”, “Done” means only that an agent marked the work complete.'}
       </p>
       <div className="who-checks-head who-checks-else">
         <div>
@@ -180,7 +180,7 @@ function WhoChecksHere({ team, projects, ofTeam, types, levelOf, off, edit }: Wh
             onChange={(issues) => { set(line, issues) }}
           />
         ))}
-        {others.length === 0 && <li className="team-list-none">Nothing else yet. Every project and every type of work goes by the choice above.</li>}
+        {others.length === 0 && <li className="team-list-none">No exceptions yet. All projects and types of work use the setting above.</li>}
       </ul>
       {isAdding && <Adding team={team} projects={ofTeam} types={types} off={off} onClose={() => { setAdding(false) }} onAdd={set} />}
     </section>
@@ -213,12 +213,12 @@ function Other({ line, name, color, level, canChange, off, onChange }: OtherProp
       <span className="who-line-mark">{line.project === null ? <Icon name="docs" size={16} color="mut" /> : <ProjectMark color={color} />}</span>
       <span className="who-line-where">
         <strong><Words>{name}</Words></strong>
-        {!canChange && <span>This project is no longer on this team. You can remove this line. </span>}
+        {!canChange && <span>This project has left the team. You can remove this exception. </span>}
         <span>{abouts[kindOf(line)]}</span>{' '}
         {line.issues === 'nobody' && level?.id !== 'checks' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
         {/* The choice is for the level "Another agent". Whoever set another one for this type hears it. */}
         {level?.id === 'checks' && (
-          <span>This type is at “Checks”. {line.issues === 'nobody' ? 'If a line of “Done means” isn’t shown to work, another agent looks.' : 'Counts only if a line of “Done means” isn’t shown to work.'}</span>
+          <span>This type is at “Checks”. {line.issues === 'nobody' ? 'Another agent reviews the work if any requirement isn’t marked as met.' : 'Applies only if any requirement isn’t marked as met.'}</span>
         )}
         {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
@@ -281,7 +281,7 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
               onClose()
             }}
           >
-            {isThere ? 'Change it' : 'Add it'}
+            {isThere ? 'Save changes' : 'Add exception'}
           </Button>
         </>
       }

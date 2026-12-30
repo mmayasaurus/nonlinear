@@ -121,7 +121,7 @@ test('submitting notes puts away drafts only for ticked notes and keeps every wo
       onTalk={nothing}
     />,
   )
-  const submit = pressed['Make these 5']
+  const submit = pressed['Create 5 issues']
   expect(submit).toBeTypeOf('function')
   submit?.()
   expect(made.map(({ key }) => key)).toEqual(['1', '2', '3', '4', '6'])
@@ -158,7 +158,7 @@ test('a truncated note sentence puts the describedby id on the sentence text, no
   const describedBy = html.match(/<textarea[^>]*aria-describedby="([^"]+)"/)?.[1]?.split(/\s+/).at(-1)
   expect(describedBy).toBeTruthy()
   // The id must be on the .lead-long span, not on the outer <p> that also holds "Show all of it".
-  expect(html).toContain('Show all of it')
+  expect(html).toContain('Show more')
   const escaped = (describedBy ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   expect(html).toMatch(new RegExp(`<span[^>]*id="${escaped}"[^>]*class="lead-long"|<span[^>]*class="lead-long"[^>]*id="${escaped}"`))
   expect(html).not.toMatch(new RegExp(`<p[^>]*id="${escaped}"`))
@@ -419,7 +419,7 @@ test('Asks without choices answers via the shared typed field and puts away its 
   expect(html).not.toContain('lead-card-acts')
   expect(html).toContain('class="question-own"')
   expect(html).toContain('aria-label="Your answer"')
-  expect(html).toContain('An answer is only an answer. It starts nothing and changes nothing.')
+  expect(html).toContain('Replying won’t start work or change anything.')
   pressed['Answer']?.()
   expect(sent).toBe('Wait until Friday')
   confirm()
@@ -456,7 +456,7 @@ test('Asks keeps plain buttons for bare choices, shows explanations like Questio
   )
   expect(plain).toContain('class="lead-card-acts"')
   expect(plain).not.toContain('class="question-ways"')
-  expect(plain).toContain('aria-label="Or say it your way"')
+  expect(plain).toContain('aria-label="Or write your own answer"')
 
   const explained = { ...sampleQuestion, id: 42, choices: ['Keep it\nNothing is lost.', 'Drop it'] }
   let sent = ''
@@ -511,7 +511,7 @@ test('Asks keeps plain buttons for bare choices, shows explanations like Questio
       onUndo={nothing}
     />,
   )
-  expect(talkHtml).toContain('You were writing')
+  expect(talkHtml).toContain('Unsent draft')
   expect(talkHtml).toContain('as an answer to “What matters more to you until the holidays?”, which is over')
   expect(talkHtml).toContain('Something else')
 })
@@ -551,22 +551,22 @@ test('MainFails binds mend to the mender ID and treats a changed mender as lost'
   pickedWay?.('mend')
   expect(writing.drafts[mainDraft(mainFails, 'way')]?.text).toBe('mend')
   expect(writing.drafts[mainDraft(mainFails, 'to')]?.text).toBe('1')
-  expect(draw()).not.toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  expect(draw()).not.toContain('That agent is no longer in your crew. Choose another agent.')
 
   // If no mender is offered any more, the choice counts as lost too.
-  expect(draw({ ...mainFails, mender: null })).toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  expect(draw({ ...mainFails, mender: null })).toContain('That agent is no longer in your crew. Choose another agent.')
 
   // Another crew member takes over as mender: the old choice is lost instead of silently meaning them.
   const otherMender = { ...mainFails, mender: 2 }
   const lostHtml = draw(otherMender)
   expect(lostHtml).toContain('Let agent-b mend it first')
-  expect(lostHtml).toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  expect(lostHtml).toContain('That agent is no longer in your crew. Choose another agent.')
   expect(lostHtml).toMatch(/<button[^>]*disabled=""[^>]*><span>Do that…<\/span><\/button>/)
 
   // Choosing again binds to the new mender, clears the notice, and submits cleanly.
   pickedWay?.('mend')
   expect(writing.drafts[mainDraft(otherMender, 'to')]?.text).toBe('2')
-  expect(draw(otherMender)).not.toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  expect(draw(otherMender)).not.toContain('That agent is no longer in your crew. Choose another agent.')
   pressed['Do that…']?.()
   expect(sent).toBe('mend')
   confirm()

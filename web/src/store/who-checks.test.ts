@@ -9,7 +9,7 @@ const line = (project: number | null, type: string | null, issues: WhoChecksLine
 const own = line(null, null, 'other_kind')
 
 test('the four choices have the words of the page', () => {
-  expect(whoChoices.map(({ name }) => name)).toEqual(['Another kind of model', 'Any other agent', 'Only me', 'Nobody'])
+  expect(whoChoices.map(({ name }) => name)).toEqual(['Different model if available', 'Any other agent', 'Only me', 'No review'])
   expect(whoName('owner')).toBe('Only me')
 })
 
@@ -88,9 +88,9 @@ test('what the server says of a line is read, and anything else isn’t', () => 
 test('a line reads in a few words', () => {
   const names = new Map([[3, 'Website']])
   expect(lineInWords(line(null, null, 'owner'))).toBe('Only me')
-  expect(lineInWords(line(null, 'docs', 'nobody'), names)).toBe('docs: Nobody')
+  expect(lineInWords(line(null, 'docs', 'nobody'), names)).toBe('docs: No review')
   expect(lineInWords(line(3, null, 'any_other'), names)).toBe('Website: Any other agent')
-  expect(lineInWords(line(3, 'docs', 'other_kind'), names)).toBe('docs in Website: Another kind of model')
+  expect(lineInWords(line(3, 'docs', 'other_kind'), names)).toBe('docs in Website: Different model if available')
   expect(lineInWords({ project: 3, type: null, issues: null, pulls: null }, names)).toBe('Website: no line')
   expect(lineInWords(line(9, null, 'owner'), names)).toBe('a project: Only me')
 })

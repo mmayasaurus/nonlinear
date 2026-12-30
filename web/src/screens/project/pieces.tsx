@@ -54,14 +54,14 @@ export function LeadPick({ crew, value, onChange, off }: LeadPickProps) {
   const chosen = value === null ? NOBODY : (crew.find(({ name }) => name === value)?.id ?? null)
   return (
     <Picker
-      label="Who leads it"
+      label="Lead"
       // Whoever has left isn't in the list any more, and still leads it.
-      none={value ?? 'Nobody'}
+      none={value ?? 'No lead'}
       caret
       off={off}
-      search={crew.length > 8 ? 'Find somebody' : undefined}
+      search={crew.length > 8 ? 'Find a crew member' : undefined}
       choices={[
-        { id: NOBODY, name: 'Nobody', icon: 'nobody' },
+        { id: NOBODY, name: 'No lead', icon: 'nobody' },
         ...crew.map(({ id, name, portrait }) => ({ id, name, icon: <Portrait name={name} face={portrait} size={22} silent /> })),
       ]}
       value={chosen}

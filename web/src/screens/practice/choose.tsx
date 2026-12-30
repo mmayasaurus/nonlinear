@@ -50,7 +50,7 @@ export function Teams({ teams, back, start, off, pending }: Step & {
         <Button look="text" isDisabled={!matches.length} onPress={() => { pick([...new Set([...picked, ...matches.map((one) => one.id)])]) }}>
           {teams.length === matches.length ? 'Select all' : 'Select all matches'}
         </Button>
-        <Button look="text" onPress={() => { pick([]) }}>Clear</Button>
+        <Button look="text" onPress={() => { pick([]) }}>Deselect all</Button>
       </div>
       {shown.map((one) => (
         <div key={one.id} data-key={one.id} className="practice-line" data-picked={selected.has(one.id) || undefined}>
@@ -62,10 +62,10 @@ export function Teams({ teams, back, start, off, pending }: Step & {
       ))}
       {more}
     </section>
-    <p>Archived issues come too. Issues in Linear’s trash stay there and are counted separately.</p>
+    <p>Archived issues are included. Issues in Linear’s trash stay there and count separately.</p>
     <div className="practice-box">
       <h3>Is a team missing?</h3>
-      <p>Check which teams the key can see. Add the team in Linear or make another key.</p>
+      <p>Check which teams the key can access. Add the team in Linear or create another key.</p>
       <div className="practice-line">
         <Button look="text" href={security}>Open Linear’s Security &amp; Access</Button>
         <Button onPress={back}>Use a different key</Button>
@@ -102,16 +102,16 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
   const [options, show] = useState(false)
   const missing = started.filter(({ id }) => !Object.hasOwn(value.started, id)).length
   const choices = [
-    { id: 'name', name: 'Stay a name only' }, { id: 'me', name: 'You' },
+    { id: 'name', name: 'Keep name only' }, { id: 'me', name: 'You' },
     ...crew.map((name) => ({ id: 'crew-' + name, name })),
   ]
   const groupChoices = [{ id: '', name: 'No group' }, ...groups.map((group) => ({
     id: group.id, name: asOneLine(group.name), note: asOneLine(teamOf(group) ?? group.id),
   }))]
   return <>
-    <h2>Who is who, and what statuses mean</h2>
+    <h2>Match people and statuses</h2>
     <p><TeamNames teams={teams} /></p>
-    <p>Check the suggestions. Everyone else stays a name on what they wrote.</p>
+    <p>Review the suggestions. Everyone else is credited by name only on what they wrote.</p>
     <section className="practice-list">
       <h3>People · {people.length} found</h3>
       {search}
@@ -122,7 +122,7 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
         return <div key={id} data-key={id} className="practice-line">
           <Name one={one} detail={detail} />
           {suggested.me === id && value.me === id && <span>Suggested</span>}
-          <Picker label={'Who is ' + asOneLine(one.name + (detail ? ' · ' + detail : ''))} choices={choices} none="Stay a name only" caret
+          <Picker label={'Who is ' + asOneLine(one.name + (detail ? ' · ' + detail : ''))} choices={choices} none="Keep name only" caret
             value={value.me === id ? 'me' : assigned === undefined ? 'name' : 'crew-' + assigned}
             onChange={(to) => {
               const next = Object.fromEntries(Object.entries(value.crew).filter(([person]) => person !== id))
@@ -165,7 +165,7 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
     </>}
     <Foot note={missing ? `Choose a meaning for ${counted(missing, 'status', 'statuses')}.` : 'Your team’s names stay as they are.'}>
       <Button off={off} isPending={pending} onPress={() => { send('practice_stop') }}>Stop</Button>
-      <Button look="primary" off={off} isDisabled={missing > 0} isPending={pending} onPress={() => { send({ practice_choose: value }) }}>Fill Practice</Button>
+      <Button look="primary" off={off} isDisabled={missing > 0} isPending={pending} onPress={() => { send({ practice_choose: value }) }}>Create practice copy</Button>
     </Foot>
   </>
 }

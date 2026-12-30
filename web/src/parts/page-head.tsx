@@ -38,7 +38,7 @@ export function PageHead<K extends string>({ title, behind, tabs = [], page, lab
   return (
     <header className="page-head">
       {behind && (
-        <nav className="page-behind" aria-label="The page before this one">
+        <nav className="page-behind" aria-label="Previous page">
           <Leads href={behind.href} className="page-behind-link">
             <Words>{behind.name}</Words>
           </Leads>

@@ -74,7 +74,7 @@ export function WaitingOnYou() {
       actions: (
         <>
           {offersFolder(ask) && backups?.answer && <Button look="primary" off={off} isPending={second.isChoosing} onPress={second.choose}>Choose a folder…</Button>}
-          {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
+          {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>View backups</Button>}
         </>
       ),
     }
@@ -189,7 +189,7 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
   const save = (limit: number | null) => {
     if (off !== undefined || (limit !== null && !valid)) return
     send({ owner: { set_waits_for_me: { limit } } }, (events) => {
-      undoing.noted(events ?? [], [], 'The limit on new work was changed.')
+      undoing.noted(events ?? [], [], 'New work limit updated.')
       writing.putAway('waits_for_me', text)
       // A draft that survived the save was written while the answer was on its way.
       if (!store.drafts('owner').drafts['waits_for_me']) setOpen(false)
@@ -202,7 +202,7 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
         title="Limit on new work"
         about={now}
         width={360}
-        button={<Button size="snug" off={offToWrite(off)} again>{`New work · ${hasDraft && !open ? 'Go on writing' : now}`}</Button>}
+        button={<Button size="snug" off={offToWrite(off)} again>{`New work · ${hasDraft && !open ? 'Resume draft' : now}`}</Button>}
         isOpen={open}
         onOpenChange={(next) => {
           if (draft && !hasDraft) writing.throwAway('waits_for_me')
@@ -222,7 +222,7 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
         )}
       >
         <Field
-          label="How many things may wait for you?"
+          label="How many pending items should pause new work?"
           hint="At this number, agents stop taking new issues. Enter 0 to pause new work."
           error={!valid && text !== '' ? 'Enter a whole number from 0 to 4,294,967,295.' : undefined}
           autoFocus

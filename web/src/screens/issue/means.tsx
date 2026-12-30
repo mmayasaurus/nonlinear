@@ -89,7 +89,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       count={
         lines.length > 0 && (
           <>
-            {`${String(met)} of ${String(lines.length)} shown to work`}
+            {`${String(met)} of ${String(lines.length)} marked as met`}
             {isAtWork && <span className="issue-then">{then}</span>}
           </>
         )
@@ -107,7 +107,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
               setSent(without(place))
             }}
           >
-            Add a line
+            Add requirement
           </Button>
         </StillWrites>
       }
@@ -173,7 +173,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
       )}
       {lines.length + places.length === 0 && (
         <p className="issue-quiet">
-          Nothing is written yet. Say what has to be so for it to be done. Whoever does it then shows that each line works.
+          No requirements yet. List what needs to be done so the person or agent doing the work can show how they met each requirement.
         </p>
       )}
       <SavingNote place="done_means" writing={writing} />
@@ -283,7 +283,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         </Goes>
       ) : (
         <span className="issue-ring">
-          <StatusMark kind="done" name="Shown to work" size={20} />
+          <StatusMark kind="done" name="Marked as met" size={20} />
         </span>
       )}
       <div className="issue-line-words" ref={box}>
@@ -296,18 +296,18 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             }}
           >
             <Field
-              label="A line of Done means"
+              label="Requirement"
               hideLabel
               look="medium"
               inputRef={field}
               value={it.shown}
               onChange={it.onChange}
-              error={isEmpty && 'A line needs words. To take it away, use its menu.'}
+              error={isEmpty && 'Enter a requirement or use the menu to remove it.'}
             />
           </div>
         ) : (
           <StillWrites>
-            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Press to change it">
+            <MayBeOff ref={back} className="issue-line-text" onPress={it.start} aria-description="Click to edit">
               {words}
             </MayBeOff>
           </StillWrites>
@@ -338,10 +338,10 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
         />
       </div>
       <Menu
-        label={`Line ${String(at + 1)}`}
+        label={`Requirement ${String(at + 1)}`}
         width={236}
         returnTo={neighbor.returnTo}
-        button={<IconButton ref={more} onFocus={onFocus} icon="more" label={`More about line ${String(at + 1)}`} size={28} iconSize={17} />}
+        button={<IconButton ref={more} onFocus={onFocus} icon="more" label={`More about requirement ${String(at + 1)}`} size={28} iconSize={17} />}
       >
         <MenuItem
           icon="write"
@@ -350,7 +350,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             begin()
           }}
         >
-          Change its words
+          Edit requirement
         </MenuItem>
         {at > 0 && (
           <MenuItem
@@ -359,7 +359,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'move', id, to: at - 1 }, nothing)
             }}
           >
-            Move it up
+            Move up
           </MenuItem>
         )}
         {at < last && (
@@ -369,7 +369,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'move', id, to: at + 1 }, nothing)
             }}
           >
-            Move it down
+            Move down
           </MenuItem>
         )}
         {metAt !== null && (
@@ -380,7 +380,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
               onMeans({ do: 'untick', id }, nothing)
             }}
           >
-            It has to be shown again
+            Mark as unmet
           </MenuItem>
         )}
         <MenuRule />
@@ -392,7 +392,7 @@ function Line({ line, at, last, issue, to, writing, onMeans, onTake }: LineProps
             onMeans({ do: 'take_away', id }, nothing)
           }}
         >
-          Take it away
+          Remove requirement
         </MenuItem>
       </Menu>
       <Ask
@@ -442,11 +442,11 @@ const showedBy = ({ by }: DoneMeans) => (by === null ? 'was' : by === 'owner' ? 
 
 /** Who showed it, when, and with what. */
 function Shown({ line: { met_at: at, by, proof, attachment, gone_file: gone }, to }: { line: DoneMeans; to: To }) {
-  if (at === null) return 'Not shown yet'
+  if (at === null) return 'Not marked as met yet'
   const bare = proof === null && attachment === null && gone === null
   return (
     <span>
-      {bare ? 'Ticked' : 'Shown'}
+      {bare ? 'Marked as met' : 'Demonstrated'}
       {by !== null && <> by {by === 'owner' ? 'you' : called(by)}</>}, <Ago at={at} short />
       {bare && ', without proof'}
       {proof !== null && (
@@ -498,7 +498,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
     if (!mayAttach(files, folders, off)) return
     const [one, ...others] = pastedFiles(files)
     if (one) onFile(one)
-    if (one && others.length > 0) toast({ text: 'A line takes one file', note: `Only “${one.name}” was taken. Paste the others on the issue.`, wrong: true })
+    if (one && others.length > 0) toast({ text: 'One file per requirement', note: `Only “${one.name}” was attached. Paste the other files on the issue.`, wrong: true })
   }
   return (
     // It has no box of its own. React gives it what is pasted in the small window too.
@@ -506,7 +506,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
       <MayBeOff
         className="issue-ring"
         isPending={isGoing}
-        aria-label={`Line ${String(at + 1)} isn’t shown yet. Tick it`}
+        aria-label={`Requirement ${String(at + 1)} isn’t marked as met. Mark as met`}
         onPress={() => {
           onOpenChange(true)
         }}
@@ -514,7 +514,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
         <StatusMark kind="todo" size={20} silent />
       </MayBeOff>
       <FieldAsk
-        title="What shows that it works?"
+        title="What shows that you met this requirement?"
         about={text}
         anchor={anchor}
         isOpen={isOpen}
@@ -533,7 +533,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 close()
               }}
             >
-              Tick it
+              Mark as met
             </Button>
             <Button
               isPending={isGoing}
@@ -542,7 +542,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 close()
               }}
             >
-              Tick it without proof
+              Mark as met without proof
             </Button>
             <Button look="quiet" onPress={close}>
               Cancel
@@ -568,7 +568,7 @@ function Show({ line: { id, text }, at, anchor, writing, isGoing, file, onFile, 
                 onFile(one ?? null)
               }}
             >
-              {file ? 'Attach another one instead' : 'Attach a file'}
+              {file ? 'Replace file' : 'Attach a file'}
             </Attach>
           }
         />
@@ -640,11 +640,11 @@ function NewLine({ place, writing, isNew, onAdd, onHold, onLeave, onClose }: New
       </span>
       <div className="issue-line-words">
         <Field
-          label="A new line of Done means"
+          label="New requirement"
           hideLabel
           look="medium"
-          placeholder="What has to be so"
-          hint="Enter adds it, and you can write the next one."
+          placeholder="What needs to be true?"
+          hint="Press Enter to add this requirement and start another."
           autoFocus={isNew}
           value={draft}
           onChange={(now) => {

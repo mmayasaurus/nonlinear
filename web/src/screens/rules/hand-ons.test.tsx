@@ -130,9 +130,9 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
       dropHandOn()
       expect(drafts['hand on']).toBeUndefined()
       expect(toasts).toHaveLength(1)
-      expect(toasts[0]?.text).toBe('Your words were thrown away')
+      expect(toasts[0]?.text).toBe('Draft discarded')
       expect(toasts[0]?.onlyWayBack).toBe(true)
-      expect(toasts[0]?.action?.name).toBe('Undo that')
+      expect(toasts[0]?.action?.name).toBe('Undo')
       undoFirst = toasts[0]?.action?.onPress
       setStep(1)
     } else if (step === 1 && undoFirst) {

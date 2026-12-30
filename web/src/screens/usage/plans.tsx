@@ -48,9 +48,9 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   const pending = waiting.length < asked.length && (waiting.length === 0 || early !== '')
   if (accounts.length === 0) {
     return (
-      <section aria-label="How full your plans are" ref={section} tabIndex={-1}>
-        <Empty title="No AI account is here yet" actions={accountsHref !== undefined && <Button href={accountsHref}>Look at AI accounts</Button>}>
-          As soon as one is, this says how much of its plan is left.
+      <section aria-label="AI plan usage" ref={section} tabIndex={-1}>
+        <Empty title="No AI accounts yet" actions={accountsHref !== undefined && <Button href={accountsHref}>View AI accounts</Button>}>
+          Add an account to see how much of your plan is left.
         </Empty>
       </section>
     )
@@ -63,15 +63,15 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   const isTogether = oldest !== undefined && newest !== undefined && newest - oldest < MINUTE
   const topAt = isTogether ? oldest : newest
   return (
-    <section aria-label="How full your plans are" ref={section} tabIndex={-1}>
-      <h2 className="unseen">How full your plans are</h2>
+    <section aria-label="AI plan usage" ref={section} tabIndex={-1}>
+      <h2 className="unseen">AI plan usage</h2>
       <div className="usage-now">
         <Icon name={top.look === 'done' ? 'check' : 'away'} size={20} color={top.look} />
         <p>
           <strong>{top.first}</strong> {top.rest}
         </p>
         <span className="usage-asked">
-          {topAt !== undefined && <span>Asked <Ago at={topAt} />.</span>}
+          {topAt !== undefined && <span>Last checked <Ago at={topAt} />.</span>}
           {onAsk && (
             <Goes to={section}>
               <Button
@@ -80,7 +80,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
                 isPending={pending}
                 onPress={onAsk}
               >
-                Ask again
+                Refresh
               </Button>
             </Goes>
           )}
@@ -127,8 +127,8 @@ function Account({ account, isAsking, newest, accountsHref, onShowIssues }: Acco
         <h3><Words>{name}</Words></h3>
         <Faces agents={account.agents} />
         {/* While it is asked, also where the numbers of before still stand. */}
-        {isAsking && answer.kind !== 'asking' ? <small>Asking…</small>
-          : isOlder && (answer.kind !== 'no_answer' || answer.reason) && <small>Asked <Ago at={at} short /></small>}
+        {isAsking && answer.kind !== 'asking' ? <small>Refreshing…</small>
+          : isOlder && (answer.kind !== 'no_answer' || answer.reason) && <small>Last checked <Ago at={at} short /></small>}
       </div>
       <div className="plan-says">
         <Answer account={account} accountsHref={accountsHref} onShowIssues={onShowIssues} />
@@ -154,21 +154,21 @@ function Answer({ account, accountsHref, onShowIssues }: AnswerProps) {
       )
     case 'no_answer':
       if (answer.reason) {
-        return <Said icon="away" look="prog">Not known. <Words>{answer.reason}</Words></Said>
+        return <Said icon="away" look="prog">Unknown. <Words>{answer.reason}</Words></Said>
       }
       return (
         <>
           <Said icon="away" look="prog">Didn’t answer <AtTime at={answer.at} /></Said>
-          <p>It may not be signed in any more.{accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></>}</p>
+          <p>You may need to sign in again.{accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>View AI accounts</TextLink></>}</p>
           <Before last={answer.last} />
         </>
       )
     case 'odd':
       return (
         <>
-          <Said icon="away" look="prog">{program} answered in a way Nonlinear doesn’t know yet</Said>
+          <Said icon="away" look="prog">{program} returned a response Nonlinear doesn’t recognize</Said>
           <p>
-            So there is no number here, instead of a wrong one.
+            Nonlinear can’t reliably show your remaining usage.
             {answer.shows !== null && <> In {program} itself, <code>{answer.shows}</code> shows it.</>}
           </p>
           <Before last={answer.last} />
@@ -177,9 +177,9 @@ function Answer({ account, accountsHref, onShowIssues }: AnswerProps) {
     case 'used_model':
       return (
         <>
-          <Said icon="away" look="prog">{program} used a model to answer that, so Nonlinear has stopped asking it</Said>
+          <Said icon="away" look="prog">{program} used a model for this check, so Nonlinear stopped checking</Said>
           <p>
-            That took a little from this plan, and asking again would take more.
+            That check used some of your plan. Checking again would use more.
             {answer.shows !== null && <> In {program} itself, <code>{answer.shows}</code> shows how much is left.</>}
           </p>
           <Before last={answer.last} />
@@ -188,9 +188,9 @@ function Answer({ account, accountsHref, onShowIssues }: AnswerProps) {
     case 'paid_key':
       return (
         <>
-          <Said icon="key" look="stuck">Runs on a paid key</Said>
+          <Said icon="key" look="stuck">Uses a paid key</Said>
           <p>
-            So there is no limit to show, and each request costs money.
+            There’s no plan limit to show. Each request costs money.
             {accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Sign in with your plan</TextLink></>}
           </p>
         </>
@@ -198,7 +198,7 @@ function Answer({ account, accountsHref, onShowIssues }: AnswerProps) {
     case 'cannot_ask':
       return <p className="muted">{answer.notTold ? <>{program} doesn’t tell Nonlinear how much is left.</> : <>Nonlinear can’t ask {program} how much is left.</>}</p>
     case 'asking':
-      return <p className="muted">Asking how much is left…</p>
+      return <p className="muted">Checking remaining usage…</p>
   }
 }
 
@@ -235,8 +235,8 @@ function LimitBar({ limit, compact = false }: { limit: Limit; compact?: boolean 
   const which = !models || models === 'all' ? '' : models === 'free' ? 'Free models' : listed('families' in models ? models.families : models.named)
   const width = isShown && used !== null ? `${String(Math.min(100, used))}%` : undefined
   const label = <><Words>{limit.name}</Words>{which && !limit.name.includes(which) && <> · <Words>{which}</Words></>}{allowance?.costs_money && <> · Costs money</>}</>
-  const again = full_again === null ? undefined : <>{isOver ? 'Began again' : 'Full again'} <When at={full_again} form="at" /></>
-  const left = !isOver && allowance ? balance(allowance.left) : 'Not known'
+  const again = full_again === null ? undefined : <>{isOver ? 'Reset' : 'Resets'} <When at={full_again} form="at" /></>
+  const left = !isOver && allowance ? balance(allowance.left) : 'Unknown'
   if (compact) return <p>{label} · {left}{again && <> · {again}</>}</p>
   return (
     <div className="limit" data-bad={isBad || undefined}>
@@ -247,11 +247,11 @@ function LimitBar({ limit, compact = false }: { limit: Limit; compact?: boolean 
             <rect width={width} height="8" rx="4" />
           </svg>
           <strong className="limit-used">
-            {used !== null && used >= 100 ? 'Used up' : <>{percent(used)} used{allowance && <small>{left}</small>}</>}
+            {used !== null && used >= 100 ? 'Exhausted' : <>{percent(used)} used{allowance && <small>{left}</small>}</>}
           </strong>
         </>
       ) : <span className="limit-balance">{left}</span>}
-      <span className="limit-again">{again ?? (allowance?.costs_money ? null : 'It didn’t say when it is full again')}</span>
+      <span className="limit-again">{again ?? (allowance?.costs_money ? null : 'Reset time unknown')}</span>
     </div>
   )
 }
@@ -259,18 +259,18 @@ function LimitBar({ limit, compact = false }: { limit: Limit; compact?: boolean 
 function balance(left: AllowanceLeft): string {
   if ('not_known' in left) {
     const why = left.not_known
-    if (typeof why === 'object') return `Not known. ${why.no_answer}`
-    if (why === 'stale') return 'Not known'
-    if (why === 'used_model') return 'Not known. Asking used a model, so Nonlinear stopped asking.'
-    if (why === 'not_told') return 'Not known. This program doesn’t say how much is left.'
-    return 'Not known. Each request costs money.'
+    if (typeof why === 'object') return `Unknown. ${why.no_answer}`
+    if (why === 'stale') return 'Unknown'
+    if (why === 'used_model') return 'Unknown. The check used a model, so Nonlinear stopped checking.'
+    if (why === 'not_told') return 'Unknown. This program doesn’t report remaining usage.'
+    return 'Unknown. Each request costs money.'
   }
-  if ('percent' in left) return left.percent === 0 ? 'Used up' : `${percent(left.percent)} left`
-  if ('credits' in left) return left.credits === 0 ? 'Used up' : `${left.credits.toLocaleString('en-US')} credits left`
-  if ('requests' in left) return left.requests.left === 0 ? 'Used up' : `${left.requests.left.toLocaleString('en-US')} of ${left.requests.of.toLocaleString('en-US')} requests left`
+  if ('percent' in left) return left.percent === 0 ? 'Exhausted' : `${percent(left.percent)} left`
+  if ('credits' in left) return left.credits === 0 ? 'Exhausted' : `${left.credits.toLocaleString('en-US')} credits left`
+  if ('requests' in left) return left.requests.left === 0 ? 'Exhausted' : `${left.requests.left.toLocaleString('en-US')} of ${left.requests.of.toLocaleString('en-US')} requests left`
   const dollars = (n: number) => `$${(n / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`
   const { left: amount, of } = left.money
-  if (amount === 0) return 'Used up'
+  if (amount === 0) return 'Exhausted'
   return of === null ? `${dollars(amount)} left` : `${dollars(amount)} of ${dollars(of)} left`
 }
 
@@ -300,8 +300,8 @@ function OnIt({ account, limits, onShowIssues }: { account: PlanAccount; limits:
       {lines}
       <p>
         {issues.length > 0 && agents.length > 0 && `${who} ${agents.length === 1 ? 'has' : 'have'} ${many(issues.length, 'issue')} on it. `}
-        {account.credits === false && 'No credits are left to go on with. '}
-        {canPay && 'It could go on with credits, and those cost money. '}
+        {account.credits === false && 'No credits left. '}
+        {canPay && 'Continuing would use paid credits. '}
         {issues.length > 0 && (
           <Button look="text" onPress={() => { onShowIssues([...issues], `Being worked on with ${account.name}`) }}>Show the issues</Button>
         )}

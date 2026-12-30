@@ -65,12 +65,12 @@ export function Labels(props: LabelsProps) {
       size="medium"
       icon="plus"
       off={offToWrite(off)}
-      label={isBegun ? `Go on writing: add a ${what}` : undefined}
+      label={isBegun ? `Resume draft: add a ${what}` : undefined}
       onPress={() => {
         setAdding(what)
       }}
     >
-      {isBegun ? 'Go on writing' : `Add a ${what}`}
+      {isBegun ? 'Resume draft' : `Add a ${what}`}
     </Button>
   )
   return (
@@ -84,13 +84,13 @@ export function Labels(props: LabelsProps) {
               ...group.labels.map((label) => <Row key={label.id} {...props} groups={groups} label={label} />),
             ])}
           </ul>
-          {labels.length === 0 && <p className="team-list-none">There is no label yet.</p>}
+          {labels.length === 0 && <p className="team-list-none">No labels yet.</p>}
           <div className="team-list-more">
             {adds('label', isLabelBegun)}
             {adds('group', isGroupBegun)}
           </div>
         </div>
-        <p className="settings-foot">Joining two labels keeps every issue: those of the first get the second.</p>
+        <p className="settings-foot">Merging keeps every issue and replaces the first label with the second.</p>
       </div>
       {adding && <Adding {...props} groups={groups} isGroup={adding === 'group'} onClose={() => { setAdding(null) }} />}
     </div>
@@ -130,7 +130,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
   const scope = at?.team === null ? ' · For every team' : ''
   return (
     <li className="team-line team-group" data-key={headOf(name)} tabIndex={-1}>
-      <h2><Words>{name ?? 'In no group'}</Words></h2>
+      <h2><Words>{name ?? 'Ungrouped'}</Words></h2>
       {name !== null && at && (
         <>
           <Switch
@@ -144,7 +144,7 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
             {`Only one of these on an issue${scope}`}
           </Switch>
           <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
-            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(name) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>
+            <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(name) }}>{isBegun ? 'Resume renaming…' : 'Rename…'}</MenuItem>
           </Menu>
           {naming === name && (
             <GroupName
@@ -247,14 +247,14 @@ function Row({ label, groups, counts, off, edit, useField, useUnsaved, onJoin, o
       </span>
       <span className="team-line-count">{issues !== undefined && issues > 0 && counted(issues, 'issue')}</span>
       <Menu label={name} width={248} button={<IconButton icon="more" label={`More about ${name}`} size={30} iconSize={18} />}>
-        {!isOwnLook && <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>Change its name</MenuItem>}
-        <SubMenu label="Change its color" icon="brush" off={off}>
+        {!isOwnLook && <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>Rename</MenuItem>}
+        <SubMenu label="Change color" icon="brush" off={off}>
           <MenuSection label="Color" value={color ?? ''} onChange={(to) => { if (to !== color) change([{ field: 'color', from: color, to }]) }}>
             {markColors.map((one) => <MenuItem key={one} id={one} icon={<LabelDot color={one} />}>{colorName(one)}</MenuItem>)}
           </MenuSection>
         </SubMenu>
         {!isOwnLook && (
-          <SubMenu label="Move it to a group" icon="folder" off={off}>
+          <SubMenu label="Move to group" icon="folder" off={off}>
             <MenuSection
               label="Group"
               value={group ?? NONE}
@@ -263,13 +263,13 @@ function Row({ label, groups, counts, off, edit, useField, useUnsaved, onJoin, o
               }}
             >
               {groups.flatMap((one) => (one.name === null ? [] : [<MenuItem key={one.name} id={one.name}>{one.name}</MenuItem>]))}
-              <MenuItem id={NONE}>In no group</MenuItem>
+              <MenuItem id={NONE}>Ungrouped</MenuItem>
             </MenuSection>
           </SubMenu>
         )}
-        {!isOwnLook && counts && <MenuItem icon="same" off={off} onAction={() => { onJoin(label) }}>Join it with another label…</MenuItem>}
+        {!isOwnLook && counts && <MenuItem icon="same" off={off} onAction={() => { onJoin(label) }}>Merge labels…</MenuItem>}
         <MenuRule />
-        <MenuItem icon="trash" off={off} onAction={() => { onTrash(label) }}>Put it in the trash…</MenuItem>
+        <MenuItem icon="trash" off={off} onAction={() => { onTrash(label) }}>Move to Trash…</MenuItem>
       </Menu>
     </li>
   )
@@ -306,15 +306,15 @@ function Adding({ team, groups, isGroup, off, onClose, useSend, useUnsaved, useD
   return (
     <Dialog
       title={isGroup ? 'Add a group' : 'Add a label'}
-      sub={isGroup ? 'A group begins with its first label. More can come later.' : undefined}
+      sub={isGroup ? 'Add the first label to create a group. You can add more later.' : undefined}
       width={480}
       isOpen
       onClose={onClose}
-      note={isGroup ? 'An issue can have one label of it, until you say otherwise.' : undefined}
+      note={isGroup ? 'By default, each issue can have one label from this group.' : undefined}
       actions={
         <>
           <Button onPress={onClose}>{isBusy ? 'Close' : 'Cancel'}</Button>
-          <Button look="primary" isDisabled={isMissing} isPending={isBusy} off={off} onPress={add}>Add it</Button>
+          <Button look="primary" isDisabled={isMissing} isPending={isBusy} off={off} onPress={add}>Add label</Button>
         </>
       }
     >
@@ -326,8 +326,8 @@ function Adding({ team, groups, isGroup, off, onClose, useSend, useUnsaved, useD
           add()
         }}
       >
-        {isGroup && <Field label="Name of the group" autoFocus off={whileAway(off)} value={group} onChange={(text) => { write(GROUP, text) }} />}
-        <Field label={isGroup ? 'Its first label' : 'Name'} autoFocus={!isGroup} off={whileAway(off)} value={name} onChange={(text) => { write(NAME, text) }} />
+        {isGroup && <Field label="Group name" autoFocus off={whileAway(off)} value={group} onChange={(text) => { write(GROUP, text) }} />}
+        <Field label={isGroup ? 'First label' : 'Name'} autoFocus={!isGroup} off={whileAway(off)} value={name} onChange={(text) => { write(NAME, text) }} />
         <Swatches
           label="Color"
           choices={markColors.map((id) => ({ id, name: colorName(id), show: <LabelDot color={id} /> }))}
@@ -339,9 +339,9 @@ function Adding({ team, groups, isGroup, off, onClose, useSend, useUnsaved, useD
             <p className="project-label">Group</p>
             <Picker
               label="Group"
-              none="In no group"
+              none="Ungrouped"
               caret
-              choices={[{ id: NONE, name: 'In no group' }, ...groups.flatMap((one) => (one.name === null ? [] : [{ id: one.name, name: one.name }]))]}
+              choices={[{ id: NONE, name: 'Ungrouped' }, ...groups.flatMap((one) => (one.name === null ? [] : [{ id: one.name, name: one.name }]))]}
               value={isThere ? group : NONE}
               onChange={(to) => { write(GROUP, to) }}
             />

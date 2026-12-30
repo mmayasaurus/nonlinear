@@ -60,10 +60,10 @@ export function besideName({ body, default_for: who }: TemplateView): string {
 
 /** What the choice "Used by itself for" means. */
 export const forWhom: Record<DefaultFor, string> = {
-  nobody: 'Nobody gets this one without asking for it.',
-  owner: 'A new issue of yours begins with this one.',
-  agents: 'An agent that files something without a template gets this one.',
-  both: 'A new issue of yours begins with this one, and an agent that files something without a template gets it, too.',
+  nobody: 'This template is used only on request.',
+  owner: 'Your new issues start with this template.',
+  agents: 'Agents get this template when they create issues without specifying one.',
+  both: 'Your new issues start with this template. Agents get it when they create issues without specifying one.',
 }
 
 export const usedSays = (used: number) => (used === 0 ? 'Not used yet' : used === 1 ? 'Used once' : `Used ${String(used)} times`)

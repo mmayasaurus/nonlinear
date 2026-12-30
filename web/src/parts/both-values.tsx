@@ -85,7 +85,7 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
   }
   const { texts, onBoth, about } = values
   const usual =
-    'Pick the one that stays. What was there is kept in the history. Yours is put away if you keep the other one.' + whatDiffers(pieces)
+    'Choose a value to keep. History keeps the previous value. If you choose the other value, your edit is discarded.' + whatDiffers(pieces)
   return (
     <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
@@ -96,7 +96,7 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
       {onBoth && (
         <div className="both-third">
           <Button look="quiet" icon="write" onPress={onBoth}>
-            Put both in, and I’ll tidy it up
+            Keep both and let me edit
           </Button>
         </div>
       )}
@@ -173,7 +173,7 @@ export const InParts = memo(function InParts({
       {rest > 0 && (
         <p className="both-more">
           This is only the beginning.
-          {between(pieces, shown, text.length).some(({ differs }) => differs) && ' More of it differs further down.'}{' '}
+          {between(pieces, shown, text.length).some(({ differs }) => differs) && ' There are more differences below.'}{' '}
           <Button
             look="text"
             again

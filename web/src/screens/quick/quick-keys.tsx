@@ -28,7 +28,7 @@ interface QuickShortcutProps {
 export function QuickShortcut({ keys, onChange, onNone, off }: QuickShortcutProps) {
   const box = useRef<HTMLDivElement>(null)
   return (
-    <Setting name="Quick-Add shortcut" hint="It opens a small window over any app, for a new issue.">
+    <Setting name="Quick Add shortcut" hint="Open a small window over any app to create an issue.">
       <div ref={box} className="quick-shortcut">
         {keys ? <Keys press={keys} /> : <span className="quick-none">None</span>}
         <Button onPress={onChange} off={off}>Change…</Button>
@@ -78,7 +78,7 @@ export function QuickKeys(props: QuickKeysProps) {
   const tried = here?.answer === 'fine' && last && last !== here.before && sameKeys(last.keys, here.keys) ? last : null
   return (
     <Dialog
-      label="Quick-Add shortcut"
+      label="Quick Add shortcut"
       width={520}
       isOpen={isOpen}
       onClose={tried?.says === 'works' ? onDone : onCancel}
@@ -101,13 +101,13 @@ interface Here {
 type Shown = 'choose' | 'waiting' | 'late' | 'works' | Exclude<KeysAnswer, 'fine'>
 
 const says: Record<Exclude<Shown, 'missing'>, { head: string; text: string }> = {
-  choose: { head: 'Press the keys you want', text: 'All of them together, with ⌘ or ⌃.' },
-  waiting: { head: 'Now press it once', text: 'So you know that it arrives. Another app could be using it.' },
-  works: { head: 'It works', text: 'From now on it opens the small window, whichever app is in front.' },
-  late: { head: 'It didn’t arrive', text: '15 seconds are over. Another app may be using these keys.' },
-  taken: { head: 'These keys are taken', text: 'The Mac or another app has them already.' },
-  voiceover: { head: 'VoiceOver uses these keys', text: 'If you never use VoiceOver, you can take them all the same.' },
-  sound: { head: 'Not with a key for sound', text: 'To listen for it, Nonlinear would need a strong permission of the Mac. It never asks for that.' },
+  choose: { head: 'Press your shortcut', text: 'Press the keys together, including ⌘ or ⌃.' },
+  waiting: { head: 'Test the shortcut', text: 'Check that Nonlinear gets the shortcut. Another app may be using it.' },
+  works: { head: 'It works', text: 'Use this shortcut to open Quick Add over any app.' },
+  late: { head: 'Shortcut not detected', text: 'Time’s up after 15 seconds. Another app may be using this shortcut.' },
+  taken: { head: 'Shortcut in use', text: 'Your Mac or another app already uses this shortcut.' },
+  voiceover: { head: 'VoiceOver uses these keys', text: 'You can still use this shortcut if you never use VoiceOver.' },
+  sound: { head: 'Not with a key for sound', text: 'Listening for this shortcut requires extensive permissions on your Mac. Nonlinear never requests them.' },
 }
 const saysOf = (shown: Shown, keys: PressedKeys | null) =>
   shown === 'missing'
@@ -194,8 +194,8 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
   return (
     <div className="quick-keys">
       <div className="quick-keys-body">
-        <h2>Quick-Add shortcut</h2>
-        <p className="quick-keys-sub">It opens a small window over any app, for a new issue.</p>
+        <h2>Quick Add shortcut</h2>
+        <p className="quick-keys-sub">Open a small window over any app to create an issue.</p>
         <div
           ref={box}
           className="quick-keys-box"
@@ -215,7 +215,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
               {head}
               {shown === 'voiceover' && (
                 <About what="What VoiceOver is">
-                  The part of the Mac that reads out loud what is on the screen, for people who can’t see it well. You turn it on in the Mac’s own settings.
+                  VoiceOver is your Mac’s screen reader for people who have trouble seeing the screen. Turn it on in System Settings.
                 </About>
               )}
             </div>
@@ -228,7 +228,7 @@ function Choosing({ here, onHere: setHere, last, tried, onTry, onDone, onCancel,
           <Button look="primary" onPress={onDone}>Done</Button>
         ) : (
           <>
-            {shown !== 'choose' && <Button onPress={again}>Choose other keys…</Button>}
+            {shown !== 'choose' && <Button onPress={again}>Choose another shortcut…</Button>}
             <span className="quick-keys-gap" />
             <Button onPress={onCancel}>Cancel</Button>
             {shown === 'late' && keys && <Button onPress={() => { ask(keys) }}>Try again</Button>}

@@ -74,7 +74,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
   /** The number under which somebody asked for it more than once. */
   const askedAgain = useRef<string>(undefined)
   const project: NewProject = { team, name: name.trim(), goal: goal.trim(), color, state: null, priority: 0, lead: lead === '' ? null : lead, starts_on: null, due_on: null }
-  const addLabel = name.trim() === '' ? 'Add it' : `Add ${name.trim()}`
+  const addLabel = name.trim() === '' ? 'Add project' : `Add ${name.trim()}`
   const op: Op = { owner: { add_project: project } }
   // Also if it was sent before this window went and came back.
   const isBusy = isOnItsWay(useUnsaved(), op) || sending.isSaving || isLooking || isTaken
@@ -196,7 +196,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
           <Field
             label="Name"
             autoFocus
-            hint={onAddEach && 'Or paste a list: a name, below it what it is for, then an empty line.'}
+            hint={onAddEach && 'Or paste a list. Put each project name on its own line, followed by its description and a blank line.'}
             off={whileAway(off)}
             value={name}
             onChange={(text) => {
@@ -212,7 +212,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
           }}
         >
           <Field
-            label="What it is for"
+            label="Description"
             lines={1}
             hint="Every agent reads this before it starts."
             off={whileAway(off)}
@@ -233,7 +233,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
             />
           </div>
           <div>
-            <p className="project-label">Who leads it</p>
+            <p className="project-label">Lead</p>
             <LeadPick
               crew={crew}
               value={lead === '' ? null : lead}

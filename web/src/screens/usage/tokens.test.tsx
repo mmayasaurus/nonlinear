@@ -64,13 +64,13 @@ test('numbers for another span than the one that is chosen are never shown under
 
 test('while Nonlinear doesn’t answer, numbers that aren’t here say so, and those that are stay', () => {
   const away = says(some, '30', [], 'Not now')
-  expect(away).toContain('Nonlinear doesn’t answer, so these numbers can’t come now. They come once it does.')
+  expect(away).toContain('Nonlinear isn’t responding. The numbers will appear when it reconnects.')
   expect(away).not.toContain('Counting…')
   expect(says(some, '7', [], 'Not now')).toContain('2.8 million in 7 days')
 })
 
 test('what it would have cost: who was paid for at any time in the span, not who is now', () => {
-  expect(says(some)).toContain('At the prices for paid keys this would have been $198. You didn’t pay that: it is in your plans.')
+  expect(says(some)).toContain('At the prices for paid keys this would have been $198. Your plans covered this usage. You didn’t pay extra.')
   expect(says({ ...some, paid_in_span: ['Codex'] })).toContain('this would have been $198. Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
   // The server can't say who was paid for then. So nothing is said about it.
   const unknown = says({ ...some, paid_in_span: null })
@@ -78,7 +78,7 @@ test('what it would have cost: who was paid for at any time in the span, not who
   expect(unknown).not.toContain('pay')
   expect(says({ ...some, would_have_cost: null })).not.toContain('$')
   expect(says({ ...some, would_have_cost: { dollars: 0.000001, without: [] } })).toContain('would have been less than $1.')
-  expect(says({ ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } })).toContain('$198. Something of model-b and model-c isn’t in that, because its price isn’t known. You didn’t pay')
+  expect(says({ ...some, would_have_cost: { dollars: 198, without: ['model-b', 'model-c'] } })).toContain('$198. Some usage for model-b and model-c is excluded because the price is unknown. Your plans covered this usage.')
 })
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {
@@ -97,9 +97,9 @@ test('which plans stand above is said only of those that do', () => {
 test('nobody to count leaves no hole in a sentence', () => {
   const none = says({ ...some, counted_programs: [] })
   expect(none).toContain('Read and written by your agents: 2.8 million in 7 days')
-  expect(none).toContain('No program’s files are read now.')
+  expect(none).toContain('Nonlinear isn’t reading any program’s files.')
   const off = says({ folders: [], counted_before: false })
-  expect(off).toContain('None of your programs writes down its sessions where Nonlinear knows to look.')
+  expect(off).toContain('Nonlinear couldn’t find session files in the locations it checks for your programs.')
   expect(off).not.toMatch(/\bwrites? down every session/)
 })
 

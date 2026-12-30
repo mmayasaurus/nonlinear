@@ -316,7 +316,7 @@ export function Screens() {
   }
   return (
     <div className="gallery-window">
-      <ServerAway value={asked.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined}>
+      <ServerAway value={asked.has('off') ? 'Unavailable while Nonlinear isn’t responding' : undefined}>
         <main tabIndex={-1}>{state}</main>
       </ServerAway>
       <Toasts />

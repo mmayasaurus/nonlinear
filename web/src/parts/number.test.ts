@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { inNumbers, readNumber } from './number.ts'
 
 const FORM = { wrong: 'Write a number, such as 4 or 2.5.' }
-const LONG = { wrong: 'That number has too many digits to be kept exactly.' }
+const LONG = { wrong: 'Too many digits to store this number exactly.' }
 
 test('a comma before each three digits is a thousand, as Americans write it', () => {
   for (const [typed, value] of [['1,000', 1000], ['12,500', 12_500], ['1,000,000.5', 1_000_000.5], ['-2,000', -2000], ['+3,000', 3000], ['999,999', 999_999], [' 7 ', 7], ['1000', 1000]] as const) {

@@ -40,7 +40,7 @@ export function NotSavedBar({
   onLook: () => void
 }) {
   if (count + waiting === 0) return null
-  const until = `kept in this window until Nonlinear answers`
+  const until = `only in this window until Nonlinear responds`
   return (
     <div className="not-saved-bar">
       <Lead icon={count > 0 ? <StatusMark kind="stuck" silent /> : <Icon name="pause" />} size={18} />
@@ -57,7 +57,7 @@ export function NotSavedBar({
         )}
       </span>
       <Button size="small" onPress={onLook}>
-        {count + waiting === 1 ? 'Look at it' : 'Look at them'}
+        {count + waiting === 1 ? 'Review change' : 'Review changes'}
       </Button>
     </div>
   )
@@ -76,8 +76,8 @@ export function NotSavedList({
   return (
     <Dialog
       title="Not saved"
-      sub="This window keeps changes until they are saved or you let them go. If you close it sooner, you may lose them."
-      close="Close, and keep them"
+      sub="This window holds changes until you save or discard them. Closing it sooner could lose those changes."
+      close="Close and keep changes"
       width={640}
       isOpen={isOpen}
       onClose={onClose}
@@ -98,11 +98,11 @@ export function NotSavedList({
               <div className="not-saved-answers">
                 {onDrop && (
                   <Button look="quiet" onPress={onDrop}>
-                    Let it go
+                    Discard change
                   </Button>
                 )}
-                {onAgain && <Button onPress={onAgain}>Save it again</Button>}
-                {onBoth && <Button onPress={onBoth}>Look at both</Button>}
+                {onAgain && <Button onPress={onAgain}>Retry save</Button>}
+                {onBoth && <Button onPress={onBoth}>Compare both</Button>}
               </div>
             )}
           </li>

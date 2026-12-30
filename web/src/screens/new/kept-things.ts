@@ -83,9 +83,9 @@ const ofIssue: [RegExp, string, boolean][] = [
   [/^check \d+$/, 'What you saw when you checked', true],
   [/^check$/, 'What you saw when you checked', false],
   [/^send back \d+$/, 'What is missing in', true],
-  [/^(?:line \d+|new line(?: \d+)?)$/, 'A line of “Done means” of', true],
-  [/^tick \d+$/, 'What shows that a line is met, for', true],
-  [/^prove$/, 'What shows that a line is met, for', false],
+  [/^(?:line \d+|new line(?: \d+)?)$/, 'A requirement for', true],
+  [/^tick \d+$/, 'Proof for', true],
+  [/^prove$/, 'Proof for', false],
   [/^handoff$/, 'A handoff for', false],
   [/^resolve$/, 'What was found out about', false],
 ]
@@ -97,7 +97,7 @@ const fields: readonly string[] = ['title', 'description', 'area', 'touches', 'd
 const ofStart: Readonly<Record<string, { title: string; step: HowFar }>> = {
   team: { title: 'Your first team', step: 'team' },
   prefix: { title: 'Your first team', step: 'team' },
-  folder: { title: 'A second backup folder', step: 'backup' },
+  folder: { title: 'Second backup folder', step: 'backup' },
   agent: { title: 'Your first agent', step: 'agent' },
 }
 
@@ -120,7 +120,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (id !== undefined) {
     const { title, description, doneMeans, list } = draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), begins)
     return {
-      title: title.trim() || (list !== undefined ? 'A list of new issues' : 'A new issue without a title'),
+      title: title.trim() || (list !== undefined ? 'A list of new issues' : 'Untitled issue'),
       words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'),
       at: { screen: '/new' },
     }

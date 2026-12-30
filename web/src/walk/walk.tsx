@@ -143,7 +143,7 @@ function Rail({ here, ...props }: WalkProps & { here: string | undefined }) {
           const words = isStopped ? 'Stopped here'
             : doing === step.id ? 'Working on it…'
             : refused?.step === step.id ? 'Not done'
-            : left.includes(step) ? (left.length === 1 ? 'Last step' : 'Left for you')
+            : left.includes(step) ? (left.length === 1 ? 'Last step' : 'Your next steps')
             : howWords[how]
           return (
             <li key={step.id} aria-current={isHere ? 'step' : undefined} data-how={how}>
@@ -157,9 +157,9 @@ function Rail({ here, ...props }: WalkProps & { here: string | undefined }) {
         })}
       </ol>
       <p>
-        {page.on === 'half' ? 'Half done. Nothing uses it yet.'
+        {page.on === 'half' ? 'Setup incomplete. Nothing uses it yet.'
           : page.on === 'done' ? 'Checked by Nonlinear wherever it can.'
-          : 'Stop anywhere and come back later. Nothing is used until every step has worked.'}
+          : 'You can stop and resume later. Nothing is used until every step succeeds.'}
       </p>
     </nav>
   )

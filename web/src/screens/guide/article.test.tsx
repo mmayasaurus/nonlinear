@@ -39,8 +39,8 @@ test('the panel gives the screen’s own actions first and has a way to search w
   }
   const missing = renderToStaticMarkup(<Screen here={false} />)
   expect(missing).toContain('Search the guide')
-  expect(missing).toContain('no article')
+  expect(missing).toContain('doesn’t have a guide article')
   const panel = renderToStaticMarkup(<Screen here />)
-  expect(panel).toMatch(/On this screen.*Trash.*What you can do here.*Bring something back.*Keys here.*Open the guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
+  expect(panel).toMatch(/About this screen.*Trash.*Actions.*Bring something back.*Keyboard shortcuts.*Open guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
   expect(panel).not.toMatch(/Show me|Ask the guide|<img/)
 })

@@ -104,7 +104,7 @@ export function Folders(props: FoldersProps) {
   useLayoutEffect(() => {
     now.current = open
   })
-  const textOff = off ?? (folder.away ? `Not while the disk “${folder.away.disk}” isn’t here` : folder.write ? undefined : 'First let Nonlinear write here, in the settings of this folder')
+  const textOff = off ?? (folder.away ? `Not while the disk “${folder.away.disk}” isn’t here` : folder.write ? undefined : 'Allow Nonlinear to write to this folder in its settings first')
   const isFolder = open === '' || entry?.kind === 'folder'
   /** The folder that somebody unfolded last. What is wrong with one that is open stands at the right. */
   const [unfolded, setUnfolded] = useState<string | null>(null)
@@ -183,7 +183,7 @@ export function Folders(props: FoldersProps) {
           {isFolder && !isAtChanges && <Button size="snug" href={changesHref}>{CHANGED}</Button>}
           {!folder.away && <ShowInFinder onPress={showInFinder} />}
           <Menu label="More about this folder" width={230} button={<IconButton icon="more" iconSize={18} label="More about this folder" />}>
-            <MenuItem icon="display" href={settingsHref}>Settings of this folder</MenuItem>
+            <MenuItem icon="display" href={settingsHref}>Folder settings</MenuItem>
           </Menu>
         </FolderHead>
         <Panes>
@@ -409,7 +409,7 @@ function OpenedNote({ entry, useNote, usePageVersions, onGone, seen, hrefOf, ...
       returnTo={() => (props.isLeft(path) ? toOpen() : toList())}
       onTrash={async (id) => {
         await props.onTrash(id)
-        toast({ text: `“${page.name}” is in the Mac’s trash`, icon: 'trash' })
+        toast({ text: `“${page.name}” is in your Mac’s Trash`, icon: 'trash' })
         onGone(path)
       }}
     />

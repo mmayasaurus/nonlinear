@@ -86,9 +86,9 @@ const renderInbox = (more: Partial<InboxProps>) =>
   )
 
 test('Mark all as read turns off when nothing is unread and stays on when unread lines exist', () => {
-  expect(renderInbox({ unreadCount: 0 })).toContain('Nothing is unread')
-  expect(renderInbox({ unreadCount: 2 })).not.toContain('Nothing is unread')
-  expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('Nothing is unread')
+  expect(renderInbox({ unreadCount: 0 })).toContain('No unread activity')
+  expect(renderInbox({ unreadCount: 2 })).not.toContain('No unread activity')
+  expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('No unread activity')
 })
 
 test('after an uncertain error, warning on B then C leaves the guard open so confirming C sends once', async () => {

@@ -26,7 +26,7 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
       <Scroller label="Shortcuts" className="shortcuts">
         <header className="shortcuts-head">
           <Heading slot="title">Shortcuts</Heading>
-          <p>Single keys do nothing while you type.</p>
+          <p>Single-key shortcuts are off while you type.</p>
         </header>
         <div className="shortcuts-sides">
           {(['left', 'right'] as const).map((side) => (
@@ -56,8 +56,8 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
         <footer className="shortcuts-guide">
           <Icon name="help" size={20} color="acc" />
           <div className="shortcuts-guide-words">
-            <strong>Looking for how something works?</strong>
-            <span>Open the guide for this screen.</span>
+            <strong>Need help?</strong>
+            <span>Read about this screen in the guide.</span>
           </div>
           <Button
             look="secondary"
@@ -67,7 +67,7 @@ export function Shortcuts({ isOpen, onClose, isThere = () => true, onGuide }: Sh
               onGuide()
             }}
           >
-            Open the guide
+            Open guide
             <Keys press={capsFor('guide')} silent />
           </Button>
         </footer>
