@@ -11,8 +11,9 @@ export interface GoesWith {
   others: number
   /** How many other issues they are about. */
   issues: number
-  /** Some of them surely aren't among the lines that are here. Then nobody may say how many
-      changes there are. */
+  /** `others` is all of them. If not, nobody may say how many changes there are. */
+  isAll: boolean
+  /** Some of them surely aren't among the lines that are here. */
   isCut: boolean
 }
 
@@ -20,7 +21,8 @@ export interface GoesWith {
     them its number, and they stand one after the other. So in the history of everything a call
     is here as a whole if its first line is. In the history of one issue the changes of other
     issues are missing. The server says how many issues those are (`together`), and not how
-    many changes. */
+    many changes, nor whether something else was changed that is no issue. So there nobody can
+    tell that they are all here, and an undo always asks first. */
 export function goingBack(lines: readonly PastLine[], isEverything: boolean): (line: PastLine) => GoesWith {
   const steps = new Map<number, PastLine[]>()
   for (const line of lines) {
@@ -30,22 +32,22 @@ export function goingBack(lines: readonly PastLine[], isEverything: boolean): (l
     else steps.set(line.step, [line])
   }
   return ({ event, step, together, can_undo }) => {
-    if (step === null || !can_undo) return { others: 0, issues: 0, isCut: false }
+    if (step === null || !can_undo) return { others: 0, issues: 0, isAll: true, isCut: false }
     const its = steps.get(step) ?? []
     // What only came along, such as a claim that ended, is no change to take back.
     const others = its.filter((one) => one.can_undo && one.event !== event).length
     const isCut = !its.some((one) => one.event === step) || (!isEverything && together > 0)
-    return { others, issues: together, isCut }
+    return { others, issues: together, isAll: !isCut && isEverything, isCut }
   }
 }
 
-/** Whether an undo of this line takes back more than the line says. */
-export const goesWithOthers = ({ others, isCut }: GoesWith) => others > 0 || isCut
+/** Whether an undo of this line may take back more than the line says. */
+export const goesWithOthers = ({ others, isAll }: GoesWith) => others > 0 || !isAll
 
 /** Whether every change that goes back with this line is among those that are here. */
 export function isAllHere(line: PastLine, lines: readonly PastLine[], goesWith: (line: PastLine) => GoesWith): boolean {
-  const { others, isCut } = goesWith(line)
-  return !isCut && lines.filter((one) => one.step === line.step && one.can_undo).length === others + 1
+  const { others, isAll } = goesWith(line)
+  return isAll && lines.filter((one) => one.step === line.step && one.can_undo).length === others + 1
 }
 
 /** What stands above the issues that several changes are about, or instead of them. `count` is
@@ -123,6 +125,13 @@ const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat',
+}
+
+/** What a line is about, in words: the field that it changed, "priority", and what that is a part
+    of, if it is no issue: "a project". Nothing of what nobody here has words for. */
+export function aboutWhat(what: string): { field: string | undefined; thing: string | undefined } {
+  const [thing = '', deed = ''] = what.split('.')
+  return { field: plain.includes(deed) ? deed : others[deed], thing: things[thing] }
 }
 
 const deeds: Record<string, string> = {

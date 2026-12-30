@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { draftAfter, restAfter, textOf } from './drafts.ts'
+import { draftAfter, leftOf, restAfter, textOf } from './drafts.ts'
 
 test('a draft goes when the server has just what it says', () => {
   expect(draftAfter({ from: '', text: 'first' }, 'first')).toBeNull()
@@ -28,6 +28,13 @@ test('of something new, only the words that were sent go out of the field', () =
   // Whoever changed the beginning keeps all of it.
   const changed = { from: '', text: 'The first, and more' }
   expect(restAfter(changed, 'first')).toBe(changed)
+})
+
+test('only a comment is a thing of its own once it is sent', () => {
+  const now = { from: 'Old', text: 'Mine, and more' }
+  expect(leftOf('comment', now, 'Mine')).toEqual({ from: '', text: ', and more' })
+  expect(leftOf('2', now, 'Mine')).toEqual({ from: 'Mine', text: 'Mine, and more' })
+  expect(leftOf('Title', now, 'Mine, and more')).toBeNull()
 })
 
 test('a field shows the draft, or what stands there', () => {

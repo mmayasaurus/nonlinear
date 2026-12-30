@@ -7,6 +7,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
+import { useFoldersOver } from '../crew/live-folders.tsx'
 import { onHold } from './sort.ts'
 
 // The sidebar and the page share one answer, including checks whose issues haven't arrived yet.
@@ -74,7 +75,7 @@ export function useWhatWaits(): WhatWaits {
   const store = useStore()
   const rows = useRows()
   const drafts = useAllDrafts()
-  const { answer: open, problem: questions } = useAnswer('ask_list', { parts: ['asks', 'crew'] })
+  const { open, problem: questions, folders } = useFoldersOver()
   const { answer: summary, problem: counting } = useSummary()
   // A quiet shift can run out and a sign of life can bring it back without a line in the history.
   const tick = useClock((now) => summary && onHold(summary) ? now : 0)
@@ -114,8 +115,8 @@ export function useWhatWaits(): WhatWaits {
     [toCheck, views],
   )
   const asks = useMemo(
-    () => [...(open ?? []), ...[...over].flatMap(([id, issue]) => overBy(id, views.get(issue), had.get(id)) ?? [])],
-    [open, over, views, had],
+    () => [...(open ?? []), ...folders, ...[...over].flatMap(([id, issue]) => overBy(id, views.get(issue), had.get(id)) ?? [])],
+    [open, folders, over, views, had],
   )
   const problem = questions ?? counting ?? [...views.values()].find((view) => !view.isGone && view.problem !== undefined)?.problem
   return { asks, checks, summary, knowsAll: open !== undefined && [...toCheck, ...over.values()].every(isThere), problem }

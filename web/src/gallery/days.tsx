@@ -22,6 +22,7 @@ export function Days() {
   const [none, setNone] = useState<string | null>(null)
   const [now, setNow] = useState<string | null>(null)
   const [odd, setOdd] = useState<string | null>('2026-02-30')
+  const [back, setBack] = useState<string | null>(null)
   const [open, setOpen] = useState<Range>({ from: '2026-12-01', to: null })
   const [ended, setEnded] = useState<Range>({ from: '2026-12-01', to: '2027-01-08' })
   const [neither, setNeither] = useState<Range>({ from: null, to: null })
@@ -54,6 +55,15 @@ export function Days() {
           onChange={setOdd}
           today={today}
           button={<Button icon="calendar">{odd ?? 'None'}</Button>}
+        />
+        <DayPick
+          label="It comes back"
+          value={back}
+          onChange={setBack}
+          today={today}
+          isLater
+          none="Until somebody writes"
+          button={<Button icon="calendar">{back ?? 'It comes back'}</Button>}
         />
       </Row>
       <Row name="From, to">

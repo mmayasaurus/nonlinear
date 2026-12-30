@@ -726,6 +726,24 @@ test.describe('Waiting on you', () => {
     await expect(message(page, 'It wasn’t taken back.')).toContainText('You closed a notice last.')
   })
 
+  test('a folder stays under Over after an answer and can be answered again', async ({ nonlinear, openWindow }) => {
+    const agent = await nonlinear.asAgent('agent-b')
+    expect(await agent.call({ name_in_folder: { name: 'agent-a', folder: nonlinear.folder } })).toBe('asked')
+    const page = await openWindow({ path: '/waiting' })
+    await expect(number(page)).toHaveText('1')
+    await expect(opened(page)).toContainText('Is this one of your agents?')
+    await opened(page).getByRole('button', { name: /^Yes, that is them/ }).click()
+    await expect(number(page)).toHaveCount(0)
+    await expect(opened(page)).toContainText('You answered')
+    await expect(list(page)).toContainText('Over')
+    await away(page)
+    await button(page, 'Answer it again').click()
+    await away(page)
+    await opened(page).getByRole('button', { name: /^No/ }).click()
+    await expect.poll(() => nonlinear.call({ window: 'name_folders' })).toMatchObject({ folders: [{ counts: false }] })
+    await expect(opened(page)).toContainText('“No”')
+  })
+
   test('the limit follows questions and shifts, and ⌘Z puts it back after it is lifted', async ({ nonlinear, openWindow }) => {
     const issue = await file(nonlinear.call, 'Dye the wool')
     const agent = await nonlinear.asAgent('agent-a')

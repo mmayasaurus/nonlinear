@@ -103,6 +103,19 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "draft": key, "now": now }),
                 nothing_done: false,
             },
+            // An answer that is older than the one that is there. Whoever answers again says that
+            // they have seen this one.
+            CoreError::AnsweredSince {
+                folder,
+                counts,
+                answered_at,
+            } => Refusal {
+                status: StatusCode::CONFLICT,
+                stand_down: None,
+                message: words,
+                detail: json!({ "folder": folder, "counts": counts, "answered_at": answered_at }),
+                nothing_done: false,
+            },
             // Nobody has to stand down. Whoever asked looks at what is there, and decides.
             // `changed` says which thing of the call it was, as the call named it. Not to be
             // taken for the list of the same name that an undo is refused with: that one has

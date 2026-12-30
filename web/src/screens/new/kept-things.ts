@@ -61,7 +61,7 @@ export interface Said {
   isGone?: true
 }
 
-type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
+type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'>
 
 /** Names of drafts that are no fields, and what stands before "TST-14". The third part says
     whether the issue page has a place to show the words (its own field, or "You were writing"

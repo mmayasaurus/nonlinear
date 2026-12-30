@@ -36,6 +36,20 @@ test('each key does what the list says, in the place that it belongs to', () => 
   }
 })
 
+test('in Triage the four keys are answers, and nowhere else', () => {
+  for (const [key, what] of [['1', 'take'], ['2', 'decline'], ['3', 'duplicate'], ['h', 'put-away']] as const) {
+    expect(does(key, at('triage')), key).toBe(what)
+    for (const where of ['page', 'list', 'issue', 'moving'] as const) expect(does(key, at(where)), `${where} ${key}`).toBeUndefined()
+    // Held down it answers once, and in a field it is a letter.
+    expect(readKey({ ...press(key), repeat: true }, at('triage')), key).toEqual({})
+    expect(readKey(press(key), at('triage', { isTyping: true })), key).toEqual({})
+  }
+  // On some keyboards a digit needs Shift.
+  expect(does('⇧1', at('triage'))).toBe('take')
+  // What an issue has on its own page isn't changed from here.
+  for (const key of ['s', 'p', 'l', 'a', 'x']) expect(does(key, at('triage')), key).toBeUndefined()
+})
+
 test('while a card is picked up, the arrows move it and no letter changes anything', () => {
   expect(does('ArrowLeft', at('moving'))).toBe('move-left')
   expect(does('ArrowUp', at('moving'))).toBe('move-up')

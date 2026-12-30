@@ -22,7 +22,7 @@ interface ListProps extends RowsProps {
     thousands. The heads of the groups are lines of the same list: an issue that goes to
     another group stays the same element then, and keeps the focus. */
 export function IssueList({ label, ...props }: ListProps) {
-  const { groups, chosen, known, today, estimates } = props
+  const { groups, chosen, known, today, snoozing, estimates } = props
   const { around, list } = useRows(props)
   const lines = useMemo(
     () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...group.rows])),
@@ -33,7 +33,7 @@ export function IssueList({ label, ...props }: ListProps) {
       <div className="issue-list-around" {...around}>
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, estimates]} {...list}>
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates]} {...list}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} isDisabled textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
@@ -41,7 +41,7 @@ export function IssueList({ label, ...props }: ListProps) {
                   {estimates && <GroupSum group={line} of={estimates.of} />}
                 </GridListItem>
               ) : (
-                <GridListItem id={line.id} textValue={rowSaid(line, known, today) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id)) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
                 </GridListItem>
               )

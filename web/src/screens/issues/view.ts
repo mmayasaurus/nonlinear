@@ -47,6 +47,8 @@ export interface View {
   show: readonly Show[]
   finished: 'none' | '2 weeks' | 'all'
   layout: 'list' | 'board'
+  /** What is put away. Without a word it is out of sight, as with `hide`. */
+  snoozed?: 'hide' | 'show' | 'only'
 }
 
 export const usualView: View = {

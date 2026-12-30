@@ -1,0 +1,108 @@
+@layer screens {
+  .reactions {
+    margin-top: 9px;
+
+    > ul {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+
+      > li:focus-visible {
+        border-radius: 14px;
+      }
+    }
+    .icon-button {
+      width: 40px !important;
+      height: 28px !important;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+  }
+
+  .reaction {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 28px;
+    border: 1px solid var(--acc);
+    border-radius: 14px;
+    background: var(--soft);
+    --ko: var(--soft);
+    font-size: 15px;
+    line-height: 1;
+
+    &[data-hovered] {
+      background: var(--sel);
+    }
+    &[data-pending] {
+      opacity: 0.55;
+    }
+  }
+
+  .reaction-picks {
+    padding: 8px 0 0;
+
+    .pop-search {
+      height: 36px;
+      margin: 7px 8px 0;
+      padding: 0 10px;
+      border: 1px solid var(--acc);
+      border-radius: 8px;
+
+      > .mark {
+        width: 16px;
+        height: 16px;
+      }
+      input {
+        font-size: 14px;
+      }
+    }
+    .pop-lines {
+      max-height: 240px;
+    }
+    .pop-line .reaction-enter {
+      visibility: hidden;
+    }
+    .pop-line[data-focused] .reaction-enter {
+      visibility: visible;
+    }
+    .pop-foot {
+      margin: 0 9px;
+      padding: 9px 6px 11px;
+    }
+  }
+  .reaction-near {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding: 0 8px;
+  }
+  .reaction-pick {
+    display: grid;
+    place-items: center;
+    height: 42px;
+    border-radius: 9px;
+    font-size: 24px;
+    line-height: 1;
+    outline: none;
+
+    &[data-hovered] {
+      background: var(--sel);
+    }
+    /* That it is there already shows by its edge as well. */
+    &[data-selected] {
+      background: var(--soft);
+      box-shadow: inset 0 0 0 1px var(--acc);
+    }
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .reaction-found {
+    width: 26px;
+    font-size: 21px;
+    line-height: 1;
+    text-align: center;
+  }
+}
