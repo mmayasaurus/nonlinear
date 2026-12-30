@@ -47,6 +47,15 @@ fn the_script_asks_with_an_event_and_takes_no_words_from_anybody() {
 
 #[test]
 fn all_windows_have_to_be_done_and_one_that_needs_somebody_ends_the_waiting() {
+    let windows = [
+        ("copy-1", Said::Done),
+        ("page-2", Said::Done),
+        ("practice-3", Said::NeedsYou),
+    ];
+    let asked = windows
+        .into_iter()
+        .filter(|(label, _)| crate::pages::can_edit(label));
+    assert_eq!(all(asked.map(|(_, answer)| Some(answer))), All::NeedsYou);
     let (done, saving, needs) = (Some(Said::Done), Some(Said::Saving), Some(Said::NeedsYou));
     assert_eq!(all([]), All::Done);
     assert_eq!(all([done, done]), All::Done);

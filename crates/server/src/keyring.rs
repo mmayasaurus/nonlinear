@@ -6,6 +6,7 @@ use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_core::{
@@ -40,7 +41,7 @@ pub(crate) struct KeyRing {
     crew: Mutex<Crew>,
     /// Whether the crew's keys open anything. In a backup that is looked into they don't:
     /// that is for the owner alone, and the database there still knows every agent's key.
-    crew_gets_in: bool,
+    crew_gets_in: AtomicBool,
 }
 
 /// The crew's keys, and whether `keys.json` says the same.
@@ -78,7 +79,7 @@ impl KeyRing {
                 owner: None,
                 read: None,
                 crew: Mutex::default(),
-                crew_gets_in: false,
+                crew_gets_in: AtomicBool::new(false),
             });
         }
         let dir = store.dir();
@@ -89,6 +90,22 @@ impl KeyRing {
             None | Some(CopyKind::Test) => Some(single(store, OWNER, "nlo_", log)?),
             Some(CopyKind::Everyday | CopyKind::Backup { .. } | CopyKind::Practice { .. }) => None,
         };
+        if matches!(copy, Some(CopyKind::Practice { .. })) {
+            // A copy never accepts a key left by another board, even in a copied file.
+            let read = new_key("nlr_")?;
+            write_private(store, READ, read.as_bytes()).map_err(|why| cant_start(READ, &why))?;
+            let ring = KeyRing {
+                window: window_key,
+                owner: None,
+                read: Some(key_hash(&read)),
+                crew: Mutex::default(),
+                crew_gets_in: AtomicBool::new(false),
+            };
+            if crate::practice::note(dir)?.is_some_and(|note| note.agents) {
+                ring.practice_agents(store, true)?;
+            }
+            return Ok(ring);
+        }
         let read = single(store, READ, "nlr_", log)?;
         let found = crew_file(dir, log)?;
         let mut crew = Crew::default();
@@ -113,8 +130,18 @@ impl KeyRing {
             owner: owner.as_deref().map(key_hash),
             read: Some(key_hash(&read)),
             crew: Mutex::new(crew),
-            crew_gets_in: true,
+            crew_gets_in: AtomicBool::new(true),
         })
+    }
+
+    pub(crate) fn practice_agents(&self, store: &Store, on: bool) -> Result<(), CoreError> {
+        let mut crew = self.crew();
+        *crew = Crew::default();
+        if on {
+            save(store, &mut crew).map_err(|why| cant_start(CREW, &why))?;
+        }
+        self.crew_gets_in.store(on, Ordering::Release);
+        Ok(())
     }
 
     /// Whose key this is. All of them are compared, whichever it turns out to be.
@@ -134,7 +161,7 @@ impl KeyRing {
         if read {
             return Ok(Some(Caller::ReadOnly));
         }
-        if !self.crew_gets_in {
+        if !self.crew_gets_in.load(Ordering::Acquire) {
             return Ok(None);
         }
         if let Some(id) = crew? {
@@ -281,6 +308,9 @@ impl KeyRing {
         change: impl FnOnce(&mut BTreeMap<i64, String>) -> Result<T, CoreError>,
     ) -> Result<T, CoreError> {
         let mut crew = self.crew();
+        if !self.crew_gets_in.load(Ordering::Acquire) {
+            return change(&mut BTreeMap::new());
+        }
         if crew.owed {
             save(store, &mut crew).map_err(|why| {
                 CoreError::Internal(format!(
@@ -466,7 +496,10 @@ fn write_private(store: &Store, name: &str, bytes: &[u8]) -> Result<(), Unsaved>
     if let Some(moved) = store.moved() {
         return Err(Unsaved::Moved(moved));
     }
-    let dir = store.dir();
+    write_in(store.dir(), name, bytes).map_err(Into::into)
+}
+
+pub(crate) fn write_in(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let mut file = tempfile::Builder::new()
         .prefix(&unfinished(name))
         .rand_bytes(RANDOM)

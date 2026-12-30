@@ -269,6 +269,18 @@ for (const font of ['lexend', 'shantell-sans']) {
       await page.keyboard.press('Escape')
       await expect(page.locator('.veil')).toHaveCount(0)
     }
+    // Only the account list scrolls. With three accounts even the last line is in sight.
+    const url = new URL(page.url())
+    url.search = new URLSearchParams({ only: 'prefs', show: 'StartAccounts', font }).toString()
+    if (font === 'shantell-sans') url.searchParams.set('many', '')
+    await page.goto(url.href)
+    const list = page.locator('.start-accounts')
+    await expect(list).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await expectNothingCutOff(page)
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeInViewport({ ratio: 1 })
+    expect(await list.evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(url.searchParams.has('many'))
+    expect(await page.locator('.start-scroll').evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(false)
   })
 }
 

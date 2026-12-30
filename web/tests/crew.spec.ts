@@ -83,6 +83,7 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
   ['the menu', 'crew', (page) => press(page, 'More about agent-c')],
   ['retiring', 'crew', (page) => choose(page, 'agent-c', 'Retire…')],
   ['signing on', 'crew', (page) => choose(page, 'agent-a', 'Show how to sign on')],
+  ['signing on before the link is made', 'crew', (page) => choose(page, 'agent-a', 'Show how to sign on'), { 'no-link': '1' }],
   ['signing on with a folder of its own', 'crew', (page) => choose(page, 'agent-g', 'Show how to sign on')],
   ['adding an account', 'accounts', (page) => press(page, 'Add an account')],
   ['adding hooks', 'hooks', (page) => press(page, 'Add hooks… Codex, in Terminal')],
@@ -629,6 +630,15 @@ test('how to sign on: one text to paste, or a command first if the account has a
   await press(page, 'Copy the message')
   await expect(page.getByRole('alert')).toHaveText('It couldn’t be copied. Select the text and press ⌘C.')
   await expect(button(page, 'Copy the message')).toBeVisible()
+
+  // Whoever left the first agent for later was never asked about the link, and none of this works without it.
+  await open(page, 'crew', { 'no-link': '1' })
+  await choose(page, 'agent-a', 'Show how to sign on')
+  await expect(dialog(page)).toContainText('It isn’t set up on this Mac yet.')
+  await button(page, 'Link non').press('Enter')
+  await expect(button(page, 'Link non')).toBeHidden()
+  await expect(dialog(page).locator('.agent-sign-on')).toBeFocused()
+  await page.keyboard.press('Escape')
 
   // Its account isn't known here. An ordinary session would run on another one, so there is no text.
   await open(page, 'crew', { lost: '1' })

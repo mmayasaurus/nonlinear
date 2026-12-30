@@ -6,6 +6,7 @@ import { Backups, type BackupsProps } from '../screens/backups/backups.tsx'
 import { CopyBar } from '../screens/backups/copy-bar.tsx'
 import { GoBack, type GoBackProps } from '../screens/backups/go-back.tsx'
 import { KeptCopies } from '../screens/backups/kept-copies.tsx'
+import { AccountAdd, isWritingAnAccount } from '../screens/crew/account-add.tsx'
 import { History } from '../screens/history/history.tsx'
 import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged } from '../screens/history/undo-changed.tsx'
@@ -13,6 +14,7 @@ import { Preferences, type MacNotices } from '../screens/preferences/general.tsx
 import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
+import type { AccountView } from '../wire/AccountView.ts'
 import type { ChangedSince } from '../wire/ChangedSince.ts'
 import type { Holds } from '../wire/Holds.ts'
 import type { Trash as InTrash } from '../wire/Trash.ts'
@@ -20,12 +22,12 @@ import type { TrashItem } from '../wire/TrashItem.ts'
 import { Trash, TrashEmpty } from '../screens/trash/trash.tsx'
 import type { DraftQuestion } from '../screens/trash/thrown.ts'
 import {
+  StartAccounts,
   StartAgent,
   StartBackup,
   StartTeam,
   StartYou,
   type ChosenFolder,
-  type FoundProgram,
   type StartAgentProps,
   type StartTeamProps,
   type StartYouProps,
@@ -33,7 +35,10 @@ import {
 import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { CopyKind } from '../wire/CopyKind.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
+import { accounts as samples } from './crew-samples.ts'
+import { useMadeUpDrafts } from './lead-server.ts'
 import { NamesPage } from './part.tsx'
+import { PracticeExample, practicePages } from './practice.tsx'
 import './prefs.css'
 
 // Preferences, backups, history, trash and the first start, with made-up things in them.
@@ -203,11 +208,8 @@ const inTrash: InTrash = {
 /** What the made-up server says with `&refuses`. */
 const noRoom = 'There is no room on the disk to do this safely. Free up some space, then try again.'
 
-const programs: FoundProgram[] = [
-  { id: 'claude', name: 'Claude', state: 'plan' },
-  { id: 'codex', name: 'Codex', state: 'signed_out' },
-  { id: 'antigravity', name: 'Gemini', state: 'missing' },
-]
+const accounts = samples.slice(0, 3).map((one): AccountView => one.program === 'codex' ? { ...one, signed_in: 'no' } : one)
+const missing = accounts.map((one) => ({ ...one, installed: false }))
 const quiet = { isGoing: false, error: null }
 const goesOn = (what: unknown) => {
   note('go', what)
@@ -216,6 +218,10 @@ const goesOn = (what: unknown) => {
 const leaves = say('It would go on without this.')
 
 const screens: Record<string, () => ReactElement> = {
+  PracticeFind: () => <General mac="allowed" practice />,
+  ...Object.fromEntries(practicePages.map((name) => ['Practice' + name, function Example() {
+    return <Around><PracticeExample page={name.replace(/Small$|Dark$/, '')} off={useAway()} /></Around>
+  }])),
   Preferences: () => <General mac="allowed" />,
   PreferencesOff: () => <General mac="off" />,
   PreferencesUnasked: () => <General mac="unasked" />,
@@ -393,18 +399,23 @@ const screens: Record<string, () => ReactElement> = {
   ),
   StartBackup: () => <Second cloud="on" />,
   StartBackupFolder: () => <Second cloud="unknown" />,
-  StartAgent: () => <FirstAgent {...quiet} programs={programs} nonAt={null} onGo={goesOn} onLater={leaves} />,
+  StartAccounts: () => <FirstAccounts />,
+  StartAccountsSigningIn: () => <FirstAccounts signingIn="Codex" />,
+  StartAccountsNone: () => <FirstAccounts found={missing} />,
+  StartAccountsLooking: () => <FirstAccounts looking />,
+  StartAgent: () => <FirstAgent {...quiet} accounts={accounts} nonAt={null} onGo={goesOn} onLater={leaves} />,
   StartAgentLate: () => <Late />,
-  StartNon: () => <FirstAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
+  StartNon: () => <FirstAgent {...quiet} accounts={accounts} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
-  BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
+  BarPractice: () => <Copy copy={{ practice: { filled: 'linear', since: now - 5 * HOUR } }} />,
 }
 
 /** What the address asks for: `&theme=` and `&mode=`. */
-const askedMode = asked.get('mode')
+const askedMode = asked.get('show')?.endsWith('Dark') && asked.get('show')?.startsWith('Practice') ? 'dark' : asked.get('mode')
 const shownLook: Look = {
   ...usualLook,
   theme: asked.get('theme') ?? usualLook.theme,
+  font: asked.get('font') ?? usualLook.font,
   mode: askedMode === 'light' || askedMode === 'dark' ? askedMode : 'mac',
 }
 /** What somebody picked on the page of the look, for the whole gallery. */
@@ -610,6 +621,60 @@ function Team(props: Omit<StartTeamProps, 'name' | 'onName' | 'prefix' | 'onPref
   const [prefix, setPrefix] = useState<string | null>(null)
   return <Alone><StartTeam {...props} name={name} onName={setName} prefix={prefix} onPrefix={setPrefix} /></Alone>
 }
+function FirstAccounts({ found = accounts, signingIn, looking = false, onChange, ...rest }: {
+  found?: AccountView[]
+  onChange?: (next: AccountView[]) => void
+  signingIn?: string
+  looking?: boolean
+  isGoing?: boolean
+  error?: string | null
+  onGo?: () => void
+  onLater?: () => void
+}) {
+  const [known, setKnown] = useState(() => asked.has('many')
+    ? Array.from({ length: 7 }, () => found).flat().map((one, id) => ({ ...one, id, label: `Account ${String(id + 1)}` }))
+    : found)
+  const [open, setOpen] = useState(signingIn)
+  const [adding, setAdding] = useState(false)
+  const writing = useMadeUpDrafts()
+  return (
+    <Alone>
+      <StartAccounts
+        {...quiet}
+        onGo={() => { goesOn('accounts') }}
+        onLater={leaves}
+        {...rest}
+        accounts={looking ? undefined : known}
+        signingIn={open ? [open] : []}
+        onSignIn={({ label }) => { setOpen(label) }}
+        onNeverMind={() => { setOpen(undefined) }}
+        onAskAgain={() => { note('ask again') }}
+        addOff={looking ? 'Not before your AI programs have answered' : undefined}
+        isWriting={isWritingAnAccount(writing.drafts)}
+        onAdd={() => { setAdding(true) }}
+      />
+      {adding && (
+        <AccountAdd
+          accounts={known}
+          usual={[]}
+          writing={writing}
+          onClose={() => { setAdding(false) }}
+          onAdd={({ label, program, own_key }, then) => {
+            const sample = samples.find((one) => one.program === program && one.own_key === own_key)
+            if (!sample) return
+            const next: AccountView[] = [...known, { ...sample, id: known.length + 1, label, signed_in: 'no', own_folder: true }]
+            setKnown(next)
+            onChange?.(next)
+            if (!own_key) setOpen(label)
+            then()
+            setAdding(false)
+          }}
+        />
+      )}
+    </Alone>
+  )
+}
+
 function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
   const [name, setName] = useState('')
   return <Alone><StartAgent {...props} name={name} onName={setName} /></Alone>
@@ -617,17 +682,18 @@ function FirstAgent(props: Omit<StartAgentProps, 'name' | 'onName'>) {
 
 /** The last step, before it is known which AI programs are on this Mac. */
 function Late() {
-  const [found, setFound] = useState<FoundProgram[]>([])
+  const [found, setFound] = useState<AccountView[]>()
   useSaid('programs-found', () => {
-    setFound(programs)
+    setFound(accounts)
   })
-  return <FirstAgent {...quiet} programs={found} nonAt={null} onGo={goesOn} onLater={leaves} />
+  return <FirstAgent {...quiet} accounts={found} nonAt={null} onGo={goesOn} onLater={leaves} />
 }
 
-/** All four steps, one after the other, as the window shows them. `&step=2` begins with the
+/** All five steps, one after the other, as the window shows them. `&step=2` begins with the
     third one, and `&non` offers the link for the command too. */
 function Start() {
   const [step, setStep] = useState(Number(asked.get('step') ?? '0'))
+  const [known, setKnown] = useState(accounts)
   const [error, setError] = useState<string | null>(null)
   const [isGoing, setIsGoing] = useState(false)
   const [folder, setFolder] = useState<ChosenFolder | null>(null)
@@ -666,7 +732,8 @@ function Start() {
     )
   }
   const nonAt = asked.has('non') ? '~/.local/bin/non' : null
-  if (step === 3) return <FirstAgent {...all} programs={programs} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
+  if (step === 3) return <FirstAccounts {...all} found={known} onChange={setKnown} onGo={go('accounts')} onLater={later('no accounts')} />
+  if (step === 4) return <FirstAgent {...all} accounts={known} nonAt={nonAt} onGo={go('agent')} onLater={later('no agent')} />
   return <Around />
 }
 
@@ -963,7 +1030,7 @@ function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'sin
 /** Whether what was changed in Preferences has arrived: `&saving=failed`. */
 const saving = asked.get('saving') === 'failed' ? 'failed' : 'saved'
 
-function General({ mac: first }: { mac: MacNotices }) {
+function General({ mac: first, practice = false }: { mac: MacNotices; practice?: boolean }) {
   const off = useAway()
   // The Mac allows notices from some moment on. A test says when.
   const [mac, setMac] = useState(first)
@@ -1002,6 +1069,7 @@ function General({ mac: first }: { mac: MacNotices }) {
   return (
     <Around>
       <Preferences
+        practice={practice && <PracticeExample page="Find" off={off} />}
         saving={saving}
         name={{
           value: draft ?? name,

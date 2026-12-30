@@ -17,7 +17,7 @@ import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { RetiredView } from '../../wire/RetiredView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { No } from './no.tsx'
-import { HowItRuns, stateOf } from './account-state.tsx'
+import { accountChoice, HowItRuns } from './account-state.tsx'
 import { agentDraft, asItWas, isLimited, kindOfPart, NO_ACCOUNT, shownOf, standsAs, teamsDraft, toSend, unwritten, WRITTEN, type FormPart } from './agent-draft.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import { nameTrouble } from './words.ts'
@@ -188,11 +188,6 @@ function Form(props: AgentFormProps) {
   ) : was ? undefined : (
     'You can change all of this later.'
   )
-  const choices = accounts.map((one) => {
-    const { is, words } = stateOf(one)
-    const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
-    return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
-  })
   const unknown = shown.account !== null && shown.account !== NO_ACCOUNT && !account
     ? [{ id: shown.account, name: shown.account, ...(known && { note: 'Nonlinear doesn’t know this account' }) }]
     : []
@@ -237,7 +232,7 @@ function Form(props: AgentFormProps) {
             showLabel
             look="field"
             none="Choose an account"
-            choices={[...choices, ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
+            choices={[...accounts.map(accountChoice), ...unknown, { id: NO_ACCOUNT, name: 'No account yet', note: 'It can’t start before it has one' }]}
             value={shown.account}
             onChange={(label) => { write('account', label) }}
             error={known && shown.account !== null && !isKnown && !hasIt && 'Nonlinear doesn’t know this account. Choose another.'}

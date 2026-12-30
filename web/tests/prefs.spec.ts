@@ -95,7 +95,7 @@ const pages = [
   'PreferencesOff', 'PreferencesUnasked',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'BackupsCopyFailed', 'LookInside', 'BarTest', 'BarPractice',
   'HistorySteps', 'HistoryOneSteps', 'HistoryLoading', 'TrashNothing',
-  'StartTeamRefused', 'StartBackupFolder', 'StartNon',
+  'StartTeamRefused', 'StartBackupFolder', 'StartAccounts', 'StartAccountsSigningIn', 'StartAccountsLooking', 'StartNon',
 ]
 const dialogs = [
   'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackUnknown', 'GoBackFailed', 'KeptCopies',
@@ -1056,7 +1056,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.type(' Owner ')
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual(['go "Owner"'])
-  for (const show of ['StartTeam', 'StartBackup', 'StartAgent']) {
+  for (const show of ['StartTeam', 'StartBackup', 'StartAccountsNone', 'StartAgent']) {
     await open(page, show)
     await page.getByRole('button', { name: 'Do this later' }).click()
     await expect(page.getByText('It would go on without this.')).toBeVisible()
@@ -1105,7 +1105,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await button(page, 'Choose another folder…').press('Enter')
   await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
   expect((await asked(page)).slice(1)).toEqual(['choose folder', 'backup {"folder":"/Volumes/Copies/Nonlinear"}'])
-  await openStill(page, 'Start', { step: '3', non: '', wait: '200' })
+  await openStill(page, 'Start', { step: '4', non: '', wait: '200' })
   await page.keyboard.type('agent-a')
   await page.keyboard.press('Enter')
   const link = page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ })
@@ -1209,14 +1209,14 @@ test('a second folder is what was picked: chosen before it is used, warned about
   await expect(button(page, 'Use this folder')).toBeVisible()
 })
 
-test('the first agent is the one that was put together: its name, its face, its AI, and the link for non only if wanted', async ({ page }) => {
+test('the first agent is the one that was put together: its name, its face, its account, and the link for non only if wanted', async ({ page }) => {
   await open(page, 'StartNon')
   await expect(page.getByRole('button', { name: 'Add this agent' })).toBeDisabled()
   await page.keyboard.type('agent-a')
   await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
   await page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ }).press('Space')
   await page.getByRole('button', { name: 'Add agent-a' }).click()
-  expect(await asked(page)).toEqual(['go {"name":"agent-a","face":"sheep-brown","program":"claude","linkNon":false}'])
+  expect(await asked(page)).toEqual(['go {"name":"agent-a","face":"sheep-brown","account":"Claude, account 1","linkNon":false}'])
 
   // The programs on this Mac are found a moment after the step is there. The best is picked then.
   await open(page, 'StartAgentLate')
@@ -1224,7 +1224,7 @@ test('the first agent is the one that was put together: its name, its face, its 
   await expect(page.getByRole('button', { name: 'Add agent-b' })).toBeDisabled()
   await page.evaluate(() => window.dispatchEvent(new Event('programs-found')))
   await page.getByRole('button', { name: 'Add agent-b' }).click()
-  expect(await asked(page)).toEqual(['go {"name":"agent-b","face":"sheep-white","program":"claude","linkNon":false}'])
+  expect(await asked(page)).toEqual(['go {"name":"agent-b","face":"sheep-white","account":"Claude, account 1","linkNon":false}'])
 })
 
 test('long names and titles leave everything in its place in the smallest window', async ({ page }) => {
@@ -1280,13 +1280,15 @@ for (const gap of gaps) {
     await pointAtEnd(page, 'Do this later', 'right')
     await twice(page, gap)
     await page.clock.runFor(110)
-    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect((await asked(page)).slice(2)).toEqual(['no backup'])
 
     // Whoever has moved the pointer means what it is on now.
     await pointAt(page, button(page, 'Do this later'))
     await press(page)
-    expect((await asked(page)).slice(3)).toEqual(['no agent'])
+    expect((await asked(page)).slice(3)).toEqual(['no accounts'])
+    await page.clock.runFor(110)
+    await expect(heading(page, 'Your first agent')).toBeVisible()
 
     // Under its left end lies the button of the next step that turns something on.
     await openStill(page, 'Start', { wait: '100' })

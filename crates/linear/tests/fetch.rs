@@ -65,6 +65,7 @@ fn nothing_but_queries_is_ever_sent() {
     .unwrap();
     let raw = Memory::default();
     let linear = server.linear();
+    linear.check_key().unwrap();
     let fetched = copy(&linear, &raw).unwrap();
     let b = nonlinear_core::testing::Bench::empty();
     let translated =

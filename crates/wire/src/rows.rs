@@ -276,6 +276,7 @@ pub enum CopyKind {
     /// One to try things out in, made at this time.
     Practice {
         since: Ms,
+        filled: crate::PracticeFrom,
     },
 }
 

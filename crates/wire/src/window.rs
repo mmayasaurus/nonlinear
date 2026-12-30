@@ -37,7 +37,9 @@ pub enum WindowOp {
     /// Answers `Basics`.
     Basics,
     /// Up to 500 issues that name this one, with tied issues first.
-    NamedIn { id: String },
+    NamedIn {
+        id: String,
+    },
     /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
     /// `before` is the number of an event. 1,000 at most. `by` says whose lines are wanted,
     /// and `limit` counts those only. Without it they are everybody's.
@@ -50,13 +52,19 @@ pub enum WindowOp {
     },
     /// Answers a `CanGoBack`, with `limit` lines at most: what of the owner's changes can still be
     /// taken back.
-    CanGoBack { limit: u32 },
+    CanGoBack {
+        limit: u32,
+    },
     /// One `HistoryLine` with its texts whole. Ask only when somebody wants to compare them.
-    HistoryTexts { event: i64 },
+    HistoryTexts {
+        event: i64,
+    },
     /// Whether the event the window saw before a restart still has the same time and kind.
     HasEvent(Newest),
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.
-    ChangesSince { at: i64 },
+    ChangesSince {
+        at: i64,
+    },
     // ---- What the screens read beside the rows ----
     /// Answers a `BrainPage`, the newest lines first: the shared brain as it counts in the
     /// project with this number. Those are the lines of the project itself, those of its
@@ -84,16 +92,25 @@ pub enum WindowOp {
         parent: Option<String>,
     },
     /// Answers a list of `ListPreview`, including ticked lines. Nothing is filed.
-    ReadList { team: String, text: String },
+    ReadList {
+        team: String,
+        text: String,
+    },
     /// Answers a list of `MadeIssue`: what the owner's requests with these numbers filed, in the
     /// order in which it was filed, also after their answers were forgotten. Empty if they filed
     /// nothing. 1,000 numbers at most.
-    MadeBy { requests: Vec<Uuid> },
+    MadeBy {
+        requests: Vec<Uuid>,
+    },
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
-    TimeSpent { id: String },
+    TimeSpent {
+        id: String,
+    },
     /// Each status number and the total milliseconds spent in it, across visits.
-    InStatuses { id: String },
+    InStatuses {
+        id: String,
+    },
     /// Answers an issue as Markdown, for somebody who pastes it somewhere: the text that
     /// `non view` prints for the owner, with the times in this Mac's time zone, with every
     /// comment in the order in which they were written, and without the lines that name a
@@ -103,11 +120,15 @@ pub enum WindowOp {
     /// itself says names the issue in `Changes` when it changes. But the text also has what
     /// other things are called today: a status, a label, somebody of the crew, and the
     /// issues that it is tied to. Those change without this issue being named.
-    AsText { id: String },
+    AsText {
+        id: String,
+    },
     /// Answers `InSettings`: how many issues each status and each label has of the team with
     /// this prefix, and what its labels mean. Any change to an issue can change it, and so
     /// can one that names the parts `teams` or `labels`.
-    InSettings { team: String },
+    InSettings {
+        team: String,
+    },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
@@ -129,10 +150,16 @@ pub enum WindowOp {
     /// chooses with `SetPref`. Each `mac_notices.<kind>` holds `true` or `false`.
     MacNotices,
     /// What joining the label `from` into the label `into` would do. Answers `Joining`.
-    BeforeJoin { from: i64, into: i64 },
+    BeforeJoin {
+        from: i64,
+        into: i64,
+    },
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a
     /// draft: that is kept with `SetDraft`.
-    SetPref { key: String, value: Value },
+    SetPref {
+        key: String,
+        value: Value,
+    },
     /// Keeps a draft: a text that the owner has begun, under a name that begins with `draft.`.
     /// With `null` it is put away. `there` is the text of the draft that the window believes
     /// is kept under that name by now, or `null` for none, as an edit says `from`. If
@@ -151,12 +178,16 @@ pub enum WindowOp {
     Drafts,
     /// The same of the drafts with these names, as `Changes` gives them. One that isn't in
     /// the answer is no more. 1,000 at most.
-    DraftsNamed { keys: Vec<String> },
+    DraftsNamed {
+        keys: Vec<String>,
+    },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
     /// `CrewMember`, by name, each with what it has and checks now.
     Crew,
     /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
-    WorkOf { crew: i64 },
+    WorkOf {
+        crew: i64,
+    },
     /// Asks each AI program how it is signed in, four at a time. That can take a few seconds,
     /// and longer with many accounts of a program that hangs. Answers `Accounts`.
     Accounts,
@@ -194,7 +225,9 @@ pub enum WindowOp {
     NameFolders,
     /// Whether the owner is asked before a name counts that stands in the file of a new folder.
     /// On until they turn it off. Then the open questions close, and such a name counts at once.
-    AskAboutFolders { on: bool },
+    AskAboutFolders {
+        on: bool,
+    },
     /// Whether the name in the file of a folder counts, by the number of the `NameFolder`. It
     /// answers the question, or gives it another answer. For who starts from now on: whoever is
     /// on shift stays there. `seen` is the `answered_at` of the `NameFolder` that the window
@@ -209,7 +242,10 @@ pub enum WindowOp {
     /// The files that hooks can be in. Answers a list of `HookPlace`.
     Hooks,
     /// Looks what would change in one of them. Answers a `HookChange`.
-    HookChange { place: String, does: HookDoes },
+    HookChange {
+        place: String,
+        does: HookDoes,
+    },
     /// Changes it, after the owner has seen the lines and said yes. `seen` is that of the
     /// `HookChange`. Ask for `Hooks` again after it worked too, and show what that says: a
     /// program that read its settings before the change, and writes them after it, undoes it.
@@ -220,7 +256,9 @@ pub enum WindowOp {
     },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
-    PickFolder { why: String },
+    PickFolder {
+        why: String,
+    },
     /// Lets the owner save a copy of an attachment, by its number. Without a version it is
     /// the newest one. Answers where it is now, or `null` if they didn't save it. With
     /// `as_it_is`, saves a damaged file as it currently is on disk instead of refusing.
@@ -231,7 +269,9 @@ pub enum WindowOp {
         as_it_is: bool,
     },
     /// Opens an `http` or `https` address in the owner's browser.
-    OpenLink { url: String },
+    OpenLink {
+        url: String,
+    },
     /// Opens a copy of an attachment in the program that the Mac chooses. Refused for
     /// every file that isn't surely a picture, a PDF, plain text, a sound or a video. With
     /// `as_it_is`, opens a damaged file as it currently is on disk if its kind is still safe.
@@ -251,9 +291,53 @@ pub enum WindowOp {
     },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
-    NewWindow { address: String },
+    NewWindow {
+        address: String,
+    },
+    /// Asks in the Mac's own window. Answers `LinearKey`, or null on Cancel.
+    /// On refusal, `detail.theirs` is outside text from Linear.
+    AskLinearKey,
+    /// Answers `LinearKey`, or null if there is none.
+    LinearKey,
+    /// Takes the key out of the Keychain. Answers null.
+    ForgetLinearKey,
+    /// PracticeLook, or null if there is no copy.
+    PracticeLook,
+    PracticeOpen,
+    PracticeThrowAway {
+        since: crate::Ms,
+    },
+    PracticeAgents {
+        since: crate::Ms,
+        on: bool,
+    },
+    /// Send a stopped, unfinished copy to the Trash.
+    PracticeDiscard,
+    /// Save the comparison through the Mac's dialog. False on Cancel.
+    PracticeSaveReport {
+        since: crate::Ms,
+    },
+    /// Linear's address for a local issue such as TST-1, or null.
+    PracticeIssueUrl {
+        id: String,
+    },
+    /// Linear's teams with their issue counts. All names come from outside.
+    PracticeTeams,
+    /// Since is null for a first copy. Otherwise it identifies the copy to replace.
+    PracticeStart {
+        since: Option<crate::Ms>,
+        teams: Vec<String>,
+    },
+    PracticeChoose(crate::Choices),
+    /// PracticeProgress, or null if no run has begun.
+    PracticeProgress,
+    PracticeStop,
+    /// The last comparison, with its outside Markdown and counts, or null.
+    PracticeReport,
     /// Opens the program's own sign-in.
-    SignIn { to: SignInTo },
+    SignIn {
+        to: SignInTo,
+    },
     /// Answers `GitHubNow`. A page that shows how the link is doing asks this again every 5
     /// seconds for as long as it is open. That is how the server knows that somebody waits for
     /// a sign-in, and looks for it more often. When something in the answer changes besides
@@ -265,7 +349,9 @@ pub enum WindowOp {
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
     /// Answers `Fit` for the commit at the top of this worktree.
-    Fit { folder: PathBuf },
+    Fit {
+        folder: PathBuf,
+    },
 
     // ---- Usage and stats ----
     /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
@@ -275,19 +361,27 @@ pub enum WindowOp {
     /// Answers `Tokens`: what was read and written on the last so many days, of which today is
     /// one. With `null` it is all that is known. After something new was counted, and when
     /// another day begins, `Changes` names the part `usage`.
-    Tokens { days: Option<u32> },
+    Tokens {
+        days: Option<u32>,
+    },
     /// Answers a list of `SessionFolder`: what would be read if tokens were counted. None in a
     /// copy that doesn't look at the AI programs on this Mac.
     SessionFolders,
     /// Turns counting tokens on or off. What was counted stays. Turned off, a look at the
     /// session files that goes on just then ends soon, and nothing more is saved.
-    CountTokens { on: bool },
+    CountTokens {
+        on: bool,
+    },
     /// Answers `WorkStats`: what was done on the last so many days, of which today is one. With
     /// `null` it is everything. Every change to an issue can make this another answer.
-    WorkStats { days: Option<u32> },
+    WorkStats {
+        days: Option<u32>,
+    },
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
-    AtLogin { on: Option<bool> },
+    AtLogin {
+        on: Option<bool>,
+    },
     /// Only in the everyday app. Answers `NonLink` without changing anything.
     NonLink,
     /// Puts the link at the app's own fixed location, and asks nothing: the page says where that
@@ -305,7 +399,9 @@ pub enum WindowOp {
     /// the folder of the backup, exactly as `Snapshot.dir` says it. The backup itself is only
     /// read. One at a time. Answers `null` once the window is there, which takes a moment for
     /// a large backup.
-    LookInside { backup: PathBuf },
+    LookInside {
+        backup: PathBuf,
+    },
     /// Only in the window of a backup: what the owner has unpacked or changed in the folder
     /// `copies` of that copy. Answers `KeptCopies`. Ask before the window is closed: such
     /// files stay when the rest of the copy goes.
@@ -322,30 +418,49 @@ pub enum WindowOp {
     Backups,
     /// What a folder would be as the second backup folder, before it is chosen. Answers
     /// `SecondPlace`, with no last copy.
-    LookAtFolder { folder: PathBuf },
+    LookAtFolder {
+        folder: PathBuf,
+    },
     /// Shows the folder with the backups on this Mac in the Finder.
     ShowBackups,
     /// Shows one of the folders from before in the Finder. `name` is one of
     /// `BackupsView.before`, and nothing else is ever shown.
-    ShowFromBefore { name: String },
+    ShowFromBefore {
+        name: String,
+    },
     /// Takes away what going back to a backup had prepared when it was cut off, before
     /// anything was changed. Answers how many of those folders stay, because something else
     /// is in them.
     TakeAwayLeftover,
     /// What going back to one of the backups would mean, for the question before it. `backup`
     /// is its folder, exactly as `Snapshot.dir` says it. Answers `BeforeGoingBack`.
-    BeforeGoingBack { backup: PathBuf },
+    BeforeGoingBack {
+        backup: PathBuf,
+    },
     /// Goes back to one of the backups. A backup of how it is now is made first, and the
     /// folder with everything as it is now is kept beside the data folder. Answers `null`
     /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
     /// refused, nothing was changed.
-    GoBack { backup: PathBuf },
+    GoBack {
+        backup: PathBuf,
+    },
     /// Keeps an address of our own page at the front of `lately.json` (50 at most). Opening a
     /// page isn't history, so this makes no event and can't be undone.
-    KeepLately { address: String },
+    KeepLately {
+        address: String,
+    },
     /// The addresses that were open lately, newest first, without anything in the trash, gone,
     /// or in a team that isn't there any more. Answers a list of strings.
     Lately,
+}
+
+/// All the page may see of a saved key. Both names are outside text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct LinearKey {
+    pub whose: String,
+    pub workspace: String,
+    pub since: crate::Ms,
 }
 
 /// Signs of what an agent can use. Nothing in the project was run.

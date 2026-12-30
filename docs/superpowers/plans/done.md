@@ -66,7 +66,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/2 | finished | #73 | |
 | 1c/3 | finished | #193 | |
 | 1c/4 | finished | #219 | |
+| 1c/5 | finished | #0 | Practice has its own folder, server and keys. After a restart, choose the same teams to continue. The page and the first real run belong to 1c/7. |
 | 1c/6 | finished | #219 | |
+| 1c/7 | begun | #0 | The pages are built. The first run with the owner's own key, "Compare 20" by eye and trying one agent are missing. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |

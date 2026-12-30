@@ -64,7 +64,10 @@ pub(crate) async fn follow(app: Arc<App>) {
     let Some(window) = &app.settings.window else {
         return;
     };
-    if matches!(window.copy, CopyKind::Backup { .. }) {
+    if matches!(
+        window.copy,
+        CopyKind::Backup { .. } | CopyKind::Practice { .. }
+    ) {
         return;
     }
     let desk = Arc::clone(&window.desk);

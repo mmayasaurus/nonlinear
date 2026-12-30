@@ -4,6 +4,7 @@ import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../sto
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
 import { LiveBackups } from '../backups/live.tsx'
+import { LivePractice, LivePracticeSetting } from '../practice/live.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
@@ -16,6 +17,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
+  if (page === 'practice') return <LivePractice />
   return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }
 
@@ -99,6 +101,7 @@ function General() {
   return (
     <>
       <Preferences
+        practice={<LivePracticeSetting />}
         saving={saving}
         name={name.writing}
         nameRefused={name.refused}

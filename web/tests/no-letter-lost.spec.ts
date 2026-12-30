@@ -126,10 +126,14 @@ test.describe('a letter while something else changes', () => {
     expect((await nonlinear.call({ window: 'basics' })).owner_name).toBe('Skipper')
   })
 
-  for (const [step, name] of [['you', 'What should your agents call you?'], ['team', 'What is it called?'], ['team', 'What do its issues begin with?'], ['agent', 'And a name']] as const) {
+  for (const [step, name] of [['you', 'What should your agents call you?'], ['team', 'What is it called?'], ['team', 'What do its issues begin with?'], ['accounts', 'What do you want to call it?'], ['agent', 'And a name']] as const) {
     test(`the first start: ${name}`, async ({ nonlinear, openWindow }) => {
       await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
       const page = await openWindow({ path: '/welcome' })
+      if (step === 'accounts') {
+        await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
+        await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+      }
       await expect(field(page, name)).toBeVisible()
       await holdForLetter(page, 'basics')
       await ownersName(nonlinear, 'Skipper')

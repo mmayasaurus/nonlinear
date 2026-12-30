@@ -74,7 +74,8 @@ pub(crate) fn sign_out_warning(which: WhichAccount) -> Option<String> {
 pub(crate) fn once_more(app: &App) {
     // The folders belong to the Nonlinear that is used every day, and not to a backup of it.
     let check = app.store.before_pause();
-    if app.is_only_looked_at() || !app.store.is_in_place() || check().is_err() {
+    if app.is_practice() || app.is_only_looked_at() || !app.store.is_in_place() || check().is_err()
+    {
         return;
     }
     let (Some(leaving), Ok(all)) = (Leaving::of(app), app.store.removed_accounts()) else {

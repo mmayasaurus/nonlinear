@@ -6,6 +6,7 @@ import type { Call } from '../src/wire/Call.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { JsonValue } from '../src/wire/serde_json/JsonValue.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { noPlan, plan } from './real-parts.ts'
 import { toEndOfLine } from './keys.ts'
 
 // Preferences, the history, the trash and the first start, on a real server with a real
@@ -2050,8 +2051,9 @@ test.describe('the first start', () => {
   const teams = async (nonlinear: Nonlinear) => (await basics(nonlinear)).teams.map(({ prefix, name }) => `${prefix} ${name}`)
   const at = (nonlinear: Nonlinear, step: string) => nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
 
-  test('without a team the window begins with it, and all four steps do what they say', async ({ nonlinear, openWindow }) => {
+  test('without a team the window begins with it, and all five steps do what they say', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
+    nonlinear.program('claude', noPlan)
     const page = await openWindow()
     const copies = join(nonlinear.home, 'copies')
     await macSays(page, 'pick_folder', () => copies)
@@ -2078,15 +2080,36 @@ test.describe('the first start', () => {
     await expect(page.getByText(/This folder is on the same disk/)).toBeVisible()
     await page.mouse.move(5, 5)
     await page.getByRole('button', { name: 'Use this folder' }).click()
-    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
+    const signIn = page.getByRole('button', { name: 'Sign in… Claude' })
+    await expect(signIn).toBeVisible()
+    await expect(go(page)).toHaveCount(0)
+    await signIn.press('Enter')
+    await expect(page.getByText(/sign-in is open in Terminal/)).toBeVisible()
+    nonlinear.program('claude', plan)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.getByText('Signed in with a plan')).toBeVisible()
+    await expect(go(page)).toBeEnabled()
+    await aMoment(page)
+    await page.getByRole('button', { name: 'Add another account…' }).press('Enter')
+    await field(page, 'What do you want to call it?').fill('Second')
+    await page.getByRole('button', { name: 'Add and sign in…' }).press('Enter')
+    await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible()
+    await aMoment(page)
+    await go(page).press('Enter')
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    const picker = page.locator('.start-program .picker-button')
+    await expect(picker).toHaveText('Claude')
+    await picker.press('Enter')
+    await page.getByRole('option', { name: 'Second' }).click()
     await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
     await field(page, agent).fill('agent-c')
     await page.getByRole('button', { name: 'Add agent-c' }).click()
     await expect.poll(() => path(page)).not.toBe('/welcome')
     await pref(nonlinear, 'welcome.step').toBe('over')
     const now = await basics(nonlinear)
-    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Claude' })
+    expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Claude', account: 'Second' })
     // Nothing of what was typed is left as a draft.
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
     // The same window knows the new team: its first issue belongs to it.
@@ -2110,7 +2133,7 @@ test.describe('the first start', () => {
     await expect(page.getByRole('radio', { name: /^iCloud Drive/ })).toBeChecked()
     expect((await nonlinear.call({ window: 'backups' })).second).toBeNull()
     await page.getByRole('button', { name: 'Use iCloud Drive' }).press('Enter')
-    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect((await nonlinear.call({ window: 'backups' })).second?.folder).toBe(cloud)
   })
 
@@ -2119,7 +2142,7 @@ test.describe('the first start', () => {
     await nonlinear.call({ owner: { call_owner: { name: 'Sam' } } })
     const page = await openWindow()
     // The answer about the accounts never comes, as on a Mac that has a lot to do.
-    const asksForAccounts = (request: Request) => request.postData()?.includes('"accounts"') === true
+    const asksForAccounts = (request: Request) => request.postData()?.includes('"window":"accounts"') === true
     await page.route('**/v1/call', (route, request) => (asksForAccounts(request) ? undefined : route.fallback()))
     await expect(field(page, you)).toHaveValue('Sam')
     await go(page).click()
@@ -2128,8 +2151,12 @@ test.describe('the first start', () => {
       await expect(heading(page, title)).toBeVisible()
       await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
-    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     await asked
+    await expect(page.getByText('Looking for the programs…')).toBeVisible()
+    await expect(go(page)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    await expect(heading(page, 'Your first agent')).toBeVisible()
     const ended = page.waitForEvent('requestfailed', asksForAccounts)
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     // It doesn't keep one of the few connections that a window has.
@@ -2159,6 +2186,8 @@ test.describe('the first start', () => {
     const last = await openWindow()
     await expect(heading(last, 'A second backup folder')).toBeVisible()
     await last.getByRole('button', { name: 'Do this later' }).click()
+    await expect(heading(last, 'Your AI accounts')).toBeVisible()
+    await last.getByRole('button', { name: 'Do this later' }).press('Enter')
     await field(last, agent).fill('agent-c')
     await last.close()
     const again = await openWindow()
@@ -2171,7 +2200,7 @@ test.describe('the first start', () => {
     const page = await openWindow()
     await expect(field(page, you)).toHaveValue('Skipper')
     await go(page).click()
-    for (const title of ['Your first team', 'A second backup folder', 'Your first agent']) {
+    for (const title of ['Your first team', 'A second backup folder', 'Your AI accounts', 'Your first agent']) {
       await expect(heading(page, title)).toBeVisible()
       await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
@@ -2193,13 +2222,37 @@ test.describe('the first start', () => {
     await page.keyboard.press('Enter')
     await expect(heading(page, 'A second backup folder')).toBeVisible()
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
+    // A program installed meanwhile can be tried even if it can't confirm a plan.
+    const again = page.getByRole('button', { name: 'Ask again Antigravity' })
+    await expect(again).toBeVisible()
+    nonlinear.program('agy', 'echo 1.6.2')
+    await again.press('Enter')
+    await expect(page.getByText(/Antigravity is signed in at Google/)).toBeVisible()
+    await expect(go(page)).toBeEnabled()
+    // It signs out while the owner is on Continue.
+    await aMoment(page)
+    nonlinear.program('agy', 'if [ "$1" = --version ]; then echo 1.6.2; else exit 1; fi')
+    const checked = await holdFirst(page, 'accounts')
+    await again.press('Enter')
+    await expect.poll(checked.asked).toBe(1)
+    await go(page).focus()
+    checked.go('answer')
+    await expect(go(page)).toHaveCount(0)
+    await expect(page.locator('.start-page')).toBeFocused()
+    await aMoment(page)
+    await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(step('Your AI accounts')).toContainText('Later')
+    await pref(nonlinear, 'welcome.later.accounts').toBe(true)
     await expect(step('A second backup folder')).toContainText('Later')
     await expect(step('A second backup folder').getByRole('img', { name: 'Done' })).toHaveCount(0)
     for (const name of [/^You$/, /^Your first team$/]) await expect(step(name).getByRole('img', { name: 'Done' })).toHaveCount(1)
-    // It is known after a reload too.
+    // A sign-in that finished meanwhile is no longer for later.
+    nonlinear.program('claude', plan)
     await page.reload()
     await expect(step('A second backup folder')).toContainText('Later')
+    await expect(step('Your AI accounts').getByRole('img', { name: 'Done' })).toHaveCount(1)
   })
 
   test('a team that was made right before a reload isn’t asked for twice', async ({ nonlinear, openWindow }) => {
@@ -2299,7 +2352,7 @@ test.describe('the first start', () => {
     expect(asked[1]?.request_id).toBe(asked[0]?.request_id)
     await expect(page.getByRole('alert')).toBeVisible()
     await use.press('Enter')
-    await expect(heading(page, 'Your first agent')).toBeVisible()
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
     expect(new Set(asked.map(({ request_id: id }) => id)).size).toBe(1)
   })
 
@@ -2334,13 +2387,15 @@ test.describe('the first start', () => {
     })
     await expect(heading(page, 'General')).toBeVisible()
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/welcome' })))
-    await expect(page.locator('.start-program')).toContainText('No AI program is on the list of your accounts.')
+    await expect(page.locator('.start-program')).toContainText('None of your accounts can run an agent yet.')
+    await expect(page.getByRole('listitem').filter({ hasText: 'Your AI accounts' })).toContainText('Later')
     await expect(page.locator('.start-program')).not.toContainText('Looking for')
   })
 
-  test('a program whose usual sign-in was taken out of the list can be chosen all the same', async ({ nonlinear, openWindow }) => {
+  test('both accounts can be chosen when the usual sign-in was taken out of the list', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
+    await nonlinear.call({ window: { set_pref: { key: 'welcome.later.accounts', value: true } } })
     const page = await openWindow({ path: '/preferences', mayComplain: true })
     let count = 0
     const why = 'Nonlinear can’t check the key of your plan.'
@@ -2352,7 +2407,7 @@ test.describe('the first start', () => {
       const [first] = said.ok.accounts
       if (!first) throw new Error('There is no program at all.')
       const accounts = [{ ...first, id: 7, label: 'work', installed: true, own_key: true, signed_in: { unknown: why } }, { ...first, id: 8, label: 'home' }, ...said.ok.accounts.slice(1)]
-      count = said.ok.accounts.length
+      count = accounts.length
       await route.fulfill({ response, json: { ...said, ok: { ...said.ok, accounts } } })
     })
     await expect(heading(page, 'General')).toBeVisible()
@@ -2361,11 +2416,12 @@ test.describe('the first start', () => {
     await expect(program).toBeVisible()
     await expect(program).not.toContainText('Looking for')
     await expect(program).not.toContainText('No AI program')
+    await expect(page.getByRole('listitem').filter({ hasText: 'Your AI accounts' }).getByRole('img', { name: 'Done' })).toHaveCount(1)
     await program.locator('.picker-button').press('Enter')
-    // Each program once, also the one with two accounts.
     await expect(page.getByRole('option')).toHaveCount(count)
+    await expect(page.getByRole('option', { name: 'home' })).toBeVisible()
     await page.getByRole('option', { name: 'work' }).click()
-    await expect(program).toContainText(why)
+    await expect(program).toContainText('Uses the key of your')
     await expect(program).not.toContainText('signed in with a plan')
   })
 
@@ -2377,7 +2433,7 @@ test.describe('the first start', () => {
     const made = await holdFirst(one, 'add_team')
     await field(one, team).press('Enter')
     await expect.poll(made.asked).toBe(1)
-    for (const title of ['Your first team', 'A second backup folder', 'Your first agent']) {
+    for (const title of ['Your first team', 'A second backup folder', 'Your AI accounts', 'Your first agent']) {
       await expect(heading(other, title)).toBeVisible()
       await other.getByRole('button', { name: 'Do this later' }).press('Enter')
     }
@@ -2398,6 +2454,8 @@ test.describe('the first start', () => {
     await other.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(one, 'A second backup folder')).toBeVisible()
     await one.keyboard.type(' book')
+    await other.getByRole('button', { name: 'Do this later' }).press('Enter')
+    await expect(heading(one, 'Your AI accounts')).toBeVisible()
     await other.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(one, 'Your first agent')).toBeVisible()
     await one.keyboard.type('new')
@@ -2509,6 +2567,8 @@ test.describe('the first start', () => {
     await page.getByRole('button', { name: 'Use this folder' }).press('Enter')
     await expect(page.getByRole('alert')).toContainText('/Volumes/nothing-is-here')
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
+    await expect(heading(page, 'Your AI accounts')).toBeVisible()
+    await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await field(page, agent).fill('agent-a')
     // It is off until the AI programs are there.
     await expect(page.getByRole('button', { name: 'Add agent-a' })).toBeEnabled()
@@ -2552,9 +2612,10 @@ test.describe('the first start', () => {
       await fresh(nonlinear)
       const page = await openWindow(look)
       await nonlinear.call({ window: { set_pref: { key: 'welcome.later.backup', value: true } } })
-      for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'A second backup folder'], ['agent', 'Your first agent']] as const) {
+      for (const [step, title] of [['you', 'Welcome to Nonlinear'], ['team', 'Your first team'], ['backup', 'A second backup folder'], ['accounts', 'Your AI accounts'], ['agent', 'Your first agent']] as const) {
         await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
         await expect(heading(page, title)).toBeVisible()
+        if (step === 'accounts') await expect(page.getByRole('list', { name: 'AI accounts' })).toBeVisible()
         if (step === 'agent') await expect(page.locator('.start-program .field-hint')).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`welcome-${step}.png`))

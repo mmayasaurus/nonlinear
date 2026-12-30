@@ -32,6 +32,7 @@ mod mac_notices;
 mod owner;
 mod pages;
 pub mod phone;
+mod practice;
 mod program;
 mod programs;
 mod refusal;
@@ -65,12 +66,11 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, Opened, StandIn, Told};
+pub use desk::{Answers, AskFor, AskedOfMac, Desk, MacNotice, NotTyped, Opened, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
-// A second server in this program, for a copy that is only looked into. The practice copy
-// will use the same.
+// A second server in this program, for a backup or for Practice.
 pub use inside::{Looked, open as look_into};
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
@@ -169,6 +169,11 @@ pub async fn serve_until(
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
     let live = Arc::clone(&app.live);
     let app = Arc::new(app);
+    if let Some(window) = &app.settings.window
+        && app.is_practice()
+    {
+        let _ = window.server.set(Arc::downgrade(&app));
+    }
     let router = Arc::clone(&app).router();
     let serving = axum::serve(
         Few::new(listener, patience),
@@ -182,10 +187,20 @@ pub async fn serve_until(
     // After a hard end there can be copies from before. Large ones take a while to look at.
     // Also where a backup is looked into: that is a copy of it in a folder of its own, never
     // the backup itself.
+    if let Some(window) = &app.settings.window
+        && app.linear_keys().is_some()
+    {
+        let practice = app.practice.clone();
+        let desk = window.desk.clone();
+        let data = app.store.dir().to_owned();
+        task::spawn_blocking(move || practice.clean_up(&data, &desk));
+    }
     let clearing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
-            inside::take_away_what_was_left(&app);
+            if !app.is_practice() {
+                inside::take_away_what_was_left(&app);
+            }
             app.clear_copies(When::Start);
         })
     };
@@ -228,6 +243,13 @@ pub async fn serve_until(
     });
     app.copies.give_way();
     // A backup that is looked into goes with the server that opened it.
+    let practice = app.practice.clone();
+    let desk = app
+        .settings
+        .window
+        .as_ref()
+        .map(|window| window.desk.clone());
+    let closing_practice = task::spawn_blocking(move || practice.end(desk.as_ref()));
     let closing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
@@ -264,7 +286,10 @@ pub async fn serve_until(
         log.line("stopped without waiting any longer for what was still running");
     }
     // It gives up by itself, unless no thread was left for it.
-    let _ = timeout(2 * CLOSING, closing).await;
+    let _ = timeout(2 * CLOSING, async {
+        tokio::join!(closing, closing_practice)
+    })
+    .await;
     // A program that was asked something ends within a moment.
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
@@ -361,6 +386,9 @@ async fn work(app: Arc<App>, every: Duration) {
 /// Follows the files where agents work. On its own, because it looks far more often
 /// than the regular jobs need to run, and at once when a file has changed.
 async fn watch_files(app: Arc<App>, every: Duration) {
+    if app.is_practice() {
+        return;
+    }
     let look = app.settings.watching.look;
     let mut watches = Watches::new(Arc::clone(&app));
     loop {

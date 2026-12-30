@@ -37,6 +37,22 @@ fn a_call_reads_as_it_is_written() {
         json!({ "name_in_folder": {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
+        json!({ "window": "ask_linear_key" }),
+        json!({ "window": "linear_key" }),
+        json!({"window":"practice_teams"}),
+        json!({"window":{"practice_start":{"since":null,"teams":["TST"]}}}),
+        json!({"window":{"practice_choose":{"me":null,"crew":{},"started":{},"type_group":null,"area_group":null}}}),
+        json!({"window":"practice_progress"}),
+        json!({"window":"practice_stop"}),
+        json!({"window":"practice_report"}),
+        json!({ "window": "practice_look" }),
+        json!({ "window": "practice_open" }),
+        json!({ "window": {"practice_throw_away":{"since":1}} }),
+        json!({ "window": {"practice_agents":{"since":1,"on":true}} }),
+        json!({ "window": "practice_discard" }),
+        json!({ "window": {"practice_save_report":{"since":1}} }),
+        json!({ "window": {"practice_issue_url":{"id":"TST-1"}} }),
+        json!({ "window": "forget_linear_key" }),
         json!({ "window": "name_folders" }),
         json!({ "window": "waiting_on_you" }),
         json!({ "owner": { "set_waits_for_me": { "limit": 0 } } }),
@@ -396,11 +412,14 @@ fn rows_and_what_they_come_with_look_like_this() {
         CopyKind::Everyday,
         CopyKind::Test,
         CopyKind::Backup { of: 1 },
-        CopyKind::Practice { since: 2 },
+        CopyKind::Practice {
+            since: 2,
+            filled: nonlinear_wire::PracticeFrom::Linear,
+        },
     ];
     assert_eq!(
         to_value(copies).unwrap(),
-        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2 } }])
+        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2, "filled":"linear" } }])
     );
     assert_eq!(
         to_value(Part::ALL).unwrap(),

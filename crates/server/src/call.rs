@@ -219,6 +219,22 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
+        Op::Window(WindowOp::LinearKey) => ("linear key", Shows),
+        Op::Window(WindowOp::PracticeDiscard) => ("practice discard", Sets),
+        Op::Window(WindowOp::PracticeSaveReport { .. }) => ("practice save report", Shows),
+        Op::Window(WindowOp::PracticeIssueUrl { .. }) => ("practice issue url", Shows),
+        Op::Window(WindowOp::PracticeTeams) => ("practice teams", Shows),
+        Op::Window(WindowOp::PracticeStart { .. }) => ("practice start", Sets),
+        Op::Window(WindowOp::PracticeChoose(_)) => ("practice choose", Sets),
+        Op::Window(WindowOp::PracticeProgress) => ("practice progress", Shows),
+        Op::Window(WindowOp::PracticeStop) => ("practice stop", Sets),
+        Op::Window(WindowOp::PracticeReport) => ("practice report", Shows),
+        Op::Window(WindowOp::PracticeLook) => ("practice look", Shows),
+        Op::Window(WindowOp::PracticeOpen) => ("practice open", Sets),
+        Op::Window(WindowOp::PracticeThrowAway { .. }) => ("practice throw away", Sets),
+        Op::Window(WindowOp::PracticeAgents { .. }) => ("practice agents", Sets),
+        Op::Window(WindowOp::ForgetLinearKey) => ("forget linear key", Sets),
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
@@ -315,6 +331,17 @@ impl Arrived {
     pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
         let call: Call<Value> =
             serde_json::from_slice(bytes).map_err(|why| Refusal::unreadable(&why))?;
+        // These calls are just a word. If somebody sent a key with one, even
+        // the reason serde gives for refusing the argument could repeat it.
+        if let Some(fields) = call.op.get("window").and_then(Value::as_object)
+            && ["ask_linear_key", "linear_key", "forget_linear_key"]
+                .iter()
+                .any(|name| fields.contains_key(*name))
+        {
+            return Err(Refusal::invalid(
+                "These calls take no arguments. Paste the key only in the Mac's own window.",
+            ));
+        }
         let op = Op::deserialize(&call.op);
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
@@ -347,6 +374,14 @@ pub(crate) async fn answer(
     link: Option<&Link>,
     spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
+    if app.is_practice()
+        && matches!(
+            &call.op,
+            Ok(Op::Run(_) | Op::Owner(OwnerOp::BackUpNow | OwnerOp::SetSecondBackupFolder { .. }))
+        )
+    {
+        return Err(crate::practice::everyday_only());
+    }
     // An agent's work waits for its turn before we say what an earlier try did.
     if let Err(refusal) = can_change(app, call.needs)
         && (app.is_only_looked_at()
@@ -860,7 +895,10 @@ impl Asked<'_> {
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             // Nothing can be saved in a backup that is only looked into, so nobody is asked.
-            Op::NameInFolder { .. } if self.app.is_only_looked_at() => {
+            Op::NameInFolder { .. }
+                if self.app.is_only_looked_at()
+                    || (self.app.is_practice() && self.caller == Caller::ReadOnly) =>
+            {
                 value(Ok(NameCounts::NotNow))
             }
             Op::NameInFolder {
@@ -935,7 +973,10 @@ impl Asked<'_> {
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
             // In a backup nothing is noted, not even who read a line of the shared brain.
-            Op::Brief { id, part } if self.app.is_only_looked_at() => {
+            Op::Brief { id, part }
+                if self.app.is_only_looked_at()
+                    || (self.app.is_practice() && self.caller == Caller::ReadOnly) =>
+            {
                 value(store.look_at_brief(ctx, &id, part.as_deref()))
             }
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),

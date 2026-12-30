@@ -2,14 +2,20 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { CheckboxButton, CheckboxField } from 'react-aria-components/Checkbox'
 import { faceName, Portrait, type FaceName } from '../../icons/portraits.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Choices, Swatches } from '../../parts/choices.tsx'
 import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
 import { TickBox } from '../../parts/tick.tsx'
-import type { AiProgram } from '../../wire/AiProgram.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
+import { AccountLines, type AccountsPageProps } from '../crew/accounts-page.tsx'
+import { accountChoice, stateOf } from '../crew/account-state.tsx'
+import { firstAccount } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
 import { isPrefix, prefixFrom } from './prefix.ts'
 import { SAVING, Step, type StepProps } from './step.tsx'
@@ -210,40 +216,70 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
   )
 }
 
-/** An AI program, as it was found on this Mac. */
-export interface FoundProgram {
-  id: AiProgram
-  name: string
-  state: 'plan' | 'signed_out' | 'paid_key' | 'missing' | 'unknown'
-  /** For `unknown`: why nobody can tell how it is signed in, in the server's words. */
-  why?: string
+interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signingIn' | 'onSignIn' | 'onNeverMind' | 'onAdd' | 'onAskAgain' | 'isAsking'> {
+  accounts: readonly AccountView[] | undefined
+  addOff?: string | undefined
+  isWriting?: boolean
+  onGo: () => void
+  onLater: () => void
 }
 
-const states: Record<Exclude<FoundProgram['state'], 'unknown'>, string> = {
-  plan: 'Found on this Mac, signed in with a plan.',
-  signed_out: 'Found on this Mac, but not signed in. You can do that later, under Crew and accounts.',
-  paid_key: 'Found on this Mac, on a paid key. Each request costs money. You can change that under Crew and accounts.',
-  missing: 'Not found on this Mac. You can add the agent now, and put the program on later.',
+const looking = 'Looking for the programs…'
+
+/** Some programs never confirm a plan. Try those only after a known plan. */
+export function firstToTry(accounts: readonly AccountView[]) {
+  return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
+}
+
+export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
+  const list = useNextLine()
+  const text = accounts === undefined ? 'Your agents run on these.'
+    : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
+    : 'Your agents run on these. Nonlinear found none on this Mac yet.'
+  return (
+    <Step
+      {...rest}
+      at={3}
+      title="Your AI accounts"
+      text={text}
+      go={accounts && firstToTry(accounts) ? 'Continue' : undefined}
+    >
+      {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
+      {accounts && accounts.length > 0 && (
+        <Scroller className="start-accounts" label="AI accounts">
+          <ul className="settings-list" aria-label="AI accounts" ref={list}>
+            <AccountLines
+              accounts={accounts}
+              signingIn={signingIn}
+              onSignIn={onSignIn}
+              onNeverMind={onNeverMind}
+              isAsking={isAsking}
+              onAskAgain={onAskAgain}
+              off={rest.off}
+            />
+          </ul>
+        </Scroller>
+      )}
+      <div className="start-add">
+        <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Go on writing' : 'Add another account…'}</Button>
+      </div>
+    </Step>
+  )
 }
 
 export interface NewAgent {
   name: string
   face: FaceName
-  program: AiProgram
+  account: string
   /** Puts the link to the command `non` where agents find it. */
   linkNon: boolean
 }
 
-/** What stands below the picked program. */
-const saysOf = ({ state, why }: FoundProgram) => (state === 'unknown' ? <Words>{why ?? 'Nobody can tell yet how it is signed in.'}</Words> : states[state])
-
 export interface StartAgentProps extends StepProps {
   name: string
   onName: (text: string) => void
-  /** The best first: found, and signed in with a plan. */
-  programs: readonly FoundProgram[]
-  /** What stands there while there are none: that they are looked for, or why they can't be. */
-  whyNone?: string
+  accounts: readonly AccountView[] | undefined
+  problem?: string | undefined
   /** Where the link would go. Only offered when the Mac can make it. */
   nonAt: string | null
   nonProblem?: string | null
@@ -257,26 +293,33 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ name, onName, programs, whyNone, nonAt, nonProblem, onGo, ...rest }: StartAgentProps) {
+export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonProblem, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
-  // A program can leave the list while this step is open.
-  const [picked, setPicked] = useState<AiProgram | null>(null)
-  const found = programs.find(({ id }) => id === picked) ?? programs[0]
-  const program = found?.id ?? null
+  const accounts = known ?? []
+  const [picked, setPicked] = useState<string | null>(null)
+  const first = firstToTry(accounts)
+  const works = first !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
+  // A choice can go away. Never pick a key that costs money on somebody's behalf.
+  const found = accounts.find((one) => one.label === picked) ?? first
+    ?? (works ? undefined : accounts[0])
+  const account = found?.label ?? null
+  const hint = found && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
+    ? found.signed_in.unknown
+    : found && (accountChoice(found).note ?? stateOf(found).words)
   const saving = rest.isGoing ? SAVING : undefined
   const [linksNon, setLinksNon] = useState(true)
   const called = name.trim()
   return (
     <Step
       {...rest}
-      at={3}
+      at={4}
       title="Your first agent"
       text="Give it a name, and you always see who did what."
       about={<About what="What an agent is">An agent is an AI that works for you, such as Claude or Codex.</About>}
       go={called === '' || called.length > 24 ? 'Add this agent' : `Add ${called}`}
-      isWaiting={called === '' || program === null}
+      isWaiting={called === '' || account === null}
       onGo={() => {
-        if (program !== null) onGo({ name: called, face, program, linkNon: nonAt !== null && linksNon })
+        if (account !== null) onGo({ name: called, face, account, linkNon: nonAt !== null && linksNon })
       }}
     >
       <div className="start-fields">
@@ -302,15 +345,18 @@ export function StartAgent({ name, onName, programs, whyNone, nonAt, nonProblem,
         />
         <div className="start-program">
           <Picker
-            label="Which AI is it?"
+            label="Which account does it run on?"
             showLabel
             look="field"
-            none="Choose one"
-            value={program}
+            none="Choose an account"
+            value={account}
             onChange={setPicked}
             off={saving}
-            choices={programs.map(({ id, name: its }) => ({ id, name: its }))}
-            hint={found ? saysOf(found) : whyNone && <Words>{whyNone}</Words>}
+            choices={accounts.map(accountChoice)}
+            hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
+              : !works ? 'None of your accounts can run an agent yet. You can do this later.'
+              : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'
+              : hint && <Words>{hint}</Words>}
           />
         </div>
       </div>

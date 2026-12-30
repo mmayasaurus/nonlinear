@@ -43,6 +43,7 @@ import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MadeIssue } from '../wire/MadeIssue.ts'
 import type { NonLink } from '../wire/NonLink.ts'
+import type { LinearKey } from '../wire/LinearKey.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
@@ -56,6 +57,10 @@ import type { Numbers } from '../wire/Numbers.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { PracticeLook } from '../wire/PracticeLook.ts'
+import type { PracticeProgress } from '../wire/PracticeProgress.ts'
+import type { PracticeReport } from '../wire/PracticeReport.ts'
+import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
@@ -234,6 +239,23 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_file: null
   show_in_finder: null
   new_window: null
+  ask_linear_key: LinearKey | null
+  linear_key: LinearKey | null
+  forget_linear_key: null
+  practice_teams: PracticeTeam[]
+  practice_start: null
+  practice_choose: null
+  practice_stop: null
+  practice_progress: PracticeProgress | null
+  // Copies made before the counts were saved have only the Markdown.
+  practice_report: PracticeReport | Pick<PracticeReport, 'theirs' | 'outside'> | null
+  practice_issue_url: string | null
+  practice_save_report: boolean
+  practice_discard: null
+  practice_look: PracticeLook | null
+  practice_open: null
+  practice_agents: null
+  practice_throw_away: null
   sign_in: null
   limits: AccountLimits[]
   tokens: Tokens
@@ -434,6 +456,22 @@ const windowKinds = {
   open_file: 'once',
   show_in_finder: 'once',
   new_window: 'once',
+  ask_linear_key: 'once',
+  linear_key: 'looks',
+  forget_linear_key: 'once',
+  practice_teams: 'looks',
+  practice_start: 'once',
+  practice_choose: 'once',
+  practice_stop: 'once',
+  practice_progress: 'looks',
+  practice_report: 'looks',
+  practice_issue_url: 'looks',
+  practice_save_report: 'once',
+  practice_discard: 'once',
+  practice_look: 'looks',
+  practice_open: 'once',
+  practice_agents: 'once',
+  practice_throw_away: 'once',
   sign_in: 'once',
   limits: 'looks',
   tokens: 'looks',
@@ -479,7 +517,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'pick_folder', 'save_as', 'mac_pick', 'link_non',
+  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -488,6 +526,10 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'ask_linear_key', 'linear_key', 'forget_linear_key',
+  'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
+  'practice_save_report', 'practice_discard', 'practice_issue_url',
+  'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])

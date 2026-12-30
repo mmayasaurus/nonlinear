@@ -8,7 +8,7 @@ import type { NewIssue } from '../src/wire/NewIssue.ts'
 import type { Op } from '../src/wire/Op.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { toEndOfLine } from './keys.ts'
-import { breaks } from './real-parts.ts'
+import { breaks, noPlan, plan } from './real-parts.ts'
 
 // "Crew and accounts" on a real server with a real database. The AI programs are small ones of
 // this test, in a home folder that is made up. No real program is started, and no real settings
@@ -21,8 +21,6 @@ const issue = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
 const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: issue(title, more), anyway: true } })
 const claim = (agent: Asks, id: string) => agent.call({ claim: { id, anyway: false, with: [] } })
 
-const plan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": true, "authMethod": "claude.ai"}\''
-const noPlan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": false, "authMethod": "none"}\'; exit 1'
 const paidCodex = 'case "$1" in --version) echo "codex-cli 0.150.0"; exit;; esac\necho "Logged in using an API key - sk-***" >&2'
 const planCodex = 'case "$1" in --version) echo "codex-cli 0.150.0"; exit;; esac\necho "Logged in using ChatGPT" >&2'
 function programs(nonlinear: Nonlinear) {

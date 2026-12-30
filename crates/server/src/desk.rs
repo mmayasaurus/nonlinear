@@ -15,8 +15,25 @@ use nonlinear_wire::{InboxKind, MacShows, Ms, NonLink, SignInTo, WorthNotice};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
+use crate::Secret;
 use crate::downloaded::mark_as_downloaded;
 use crate::refusal::Refusal;
+
+/// The server supplies the words. A page cannot choose what the owner is asked for.
+#[derive(Clone)]
+pub struct AskFor {
+    pub title: String,
+    pub why: String,
+    pub below: String,
+    pub button: &'static str,
+}
+
+pub enum NotTyped {
+    Cancelled,
+    NotShown(String),
+    Empty,
+    Broken,
+}
 
 /// The Mac, as far as Nonlinear uses it.
 ///
@@ -24,6 +41,9 @@ use crate::refusal::Refusal;
 /// for ever. An error is a sentence for the owner: what happened, and what to do next.
 /// Nothing in here may be given to a shell.
 pub trait Desk: Send + Sync {
+    /// Only the Mac's password field sees what the owner types.
+    fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped>;
+
     /// Lets the owner choose a folder, under this one line. None if they didn't.
     fn pick_folder(&self, why: &str) -> Option<PathBuf>;
 
@@ -111,7 +131,7 @@ pub trait Desk: Send + Sync {
     /// Ends the app.
     fn quit(&self);
 
-    /// Opens a window on a copy of a backup, which another server of this program shows at
+    /// Opens a window on a backup or practice copy, which another server of this program shows at
     /// `http://127.0.0.1:<port>/`. The page there gets the key, and nobody else. When that
     /// window is gone, however it went, `closed` has to be called once: the copy's server and
     /// its folder only go then.
@@ -120,6 +140,11 @@ pub trait Desk: Send + Sync {
     /// Closes the window on the copy that is shown at this port, if there is one. `closed`
     /// is called as for any other way that the window goes.
     fn close_copy(&self, port: u16);
+
+    /// A replacement or the Trash must wait until the writable page has saved its drafts.
+    fn before_closing_practice(&self, _port: u16) -> Result<(), String> {
+        Ok(())
+    }
     /// Asks the pages to save while they still can. Gives back the labels of any that
     /// stayed silent on a second try, for the last check before the server stops.
     fn before_going_back(&self) -> Result<Vec<String>, String>;
@@ -133,13 +158,14 @@ pub trait Desk: Send + Sync {
     fn go_back(&self, ready: GoingBack, silent: Vec<String>) -> Result<(), String>;
 }
 
-/// A copy of a backup that a window is wanted for.
+/// A backup or practice copy that a window is wanted for.
 #[derive(Clone)]
 pub struct Opened {
+    pub practice: bool,
     pub port: u16,
     /// The key of that window. It goes into its page and nowhere else.
     pub key: String,
-    /// When the backup was made.
+    /// When the backup or practice copy was made.
     pub of: Ms,
     /// To be called when the window is gone.
     pub closed: Arc<dyn Fn() + Send + Sync>,
@@ -292,6 +318,7 @@ pub struct StandIn {
     /// What the server tells by itself, whatever a page does.
     told: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
+    typed: Mutex<Option<Secret>>,
     hear: Option<Box<Hear>>,
     /// The copies of backups that it was asked to open a window for, and whose window is
     /// still there.
@@ -347,6 +374,7 @@ impl Default for Answers {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOfMac {
+    AskSecret,
     PickFolder {
         why: String,
     },
@@ -404,6 +432,9 @@ pub enum AskedOfMac {
         port: u16,
         of: Ms,
     },
+    BeforeClosingPractice {
+        port: u16,
+    },
     CloseCopy {
         port: u16,
     },
@@ -422,6 +453,11 @@ impl StandIn {
             hear: Some(Box::new(hear)),
             ..StandIn::default()
         }
+    }
+
+    /// For just the next question. Never put it among the answers that can be printed.
+    pub fn type_secret(&self, secret: Secret) {
+        *self.typed.lock().unwrap_or_else(PoisonError::into_inner) = Some(secret);
     }
 
     pub fn prepare(&self, answers: Answers) {
@@ -493,6 +529,18 @@ impl StandIn {
 }
 
 impl Desk for StandIn {
+    fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {
+        let typed = self
+            .typed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(why) = self.note(AskedOfMac::AskSecret).fails {
+            return Err(NotTyped::NotShown(why));
+        }
+        typed.ok_or(NotTyped::Cancelled)?.trimmed()
+    }
+
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.note(AskedOfMac::PickFolder { why: why.into() }).folder
     }
@@ -665,6 +713,10 @@ impl Desk for StandIn {
     fn close_copy(&self, port: u16) {
         self.note(AskedOfMac::CloseCopy { port });
         self.close_window_of(port);
+    }
+
+    fn before_closing_practice(&self, port: u16) -> Result<(), String> {
+        self.done(AskedOfMac::BeforeClosingPractice { port })
     }
 
     fn before_going_back(&self) -> Result<Vec<String>, String> {

@@ -2124,7 +2124,6 @@ fn quitting_while_it_tries_again_waits_as_well() {
         if lets_go {
             app.tell(&json!({ "hold_the_store": false }));
             assert!(app.ended().success());
-            assert!(!wal.exists());
         } else {
             // It can't wait for ever, but then it says so. This start never had the folder, so
             // nobody waits for it as for one that did.
@@ -2132,8 +2131,9 @@ fn quitting_while_it_tries_again_waits_as_well() {
             assert!(app.ended().success());
             let long = since.elapsed();
             assert!(long < Duration::from_secs(15), "{long:?}");
-            assert!(wal.exists());
         }
+        // It is closed in an orderly way all the same, so all of it is in the database.
+        assert!(!wal.exists());
         let log = app.log();
         assert_eq!(log.contains("without waiting"), !lets_go, "{log}");
     }
@@ -3541,14 +3541,14 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     let page = app.page();
     listen(&app, &page);
     // A second click can arrive before the main thread changes the window.
-    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    app.send(json!({ "click_notice": "/issue/TST-1", "then": "/waiting" }));
     hears(&app, &page, &json!(["go", "/waiting"]));
     // The first one would have been there before it.
     assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
 
     // Each click asks the disk first. Either answer can come last.
     app.js(&page, "window.went = []; 1");
-    let both = ["/issues/TST-1", "/waiting"];
+    let both = ["/issue/TST-1", "/waiting"];
     for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(2) {
         app.tell(&json!({ "click_notice": first }));
         app.send(json!({ "click_notice": last }));
@@ -3899,7 +3899,8 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
             (both == (badge.clone(), bar(number))).then_some(())
         });
     };
-    shows("");
+    // What waits from the first moment on is that there is no second backup folder.
+    shows("1");
     app.send(json!({ "waiting": 4 }));
     shows("4");
     app.send(json!({ "waiting": 0 }));
@@ -3913,12 +3914,12 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     app.loaded(&problem);
     shows("");
     // The one that has stopped may still say something. Not even the next one shows that.
-    let too_late = || {
+    let too_late = |number: &str| {
         app.send(json!({ "waiting": 7, "of_start": 1 }));
         thread::sleep(A_MOMENT);
-        shows("");
+        shows(number);
     };
-    too_late();
+    too_late("");
     fs::rename(&away, mac.data()).unwrap();
     app.click(&problem, "Try again");
     until("the next server", || {
@@ -3926,9 +3927,10 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
         let mut labels = all.as_object()?.keys();
         labels.any(|label| label == "page-2").then_some(())
     });
-    too_late();
-    app.send(json!({ "waiting": 2 }));
-    shows("2");
+    // Now it also waits that Nonlinear had to stop.
+    too_late("2");
+    app.send(json!({ "waiting": 3 }));
+    shows("3");
 }
 
 /// The two run beside each other and have the same icon.
@@ -3978,6 +3980,10 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
     let mac = Mac::new();
     let app = mac.start();
     let page = app.page();
+    // The address `/` leads on by itself.
+    let first = until("the first page", || {
+        Some(app.js(&page, "location.pathname")).filter(|at| at != "/")
+    });
     app.js(&page, "location.href = '/issue/TST-1'");
     until("the second page", || {
         (app.js(&page, "location.pathname") == "/issue/TST-1").then_some(())
@@ -4034,7 +4040,7 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
     // There was somewhere to go back to.
     app.js(&page, "history.back()");
     until("the first page", || {
-        (app.js(&page, "location.pathname") == "/").then_some(())
+        (app.js(&page, "location.pathname") == first).then_some(())
     });
 }
 
@@ -4235,7 +4241,7 @@ fn hows(app: &App, window: &str) -> String {
 #[test]
 fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
     let mac = Mac::new();
-    let app = mac.start();
+    let mut app = mac.start();
     let page = app.page();
     let new = json!({ "window": { "new_window": { "address": "/" } } });
     assert_eq!(app.call(&page, &new)["status"], 200);
@@ -4279,6 +4285,34 @@ fn a_window_only_closes_when_its_page_says_that_all_is_saved() {
     until("a hidden window", || {
         (app.windows()[&page]["visible"] == false).then_some(())
     });
+
+    // A writable copy must get the same chance on both close and Quit.
+    let folder = nonlinear_wire::practice_folder(&mac.data());
+    {
+        let store = Store::open(Home::open(&folder).unwrap(), Arc::new(SystemClock)).unwrap();
+        store.start_worked().unwrap();
+        store.add_team(&owner_ctx(), "TST", "Test").unwrap();
+        let note = json!({"since":1,"filled":"made_up","agents":false,"after":0});
+        fs::write(folder.join(nonlinear_wire::PRACTICE_NOTE), note.to_string()).unwrap();
+    }
+    assert_eq!(
+        app.call(&page, &json!({"window":"practice_open"}))["status"],
+        200
+    );
+    let practice = app.window("practice-");
+    app.loaded(&practice);
+    answers(&app, &practice, "needs_you");
+    app.red(&practice);
+    until("Practice to be asked", || {
+        (hows(&app, &practice) == "begin").then_some(())
+    });
+    app.tell(&json!({"do":"quit"}));
+    until("Practice to be asked at Quit", || {
+        (hows(&app, &practice) == "begin begin").then_some(())
+    });
+    assert!(app.is_running());
+    assert_eq!(app.windows()[&practice]["visible"], true);
+    answers(&app, &practice, "done");
 }
 
 /// What a page saves when it hears that its window is to go gets to the server, because the
