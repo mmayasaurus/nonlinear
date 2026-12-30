@@ -16,7 +16,7 @@ use std::thread;
 use std::time::Duration;
 
 use common::open::{Line, Open, files_in, got, holds, names, open, until, until_it_answers};
-use common::window_ops::{window_ops, window_place};
+use common::window_ops::{all_calls, call_name, window_ops};
 use nonlinear_core::{
     Found, GoingBack, Home, Kept, LastLog, Store, SystemClock, ToTell, restore_into,
 };
@@ -24,7 +24,7 @@ use nonlinear_core::{
 use nonlinear_server::{
     Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Told, Window,
 };
-use nonlinear_wire::{AiProgram, CopyKind, MacShows, SignInTo};
+use nonlinear_wire::{AiProgram, ChatOp, CopyKind, MacShows, SignInTo, WindowOp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -304,8 +304,13 @@ fn an_agents_key_gets_no_window_op() {
     let id = s.issue("one");
     s.attach(&id, "a.txt", b"some text");
     let before = common::one::<i64>(&s.store, "SELECT count(*) FROM events");
-    for (at, op) in window_ops("word").into_iter().enumerate() {
-        assert_eq!(window_place(&op), at);
+    let (mut not_tried, mut of_chats) = (all_calls::<WindowOp>(), all_calls::<ChatOp>());
+    not_tried.remove("chats");
+    for op in window_ops("word") {
+        match &op {
+            WindowOp::Chats(op) => of_chats.remove(&call_name(op)),
+            op => not_tried.remove(&call_name(op)),
+        };
         let op = json!({ "window": op });
         // Not even the owner's key, which lies in a file of this test copy.
         for key in [s.crew_key(), s.owner_key(), s.reader_key()] {
@@ -316,6 +321,10 @@ fn an_agents_key_gets_no_window_op() {
     }
     let after = common::one::<i64>(&s.store, "SELECT count(*) FROM events");
     assert_eq!(after, before);
+    assert!(
+        not_tried.is_empty() && of_chats.is_empty(),
+        "{not_tried:?} {of_chats:?}"
+    );
     assert_eq!(s.desk.asked(), []);
 }
 
@@ -1256,6 +1265,12 @@ impl Desk for Waiting {
         self.wait();
         folder
     }
+    fn pick_file(&self, why: &str) -> Option<PathBuf> {
+        self.desk.pick_file(why)
+    }
+    fn yes(&self, words: &str, button: &'static str) -> bool {
+        self.desk.yes(words, button)
+    }
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {
         self.desk.save_as(name, from)
     }
@@ -1424,6 +1439,14 @@ impl Desk for Held {
     fn pick_folder(&self, _: &str) -> Option<PathBuf> {
         self.take();
         None
+    }
+    fn pick_file(&self, _: &str) -> Option<PathBuf> {
+        self.take();
+        None
+    }
+    fn yes(&self, _: &str, _: &'static str) -> bool {
+        self.take();
+        false
     }
     fn save_as(&self, _: &str, _: &Path) -> Result<Option<PathBuf>, String> {
         self.take();

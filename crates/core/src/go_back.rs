@@ -717,7 +717,7 @@ impl Store {
             && let Ok(choice) = self.second_choice()
             && choice.folder.as_ref() == Some(&second.own)
         {
-            opened.note_second_copy(&choice, at, false)?;
+            opened.note_second_copy(&choice, at, false, None)?;
         }
         // A damaged database mustn't prevent going back. The original
         // folder still holds every list and all of its files.

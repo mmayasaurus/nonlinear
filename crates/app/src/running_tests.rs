@@ -343,6 +343,23 @@ fn the_next_start_waits_until_the_last_one_has_let_go() {
     start(&given).stop();
 }
 
+/// The app ends, and a disk that never answers still holds up a thread that has the store. The
+/// Mac can't end such a program. The next one may not hear that Nonlinear is already open.
+#[test]
+fn the_next_app_gets_the_folder_from_one_that_cant_end() {
+    let dir = TempDir::new().unwrap();
+    let given = given(&dir, Some(0));
+    let Started { running, hold, .. } = start(&given);
+    let stuck = running.store.upgrade().unwrap();
+    assert!(running.stop());
+    assert!(refused(&given).contains("already open"));
+    assert!(!hold.end(Duration::from_millis(100)));
+    let next = start(&given);
+    assert!(!next.is_new);
+    drop(stuck);
+    next.stop();
+}
+
 /// Of many who wait, one gets it at a time.
 #[test]
 fn the_folder_is_never_given_to_two() {

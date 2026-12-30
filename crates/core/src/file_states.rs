@@ -94,10 +94,20 @@ pub fn in_time(until: Option<Instant>) -> Result<(), CoreError> {
 pub(crate) type Refreshed = BTreeMap<String, (i64, BTreeMap<String, Option<Marks>>)>;
 
 impl Store {
-    pub(crate) fn state_naming(&self) -> Result<MutexGuard<'_, ()>, CoreError> {
-        let naming = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
-        self.takes_changes()?;
-        Ok(naming)
+    pub(crate) fn state_check(
+        &self,
+        until: Option<Instant>,
+    ) -> impl Fn() -> Result<(), CoreError> + '_ {
+        let active = self.before_pause();
+        move || {
+            active()?;
+            in_time(until)?;
+            self.may_go_on().then_some(()).ok_or(CoreError::Stopping)
+        }
+    }
+
+    pub(crate) fn state_naming(&self) -> MutexGuard<'_, ()> {
+        self.naming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn refresh_marks(&self, last: &FileState, list: &List) {
@@ -252,24 +262,24 @@ impl Store {
         list: &List,
         until: Option<Instant>,
     ) -> Result<(i64, bool), CoreError> {
-        self.takes_changes()?;
+        let check = &self.state_check(until);
+        check()?;
         let dir = self.dir().join("states");
         let bytes = serde_json::to_vec(list)?;
-        in_time(until)?;
         let sha = {
-            let _naming = self.state_naming()?;
+            let _naming = self.state_naming();
+            check()?;
             make_folder(self.dir(), &dir)?;
-            let (copy, sha, _) = files::unfinished(&dir, bytes.as_slice(), u64::MAX, until)?;
-            self.takes_changes()?;
-            files::finish(&dir, copy, &sha)?;
+            let (copy, sha, _) = files::unfinished(&dir, bytes.as_slice(), u64::MAX, check)?;
+            files::finish(&dir, copy, &sha, check)?;
+            check()?;
             sync_folder(self.dir()).map_err(|e| files::write_failed(self.dir(), e))?;
             sha
         };
         // Two keepers can finish in the same millisecond. Only this transaction
         // decides which number comes next, after every file has its name.
         self.write(&SYSTEM, "keep_state", &sha, |tx| {
-            self.takes_changes()?;
-            in_time(until)?;
+            check()?;
             let previous = tx.conn.query_row(
                 "SELECT id, list_sha FROM file_states WHERE folder=?1 AND gone_at IS NULL ORDER BY number DESC LIMIT 1",
                 [folder], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)),
@@ -285,7 +295,7 @@ impl Store {
             )?;
             let id = tx.conn.last_insert_rowid();
             tx.event("note", None, Value::Null, json!("Nonlinear kept a copy of the work folder."))?;
-            in_time(until)?;
+            check()?;
             Ok((id, true))
         })
     }

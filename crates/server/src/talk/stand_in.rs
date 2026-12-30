@@ -192,8 +192,9 @@ impl Pipe {
     fn start(command: std::process::Command) -> Result<Box<dyn Talk>, TalkError> {
         use crate::programs::{Asked, LAST_WORDS, never_waits};
         use std::io::{self, Read, Write};
+        use std::process::Stdio;
         use std::sync::mpsc::{RecvTimeoutError, sync_channel};
-        let mut child = Asked::start(command, std::process::Stdio::piped())
+        let mut child = Asked::start(command, Stdio::piped(), Stdio::piped())
             .map_err(|_| TalkError::NoProgram)?;
         let mut input = child.program.stdin.take().ok_or(TalkError::Failed)?;
         let mut output = child.program.stdout.take().ok_or(TalkError::Failed)?;
