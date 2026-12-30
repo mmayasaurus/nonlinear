@@ -72,7 +72,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
               </div>
               <div className="drafts-page-acts">
                 {onOpen && (
-                  <Button size="small" onPress={onOpen}>
+                  <Button size="small" label={`Go on writing: ${title}`} onPress={onOpen}>
                     Go on writing
                   </Button>
                 )}
