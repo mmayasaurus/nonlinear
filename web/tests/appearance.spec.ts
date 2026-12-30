@@ -1025,6 +1025,15 @@ test('two colors that wait for the server are both kept, and go out together', a
   expect(await looks(page)).toHaveLength(1)
 })
 
+/** The page is left, and what it had to say on the way out would be there by now. */
+const expectNothingSaid = async (page: Page) => {
+  await expect(page.getByText('Another page')).toBeVisible()
+  await page.evaluate(() => new Promise<void>((then) => {
+    requestAnimationFrame(() => { requestAnimationFrame(() => { setTimeout(then) }) })
+  }))
+  // Counted once: a message goes by itself after a while, and to wait for none would only wait for that.
+  expect(await page.locator('.toast').count()).toBe(0)
+}
 const waits = (page: Page) => page.getByRole('status').filter({ hasText: 'Your color is saved once Nonlinear answers.' })
 /** Another window puts on another theme, which has an accent of its own. */
 const indigo = { theme: 'indigo', own: { indigo: { light: { acc: '#aa3300' }, dark: {} } } }
@@ -1057,8 +1066,7 @@ test('nothing is said of a color on leaving while the server answers, or if none
   await openYours(page, 'look', { theme: 'fleece' })
   await others(page, 'away', true)
   await others(page, 'leave')
-  await expect(page.getByText('Another page')).toBeVisible()
-  await expect(page.locator('.toast')).toHaveCount(0)
+  await expectNothingSaid(page)
 })
 
 test('a saved look that was put on since stays as it is when something before it is undone', async ({ page }) => {
@@ -1076,15 +1084,15 @@ test('a saved look that was put on since stays as it is when something before it
   await expect(button(page, 'Night shift, your look')).toBeVisible()
 })
 
-test('nor of a word that is no color, once its field was left', async ({ page }) => {
+test('nor of a number that is no color, once its field was left', async ({ page }) => {
   await openYours(page, 'look', { theme: 'fleece' })
   const field = picker(page).getByRole('textbox')
-  await field.fill('violet')
+  await field.fill('#12')
+  await expect(field).toHaveValue('#12')
   await page.getByText('Every theme has a light and a dark side.').click()
   await expect(field).toHaveValue(/#2e4a86/i)
   await others(page, 'leave')
-  await expect(page.getByText('Another page')).toBeVisible()
-  await expect(page.locator('.toast')).toHaveCount(0)
+  await expectNothingSaid(page)
 })
 
 const notSaved = (page: Page, words: string) => page.getByRole('status').filter({ hasText: `“${words}” wasn’t saved` })
@@ -1101,12 +1109,13 @@ test('and nothing is said of one that was sent, or that was no color', async ({ 
   await openYours(page, 'look', { theme: 'fleece' })
   await typeColor(page, '#0a7a3c')
   const field = picker(page).getByRole('textbox')
-  await field.fill('violet')
+  // Not a whole one. A letter that no number has can't even be typed.
+  await field.fill('#12')
+  await expect(field).toHaveValue('#12')
   await page.keyboard.press('Enter')
   await expect(field).toHaveValue(/#0a7a3c/i)
   await others(page, 'leave')
-  await expect(page.getByText('Another page')).toBeVisible()
-  await expect(page.locator('.toast')).toHaveCount(0)
+  await expectNothingSaid(page)
 })
 
 test('the name of a look that nobody saved is named when the page is left, with the true reason', async ({ page }) => {
@@ -1129,8 +1138,7 @@ test('nothing is said of the name of a look that is on its way', async ({ page }
   await page.keyboard.press('Enter')
   await expect.poll(() => saves(page)).toBe(1)
   await others(page, 'leave')
-  await expect(page.getByText('Another page')).toBeVisible()
-  await expect(page.locator('.toast')).toHaveCount(0)
+  await expectNothingSaid(page)
 })
 
 test('in a small window the name of a look stays when the list around it closes', async ({ page }) => {
