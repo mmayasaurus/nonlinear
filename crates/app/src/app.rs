@@ -1335,12 +1335,12 @@ impl Nonlinear {
                 });
                 let _ = waited.recv_timeout(A_WINDOW);
             };
-            let wait = || {
-                thread::sleep(Duration::from_millis(50));
+            let is_latest = || {
                 me.guide.load(Ordering::SeqCst) == turn
                     && matches!(me.life().now, Now::Starting { .. } | Now::Running(_))
             };
-            menu::open_guide(tell, open, wait, 200);
+            let wait = || thread::sleep(Duration::from_millis(50));
+            menu::open_guide(tell, open, is_latest, wait, 200);
         });
     }
 

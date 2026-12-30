@@ -31,10 +31,8 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
             true
         },
         || opened.set(opened.get() + 1),
-        || {
-            waited.set(waited.get() + 1);
-            true
-        },
+        || true,
+        || waited.set(waited.get() + 1),
         5,
     ));
     assert_eq!(told, [(GUIDE.to_owned(), false)]);
@@ -62,10 +60,8 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
             opened.set(opened.get() + 1);
             steps.borrow_mut().push("open".into());
         },
-        || {
-            steps.borrow_mut().push("wait".into());
-            true
-        },
+        || true,
+        || steps.borrow_mut().push("wait".into()),
         5,
     ));
     assert_eq!(
@@ -81,7 +77,7 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
         ]
     );
 
-    // Stops early when another press or a stopped server ends the wait.
+    // Another press or a stopped server while the window opened: it isn't asked to open any more.
     let mut attempts = 0;
     assert!(!open_guide(
         |_, _| {
@@ -90,9 +86,10 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
         },
         || {},
         || false,
+        || {},
         5,
     ));
-    assert_eq!(attempts, 2);
+    assert_eq!(attempts, 1);
 }
 
 #[test]
