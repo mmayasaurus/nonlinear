@@ -1405,29 +1405,30 @@ fn the_history_says_what_was_done_to_a_chat_and_no_word_of_it() {
 }
 
 #[test]
-fn two_thousand_messages_open_at_the_end_and_load_backward() {
+fn messages_open_at_the_end_and_load_backward_by_chat() {
     let b = Bench::quick();
     let chat = new_chat(&b);
     let other = new_chat(&b);
     let mut all = Vec::new();
-    for round in 0..1000 {
+    for round in 0..60 {
         let (question, answer) = asked(&b, chat, &format!("Question {round}"), "An answer.");
         all.extend([question, answer]);
-        if round % 100 == 0 {
+        if round % 10 == 0 {
             say(&b, other, "In between.");
         }
     }
-    // The fastest of a few, because other work on this Mac can hold any one of them up.
-    let fastest = (0..5)
-        .map(|_| {
-            let began = Instant::now();
-            let first = page(&b.store, chat);
-            (began.elapsed(), first)
-        })
-        .min_by_key(|(took, _)| *took)
+    let heard = common::listen_to_reading(&b);
+    let first = page(&b.store, chat);
+    let asked = heard.lock().unwrap().clone();
+    let sql = asked
+        .iter()
+        .find(|sql| sql.contains("FROM chat_said") && sql.contains("ORDER BY id DESC"))
         .unwrap();
-    let (took, first) = fastest;
-    assert!(took < Duration::from_millis(50), "{took:?}");
+    let plan = common::plan(&b, sql, Some(chat)).join("\n");
+    assert!(
+        plan.contains("INDEX chat_said_by_chat") && !plan.contains("TEMP B-TREE"),
+        "{plan}"
+    );
     assert_eq!(first.said.len(), 50);
     assert_eq!(first.said.last().unwrap().id, *all.last().unwrap());
     assert!(first.more);

@@ -443,10 +443,11 @@ fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
 
 /// Asked half a second after each letter, so it has to be quick, and small.
 #[test]
-fn what_is_alike_is_small_and_quick_among_a_thousand_issues() {
+fn what_is_alike_is_small_and_quick_among_many_issues() {
     let b = Bench::quick();
     // Half of them share words with what is typed, and some share all of them.
-    for n in 0..1000 {
+    let count = if cfg!(debug_assertions) { 100 } else { 1000 };
+    for n in 0..count {
         let title = match n % 10 {
             0 => format!("Fix the login page for case {n}"),
             1..5 => format!("Fix the page of report {n}"),
@@ -705,7 +706,7 @@ fn an_issue_as_text_marks_outside_text_and_leaves_out_the_trash() {
 #[test]
 fn an_issue_as_text_is_quick_for_an_everyday_issue() {
     let b = Bench::quick();
-    b.fill(1000);
+    b.fill(if cfg!(debug_assertions) { 50 } else { 1000 });
     let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
     let took = (0..5).map(|_| {
         let since = Instant::now();
@@ -1129,7 +1130,7 @@ fn a_check_of_a_line_has_its_time_and_goes_back_with_it() {
 #[test]
 fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
     let b = Bench::quick();
-    b.fill(1000);
+    b.fill(if cfg!(debug_assertions) { 50 } else { 1000 });
     // Lines as people write them: a sentence or two, and where it is from.
     let lines = "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999)
         INSERT INTO brain(team_id, project_id, kind, text, source, author, at, checked_by,
@@ -1512,21 +1513,22 @@ fn hits_that_match_as_well_are_in_the_order_of_the_time_they_show() {
     assert_eq!(order(), [first, second]);
 }
 
-/// Asked while somebody types, among a thousand issues and five thousand comments.
+/// Asked while somebody types. Measure the full board in a release build.
 #[test]
-fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comments() {
+fn a_search_is_small_and_quick_among_issues_comments_and_files() {
     let b = Bench::quick();
     let mut ids = Vec::new();
-    for n in 0..1000 {
+    let count = if cfg!(debug_assertions) { 50 } else { 1000 };
+    for n in 0..count {
         let mut new = new_issue(&format!("Issue number {n} about the marker"));
         new.description = "Some words that somebody wrote about this. ".repeat(10);
         new.done_means = vec![format!("Line {n} is met."), "The marker is kept.".into()];
         ids.push(create(&b, new));
     }
-    for n in 0..5000 {
+    for n in 0..5 * count {
         let body = format!("Comment {n}: I looked at the marker again, and it holds.");
         b.store
-            .comment(&owner_ctx(), &ids[n % 1000], &body)
+            .comment(&owner_ctx(), &ids[n % count], &body)
             .unwrap();
     }
     for (n, id) in ids.iter().enumerate().take(50) {

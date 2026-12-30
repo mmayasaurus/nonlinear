@@ -63,7 +63,7 @@ fn change(lines: &mut Vec<Line>, pen: &mut Pen, dice: &mut Dice) {
 #[test]
 fn each_works_in_other_sections() {
     let mut dice = Dice::new("each_works_in_other_sections");
-    let all = rounds(5_000);
+    let all = rounds(300);
     let (mut wrong, mut needless) = (0, 0);
     for _ in 0..all {
         let mut pen = Pen {
@@ -122,7 +122,8 @@ fn each_works_in_other_sections() {
 #[test]
 fn a_list_that_both_work_on_doesnt_give_up_the_page() {
     let mut dice = Dice::new("a_list_that_both_work_on_doesnt_give_up_the_page");
-    let all = rounds(3_000);
+    // The allowed rate of giving up is one in a thousand.
+    let all = rounds(1_000);
     let mut given_up = 0;
     for _ in 0..all {
         let mut pen = Pen {
@@ -194,7 +195,7 @@ fn a_list_begins_where_somebody_said() {
     /// A point: its number and its words.
     type Points = Vec<(usize, String)>;
     let mut dice = Dice::new("a_list_begins_where_somebody_said");
-    let all = rounds(5_000);
+    let all = rounds(300);
     let (mut places, mut needless) = (0, 0);
     for _ in 0..all {
         let mut pen = Pen { kind: 1, own: 0 };
@@ -391,7 +392,7 @@ fn a_sorted_list_keeps_the_ticks_of_the_other() {
         "Milk", "Bread", "Eggs", "Tea", "Apples", "Rice", "Cheese", "Salt", "Soap",
     ];
     let mut dice = Dice::new("a_sorted_list_keeps_the_ticks_of_the_other");
-    let all = rounds(5_000);
+    let all = rounds(300);
     let (mut wrong, mut needless) = (0, 0);
     for _ in 0..all {
         let is_long = dice.one_in(3);

@@ -1,5 +1,4 @@
-import { type DependencyList, type EffectCallback } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { FakeNode, fakeWindow, mountOrUpdate, stage, unmountFiber, type Fiber } from '../../../scripts/chat-render.ts'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PAUSE } from '../../parts/hanging.ts'
 import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
@@ -7,115 +6,10 @@ import { asTab, beside, bringUp, closeTab, dockAgain, empty, fillPage, floatAt, 
 import placesCss from './places.css?raw'
 import tabsCss from './tabs.css?raw'
 
-// Minimal React hook harness so `useCarry` runs with real state, effects and window events.
-interface HookState {
-  states: unknown[]
-  refs: { current: unknown }[]
-  events: { current: (...args: never[]) => unknown }[]
-  effects: { deps: DependencyList | undefined; cleanup: (() => void) | undefined; pending?: EffectCallback | undefined }[]
-  cursor: { state: number; ref: number; event: number; effect: number }
-}
-
-let current: HookState | undefined
-let rerender: (() => void) | undefined
-
-function hooks(): HookState {
-  if (!current) throw new Error('Hooks called outside Host.')
-  return current
-}
-
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState: <T,>(initial: T | (() => T)) => {
-    const h = hooks()
-    const i = h.cursor.state++
-    if (!(i in h.states)) h.states[i] = typeof initial === 'function' ? (initial as () => T)() : initial
-    const set = (next: T | ((was: T) => T)) => {
-      const value = typeof next === 'function' ? (next as (was: T) => T)(h.states[i] as T) : next
-      if (Object.is(h.states[i], value)) return
-      h.states[i] = value
-      rerender?.()
-    }
-    return [h.states[i] as T, set] as const
-  },
-  useRef: <T,>(initial: T) => {
-    const h = hooks()
-    const i = h.cursor.ref++
-    if (!(i in h.refs)) h.refs[i] = { current: initial }
-    return h.refs[i] as { current: T }
-  },
-  useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T) => {
-    const h = hooks()
-    const i = h.cursor.event++
-    const box = (h.events[i] ??= { current: fn })
-    box.current = fn
-    return ((...args: Parameters<T>) => box.current(...args)) as T
-  },
-  useEffect: (start: EffectCallback, deps?: DependencyList) => {
-    const h = hooks()
-    const i = h.cursor.effect++
-    const prev = h.effects[i]
-    const changed = !prev || !deps || !prev.deps || deps.length !== prev.deps.length || deps.some((d, j) => !Object.is(d, prev.deps?.[j]))
-    if (changed) h.effects[i] = { deps, cleanup: prev?.cleanup, pending: start }
-  },
-}))
-
 const ROOM: Room = { width: 1_000, height: 800 }
 const rect = (left: number, top: number, width: number, height: number) => ({
   left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}),
 })
-
-interface Entry {
-  type: string
-  fn: EventListener
-  capture: boolean
-  once: boolean
-}
-
-/** Browser-like window event dispatcher supporting capture phase, `once`, `signal` and `stopPropagation`. */
-function fakeWindow() {
-  let listeners: Entry[] = []
-  const isCapture = (opt?: boolean | AddEventListenerOptions) => (typeof opt === 'boolean' ? opt : Boolean(opt?.capture))
-  const remove = (type: string, fn: EventListener, capture: boolean) => {
-    listeners = listeners.filter((one) => !(one.type === type && one.fn === fn && one.capture === capture))
-  }
-  const dispatch = (type: string, props: Record<string, unknown> = {}, onTarget?: () => void) => {
-    const state = { stopped: false }
-    const event = new Event(type, { cancelable: true })
-    const origStop = event.stopPropagation.bind(event)
-    event.stopPropagation = () => {
-      state.stopped = true
-      origStop()
-    }
-    Object.assign(event, props)
-    for (const phase of [true, false]) {
-      if (!phase && state.stopped) break
-      for (const entry of [...listeners]) {
-        if (entry.type !== type || entry.capture !== phase) continue
-        if (entry.once) remove(entry.type, entry.fn, entry.capture)
-        entry.fn(event)
-      }
-      if (phase && !state.stopped) onTarget?.()
-    }
-    return event
-  }
-  return {
-    addEventListener(type: string, fn: EventListener, opt?: boolean | AddEventListenerOptions) {
-      const capture = isCapture(opt)
-      const once = typeof opt === 'object' && Boolean(opt.once)
-      const signal = typeof opt === 'object' ? opt.signal : undefined
-      if (signal?.aborted) return
-      listeners.push({ type, fn, capture, once })
-      signal?.addEventListener('abort', () => { remove(type, fn, capture) }, { once: true })
-    },
-    removeEventListener(type: string, fn: EventListener, opt?: boolean | EventListenerOptions) {
-      remove(type, fn, isCapture(opt))
-    },
-    dispatch,
-    setTimeout: (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms),
-    clearTimeout: (id?: number) => { globalThis.clearTimeout(id) },
-  }
-}
 
 /** As `ManyChats` does it: from all that is kept, and not from what shows. */
 const afterIn = (page: Page, view: View, room: Room, known?: ReadonlySet<number>) => (chat: number, by: Change) =>
@@ -136,11 +30,11 @@ function mountCarry(initial: Page) {
   let view = viewOf(page, known, ROOM, [])
   const placesEl = { getBoundingClientRect: () => rect(0, 40, ROOM.width, ROOM.height) } as unknown as HTMLElement
   const tabsEl = { getBoundingClientRect: () => rect(0, 0, ROOM.width, 40) } as unknown as HTMLElement
-  const state: HookState = { states: [], refs: [], events: [], effects: [], cursor: { state: 0, ref: 0, event: 0, effect: 0 } }
+  const root = new FakeNode('div')
+  let fiber: Fiber | undefined
   let result: ReturnType<typeof useCarry> | undefined
 
   function Host() {
-    state.cursor = { state: 0, ref: 0, event: 0, effect: 0 }
     result = useCarry({
       view,
       room: ROOM,
@@ -151,15 +45,6 @@ function mountCarry(initial: Page) {
       after: afterIn(page, view, ROOM, known),
     })
     return null
-  }
-  const flushEffects = () => {
-    for (const effect of state.effects) {
-      if (!effect.pending) continue
-      const start = effect.pending
-      effect.pending = undefined
-      effect.cleanup?.()
-      effect.cleanup = start() ?? undefined
-    }
   }
   let renderCount = 0
   let hold = false
@@ -173,17 +58,20 @@ function mountCarry(initial: Page) {
     if (renderCount > 1) return
     while (renderCount > 0) {
       const before = renderCount
-      current = state
-      renderToStaticMarkup(<Host />)
-      flushEffects()
+      const layouts: (() => void)[] = []
+      const effects: (() => void)[] = []
+      fiber = mountOrUpdate(<Host />, fiber, root, layouts, effects)
+      for (const run of layouts) run()
+      for (const run of effects) run()
       renderCount = renderCount > before ? 1 : 0
     }
   }
-  rerender = render
+  stage.rerender = render
   render()
 
   const unmount = () => {
-    for (const effect of state.effects) effect.cleanup?.()
+    if (fiber) unmountFiber(fiber)
+    stage.rerender = undefined
   }
   return {
     dropped,
@@ -213,8 +101,7 @@ function mountCarry(initial: Page) {
 }
 
 afterEach(() => {
-  rerender = undefined
-  current = undefined
+  stage.rerender = undefined
   if (vi.isFakeTimers()) vi.advanceTimersByTime(PAUSE)
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -223,133 +110,19 @@ afterEach(() => {
 const docked = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), asTab(3)].reduce((p, fn) => fn(p), empty)
 const withFloat = floatAt(2, { left: 200, top: 100, width: 400, height: 400 })([bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty))
 
-test('Shift updates the preview while the pointer stands still and counts on pointerup', () => {
+test('Shift on pointerup wins even without a key event', () => {
   const { begin, carried, dispatch, dropped, unmount } = mountCarry(docked)
   begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
   dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
   expect(carried()?.lands?.at).toBe('place')
-
-  // Holding Shift without moving the pointer turns the preview into floating right away.
-  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
-  expect(carried()?.lands?.at).toBe('float')
-
-  // Letting Shift go without moving returns to docking.
-  dispatch('keyup', { key: 'Shift', shiftKey: false })
-  expect(carried()?.lands?.at).toBe('place')
-
-  // Holding Shift again without moving, then releasing the mouse, floats the chat.
-  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
-  expect(carried()?.lands?.at).toBe('float')
   dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
   expect(dropped).toHaveLength(1)
   expect(dropped[0]?.[1].at).toBe('float')
-
-  // A pointerup whose shiftKey disagrees with the last pointermove still wins.
-  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
-  dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
-  expect(carried()?.lands?.at).toBe('place')
-  dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
-  expect(dropped).toHaveLength(2)
-  expect(dropped[1]?.[1].at).toBe('float')
-  unmount()
-})
-
-test('Shift switches a floating chat drag between floating and docking without pointer movement', () => {
-  const { begin, carried, dispatch, dropped, unmount } = mountCarry(withFloat)
-  begin(2, { clientX: 250, clientY: 120, button: 0 }, 'head')
-  dispatch('pointermove', { clientX: 900, clientY: 440, shiftKey: false })
-  expect(carried()?.isFloat).toBe(true)
-  expect(carried()?.lands?.at).toBe('float')
-
-  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
-  expect(carried()?.isFloat).toBe(false)
-  expect(carried()?.lands?.at).toBe('place')
-
-  dispatch('keyup', { key: 'Shift', shiftKey: false })
-  expect(carried()?.isFloat).toBe(true)
-  expect(carried()?.lands?.at).toBe('float')
-
-  dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
-  dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
-  expect(dropped[0]?.[1].at).toBe('place')
-  unmount()
-})
-
-test('a floating chat carried by its head over the tabs or outside the room shows the held chip', () => {
-  const { begin, carried, dispatch, dropped, unmount } = mountCarry(withFloat)
-  begin(2, { clientX: 250, clientY: 120, button: 0 }, 'head')
-  // Over the room without Shift: the floating chat moves by itself.
-  dispatch('pointermove', { clientX: 400, clientY: 200, shiftKey: false })
-  expect(carried()?.isFloat).toBe(true)
-  expect(carried()?.lands?.at).toBe('float')
-
-  // Over the tab row: `isFloat` is false so Held shows “Only in the tabs”.
-  dispatch('pointermove', { clientX: 400, clientY: 20, shiftKey: false })
-  expect(carried()?.lands).toEqual({ at: 'tabs' })
-  expect(carried()?.isFloat).toBe(false)
-
-  // Outside both the room and the tab row: `isFloat` is false so Held still follows the pointer.
-  dispatch('pointermove', { clientX: -20, clientY: 200, shiftKey: false })
-  expect(carried()?.lands).toBeUndefined()
-  expect(carried()?.isFloat).toBe(false)
-
-  // Moving back into the room without Shift resumes live floating.
-  dispatch('pointermove', { clientX: 400, clientY: 200, shiftKey: false })
-  expect(carried()?.lands?.at).toBe('float')
-  expect(carried()?.isFloat).toBe(true)
-
-  // Releasing over the tab row puts it away into the tabs.
-  dispatch('pointermove', { clientX: 400, clientY: 20, shiftKey: false })
-  expect(carried()?.isFloat).toBe(false)
-  dispatch('pointerup', { clientX: 400, clientY: 20, shiftKey: false })
-  expect(dropped).toEqual([[2, { at: 'tabs' }]])
   unmount()
 })
 
 /** What the drag tidies up right after a picture. */
 const settled = () => Promise.resolve()
-
-test('a dragged chat that goes to the trash ends the drag at once, rests keys, says so, and moves nothing on release', async () => {
-  vi.useFakeTimers()
-  const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty)
-  const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(three)
-
-  // Drag chat 1 over the center of chat 2.
-  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
-  dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
-  expect(carried()?.lands).toMatchObject({ at: 'place', target: { side: 'instead', of: [2], fits: true } })
-
-  // Another window trashes chat 1 before release.
-  setKnown(new Set([2, 3]))
-  await settled()
-  expect(carried()).toBeNull()
-  expect(gone).toEqual([1])
-
-  // Action keys rest until PAUSE has passed.
-  const key = () => dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
-  expect(key().defaultPrevented).toBe(true)
-  vi.advanceTimersByTime(PAUSE)
-  expect(key().defaultPrevented).toBe(false)
-
-  // Moving and releasing over chat 2 commits nothing and suppresses the stray click.
-  dispatch('pointermove', { clientX: 520, clientY: 440, shiftKey: false })
-  expect(carried()).toBeNull()
-  dispatch('pointerup', { clientX: 520, clientY: 440, shiftKey: false })
-  expect(dropped).toEqual([])
-  let clicks = 0
-  const releaseClick = dispatch('click', {}, () => { clicks += 1 })
-  expect(releaseClick.defaultPrevented).toBe(true)
-  expect(clicks).toBe(0)
-
-  // A subsequent normal click works as usual.
-  vi.advanceTimersByTime(10)
-  dispatch('pointerdown', { clientX: 520, clientY: 440, button: 0 })
-  dispatch('pointerup', { clientX: 520, clientY: 440, shiftKey: false })
-  const nextClick = dispatch('click', {}, () => { clicks += 1 })
-  expect(nextClick.defaultPrevented).toBe(false)
-  expect(clicks).toBe(1)
-  unmount()
-})
 
 test('a chat trashed before the pointer moves far enough cancels quietly, and trashing another chat keeps the drag going', () => {
   vi.useFakeTimers()

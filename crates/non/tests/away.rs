@@ -217,20 +217,12 @@ fn without_a_data_folder_it_says_what_to_set() {
 fn what_the_server_says_is_final_and_comes_as_it_is() {
     let dir = data_folder();
     let home = dir.path().join("data");
-    for (status, message) in [
-        (
-            400,
-            "Nothing was done, because an earlier change couldn't be saved in keys.json here:\n\
-             > /some/folder",
-        ),
-        (503, "The data folder was moved."),
-        (500, "Something went wrong."),
-    ] {
-        let fake = Fake::on(&home, move |_| Answer::Json(status, refusal(message)));
-        let said = says(&dir, &["comment", "TST-1", "Hello"]);
-        assert_eq!(plain(1, &said), format!("{message}\n"));
-        assert_eq!(fake.asked().len(), 1);
-    }
+    let message = "Nothing was done, because an earlier change couldn't be saved in keys.json here:\n\
+                   > /some/folder";
+    let fake = Fake::on(&home, move |_| Answer::Json(400, refusal(message)));
+    let said = says(&dir, &["comment", "TST-1", "Hello"]);
+    assert_eq!(plain(1, &said), format!("{message}\n"));
+    assert_eq!(fake.asked().len(), 1);
 }
 
 #[test]

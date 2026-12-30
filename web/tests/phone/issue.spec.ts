@@ -24,12 +24,21 @@ for (const { name, ...look } of looks) {
     const said = await open(page, 'PhoneIssue', look)
     await tap(page, menu(page))
     await expectMadeForAPhone(page, look, '.sheet-frame')
-    for (const line of [/^Status/, /^Priority/, /^Due/, /^Labels/, /^Tell me about it/, /^End agent-a’s claim/, /^Put it in the trash/]) {
+    for (const line of [/^Status/, /^Priority/, /^Due/, /^Labels/, /^Tell me about it/]) {
       await test.step(String(line), async () => {
-        await open(page, 'PhoneIssue', look)
-        await tap(page, menu(page))
-        await tap(page, page.locator('.sheet').getByRole('button', { name: line }))
+        await tap(page, inSheet(page, line))
         await expectMadeForAPhone(page, look, '.sheet-frame')
+        await tap(page, inSheet(page, 'TST-14'))
+        await expect(inSheet(page, /^Status/)).toBeVisible()
+      })
+    }
+    for (const [line, leave] of [[/^End agent-a’s claim/, 'Leave it'], [/^Put it in the trash/, 'Keep it']] as const) {
+      await test.step(String(line), async () => {
+        await tap(page, inSheet(page, line))
+        await expectMadeForAPhone(page, look, '.sheet-frame')
+        await tap(page, inSheet(page, leave))
+        await expect(page.locator('.sheet')).toHaveCount(0)
+        if (leave === 'Leave it') await tap(page, menu(page))
       })
     }
     expect(said).toEqual([])

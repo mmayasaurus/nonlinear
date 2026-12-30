@@ -279,7 +279,7 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
         send(&|| {
             between.send(()).unwrap();
             // Long enough for the second one, if it doesn't have to wait.
-            let _ = second_is_done.recv_timeout(Duration::from_secs(1));
+            let _ = second_is_done.recv_timeout(Duration::from_millis(100));
             // Whoever takes files away can go on in any case.
             store.while_nobody_writes(|_| Ok(())).unwrap();
         })

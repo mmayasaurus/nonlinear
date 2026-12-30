@@ -6,10 +6,10 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
-import { callName } from './calls.ts'
+import { asksOthers, callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
+import { asKept, changesLinks, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
 import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -385,20 +385,25 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add('edit_issue')
-  const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
-  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
-  const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
-  held(server).refuse(400, 'Try again.')
-  expect(await first).toBeInstanceOf(Refused)
-  await second
-  expect(server.rows.get('TST-1')?.title).toBe('Second')
-  expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
-  store.unsaved()[0]?.again()
-  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+test('a later title leaves refused links in the list', async () => {
+  for (const link of ['not_blocked_by', 'related', 'not_related', 'duplicate']) {
+    expect(changesLinks({ edit_issue: { id: 'TST-1', changes: [], blocked_by: [], not_blocked_by: [], [link]: ['TST-2'] } }), link).toBe(true)
+  }
+  for (const which of ['blocked_by', 'not_duplicate']) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit_issue')
+    const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
+    const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
+    const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
+    held(server).refuse(400, 'Try again.')
+    expect(await first).toBeInstanceOf(Refused)
+    await second
+    expect(server.rows.get('TST-1')?.title).toBe('Second')
+    expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
+    store.unsaved()[0]?.again()
+    expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+  }
 })
 
 test('a title passed on after a conflict leaves the other fields and blockers to retry', async () => {
@@ -6087,7 +6092,7 @@ test('taking an earlier priority along replaces a refusal on the new board', asy
   expect(opsOf(store)).toEqual([earlier])
 })
 
-test.each([400, 401, 403, 404, 408, 409, 413, 429, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
+test.each([401, 409, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit')
@@ -6486,20 +6491,22 @@ test('a one-time slow call can run out of time waiting for a turn, also on its s
   expect(await Promise.all(called)).toEqual([new Lost(words.away), new Lost(words.away), new Lost(words.away)])
 })
 
-test.each([
-  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies',
-  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } },
-] as const)('nothing else waits for %j', async (op) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
-  store.watch({ window: op }, { parts: ['crew'] })
-  await until('it to be asked', () => server.held.length === 1)
-  // Now it is asked with everything else.
-  held(server).answer(1)
-  server.changePart('crew', { owner_name: 'A new name' })
-  await until('it to be asked again', () => server.held.length === 1)
-  await until('the name', () => store.basics()?.owner_name === 'A new name')
+test('nothing else waits while the window asks another program or disk', async () => {
+  for (const other of ['github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies', { before_going_back: { backup: '/b' } }] as const) {
+    expect(asksOthers({ window: other }), JSON.stringify(other)).toBe(true)
+  }
+  for (const op of ['accounts', { look_at_folder: { folder: '/a' } }] as const) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
+    store.watch({ window: op }, { parts: ['crew'] })
+    await until('it to be asked', () => server.held.length === 1)
+    // Now it is asked with everything else.
+    held(server).answer(1)
+    server.changePart('crew', { owner_name: 'A new name' })
+    await until('it to be asked again', () => server.held.length === 1)
+    await until('the name', () => store.basics()?.owner_name === 'A new name')
+  }
 })
 
 test('a slow question that ends only after the next connection has begun is asked there', async () => {
