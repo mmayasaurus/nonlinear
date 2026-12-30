@@ -17,7 +17,6 @@ nonlinear-wire = { path = "../wire" }
 comrak = { workspace = true }
 jiff = { workspace = true }
 graphql-parser = { workspace = true, optional = true }
-keyring-core = { workspace = true }
 # ureq can log raw bytes on a worker. Runtime filters can change during a request.
 # This caps log output for all crates built together with the reader.
 log = { workspace = true, features = ["max_level_info"] }
@@ -27,9 +26,7 @@ sha2 = { workspace = true }
 thiserror = { workspace = true }
 tempfile = { workspace = true }
 ureq = { workspace = true, features = ["native-tls-no-default"] }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { workspace = true }
+zeroize = { workspace = true }
 
 [dev-dependencies]
 nonlinear-core = { path = "../core", features = ["testing"] }

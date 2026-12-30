@@ -22,6 +22,7 @@ mod inside;
 mod jobs;
 mod keyring;
 mod kinds;
+mod linear_key;
 mod listen;
 mod live;
 mod log;

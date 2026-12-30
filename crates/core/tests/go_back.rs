@@ -3791,8 +3791,10 @@ fn going_back_to_before_the_word_for_keys_keeps_the_current_word() {
         .unwrap();
     let old = p.store.back_up().unwrap();
     let word = p.store.word_for_names().unwrap();
+    let name = p.store.make_linear_key_name().unwrap();
     goes_back(&mut p, &old);
     assert_eq!(p.store.word_for_names().unwrap(), word);
+    assert_eq!(p.store.linear_key_name().unwrap(), Some(name));
 }
 
 #[test]
@@ -3810,8 +3812,10 @@ fn going_back_to_a_backup_with_its_own_word_keeps_it() {
         })
         .unwrap();
     assert_ne!(p.store.word_for_names().unwrap(), word);
+    p.store.make_linear_key_name().unwrap();
     goes_back(&mut p, &old);
     assert_eq!(p.store.word_for_names().unwrap(), word);
+    assert_eq!(p.store.linear_key_name().unwrap(), None);
 }
 
 fn chat(store: &Store) -> i64 {
