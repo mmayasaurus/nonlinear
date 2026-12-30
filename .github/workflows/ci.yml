@@ -490,8 +490,10 @@ jobs:
 
   e2e:
     name: e2e (1)
-    needs: guards
-    if: needs.guards.outputs.all_macs == 'true'
+    # GitHub gives five Macs at a time. So that pull requests don't wait for this round, it takes
+    # three at most: this one follows `mac`, and the other half follows `checks`, however they end.
+    needs: [guards, mac]
+    if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -502,8 +504,8 @@ jobs:
 
   e2e_other:
     name: e2e (2)
-    needs: guards
-    if: needs.guards.outputs.all_macs == 'true'
+    needs: [guards, checks]
+    if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     env:
