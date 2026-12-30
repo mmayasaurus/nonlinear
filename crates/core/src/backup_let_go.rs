@@ -611,6 +611,15 @@ impl Round<'_> {
         }
     }
 
+    fn failed(&mut self) {
+        // A different folder says nothing about whether the file was locked.
+        if (self.in_place)() {
+            self.out.failed += 1;
+        } else {
+            self.out.stopped_by(Doubt::Moved.into());
+        }
+    }
+
     fn touch(&mut self, paths: [&Path; 2]) {
         let folders = paths.into_iter().filter_map(Path::parent);
         self.touched.extend(folders.map(Path::to_owned));
@@ -641,14 +650,14 @@ impl Round<'_> {
             other @ (Looked::NotItself | Looked::OnlyByName | Looked::NotRead) => {
                 return self.out.leave(&other);
             }
-            Looked::Failed => return self.out.failed += 1,
+            Looked::Failed => return self.failed(),
         };
         let (_, to) = belongs(self.top, &named.name);
         if !make_room(self.top, self.top, &named.name, self.in_place)
             || !is_still(&whole)
             || !(self.in_place)()
         {
-            return self.out.failed += 1;
+            return self.failed();
         }
         match move_to(&whole.path, &to, self.meddle, self.in_place) {
             Moved::Done => {
@@ -661,7 +670,7 @@ impl Round<'_> {
                 let _ = begin_its_day(&whole.path, self.now, self.in_place);
                 self.out.waiting += 1;
             }
-            Moved::Failed => self.out.failed += 1,
+            Moved::Failed => self.failed(),
         }
     }
 
@@ -684,13 +693,13 @@ impl Round<'_> {
             other @ (Looked::NotItself | Looked::OnlyByName | Looked::NotRead) => {
                 return self.out.leave(&other);
             }
-            Looked::Failed => return self.out.failed += 1,
+            Looked::Failed => return self.failed(),
         };
         if !is_over(&whole.found) {
             return self.out.waiting += 1;
         }
         if !is_still(&whole) || !(self.in_place)() {
-            return self.out.failed += 1;
+            return self.failed();
         }
         match fs::remove_file(&whole.path) {
             Ok(()) => {
@@ -698,7 +707,7 @@ impl Round<'_> {
                 self.touch([&whole.path, &whole.path]);
                 self.out.gone += 1;
             }
-            Err(_) => self.out.failed += 1,
+            Err(_) => self.failed(),
         }
     }
 
@@ -719,7 +728,7 @@ impl Round<'_> {
                     continue;
                 }
                 Looked::Failed => {
-                    self.out.failed += 1;
+                    self.failed();
                     continue;
                 }
             };
@@ -729,7 +738,7 @@ impl Round<'_> {
                 && begin_its_day(&whole.path, self.now, self.in_place).is_ok()
                 && (self.in_place)();
             if !ready {
-                self.out.failed += 1;
+                self.failed();
                 continue;
             }
             match move_to(&whole.path, &to, self.meddle, self.in_place) {
@@ -740,7 +749,7 @@ impl Round<'_> {
                 }
                 // The one that is set aside goes first. Then this one has room there.
                 Moved::Taken => self.out.waiting += 1,
-                Moved::Failed => self.out.failed += 1,
+                Moved::Failed => self.failed(),
             }
         }
         Ok(())
@@ -750,11 +759,15 @@ impl Round<'_> {
     fn finish(mut self) -> LetGo {
         for folder in &self.touched {
             if !(self.in_place)() {
-                break;
+                self.out.stopped_by(Doubt::Moved.into());
+                return self.out;
             }
             if sync_folder(folder).is_err() {
                 self.out.failed += 1;
             }
+        }
+        if !(self.in_place)() {
+            self.out.stopped_by(Doubt::Moved.into());
         }
         self.out.say_what_stayed();
         self.out
@@ -800,6 +813,9 @@ impl Store {
             return Some(out);
         };
         let in_place = || {
+            if !self.may_go_on() {
+                return false;
+            }
             let still = fs::symlink_metadata(top);
             self.may_go_on() && still.is_ok_and(|now| now.is_dir() && number(&now) == number(&this))
         };
@@ -856,7 +872,7 @@ impl Store {
         }
         let mut out = round.finish();
         // Log what moved before the pause, but keep the last warning in the trash.
-        out.complete = (meddle.keep_going)();
+        out.complete = self.may_go_on() && (meddle.keep_going)();
         (out.complete || out.moved() > 0).then_some(out)
     }
 }

@@ -5117,3 +5117,42 @@ fn a_folder_chosen_by_a_fast_clock_doesnt_hide_the_next_choice() {
     let steps = common::plan(&b, choice, None).join(" ");
     assert!(steps.contains("second_folder_events"), "{steps}");
 }
+
+#[test]
+fn the_last_backup_finishes_while_quitting() {
+    let b = quick();
+    let id = b.issue("one");
+    let sha = attach(&b, &id, "a.txt", "right");
+    b.store
+        .back_up_with(|_| b.store.stop_saving().unwrap())
+        .unwrap();
+    assert_eq!(folders(&backups(&b)), [START]);
+    assert_eq!(fs::read(stored(&backups(&b), &sha)).unwrap(), b"right");
+}
+
+#[test]
+fn the_second_disk_can_mend_another_file_when_the_database_is_free_again() {
+    let b = quick();
+    let disk = TempDir::new().unwrap();
+    second(&b, disk.path());
+    let id = b.issue("one");
+    let a = attach(&b, &id, "a.txt", "first");
+    let other = attach(&b, &id, "b.txt", "second");
+    b.store.back_up().unwrap();
+    let live = |sha: &str| stored(b.dir.path(), sha);
+    for file in [live(&a), live(&other), stored(&backups(&b), &other)] {
+        fs::write(file, "bad").unwrap();
+    }
+    // Only the note for the first disk fails.
+    let saved = AtomicUsize::new(0);
+    nothing_is_saved_once(&b, move || saved.fetch_add(1, Ordering::SeqCst) == 1);
+    b.store.back_up().unwrap();
+    assert_eq!(fs::read(live(&a)).unwrap(), b"bad");
+    assert_eq!(fs::read(live(&other)).unwrap(), b"second");
+    let told = open_notices(&b, "Nonlinear couldn't put back");
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains("a.txt") && !told[0].1.contains("b.txt"));
+    let put_back = open_notices(&b, "Nonlinear put back");
+    assert_eq!(put_back.len(), 1);
+    assert!(put_back[0].1.contains("b.txt") && !put_back[0].1.contains("a.txt"));
+}

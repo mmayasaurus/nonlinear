@@ -632,3 +632,53 @@ fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
         told(&b)
     );
 }
+
+#[test]
+fn a_copy_after_going_back_is_not_a_success_after_release() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let folder = choose(&b, disk.path());
+    let snapshot = b.store.backup_of_now().unwrap().snapshot;
+    let result = b.store.copy_after_in_steps(snapshot, &folder, &|_| {
+        assert!(b.store.end_without_waiting());
+    });
+    assert!(
+        matches!(result, Err(crate::CoreError::Stopping)),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn after_release_even_cleanup_leaves_a_sleeping_disk_alone() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let folder = choose(&b, disk.path());
+    let snapshot = b.store.backup_of_now().unwrap().snapshot;
+    let (asleep, sleeping) = mpsc::channel();
+    let (done, finished) = mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let _ = b.store.copy_after_in_steps(snapshot, &folder, &|_| {
+                assert!(b.store.end_without_waiting());
+                asleep
+                    .send(crate::disk_look::stand_in::a_disk_that_hangs(&folder))
+                    .unwrap();
+            });
+            done.send(()).unwrap();
+        });
+        let _disk = sleeping.recv_timeout(LONG).unwrap();
+        finished.recv_timeout(Duration::from_secs(2)).unwrap();
+    });
+}
+
+#[test]
+fn a_disk_that_wakes_after_release_gets_no_more_instructions() {
+    let disk = TempDir::new().unwrap();
+    let folder = disk.path();
+    // The disk first stopped answering while making the temporary file.
+    let ours = || fs::read_dir(folder).unwrap().next().is_none();
+    let error = crate::backup_second::explain(folder, &ours).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    let left = fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+    assert_eq!(left.metadata().unwrap().len(), 0);
+}

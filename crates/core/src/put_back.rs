@@ -282,11 +282,14 @@ pub(crate) fn highest_known(
                 let log = db.with_file_name("nonlinear.db-wal");
                 match fs::symlink_metadata(&log) {
                     Ok(m) if m.is_file() && m.len() > 0 => {
-                        numbers =
-                            crate::backup_needs::Reader::through_a_copy(&top, &db, &log, |conn| {
-                                Ok(read(conn))
-                            })
-                            .ok();
+                        numbers = crate::backup_needs::Reader::through_a_copy(
+                            &top,
+                            &db,
+                            &log,
+                            &|| true,
+                            |conn| Ok(read(conn)),
+                        )
+                        .ok();
                         complete &= numbers.is_some();
                     }
                     Ok(m) if m.is_file() => {}

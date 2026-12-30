@@ -358,9 +358,9 @@ pub(crate) fn take_away_partial(dir: &Path, keep_going: &dyn Fn() -> bool) -> io
 }
 
 /// The same for a copy from before a start, which also says who made it.
-pub(crate) fn take_away_copy(dir: &Path) -> io::Result<()> {
+pub(crate) fn take_away_copy(dir: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     let names: Vec<_> = UNFINISHED.into_iter().chain([MADE_HERE]).collect();
-    take_away(dir, &names, &|| true)
+    take_away(dir, &names, keep_going)
 }
 
 /// Whether there is nothing in a folder but plain files with these names, and what the Mac

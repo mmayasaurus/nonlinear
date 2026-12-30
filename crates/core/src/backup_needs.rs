@@ -369,9 +369,7 @@ pub(crate) struct Reader<'a> {
     pub meddle: &'a Meddle<'a>,
     /// The backup folder that this is read for.
     pub folder: BackupFolder,
-    /// The folder of the copies from before a start, where one with a log is copied to be
-    /// read.
-    pub copies: PathBuf,
+    pub store: &'a Store,
 }
 
 impl Reader<'_> {
@@ -423,9 +421,13 @@ impl Reader<'_> {
                 asked(&conn, copy)?
             }
             // Only such a copy has a log, with the newest work in it.
-            Some(_) if copy == CopyOf::BeforeAStart => {
-                Self::through_a_copy(&self.copies, db, &beside(LOG), |conn| asked(conn, copy))?
-            }
+            Some(_) if copy == CopyOf::BeforeAStart => Self::through_a_copy(
+                &self.store.dir().join(COPIES),
+                db,
+                &beside(LOG),
+                &|| self.store.may_go_on(),
+                |conn| asked(conn, copy),
+            )?,
             Some(_) => return Err(Doubt::CantRead(copy)),
         };
         (self.meddle.before)(self.folder, LetGoStep::CopyRead);
@@ -455,24 +457,29 @@ impl Reader<'_> {
         copies: &Path,
         db: &Path,
         log: &Path,
+        keep_going: &dyn Fn() -> bool,
         ask: impl FnOnce(&Connection) -> Result<T, Doubt>,
     ) -> Result<T, Doubt> {
         let copy = CopyOf::BeforeAStart;
         let cant = |_: io::Error| Doubt::CantRead(copy);
+        let check = || keep_going().then_some(()).ok_or(Doubt::Moved);
+        check()?;
         let scratch = unfinished_folder(copies).map_err(cant)?;
         let read = || {
             let new = scratch.join(DATABASE);
             for (from, to) in [(db, new.clone()), (log, scratch.join("nonlinear.db-wal"))] {
+                check()?;
                 fs::copy(from, to).map_err(cant)?;
             }
             let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+            check()?;
             let conn = guarded::open(&new, flags);
             ask(&conn.map_err(|_| Doubt::CantRead(copy))?)
         };
         let needs = read();
         // By the names of what was put there. If something else is in it by now, it stays, and
         // the next start tries again.
-        let _ = take_away_copy(&scratch);
+        let _ = take_away_copy(&scratch, keep_going);
         needs
     }
 }
@@ -602,17 +609,25 @@ impl Store {
         meddle: &Meddle,
     ) -> Result<Option<BTreeSet<Hash>>, InTheWay> {
         let dir = self.dir();
+        let more = || (meddle.keep_going)() && self.may_go_on();
+        let meddle = &Meddle {
+            keep_going: &more,
+            ..*meddle
+        };
         let reader = Reader {
             known,
             meddle,
             folder,
-            copies: dir.join(COPIES),
+            store: self,
         };
         let mut needed = BTreeSet::new();
         let mut there = BTreeSet::new();
         let Some(backups) = backups_in(folder, top, meddle)? else {
             return Ok(None);
         };
+        if !more() {
+            return Ok(None);
+        }
         let kinds = [
             (backups, CopyOf::Backup),
             (before_a_start(dir)?, CopyOf::BeforeAStart),
@@ -620,7 +635,7 @@ impl Store {
         ];
         for (copies, copy) in kinds {
             for db in copies {
-                if !(meddle.keep_going)() {
+                if !more() {
                     return Ok(None);
                 }
                 let needs = reader.needs(&db, copy).map_err(|doubt| {
@@ -639,7 +654,7 @@ impl Store {
         }
         // Whoever keeps another copy of the database, such as a copy of a backup beside the
         // data folder that is looked into, adds it here for as long as it is there.
-        if !(meddle.keep_going)() {
+        if !more() {
             return Ok(None);
         }
         needed.extend(self.named_now()?);

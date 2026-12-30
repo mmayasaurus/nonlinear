@@ -638,8 +638,9 @@ pub(crate) fn checked_copy(
     let Ok(file) = File::open(&source.path) else {
         return Ok(None);
     };
-    let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX, check)?;
+    let (mut copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX, check)?;
     if found != source.sha {
+        still_ours(&mut copy, check)?;
         return Ok(None);
     }
     Ok(Some(copy))
@@ -657,9 +658,10 @@ impl Store {
         let dir = self.dir();
         let sha = sha.to_ascii_lowercase();
         let sha = sha.as_str();
+        let mut waiting = Some(copy);
         let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
         let outcome = self.while_nobody_writes(|conn| {
-            if !self.is_in_place() || self.is_going_back() {
+            if !self.may_go_on() || self.is_going_back() {
                 return Ok(Err(PutBackWhy::Stopped));
             }
             if !crate::sent::is_named(conn, sha)? {
@@ -697,8 +699,12 @@ impl Store {
                     Err(why) => return Ok(Err(why)),
                 }
             }
-            if let Err(error) = finish(dir, copy, sha, &|| Ok(())) {
-                if let Some((aside, dest)) = set_aside {
+            if let Some(copy) = waiting.take()
+                && let Err(error) = finish(dir, copy, sha, &|| self.still_in_place())
+            {
+                if let Some((aside, dest)) = set_aside
+                    && self.may_go_on()
+                {
                     back_from_aside(&path, &dest);
                     let _ = sync_folder(&folder);
                     let _ = sync_folder(&aside);
@@ -711,6 +717,10 @@ impl Store {
                 PutBack::Restored
             }))
         });
+        // Either lock could have kept us waiting until the folder changed hands.
+        if let Some(mut copy) = waiting {
+            copy.disable_cleanup(!self.may_go_on());
+        }
         match outcome {
             Ok(result) => result,
             Err(error) => Err(PutBackWhy::from_core_error(&error)),
@@ -925,24 +935,43 @@ fn unfinished(
         .prefix(UNFINISHED)
         .tempfile_in(&tmp)
         .map_err(failed)?;
-    // The next backup clears unfinished files. This path may belong to somebody else now.
-    let still_ours = |copy: &mut NamedTempFile| {
-        let result = check();
-        copy.disable_cleanup(result.is_err());
-        result
-    };
-    still_ours(&mut copy)?;
+    still_ours(&mut copy, check)?;
     // Set here because the umask has a say in what a new file gets.
-    copy.as_file()
-        .set_permissions(Permissions::from_mode(0o600))
-        .map_err(failed)?;
+    let permissions = copy
+        .as_file()
+        .set_permissions(Permissions::from_mode(0o600));
+    still_ours(&mut copy, check)?;
+    permissions.map_err(failed)?;
     let copied = copy_and_hash(dir, from, copy.as_file_mut(), limit, check);
-    still_ours(&mut copy)?;
+    still_ours(&mut copy, check)?;
     let (sha, size) = copied?;
     let waited = wait_for_the_disk(copy.as_file());
-    still_ours(&mut copy)?;
+    still_ours(&mut copy, check)?;
     waited.map_err(failed)?;
     Ok((copy, sha, size))
+}
+
+/// The next backup clears unfinished files. Dropping this one by name could
+/// remove a file in another folder now.
+pub(crate) fn still_ours<E>(
+    copy: &mut NamedTempFile,
+    check: &dyn Fn() -> Result<(), E>,
+) -> Result<(), E> {
+    let result = check();
+    copy.disable_cleanup(result.is_err());
+    result
+}
+
+/// A failed rename gives the temporary file back, possibly after a long wait.
+pub(crate) fn persist_while(
+    copy: NamedTempFile,
+    path: &Path,
+    keep_going: &dyn Fn() -> bool,
+) -> io::Result<()> {
+    copy.persist(path).map(|_| ()).map_err(|mut error| {
+        error.file.disable_cleanup(!keep_going());
+        error.error
+    })
 }
 
 /// Gives a copy the name that its hash makes.
@@ -955,18 +984,17 @@ fn finish(
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let (folder, path) = place(dir, sha);
+    still_ours(&mut copy, check)?;
     let made = make_folder(dir, &folder);
-    if let Err(why) = check() {
-        copy.disable_cleanup(true);
-        return Err(why);
-    }
+    still_ours(&mut copy, check)?;
     made?;
     // Also over a file that is there already: by its hash the content is the
     // same, so this heals one that was damaged or had its mode changed.
-    copy.persist(&path).map_err(|error| failed(error.error))?;
+    persist_while(copy, &path, &|| check().is_ok()).map_err(failed)?;
     // A new name is only safe from a power cut once its folder is synced, and
     // so is each folder above that may be new.
     for folder in [folder.as_path(), &files, dir] {
+        check()?;
         File::open(folder)
             .and_then(|folder| wait_for_the_disk(&folder))
             .map_err(failed)?;

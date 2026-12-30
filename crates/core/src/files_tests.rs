@@ -509,3 +509,51 @@ fn a_pause_still_syncs_the_folder_of_a_file_already_taken_away() {
         }
     }
 }
+
+#[test]
+fn finishing_a_copy_after_release_leaves_both_paths_alone() {
+    let dir = TempDir::new().unwrap();
+    let files = dir.path().join("files");
+    fs::create_dir(&files).unwrap();
+    let copy = tempfile::NamedTempFile::new_in(&files).unwrap();
+    let path = copy.path().to_owned();
+    let stopped = || Err(CoreError::Stopping);
+    assert!(super::finish(dir.path(), copy, &"a".repeat(64), &stopped).is_err());
+    assert!(path.exists());
+    assert!(!files.join("aa").exists());
+}
+
+#[test]
+fn a_replacement_waiting_at_release_does_not_remove_the_next_runs_file() {
+    let b = Bench::new();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    let copy = super::checked_copy(b.dir.path(), b.dir.path(), &sha, &|| Ok(()))
+        .unwrap()
+        .unwrap();
+    let path = copy.path().to_owned();
+    assert!(b.store.end_without_waiting());
+    fs::write(&path, b"another run").unwrap();
+    assert!(b.store.put_file_back(copy, &sha).is_err());
+    assert_eq!(fs::read(path).unwrap(), b"another run");
+}
+
+#[test]
+fn a_failed_rename_rechecks_who_owns_the_temporary_file() {
+    let dir = TempDir::new().unwrap();
+    let files = dir.path().join("files");
+    fs::create_dir(&files).unwrap();
+    let copy = tempfile::NamedTempFile::new_in(&files).unwrap();
+    let path = copy.path().to_owned();
+    let sha = "a".repeat(64);
+    let folder = files.join("aa");
+    let check = || {
+        // The name is taken just before the rename. By the time that fails,
+        // the temporary name belongs to another run.
+        if folder.exists() && fs::create_dir(folder.join(&sha)).is_err() {
+            return Err(CoreError::Stopping);
+        }
+        Ok(())
+    };
+    assert!(super::finish(dir.path(), copy, &sha, &check).is_err());
+    assert!(path.exists());
+}

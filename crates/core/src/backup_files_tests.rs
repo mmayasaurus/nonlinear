@@ -143,3 +143,30 @@ fn only_whole_names_are_taken_out_of_a_notice() {
         assert_eq!(without(stays), notice, "{stays}");
     }
 }
+
+#[test]
+fn a_missing_file_is_not_fetched_after_release() {
+    let top = TempDir::new().unwrap();
+    let file = StoredFile {
+        of: Of::Attachment(1),
+        name: "a.txt".into(),
+        sha: "a".repeat(64),
+        size: 4,
+    };
+    let order = Order {
+        top: top.path(),
+        live: Some(top.path()),
+        is_usable: true,
+        now: 1000,
+        version: 1,
+        fetch: &|_| panic!("fetch after release"),
+        doubted: &BTreeSet::new(),
+        read_parts: &[None; 256],
+        within_budget: &|| true,
+        may_count: &|| Err(crate::CoreError::Stopping),
+    };
+    assert!(matches!(
+        copy_files(vec![file], &order, &mut BTreeSet::new()),
+        Err(crate::CoreError::Stopping)
+    ));
+}

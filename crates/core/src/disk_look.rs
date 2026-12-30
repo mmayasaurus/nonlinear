@@ -181,7 +181,7 @@ pub(crate) mod stand_in {
         is_in(&super::lock(&HANGING), folder)
     }
 
-    pub(super) fn wait(folder: &Path) {
+    pub(crate) fn wait(folder: &Path) {
         let all = super::lock(&HANGING);
         let waited = OVER.wait_while(all, |all| is_in(all, folder));
         drop(waited.unwrap_or_else(PoisonError::into_inner));

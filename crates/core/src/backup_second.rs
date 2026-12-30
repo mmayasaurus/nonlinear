@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::backup_keep::name_of;
 use crate::backup_make::random_ending;
 use crate::backup_notices::{NO_SECOND, UNREACHABLE, no_longer_applies};
-use crate::before_start::{TEXT, TEXT_NAME, take_away_unfinished, unfinished};
+use crate::before_start::{TEXT, TEXT_NAME, take_away_unfinished, unfinished_while};
 use crate::crew::not_text;
 use crate::disk_look::ask_disk_to;
 use crate::error::about_path;
@@ -187,13 +187,16 @@ fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
 /// but this folder. If there is anything with that name it stays, because somebody may have
 /// written into it.
 pub(crate) fn explain(folder: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
+    if !keep_going() {
+        return Ok(());
+    }
+    // A late copy can leave unfinished steps even after another run wrote the text.
+    take_away_unfinished(folder, false, keep_going);
     let text = folder.join(TEXT_NAME);
     match fs::symlink_metadata(&text) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         there => return there.map(|_| ()),
     }
-    // What a crash left of it.
-    take_away_unfinished(folder, false, keep_going);
     if !keep_going() {
         return Ok(());
     }
@@ -201,13 +204,12 @@ pub(crate) fn explain(folder: &Path, keep_going: &dyn Fn() -> bool) -> io::Resul
     let steps = format!("How to begin again from one of these backups\n\n{section}");
     // Not in the way that never writes over anything. Some of the disks that people keep
     // backups on can't do that, and nobody else makes this name.
-    let mut copy = unfinished(folder, steps.as_bytes())?;
-    if !keep_going() {
-        copy.disable_cleanup(true);
-        return Ok(());
+    let copy = unfinished_while(folder, steps.as_bytes(), keep_going)?;
+    crate::files::persist_while(copy, &text, keep_going)?;
+    if keep_going() {
+        sync_folder(folder)?;
     }
-    copy.persist(&text).map_err(|error| error.error)?;
-    sync_folder(folder)
+    Ok(())
 }
 
 /// Makes the folder for the copies in the chosen one, unless its disk doesn't answer.

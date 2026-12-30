@@ -19,7 +19,7 @@ use crate::backup_notices::{
 use crate::brief::shown_safely;
 use crate::files::{
     PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept_while, damaged_copies, file_of_chat,
-    is_kept, is_whole,
+    is_kept, is_whole, still_ours,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
@@ -75,9 +75,14 @@ pub(crate) fn copy_files(
         // The copy may be needed now. Not if only the folder of all of them is wrong: they
         // would all be read, and each hour again.
         let whole = read || (bad && order.is_usable);
-        if !has(order.top, whole) && !(order.fetch)(&file.sha)? {
-            missing.insert(file.sha.clone());
-        } else if bad {
+        if !has(order.top, whole) {
+            (order.may_count)()?;
+            if !(order.fetch)(&file.sha)? {
+                missing.insert(file.sha.clone());
+                return Ok(());
+            }
+        }
+        if bad {
             mend.insert(file.sha.clone());
         }
         Ok(())
@@ -573,9 +578,6 @@ impl Store {
     /// Trouble saving the notice never fails the backup: what was mended is remembered
     /// until a notice about it is saved.
     pub(crate) fn mend_files(&self, first: &mut Made, from: &Path, second: bool) {
-        if first.mend_why == Some(PutBackWhy::Note) {
-            return;
-        }
         let these = first
             .mend
             .iter()
@@ -619,14 +621,19 @@ impl Store {
             };
             let mut still_bad = true;
             let put_back = || {
-                if !self.may_go_on() {
-                    copy.disable_cleanup(true);
+                let may_mend = |copy: &mut _| {
+                    still_ours(copy, &|| self.still_in_place()).is_ok() && !self.is_going_back()
+                };
+                if !may_mend(&mut copy) {
                     return;
                 }
-                if self.is_going_back() {
+                let whole = is_whole(self.dir(), sha);
+                if !may_mend(&mut copy) {
                     return;
                 }
-                if !is_whole(self.dir(), sha) {
+                if whole {
+                    drop(copy);
+                } else {
                     match self.put_file_back(copy, sha) {
                         Ok(PutBack::Replaced) => {
                             damaged.insert(sha.clone());

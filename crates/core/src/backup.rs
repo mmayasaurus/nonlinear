@@ -30,7 +30,7 @@ use crate::backup_notices::{
 use crate::backup_second::{Choice, explain, is_there, kept_choice};
 use crate::disk_look::{ask_disk, ask_patiently};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
-use crate::files::{can_be_looked_into, copy_kept, make_folder};
+use crate::files::{can_be_looked_into, copy_kept_while, make_folder};
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 
@@ -214,7 +214,7 @@ impl Store {
     /// The snapshot is made whatever the second folder's disk does. If that
     /// never answers, only the backup that asked it first waits.
     pub fn back_up(&self) -> Result<Snapshot, CoreError> {
-        self.back_up_with_cleanup(|| self.takes_changes().is_ok())
+        self.back_up_with_cleanup(|| self.may_go_on() && self.takes_changes().is_ok())
     }
 
     /// Makes the backup as usual. Only the look at what can go may stop between files.
@@ -658,9 +658,10 @@ impl Store {
                 Some(_) => Second::Busy(top.clone()),
             }
         };
-        // The same here: it was no fault of the second folder.
-        if !self.may_go_on() {
-            return Ok(());
+        // An ordinary backup already counts. After going back the second copy
+        // is the whole job, so its caller needs to hear why it stopped.
+        if let Err(why) = self.still_in_place() {
+            return if number.is_some() { Ok(()) } else { Err(why) };
         }
         if let Second::Copied(made) = &second {
             // First of all, and in one change. If Nonlinear is stopped after that, the next
@@ -741,8 +742,7 @@ impl Store {
     /// is made in it goes by its path, and that leads into another one then, which
     /// has backups of its own.
     pub(crate) fn still_in_place(&self) -> Result<(), CoreError> {
-        // After the lock goes back, the same files can belong to the next run.
-        if self.is_stopping() {
+        if self.home.has_let_go() {
             return Err(CoreError::Stopping);
         }
         self.moved()
@@ -753,7 +753,12 @@ impl Store {
     /// that was saved before is in it, so this is no trouble with the backup. The next one
     /// does the rest, and the server says itself what was moved.
     pub(crate) fn may_go_on(&self) -> bool {
-        !self.is_stopping() && self.is_in_place()
+        !self.home.has_let_go() && self.is_in_place()
+    }
+
+    // Losing just the log rules out a backup, but the unfinished copy is still ours.
+    fn may_clear_partial(&self) -> bool {
+        !self.home.has_let_go() && self.home.has_its_database()
     }
 
     fn doesnt_count(&self, moved: Moved) -> CoreError {
@@ -817,10 +822,9 @@ impl Store {
             // What was set aside there comes back first. A new copy beside it would keep the
             // content twice, for as long as anybody needs it.
             fetch: &|sha| {
-                Ok(
-                    take_back(&top, sha, &self.running.known, &|| self.may_go_on())
-                        || copy_kept(self.dir(), &top, sha)?,
-                )
+                let taken = take_back(&top, sha, &self.running.known, &|| self.may_go_on());
+                self.still_in_place()?;
+                Ok(taken || copy_kept_while(self.dir(), &top, sha, &|| self.still_in_place())?)
             },
             doubted: &doubted,
             read_parts: &read_parts,
@@ -829,7 +833,7 @@ impl Store {
             may_count: &|| self.still_in_place(),
         };
         make(&order, |db| copy_database(conn, db, &top), written, &|| {
-            self.home.has_its_database() && !self.is_stopping()
+            self.may_clear_partial()
         })
     }
 
@@ -873,13 +877,13 @@ impl Store {
         };
         // A disk can wake up after the store has let go, or with another folder at this path.
         let same_folder = || {
+            #[cfg(test)]
+            crate::disk_look::stand_in::wait(top);
             std::fs::symlink_metadata(top)
                 .is_ok_and(|found| found.is_dir() && crate::home::number(&found) == original)
         };
         let check = || {
-            if self.is_stopping() {
-                return Err(CoreError::Stopping);
-            }
+            self.still_in_place()?;
             let same = same_folder();
             self.still_in_place()?;
             if !same {
@@ -908,7 +912,6 @@ impl Store {
             // The first copy just looked in vain for the ones it lacks.
             // What was set aside there comes back first, here too.
             fetch: &|sha| {
-                check()?;
                 let taken = take_back(top, sha, &self.running.known, &keep_going);
                 check()?;
                 Ok(taken
@@ -920,7 +923,7 @@ impl Store {
             may_count: &check,
         };
         let from = first.snapshot.dir.join(DATABASE);
-        let may_clear = || same_folder() && self.home.has_its_database() && !self.is_stopping();
+        let may_clear = || self.may_clear_partial() && same_folder() && self.may_clear_partial();
         match make(
             &order,
             |db| copy_file(&from, db, top, &check),

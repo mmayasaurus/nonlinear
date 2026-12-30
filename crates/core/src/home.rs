@@ -6,6 +6,7 @@ use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -56,8 +57,8 @@ const LOCK_PAUSE: Duration = Duration::from_millis(20);
 #[derive(Debug)]
 pub struct Home {
     pub dir: PathBuf,
-    /// Locked until this is dropped.
     lock: File,
+    let_go: AtomicBool,
     /// Which files the database and its log were once it was open. Nothing before
     /// that, and nothing for a log whose disk has no number for it yet: see `number_of_log`.
     database: Option<(u64, u64)>,
@@ -144,6 +145,7 @@ impl Home {
             Ok(()) => Ok(Home {
                 dir: resolved,
                 lock,
+                let_go: AtomicBool::new(false),
                 database: None,
                 log: Mutex::new(None),
                 may_begin: true,
@@ -245,7 +247,14 @@ impl Home {
 
     /// Lets another program have the folder, although this is still there. For the very end.
     pub(crate) fn let_go(&self) {
+        // A backup can finish during an ordinary quit. Once the lock goes back,
+        // even the very same files can belong to the next run.
+        self.let_go.store(true, Ordering::SeqCst);
         let _ = self.lock.unlock();
+    }
+
+    pub(crate) fn has_let_go(&self) -> bool {
+        self.let_go.load(Ordering::SeqCst)
     }
 
     /// Whether the folder at a path is this one: the lock that is held is the file there.
