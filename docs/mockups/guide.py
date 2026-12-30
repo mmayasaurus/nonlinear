@@ -1712,7 +1712,7 @@ def GuidePartA():
 # ------------------------------------------------ 6. GuideAway
 AWAY_WORKS = [
  "Read issues, comments, and files that are already on screen.",
- "Start a new issue or keep writing one. Your draft stays in this window until Nonlinear answers.",
+ "Keep writing an issue that is open. Your draft stays in this window until Nonlinear answers.",
  "Read and search this guide. Nothing here asks the server.",
 ]
 AWAY_GOOD = [
