@@ -2029,7 +2029,9 @@ const isMove = (op: Op) => typeof op === 'object' && 'owner' in op && typeof op.
 function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean, any: boolean, parts: readonly Part[]): boolean {
   if (isView(op)) {
     const view = said.answer as unknown as Partial<IssueView> | undefined
-    if (parts.some((part) => part === 'teams' || part === 'labels' || part === 'crew')) return true
+    // Of the crew only names stand in there. Whoever claims something else changes nothing of it: that
+    // happens all day long, and a window can have hundreds of issues that it goes by.
+    if (parts.some((part) => part === 'teams' || part === 'labels' || part === 'names')) return true
     // Until the first answer we don't know which issues it links to.
     if (any && !view && !said.isGone) return true
     if (touches(op.view.id) || view?.links?.some(({ issue }) => touches(issue))) return true

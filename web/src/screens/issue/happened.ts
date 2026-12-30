@@ -80,7 +80,7 @@ export function whatHappened(
       handoff,
       title: handoff.automatic
         ? `${whoseBegins(handoff.by)} claim ended. This is what it had said last`
-        : `${called(handoff.by)} let it go, and left a handoff`,
+        : `${called(handoff.by)} left a handoff`,
     })),
     ...talks.flatMap((talk): Happened[] => {
       const last = talk.said.at(-1)

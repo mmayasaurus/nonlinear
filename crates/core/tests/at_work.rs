@@ -82,11 +82,6 @@ fn its_work_shows_the_pull_requests_of_what_it_has_or_last_had() {
     claim(&b, &three, &has);
     assert_eq!(ids(&work(&b, &three).checks), [&has]);
     assert_eq!(all(&b), [(vec![2, 1], 2), (vec![], 0), (vec![], 0)]);
-    let crew = b.store.crew_at_work().unwrap();
-    for (agent, member) in [&one, &two, &three].into_iter().zip(crew) {
-        assert_eq!(member.work.pulls, work(&b, agent).pulls);
-        assert_eq!(member.work.pulls_in_all, work(&b, agent).pulls_in_all);
-    }
 
     // Not of an issue in the trash, and not if somebody said that it is about another one.
     b.clock.advance(3 * DAY);
@@ -115,8 +110,6 @@ fn what_was_merged_is_done_and_not_let_go() {
     assert!(work(&b, &one).has.is_empty());
     let wanted = [(&*merged, Became::Done), (&*let_go, Became::LetGo)];
     assert_eq!(lately(&work(&b, &one)), wanted);
-    let crew = b.store.crew_at_work().unwrap();
-    assert_eq!(lately(&crew[0].work), wanted);
     // Work that is sent back isn't done, however it ended.
     status(&b, &merged, "todo");
     assert_eq!(lately(&work(&b, &one)), wanted[1..]);
@@ -138,10 +131,9 @@ fn its_work_shows_ten_pull_requests_and_says_how_many_there_are() {
     let from_a_copy = "UPDATE pull_requests SET from_outside = 1 WHERE number > 9";
     seed(&b, "seed", from_a_copy);
     let wanted = (vec![9, 8, 7, 6, 5, 4, 3, 2, 1, 12], 12);
-    assert_eq!(pulls(&work(&b, &one)), wanted);
-    let crew = b.store.crew_at_work().unwrap();
-    assert_eq!(pulls(&crew[0].work), wanted);
-    assert_eq!(crew[0].work.has[0].pulls, crew[0].work.pulls);
+    let its = work(&b, &one);
+    assert_eq!(pulls(&its), wanted);
+    assert_eq!(its.has[0].pulls, its.pulls);
 }
 
 // ---- What an agent has ----
@@ -203,9 +195,9 @@ fn the_whole_crew_comes_at_once_and_says_the_same() {
     ));
 }
 
-/// An agent can own hundreds of issues, and the page asks for everybody after each change.
+/// An agent can own hundreds of issues, and every window asks for everybody after each change.
 #[test]
-fn the_whole_crew_brings_twenty_lines_of_each_and_how_many_there_are() {
+fn the_whole_crew_brings_only_what_each_has_now() {
     let b = Bench::quick();
     let (one, two) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
     let all: Vec<String> = (0..24)
@@ -220,52 +212,16 @@ fn the_whole_crew_brings_twenty_lines_of_each_and_how_many_there_are() {
     }
     claim(&b, &two, &b.issue("another"));
     let crew = b.store.crew_at_work().unwrap();
-    let (few, whole) = (&crew[0].work, work(&b, &one));
-    let counts = |work: &AgentWork| (work.has.len(), work.owns.len(), work.lately.len(), work.all);
-    assert_eq!(counts(&whole), (1, 22, 1, 24));
-    assert_eq!(counts(few), (1, 18, 1, 24));
-    // The first ones, and the session of what it has with them.
-    assert_eq!(few.owns, whole.owns[..18]);
-    assert_eq!(few.held_by, whole.held_by);
-    assert_eq!(counts(&crew[1].work), (1, 0, 0, 1));
+    let (now, whole) = (&crew[0].work, work(&b, &one));
+    let counts = |work: &AgentWork| (work.has.len(), work.owns.len(), work.lately.len());
+    assert_eq!(counts(&whole), (1, 22, 1));
+    assert_eq!(counts(now), (1, 0, 0));
+    // With the session of what it has.
+    assert_eq!(now.held_by, whole.held_by);
+    assert_eq!(counts(&crew[1].work), (1, 0, 0));
     // The newest first, whatever their order in the board is.
     let newest: Vec<&str> = all[2..].iter().rev().map(String::as_str).collect();
     assert_eq!(ids(&whole.owns), newest);
-}
-
-/// What it has now is why somebody looks, so nothing of that is ever left out. Of what it did
-/// lately there are the last five, and what it owns gets the rest.
-#[test]
-fn what_an_agent_has_now_goes_before_what_it_did_and_what_it_owns() {
-    let b = Bench::quick();
-    let one = b.agent("agent-a", "one");
-    let make = |count: usize| -> Vec<String> {
-        (0..count)
-            .map(|nth| b.issue(&format!("number {nth}")))
-            .collect()
-    };
-    let did = make(8);
-    for id in &did {
-        claim(&b, &one, id);
-        b.store.unclaim(&one.ctx(), id, None).unwrap();
-        b.pass(1000);
-    }
-    let counts = || {
-        let work = b.store.crew_at_work().unwrap().remove(0).work;
-        (work.has.len(), work.lately, work.owns.len(), work.all)
-    };
-    let (has, lately, owned, all) = counts();
-    assert_eq!((has, lately.len(), owned, all), (0, 5, 0, 8));
-    assert_eq!(lately[0].row.id, did[7]);
-    make(30).iter().for_each(|id| owns(&b, &one, id));
-    let (has, lately, owned, all) = counts();
-    assert_eq!((has, lately.len(), owned, all), (0, 5, 15, 38));
-    make(17).iter().for_each(|id| claim(&b, &one, id));
-    let (has, lately, owned, all) = counts();
-    assert_eq!((has, lately.len(), owned, all), (17, 3, 0, 55));
-    make(5).iter().for_each(|id| claim(&b, &one, id));
-    let (has, lately, owned, all) = counts();
-    assert_eq!((has, lately.len(), owned, all), (22, 0, 0, 60));
 }
 
 #[test]
@@ -333,27 +289,19 @@ fn each_issue_is_said_once_also_if_the_agent_owns_it() {
     claim(&b, &two, &checked);
     b.store.check(&two.ctx(), &checked, false, "No.").unwrap();
 
-    for work in [
-        work(&b, &one),
-        b.store.crew_at_work().unwrap().remove(0).work,
-    ] {
-        let expected = [
-            (waits.as_str(), Became::Done),
-            (let_go.as_str(), Became::LetGo),
-        ];
-        assert_eq!(lately(&work), expected);
-        assert_eq!(ids(&work.owns), [&back]);
-        assert_eq!(work.all, 3);
-    }
+    let of_one = work(&b, &one);
+    let expected = [
+        (waits.as_str(), Became::Done),
+        (let_go.as_str(), Became::LetGo),
+    ];
+    assert_eq!(lately(&of_one), expected);
+    assert_eq!(ids(&of_one.owns), [&back]);
     let of_two = work(&b, &two);
-    assert_eq!(
-        (of_two.owns.len(), of_two.lately.len(), of_two.all),
-        (0, 2, 2)
-    );
+    assert_eq!((of_two.owns.len(), of_two.lately.len()), (0, 2));
     // After a day it is only one of those that it owns again.
     b.sleep(DAY + MINUTE);
     let later = work(&b, &one);
-    assert_eq!((later.owns.len(), later.lately.len(), later.all), (3, 0, 3));
+    assert_eq!((later.owns.len(), later.lately.len()), (3, 0));
 }
 
 /// Nobody has to claim an issue to finish it, and then no claim says who did.
@@ -389,21 +337,16 @@ fn what_was_finished_without_a_claim_is_done_too() {
         (&claimed, Became::Done),
         (&never, Became::Done),
     ];
-    for work in [
-        work(&b, &one),
-        b.store.crew_at_work().unwrap().remove(0).work,
-    ] {
-        assert_eq!((lately(&work), work.all), (expected.to_vec(), 3));
-    }
+    assert_eq!(lately(&work(&b, &one)), expected);
     // The time is that of its own word, and not of the check.
     assert_eq!(when(&never), its_word);
     let of_two = work(&b, &two);
-    assert_eq!((of_two.lately.len(), of_two.all), (3, 3));
+    assert_eq!(of_two.lately.len(), 3);
     // What the owner finishes is nobody's.
     let owners = b.issue("the owner's");
     b.store.done(&owner_ctx(), &owners, "").unwrap();
-    assert_eq!(work(&b, &one).all, 3);
-    assert_eq!(work(&b, &two).all, 3);
+    assert_eq!(work(&b, &one).lately.len(), 3);
+    assert_eq!(work(&b, &two).lately.len(), 3);
     // And after a day it is over.
     b.sleep(DAY - 8 * MINUTE);
     assert!(when(&never).is_some());
@@ -778,10 +721,7 @@ fn an_undone_waiting_verdict_leaves_the_check_let_go() {
     let checked = [(id.as_str(), Became::Checked)];
     assert_eq!(lately(&work(&b, &z)), checked);
     let back = b.store.undo(&owner_ctx(), newest_event(&b), None).unwrap();
-    let crew = b.store.crew_at_work().unwrap();
-    let checker = crew.iter().find(|one| one.crew.id == z.id).unwrap();
-    assert_eq!(lately(&checker.work), [(id.as_str(), Became::LetGo)]);
-    assert_eq!(checker.work, work(&b, &z));
+    assert_eq!(lately(&work(&b, &z)), [(id.as_str(), Became::LetGo)]);
     b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
     assert_eq!(lately(&work(&b, &z)), checked);
 }

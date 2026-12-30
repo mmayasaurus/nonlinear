@@ -1,0 +1,44 @@
+// What the finished app costs with one window while nothing at all happens.
+//
+//   node scripts/proof/idle.ts                 five minutes without a change, then five that are measured
+//   node scripts/proof/idle.ts --minutes 1
+//
+// AGENTS.md says what has to be built first. The window is on the screen for as long.
+
+import { loadavg } from 'node:os'
+import { App, wait } from './app.ts'
+import { areGone, mb, sum, usesOf, withProcesses } from './uses.ts'
+
+const at = process.argv.indexOf('--minutes')
+const minutes = at === -1 ? 5 : Number(process.argv[at + 1])
+const say = (line: string) => { process.stdout.write(`${line}\n`) }
+const load = () => loadavg().map((one) => one.toFixed(1)).join(' ')
+
+const { opened: app, web } = await withProcesses(1, false, async () => {
+  const app = await App.open(5_000)
+  await app.shows(app.first, 'document.querySelector("main h1")')
+  return app
+}, (app) => app.end())
+try {
+  const parts = [
+    { name: 'The app with its server', pids: [app.pid] },
+    { name: 'The page', pids: web.filter(({ kind }) => kind === 'WebContent').map(({ pid }) => pid) },
+    { name: 'What fetches and draws for it', pids: web.filter(({ kind }) => kind !== 'WebContent').map(({ pid }) => pid) },
+  ]
+  const look = () => Promise.all(parts.map(({ pids }) => usesOf(pids)))
+  say(`5,000 issues, one window, nothing happens. Load ${load()}`)
+  await wait(minutes * 60_000)
+  const seen = await app.js(app.first, 'document.visibilityState')
+  const [before, since] = [await look(), Date.now()]
+  await wait(minutes * 60_000)
+  const [after, seconds] = [await look(), (Date.now() - since) / 1000]
+  for (const [i, { name }] of parts.entries()) {
+    const [one = [], other = []] = [before[i], after[i]]
+    const grew = (what: 'seconds' | 'written' | 'wakes') => sum(other, what) - sum(one, what)
+    say(`${name}: ${mb(sum(other, 'memory'))} MB, ${((grew('seconds') / seconds) * 100).toFixed(2)}% of one processor, ${(grew('wakes') / seconds).toFixed(1)} wakes a second, ${(grew('written') / 1024).toFixed(0)} KB written in ${(seconds / 60).toFixed(1)} minutes`)
+  }
+  say(`The Mac called the window ${String(seen)}. Load ${load()}`)
+} finally {
+  await app.end()
+  if (!(await areGone(web))) say('One of the processes that were counted as the page is still there, so it was somebody else’s. These numbers don’t count.')
+}

@@ -340,6 +340,11 @@ fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
     ways.iter().any(|(_, way)| way.is_of_the_trash())
 }
 
+/// Whether anything that this call does can go back.
+pub(crate) fn goes_back(op: &str) -> bool {
+    CALLS.iter().any(|(name, way)| *name == op && way.is_ok())
+}
+
 /// What can be done about the events of one call.
 #[derive(Debug, Clone)]
 pub(crate) struct Verdict {

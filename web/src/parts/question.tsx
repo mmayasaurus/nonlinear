@@ -189,8 +189,8 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
   }
   const markOf = (answer: string) => {
     const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far'].filter((one) => one !== false)
-    const [first = '', ...others] = marks
-    return marks.length === 0 ? undefined : [first.charAt(0).toUpperCase() + first.slice(1), ...others].join(', and ')
+    // The name of an agent stays as it is written, also where a line begins with it.
+    return marks.length === 0 ? undefined : marks.join(', and ').replace(/^your/, 'Your')
   }
 
   return (

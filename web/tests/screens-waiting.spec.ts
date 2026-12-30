@@ -105,7 +105,7 @@ test('a choice is answered with its first line, the pick is marked, and what was
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
   await expect(page.getByRole('option', { name: 'Passed on for you' })).toBeDisabled()
   const pick = button(page, /^Keep them for a day/)
-  await expect(pick).toContainText('Agent-b’s pick')
+  await expect(pick).toContainText('agent-b’s pick')
   await expect(button(page, /^Remove them right away/)).not.toContainText('pick')
   // The field for own words ends where the choices end.
   const endOf = async (one: Locator) => {
@@ -117,16 +117,18 @@ test('a choice is answered with its first line, the pick is marked, and what was
   await field(page, own).fill('Only for an hour')
   await pick.click()
   await expect(sent(page)).toHaveText([answer(15, 'Keep them for a day')])
-  // It stays open and is over now, and one thing less waits.
-  await title(page, question)
+  // One thing less waits. The next one has the keyboard and is open, and that is said.
   await expect(page.getByText('3 things, the oldest since yesterday')).toBeVisible()
-  await expect(page.locator('.opened').getByText('Keep them for a day')).toBeVisible()
-  await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
+  await expect(option(page, /The import failed/)).toBeFocused()
+  await title(page, 'The import failed three times. Keep trying, or hand it over?')
+  await expect(page.getByRole('status').filter({ hasText: 'Your answer is sent. Next: agent-c, The import failed three times.' })).toHaveCount(1)
   await expect(lost(page)).toContainText('Only for an hour')
   await expect(lost(page)).toContainText(`as an answer to “${question}”, which is over`)
-  // The focus is on the next one that waits, and that one isn't opened by it.
-  await expect(page.locator('.pane-item').filter({ hasText: 'The import failed' })).toBeFocused()
+  // The one before is over, and shows what was answered.
+  await option(page, new RegExp(question.slice(0, 20))).click()
   await title(page, question)
+  await expect(page.locator('.opened').getByText('Keep them for a day')).toBeVisible()
+  await expect(page.locator('.opened').getByRole('textbox')).toHaveCount(0)
 
   // An answer that an agent passed on can be taken back, and then the question waits again.
   await option(page, /OK to remove 3 finished worktrees/).click()
@@ -141,6 +143,7 @@ test('“Yes, I said that” sends the same words as the owner’s own answer', 
   await open(page, 'WaitingSaid')
   await button(page, 'Yes, I said that').click()
   await expect(sent(page)).toHaveText([answer(6, 'Yes, remove them.')])
+  await option(page, /OK to remove 3 finished worktrees/).click()
   await expect(page.getByText('You answered')).toBeVisible()
 })
 
@@ -156,6 +159,7 @@ test('an agent that didn’t say what the answer was can’t have a sentence of 
   await expect(lost(page)).toHaveCount(0)
   await button(page, 'Answer').click()
   await expect(sent(page)).toHaveText([answer(15, 'Only for an hour')])
+  await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(page.locator('.passed-on')).toContainText('You answered')
   await expect(page.locator('.passed-on')).toContainText('Only for an hour')
 })
@@ -167,9 +171,10 @@ test('a button that is pressed by keyboard never leaves the focus on nothing', a
   }
   await open(page, 'WaitingSaid')
   await enter('Yes, I said that')
-  await expect(page.locator('.passed-on')).toContainText('You answered')
   // Nothing waits below it, so the nearest one above has the focus.
   await expect(option(page, /Undo anything/)).toBeFocused()
+  await option(page, /OK to remove 3 finished worktrees/).click()
+  await expect(page.locator('.passed-on')).toContainText('You answered')
   // One button that changes its words keeps the focus.
   await enter('Answer it again')
   await expect(button(page, 'Leave it as it is')).toBeFocused()
@@ -249,6 +254,8 @@ test('what is being written stays: beside another thing, on another page, and wh
   await option(page, new RegExp(question.slice(0, 20))).click()
   await button(page, 'Answer').click()
   await expect(sent(page).last()).toHaveText(answer(15, 'Only for an hour'))
+  await expect(option(page, /The import failed/)).toBeFocused()
+  await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(page.locator('.passed-on')).toContainText('Only for an hour')
 })
 
@@ -401,9 +408,11 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   await open(page, 'WaitingAsk')
   await expect(page.locator('.opened')).not.toContainText('undone')
   await button(page, /^Keep them for a day/).click()
+  await expect(option(page, /The import failed/)).toBeFocused()
+  await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(page.locator('.passed-on')).toContainText('Keep them for a day')
   await button(page, 'Answer it again').click()
-  await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and your answer so far')
+  await expect(button(page, /^Keep them for a day/)).toContainText('agent-b’s pick, and your answer so far')
   await expect(page.getByText('It takes the place of your answer so far')).toBeVisible()
   // What is written there has its place, so it doesn't show a second time. Without its field it does.
   await field(page, own).fill('Only for an hour')
@@ -462,9 +471,9 @@ test('accepting needs no words, takes the owner’s along, and says what it does
   await expect(page.locator('.opened-main .outside-mark')).toHaveCount(0)
   await button(page, 'Accept').click()
   await expect(sent(page)).toHaveText([verdict(true, 'Accepted.')])
-  await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
   // Nothing waits below it, so it is the nearest one above.
   await expect(option(page, /agent-e/)).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'You accepted it. Next: agent-e, ' })).toHaveCount(1)
 
   // The same issue is finished once more, with a line that nobody showed.
   await meanwhile(page, 'check-anew')
@@ -478,7 +487,7 @@ test('accepting needs no words, takes the owner’s along, and says what it does
   await expect(sent(page)).toHaveText([verdict(true, 'Accepted.'), verdict(true, 'The undo works on both')])
   await expect(lost(page)).toHaveCount(0)
 
-  await expect(page.getByText('This doesn’t wait for you any more.')).toBeVisible()
+  await expect(option(page, /agent-e/)).toBeFocused()
   // It is finished anew while the owner writes about it. It still waits, so its own line has
   // the focus, and not another question.
   await meanwhile(page, 'check-anew')

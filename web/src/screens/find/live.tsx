@@ -1,11 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
+import type { Hit } from '../../wire/Hit.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
-import { leadsTo, placeOfHit } from './leads.ts'
+import { FactInFull } from './fact.tsx'
+import { isFact, leadsTo, placeOfHit } from './leads.ts'
 import { useLook } from './look.ts'
 import { Search } from './search.tsx'
 
@@ -48,39 +50,47 @@ export function LiveSearch() {
 
   const [marked, setMarked] = useKept<string | undefined>('marked', undefined)
   const [choice, setChoice] = useKept<HitChoice>('kind', 'all')
+  const [fact, setFact] = useState<Hit>()
   return (
-    <Search
-      words={typed}
-      onWords={onType}
-      found={found}
-      problem={said?.problem}
-      marked={marked}
-      onMark={setMarked}
-      choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
-      onChoice={setChoice}
-      crew={crew}
-      onOpen={(hit) => {
-        const address = leadsTo(hit, isBuilt)
-        if (address === undefined) {
-          toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
-          return
-        }
-        // Whoever comes back finds the words as they stand now.
-        flush()
-        go.to(address)
-      }}
-      onNewIssue={isBuilt('/new') ? (title) => {
-        flush()
-        newIssues.begin(title)
-        go.to('/new')
-      } : undefined}
-      onLeave={() => {
-        flush()
-        // Opened as the first thing in this window, it has nothing to go back to.
-        if (step === 0) go.to('/')
-        else go.back()
-      }}
-    />
+    <>
+      <Search
+        words={typed}
+        onWords={onType}
+        found={found}
+        problem={said?.problem}
+        marked={marked}
+        onMark={setMarked}
+        choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
+        onChoice={setChoice}
+        crew={crew}
+        onOpen={(hit) => {
+          const address = leadsTo(hit, isBuilt)
+          if (address === undefined && isFact(hit)) {
+            setFact(hit)
+            return
+          }
+          if (address === undefined) {
+            toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
+            return
+          }
+          // Whoever comes back finds the words as they stand now.
+          flush()
+          go.to(address)
+        }}
+        onNewIssue={isBuilt('/new') ? (title) => {
+          flush()
+          newIssues.begin(title)
+          go.to('/new')
+        } : undefined}
+        onLeave={() => {
+          flush()
+          // Opened as the first thing in this window, it has nothing to go back to.
+          if (step === 0) go.to('/')
+          else go.back()
+        }}
+      />
+      {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
+    </>
   )
 }
 

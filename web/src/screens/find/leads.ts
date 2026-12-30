@@ -8,6 +8,9 @@ const ISSUE = '/issue/:issue'
 const FILE = '/issue/:issue/file/:file'
 const PROJECT = '/project/:project/:page?'
 
+/** A line of the shared brain. */
+export const isFact = ({ kind }: Pick<Hit, 'kind'>) => kind === 'decision' || kind === 'learned' || kind === 'rule'
+
 /** Where a hit is: a comment on the page of its issue, a fact in the shared brain of its project.
     Nothing if no screen that is there shows it. */
 export function leadsTo({ kind, id, file, project }: Pick<Hit, 'kind' | 'id' | 'file' | 'project'>, isBuilt: (address: string) => boolean): string | undefined {

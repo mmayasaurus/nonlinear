@@ -348,6 +348,19 @@ export function entryOf(line: Screen, team: string | undefined): string | undefi
   return addressOf(line.address, team === undefined ? {} : { team })
 }
 
+/** What Esc leads to from a page that was opened from another one, if there is no way back: the
+    list that it belongs to. Nothing for a screen that stands in the sidebar, whichever of its pages
+    shows. Only the inner pages of a project are left by Esc, too. */
+export function listOf(line: Screen, at: At, home: string | undefined): string | undefined {
+  const isInner = at.page !== undefined && at.page !== Object.keys(line.pages ?? {})[0]
+  if (line.place !== undefined && !(line.place === 'project' && isInner)) return undefined
+  if (at.project) return addressOf('/project/:project/:page?', { project: String(at.project.id) })
+  if (at.issue !== undefined) {
+    return line.address === '/issue/:issue' ? addressOf('/team/:team/issues', { team: at.issue.slice(0, at.issue.lastIndexOf('-')) }) : addressOf('/issue/:issue', { issue: at.issue })
+  }
+  return home
+}
+
 /** Where somebody can go from anywhere: to each of these screens that knows its name and its
     address without anything else. */
 export function reachOf(lines: readonly Built[], team: string | undefined): Reach[] {

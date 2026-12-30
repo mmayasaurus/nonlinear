@@ -5,7 +5,7 @@ import { restKeys } from '../../parts/hanging.ts'
 import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { nameOfChange } from '../../store/named.ts'
 import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
@@ -14,8 +14,8 @@ import type { Op } from '../../wire/Op.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { undoneBy } from './undone-by.ts'
 import { saysNoWayBack, wayBack } from './way-back.ts'
+import { useLook } from '../find/look.ts'
 import { anything } from '../history/anything.ts'
-import { useKeptHistory } from '../history/reader.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
 import { withoutAccount } from '../trash/thrown.ts'
@@ -142,6 +142,11 @@ const note = (one: Omit<Mine, 'at'>) => {
   mine = [...mine, { ...one, at: performance.now() }].slice(-MOST)
   tellAll()
 }
+/** Gives back what is noted after this moment. */
+const fromNow = () => {
+  const began = performance.now()
+  return () => mine.filter(({ at }) => at > began)
+}
 const forget = (which: (one: Mine) => boolean) => {
   mine = mine.filter((one) => !which(one))
   tellAll()
@@ -166,8 +171,8 @@ const waitFor = (answer: Promise<unknown>, data: number) => {
 }
 /** More than anybody takes back one by one. */
 const MOST = 50
-/** So many lines of the history are read to find what can go back, and more only while nothing in
-    them can. The server gives no more than the last at once. */
+/** So many lines of the history are read to find what goes back next. The server leaves out what
+    can't, so more are only read after many undos in a row. It gives no more than the last at once. */
 const LINES = [20, 200, 1_000] as const
 
 /** Those of this data, by what their issues are called now. An event of other data has a number
@@ -182,6 +187,39 @@ const takenIn = (store: Store, taken: typeof takenBack, unsaved = store.unsaved(
 
 type History = Here & { data: number }
 
+const asks = (limit: number) => ({ window: { can_go_back: { limit } } }) as const
+
+// Where there is no window, as in tests, nobody can look away.
+const hasFocus = () => typeof document === 'undefined' || document.hasFocus()
+const onFocus = (tell: () => void) => {
+  window.addEventListener('focus', tell)
+  window.addEventListener('blur', tell)
+  return () => {
+    window.removeEventListener('focus', tell)
+    window.removeEventListener('blur', tell)
+  }
+}
+
+/** For so long ⌘Z waits for its answer. After that somebody may be busy with something else, and
+    nothing goes back behind their back. */
+const WAITS = 3_000
+
+/** What can go back at this moment, for ⌘Z. What the window has can be old: it asks for nothing while
+    it is behind another one, and a question can fail. An old answer names an older change, and
+    taking that back would cost somebody their work without a word. */
+function linesNow(store: Store, needsMore: (here: Here) => boolean): Promise<Here> {
+  const ask = async ([limit, ...more]: readonly number[]): Promise<Here> => {
+    const { lines, looked_to: lookedTo } = await store.call(asks(limit ?? LINES[0]))
+    const here = { lines, lookedTo }
+    return more.length > 0 && lines.length >= (limit ?? 0) && needsMore(here) ? ask(more) : here
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new Error('It took too long.')) }, WAITS)
+    ask(LINES).then(resolve, reject).finally(() => { clearTimeout(timer) })
+  })
+}
+
+/** What the command menu names. */
 function useLastOne(): LastOne & { lines: History | undefined } {
   const store = useStore()
   const data = useWhichData()
@@ -190,16 +228,26 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const unsaved = useUnsaved()
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
-  const read = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: anything })
-  const { answer, page: lines } = useKeptHistory(read, limit, data)
+  const [kept, setKept] = useState<History>()
+  const hasKeys = useSyncExternalStore(onFocus, hasFocus, hasFocus)
+  // No key gets to a window behind another one, and nobody opens its command menu. It asks again
+  // when it comes to the front.
+  const read = useLook(hasKeys || kept?.data !== data ? asks(limit) : undefined, { anyIssue: true, parts: anything })
+  // While more lines come, keep only those from this data. A number in a backup can mean another change.
+  const answer = read?.data === data ? read.answer : undefined
+  let lines = kept?.data === data ? kept : undefined
+  if (answer && answer.lines !== lines?.lines) {
+    lines = { lines: answer.lines, lookedTo: answer.looked_to, data }
+    setKept(lines)
+  }
   const { last, needsMore } = useMemo(() => lines
     ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
     : { last: null, needsMore: false }, [store, its, over, unsaved, lines])
-  const isEnd = needsMore && limit === LINES.at(-1)
-  const none = !lines ? words.noAnswerToThis : isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo'
-  if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
+  const none = !lines ? words.noAnswerToThis : lines.lookedTo === null ? 'There is nothing to undo' : 'None of your last 1,000 changes can go back. Look in the history.'
+  // With fewer lines than asked for, the server has looked at all that it ever looks at.
+  if (answer && needsMore && answer.lines.length >= limit && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
-  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over, unsaved)).needsMore) setStep(0)
+  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.lines.slice(0, LINES[0]), lookedTo: answer.lines.at(LINES[0] - 1)?.event ?? 0 }, takenIn(store, over, unsaved)).needsMore) setStep(0)
   return useMemo(() => ({ last, none, lines }), [last, none, lines])
 }
 
@@ -390,8 +438,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
   }), [store])
 
   const lastOne = useLastOne()
-  // A key can come at any moment, and also twice before anything is drawn again. It means what the
-  // command menu would name then.
+  // Whoever chooses it in the command menu has read which one it is.
   const lines = useRef(lastOne.lines)
   useLayoutEffect(() => {
     lines.current = lastOne.lines
@@ -435,13 +482,30 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           saysNo(store, newest)
           return true
         }
+        if (isNotNow(store)) return true
+        const madeSince = fromNow()
+        const which = (lines: Here) => {
+          // What is changed while the answer is on its way isn't what the key was for.
+          const later = new Set(madeSince())
+          return decide(madeIn(store, mine.filter((one) => !later.has(one))), lines, new Set([...takenIn(store, takenBack), ...[...later].flatMap(({ event }) => event ?? [])]))
+        }
+        linesNow(store, (lines) => which(lines).needsMore).then((lines) => {
+          if (store.whichData() !== data) toast(isInOtherData)
+          else takeLast(which(lines).last, data, here)
+        }, () => {
+          toast({ text: 'It wasn’t taken back.', note: words.lastUnknown, wrong: true })
+        })
+        return true
       }
       if (lines.current?.data !== data) {
         toast({ text: 'It wasn’t taken back.', note: words.noAnswerToThis, wrong: true })
         return true
       }
-      const { last } = decide(madeIn(store, mine), lines.current, takenIn(store, takenBack))
+      return takeLast(decide(madeIn(store, mine), lines.current, takenIn(store, takenBack)).last, data, here)
+    }
+    const takeLast = (last: Last | null, data: number, here?: string): boolean => {
       if (!last) return false
+      const isNow = store.notNow() === undefined
       const { event, issues, isMine } = last
       const about = issues.length > 0 ? `on ${few(issues)}.` : `on no issue${last.text === undefined ? '.' : `: ${last.text}`}`
       const sub = isMine ? `The last change of this window was ${about}` : `Your last change was this: ${last.words}.`

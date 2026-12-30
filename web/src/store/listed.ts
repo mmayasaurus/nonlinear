@@ -296,6 +296,7 @@ export class Listed implements Carrier {
         return event > 0 && event <= this.at && found.at === at && found.what === what
       }
       if ('history' in op.window) return this.#history(op.window.history.before)
+      if ('can_go_back' in op.window) return { lines: this.#history(null), looked_to: null }
       if ('drafts_named' in op.window) {
         const { keys } = op.window.drafts_named
         return [...this.drafts.values()].filter(({ key }) => keys.includes(key))

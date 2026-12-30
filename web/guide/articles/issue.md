@@ -18,7 +18,7 @@ This screen holds everything about one piece of work: its title, description, **
 - Any open question from an agent appears near the top, and if the issue waits for your check, `button:Accept` and `button:Send back…` stay pinned at the bottom.
 - In **Activity**, press Play under a comment to hear the sound or watch the film attached to it.
 - You can drop or paste files anywhere on this page to attach them—see [add a picture or a file as proof](guide:add-proof-file).
-- Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly.
+- Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly. `key:back` leads back to where you came from.
 - Press `button:Show the history` in **Activity** or in the three-dots menu at the top right to open `screen:/issue/:issue/history` and take changes back.
 - An issue that moves to another team gets a new number, and the old link leads straight to it.
 - Text marked **From outside** came from outside Nonlinear, such as GitHub; read it carefully before acting on it.

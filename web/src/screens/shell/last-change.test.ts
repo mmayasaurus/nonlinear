@@ -8,7 +8,7 @@ const line = (event: number, more: Partial<HistoryLine> = {}): HistoryLine => ({
 })
 const undone = { can_undo: false, undone: true, undone_by: 'owner' }
 const mine = (event: number, ...issues: string[]): Made => ({ event, issues: issues.length > 0 ? issues : ['TST-1'] })
-const all = (lines: HistoryLine[]) => ({ lines, isAll: true })
+const all = (lines: HistoryLine[]) => ({ lines, lookedTo: null })
 
 test('without a change of this window it is the newest of the owner’s that can go back, and never the undo of another', () => {
   expect(decide([], all([]))).toEqual({ last: null, needsMore: false })
@@ -52,7 +52,7 @@ test('of what one call did, any of its lines that can go back stands for all', (
 })
 
 test('it asks for more lines as long as the answer can be further back', () => {
-  const some = (lines: HistoryLine[]) => ({ lines, isAll: false })
+  const some = (lines: HistoryLine[]) => ({ lines, lookedTo: lines.at(-1)?.event ?? 0 })
   expect(decide([], some([line(6, { undoes: 5 }), line(5, undone)]))).toEqual({ last: null, needsMore: true })
   expect(decide([], some([line(6), line(5)]))).toMatchObject({ last: { event: 6 }, needsMore: false })
   // The last change of this window is older than all of these. Until it is there, it counts by itself.

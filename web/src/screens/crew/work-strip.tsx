@@ -22,8 +22,8 @@ import { doingNow } from './words.ts'
 import './work-strip.css'
 
 interface WorkStripProps {
-  /** The crew list brings about 20 issues of each agent. `WindowOp::WorkOf` brings all of them, so
-      ask that for the one whose strip is open. As long as some are missing, the strip says so. */
+  /** The crew list brings only what an agent does now. `WindowOp::WorkOf` brings all of its work, so
+      ask that for the one whose strip is open. */
   member: CrewMember
   /** Whether even the crew list has said what this agent is doing. */
   isKnown?: boolean
@@ -60,7 +60,6 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
   const isIdle = work.has.length + work.checks.length === 0
-  const shown = work.has.length + work.checks.length + work.owns.length + work.lately.length
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" place={place} label={`What ${crew.name} is working on`}>
@@ -107,7 +106,6 @@ function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isA
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
-        {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
         {/* It is there before it says something, or VoiceOver wouldn't read it. */}
         <div role="status">
           {missing === 'loading' && <p className="work-rest work-soon">Looking up what else it owns and did…</p>}

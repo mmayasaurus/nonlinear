@@ -106,10 +106,38 @@ export function Waiting(props: WaitingProps) {
   const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
   const lost = <div className="pane-lost"><Lost {...props} again={isAgain ? shown.ask.id : null} /></div>
   const list = useRef<PaneListRef>(null)
+  /** What the owner has just dealt with here, and where the focus went from it. The server's yes and
+      the change of the list come in either order. */
+  const over = useRef<{ key: string; words: string; isTaken?: boolean; next?: string | null }>(undefined)
+  /** What VoiceOver hears. */
+  const [said, setSaid] = useState({ text: '', at: 0 })
+  /** Goes on to the next one, once both are there. If the owner is somewhere else by then, nothing
+      opens under their hands. */
+  const openNext = () => {
+    const { isTaken, next, words } = over.current ?? {}
+    if (isTaken !== true || next === undefined) return
+    over.current = undefined
+    const has = document.activeElement
+    const isHere = has instanceof HTMLElement && (has.dataset['key'] === next || has === document.body || has.tagName === 'MAIN')
+    const thing = isHere ? now.current.find(({ key }) => key === next) : undefined
+    const then = thing ? ` Next: ${lineOf(thing, crew).said}` : next === null ? ' Nothing else waits for you.' : ''
+    setSaid(({ at }) => ({ text: `${words ?? ''}${then}`, at: at + 1 }))
+    if (thing) onOpen(thing.key)
+  }
+  /** For whoever sends something: call it once the server has it. */
+  const onTaken = (key: string, words: string) => {
+    over.current = { ...(over.current?.key === key && over.current), key, words, isTaken: true }
+    openNext()
+  }
   /** Where the focus goes when what is open goes away with the focus in it: to the next one
-      that waits. It isn't opened by that. The last way out is the page. */
+      that waits. If the owner has sent something, that one is opened too. If it went by itself, what
+      is open says why. The last way out is the page. */
   const goOn: ReturnTo = () => {
-    const next = shown && nextWaiting(all, shown.key)
+    if (!shown) return null
+    const next = nextWaiting(all, shown.key)
+    over.current = { words: '', ...(over.current?.key === shown.key && over.current), key: shown.key, next: next ?? null }
+    // After the focus is there.
+    queueMicrotask(openNext)
     if (next === undefined) return null
     list.current?.focusOn(next)
     // The line has it by now, unless it is far down and isn't drawn yet. Then the page has
@@ -147,6 +175,7 @@ export function Waiting(props: WaitingProps) {
   return (
     <Screen title="Waiting on you" sub={sub} right={props.limit}>
       {lost}
+      <p className="unseen" role="status"><span key={said.at}>{said.text}</span></p>
       <Problem>{problem}</Problem>
       {all.length === 0 && !empty && !problem && !props.off && <div aria-busy="true" />}
       {empty && (
@@ -162,7 +191,7 @@ export function Waiting(props: WaitingProps) {
             setAgain(null)
             onOpen(key)
           }} />
-          {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
+          {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} onTaken={onTaken} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
         </Panes>
       )}
     </Screen>
@@ -271,6 +300,8 @@ function Since({ thing }: { thing: WaitingThing }) {
     line of this one, if it waits again. */
 interface Ways {
   returnTo: ReturnTo
+  /** The server has what the owner sent about this one. `words` say what that was. */
+  onTaken: (key: string, words: string) => void
   ownLine: ReturnTo
   /** The line of this one if it still waits, and else the next one. */
   stayOrGoOn: ReturnTo
@@ -317,11 +348,14 @@ interface AskingProps extends WaitingProps {
   was?: string | null
   hideWho?: boolean
   returnTo?: ReturnTo
+  onTaken?: Ways['onTaken']
 }
+
+const ANSWERED = 'Your answer is sent.'
 
 /** One question with its own sending, so that the server's no to it never stands at another
     one. Where it is used it has `key={askKey(ask)}`. */
-function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
+function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
   // One of Nonlinear's own notices is about no issue: its drafts go under the question itself.
@@ -341,14 +375,17 @@ function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, 
       kept={ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'}
       {...(returnTo && { returnTo })}
       onAnswer={(answer, then) => {
-        sending.send({ owner: { answer: { ask: ask.id, answer } } }, then)
+        sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
+          then()
+          if (was === null) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
+        })
       }}
     />
   )
 }
 
 /** One check with its own sending. Where it is used it has `key={checkKey(issue.id, at)}`. */
-function Checking({ issue, at, teams, off, returnTo, useSend, useUnsaved, useDrafts }: WaitingProps & { issue: IssueView; at: number; returnTo: ReturnTo }) {
+function Checking({ issue, at, teams, off, returnTo, onTaken, useSend, useUnsaved, useDrafts }: WaitingProps & { issue: IssueView; at: number } & Pick<Ways, 'returnTo' | 'onTaken'>) {
   const sending = useSend()
   const onItsWay = checkOnItsWay(useUnsaved(), issue.id)
   const writing = useDrafts(issue.id)
@@ -364,10 +401,16 @@ function Checking({ issue, at, teams, off, returnTo, useSend, useUnsaved, useDra
       names={{ todo: nameOf('todo'), done: nameOf('done') }}
       returnTo={returnTo}
       onAccept={(text, then) => {
-        sending.send({ check: { id: issue.id, pass: true, text } }, then)
+        sending.send({ check: { id: issue.id, pass: true, text } }, () => {
+          then()
+          onTaken(`check-${issue.id}`, 'You accepted it.')
+        })
       }}
       onSendBack={(text, then) => {
-        sending.send({ check: { id: issue.id, pass: false, text } }, then)
+        sending.send({ check: { id: issue.id, pass: false, text } }, () => {
+          then()
+          onTaken(`check-${issue.id}`, 'You sent it back.')
+        })
       }}
     />
   )
@@ -472,7 +515,7 @@ function Proof({ file, href, picture, player }: { file: AttachmentView; href: st
 
 /** An agent says that the owner answered in chat. It needs no answer. */
 function Said(props: WaitingProps & { ask: AskView } & Ways) {
-  const { ask, crew, about, off, returnTo, ownLine, useSend, useUnsaved } = props
+  const { ask, crew, about, off, returnTo, onTaken, ownLine, useSend, useUnsaved } = props
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
   const isGoing = sending.isSaving || onItsWay !== undefined
@@ -494,6 +537,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
     sending.send(op, () => {
       sentIt.taken()
       setTaken(true)
+      if (!no) onTaken(`ask-${String(ask.id)}`, ANSWERED)
     })
   }
   const reject = (words: string) => (
@@ -568,7 +612,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
   )
 }
 
-function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingProps & { ask: AskView } & Ways) {
+function Notice({ ask, helpWith, off, returnTo, onTaken, useSend, useUnsaved }: WaitingProps & { ask: AskView } & Ways) {
   const { what, advice } = noticeOf(ask.question)
   const help = helpWith?.(ask)
   const sending = useSend()
@@ -597,6 +641,7 @@ function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingPr
             sending.send({ owner: { answer: { ask: ask.id, answer: CLOSED } } }, () => {
               sentIt.taken()
               setTaken(true)
+              onTaken(`ask-${String(ask.id)}`, 'It is closed.')
             })
           }}
         >

@@ -193,7 +193,8 @@ everything else in the Linux part `rest`.
 
 Linux has seven Rust parts (`scripts/rust-part.sh`) and eight browser shards. Three jobs run on Macs.
 `mac` builds once for the Rust tests that go by the Mac and the tries in real windows. Either can run
-alone. `app` checks the finished app, if a pull request changes how it is put together or what only a
+alone, and most changes of the page need neither: the tries are for the app, the server and how a page
+gets its key. `app` checks the finished app, if a pull request changes how it is put together or what only a
 release build does; else that waits for the round on `main`. `texts` measures how long the Mac's own
 letters hold a page up.
 GitHub gives five Macs at a time for all pull requests together.
@@ -274,6 +275,33 @@ minutes for each hundred, by how busy the Mac is:
 ```sh
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
 ```
+
+**The proof of the window** measures with the finished programs what no test can hold: how soon a
+big board is there, how late a change shows in ten windows, and what a long day and doing nothing
+cost. Run what your change could make worse, on a quiet Mac, and outside a command sandbox. It needs
+a build folder with these four in it:
+
+```sh
+(cd web && npm ci && npm run e2e:build)
+cargo build --release --locked -p nonlinear-server --features pages
+cargo build --release --locked -p non
+CARGO_TARGET_DIR=target/tries cargo test --release --locked -p nonlinear-app --features trial,pages --test tries --no-run
+```
+
+```sh
+cd web
+node scripts/proof/board.ts 5000               # a minute: the board, and carrying a card
+node scripts/proof/start.ts 5000               # a quarter of a minute: the start of the app
+node scripts/proof/windows.ts                  # two minutes: ten windows, with --hidden 20 after 20 minutes
+node scripts/proof/idle.ts                     # ten minutes: what doing nothing costs
+node scripts/proof/screens.ts                  # half a minute: all pages in the widest font and with Tab
+node scripts/proof/day.ts --minutes 20         # a day of ten agents, squeezed. Eight hours without --minutes
+```
+
+`board.ts` and `screens.ts` show nothing. The others open windows of the app on the screen, with a home and data of their own. With
+`--browser` the long day takes the browser of the tests instead. Its own processes grew to 2 GB in a
+squeezed day, and those of the app didn't, so that says nothing about our memory.
+`docs/notes/stage-1b-results.md` has the numbers to compare with.
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
