@@ -3,30 +3,7 @@ import { MayBeOff } from '../../parts/button.tsx'
 import type { Behind } from '../usage-and-files.ts'
 import { capital } from './words.ts'
 
-interface NumbersProps {
-  /** What the table is about, for VoiceOver. */
-  label: string
-  heads: readonly { name: string; width?: number; isNumber?: boolean }[]
-  children: ReactNode
-  /** `low` for many lines close together. */
-  look?: 'low' | 'high'
-}
-
-/** A table of numbers. The first cell of each row is what the row is about: `<th scope="row">`. */
-export function Numbers({ label, heads, children, look = 'low' }: NumbersProps) {
-  return (
-    <table className="numbers" data-look={look} aria-label={label}>
-      <thead>
-        <tr>
-          {heads.map(({ name, width, isNumber }) => (
-            <th key={name} scope="col" style={width === undefined ? undefined : { width }} data-number={isNumber || undefined}>{name}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
-  )
-}
+export { Numbers } from '../../parts/numbers.tsx'
 
 /** Instead of numbers that aren't here: they come, or why they can't. */
 export function NotYet({ off }: { off: string | undefined }) {

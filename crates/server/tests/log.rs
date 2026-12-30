@@ -77,6 +77,12 @@ fn what_does_not_fit_is_left_out_and_counted() {
 }
 
 #[test]
+fn a_line_shows_letters_that_would_hide_in_the_terminal() {
+    let log = Log::new(|line| assert!(line.ends_with("a�b c� 👩\u{200d}💻"), "{line:?}"));
+    log.line("a\u{200b}b\nc\u{feff} 👩\u{200d}💻");
+}
+
+#[test]
 fn lines_of_many_come_whole() {
     let kept = Arc::new(Mutex::new(Vec::new()));
     let (begun, _) = sync_channel(1);

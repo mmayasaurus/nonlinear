@@ -633,6 +633,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Next".into(),
             like: "TST".into(),
         },
+        OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
 
@@ -662,6 +663,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::JoinLabels { .. } => 19,
         OwnerOp::FileIssue { .. } => 20,
         OwnerOp::AddTeamLike { .. } => 21,
+        OwnerOp::SetWaitsForMe { .. } => 22,
     }
 }
 
@@ -2136,7 +2138,7 @@ async fn a_call_that_is_too_long_is_refused() {
                 answer.ok();
             } else {
                 let why = answer.refused(413);
-                assert!(why.contains("too long"), "{why}");
+                assert!(why.contains("A call can be 2 KB at most."), "{why}");
             }
         }
     }
@@ -3398,6 +3400,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::GoBack { .. } => true,
         WindowOp::Rows(_)
         | WindowOp::Basics
+        | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
         | WindowOp::ChangesSince { .. }
         | WindowOp::PickFolder { .. }

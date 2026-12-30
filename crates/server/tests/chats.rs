@@ -728,12 +728,14 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
                 | OwnerOp::CallOwner { .. }
+                | OwnerOp::SetWaitsForMe { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
                 WindowOp::Rows(_)
                 | WindowOp::Basics
+                | WindowOp::WaitingOnYou
                 | WindowOp::History { .. }
                 | WindowOp::ChangesSince { .. }
                 | WindowOp::Trash
@@ -809,9 +811,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let mut starts = Vec::new();
     let mut asks = Vec::new();
     for op in common::window_ops::window_ops("word") {
-        let index = common::window_ops::window_place(&op);
         let op = Op::Window(op);
         let may = kind(&op);
+        let name = match &op {
+            Op::Window(WindowOp::Chats(op)) => common::window_ops::call_name(op),
+            other => format!("{other:?}"),
+        };
         if may == "starts" && !fake.begun().is_empty() {
             // Stop a quiet program so each start is seen by itself.
             if !fake.sent().is_empty() {
@@ -825,7 +830,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
         match may {
             "starts" => {
                 answer.ok();
-                starts.push(index);
+                starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
                 assert_eq!(
                     after,
@@ -835,14 +840,14 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             }
             "asks" => {
                 answer.ok();
-                asks.push(index);
+                asks.push(name);
                 assert_eq!(after, (before.0, before.1, before.2 + 1));
             }
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [58, 59, 60, 61]);
-    assert_eq!(asks, [55]);
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(asks, ["models"]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {

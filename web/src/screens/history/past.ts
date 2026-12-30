@@ -163,6 +163,7 @@ const deeds: Record<string, string> = {
   'crew.bring_back': 'brought an agent back',
   'pref.set': 'changed a setting',
   'owner.name': 'changed what the agents call you',
+  'owner.waits_for_me': 'changed the limit on new work',
   'tokens.count': 'changed whether tokens are counted',
   'folder.name': 'said whether the name in a folder counts',
   'folders.ask': 'changed whether you are asked about new folders',
