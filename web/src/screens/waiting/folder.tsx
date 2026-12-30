@@ -35,6 +35,8 @@ interface FolderAskProps extends Pick<FromStore, 'useSend' | 'useUnsaved'> {
   off: string | undefined
   /** Where the focus goes after an answer: to the next thing that waits. */
   returnTo: ReturnTo
+  /** The server has the answer to this one. `words` say so. */
+  onTaken: (key: string, words: string) => void
   /** It is over, and open for another answer. */
   isAgain: boolean
   setAgain: (key: string | null) => void
@@ -44,7 +46,7 @@ interface FolderAskProps extends Pick<FromStore, 'useSend' | 'useUnsaved'> {
     they said once it is over. It stays the same component then: so it knows whether the answer
     came from here or from another window. */
 export function FolderAsk(props: FolderAskProps) {
-  const { ask, face, foldersHref, off, setAgain, returnTo } = props
+  const { ask, face, foldersHref, off, setAgain, returnTo, onTaken } = props
   const { folder } = ask
   const isOpen = ask.answered_at === null
   const can = !isOpen && folder.counts === null ? 'still answer' : 'change your answer'
@@ -85,7 +87,7 @@ export function FolderAsk(props: FolderAskProps) {
       {/* It is there before it says something, or VoiceOver wouldn't read it. */}
       <p className="folder-elsewhere" role="status">{sending.refused === undefined && elsewhere}</p>
       <FolderFacts folder={folder} />
-      {isOpen && <Ways {...{ ask, off, sending, going, isAgain, leave }} key={askKey(ask)} returnTo={sending.refused === undefined ? returnTo : () => again.current} />}
+      {isOpen && <Ways {...{ ask, off, onTaken, sending, going, isAgain, leave }} key={askKey(ask)} returnTo={sending.refused === undefined ? returnTo : () => again.current} />}
       {isOpen && <Meanwhile />}
       {!isOpen && (
         <div className="opened-acts">
@@ -106,7 +108,7 @@ export function FolderAsk(props: FolderAskProps) {
           {foldersHref !== undefined && <Button icon="folder" href={foldersHref}>All folders</Button>}
         </div>
       )}
-      {isAgain && <Ways {...{ ask, off, sending, going, isAgain, leave }} key={`again ${askKey(ask)}`} returnTo={() => again.current} />}
+      {isAgain && <Ways {...{ ask, off, onTaken, sending, going, isAgain, leave }} key={`again ${askKey(ask)}`} returnTo={() => again.current} />}
       <p className="opened-note">
         {foldersHref === undefined
           ? `You can ${can} while this question is under “Over”.`
@@ -127,7 +129,7 @@ function whatItMeans(counts: boolean | null): string {
     : 'Nobody works under this name there. The agent can still look at everything in Nonlinear.'
 }
 
-interface WaysProps extends Pick<FolderAskProps, 'ask' | 'off' | 'returnTo' | 'isAgain'> {
+interface WaysProps extends Pick<FolderAskProps, 'ask' | 'off' | 'returnTo' | 'onTaken' | 'isAgain'> {
   sending: ReturnType<typeof useFolderAnswer>
   /** The answer that is on its way. */
   going: boolean | undefined
@@ -136,7 +138,7 @@ interface WaysProps extends Pick<FolderAskProps, 'ask' | 'off' | 'returnTo' | 'i
 }
 
 /** The two answers. */
-function Ways({ ask, off, returnTo, isAgain, sending, going, leave }: WaysProps) {
+function Ways({ ask, off, returnTo, onTaken, isAgain, sending, going, leave }: WaysProps) {
   // Until the page shows it, so nothing is pressed twice.
   const isGoing = sending.isSaving || going !== undefined
   const sentIt = useSentIt(isGoing)
@@ -162,7 +164,10 @@ function Ways({ ask, off, returnTo, isAgain, sending, going, leave }: WaysProps)
                 return
               }
               sentIt.sent()
-              sending.say(answer === YES, sentIt.taken)
+              sending.say(answer === YES, () => {
+                sentIt.taken()
+                if (!isAgain) onTaken(`ask-${String(ask.id)}`, 'Your answer is sent.')
+              })
             }}
           >
             {answer}
