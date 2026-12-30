@@ -323,7 +323,7 @@ for (const [what, text] of [
   ['many short parts', Array.from({ length: 2_500 }, (_, i) => `Part ${String(i)} has a **word** in bold and \`some code\` in it, and more.\n\n`).join('')],
   ['one line of 200 KB', 'word '.repeat(40_000)],
 ] as const) {
-  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, async ({ page }, { annotations }) => {
+  test(`an answer of 200 KB doesn’t make the page stand still: ${what}`, { tag: '@clock' }, async ({ page }, { annotations }) => {
     await open(page, 'chats/writes')
     // It comes in 50 pieces, as fast as the page takes them.
     const longest = await page.evaluate(async (all) => {

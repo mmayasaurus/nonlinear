@@ -12,22 +12,17 @@
 #     no_app=true       the finished app: that it builds, its licenses, what it may never be built with
 #     no_page=true      what a page can reach in the app's real windows
 #     no_texts=true     how long the Mac's own letters hold a page up
-#     no_themes=true    no color changes: the browser tests take two themes for all of them
 #
 # Whatever is left out here runs on `main`: on Linux at each push, on Macs every few hours. A file that isn't known here can
 # change everything, so a new kind of file is never left out by mistake.
 set -euo pipefail
 
-all=(linux rust browser mac app page texts themes)
+all=(linux rust browser mac app page texts)
 unset "${all[@]}"
 some=
 needs() { local job; for job in "$@"; do printf -v "$job" 1; done; }
 while IFS= read -r -d '' file; do
   some=1
-  # What gives anything a color.
-  case "$file" in
-    web/src/theme/*|web/src/icons/*|web/src/*.css|web/tests/look.spec.ts|web/tests/gallery.ts) needs themes ;;
-  esac
   case "$file" in
     docs/superpowers/*|docs/notes/*|docs/linear-parity.md) ;;
     docs/mockups/*) needs linux ;;

@@ -1410,7 +1410,7 @@ test.describe('a table', () => {
     await expect(lost(page)).toContainText('where you wrote something newer since')
   })
 
-  test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', async ({ page }) => {
+  test('20,000 rows: only what is in sight is drawn, and a letter is drawn within a second', { tag: '@clock' }, async ({ page }) => {
     await open(page, { open: COSTS, rows: '20000' })
     const rows = page.locator('.grid-row')
     await expect(cell(page, 0, 1)).toBeVisible()

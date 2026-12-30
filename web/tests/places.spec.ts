@@ -71,7 +71,7 @@ const show = (page: Page, place: string, texts: string[]) =>
 
 // Every place shares `<AnyWords>`: check each slot once with the hardest script, and time twenty
 // items across all three scripts on two representative slots.
-test('every place in every part puts a text that somebody wrote into `Words`', async ({ page }) => {
+test('every place in every part puts a text that somebody wrote into `Words`', { tag: '@clock' }, async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'parts' })
   const places = JSON.parse((await page.locator('main').getAttribute('data-places')) ?? '[]') as string[]

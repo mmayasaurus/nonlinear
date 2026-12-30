@@ -1373,7 +1373,7 @@ test('no press of these tests was held back but the ones that are meant to be', 
 // A page is shown in another size than a comment, its lines are broken with more care, and the
 // marks add pieces of their own. So what was measured for comments has to be measured here again.
 for (const as of ['page', 'changed']) {
-  test(`no text holds the window up as the text of a page, ${as === 'page' ? 'as it is' : 'with marks in it'}`, async ({ page }) => {
+  test(`no text holds the window up as the text of a page, ${as === 'page' ? 'as it is' : 'with marks in it'}`, { tag: '@clock' }, async ({ page }) => {
     test.slow()
     const show = async (on: Page, text: string, width: number) => {
       return await on.evaluate(

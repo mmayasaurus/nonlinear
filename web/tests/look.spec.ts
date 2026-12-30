@@ -9,62 +9,72 @@ import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 const hex = (rgb: string) =>
   `#${(rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`
 
-/** Checks every side of every theme in place, without opening the gallery again. The first one is
-    asked everything that axe knows, and the others only what goes by the colors. */
-async function expectAllPalettes(page: Page, inside?: string) {
-  for (const [index, { theme, mode }] of palettes.entries()) {
+type Palettes = typeof palettes
+
+/** One test for the light side of every theme and one for the dark, so that two computers can share
+    them on GitHub. */
+function inEveryTheme(what: string, look: (page: Page, all: Palettes) => Promise<void>) {
+  for (const side of ['light', 'dark'] as const) {
+    test(`every theme, ${side}: ${what}`, async ({ page }) => {
+      test.slow() // axe looks at each of six
+      await look(page, palettes.filter(({ mode }) => mode === side))
+    })
+  }
+}
+
+/** Puts them on in place, without opening the gallery again. The first one is asked everything that
+    axe knows, and the others only what goes by the colors. */
+async function expectAll(page: Page, all: Palettes, inside?: string) {
+  for (const [index, { theme, mode }] of all.entries()) {
     await wear(page, theme, mode)
     await expectNoBarriers(page, inside, { onlyColors: index > 0 })
   }
 }
 
-test('every theme, light and dark: every part can be read, and the page has nothing to complain about', async ({ page }) => {
-  test.slow()
-  const said = await openGallery(page, palettes[0])
-  await expectAllPalettes(page)
+inEveryTheme('every part can be read, and the page has nothing to complain about', async (page, all) => {
+  const said = await openGallery(page, all[0])
+  await expectAll(page, all)
   expect(said).toEqual([])
 })
 
-test('every theme, light and dark: menus, pickers and questions can be read', async ({ page }) => {
-  test.slow() // axe looks across all twelve palettes
-  const said = await openGallery(page, palettes[0])
+inEveryTheme('menus, pickers and questions can be read', async (page, all) => {
+  const said = await openGallery(page, all[0])
 
   await enter(page, 'Filter')
   await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('menuitemcheckbox', { name: 'Overdue' })).toBeVisible()
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Labels' }).click()
   await page.getByRole('option', { name: 'Small' }).click()
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
 
   await page.getByRole('button', { name: 'Move the card' }).click()
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
 
   // What the server found, and why something is off.
   await page.getByRole('button', { name: 'Add another' }).click()
   await page.keyboard.type('claim')
   await expect(page.locator('.pop mark')).toHaveCount(4)
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'End claim', exact: true }).hover()
   await expect(page.getByRole('tooltip')).toBeVisible()
   // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-  await expectAllPalettes(page, '.off-why, [data-off]:hover')
+  await expectAll(page, all, '.off-why, [data-off]:hover')
   await expect(page.getByRole('tooltip')).toBeVisible()
   expect(said).toEqual([])
 })
 
-test('every theme, light and dark: the pickers of a day can be read', async ({ page }) => {
-  test.slow()
-  const said = await openGallery(page, palettes[0])
+inEveryTheme('the pickers of a day can be read', async (page, all) => {
+  const said = await openGallery(page, all[0])
 
   // A day: one is looked at in the month, then something is typed that is none.
   await enter(page, '2026-12-28')
@@ -73,26 +83,25 @@ test('every theme, light and dark: the pickers of a day can be read', async ({ p
   await page.keyboard.press('Tab')
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
   await expect(page.locator('.day-odd')).toBeVisible()
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
   await enter(page, '2026-12-01 to 2027-01-08')
   await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
-  await expectAllPalettes(page, '.pop')
+  await expectAll(page, all, '.pop')
   await page.keyboard.press('Escape')
   expect(said).toEqual([])
 })
 
-test('every theme, light and dark: dialogs and toasts can be read', async ({ page }) => {
-  test.slow()
-  const said = await openGallery(page, palettes[0])
+inEveryTheme('dialogs and toasts can be read', async (page, all) => {
+  const said = await openGallery(page, all[0])
   const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
 
   for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
     await press(name)
-    await expectAllPalettes(page, '.dialog-frame')
+    await expectAll(page, all, '.dialog-frame')
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
   }
@@ -100,11 +109,11 @@ test('every theme, light and dark: dialogs and toasts can be read', async ({ pag
   await press('With a second line')
   await press('Seven that stay')
   await press('Something was refused')
-  await expectAllPalettes(page, '.toasts')
+  await expectAll(page, all, '.toasts')
   expect(said).toEqual([])
 })
 
-// Every ring uses `var(--acc)`, which themes.test.ts checks on every ground in all twelve palettes.
+// Nearly every ring uses `var(--acc)`, which themes.test.ts checks on every ground in all twelve palettes.
 test('Tab gets everywhere, and shows where it is in light and dark themes', async ({ page }) => {
   test.slow()
   const said = await openGallery(page, twoPalettes[0])

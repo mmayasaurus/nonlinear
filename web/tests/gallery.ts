@@ -11,12 +11,10 @@ export const isCI = process.env['CI'] !== undefined
     half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
 export const MOST = isCI ? 3_000 : 1_000
 
-/** One side of each theme. A pull request that touches no color tries two of them: a light and a dark
-    one. `main` tries all. */
-const few = (process.env['FEW_THEMES'] ?? '') !== ''
-export const palettes = themes
-  .flatMap(({ id }) => (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })))
-  .filter(({ theme, mode }) => !few || `${theme} ${mode}` === 'fleece light' || `${theme} ${mode}` === 'black-sheep dark')
+/** One side of each theme. */
+export const palettes = themes.flatMap(({ id }) =>
+  (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
+)
 
 /** One light and one dark palette, for screens that have no colors of their own. */
 export const twoPalettes = palettes.filter(({ theme, mode }) =>
