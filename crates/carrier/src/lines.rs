@@ -444,9 +444,10 @@ async fn run(
     progress: Progress,
 ) -> io::Result<()> {
     let patience = app.settings.patience;
+    let to_be_let_in = patience.into_iter().chain(app.settings.message).min();
     progress.heard.send_replace(Some(Instant::now()));
     let wait_first = async {
-        match patience.into_iter().chain(app.settings.message).min() {
+        match to_be_let_in {
             Some(d) => timeout(d, read(&mut stream))
                 .await
                 .map_err(io::Error::other)?,
@@ -502,12 +503,18 @@ async fn run(
                     return Ok(());
                 }
             };
-            // Only a good key hears one of these.
-            progress.guest.is_known();
-            progress.wrote.send_replace(Some(Instant::now()));
+            // Only a good key hears one of these. It isn't let in, so it still counts as one that
+            // waits, and has no longer than that, however little it takes at a time.
             return tokio::select! {
+                biased;
                 result = stream.send(message) => result.map_err(io::Error::other),
-                () = stalled(&progress.wrote, app.settings.slow) => Err(io::ErrorKind::TimedOut.into()),
+                () = progress.guest.sent_away() => Ok(()),
+                () = async {
+                    match to_be_let_in {
+                        Some(d) => sleep(d).await,
+                        None => std::future::pending().await,
+                    }
+                } => Err(io::ErrorKind::TimedOut.into()),
             };
         }
     };
@@ -567,21 +574,41 @@ async fn run(
     let outgoing = async {
         let mut check = true;
         let mut next = (Some(encoded(&News::Open, &[])?), false);
+        // A piece of mail may take a slow phone minutes, and what comes right after it has to wait
+        // until the system has passed that on. Without any mail nobody needs so long.
+        let slow = app.settings.slow;
+        let short = patience.into_iter().chain(slow).min();
+        let mut is_mail = false;
+        let mut last_mail: Option<Instant> = None;
         loop {
+            let is_behind = last_mail.is_some_and(|at| slow.is_none_or(|d| at.elapsed() < d));
+            let limit = if is_mail || is_behind { slow } else { short };
             progress.wrote.send_replace(Some(Instant::now()));
-            match next.0 {
-                Some(data) => writer.send(data).await,
-                None => writer.flush().await,
+            tokio::select! {
+                biased;
+                result = async {
+                    match next.0 {
+                        Some(data) => writer.send(data).await,
+                        None => writer.flush().await,
+                    }
+                } => result.map_err(io::Error::other)?,
+                () = stalled(&progress.wrote, limit) => return Ok(()),
             }
-            .map_err(io::Error::other)?;
             progress.wrote.send_replace(None);
+            if is_mail {
+                last_mail = Some(Instant::now());
+            }
             if next.1 {
                 return Ok(());
             }
+            is_mail = true;
             next = loop {
                 tokio::select! {
                     biased;
-                    Some(reply) = replies.recv() => break reply,
+                    Some(reply) = replies.recv() => {
+                        is_mail = false;
+                        break reply;
+                    }
                     Some(data) = messages.recv() => break (Some(data), false),
                     () = changed.notified() => check = true,
                     () = std::future::ready(()), if check => {
@@ -603,7 +630,6 @@ async fn run(
         () = stalled(&progress.heard, app.settings.quiet) => Ok(()),
         () = stalled(&progress.began, app.settings.message) => Ok(()),
         () = stalled(&progress.read, patience) => Ok(()),
-        () = stalled(&progress.wrote, app.settings.slow) => Ok(()),
         result = incoming => result,
         result = outgoing => result,
     };

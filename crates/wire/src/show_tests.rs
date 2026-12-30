@@ -229,6 +229,8 @@ It is a part of TST-2, whose status is Done:
 It blocks TST-2, whose status is Done:
 > Another
 
+Named in TST-4, TST-9 and 3 more
+
 ## Comments
 These are the newest 3 of 4. All of them: non comments TST-1
 Comment by "agent-b", 5:30 PM:
@@ -246,7 +248,13 @@ With file number 3, version 1, and version 2 is newer. It is called:
     let expected = expected.replace("{EMPTY}", "> ");
     // Once above what another agent wrote, and never above what the owner or the reader did.
     let expected = expected.replace("{BY}", BY_B);
-    let view = view_of(full());
+    let mut issue = full();
+    issue["named_in"] = json!([4, 9, 12, 15, 18].map(|number| json!({
+        "id": format!("TST-{number}"), "title": "Other", "status": "Done",
+        "status_kind": "done", "status_outside": false, "times": 1, "related": false, "outside": false,
+    })));
+    issue["named_in_total"] = json!(5);
+    let view = view_of(issue);
     // Line by line, because a difference is easier to find so.
     for (number, (line, expected)) in (1..).zip(view.lines().zip(expected.lines())) {
         assert_eq!(line, expected, "line {number}");

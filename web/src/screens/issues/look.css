@@ -1,0 +1,183 @@
+/* A look at an issue, over its list. Its words are set as on the page of the issue, only smaller. */
+@layer screens {
+  .look {
+    /* Over the page and its sidebar, and below menus, dialogs and messages. */
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    color: var(--ink);
+    font-family: var(--font-app);
+    font-size: 14px;
+    line-height: 1.5;
+    --ko: var(--card);
+
+    /* React Aria holds it to the room below its beginning. Beside a card it can move up when the
+       rest of it comes, as in pop.css. */
+    &:is([data-side='left'], [data-side='right']) {
+      max-height: min(700px, calc(100vh - 24px)) !important;
+    }
+  }
+
+  .look-words {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    min-height: 0;
+    padding: 15px 20px 17px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+
+    &:focus-visible {
+      border-radius: 11px 11px 0 0;
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    /* It fades out where it goes on, as each text in it does. */
+    &[data-more] {
+      mask-image: linear-gradient(var(--ink) calc(100% - 44px), transparent);
+    }
+    > * {
+      flex: none;
+    }
+  }
+
+  .look-head {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    h2 {
+      font-family: var(--font-head);
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-wrap: pretty;
+    }
+  }
+  .look-about,
+  .look-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+  }
+  .look-id {
+    font-weight: 600;
+  }
+  .look-facts {
+    margin-top: 2px;
+  }
+
+  .look-note {
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .look-who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    line-height: 1.35;
+  }
+
+  /* What waits for an answer. It is the one thing here that has a ground of its own. */
+  .look-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-inline: -8px;
+    padding: 10px 14px 11px;
+    border-radius: 9px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    h3 {
+      font-size: 16px;
+      line-height: 1.35;
+      text-wrap: pretty;
+    }
+    .look-who {
+      font-size: 13px;
+    }
+    li {
+      padding-block: 1px;
+    }
+  }
+
+  .look-stuck {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+
+    .mark {
+      flex: none;
+      margin-top: 2px;
+    }
+  }
+
+  .look-part {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+  }
+  .look-lines {
+    margin-top: 3px;
+
+    li {
+      display: flex;
+      gap: 9px;
+      padding-block: 4px;
+      line-height: 1.4;
+    }
+    .mark {
+      flex: none;
+      margin-top: 1px;
+    }
+  }
+  .look-sub {
+    flex: none;
+    min-width: 50px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .look-said {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 13px;
+    border-top: 1px solid var(--line);
+  }
+
+  .look-cut {
+    max-height: 126px;
+    overflow: hidden;
+
+    &[data-cut] {
+      mask-image: linear-gradient(var(--ink) calc(100% - 44px), transparent);
+    }
+  }
+  .look-said .look-cut {
+    max-height: 84px;
+  }
+
+  .look-foot {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 9px 20px 10px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

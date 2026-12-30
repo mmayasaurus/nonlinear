@@ -19,6 +19,47 @@ const basics = (nonlinear: Nonlinear) => nonlinear.call({ window: 'basics' })
 const away = (page: Page) => page.mouse.move(3, 3)
 const message = (page: Page, text: string | RegExp) => page.locator('.toast').filter({ hasText: text })
 
+test('an open issue follows new mentions and the choice of its team', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Dye the wool')
+  const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
+  const named = page.getByRole('region', { name: 'Named in' })
+  await expect(heading(page, /Dye the wool/)).toBeVisible()
+  await expect(named).toHaveCount(0)
+  const from = await file(nonlinear.call, 'Wash the wool', { description: id })
+  await expect(named).toContainText(from)
+  await nonlinear.call({ comment: { id: from, body: `${id} and ${id}` } })
+  await expect(named).toContainText('3 times')
+  const issues = Array.from({ length: 50 }, (_, i) => asks(`Batch ${String(i)}`, { description: id }))
+  await nonlinear.call({ create_many: { issues, under: issues.map(() => null), anyway: true } })
+  await expect(named.getByRole('listitem')).toHaveCount(5)
+  await button(page, 'Show all 51').press('Enter')
+  await expect(named.getByRole('link').nth(5)).toBeFocused()
+  await expect(named.getByRole('listitem')).toHaveCount(51)
+  // The keys rest for a moment if the line they are on goes away.
+  await page.getByRole('heading', { name: 'Named in' }).click()
+  const settings = await openWindow({ path: '/team/TST/settings', mayComplain: true })
+  const choice = settings.getByRole('switch', { name: 'Issues that name each other count as tied' })
+  await expectRefusalIsSaid(settings, () => choice.press('Space'))
+  await choice.press('Space')
+  const other = page.getByRole('region', { name: 'Other issues' })
+  await expect(other).toContainText('Has to do with')
+  await expect(named).toHaveCount(0)
+  await expect(other.getByRole('listitem')).toHaveCount(5)
+  await other.getByRole('button', { name: 'Show all 51' }).press('Enter')
+  await expect(other).toContainText('named there 3 times')
+  const menu = page.getByRole('button', { name: `More about the mention in ${from}`, exact: true })
+  // A menu goes as soon as the page scrolls under it.
+  await menu.scrollIntoViewIfNeeded()
+  await menu.press('Enter')
+  await inMenu(page, 'Take it away').press('Enter')
+  await expect(named).toContainText(from)
+  await menu.press('Enter')
+  await expect(inMenu(page, 'Open')).toBeVisible()
+  await inMenu(page, 'Tie it to this issue').press('Enter')
+  await expect(named).toHaveCount(0)
+  await expect(other).toContainText(from)
+})
+
 test.describe('My issues', () => {
   for (const late of [true, false]) {
     const when = late ? 'while the answer is on its way' : 'after the message goes'
@@ -405,6 +446,14 @@ test.describe('the shared brain', () => {
     await expect(lines(page).filter({ hasText: 'two hours' })).toHaveCount(0)
     await message(page, 'A line of the shared brain is in the trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page).filter({ hasText: 'two hours' })).toBeVisible()
+
+    // Whoever leaves the page from one of its lines goes on at once: no key rests for that.
+    await page.waitForTimeout(500)
+    await lines(page).getByRole('button', { name: /^More about/ }).first().focus()
+    await page.keyboard.type('gac')
+    await expect(page.getByRole('dialog', { name: 'New issue' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(heading(page, 'All issues')).toBeVisible()
   })
 
   test('two write at once: nothing is written over without a word, and a reload keeps the words', async ({ nonlinear, openWindow }) => {

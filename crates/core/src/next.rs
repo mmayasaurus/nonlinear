@@ -84,7 +84,7 @@ impl Store {
                     Ok(NextItem {
                         asked_by: candidate.asked_by,
                         why,
-                        issue: issue_view(conn, candidate.issue.id, quiet_before)?,
+                        issue: issue_view(conn, candidate.issue.id, quiet_before, ctx.actor)?,
                         // An answered one may be a check too.
                         overlaps: if candidate.status_kind == NEEDS_CHECK {
                             Vec::new()

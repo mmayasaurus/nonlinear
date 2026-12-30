@@ -703,6 +703,7 @@ test('no plan is asked for before all that was written is saved', async ({ page 
   await want(page).focus()
   await page.keyboard.press('Enter')
   await answer(page)
+  await expect(button(page, 'Ask for a plan')).not.toHaveAccessibleDescription(why)
   await press(page, 'Ask for a plan')
   expect((await did(page)).at(-1)).toBe('ask for a plan')
 })

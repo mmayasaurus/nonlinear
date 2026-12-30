@@ -629,6 +629,10 @@ fn owner_ops() -> Vec<OwnerOp> {
             anyway: true,
             blocked_by: Vec::new(),
         },
+        OwnerOp::NotRelated {
+            from: "TST-99".into(),
+            to: "TST-1".into(),
+        },
         OwnerOp::AddTeamLike {
             prefix: "TSV".into(),
             name: "Next".into(),
@@ -1105,7 +1109,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let expected = match op {
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } | OwnerOp::Undo { .. } => 404,
             // There is one label only.
-            OwnerOp::JoinLabels { .. } => 404,
+            OwnerOp::JoinLabels { .. } | OwnerOp::NotRelated { .. } => 404,
             // Nobody has it, and it is done already.
             OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
             _ => 200,
@@ -3365,6 +3369,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::MacNotices
         | WindowOp::Basics
         | WindowOp::WaitingOnYou
+        | WindowOp::NamedIn { .. }
         | WindowOp::History { .. }
         | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }

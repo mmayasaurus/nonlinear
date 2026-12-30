@@ -93,6 +93,10 @@ impl Ours {
 
 fn listen(runtime: &Runtime) -> (TcpListener, SocketAddr) {
     let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    // For every connection. Left to itself, Linux takes in 2 MB for one that isn't read, and then
+    // nothing waits in the carrier.
+    let socket = socket2::SockRef::from(&listener);
+    socket.set_send_buffer_size(256 * 1024).unwrap();
     let at = listener.local_addr().unwrap();
     (listener, at)
 }

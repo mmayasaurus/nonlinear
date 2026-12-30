@@ -185,13 +185,16 @@ It builds a temporary copy and tries one fault at a time.
 cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
 ```
 
-On GitHub, every pull request runs the guards. One that isn't only plans and notes also runs the licenses,
-holes and web checks. Of the longer jobs it gets only those in which its files can change something: the seven Linux Rust parts (`scripts/rust-part.sh`),
-all browser tests in eight Linux shards, and four jobs on Macs, of which GitHub gives five at a time for
-all pull requests together: workspace clippy, `nonlinear-app` and what goes by the Mac (`mac`), the
-finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up
-(`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
-kind of file belongs in it.
+Before uploading, run the workspace clippy command above on your Mac. Every pull request runs the
+guards. One that isn't only plans and notes also runs the licenses, holes and web checks. The longer
+checks go by `scripts/what-changed.sh`. A file that it doesn't know runs all of them, so a new kind of
+file belongs in it. Clippy looks at `nonlinear-app` in `app`, and at everything else in the Linux part
+`rest`.
+
+Linux has seven Rust parts (`scripts/rust-part.sh`) and eight browser shards. Three jobs run on Macs.
+`mac` builds once for the Rust tests that go by the Mac and the tries in real windows. Either can run
+alone. `app` checks the finished app and `texts` measures how long the Mac's own letters hold a page up.
+GitHub gives five Macs at a time for all pull requests together.
 
 `scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
 at the clock. Give a test that measures time the tag `@clock`: `test('…', { tag: '@clock' }, …)`. The tests
@@ -201,9 +204,10 @@ a busy computer, not for a mistake that comes and goes: `main` and the night try
 they find gets its cause looked for.
 
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
-gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite
-(`e2e (1)`, `e2e (2)`), `app` and `page`. "Run workflow" at the workflow "CI" does that for any branch at
-once. A red round on `main` comes before everything else.
+gets a full round on Macs every four hours, with workspace clippy and the whole Rust suite (`checks`),
+the whole browser suite (`e2e (1)`, `e2e (2)`), the finished app and its clippy checks (`app`), and just
+the real windows in `mac`. "Run workflow" at the workflow "CI" does that for any branch at once.
+A red round on `main` comes before everything else.
 
 **A mend needs no test of its own, and neither does a new piece for each of its cases.** Write a new test
 only if the mistake could come back without anybody noticing, and no test that is there would catch it.
@@ -461,8 +465,9 @@ change to the start. Add this at the end of the line above:
 
 A failure also prints what was in front. "Couldn't be tried" is no yes and no no: the Mac
 didn't let the app have the keys. CI runs only the tries about what a page can reach, by
-their names: if you add or rename one of them, do the same in the job `page` in
-`.github/workflows/ci.yml`. If its Mac opens no window, that job only warns and stays green.
+their names: if you add or rename one of them, do the same in the job `mac` in
+`.github/workflows/ci.yml`. If its Mac opens no window, the job warns and skips the other tries.
+The Rust tests can still fail the job.
 
 - `scripts/build-app.sh` builds the finished app and says where it is. Don't start that one:
   it would open the owner's data. `--trial` gives it another identifier, but it still opens the
@@ -913,6 +918,14 @@ What the window does for a screen, and what the screen does itself:
   ⌘] and ⌘Z for a message are the window's, and so is the letter after G. A letter never
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
+- **A look at an issue** with Space, from `web/src/screens/issues/look.tsx`: the list, the board and
+  "My issues" have it. `Issues` takes `looks={LiveLook}`, and another list takes `useLooking`,
+  `LookPanel` and `LookSaid`, as `mine.tsx` does. The focus stays on the row, so every key there is for the issue that
+  shows. Never make a `Popup` of it: that takes the focus, and no shortcut counts while one is open.
+  It stays open beside or below the guide, a menu and a question.
+- **A card moves by keyboard** for as long as ⌥ is held, and is put down when that is let go. So a way
+  over three columns is one change, and only the last column asks about a claim. Where a card can't
+  go, a message says why (`whyNoMove`, `orderWhy`).
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
 **Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as
@@ -1075,7 +1088,7 @@ When you build a screen:
     seconds.
   - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
     button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
-    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    with Shift too, but not with ⌥, which moves a bar of the timeline or a card; Tab and Esc; keys with ⌘ or
     Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
     typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`

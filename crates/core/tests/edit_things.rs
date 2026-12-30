@@ -129,6 +129,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             add(json!(["Red"])),
         ),
         (team(), Field::Name, json!("Test"), json!("Tests")),
+        (team(), Field::RelatedByName, json!(false), json!(true)),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::WhoChecks, who("other_kind"), who("owner")),
         (
@@ -226,7 +227,14 @@ fn each_field_has_one_event_with_both_values() {
         take_back(&b, &again).unwrap();
 
         // Somebody was quicker, with something else.
-        if ![Field::Labels, Field::Hidden, Field::PickOne].contains(&field) {
+        if ![
+            Field::Labels,
+            Field::Hidden,
+            Field::PickOne,
+            Field::RelatedByName,
+        ]
+        .contains(&field)
+        {
             let stale = change_it(&b, what, field, to.clone(), other_than(field, &to));
             assert_eq!(changed(stale).1, field, "{which}");
         }

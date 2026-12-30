@@ -29,6 +29,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   edit_issue: 'goes back',
   relate: 'goes back',
   unrelate: 'goes back',
+  not_related: 'goes back',
   stuck: 'goes back',
   create: 'goes back',
   create_many: 'goes back',

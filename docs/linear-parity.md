@@ -32,7 +32,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Comment threads that can be settled | 5 |
 | Comments on a piece of the description | 9h, Task 18. Quoting some words in a comment: 9h, Task 9 |
 | An issue made out of a comment | 5 |
-| An issue that is named in a text becomes "related" by itself | 9h, Task 10: it stands under "Named in". That it counts as related is a choice for each team |
+| An issue that is named in a text becomes "related" by itself | **done**. It stands under "Named in". Each team chooses whether it counts as related |
 | Many issues from one pasted list | 9h, Task 3. Out of pasted notes: 6a |
 | An issue with sub-issues becomes a project | 9h, Task 27 |
 | Quiet issues close by themselves; a parent closes with its last sub-issue, or the other way round | Two recipes in 9b, off at first: once a month a list of quiet ones (Task 5), and a parent whose last part has ended goes to "Needs a check" (Task 2). Closing by itself, and what becomes of open parts: 9h, Task 29, off at first too |
@@ -51,7 +51,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Search, including search inside a view and by issue number | 1b |
 | Search by meaning, not only by words | [Finding things](superpowers/plans/2026-12-27-finding-things.md), part A, planned. In the [trial](notes/finding-trial.md) today's words with EmbeddingGemma 2 found 40 of 50 instead of 15. By words alone the new search found 19 |
 | Command menu and keyboard shortcuts | 1b |
-| A quick look at an issue with the space bar | 9h, Task 7 |
+| A quick look at an issue with the space bar | **done**: 9h, Task 7, in a list, on the board and in "My issues" |
 | Jumping back to what you opened lately | 9h, Task 9 |
 | Acting on many issues at once | 1b |
 | My issues | 1b |

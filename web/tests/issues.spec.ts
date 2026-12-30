@@ -1127,6 +1127,7 @@ test('the only chosen issue goes while the question about the trash is open: it 
   await page.keyboard.press('Enter')
   await page.keyboard.press('Space')
   await typesOn(page)
+  await expect(page.locator('.look')).toHaveCount(0)
   expect(await page.evaluate(() => window.gallery.trashed)).toEqual([])
 })
 
@@ -1217,6 +1218,7 @@ test('the only chosen issue goes while the question about its claim is open: it 
   await page.keyboard.press('Enter')
   await page.keyboard.press('Space')
   await typesOn(page)
+  await expect(page.locator('.look')).toHaveCount(0)
 })
 
 test('a trash of the chosen issue that never came true: when an agent takes it away later, the keys rest', async ({ page }) => {

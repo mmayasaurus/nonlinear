@@ -11,7 +11,7 @@ use crate::brief_parts;
 use crate::claims::quiet_before;
 use crate::issues::{breaks_line, find_issue};
 use crate::sizes::{NAME, at_most_if_any};
-use crate::views::issue_view;
+use crate::views::issue_view_for;
 use crate::{Actor, CoreError, Ctx, Store};
 
 /// Only event numbers, never copies of what was read. A restart can mean having to
@@ -256,7 +256,13 @@ impl Store {
             let read = self.read.begin(conn, ctx)?;
             let issue = find_issue(conn, id)?;
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            let view = issue_view(conn, issue.id, quiet_before)?;
+            let view = issue_view_for(
+                conn,
+                issue.id,
+                quiet_before,
+                ctx.actor,
+                crate::named_in::For::Brief,
+            )?;
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
             let (text, held) = if let Some(name) = part {
