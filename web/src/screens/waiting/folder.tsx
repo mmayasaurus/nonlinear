@@ -69,6 +69,11 @@ export function FolderAsk(props: FolderAskProps) {
   const sending = useFolderAnswer(folder, props.useSend)
   const isAgain = !isOpen && (props.isAgain || sending.refused !== undefined)
   const again = useRef<HTMLButtonElement>(null)
+  // Asked when the question goes: the server's yes can come before a refusal from before it has left the page.
+  const wasRefused = useRef(false)
+  useLayoutEffect(() => {
+    wasRefused.current = sending.refused !== undefined
+  })
   // Whoever answers again can have gone down to the answers. The reason stands at the top.
   const top = useRef<HTMLDivElement>(null)
   const isRefused = sending.refused !== undefined
@@ -97,7 +102,7 @@ export function FolderAsk(props: FolderAskProps) {
       {/* It is there before it says something, or VoiceOver wouldn't read it. */}
       <p className="folder-elsewhere" role="status">{sending.refused === undefined && elsewhere}</p>
       <FolderFacts folder={folder} />
-      {isOpen && <Ways {...{ ask, off, onTaken, sending, going, isAgain, leave }} key={askKey(ask)} returnTo={sending.refused === undefined ? returnTo : () => again.current} />}
+      {isOpen && <Ways {...{ ask, off, onTaken, sending, going, isAgain, leave }} key={askKey(ask)} returnTo={() => (wasRefused.current ? again.current : returnTo())} />}
       {isOpen && <Meanwhile />}
       {!isOpen && (
         <div className="opened-acts">

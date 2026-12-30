@@ -216,6 +216,9 @@ test('an answer that failed stays where it is and can be sent again, or the othe
   await meanwhile(page, 'works')
   await answer(page, NO).click()
   await expect(sent(page)).toHaveText([answered(62, YES), answered(62, YES), answered(62, NO)])
+  // Now it is over like any other, and the next one opens.
+  await says(page, 'Your answer is sent. Nobody works under this name there. Next: agent-b')
+  await page.getByRole('option', { name: /agent-d.*new-front-page/ }).click()
   await expect(opened(page).getByText('“No”')).toBeVisible()
   await expect(refusal(page)).toBeEmpty()
   await expect(notSaved(page)).toHaveCount(0)
