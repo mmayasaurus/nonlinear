@@ -1851,6 +1851,26 @@ test('two windows delayed for eleven seconds while waiting to save still keep bo
   expect(said).toEqual([])
 })
 
+for (const how of ['at once', 'one right after the other'] as const) {
+  test(`when another window puts all chats away ${how}, the keyboard goes from their line to the page`, async ({ page }) => {
+    await page.setViewportSize(BIG)
+    await open(page, 'many/runs,second')
+    await page.getByRole('separator').focus()
+    const before = await kept(page) as { tabs: number[]; last: string[] }
+    const none = { ...before, places: null, now: null, last: [...before.last, 'put away'] }
+    const one = { ...before, places: before.tabs[0], now: before.tabs[0], last: [...before.last, 'one put away'] }
+    await page.evaluate(async (pages) => {
+      for (const detail of pages) {
+        window.dispatchEvent(new CustomEvent('gallery-kept', { detail }))
+        await new Promise((go) => { setTimeout(go) })
+      }
+    }, (how === 'at once' ? [none] : [one, none]).map((its) => JSON.stringify(its)))
+    await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
+    await expect(page.getByRole('separator')).toHaveCount(0)
+    await expect(page.getByRole('main')).toBeFocused()
+  })
+}
+
 test('the keyboard stays somewhere when another window takes away the line that it was on', async ({ page }) => {
   await page.setViewportSize({ width: 1_300, height: 1_500 })
   await open(page, 'two/runs,second+letter')
