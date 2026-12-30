@@ -176,8 +176,9 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
               const [template, name] = ofKey(key)
               return template === draft.template && lostNames.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
             }}
+            // Only "Undo that" writes here, and it is the last way back to these words. So it also
+            // counts while the issue is being filed: they aren't in what was sent, and stay after it.
             write={(key, text, from) => {
-              if (isCreating) return
               const [template, name] = ofKey(key)
               update(restoreOutOfPlace(latest.current, template, name, restoredAnswer(text, from), asks))
             }}

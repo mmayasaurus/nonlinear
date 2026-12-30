@@ -751,6 +751,18 @@ test('“Undo that” gives an orphaned answer back to the form it came from, al
   await toForm(page, 'Report a bug')
   await expect(lost(page)).toContainText('A long story')
   await expect(lost(page)).toContainText('an answer to “What did you do just before?”')
+  // Also while the issue is being filed, and a no to that loses nothing.
+  await lost(page).getByRole('button', { name: 'Throw mine away' }).press('Enter')
+  await answered(page)
+  await meanwhile(page, 'holds')
+  await create(page).press('Enter')
+  await answered(page)
+  await button(page, 'Undo that').click()
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await answered(page)
+  await expect(inForm(page)).toContainText('It wasn’t filed.')
+  await expect(lost(page)).toContainText('A long story')
 })
 
 test('a third title edit queued after the first succeeds rebases onto the second without a false conflict', async ({ page }) => {
