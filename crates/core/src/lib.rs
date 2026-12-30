@@ -55,6 +55,7 @@ mod history_fields;
 mod home;
 mod hooks;
 mod imported;
+mod inbox;
 mod issues;
 mod keys;
 mod label_join;
@@ -172,6 +173,10 @@ pub use nonlinear_wire::{
     SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash,
     Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn, VersionView, WebLink, What,
     WhichAccount,
+};
+pub use nonlinear_wire::{
+    InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
+    WorthNotice,
 };
 // Chats with AI models.
 pub use nonlinear_wire::{

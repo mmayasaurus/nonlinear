@@ -57,6 +57,16 @@ pub struct SignOn {
 /// cleared conversation could pass for it.
 const CLEARED: Ms = 2 * 60_000;
 
+/// The run to go back to after a helper ended. Only a wrapper has an
+/// inner name to go back to. A plain sign-on can leave run_before set.
+pub(crate) const SHIFTS: &str =
+    "(SELECT id, folder, worktree, started_at, iif(ended_at IS NULL, id, NULL) AS shift, program AS started,
+    external_id, iif(program_heard IS NULL, NULL, program_run) AS active_program,
+    coalesce(external_id, run_before) AS run,
+    CASE WHEN program_heard IS NOT NULL THEN program_run
+         WHEN wrapped AND external_id IS NOT NULL THEN run_before END AS program
+    FROM sessions)";
+
 /// A session that hasn't ended.
 #[derive(Clone)]
 pub(crate) struct Session {
@@ -162,6 +172,83 @@ impl Spot {
         Path::new(self.worktree.as_ref().unwrap_or(&self.folder))
     }
 
+    /// Whether that is the same place: the same worktree or, without git on
+    /// both sides, this folder or one inside it. Inside only for the same run,
+    /// or if neither has a name: a helper that doesn't say which run it is could
+    /// be anywhere below, and would let go of what this one holds.
+    pub(crate) fn is_here(&self, folder: &str, worktree: Option<&str>, same_run: bool) -> bool {
+        let there = self.path();
+        match worktree {
+            Some(mine) => Path::new(mine) == there,
+            None if self.worktree.is_some() || !same_run => Path::new(folder) == there,
+            // Emptying the trash can have taken the name away.
+            None => !folder.is_empty() && there.starts_with(folder),
+        }
+    }
+
+    fn same_run(&self, run: Option<&str>) -> bool {
+        self.run.is_some() && self.run.as_deref() == run
+    }
+
+    /// A command can leave out a name while a shift is live. Once it is
+    /// over, there is nobody there to take on a different name.
+    fn may_be_run(
+        &self,
+        run: Option<&str>,
+        program: Option<&str>,
+        live: Option<(&Session, Ms)>,
+    ) -> bool {
+        match (run, self.run.as_deref()) {
+            (Some(_), Some(_)) => self.same_run(run) && !self.other_program(program),
+            (Some(_), None) => live.is_some_and(|(session, now)| !session.past_limit(now)),
+            (None, Some(_)) => live.is_some_and(|(session, _)| {
+                let working = session.has_claim && session.run_ended_at.is_none();
+                !(self.names_its_run && working)
+            }),
+            (None, None) => true,
+        }
+    }
+
+    fn other_program(&self, program: Option<&str>) -> bool {
+        matches!((program, self.program_run.as_deref()), (Some(a), Some(b)) if a != b)
+    }
+
+    /// The same test for a shift whose run and place are all that is left.
+    pub(crate) fn was_at(&self, row: &rusqlite::Row) -> rusqlite::Result<bool> {
+        let run: Option<String> = row.get("run")?;
+        let program: Option<String> = row.get("program")?;
+        if !self.may_be_run(run.as_deref(), program.as_deref(), None) {
+            return Ok(false);
+        }
+        if run.is_some() {
+            return Ok(true);
+        }
+        let folder: Option<String> = row.get("folder")?;
+        let worktree: Option<String> = row.get("worktree")?;
+        Ok(folder
+            .as_deref()
+            .or(worktree.as_deref())
+            .is_some_and(|path| self.is_here(path, worktree.as_deref(), true)))
+    }
+
+    /// The wrapper can sign on before we know which program will work in it. Until then nobody
+    /// can tell whether an earlier shift with a program was this one.
+    pub(crate) fn awaits_its_program(&self, row: &rusqlite::Row) -> rusqlite::Result<bool> {
+        Ok(self.program_run.is_none() && row.get::<_, Option<String>>("program")?.is_some())
+    }
+
+    /// The caller on shift now. A run waiting to come back hasn't taken its place yet.
+    pub(crate) fn from_shift(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            folder: row.get("folder")?,
+            worktree: row.get("worktree")?,
+            run: row.get("external_id")?,
+            program_run: row.get("active_program")?,
+            settings: None,
+            names_its_run: names_its_run(&row.get::<_, String>("started")?),
+        })
+    }
+
     /// The name that the program's hooks give as its own: in a run that `non run` named
     /// the program's, otherwise the run's.
     pub(crate) fn own_run(&self) -> Option<&str> {
@@ -170,19 +257,12 @@ impl Spot {
 }
 
 impl Session {
-    /// Whether that is the same place: the same worktree or, without git on
-    /// both sides, this folder or one inside it. Inside only for the same run,
-    /// or if neither has a name: a helper that doesn't say which run it is could
-    /// be anywhere below, and would let go of what this one holds.
     pub(crate) fn is_at(&self, spot: &Spot) -> bool {
-        let there = spot.path();
-        match &self.worktree {
-            Some(mine) => Path::new(mine) == there,
-            None if spot.worktree.is_some() || self.external_id != spot.run => {
-                Path::new(&self.folder) == there
-            }
-            None => there.starts_with(&self.folder),
-        }
+        spot.is_here(
+            &self.folder,
+            self.worktree.as_deref(),
+            self.external_id == spot.run,
+        )
     }
 
     fn past_limit(&self, now: Ms) -> bool {
@@ -196,21 +276,18 @@ impl Session {
     /// program whose commands always do: it is a helper of whoever works there, or a
     /// window beside it, and would take away what the other one has.
     pub(crate) fn may_be_run(&self, spot: &Spot, now: Ms) -> bool {
-        let somebody_works_in_it = self.has_claim && self.run_ended_at.is_none();
-        match (&self.external_id, &spot.run) {
-            (Some(mine), Some(theirs)) => mine == theirs && !self.is_around(spot),
-            (Some(_), None) => !self.past_limit(now),
-            (None, Some(_)) => !(spot.names_its_run && somebody_works_in_it),
-            (None, None) => true,
-        }
+        spot.may_be_run(
+            self.external_id.as_deref(),
+            self.program(),
+            Some((self, now)),
+        )
     }
 
     /// Whether who asks is a program that was started inside the one that this
     /// session belongs to. It was handed down the name of the run, and only its own
     /// name tells it apart.
     pub(crate) fn is_around(&self, spot: &Spot) -> bool {
-        self.external_id == spot.run
-            && matches!((self.program(), &spot.program_run), (Some(a), Some(b)) if a != b)
+        self.external_id == spot.run && spot.other_program(self.program())
     }
 
     /// In a run that `non run` named, the program last heard from until it ends.
@@ -525,6 +602,7 @@ impl Store {
                     params![crew, session, at.settings.is_some(), account],
                 )?;
             }
+            crate::runs::tie(tx, &session, at, Sign::Command)?;
             Ok(session)
         })
     }
@@ -592,7 +670,7 @@ impl Store {
                 take_run(tx, session, run)?;
             }
             shares_its_run(tx, crew, from)?;
-            claims::note_place(tx, &session.id, None)?;
+            crate::runs::tie(tx, &session.id, from, Sign::Command)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -651,22 +729,7 @@ impl Store {
 
     /// The session that a request goes to, if it may be its run.
     fn find_session(&self, crew: i64, spot: &Spot) -> Result<Option<Session>, CoreError> {
-        let limits = self.limits();
-        self.read(|conn| {
-            let sessions = live_sessions(conn, crew)?;
-            let Some(session) = belongs_to(&sessions, spot) else {
-                return Ok(None);
-            };
-            // Time the computer slept doesn't count, as when signing on.
-            let now = awake_until(conn, self.now(), limits)?;
-            if session.may_be_run(spot, now) {
-                return Ok(Some(session.clone()));
-            }
-            if session.past_limit(now) || !session.keeps_others_out() {
-                return Ok(None);
-            }
-            another_run(conn, crew, now, limits, session, spot)
-        })
+        self.read(|conn| session_for_command(conn, crew, spot, (self.now(), self.limits())))
     }
 
     /// Ends the session the request comes from, and its claims. Without one the
@@ -1040,11 +1103,33 @@ fn in_the_way<'a>(tx: &Tx, sessions: &'a [Session]) -> Result<Vec<&'a Session>, 
     Ok(left)
 }
 
+/// Commands, notices and their confirmations all ask in their own snapshot.
+pub(crate) fn session_for_command(
+    conn: &Connection,
+    crew: i64,
+    spot: &Spot,
+    (now, limits): (Ms, Limits),
+) -> Result<Option<Session>, CoreError> {
+    let sessions = live_sessions(conn, crew)?;
+    let Some(session) = belongs_to(&sessions, spot) else {
+        return Ok(None);
+    };
+    // Time the computer slept doesn't count, as when signing on.
+    let now = awake_until(conn, now, limits)?;
+    if session.may_be_run(spot, now) {
+        return Ok(Some(session.clone()));
+    }
+    if session.past_limit(now) || !session.keeps_others_out() {
+        return Ok(None);
+    }
+    another_run(conn, crew, now, limits, session, spot)
+}
+
 /// The session that a request goes to. The same run is the same session, also
 /// when the agent has changed its folder in the middle of its work. Otherwise
 /// the place decides, and whether it may be that run is still to be seen.
 fn belongs_to<'a>(sessions: &'a [Session], spot: &Spot) -> Option<&'a Session> {
-    let same_run = |s: &&Session| spot.run.is_some() && s.external_id == spot.run;
+    let same_run = |s: &&Session| spot.same_run(s.external_id.as_deref());
     let here = || sessions.iter().find(|s| s.is_at(spot));
     sessions.iter().find(same_run).or_else(here)
 }
@@ -1116,7 +1201,6 @@ pub(crate) fn come_on_shift(
         if !on.hooked {
             claims::its_own_command(tx, &session.id)?;
             shares_its_run(tx, crew, at)?;
-            claims::note_place(tx, &session.id, None)?;
         }
         return Ok(session.id.clone());
     }
@@ -1150,21 +1234,10 @@ pub(crate) fn come_on_shift(
 /// ends.
 ///
 /// In a run that `non run` named, the program's own name still tells two apart.
-pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
+fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
     let Some(run) = at.run.as_deref() else {
         return Ok(());
     };
-    // A helper's command can name the program before any hook speaks for it.
-    // That tells us which end to listen for, but not that it has working hooks.
-    if let Some(program) = &at.program_run {
-        tx.conn.execute(
-            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
-                 run_before = iif(run_before = ?1, NULL, run_before)
-             WHERE crew_id = ?3 AND external_id = ?4 AND ended_at IS NULL
-               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
-            params![program, tx.now, crew, run],
-        )?;
-    }
     type Other = (String, Option<Ms>, bool, bool, Ms);
     let mut others = tx.conn.prepare(
         "SELECT id, run_by_hook, hooked, EXISTS(SELECT 1 FROM claims

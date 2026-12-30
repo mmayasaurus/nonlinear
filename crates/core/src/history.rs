@@ -501,6 +501,10 @@ fn words(
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
         }),
+        "inbox.read" => number("lines").map(|lines| match lines {
+            1 => "1 line of the inbox".into(),
+            _ => format!("{lines} lines of the inbox"),
+        }),
         "pref.set" => text("pref"),
         "owner.name" => text("name"),
         // Before it the one that went, and after it the one that everything has instead.

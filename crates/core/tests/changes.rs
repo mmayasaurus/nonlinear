@@ -25,8 +25,9 @@ use common::{
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
     AccountMove, Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home,
-    IssueRow, NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET,
-    Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
+    InboxFilter, IssueRow, NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState,
+    QUIET, ReadLines, Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What,
+    WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -339,6 +340,8 @@ fn changes_name_each_issue_once() {
     };
     let set = |id: &str, kind: &str| b.store.set_status(&owner_ctx(), id, kind).unwrap();
     let say = |id: &str| b.store.comment(&owner_ctx(), id, "Hm.").map(drop).unwrap();
+    // What can make a line of the inbox, or change how many things wait, names that too.
+    let with_inbox = |ids: &[&str]| (only(ids).0, vec![Part::Inbox]);
 
     let many = after(&b, || {
         say(&two);
@@ -346,7 +349,7 @@ fn changes_name_each_issue_once() {
         say(&two);
         b.store.stuck(&owner_ctx(), &two, Some("Why?")).unwrap();
     });
-    assert_eq!(many, only(&[&one, &two]));
+    assert_eq!(many, with_inbox(&[&one, &two]));
     // Both ends.
     assert_eq!(
         after(&b, || relate(&two, "related", &one)),
@@ -355,7 +358,7 @@ fn changes_name_each_issue_once() {
     // A claim that ends by itself.
     // Whoever came on shift by itself is there only while it has something, so the crew is
     // named with it.
-    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew]);
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox]);
     let claimed = after(&b, || claim(&b, &a, &one));
     assert_eq!(claimed, with_the_crew(&[&one]));
     assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
@@ -366,15 +369,21 @@ fn changes_name_each_issue_once() {
     let mut child = String::new();
     let made = after(&b, || child = create(&b, below));
     assert_eq!(made, only(&[&one, &child]));
-    assert_eq!(after(&b, || set(&child, "done")), only(&[&one, &child]));
+    assert_eq!(
+        after(&b, || set(&child, "done")),
+        with_inbox(&[&one, &child])
+    );
     assert_eq!(after(&b, || say(&child)), only(&[&child]));
     // Once this one is finished, that one is free.
     assert_eq!(
         after(&b, || relate(&two, "blocks", &one)),
         only(&[&one, &two])
     );
-    assert_eq!(after(&b, || set(&two, "canceled")), only(&[&one, &two]));
-    assert_eq!(after(&b, || set(&one, "review")), only(&[&one]));
+    assert_eq!(
+        after(&b, || set(&two, "canceled")),
+        with_inbox(&[&one, &two])
+    );
+    assert_eq!(after(&b, || set(&one, "review")), with_inbox(&[&one]));
 
     // Whoever works on the same files is warned, and no longer once that is over.
     let [mine, theirs, nobodys] = ["src/a.rs", "src", "src/a.rs"].map(|path| touching(&b, path));
@@ -403,6 +412,7 @@ fn changes_name_each_issue_once() {
         Part::Crew,
         Part::Brain,
         Part::Asks,
+        Part::Inbox,
         Part::Trash,
     ];
     assert_eq!(renamed, (names, parts));
@@ -459,7 +469,8 @@ fn changes_name_each_part_once() {
     });
     assert_eq!(status, part(&[Part::Teams]));
     let label = parts(&|| b.store.add_label(&owner_ctx(), &id, "New").unwrap());
-    assert_eq!(label, with(&[Part::Labels]));
+    // A label can say that only the owner accepts the work, which is counted with the inbox.
+    assert_eq!(label, with(&[Part::Labels, Part::Inbox]));
     let session = parts(&|| b.store.sign_off(&a.ctx()).unwrap());
     assert_eq!(session, part(&[Part::Crew]));
     let fact = parts(&|| {
@@ -469,12 +480,13 @@ fn changes_name_each_part_once() {
     assert_eq!(fact, part(&[Part::Brain]));
     let z = b.agent("agent-b", "one");
     let asked = parts(&|| b.store.ask(&z.ctx(), question(&id)).map(drop).unwrap());
-    assert_eq!(asked, with(&[Part::Asks]));
+    // What waits for the owner is counted beside the inbox.
+    assert_eq!(asked, with(&[Part::Asks, Part::Inbox]));
     // An answer makes a decision.
     let answered = parts(&|| b.store.answer(&owner_ctx(), 1, "Yes.").unwrap());
-    assert_eq!(answered, with(&[Part::Brain, Part::Asks]));
+    assert_eq!(answered, with(&[Part::Brain, Part::Asks, Part::Inbox]));
     let notice = parts(&|| b.store.system_notice("Look here.").unwrap());
-    assert_eq!(notice, part(&[Part::Asks]));
+    assert_eq!(notice, part(&[Part::Asks, Part::Inbox]));
     let elsewhere = TempDir::new().unwrap();
     let backups = parts(&|| {
         let chosen = Some(elsewhere.path());
@@ -981,6 +993,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     let ask = || done(b.store.ask(&ctx(0), question(two)).unwrap());
     says(&ask, &[("agent-a", "ask.new", "", "Which one?")]);
+    // The owner has seen the line that says so.
+    says(
+        &|| {
+            let all = b.store.inbox(InboxFilter::Everything, None, 1).unwrap();
+            let newest = ReadLines::These {
+                lines: vec![all.lines[0].id],
+                page_at: all.at,
+            };
+            done(b.store.mark_read(&owner(), &newest).unwrap());
+        },
+        &[("owner", "inbox.read", "", "1 line of the inbox")],
+    );
     says(
         &|| {
             done(
@@ -2200,4 +2224,29 @@ fn the_drafts_that_changed_are_named() {
     let everything = since(&b, at + 1_000);
     assert!(everything.too_many && everything.drafts.is_empty());
     assert!(everything.parts.contains(&Part::Drafts));
+}
+
+#[test]
+fn check_fail_names_the_inbox() {
+    let b = Bench::quick();
+    let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-b", "two"));
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    claim(&b, &z, &id);
+    b.store.check(&z.ctx(), &id, false, "Not yet.").unwrap();
+
+    let (event, kind): (i64, String) = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT id, kind FROM events ORDER BY id DESC LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(kind, "check.fail");
+    let changes = b.store.changes_since(event - 1).unwrap();
+    assert!(changes.parts.contains(&Part::Inbox), "{changes:?}");
 }

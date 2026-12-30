@@ -16,6 +16,7 @@ use crate::claims::{
     self, Ending, Held, NEEDS_CHECK, ON_SHIFT, awake_until, free_or_mine, holder, may_work_in,
     not_finished, status_kind, wrong_team,
 };
+use crate::inbox::{self, About};
 use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::stats_times::{self, Jumps};
@@ -25,8 +26,8 @@ use crate::teams::{Way, first_status, hand_to_checkers, move_to};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
-    Actor, CoreError, Ctx, Had, Limits, Ms, NewHandoff, Outcome, ProofFile, Spent, StandDownCode,
-    Store, Tx,
+    Actor, CoreError, Ctx, Had, InboxKind, Limits, Ms, NewHandoff, Outcome, ProofFile, Spent,
+    StandDownCode, Store, Tx,
 };
 
 /// How many versions a refusal lists.
@@ -248,10 +249,16 @@ impl Store {
             }
             // Moved first: ending a claim on work in progress would move it too.
             hand_to_checkers(tx, issue.id)?;
+            let moved = newest_event(tx.conn)?;
             if let Some(claim) = holder(tx.conn, issue.id)? {
                 claims::end(tx, &claim, Ending::Finished, None)?;
             }
-            let owners = only_the_owner_checks(tx, &issue, &level)?;
+            let owners = only_the_owner_checks(tx, issue.team, &level)?;
+            if owners {
+                let said = inbox::said_in_this_change(tx, issue.id)?;
+                let about = About::issue(issue.id).comment(said);
+                inbox::tell_about(tx, InboxKind::NeedsYourCheck, about, moved)?;
+            }
             // Work that checks alone would have passed still needs a look.
             let level = if owners { "owner" } else { "agent" };
             Ok(Outcome::NeedsCheck {
@@ -329,6 +336,8 @@ impl Store {
                         Value::Null,
                         json!({ "comment": comment, "lines": [], "ids": [], "waits": true }),
                     )?;
+                    let about = About::issue(issue.id).comment(Some(comment));
+                    inbox::tell(tx, InboxKind::NeedsYourCheck, about)?;
                     return Ok(Outcome::NeedsCheck {
                         level: "owner".into(),
                         own_checks: false,
@@ -763,13 +772,13 @@ fn waits_for_owner(issue: &str) -> CoreError {
 }
 
 /// Whether no agent may check an issue with this level.
-fn only_the_owner_checks(tx: &Tx, issue: &Found, level: &str) -> Result<bool, CoreError> {
-    Ok(level == "owner" || !agents_check(tx.conn, issue.team)?)
+pub(crate) fn only_the_owner_checks(tx: &Tx, team: i64, level: &str) -> Result<bool, CoreError> {
+    Ok(level == "owner" || !agents_check(tx.conn, team)?)
 }
 
 fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
     let level = proof_level(tx.conn, issue.id)?;
-    let who = if only_the_owner_checks(tx, issue, &level)? {
+    let who = if only_the_owner_checks(tx, issue.team, &level)? {
         "the owner"
     } else if own_checks(tx.conn, issue.team)? {
         "an agent, or the owner,"
@@ -803,7 +812,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     // The owner may have taken the team's checks over since the claim. The model
     // family rule is not asked again: a check once started is kept, whoever
     // signs on later.
-    if holds && only_the_owner_checks(tx, issue, level)? {
+    if holds && only_the_owner_checks(tx, issue.team, level)? {
         return Err(CoreError::Forbidden(format!(
             "The owner does this team's checks, so {} waits for the owner. {LET_IT_GO}",
             issue.name
@@ -945,7 +954,9 @@ fn send_back(
         before["proof_level"] = json!("checks");
         after["proof_level"] = json!("agent");
     }
-    tx.event("check.fail", Some(issue.id), before, after)
+    tx.event("check.fail", Some(issue.id), before, after)?;
+    let about = About::issue(issue.id).comment(Some(comment));
+    inbox::tell(tx, InboxKind::SentBack, about)
 }
 
 /// Refuses a handoff with a text that is too long.

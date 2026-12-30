@@ -199,6 +199,7 @@ fn a_folder_with_no_identity_prints_nothing() {
     for seen in asked {
         let call = seen.json();
         assert_eq!(call["op"], "whose_run", "{call}");
+        assert_eq!(call["is_read"], false);
         assert_eq!(call["place"]["session"], "run-1", "{call}");
         assert_eq!(seen.header("authorization"), Some("Bearer key"));
     }
@@ -508,6 +509,7 @@ fn a_rename_still_reports_issues_when_whoami_fails() {
         let said = run(command, Some(start.to_string().as_bytes()));
         assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
         assert_eq!(fake.asked()[2].json()["op"], "whoami");
+        assert_eq!(fake.asked()[2].json()["is_read"], false);
         let text = context(serde_json::from_str(&said.out).ok());
         assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
         assert!(text.contains("TST-1:\n> One"), "{text}");
@@ -951,6 +953,64 @@ fn a_folder_that_a_link_leads_to_has_the_name_of_the_real_one() {
     let before: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, claude("run-1")), None);
     assert!(about::<i64>(&a, "last_heard") > before);
+}
+
+#[test]
+fn a_shared_hook_neither_shows_nor_marks_one_agents_news_as_heard() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let home = dir.path().join("home");
+    fs::write(home.join("read.key"), "key").unwrap();
+    // One agent may have signed off between the lookup and the report. Even a
+    // known run's answer then belongs to just one of the two.
+    let fake = Fake::on(&home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            return Answer::ok(json!(["agent-a", "agent-b"]));
+        }
+        Answer::Json(
+            200,
+            json!({
+                "ok": { "known": true, "issues": [] },
+                "notice": { "line": "The owner gave you TST-1.", "asks": [],
+                            "news": [{ "claim": 1, "given": true }] }
+            }),
+        )
+    });
+    let event = claude("run-1").starts(&dir.path().join("work"), "compact");
+    let said = run(command, Some(event.to_string().as_bytes()));
+    let text = context(Some(serde_json::from_str(&said.out).unwrap()));
+    assert!(
+        text.contains("Two agents") && !text.contains("TST-1"),
+        "{text}"
+    );
+    let calls = fake.asked();
+    assert_eq!(calls.len(), 2, "no acknowledgment");
+    assert_eq!(calls[0].json()["op"], "whose_run");
+    assert!(calls[1].json()["op"]["run"].is_object());
+    assert_eq!(calls[1].json()["is_read"], false);
+}
+
+#[test]
+fn the_hook_says_whether_it_will_show_the_answer() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let fake = hears_hooks(&dir.path().join("home"));
+    let session = claude("run-1");
+    let work = dir.path().join("work");
+    for event in [session.starts_a_command(&work), session.used_a_tool(&work)] {
+        unnoticed(
+            again(&command),
+            Some(event.to_string().as_bytes()),
+            "a tool",
+        );
+    }
+    let mut calls = fake.asked();
+    calls.retain(|call| call.json()["op"] != "whose_run");
+    assert_eq!(calls.len(), 2);
+    for (call, shown) in calls.iter().zip([false, true]) {
+        assert_eq!(call.json()["op"], json!({ "run": "working" }));
+        assert_eq!(call.json()["is_read"], shown);
+    }
 }
 
 #[test]

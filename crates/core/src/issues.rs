@@ -383,7 +383,7 @@ pub(crate) fn write_level(tx: &Tx, issue: i64, level: Option<&str>) -> Result<()
         "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
         params![level, issue],
     )?;
-    Ok(())
+    crate::inbox::rules_changed(tx, None, Some(issue))
 }
 
 fn read_level(

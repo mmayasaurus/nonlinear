@@ -104,7 +104,16 @@ CREATE TABLE claims(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT N
   ended_by TEXT,                                              -- who ended it, written as the actor of an event is
   -- Where the history and the comments stood when it started and ended, for what goes by order and not by the clock.
   after_event INTEGER NOT NULL DEFAULT 0, after_comment INTEGER NOT NULL DEFAULT 0, ended_event INTEGER,
-  told_event INTEGER) STRICT;                                 -- the last move to another team that its agent has heard of
+  told_event INTEGER,                                         -- the last move to another team that its agent has heard of
+  told_comment INTEGER,                                       -- and the last comment of the owner's
+  given INTEGER,                                              -- nothing if its agent took the issue itself. If the owner
+                                                              -- gave it: 0 at first, 2 once an answer said so to the
+                                                              -- agent, and 1 once the agent has said that it heard it
+  -- At expiry or restore: the run and its program, or just the place if it had no name.
+  -- The same session can later belong to another run or move elsewhere.
+  quiet_run TEXT, quiet_program TEXT, quiet_folder TEXT, quiet_worktree TEXT,
+  end_untold INTEGER) STRICT;                                 -- 1 for a loss the agent hasn't heard of. A live claim
+                                                              -- can carry it when the owner gives the issue back.
 CREATE UNIQUE INDEX one_live_claim ON claims(issue_id) WHERE ended_at IS NULL;
 -- What every write, tick and sign looks up. Without what has ended, it stays quick as that piles up.
 CREATE INDEX live_claims_by_session ON claims(session_id) WHERE ended_at IS NULL;
@@ -113,6 +122,8 @@ CREATE INDEX sessions_by_run ON sessions(external_id) WHERE external_id IS NOT N
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX open_companions ON sessions(companion_heard) WHERE companion_heard IS NOT NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
+CREATE INDEX claims_end_untold ON claims(crew_id) WHERE end_untold = 1;  -- what every reply looks up
+
 -- A claim can span several runs. A resolution or handoff may have no claim at all.
 -- A hook can bring back a run that a command already named. Only a new guess can be lost.
 CREATE TABLE work_places(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
@@ -141,12 +152,20 @@ CREATE TABLE handoffs(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT
   author TEXT NOT NULL) STRICT;                               -- written as a comment's author is
 CREATE INDEX handoffs_by_issue ON handoffs(issue_id);         -- also looked up for every issue in a list
 CREATE TABLE asks(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER REFERENCES issues, crew_id INTEGER REFERENCES crew,
+  session_id TEXT REFERENCES sessions,                         -- the shift that asked and will hear the answer
   question TEXT NOT NULL, choices TEXT NOT NULL DEFAULT '[]', pick TEXT, reason TEXT, meanwhile TEXT, asked_at INTEGER NOT NULL,
   answer TEXT, answered_at INTEGER, reported_by INTEGER REFERENCES crew, told_at INTEGER, closed_at INTEGER,
-  decision_id INTEGER REFERENCES brain, reopened_at INTEGER) STRICT;
+  decision_id INTEGER REFERENCES brain, reopened_at INTEGER,
+  closed_itself INTEGER NOT NULL DEFAULT 0) STRICT;           -- Nonlinear closed its own notice. The owner said nothing.
 CREATE INDEX asks_by_issue ON asks(issue_id);                 -- also looked up for every issue in a list
 CREATE INDEX asks_open ON asks(closed_at) WHERE closed_at IS NULL;  -- what lists the open ones
 CREATE INDEX asks_untold ON asks(crew_id) WHERE told_at IS NULL;  -- what every reply looks up
+CREATE INDEX asks_closed ON asks(closed_at) WHERE closed_at IS NOT NULL;  -- what was answered lately
+-- Later shifts of the same agent that asked an already-open question, so each hears its answer.
+CREATE TABLE ask_shifts(ask_id INTEGER NOT NULL REFERENCES asks,
+  session_id TEXT NOT NULL REFERENCES sessions, told_at INTEGER,
+  PRIMARY KEY(ask_id, session_id)) STRICT, WITHOUT ROWID;
+CREATE INDEX ask_shifts_untold ON ask_shifts(ask_id) WHERE told_at IS NULL;
 -- Whether the name in the file ".fleet-agent" of a folder counts there. Each has its question.
 CREATE TABLE name_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL,
   repo TEXT,                                                  -- what git keeps for all worktrees of its repository
@@ -226,6 +245,26 @@ CREATE INDEX issues_by_project ON issues(project_id) WHERE project_id IS NOT NUL
 CREATE INDEX rewordings ON events(kind, coalesce(before ->> 'brain', before ->> 'comment'), id)
   WHERE kind IN ('brain.text', 'comment.body');  -- what a comment or a fact said before
 CREATE INDEX renumberings ON events(kind) WHERE kind = 'board.renumber';  -- from when on a place in the history is only a number
+-- What the owner is told: one line for each thing that happened. A line has no words of its own. Who did it and what
+-- was said are read from the event and the comment that it names, each time. So a line never says more than they do,
+-- and what goes into the trash or is removed from there leaves nothing behind in here.
+CREATE TABLE inbox(id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL,                                        -- when it happened, or happened last
+  first_at INTEGER NOT NULL,                                  -- and first: the same again within ten minutes is one line
+  whose TEXT NOT NULL DEFAULT 'owner',                        -- who is told, written as an author is
+  kind TEXT NOT NULL,                                         -- no list here, because later stages add to it. The core's
+                                                              -- own type decides, and shows plainly what it doesn't know.
+  issue_id INTEGER REFERENCES issues, ask_id INTEGER REFERENCES asks, comment_id INTEGER REFERENCES comments,
+  event_id INTEGER NOT NULL,                                  -- the newest event that it is about and wasn't taken back
+  events TEXT NOT NULL,                                       -- all the events that it is about, as a list of numbers
+  count INTEGER NOT NULL DEFAULT 1,                           -- how many of them weren't taken back. None: not shown.
+  read_at INTEGER,
+  done_at INTEGER,                                            -- since when it doesn't wait for the owner any more
+  done_step INTEGER) STRICT;                                  -- the step that ended the wait: taken back, it waits again
+CREATE INDEX inbox_by_issue ON inbox(issue_id);               -- what an undo, an emptying and a new line look up
+CREATE INDEX inbox_by_ask ON inbox(ask_id) WHERE ask_id IS NOT NULL;  -- the line of a question that was answered
+-- The number beside "Inbox", without reading a line that was read.
+CREATE INDEX inbox_unread ON inbox(whose, kind, issue_id) WHERE read_at IS NULL AND count > 0;
 CREATE TABLE requests(id TEXT PRIMARY KEY, op TEXT, actor TEXT NOT NULL, input_hash BLOB,
   reply TEXT, at INTEGER NOT NULL) STRICT;
 CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;

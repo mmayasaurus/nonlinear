@@ -722,7 +722,7 @@ impl Store {
                         result.changed += 1;
                     }
                 }
-                for team in touched {
+                for &team in &touched {
                     copy.fill_statuses(team)?;
                 }
                 for label in &batch.labels {
@@ -772,6 +772,7 @@ impl Store {
                 result.warnings.append(&mut copy.stays.borrow_mut());
                 if result.changed > 0 || copy.remembered.get() {
                     let issues = copy.affected.into_inner();
+                    crate::inbox::checks_after_import(tx, &issues, &touched)?;
                     tx.event(
                         "import.batch",
                         None,

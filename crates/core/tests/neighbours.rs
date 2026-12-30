@@ -351,12 +351,13 @@ fn only_what_was_chosen_goes() {
         let mut words = Vec::new();
         let mut found = false;
         for (row, request) in replies {
-            let reply = text(&request["reply"]);
+            let saved: Value = serde_json::from_str(text(&request["reply"])).unwrap();
             if text(&request["op"]) == "create_issue" {
-                let filed: nonlinear_core::Filed = serde_json::from_str(reply).unwrap();
+                let filed: nonlinear_core::Filed = serde_json::from_value(saved.clone()).unwrap();
+                assert_eq!(saved, json!({ "id": filed.id, "events": filed.events }));
                 found |= filed.id == two.issue;
                 assert_eq!(&after[row], request, "{kind:?}");
-            } else if has_words(&serde_json::from_str(reply).unwrap()) {
+            } else if has_words(&saved) {
                 words.push(row.1.clone());
             }
         }
@@ -394,6 +395,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "handoffs 5: branch quotes reason tried",
             "handoffs 6: next",
             "handoffs 4: next reason tried works",
+            "inbox 4, 5, 6: gone",
             "issue_labels 2: gone",
             "issue_owners 1, 2: gone",
             "issues 2: area description emptied_at parent_id project_id title touches trashed_at type",
@@ -436,6 +438,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "handoffs 2, 5: branch quotes reason tried",
             "handoffs 3, 6: next",
             "handoffs 1, 4: next reason tried works",
+            "inbox 1, 2, 3, 4, 5, 6: gone",
             "issue_labels 2, 4: gone",
             "issue_owners 1, 2, 3, 4: gone",
             "issues 2, 4: area description emptied_at parent_id project_id title touches trashed_at type",
@@ -472,6 +475,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "handoffs 2, 5: branch quotes reason tried",
             "handoffs 3, 6: next",
             "handoffs 1, 4: next reason tried works",
+            "inbox 1, 2, 3, 4, 5, 6: gone",
             "issue_labels 1, 2, 3, 4: gone",
             "issue_owners 1, 2, 3, 4: gone",
             "issues 2, 4: area description emptied_at parent_id project_id title touches trashed_at type",

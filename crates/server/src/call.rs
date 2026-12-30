@@ -126,6 +126,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::RenameCrew { .. }) => ("rename crew", Owner),
         Op::Owner(OwnerOp::Answer { .. }) => ("answer", Owner),
         Op::Owner(OwnerOp::RejectReport { .. }) => ("reject report", Owner),
+        Op::Owner(OwnerOp::MarkRead(_)) => ("mark read", Owner),
         Op::Owner(OwnerOp::EndClaim { .. }) => ("end claim", Owner),
         Op::Owner(OwnerOp::MarkDone { .. }) => ("mark done", Owner),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
@@ -166,6 +167,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
+        Op::Window(WindowOp::Waiting) => ("waiting", Shows),
+        Op::Window(WindowOp::Inbox { .. }) => ("inbox", Shows),
+        Op::Window(WindowOp::Numbers) => ("numbers", Shows),
+        Op::Window(WindowOp::MacNotices) => ("mac notices", Shows),
         Op::Window(WindowOp::AddLink { .. }) => ("add link", Sets),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
         Op::Window(WindowOp::SetPref { .. }) => ("set pref", Stores),
@@ -268,6 +273,8 @@ pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
 pub(crate) struct Arrived {
     /// For the log.
     pub name: &'static str,
+    /// The agent itself reads the answer.
+    is_read: bool,
     needs: Needs,
     request_id: Uuid,
     place: Place,
@@ -286,6 +293,7 @@ impl Arrived {
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,
+            is_read: call.is_read,
             needs,
             request_id: call.request_id,
             place: call.place,
@@ -293,10 +301,15 @@ impl Arrived {
             is_there: false,
         })
     }
+
+    /// A hook can show a refusal, but never the notice beside it.
+    pub(crate) fn reads_refusal(&self) -> bool {
+        self.is_read && !matches!(self.op, Ok(Op::Run(_)))
+    }
 }
 
-/// What a call gives back, and what else whoever asked has to hear with it.
-pub(crate) type Answered = (Value, Option<String>, Option<Newest>);
+/// What a call gives back, and whether the agent sees the notice beside it.
+pub(crate) type Answered = (Value, bool, Option<Newest>);
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -304,6 +317,7 @@ pub(crate) async fn answer(
     caller: Caller,
     call: Arrived,
     link: Option<&Link>,
+    spot: &mut Option<Spot>,
 ) -> Result<Answered, Refusal> {
     // An agent's work waits for its turn before we say what an earlier try did.
     if let Err(refusal) = can_change(app, call.needs)
@@ -349,12 +363,15 @@ pub(crate) async fn answer(
             };
             let mut newest = None;
             let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
-            return Ok((answer, None, newest));
+            return Ok((answer, false, newest));
         }
         (_, _, call) => call,
     };
     // Where it comes from is looked up while nobody waits for it.
     let visitor = visitor(app, caller, &call.place).await;
+    if let Ok(Some(who)) = &visitor {
+        *spot = Some(who.spot.clone());
+    }
     // So is the process that it speaks of. That can take a while on a busy Mac, and the agent's
     // next command doesn't wait for it.
     let is_there = match &call.op {
@@ -416,7 +433,7 @@ fn work_on(
                 return Err(CoreError::UnknownKey.into());
             }
             let reported = app.store.report_after_retirement(key, run, report);
-            return Ok((value(reported)?, None, None));
+            return Ok((value(reported)?, false, None));
         }
         app.store.still_here(caller.actor())?;
         let mut asked = Asked {
@@ -425,6 +442,7 @@ fn work_on(
             place: &call.place,
             is_there: call.is_there,
             visitor: None,
+            is_read: call.is_read,
             ctx: Ctx {
                 actor: caller.actor(),
                 session: None,
@@ -460,21 +478,9 @@ fn work_on(
         if needs == Needs::Works && !repeated {
             asked.come_on_shift()?;
         }
-        // Saying something on an issue needs no claim, and neither does speaking for work that
-        // waits for a check. So an agent that lost the issue would go on without ever hearing
-        // of it.
-        let said_on = match &op {
-            Op::Comment { id, .. }
-            | Op::Handoff { id, .. }
-            | Op::Prove { id, .. }
-            | Op::Resolve { id, .. }
-            | Op::Attach { issue: id, .. } => Some(id.clone()),
-            _ => None,
-        };
         let mut newest = None;
         let ok = asked.carry_out(op, &mut newest)?;
-        let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
-        Ok((ok, lost, newest))
+        Ok((ok, asked.is_read, newest))
     };
     answer().map_err(|refusal| {
         // Only an agent's changes wait for one another. If the answer was lost,
@@ -663,6 +669,7 @@ struct Asked<'a> {
     is_there: bool,
     /// The agent, if one asks and it is known where it is.
     visitor: Option<Visitor>,
+    is_read: bool,
     ctx: Ctx,
 }
 
@@ -797,7 +804,7 @@ impl Asked<'_> {
         Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
     }
 
-    fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
+    fn carry_out(&mut self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
@@ -872,6 +879,10 @@ impl Asked<'_> {
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
             Op::Search { words, limit } => value(store.search(&words, limit)),
+            // In a backup nothing is noted, not even who read a line of the shared brain.
+            Op::Brief { id, part } if self.app.is_only_looked_at() => {
+                value(store.look_at_brief(ctx, &id, part.as_deref()))
+            }
             Op::Brief { id, part } => value(store.brief(ctx, &id, part.as_deref())),
             Op::Claim { id, anyway, with } => value(store.claim(ctx, &id, anyway, &with)),
             Op::Unclaim { id, reason } => value(store.unclaim(ctx, &id, reason.as_deref())),
@@ -999,9 +1010,17 @@ impl Asked<'_> {
                         log.line(format!("the sign of a hook couldn't be noted: {error}"));
                     }
                 }
-                value(store.report(ctx, &self.place.program, &who.spot, report))
+                let reply = store.report(ctx, &self.place.program, &who.spot, report)?;
+                // The hook ignores other runs. At a stop it only speaks if it asks
+                // for a handoff: a notice alone mustn't keep the program running.
+                self.is_read &=
+                    reply.known && (report != Report::Stopping || !reply.issues.is_empty());
+                value(Ok(reply))
             }
-            Op::Told { notice } => value(store.told(self.crew()?, &notice)),
+            Op::Told { notice } => {
+                let who = self.visitor.as_ref().ok_or_else(not_an_agent)?;
+                value(store.told_in(who.crew, Some(&who.spot), &notice))
+            }
             Op::Owner(op) => self.carry_out_for_owner(op),
             // Whatever the window itself asks for never comes this far.
             Op::Window(_) => Err(only_the_window()),
@@ -1035,6 +1054,7 @@ impl Asked<'_> {
             OwnerOp::RenameCrew { id, name } => value(keys.rename_crew(store, ctx, id, &name)),
             OwnerOp::Answer { ask, answer } => value(store.answer(ctx, ask, &answer)),
             OwnerOp::RejectReport { ask } => value(store.reject_report(ctx, ask)),
+            OwnerOp::MarkRead(which) => value(store.mark_read(ctx, &which)),
             OwnerOp::EndClaim { id, move_to, had } => {
                 value(store.end_claim(ctx, &id, move_to, had.as_ref()))
             }

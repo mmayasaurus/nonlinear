@@ -71,7 +71,8 @@ Read these before you change anything. The project owner is "the owner".
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
-  "last heard from" times, readings of usage (how much of an AI plan is used,
+  "last heard from" times, with when a brief last held a line of the shared brain
+  and whose brief it was, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
   going back, which process it is that `non run` started, which files were
@@ -81,6 +82,8 @@ Read these before you change anything. The project owner is "the owner".
   the same), from which number on a team goes on that a backup doesn't have,
   which table files built it, how far the emptying of the trash has come, that
   the name of a folder goes with that once its agent has left,
+  that an answer told an agent of an issue that it was given,
+  that another shift asked an already-open question,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -91,6 +94,15 @@ Read these before you change anything. The project owner is "the owner".
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+- **What the owner is told** is a line in `inbox`, written by `inbox::tell` in the
+  same change as the event that it is about. A line keeps no words: who did it and
+  what was said are read from that event each time. What the owner does makes no
+  line. How many things wait is worked out in `crates/core/src/inbox.rs` and nowhere
+  else. A kind of event that can make a line, change what one says, or change how
+  many things wait, names `Part::Inbox` in `changes.rs`. Whatever gives, counts or
+  marks lines goes by `whose`, because later other people get lines too. The table
+  has no list of kinds: a new one goes into `InboxKind`, and a version that doesn't
+  know it shows the line plainly.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data

@@ -104,7 +104,7 @@ const plain: IssueView = {
     { tried: 'Checking twice before claiming. Still let two through when both were fast.', works: 'Letting the database refuse the second claim.', next: 'Build that into the claim, then try 200 at once.', branch: null, reason: null, automatic: false, at: ago(100 * MIN), by: 'agent-c', last_heard: null },
   ],
   asks: [
-    { id: 1, issue: 'TST-14', crew: 'agent-c', question: 'May a refused agent see who has the issue?', choices: [], pick: null, reason: null, meanwhile: null, asked_at: ago(114 * MIN), answer: 'Yes, always by name.', answered_at: ago(107 * MIN), reported_by: null, reopened_at: null },
+    { id: 1, issue: 'TST-14', crew: 'agent-c', question: 'May a refused agent see who has the issue?', choices: [], pick: null, reason: null, meanwhile: null, asked_at: ago(114 * MIN), answer: 'Yes, always by name.', answered_at: ago(107 * MIN), reported_by: null, reopened_at: null, closed_itself: false },
   ],
   waiting: false, branch_name: 'tst-14-two-agents',
   links: [
@@ -153,7 +153,7 @@ const stuck: Sample = {
     attachments: [file(4, 'import-log.txt', 'agent-c', ago(4 * MIN)), file(5, 'marker-test.csv', 'agent-c', ago(11 * MIN), 2)],
     comments: [{ id: 3, author: 'agent-c', kind: 'comment', author_is_person: false, check_mark: null, body: 'It fetched 25 issues and stopped.', outside: false, at: ago(30 * MIN), attachment: null, gone_file: null }],
     handoffs: [],
-    asks: [{ id: 2, issue: 'TST-21', crew: 'agent-c', question: 'The import failed three times. Keep trying, or hand it over?', choices: ['Keep trying\nAsk for the next page by its marker, for half an hour.', 'Hand it over\nIt goes back to To do, with what agent-c found out.'], pick: 'Keep trying', reason: 'I asked for the second page three times and got the first one again. I think it wants the marker of the last issue, not a page number.', meanwhile: null, asked_at: ago(25 * MIN), answer: null, answered_at: null, reported_by: null, reopened_at: null }],
+    asks: [{ id: 2, issue: 'TST-21', crew: 'agent-c', question: 'The import failed three times. Keep trying, or hand it over?', choices: ['Keep trying\nAsk for the next page by its marker, for half an hour.', 'Hand it over\nIt goes back to To do, with what agent-c found out.'], pick: 'Keep trying', reason: 'I asked for the second page three times and got the first one again. I think it wants the marker of the last issue, not a page number.', meanwhile: null, asked_at: ago(25 * MIN), answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false }],
     links: [link('blocks', 'TST-19', 'Keep both trackers in step for a week', 'To do'), link('related', 'TST-34', 'Bring people over', 'In progress')],
   },
   flags: ['stuck', 'waiting_on_you', 'flagged'],

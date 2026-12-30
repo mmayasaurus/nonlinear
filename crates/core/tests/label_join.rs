@@ -143,6 +143,29 @@ impl World {
 }
 
 #[test]
+fn joining_labels_and_undoing_it_leave_the_owners_check_in_place() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "One", &[old]);
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    let waiting = b.store.numbers().unwrap();
+    assert_eq!(waiting.waiting, 1);
+    let notices = b.store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(notices.len(), 1);
+    let joined = join(&b, old, new).unwrap();
+    assert_eq!(b.store.numbers().unwrap(), waiting);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), notices);
+    undo(&b, joined[0]).unwrap();
+    assert_eq!(b.store.numbers().unwrap(), waiting);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), notices);
+}
+
+#[test]
 fn everything_with_the_one_label_has_the_other_afterwards_once() {
     let w = World::new();
     let (b, old, new, other) = (&w.b, w.old, w.new, w.other);

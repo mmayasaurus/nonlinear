@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::reads::HistoryBy;
-use crate::{AccountMove, HookDoes, NewAccount, Newest, Rows, TrashId, WhichAccount};
+use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount};
 
 /// Sent as `Op::Window`, with the window's own key. Nobody else may, not even the
 /// owner's key in a test copy.
@@ -96,6 +96,22 @@ pub enum WindowOp {
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
     BeforeTrash(TrashId),
+    /// Answers `Waiting`: all that stands under "Waiting on you".
+    Waiting,
+    /// Answers an `InboxPage`, the newest lines first. `before` is the number of a line:
+    /// only what is older than that one is given. 1,000 at most.
+    Inbox {
+        filter: InboxFilter,
+        before: Option<i64>,
+        limit: u32,
+    },
+    /// Answers `Numbers`: how many things wait for the owner, and how many lines of the
+    /// Inbox weren't read. Ask again after every change that names the part `inbox`: that
+    /// one is named for the lines and for these numbers.
+    Numbers,
+    /// Answers a list of `InboxKind`: which kinds make a notice on the Mac. The owner
+    /// chooses with `SetPref`. Each `mac_notices.<kind>` holds `true` or `false`.
+    MacNotices,
     /// What joining the label `from` into the label `into` would do. Answers `Joining`.
     BeforeJoin { from: i64, into: i64 },
     /// Keeps what the owner chose, or with `null` nothing any more. `Basics` has it. Not a

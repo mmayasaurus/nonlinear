@@ -933,10 +933,25 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "DELETE FROM ask_shifts WHERE ask_id IN (
+             SELECT id FROM asks WHERE issue_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
+        TrashKind::Issue,
         "UPDATE asks SET question = '', choices = '[]', pick = NULL, reason = NULL,
              meanwhile = NULL, answer = iif(answer IS NULL, NULL, ''),
              told_at = coalesce(told_at, :now), closed_at = coalesce(closed_at, :now)
          WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        // A line of the inbox has no words, only what it is about. That is gone.
+        TrashKind::Issue,
+        "DELETE FROM inbox WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Comment,
+        "UPDATE inbox SET comment_id = NULL
+         WHERE comment_id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Comment,
@@ -1206,6 +1221,20 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
          WHERE rowid IN (SELECT value FROM json_each(?1))",
         [json!(sessions).to_string()],
     )?;
+    // An unnamed claim can have run out in a folder the session has since left.
+    let claims: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT c.id, c.quiet_folder, c.quiet_worktree FROM claims c
+         JOIN sessions s ON s.id = c.session_id
+         WHERE (c.quiet_folder IS NOT NULL OR c.quiet_worktree IS NOT NULL)
+           AND (s.ended_at IS NOT NULL OR c.end_untold IS NULL)",
+        &branches,
+    )?;
+    tx.conn.execute(
+        "UPDATE claims SET quiet_folder = NULL, quiet_worktree = NULL
+         WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(claims).to_string()],
+    )?;
     // Its conversation can have been cleared from another one.
     let cleared: Vec<i64> = named_so(
         tx.conn,
@@ -1241,6 +1270,10 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
         tx.conn,
         "SELECT id, folder, worktree FROM sessions WHERE ended_at IS NULL
          UNION ALL SELECT id, cleared_in, NULL FROM sessions WHERE ended_at IS NULL
+         UNION ALL SELECT s.id, c.quiet_folder, c.quiet_worktree FROM claims c
+             JOIN sessions s ON s.id = c.session_id
+             WHERE s.ended_at IS NULL AND c.end_untold = 1
+               AND (c.quiet_folder IS NOT NULL OR c.quiet_worktree IS NOT NULL)
          UNION ALL SELECT sessions.id, after ->> 'folder', after ->> 'worktree' FROM events
              JOIN sessions ON sessions.id = after ->> 'session'
              WHERE events.kind IN ('session.start', 'session.continue') AND ended_at IS NULL",
@@ -1335,6 +1368,11 @@ fn forget_where(conn: &Connection, sessions: &BTreeSet<String>) -> Result<(), Co
     // More work may have started there while the agent was still on shift.
     conn.execute(
         "UPDATE work_places SET folder = NULL WHERE session_id IN (SELECT value FROM json_each(?1))",
+        [&sessions],
+    )?;
+    conn.execute(
+        "UPDATE claims SET quiet_folder = NULL, quiet_worktree = NULL
+         WHERE session_id IN (SELECT value FROM json_each(?1))",
         [&sessions],
     )?;
     conn.execute(

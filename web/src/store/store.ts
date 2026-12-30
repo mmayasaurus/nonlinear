@@ -963,7 +963,7 @@ export class Store {
     const line = this.#line
     if (isMove(op)) this.#moves.add(id)
     try {
-      const reply = await this.#carrier.call({ request_id: id, place, op }, until.signal)
+      const reply = await this.#carrier.call({ request_id: id, place, is_read: false, op }, until.signal)
       if (line !== this.#line && kindOf(op) === 'changes') throw new Lost(words.otherData)
       this.#saw(reply)
       this.#moves.delete(id)

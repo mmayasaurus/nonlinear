@@ -145,6 +145,7 @@ const notSaved = (more: Partial<NotSavedLine>) => (
 const asked: AskView = {
   id: 12, issue: 'TST-14', crew: 'agent-a', question: 'Which one?', choices: ['One'], pick: null, reason: null, meanwhile: null,
   asked_at: 1_766_000_000_000, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+  closed_itself: false,
 }
 const question = (ask: Partial<AskView>, more: Partial<QuestionProps> = {}) => (
   <Question

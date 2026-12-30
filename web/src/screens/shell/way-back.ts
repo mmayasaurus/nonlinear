@@ -71,6 +71,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   remove_account: isGone,
   empty_trash: isGone,
 
+  mark_read: 'passed over',
   set_pref: 'passed over',
   set_draft: 'passed over',
   set_second_backup_folder: 'passed over',

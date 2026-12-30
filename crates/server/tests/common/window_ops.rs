@@ -6,8 +6,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
-    TrashKind, Tuning, WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, InboxFilter, NewAccount, Newest, Rows,
+    SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -217,6 +217,14 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             url: "https://example.org".into(),
             title: word.into(),
         },
+        WindowOp::Waiting,
+        WindowOp::Inbox {
+            filter: InboxFilter::Happened,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::Numbers,
+        WindowOp::MacNotices,
     ]
 }
 

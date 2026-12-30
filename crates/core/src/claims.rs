@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 use crate::access::find_to_change;
 use crate::asks::waits;
 use crate::clock::ago;
-use crate::crew;
+use crate::crew::{self, SHIFTS};
+use crate::inbox::{self, About};
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
@@ -26,7 +27,7 @@ use crate::store::SYSTEM;
 use crate::teams::{Status, Way, finishes, move_issue, move_to};
 use crate::views::{blockers, branch_name, handoffs};
 use crate::{
-    Actor, ClaimReply, CoreError, Ctx, Field, Had, HeldIssue, Limits, Ms, Sign, Spot,
+    Actor, ClaimReply, CoreError, Ctx, Field, Had, HeldIssue, InboxKind, Limits, Ms, Sign, Spot,
     StandDownCode, Store, TrashKind, Tx,
 };
 
@@ -168,7 +169,8 @@ fn what_happened(reason: Option<&str>) -> &'static str {
         Some("finished") => "the issue was finished",
         Some("merged") => "its pull request was merged",
         Some("waiting") => "you claimed something else while it waited for an answer",
-        Some("checked") => "the check got its verdict",
+        // Only a check that failed ends a claim like this.
+        Some("checked") => "the work was sent back",
         Some("new status") => "the issue was given another status",
         Some("another team") => "the issue went to another team",
         Some("went back") => "Nonlinear went back to a backup",
@@ -1032,18 +1034,18 @@ pub(crate) fn free_or_mine(tx: &Tx, issue: i64) -> Result<(), CoreError> {
         return Err(CoreError::StandDown {
             code: StandDownCode::ClaimEnded,
             message,
-            detail: json!({ "claim": claim.id, "since": claim.since }),
+            detail: json!({ "claim": claim.id, "since": claim.since, "can_claim": false }),
         });
     }
     // Nobody has it, so all of this crew member's claims on it have ended.
-    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None)? {
+    match how_it_ended(tx.conn, (tx.now, tx.limits), issue, crew, None, None)? {
         Some(ended) => Err(ended.refusal()),
         None => Ok(()),
     }
 }
 
 /// What to do first to go on with an issue that the owner took away.
-const ASK_FIRST: &str = " Ask the owner before you claim it again.";
+const ASK_FIRST: &str = " To go on, ask the owner first.";
 
 /// What became of the last claim that a crew member had on an issue which it doesn't have
 /// now.
@@ -1052,14 +1054,23 @@ struct Ended {
     message: String,
     /// What to do first to go on with it, if that can be done. It begins with a space.
     to_go_on: &'static str,
-    /// It ended without the agent's doing.
-    lost: bool,
     /// A merge ended it, and the issue is still where that put it.
     as_it_was: bool,
     detail: Value,
 }
 
 impl Ended {
+    /// As something that is told, and not a refusal of what was asked.
+    fn into_news(self) -> String {
+        // Only the advice to claim again loses "first" outside a refusal.
+        if self.to_go_on != ASK_FIRST
+            && let Some(again) = self.to_go_on.strip_suffix(" first.")
+        {
+            return format!("{}{again}.", self.message);
+        }
+        format!("{}{}", self.message, self.to_go_on)
+    }
+
     fn refusal(self) -> CoreError {
         CoreError::StandDown {
             code: StandDownCode::ClaimEnded,
@@ -1075,6 +1086,7 @@ fn how_it_ended(
     issue: i64,
     crew: i64,
     holder: Option<&Held>,
+    which: Option<i64>,
 ) -> Result<Option<Ended>, CoreError> {
     type Row = (i64, Ms, Option<String>, bool, bool, Option<String>);
     let ended: Option<Row> = conn
@@ -1082,8 +1094,9 @@ fn how_it_ended(
             "SELECT claims.id, claims.ended_at, end_reason, kind = 'check',
                  (SELECT run_ended_at IS NOT NULL FROM sessions WHERE id = session_id), ended_by
              FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND claims.ended_at IS NOT NULL
+               AND (?3 IS NULL OR claims.id = ?3)
              ORDER BY claims.id DESC LIMIT 1",
-            [issue, crew],
+            params![issue, crew, which],
             |r| {
                 let (id, at, reason) = (r.get(0)?, r.get(1)?, r.get(2)?);
                 Ok((id, at, reason, r.get(3)?, r.get(4)?, r.get(5)?))
@@ -1096,10 +1109,15 @@ fn how_it_ended(
     let status = status_kind(conn, issue)?;
     let by_itself = ended_by.is_some() && ended_by == Actor::Crew(crew).author().ok();
     let by_the_owner = ended_by == Actor::Owner.author().ok();
+    let lost = Ending::lost(reason.as_deref(), by_itself);
     let pull = merged_with(conn, issue, claim)?;
     let as_it_was = pull.is_some() && !moved_since(conn, issue, claim)?;
     // Then there is nothing to go on with, whoever is asked about it.
-    let is_over = as_it_was && holder.is_none() && (status == NEEDS_CHECK || status == "done");
+    let in_the_trash = !is_there(conn, issue)?;
+    let is_over = !in_the_trash
+        && as_it_was
+        && holder.is_none()
+        && (status == NEEDS_CHECK || status == "done");
     if let Some(pull) = pull.filter(|_| is_over) {
         return Ok(Some(Ended {
             message: format!(
@@ -1109,23 +1127,29 @@ fn how_it_ended(
                 once_merged(&status),
             ),
             to_go_on: "",
-            lost: true,
             as_it_was,
             detail: json!({
                 "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": false,
-                "is_over": true,
+                "is_over": true, "can_claim": false, "finished": finishes(&status),
             }),
         }));
     }
     let merged = pull.map(|pull| format!("pull request {pull} was merged"));
     let happened = match reason.as_deref() {
-        // What an agent does itself to end a claim, the owner can do in its place.
+        // Several endings are stored as "finished". Say what the issue shows now.
+        Some("finished") if status == "canceled" => "the issue was canceled",
+        Some("finished") if status == "duplicate" => "the issue was closed as a duplicate",
+        Some("finished") if checking && finishes(&status) => match ended_by.as_deref() {
+            _ if by_the_owner => "the work was accepted by the owner",
+            Some(_) if lost => "the work was accepted by somebody else",
+            _ => "the work was accepted",
+        },
         Some("finished") if by_the_owner => "the owner finished it",
-        Some("checked") if by_the_owner => "the owner gave the verdict",
-        // A row from before doesn't say who did it. That may have been the agent itself.
+        Some("checked") if by_the_owner => "the work was sent back by the owner",
+        // An older row may not say who did it.
         Some("finished" | "checked") if ended_by.is_none() => what_happened(reason.as_deref()),
-        Some("finished") if !by_itself => "somebody else finished it",
-        Some("checked") if !by_itself => "somebody else gave the verdict",
+        Some("finished") if lost => "somebody else finished it",
+        Some("checked") if lost => "the work was sent back by somebody else",
         // `done` ends a claim as finished, though the issue may only need a check,
         // or be open again after a check that failed.
         Some("finished") if !finishes(&status) => "you said it was done",
@@ -1137,7 +1161,13 @@ fn how_it_ended(
         }
         reason => merged.as_deref().unwrap_or(what_happened(reason)),
     };
-    let in_the_trash = !is_there(conn, issue)?;
+    let (team, team_name): (i64, String) = conn.query_row(
+        "SELECT teams.id, prefix FROM issues JOIN teams ON teams.id = issues.team_id
+         WHERE issues.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let may_not = !may_work_in(conn, crew, team)?;
     // Somebody else may have it by now. Then two could be at work on it, and there is
     // nothing to claim again.
     let has_it = match holder {
@@ -1148,7 +1178,20 @@ fn how_it_ended(
             ago(now - claim.last_heard, limits.gap),
         ),
         // Nobody can claim it there.
+        None if in_the_trash && pull.is_some() => "It is in the trash. Stop working on it.".into(),
         None if in_the_trash => "Stop working on it.".into(),
+        // A check is over once the work was sent back or accepted, or the issue is
+        // somewhere else: there is nothing to go on with.
+        None if checking && status != NEEDS_CHECK => "Nobody has to check it now.".into(),
+        // It may have been somebody else who finished or canceled it.
+        None if finishes(&status) => "Stop working on it.".into(),
+        // It would be refused if it claimed it there.
+        None if may_not && reason.as_deref() == Some(Ending::AnotherTeam.reason()) => {
+            "You don't work in that team. Stop working on it.".into()
+        }
+        None if may_not => format!(
+            "You don't work in the team {team_name}, where the issue is now. Stop working on it."
+        ),
         None => "Nobody has it now.".into(),
     };
     let mut message = format!(
@@ -1167,26 +1210,24 @@ fn how_it_ended(
     let go_on = |otherwise: &'static str| if by_owner { ASK_FIRST } else { otherwise };
     // By what the issue is now, whatever ended the claim.
     let mut to_go_on = "";
-    if holder.is_some() || in_the_trash {
-        // Whoever has it sees to what it needs.
+    if holder.is_some() || in_the_trash || may_not {
+        // Whoever has it, or works there, sees to what it needs.
     } else if status == NEEDS_CHECK {
         message.push_str(" It needs a check.");
         if checking {
             to_go_on = go_on(" To go on checking it, claim it again first.");
         }
-    } else if !finishes(&status) && !checking {
-        // Whoever only checked it never worked on it, and the check is over.
+    } else if !checking && !finishes(&status) {
         to_go_on = go_on(" If you're still working on it, claim it again first.");
     }
     Ok(Some(Ended {
         message,
         to_go_on,
-        lost: Ending::lost(reason.as_deref(), by_itself),
         as_it_was,
         detail: json!({
             "claim": claim, "reason": reason, "ended_at": at, "in_the_trash": in_the_trash,
-            // For the words about what to type: not how to claim it again.
-            "by_owner": by_owner,
+            "finished": finishes(&status),
+            "by_owner": by_owner, "can_claim": !by_owner && !to_go_on.is_empty(),
         }),
     }))
 }
@@ -1217,35 +1258,42 @@ fn once_merged(kind: &str) -> &'static str {
     }
 }
 
-impl Store {
-    /// What an agent has to hear that says something on an issue which it had and lost:
-    /// when its claim ended and why, and who has the issue now if somebody else does.
-    /// Saying something needs no claim, so nothing else would tell it. Nothing if it has
-    /// the issue, never had it, or let go of it itself.
-    pub fn lost_claim(&self, ctx: &Ctx, id: &str) -> Result<Option<String>, CoreError> {
-        let Actor::Crew(crew) = ctx.actor else {
-            return Ok(None);
-        };
-        let when = (self.now(), self.limits());
-        self.read(|conn| {
-            let issue = find_issue(conn, id)?.id;
-            let holder = holder(conn, issue)?;
-            if holder.as_ref().is_some_and(|claim| claim.crew == crew) {
-                return Ok(None);
-            }
-            let ended = how_it_ended(conn, when, issue, crew, holder.as_ref())?;
-            Ok(ended.filter(|ended| ended.lost).map(|ended| {
-                // Nothing was refused, so there is nothing to do "first".
-                match ended.to_go_on.strip_suffix(" first.") {
-                    Some(to_go_on) => format!("{}{to_go_on}.", ended.message),
-                    None => format!("{}{}", ended.message, ended.to_go_on),
-                }
-            }))
-        })
+/// What an agent is told about a claim that it lost, whatever it does next: when it ended
+/// and why, who has the issue now, and what to do to go on. No words if `said` has them
+/// already: a refusal can tell it in the same answer.
+pub(crate) fn how_it_was_lost(
+    conn: &Connection,
+    when: (Ms, Limits),
+    issue: i64,
+    crew: i64,
+    claim: i64,
+    said: Option<&str>,
+) -> Result<Option<String>, CoreError> {
+    let holder = holder(conn, issue)?;
+    let Some(ended) = how_it_ended(conn, when, issue, crew, holder.as_ref(), Some(claim))? else {
+        return Ok(None);
+    };
+    if said.is_some_and(|said| said.contains(&ended.message)) {
+        return Ok(Some(String::new()));
     }
+    Ok(Some(ended.into_news()))
 }
 
 // ---- Starting and ending ----
+
+// A claim can expire or be lost on restore. The session in a backup can
+// belong to a different run than the one at work when it was restored.
+// Compare the current run here, not the one that may come back after a helper.
+pub(crate) const CLAIM_SHIFT: &str = "CASE
+    WHEN claims.end_reason IS NOT 'quiet' AND claims.end_reason IS NOT 'went back' THEN s.shift
+    WHEN s.external_id IS claims.quiet_run AND s.active_program IS claims.quiet_program
+      AND (s.external_id IS NOT NULL OR (s.worktree IS claims.quiet_worktree
+           AND (s.worktree IS NOT NULL OR s.folder = claims.quiet_folder))) THEN s.shift
+    END AS shift,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_run, s.run) AS run,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_program, s.program) AS program,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_folder, s.folder) AS folder,
+    iif(claims.end_reason IN ('quiet','went back'), claims.quiet_worktree, s.worktree) AS worktree";
 
 /// Only a hook placed this shift in the run. A claim may have ended since
 /// then. Keep the folder and the runs a command confirmed.
@@ -1294,18 +1342,21 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
 /// claim's number.
 fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
     let expires = tx.now + limit_of(tx, session)?;
+    // Its agent has to hear of a claim that it didn't take itself.
+    let given = (tx.ctx.actor == Actor::Owner).then_some(0);
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
-             last_moved, expires_at, after_event, after_comment)
+             last_moved, expires_at, after_event, after_comment, given)
          SELECT ?1, ?5, crew_id, id, ?2, last_heard, ?2, ?3,
              (SELECT coalesce(max(id), 0) FROM events),
-             (SELECT coalesce(max(id), 0) FROM comments)
+             (SELECT coalesce(max(id), 0) FROM comments), ?6
          FROM sessions WHERE id = ?4
          RETURNING id, crew_id",
-        params![issue, tx.now, expires, session, kind_name(check)],
+        params![issue, tx.now, expires, session, kind_name(check), given],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    settle_losses(tx, session, Some(claim))?;
     note_place(tx, session, Some(issue))?;
     tx.event(
         "claim.start",
@@ -1324,6 +1375,47 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
     Ok(claim)
 }
 
+/// Taking an issue back settles this shift's loss. When a run or program
+/// comes back, check every issue the shift already holds.
+pub(crate) fn settle_losses(tx: &Tx, session: &str, claim: Option<i64>) -> Result<(), CoreError> {
+    let mut losses = tx.conn.prepare(&format!(
+        "SELECT claims.id, held.id, {CLAIM_SHIFT}
+         FROM claims held JOIN claims ON claims.issue_id = held.issue_id AND claims.crew_id = held.crew_id
+         JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE held.session_id = ?1 AND held.ended_at IS NULL AND (?2 IS NULL OR held.id = ?2)
+           AND claims.end_untold = 1 AND claims.ended_at IS NOT NULL"
+    ))?;
+    let mut rows = losses.query(params![session, claim])?;
+    let Some(mut row) = rows.next()? else {
+        return Ok(());
+    };
+    let here = tx.conn.query_row(
+        &format!("SELECT * FROM {SHIFTS} WHERE id = ?1"),
+        [session],
+        Spot::from_shift,
+    )?;
+    let mut waiting = Vec::new();
+    loop {
+        if !here.awaits_its_program(row)? && here.was_at(row)? {
+            waiting.push((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?));
+        }
+        let Some(next) = rows.next()? else { break };
+        row = next;
+    }
+    for (previous, held) in waiting {
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = NULL WHERE id = ?1",
+            [previous],
+        )?;
+        // Carry the loss until the agent hears that the owner gave the issue back.
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = 1 WHERE id = ?1 AND given = 0",
+            [held],
+        )?;
+    }
+    Ok(())
+}
+
 /// Ends a claim. `words` are the agent's own, if it gave any.
 pub(crate) fn end(
     tx: &Tx,
@@ -1336,6 +1428,12 @@ pub(crate) fn end(
     end_with(tx, claim, ending, words, note, None)
 }
 
+// A claim the owner gave an agent is news only once the agent could know of
+// it. Work since the assignment counts too, as does a loss still to be told.
+const KNEW: &str = "claims.given IS NOT 0 OR claims.end_untold IS NOT NULL OR EXISTS(
+    SELECT 1 FROM events WHERE events.issue_id = claims.issue_id
+        AND events.id > claims.after_event AND events.actor = 'crew:' || claims.crew_id)";
+
 /// Ends a claim. Nothing else does. `note` is what Nonlinear says about it in the
 /// handoff, which there always is then. `pull` is the pull request that was merged, if that is
 /// why.
@@ -1347,12 +1445,35 @@ fn end_with(
     note: Option<&str>,
     pull: Option<u32>,
 ) -> Result<(), CoreError> {
-    // Who did it is kept too. The reason alone doesn't say whether the agent did it.
+    // What its agent did itself, it knows: also that a new session of its own took the
+    // place of the one that had this claim, which it was told before it asked for that.
+    // What the owner or another agent did, it doesn't know, whatever the ending is called:
+    // the owner can finish or cancel an issue that it works on, or decide a check that it
+    // has.
+    let own = match tx.ctx.actor {
+        Actor::Crew(crew) => crew == claim.crew,
+        Actor::Owner => false,
+        Actor::System | Actor::ReadOnly => ending.whose() == Whose::Own,
+    };
+    let untold = (!own).then_some(1);
     tx.conn.execute(
-        "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?4,
-             ended_event = (SELECT coalesce(max(id), 0) FROM events)
-         WHERE id = ?3",
-        params![tx.now, ending.reason(), claim.id, tx.ctx.actor.author()?],
+        &format!(
+            "UPDATE claims SET ended_at = ?1, end_reason = ?2, ended_by = ?5,
+             ended_event = (SELECT coalesce(max(id), 0) FROM events),
+             (quiet_run, quiet_program, quiet_folder, quiet_worktree) = (
+                 SELECT run, program, iif(run IS NULL AND worktree IS NULL, folder, NULL),
+                     iif(run IS NULL, worktree, NULL)
+                 FROM {SHIFTS} WHERE id = claims.session_id AND ?2 IN ('quiet','went back')),
+             end_untold = iif({KNEW}, ?4, NULL)
+         WHERE id = ?3"
+        ),
+        params![
+            tx.now,
+            ending.reason(),
+            claim.id,
+            untold,
+            tx.ctx.actor.author()?
+        ],
     )?;
     // A check leaves the work as it was, so it has nothing to hand on but words.
     let hands_on = ending != Ending::Finished && (!claim.check || words.is_some());
@@ -1371,6 +1492,15 @@ fn end_with(
         json!({ "claim": claim.id, "crew": claim.crew, "session": claim.session }),
         after,
     )?;
+    // The work isn't finished, and nobody has it now. One that waits for an answer is
+    // told about as a question.
+    let left_open = matches!(
+        ending,
+        Ending::Quiet | Ending::Unclaimed | Ending::SignedOff | Ending::TakenOver | Ending::Lapsed
+    );
+    if !claim.check && left_open {
+        inbox::tell(tx, InboxKind::NeedsSomebody, About::issue(claim.issue))?;
+    }
     // One that is moved goes straight to whoever has it next. A status that somebody
     // chose stands, and one that is finished doesn't come back.
     let stays = matches!(
@@ -1677,6 +1807,7 @@ pub(crate) fn end_all_after_going_back(
 /// A claim as it is in another data folder: who has which issue there, and from where.
 #[derive(Debug, Clone)]
 pub(crate) struct HeldThere {
+    id: i64,
     /// The agent's name.
     pub agent: String,
     /// The issue's ID, such as `ABC-12`.
@@ -1690,6 +1821,8 @@ pub(crate) struct HeldThere {
     folder: String,
     worktree: Option<String>,
     session_started: Ms,
+    run: Option<String>,
+    program_run: Option<String>,
     since: Ms,
     last_heard: Ms,
 }
@@ -1707,31 +1840,35 @@ pub(crate) enum Carried {
     NoIssue,
 }
 
-/// Every claim that is held, for a data folder that Nonlinear is about to go back from.
+/// Every claim that its agent could know about, for a data folder that Nonlinear is about to
+/// go back from.
 pub(crate) fn held_there(conn: &Connection) -> Result<Vec<HeldThere>, CoreError> {
-    let mut statement = conn.prepare(
-        "SELECT crew.name, teams.prefix || '-' || issues.number, issues.created_at,
-             claims.kind = 'check', sessions.id, sessions.program, sessions.folder,
-             sessions.worktree, sessions.started_at, claims.started_at, claims.last_heard
+    let mut statement = conn.prepare(&format!(
+        "SELECT claims.id, crew.name, teams.prefix || '-' || issues.number, issues.created_at,
+             claims.kind = 'check', s.id, s.started, s.folder, s.worktree, s.started_at,
+             claims.started_at, claims.last_heard, s.run, s.program
          FROM claims JOIN crew ON crew.id = claims.crew_id
              JOIN issues ON issues.id = claims.issue_id JOIN teams ON teams.id = issues.team_id
-             JOIN sessions ON sessions.id = claims.session_id
-         WHERE claims.ended_at IS NULL ORDER BY claims.id",
-    )?;
+             JOIN {SHIFTS} s ON s.id = claims.session_id
+         WHERE claims.ended_at IS NULL AND ({KNEW}) ORDER BY claims.id",
+    ))?;
     let held = statement
         .query_map([], |r| {
             Ok(HeldThere {
-                agent: r.get(0)?,
-                issue: r.get(1)?,
-                issue_made: r.get(2)?,
-                check: r.get(3)?,
-                session: r.get(4)?,
-                program: r.get(5)?,
-                folder: r.get(6)?,
-                worktree: r.get(7)?,
-                session_started: r.get(8)?,
-                since: r.get(9)?,
-                last_heard: r.get(10)?,
+                id: r.get(0)?,
+                agent: r.get(1)?,
+                issue: r.get(2)?,
+                issue_made: r.get(3)?,
+                check: r.get(4)?,
+                session: r.get(5)?,
+                program: r.get(6)?,
+                folder: r.get(7)?,
+                worktree: r.get(8)?,
+                session_started: r.get(9)?,
+                since: r.get(10)?,
+                last_heard: r.get(11)?,
+                run: r.get(12)?,
+                program_run: r.get(13)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -1778,14 +1915,71 @@ pub(crate) fn end_one_from_after_the_backup(
     let Some(issue) = issue.filter(|issue| same(issue).unwrap_or(false)) else {
         return Ok(Carried::NoIssue);
     };
+    // The session in the backup may have had no run yet, and the agent
+    // may have heard of the assignment only since the backup.
+    let remember = |claim: i64| {
+        tx.conn.execute(
+            "UPDATE claims SET end_untold = 1, quiet_run = ?2, quiet_program = ?3,
+                 quiet_folder = iif(?2 IS NULL AND ?5 IS NULL, ?4, NULL),
+                 quiet_worktree = iif(?2 IS NULL, ?5, NULL) WHERE id = ?1",
+            params![
+                claim,
+                held.run,
+                held.program_run,
+                held.folder,
+                held.worktree
+            ],
+        )
+    };
     // The backup had this claim itself, and it was ended a moment ago.
-    let told: bool = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1 AND crew_id = ?2
-             AND end_reason = ?3 AND ended_at = ?4)",
-        params![issue, crew, Ending::WentBack.reason(), tx.now],
-        |r| r.get(0),
-    )?;
-    if told {
+    let told: Option<i64> = tx
+        .conn
+        .query_row(
+            "SELECT id FROM claims WHERE id = ?1 AND issue_id = ?2 AND crew_id = ?3
+             AND session_id = ?4 AND end_reason = ?5 AND ended_at = ?6",
+            params![
+                held.id,
+                issue,
+                crew,
+                held.session,
+                Ending::WentBack.reason(),
+                tx.now
+            ],
+            |r| r.get(0),
+        )
+        .optional()?;
+    // Since the backup its agent let the issue go and took it again. That is a claim of its own,
+    // and the agent lost the issue only once.
+    let same_loss = || {
+        let sql = "SELECT id FROM claims WHERE issue_id = ?1 AND crew_id = ?2 AND kind = ?3
+                     AND end_reason = ?4 AND ended_at = ?5
+                     AND (session_id = ?6
+                          OR quiet_run IS ?7 AND quiet_program IS ?8
+                             AND quiet_folder IS iif(?7 IS NULL AND ?10 IS NULL, ?9, NULL)
+                             AND quiet_worktree IS iif(?7 IS NULL, ?10, NULL))
+                   ORDER BY id DESC LIMIT 1";
+        let of_this_agent = params![
+            issue,
+            crew,
+            kind_name(held.check),
+            Ending::WentBack.reason(),
+            tx.now,
+            held.session,
+            held.run,
+            held.program_run,
+            held.folder,
+            held.worktree
+        ];
+        tx.conn
+            .query_row(sql, of_this_agent, |r| r.get(0))
+            .optional()
+    };
+    let told = match told {
+        Some(claim) => Some(claim),
+        None => same_loss()?,
+    };
+    if let Some(claim) = told {
+        remember(claim)?;
         return Ok(Carried::HadIt);
     }
     // The session as it was, and over: a claim has to be somebody's.
@@ -1825,6 +2019,7 @@ pub(crate) fn end_one_from_after_the_backup(
         ],
         |r| r.get(0),
     )?;
+    remember(claim)?;
     let ended = Held {
         id: claim,
         issue,
@@ -1875,7 +2070,7 @@ fn how_mine_ended(tx: &Tx, issue: &Found) -> Result<Option<Ended>, CoreError> {
         return Ok(None);
     };
     let (when, holder) = ((tx.now, tx.limits), holder(tx.conn, issue.id)?);
-    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref())
+    how_it_ended(tx.conn, when, issue.id, crew, holder.as_ref(), None)
 }
 
 /// The other issues of one command, each once, however it is written. What isn't

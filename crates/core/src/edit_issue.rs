@@ -241,6 +241,9 @@ pub(crate) fn set(
     };
     if issue.set_column(tx, rule.event, field, column, value)? {
         touch(tx, issue.id)?;
+        if field == Field::Type {
+            crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
         if matches!(field, Field::Title | Field::Description) {
             search::refresh_issue(tx.conn, issue.id)?;
         }

@@ -1,0 +1,766 @@
+//! What the owner is told: what waits for them, and what happened while they were away.
+//!
+//! A line is written in the same change as what it is about, and it is about an event.
+//! It keeps no words: who did it and what was said are read from that event and from the
+//! comment that it names, each time. So a line never says more than they do. What is in
+//! the trash has no line that anybody is given, and what is removed from there takes its
+//! lines along.
+//!
+//! What the owner does themselves makes no line. They know.
+//!
+//! Each line says whose it is. Today all are the owner's. Whatever gives, counts or marks
+//! lines goes by that.
+//!
+//! How many things wait is worked out here and nowhere else, from what waits and not
+//! from the lines: a question that is open, a notice of Nonlinear itself, and an issue
+//! that only the owner can accept. Those never stand in the Inbox too.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::{Value, json};
+
+use crate::asks::for_the_owner;
+use crate::claims::{NEEDS_CHECK, quiet_before};
+use crate::issues::{WAITING_PASS, level_of};
+use crate::sizes::{at_once, changed_at_once};
+use crate::store::newest_event;
+use crate::undo_rules::{held_after, step_of};
+use crate::views::{issue_view, owner_accepts, shown};
+use crate::{
+    Actor, CoreError, Ctx, InboxFilter, InboxKind, InboxLine, InboxPage, Ms, Numbers, ReadLines,
+    Store, Tx, Waiting, WorthNotice,
+};
+
+/// The same thing about the same issue within this long is one line, with a count, as
+/// long as the owner hasn't read that line and what it says still waits.
+pub(crate) const ONE_LINE: Ms = 10 * 60_000;
+
+/// How much of a text a line gives, in characters. The whole of it is on the issue.
+const START: usize = 2000;
+
+/// What a line is about, besides its event.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct About {
+    issue: Option<i64>,
+    ask: Option<i64>,
+    comment: Option<i64>,
+}
+
+impl About {
+    pub(crate) fn issue(issue: i64) -> About {
+        About {
+            issue: Some(issue),
+            ..About::default()
+        }
+    }
+
+    /// One of Nonlinear's own notices, which is about no issue.
+    pub(crate) fn notice(ask: i64) -> About {
+        About {
+            ask: Some(ask),
+            ..About::default()
+        }
+    }
+
+    pub(crate) fn ask(mut self, ask: i64) -> About {
+        self.ask = Some(ask);
+        self
+    }
+
+    /// The comment that says what was done or found.
+    pub(crate) fn comment(mut self, comment: Option<i64>) -> About {
+        self.comment = comment;
+        self
+    }
+}
+
+// ---- Writing ----
+
+/// Writes a line about the newest event, which has to be one of this change. Nothing for
+/// what the owner did themselves.
+pub(crate) fn tell(tx: &Tx, kind: InboxKind, about: About) -> Result<(), CoreError> {
+    if tx.ctx.actor == Actor::Owner {
+        return Ok(());
+    }
+    tell_of(tx, kind, about, newest_event(tx.conn)?)
+}
+
+/// The same, whoever's request set it off: for what Nonlinear says itself.
+pub(crate) fn tell_anyway(tx: &Tx, kind: InboxKind, about: About) -> Result<(), CoreError> {
+    tell_of(tx, kind, about, newest_event(tx.conn)?)
+}
+
+/// The same about an event that isn't the newest any more.
+pub(crate) fn tell_about(
+    tx: &Tx,
+    kind: InboxKind,
+    about: About,
+    event: i64,
+) -> Result<(), CoreError> {
+    if tx.ctx.actor == Actor::Owner {
+        return Ok(());
+    }
+    tell_of(tx, kind, about, event)
+}
+
+fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), CoreError> {
+    let About {
+        issue,
+        ask,
+        comment,
+    } = about;
+    // It happened again, and the line that says so is still young. One that the owner has
+    // read, or whose wait is over, takes nothing new in: what happens after that is
+    // something new, with a line and a notice of its own. Neither does one that begins
+    // later than now, which there is after a clock was set back: its time would go backward.
+    // A line has room for only one pull request number and one comment.
+    let same: Option<i64> = tx
+        .conn
+        .query_row(
+            "SELECT id FROM inbox
+             WHERE whose = 'owner' AND kind <> 'pull_merged' AND comment_id IS ?6
+               AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
+               AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
+             ORDER BY id DESC LIMIT 1",
+            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now, comment],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(line) = same {
+        tx.conn.execute(
+            "UPDATE inbox SET at = ?1, event_id = ?2, events = json_insert(events, '$[#]', ?2),
+                 count = count + 1
+             WHERE id = ?3",
+            params![tx.now, event, line],
+        )?;
+        return Ok(());
+    }
+    tx.conn.execute(
+        "INSERT INTO inbox(whose, at, first_at, kind, issue_id, ask_id, comment_id, event_id,
+             events)
+         VALUES('owner', ?1, ?1, ?2, ?3, ?4, ?5, ?6, json_array(?6))",
+        params![tx.now, kind.name(), issue, ask, comment, event],
+    )?;
+    Ok(())
+}
+
+/// A question doesn't wait any more: it was answered, or an answer was passed on, or
+/// Nonlinear closed its own notice.
+pub(crate) fn question_is_over(tx: &Tx, ask: i64) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1, done_step = ?3 WHERE ask_id = ?2 AND done_at IS NULL",
+        params![tx.now, ask, this_step(tx)],
+    )?;
+    Ok(())
+}
+
+/// The step of this change, which a line keeps if the change ends its wait: if the owner
+/// takes that step back, the wait is as it was before. Nothing for the housekeeping, which
+/// nobody can take back.
+fn this_step(tx: &Tx) -> Option<i64> {
+    tx.call.as_ref().map(|call| call.step)
+}
+
+/// A question waits again, because the owner never said what an agent passed on.
+pub(crate) fn question_waits_again(tx: &Tx, ask: i64) -> Result<(), CoreError> {
+    question_is_over(tx, ask)?;
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE ask_id = ?1 AND kind = 'asked'",
+        [ask],
+    )?;
+    Ok(())
+}
+
+/// An issue doesn't wait for a check any more.
+pub(crate) fn check_is_over(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1, done_step = ?3
+         WHERE issue_id = ?2 AND kind = 'needs_your_check' AND done_at IS NULL",
+        params![tx.now, issue, this_step(tx)],
+    )?;
+    Ok(())
+}
+
+/// A rule can change who checks work that is already waiting.
+pub(crate) fn rules_changed(
+    tx: &Tx,
+    team: Option<i64>,
+    issue: Option<i64>,
+) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT DISTINCT i.id, i.team_id FROM issues i JOIN inbox b ON b.issue_id = i.id
+         WHERE (i.team_id = ?1 OR i.id = ?2) AND b.kind = 'needs_your_check' AND b.done_at IS NULL",
+    )?;
+    let open = statement
+        .query_map(params![team, issue], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (id, team) in open {
+        let level = crate::issues::proof_level(tx.conn, id)?;
+        if !crate::proof::only_the_owner_checks(tx, team, &level)? {
+            check_is_over(tx, id)?;
+        }
+    }
+    Ok(())
+}
+
+/// A batch can move an issue or change the kind of a status. Only a wait
+/// that an import ended can come back with a later batch.
+pub(crate) fn checks_after_import(
+    tx: &Tx,
+    issues: &BTreeSet<i64>,
+    teams: &BTreeSet<i64>,
+) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT id, issue_id, done_at IS NULL FROM inbox b
+         WHERE kind = 'needs_your_check' AND count > 0
+           AND issue_id IN (SELECT value FROM json_each(?1) UNION ALL
+               SELECT id FROM issues WHERE team_id IN (SELECT value FROM json_each(?2)))
+           AND (done_at IS NULL OR EXISTS(
+               SELECT 1 FROM events WHERE id = b.done_step AND op = 'import'))
+           AND NOT EXISTS (SELECT 1 FROM inbox newer WHERE newer.issue_id = b.issue_id
+               AND newer.whose = b.whose AND newer.kind = b.kind AND newer.id > b.id AND newer.count > 0)",
+    )?;
+    let changed = [
+        serde_json::to_string(issues)?,
+        serde_json::to_string(teams)?,
+    ];
+    let lines = statement
+        .query_map(changed, |r| {
+            Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get::<_, bool>(2)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if lines.is_empty() {
+        return Ok(());
+    }
+    let checks = to_check(tx.conn, false)?;
+    for (line, issue, open) in lines {
+        let waits = checks.binary_search(&issue).is_ok();
+        if open && !waits {
+            check_is_over(tx, issue)?;
+        } else if !open && waits {
+            tx.conn.execute(
+                "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
+                [line],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The comment that this change has added to an issue last, if it has added one: what
+/// an agent says that it did, or what a check found.
+pub(crate) fn said_in_this_change(tx: &Tx, issue: i64) -> Result<Option<i64>, CoreError> {
+    let Some(call) = tx.call else {
+        return Ok(None);
+    };
+    let sql = "SELECT max(after ->> 'comment') FROM events
+               WHERE id >= ?1 AND issue_id = ?2 AND kind = 'comment.add'";
+    Ok(tx.conn.query_row(sql, [call.step, issue], |r| r.get(0))?)
+}
+
+// ---- Taking back ----
+
+/// Whether what a step did isn't so any more. A step can be taken back by its own line and by
+/// the line of any later one about the same decision, so this asks about the decision: does it
+/// hold now as it did right after the step?
+fn is_taken_back(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(held_after(conn, step, step)? != held_after(conn, step, i64::MAX)?)
+}
+
+/// Counts the lines anew that are about something of this step, or of a step that it took
+/// back, and so on down to what somebody did first. A line about what was taken back
+/// isn't shown, and comes back when that is done again. A wait that one of these steps
+/// ended is open again while that step is taken back.
+pub(crate) fn count_anew(tx: &Tx, step: i64, checks_before: &[i64]) -> Result<(), CoreError> {
+    let (mut events, mut issues) = (BTreeSet::new(), BTreeSet::new());
+    let mut next = Some(step);
+    let mut seen = BTreeSet::new();
+    while let Some(step) = next.filter(|step| seen.insert(*step)) {
+        // What one call did stands one after the other.
+        let mut statement = tx.conn.prepare(
+            "SELECT id, step IS ?1, issue_id, undoes FROM events WHERE id >= ?1 ORDER BY id",
+        )?;
+        let mut rows = statement.query([step])?;
+        next = None;
+        while let Some(row) = rows.next()? {
+            if !row.get::<_, bool>(1)? {
+                break;
+            }
+            events.insert(row.get::<_, i64>(0)?);
+            issues.extend(row.get::<_, Option<i64>>(2)?);
+            next = next.or(row.get(3)?);
+        }
+    }
+    let mut statement = tx.conn.prepare(
+        "SELECT id, events FROM inbox WHERE issue_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let lines: Vec<(i64, String)> = statement
+        .query_map([serde_json::to_string(&issues)?], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (line, about) in lines {
+        let about: Vec<i64> = serde_json::from_str(&about)?;
+        if !about.iter().any(|event| events.contains(event)) {
+            continue;
+        }
+        let mut holds = Vec::new();
+        for event in about {
+            let taken_back = match step_of(tx.conn, event)?.flatten() {
+                Some(step) => is_taken_back(tx.conn, step)?,
+                // Nobody asked for it, so nobody can take it back.
+                None => false,
+            };
+            if !taken_back {
+                holds.push(event);
+            }
+        }
+        let count = i64::try_from(holds.len()).unwrap_or(i64::MAX);
+        match holds.last() {
+            Some(newest) => tx.conn.execute(
+                "UPDATE inbox SET count = ?1, event_id = ?2,
+                     at = (SELECT at FROM events WHERE id = ?2)
+                 WHERE id = ?3",
+                params![count, newest, line],
+            )?,
+            None => tx
+                .conn
+                .execute("UPDATE inbox SET count = 0 WHERE id = ?1", [line])?,
+        };
+    }
+    // What is done again ends the wait by itself, like the first time.
+    for step in seen {
+        if !is_taken_back(tx.conn, step)? {
+            continue;
+        }
+        // Not if the same thing waits in a newer line already: that one is the wait of
+        // today, and the old one stays what it was.
+        tx.conn.execute(
+            "UPDATE inbox SET done_at = NULL, done_step = NULL
+             WHERE done_step = ?1 AND kind <> 'needs_your_check'
+               AND NOT EXISTS(
+                 SELECT 1 FROM inbox newer
+                 WHERE newer.whose = inbox.whose
+                   AND newer.issue_id IS inbox.issue_id AND newer.ask_id IS inbox.ask_id
+                   AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
+                   AND newer.done_at IS NULL)",
+            [step],
+        )?;
+    }
+    // A check can be hidden by the trash or a claim when its rule is taken back, and a wait
+    // can be closed by a redo or by several overlapping changes undone in any order.
+    let checks = to_check(tx.conn, false)?;
+    if !checks.is_empty() {
+        let mut statement = tx.conn.prepare(
+            "SELECT b.id, b.issue_id, b.done_step
+             FROM inbox b
+             WHERE b.kind = 'needs_your_check' AND b.count > 0 AND b.done_at IS NOT NULL
+               AND b.issue_id IN (SELECT value FROM json_each(?1))
+               AND NOT EXISTS(
+                 SELECT 1 FROM inbox newer
+                 WHERE newer.whose = b.whose AND newer.issue_id = b.issue_id
+                   AND newer.kind = 'needs_your_check' AND newer.id > b.id AND newer.count > 0)",
+        )?;
+        let closed: Vec<(i64, i64, Option<i64>)> = statement
+            .query_map([serde_json::to_string(&checks)?], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        for (line, issue, done_step) in closed {
+            let Some(done_step) = done_step else {
+                continue;
+            };
+            let came_back = checks_before.binary_search(&issue).is_err()
+                && can_undo_ending(tx.conn, done_step)?;
+            if is_taken_back(tx.conn, done_step)? || came_back {
+                tx.conn.execute(
+                    "UPDATE inbox SET done_at = NULL, done_step = NULL WHERE id = ?1",
+                    [line],
+                )?;
+            }
+        }
+    }
+    // An issue waits for one check, however many of its lines are open again: the newest one
+    // is the wait of today. If this step is taken back, the older one opens again.
+    tx.conn.execute(
+        "UPDATE inbox SET done_at = ?1, done_step = ?2
+         WHERE kind = 'needs_your_check' AND done_at IS NULL AND count > 0
+           AND EXISTS(
+             SELECT 1 FROM inbox newer
+             WHERE newer.whose = inbox.whose AND newer.issue_id = inbox.issue_id
+               AND newer.kind = inbox.kind AND newer.id > inbox.id AND newer.count > 0
+               AND newer.done_at IS NULL)",
+        params![tx.now, this_step(tx)],
+    )?;
+    Ok(())
+}
+
+/// Whether the step that ended a check's wait was one the owner can take back (not a verdict,
+/// an import, or a merged pull request).
+fn can_undo_ending(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT op IN ('edit', 'move_to_team', 'place', 'set_status', 'undo')
+             FROM events WHERE id = ?1",
+            [step],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
+// ---- Reading ----
+
+/// The kinds that this filter lets through, as what a query says after the name of the
+/// column. It names those that stay out, so one that this version doesn't know is let
+/// through, and is in every list, number and mark.
+fn kinds_of(filter: InboxFilter) -> String {
+    let out = InboxKind::ALL.into_iter().filter(|kind| match filter {
+        InboxFilter::Happened => kind.waits(),
+        InboxFilter::Everything => false,
+    });
+    format!("NOT IN ({})", list_of(out))
+}
+
+/// Kinds as a list for a query.
+fn list_of(kinds: impl Iterator<Item = InboxKind>) -> String {
+    let names: Vec<String> = kinds.map(|kind| format!("'{}'", kind.name())).collect();
+    names.join(", ")
+}
+
+/// What one of the owner's lines needs of what it is about. Nothing of an issue or a team in
+/// the trash.
+const LINES: &str = "
+    SELECT l.id, l.at, l.kind, t.prefix || '-' || i.number, l.ask_id, l.count, l.read_at,
+        l.done_at, e.actor,
+        iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
+        iif(l.kind IN ('stuck', 'needs_somebody') AND json_valid(e.after), e.after ->> 'reason', NULL),
+        iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
+        substr(c.body, 1, ?1), coalesce(c.outside, 0),
+        substr(a.question, 1, ?1),
+        iif(l.kind = 'reported' AND e.kind = 'ask.report' AND json_valid(e.after),
+            substr(e.after ->> 'answer', 1, ?1), NULL),
+        i.title, coalesce(i.outside, 0),
+        iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL)
+    FROM inbox l
+    LEFT JOIN issues i ON i.id = l.issue_id
+    LEFT JOIN teams t ON t.id = i.team_id
+    LEFT JOIN events e ON e.id = l.event_id
+    LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
+    LEFT JOIN asks a ON a.id = l.ask_id
+    WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
+
+/// A line, and the title of its issue with whether somebody outside wrote that.
+fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool), CoreError> {
+    let name: String = r.get(2)?;
+    let kind = InboxKind::named(&name);
+    let actor: Option<String> = r.get(8)?;
+    let by = match kind {
+        InboxKind::FromNonlinear => None,
+        // Whoever ended the claim, it was theirs.
+        InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
+            Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
+            None => None,
+        },
+        _ => match actor {
+            Some(actor) if actor != "system" => Some(shown(conn, actor)?),
+            _ => None,
+        },
+    };
+    let (text, outside): (Option<String>, bool) = match kind {
+        InboxKind::Stuck => (r.get(10)?, false),
+        InboxKind::NeedsSomebody => {
+            let reason: Option<String> = r.get(10)?;
+            let words: Option<String> = r.get(11)?;
+            (words.or_else(|| reason.map(|why| let_go(&why))), false)
+        }
+        InboxKind::Asked | InboxKind::FromNonlinear => (r.get(14)?, false),
+        InboxKind::Reported => (r.get(15)?, false),
+        // Of one that isn't known only the comment, which says itself whether somebody
+        // outside wrote it.
+        InboxKind::NeedsYourCheck
+        | InboxKind::SentBack
+        | InboxKind::Finished
+        | InboxKind::Other => (r.get(12)?, r.get(13)?),
+        InboxKind::PullMerged => (None, false),
+    };
+    let line = InboxLine {
+        id: r.get(0)?,
+        at: r.get(1)?,
+        kind,
+        issue: r.get(3)?,
+        ask: r.get(4)?,
+        by,
+        outside: outside && text.is_some(),
+        text: text.filter(|text| !text.is_empty()).map(beginning),
+        pull: r.get(18)?,
+        count: r.get(5)?,
+        read_at: r.get(6)?,
+        done_at: r.get(7)?,
+    };
+    Ok((line, r.get(16)?, r.get(17)?))
+}
+
+/// Why nobody has an issue any more, from how its claim ended, if the agent gave no words.
+fn let_go(reason: &str) -> String {
+    match reason {
+        "quiet" => "Nothing was heard from its agent for too long.",
+        "unclaimed" => "Its agent let it go.",
+        "signed off" => "Its agent signed off.",
+        "taken over" | "lapsed" => "Its agent started a new session.",
+        _ => "Its claim was ended.",
+    }
+    .into()
+}
+
+/// The beginning of a text that was read one character too long, if it is longer.
+fn beginning(text: String) -> String {
+    if text.chars().count() <= START {
+        return text;
+    }
+    let mut start: String = text.chars().take(START - 1).collect();
+    start.push('…');
+    start
+}
+
+/// Finished work that only the owner can accept, oldest first. For the owner, leave
+/// out what's in the trash and what somebody is already checking.
+pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
+    // From the few statuses of that kind, so that only what waits there is read.
+    let mut statement = conn.prepare(&format!(
+        "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check, {WAITING_PASS} IS NOT NULL
+         FROM statuses s
+         CROSS JOIN issues i ON i.status_id = s.id
+         JOIN teams t ON t.id = i.team_id
+         WHERE s.kind = ?1 AND (NOT ?2 OR (
+             i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
+                 SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
+         ORDER BY i.id",
+    ))?;
+    let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
+    let mut waiting = Vec::new();
+    while let Some(row) = rows.next()? {
+        let kind: Option<String> = row.get(3)?;
+        let level = level_of(
+            row.get(1)?,
+            &row.get::<_, String>(2)?,
+            kind.as_deref(),
+            row.get(5)?,
+        )?;
+        if owner_accepts(&level, row.get(4)?, NEEDS_CHECK) {
+            waiting.push(row.get(0)?);
+        }
+    }
+    Ok(waiting)
+}
+
+/// The one place that says how many things need the owner.
+fn numbers(conn: &Connection) -> Result<Numbers, CoreError> {
+    let questions: u32 = conn.query_row(
+        "SELECT count(*) FROM asks a
+         LEFT JOIN issues i ON i.id = a.issue_id
+         LEFT JOIN teams t ON t.id = i.team_id
+         WHERE a.closed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let checks = u32::try_from(to_check(conn, true)?.len()).unwrap_or(u32::MAX);
+    // All that weren't read, less those of what is in the trash, which are few.
+    let happened = kinds_of(InboxFilter::Happened);
+    let unread: u32 = conn.query_row(
+        &format!(
+            "SELECT
+                 (SELECT count(*) FROM inbox
+                  WHERE whose = 'owner' AND read_at IS NULL AND count > 0 AND kind {happened})
+               - (SELECT count(*) FROM (
+                      SELECT i.id FROM issues i WHERE i.trashed_at IS NOT NULL
+                      UNION
+                      SELECT i.id FROM teams t CROSS JOIN issues i ON i.team_id = t.id
+                      WHERE t.trashed_at IS NOT NULL) gone
+                  CROSS JOIN inbox l ON l.issue_id = gone.id
+                  WHERE l.whose = 'owner' AND l.read_at IS NULL AND l.count > 0
+                    AND l.kind {happened})"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(Numbers {
+        waiting: questions.saturating_add(checks),
+        unread,
+    })
+}
+
+impl Store {
+    /// Lines of the Inbox, the newest first. `before` is the number of a line: only what
+    /// is older than that one is given. Nothing about an issue that is in the trash.
+    pub fn inbox(
+        &self,
+        filter: InboxFilter,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<InboxPage, CoreError> {
+        at_once(limit as usize, "lines of the inbox")?;
+        self.read(|conn| {
+            let kinds = kinds_of(filter);
+            let sql =
+                format!("{LINES} AND l.kind {kinds} AND l.id < ?2 ORDER BY l.id DESC LIMIT ?3");
+            let mut statement = conn.prepare(&sql)?;
+            // One more character than is given, so that a longer text is known as one.
+            let start = i64::try_from(START).unwrap_or(i64::MAX) + 1;
+            let mut rows = statement.query(params![start, before.unwrap_or(i64::MAX), limit])?;
+            let mut lines = Vec::new();
+            while let Some(row) = rows.next()? {
+                lines.push(line(conn, row)?.0);
+            }
+            Ok(InboxPage {
+                lines,
+                numbers: numbers(conn)?,
+                at: newest_event(conn)?,
+            })
+        })
+    }
+
+    /// How many things wait for the owner, and how many lines of the Inbox weren't read.
+    /// Whoever shows such a number takes it from here.
+    pub fn numbers(&self) -> Result<Numbers, CoreError> {
+        self.read(numbers)
+    }
+
+    /// All that stands under "Waiting on you", as it was at one moment.
+    pub fn waiting(&self) -> Result<Waiting, CoreError> {
+        let now = self.now();
+        self.read(|conn| {
+            let quiet_before = quiet_before(conn, now, self.limits())?;
+            let mut checks = Vec::new();
+            for issue in to_check(conn, true)? {
+                checks.push(issue_view(conn, issue, quiet_before)?);
+            }
+            Ok(Waiting {
+                asks: for_the_owner(conn, now)?,
+                checks,
+                numbers: numbers(conn)?,
+                at: newest_event(conn)?,
+            })
+        })
+    }
+
+    /// The owner has read these lines, as the page with this `at` showed them. A line that
+    /// something happened to after that stays unread. Gives back how many were marked.
+    /// Owner only.
+    pub fn mark_read(&self, ctx: &Ctx, which: &ReadLines) -> Result<u32, CoreError> {
+        // Checked here because a repeated request never reaches the change.
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can say what they have read.".into(),
+            ));
+        }
+        if let ReadLines::These { lines, .. } = which {
+            changed_at_once(lines.len())?;
+        }
+        self.write(ctx, "mark_read", which, |tx| {
+            // By the newest event that a line is about, and not by its number: a line that
+            // took something new in has its old number and says something else.
+            // A line can show older words again after an undo. And a move can hide
+            // which team was in the trash when the page was read. If in doubt, leave it.
+            let selected = match which {
+                ReadLines::These { .. } => "id IN (SELECT value FROM json_each(?3))".into(),
+                ReadLines::All { .. } => format!("kind {}", kinds_of(InboxFilter::Happened)),
+            };
+            let mut mark = tx.conn.prepare(&format!(
+                "UPDATE inbox SET read_at = ?1
+                 WHERE whose = 'owner' AND read_at IS NULL AND count > 0
+                   AND event_id <= ?2 AND {selected}
+                   AND NOT EXISTS(
+                       SELECT 1 FROM issues i JOIN teams t ON t.id = i.team_id
+                       WHERE i.id = inbox.issue_id
+                         AND (i.trashed_at IS NOT NULL OR t.trashed_at IS NOT NULL
+                           OR i.team_id IN (
+                               SELECT after ->> 'team' FROM events
+                               WHERE id > ?2 AND kind = 'team.put_back')
+                           OR EXISTS(
+                               SELECT 1 FROM events e
+                               WHERE e.issue_id = i.id AND e.id > ?2
+                                 AND (e.kind IN ('issue.put_back', 'issue.team')
+                                   OR (e.kind = 'comment.put_back'
+                                       AND e.after ->> 'comment' = inbox.comment_id)
+                                   OR e.undoes IS NOT NULL))))"
+            ))?;
+            let read = match which {
+                ReadLines::These { lines, page_at } => {
+                    mark.execute(params![tx.now, page_at, serde_json::to_string(lines)?])?
+                }
+                ReadLines::All { page_at } => mark.execute(params![tx.now, page_at])?,
+            };
+            if read > 0 {
+                tx.event("inbox.read", None, Value::Null, json!({ "lines": read }))?;
+            }
+            Ok(u32::try_from(read).unwrap_or(u32::MAX))
+        })
+    }
+
+    /// Which kinds make a notice on the Mac: what the owner chose, and for the others what
+    /// was so at first.
+    pub fn mac_notice_kinds(&self) -> Result<Vec<InboxKind>, CoreError> {
+        self.read(mac_notice_kinds)
+    }
+
+    /// What is worth a notice on the Mac and came after the line with this number, the
+    /// oldest first: of the kinds that the owner wants one for, unread, and still so.
+    pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
+        at_once(limit as usize, "notices")?;
+        if self.is_going_back() {
+            return Ok(Vec::new());
+        }
+        let notices = self.read(|conn| {
+            let kinds = mac_notice_kinds(conn)?;
+            // Check before the limit, or an old check can crowd out a later notice.
+            let checks = if kinds.contains(&InboxKind::NeedsYourCheck) {
+                to_check(conn, true)?
+            } else {
+                Vec::new()
+            };
+            let sql = format!(
+                "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
+                     AND l.done_at IS NULL
+                     AND (l.kind <> 'needs_your_check'
+                          OR l.issue_id IN (SELECT value FROM json_each(?4)))
+                 ORDER BY l.id LIMIT ?3",
+                list_of(kinds.into_iter())
+            );
+            let mut statement = conn.prepare(&sql)?;
+            let mut rows =
+                statement.query(params![1, after, limit, serde_json::to_string(&checks)?])?;
+            let mut notices = Vec::new();
+            while let Some(row) = rows.next()? {
+                let (line, title, outside) = line(conn, row)?;
+                notices.push(WorthNotice {
+                    line: line.id,
+                    at: line.at,
+                    kind: line.kind,
+                    issue: line.issue,
+                    outside: outside && title.is_some(),
+                    title,
+                });
+            }
+            Ok(notices)
+        })?;
+        Ok(if self.is_going_back() {
+            Vec::new()
+        } else {
+            notices
+        })
+    }
+}
+
+fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {
+    let mut kinds = Vec::new();
+    for kind in InboxKind::ALL {
+        let key = format!("mac_notices.{}", kind.name());
+        let chosen = crate::prefs::pref(conn, &key)?.and_then(|value| value.as_bool());
+        if chosen.unwrap_or(kind.notifies_at_first()) {
+            kinds.push(kind);
+        }
+    }
+    Ok(kinds)
+}

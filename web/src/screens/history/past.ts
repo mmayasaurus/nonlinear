@@ -165,6 +165,7 @@ const deeds: Record<string, string> = {
   'crew.key': 'gave an agent a new key',
   'crew.retire': 'retired an agent',
   'crew.bring_back': 'brought an agent back',
+  'inbox.read': 'marked Inbox lines as read',
   'pref.set': 'changed a setting',
   'owner.name': 'changed what the agents call you',
   'tokens.count': 'changed whether tokens are counted',

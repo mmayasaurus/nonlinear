@@ -302,7 +302,10 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     } else {
         report
     };
-    let (text, notice) = match client.call(&place, Op::Run(report), Duration::ZERO) {
+    // A shared hook discards personal news even if one agent has left since the lookup.
+    let is_read = heard && names.len() <= 1;
+    let reply = client.call_with_notice(&place, Op::Run(report), Duration::ZERO, is_read);
+    let (text, notice) = match reply {
         Ok(_) if names.len() > 1 => {
             if !heard || report != Report::Started(Start::Compacted) {
                 return None;
@@ -328,7 +331,8 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
                     // Leave time to print the issues even if the name never comes.
                     client.patience = most.saturating_sub(began.elapsed()) / 2;
                     if current != *name
-                        && let Ok(reply) = client.call(&place, Op::Whoami, Duration::ZERO)
+                        && let Ok(reply) =
+                            client.call_with_notice(&place, Op::Whoami, Duration::ZERO, false)
                         && let Some(name) =
                             shaped::<nonlinear_wire::Me>(&reply.ok).and_then(|me| me.name)
                     {
@@ -347,6 +351,8 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
         Err(error) => (Some(refused(error, report)?), None),
     };
     let line = notice.as_ref().map(|notice| notice.line.clone());
+    // One without words is about what the answer has said already.
+    let line = line.filter(|line| !line.is_empty());
     let at_last = at_last.map(|(words, waits)| {
         // Not before the server has answered, or the next hook wouldn't try again.
         waits.forget();
@@ -458,7 +464,9 @@ impl Waits {
 /// The agents who signed on from the conversation itself, even if the owner
 /// only told them their names and they give them with `--agent`.
 fn by_its_run(client: &mut Client, place: &Place) -> Option<Vec<String>> {
-    let whose = client.call(place, Op::WhoseRun, Duration::ZERO).ok()?;
+    let whose = client
+        .call_with_notice(place, Op::WhoseRun, Duration::ZERO, false)
+        .ok()?;
     match whose.ok {
         Value::Null => Some(Vec::new()),
         Value::String(name) => Some(vec![name]),

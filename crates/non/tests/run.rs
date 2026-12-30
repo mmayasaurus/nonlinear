@@ -1575,8 +1575,11 @@ fn a_run_on_another_account_hears_the_answer_and_who_asked() {
     assert_eq!(said.out.lines().next(), folder.to_str());
     assert!(said.out.contains("\"agent-a\" asked"), "{said:?}");
     assert!(said.out.contains("The striped one"), "{said:?}");
-    assert!(said.out.contains("Answered: TST-2."), "{said:?}");
+    // A new run can read the answer on the issue. Only the shift that asked
+    // hears the notice, even though both runs use the same account.
     assert!(said.out.contains("Tomorrow"), "{said:?}");
+    assert!(!said.out.contains("Answered: TST-2."), "{said:?}");
+    assert!(b.does(&["whoami"]).contains("Answered: TST-2."));
 }
 
 #[test]
@@ -1850,6 +1853,9 @@ fn a_run_that_is_only_just_over_is_waited_for() {
     assert_eq!((said.code, said.err.as_str()), (Some(6), ""), "{said:?}");
     let asked = fake.asked();
     assert_eq!(asked.iter().filter(|seen| signs_on(seen)).count(), 3);
+    for call in asked {
+        assert_eq!(call.json()["is_read"], false);
+    }
 }
 
 /// The same command in a shell that does something first.
@@ -2139,6 +2145,7 @@ fn a_late_sign_on_keeps_the_folder_the_program_started_in() {
     let on = asked[0].json();
     assert_eq!(on["op"]["sign_on"]["wrapped"], true);
     assert_eq!(on["place"]["settings"], settings);
+    assert!(asked.iter().all(|call| call.json()["is_read"] == false));
     let last = asked.last().unwrap().json();
     assert_eq!(last["op"]["run"], "ended");
     assert!(last["place"].get("settings").is_none());

@@ -126,28 +126,36 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "link.add" | "import.page" | "attachment.add" | "check.fail" | "check.pass"
-        | "check.wait" | "claim.override" | "comment.add" | "comment.body" | "handoff.add"
-        | "issue.area" | "issue.description" | "issue.done_means" | "issue.due_on"
-        | "issue.estimate" | "issue.flag" | "issue.label" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.project" | "issue.proof_level" | "issue.relate"
-        | "issue.stuck" | "issue.title" | "issue.type" | "issue.unrelate" | "proof.add"
-        | "pull.change" | "pull.new" => (&[], Others::None),
+        "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
+        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // What a line of the inbox says, and whether only the owner can accept the work: a
+        // label can say that too.
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        // Finished, or it waits for a check, or doesn't any more.
+        "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
-        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
-        "claim.end" | "claim.start" => (&[], Others::SameFiles),
+        // Nobody has it any more, or somebody checks it now.
+        "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks, Part::Trash], Others::Naming),
+        "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.own_checks" | "team.proof_rules" => {
-            (&[Part::Teams], Others::ToCheck)
-        }
+        "team.own_checks" => (&[Part::Teams], Others::ToCheck),
+        "team.agents_check" | "team.proof_rules" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -179,6 +187,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 Part::Crew,
                 Part::Brain,
                 Part::Asks,
+                Part::Inbox,
                 Part::Trash,
             ],
             Others::Named,
@@ -189,8 +198,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Brain], Others::None)
         }
         "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
-        "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told"
-        | "folder.name" => (&[Part::Asks], Others::None),
+        // What waits for the owner is counted with the inbox.
+        "ask.answer" | "ask.new" | "ask.reopen" | "ask.report" | "folder.name" => {
+            (&[Part::Asks, Part::Inbox], Others::None)
+        }
+        "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
+        "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
@@ -204,13 +217,15 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // claim ends later.
         "clock.gap" => (&[], Others::Claimed),
         // The questions on it don't show without it either.
-        "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
-        "attachment.put_back"
-        | "attachment.trash"
-        | "link.put_back"
+        "issue.put_back" | "issue.trash" => {
+            (&[Part::Trash, Part::Asks, Part::Inbox], Others::Around)
+        }
+        // What a comment says isn't told while it is in the trash.
+        "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
+        "link.put_back"
         | "link.trash"
-        | "comment.put_back"
-        | "comment.trash"
+        | "attachment.put_back"
+        | "attachment.trash"
         | "trash.finished" => (&[Part::Trash], Others::None),
         "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (

@@ -7,7 +7,7 @@ import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting
 
 const ask = (id: number, more: Partial<AskView> = {}): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: id, answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+  asked_at: id, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, ...more,
 })
 const said = (kind: string, at: number): CommentView => ({ id: at, author_is_person: false, check_mark: null, author: 'agent-b', kind, body: `At ${String(at)}`, outside: false, at, attachment: null, gone_file: null })
 // Only what is looked at here.

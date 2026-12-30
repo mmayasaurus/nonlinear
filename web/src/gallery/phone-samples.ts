@@ -25,7 +25,7 @@ export const faces = members.map(({ crew }) => crew)
 
 const ask = (id: number, issue: string | null, crew: string | null, question: string, more: Partial<AskView> = {}): AskView => ({
   id, issue, crew, question, choices: [], pick: null, reason: null, meanwhile: null, asked_at: NOW - 8 * MIN,
-  answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+  answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, ...more,
 })
 
 export const asks: AskView[] = [

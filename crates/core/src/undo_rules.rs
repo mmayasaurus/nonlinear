@@ -121,6 +121,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "handoff",
         Err("A handoff can't be taken back, because an agent went on from there."),
     ),
+    // ---- What the owner has seen ----
+    (
+        "mark_read",
+        Err(
+            "That you have read something can't be taken back. It stays in the inbox, where \
+             you find it again.",
+        ),
+    ),
     (
         "prove",
         Err(

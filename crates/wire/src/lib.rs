@@ -9,6 +9,7 @@ mod crew;
 mod edit;
 mod folders;
 mod hooks;
+mod inbox;
 mod paid;
 pub mod pasted;
 mod path;
@@ -55,12 +56,16 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
+pub use inbox::{
+    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
+};
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
-    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
+    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
+    quoted_from,
 };
 pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
@@ -92,8 +97,8 @@ pub use usage::{
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
     FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, STATUSES, Shift, Snapshot,
-    VersionView, WebLink, status_word,
+    NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine, Reported, Role, STATUSES, Shift,
+    Snapshot, VersionView, WebLink, status_word,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,

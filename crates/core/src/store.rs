@@ -1093,6 +1093,18 @@ fn open_database(
     chats: &OnceLock<i64>,
     found: &mut Found,
 ) -> Result<Connection, CoreError> {
+    // If that fails, its connection is closed by now.
+    open_and_upgrade(home, migrations, now, chats, found)
+        .map_err(|error| before_start::why_damaged(home, error))
+}
+
+fn open_and_upgrade(
+    home: &Home,
+    migrations: &[TableFile],
+    now: Ms,
+    chats: &OnceLock<i64>,
+    found: &mut Found,
+) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {

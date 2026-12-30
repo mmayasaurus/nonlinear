@@ -737,6 +737,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::Undo { .. }
                 | OwnerOp::Trash(_)
                 | OwnerOp::PutBack(_)
+                | OwnerOp::MarkRead(_)
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
@@ -746,6 +747,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             },
             Op::Window(one) => match one {
                 WindowOp::AddLink { .. }
+                | WindowOp::Waiting
+                | WindowOp::Inbox { .. }
+                | WindowOp::Numbers
+                | WindowOp::MacNotices
                 | WindowOp::Rows(_)
                 | WindowOp::Basics
                 | WindowOp::History { .. }

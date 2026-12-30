@@ -14,7 +14,7 @@ use crate::time::Times;
 use crate::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
     Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, by_an_agent,
-    lines_by_agents, name_key, number_of, quoted, quoted_by, quoted_from,
+    lines_by_agents, name_key, number_of, quoted_by, quoted_choice, quoted_from,
 };
 
 /// How many comments and answers `view` shows.
@@ -551,7 +551,7 @@ impl Show {
         // Once for all that belongs to the question.
         let mut lines = vec![self.said(&label, &ask.question, false, asker)];
         for choice in &ask.choices {
-            lines.push(quoted("- ", choice));
+            lines.push(quoted_choice(choice));
         }
         for (label, text) in [
             (format!("What {} would choose", self.who(asker)), &ask.pick),

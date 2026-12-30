@@ -7,13 +7,14 @@ use crate::board::{above, top_of};
 use crate::claims::{self, Ending};
 use crate::crew::readable_name;
 use crate::edit_events::Said;
+use crate::inbox::{self, About};
 use crate::issues::Found;
 use crate::put_back::first_number;
 use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
 use crate::things::{Thing, begin};
-use crate::{Actor, CoreError, Ctx, Field, MadeLike, Ms, Store, Tx, What};
+use crate::{Actor, CoreError, Ctx, Field, InboxKind, MadeLike, Ms, Store, Tx, What};
 
 const PREFIX_LIMIT: usize = 7;
 
@@ -402,6 +403,15 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         said = said.field(Field::NotStuck, json!(stuck), Value::Null);
     }
     said.save(tx, "issue.status")?;
+    if from_kind == claims::NEEDS_CHECK && to.kind != claims::NEEDS_CHECK {
+        inbox::check_is_over(tx, issue)?;
+    }
+    // A pull request has its own line about the merge.
+    if way.pull.is_none() && finished.is_some() && !finishes(&from_kind) {
+        let said = inbox::said_in_this_change(tx, issue)?;
+        let about = About::issue(issue).comment(said);
+        inbox::tell(tx, InboxKind::Finished, about)?;
+    }
     if finished.is_some()
         && let Some(claim) = claims::holder(tx.conn, issue)?
     {

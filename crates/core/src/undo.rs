@@ -27,6 +27,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::{field_words, people};
+use crate::inbox;
 use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
@@ -138,6 +139,7 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     });
     let tx = &Tx { call, ..*tx };
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
+    let checks_before = inbox::to_check(tx.conn, false)?;
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
     let mut exact = Vec::new();
@@ -373,6 +375,10 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     }
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
+    // What the owner was told about it isn't so any more, or is so again.
+    if let Some(call) = tx.call {
+        inbox::count_anew(tx, call.step, &checks_before)?;
+    }
     let message = match events.as_slice() {
         [] if said.level_stays.is_empty() => AS_BEFORE.into(),
         _ => said.message(tx.conn, &had, &over, step.first().copied())?,

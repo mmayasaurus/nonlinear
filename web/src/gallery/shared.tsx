@@ -44,6 +44,7 @@ const ask: AskView = {
   answered_at: null,
   reported_by: null,
   reopened_at: null,
+  closed_itself: false,
 }
 const next: AskView = { ...ask, id: 13, question: 'Merge it now?', choices: ['Yes, merge it', 'No, wait'], pick: null, reason: null }
 const beside: AskView = { ...next, id: 14, crew: 'agent-b', question: 'Delete the old backups?', choices: ['Yes, delete them', 'No, keep them'] }

@@ -71,7 +71,7 @@ const about = (id: string) => {
 
 const ask = (id: number, more: Partial<AskView>): AskView => ({
   id, issue: null, crew: null, question: '', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: now, answer: null, answered_at: null, reported_by: null, reopened_at: null, ...more,
+  asked_at: now, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false, ...more,
 })
 
 const asks: AskView[] = [

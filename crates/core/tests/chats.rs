@@ -17,8 +17,8 @@ use common::{DAY, MINUTE, new_issue, newest_event, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, BY_ITSELF, ChatFind, ChatPage, ChatPlace, ChatState, CoreError, Ctx,
-    HistoryLine, NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState, Store, TrashKind, Tuning,
-    restore_into,
+    HistoryLine, InboxFilter, InboxKind, NewChat, NewChatFile, Part, QUIET, SaidBy, SaidState,
+    Store, TrashKind, Tuning, restore_into,
 };
 use rusqlite::Connection;
 use rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH as LENGTH;
@@ -745,6 +745,11 @@ fn words_of_a_change_that_failed_are_back_before_anybody_is_told() {
         assert!(add(&store, &[(ending, " more")]).is_empty());
         assert!(store.chat_said(ending, SaidState::Whole).unwrap());
         assert_eq!(said(&store, one)[1].1, long.repeat(2) + " more");
+        // Only the claim that expired during the failed save belongs in the inbox.
+        let page = store.inbox(InboxFilter::Everything, None, 10).unwrap();
+        assert_eq!(page.lines.len(), 1);
+        assert_eq!(page.lines[0].kind, InboxKind::NeedsSomebody);
+        assert_eq!(page.lines[0].issue.as_ref(), Some(&issue));
     });
 }
 
@@ -843,6 +848,17 @@ fn a_message_is_taken_once() {
     assert_eq!(b.store.chat_take(second).unwrap(), None);
     put_back(&b, TrashKind::Chat, chat);
     assert!(b.store.chat_take(second).unwrap().is_some());
+}
+
+#[test]
+fn a_chat_answer_and_a_note_stay_in_the_chat() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    asked(&b, chat, "Which one?", "The first.");
+    b.store.chat_note(chat, "Try again.").unwrap();
+    let numbers = b.store.numbers().unwrap();
+    assert_eq!((numbers.waiting, numbers.unread), (0, 0));
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
 }
 
 // ---- What the owner does ----
@@ -2692,15 +2708,12 @@ fn emptied_the_words_are_gone() {
         .chat_tune(&owner_ctx(), chat, &settings, Some(&named("instructions")))
         .unwrap();
     // What the owner had begun to write there, as the window keeps it.
-    b.store
-        .set_draft(
-            &owner_ctx(),
-            &format!("draft.chat.{chat}"),
-            None,
-            json!({ "from": "", "text": named("draft") }),
-            None,
-        )
-        .unwrap();
+    common::keep(
+        &b,
+        &format!("draft.chat.{chat}"),
+        json!({"from": "", "text": named("draft")}),
+    )
+    .unwrap();
     // An answer is still coming when it goes.
     let coming = take(&b, say(&b, chat, &named("asked again")));
     add(&b.store, &[(coming, &named("saved"))]);
@@ -2709,15 +2722,7 @@ fn emptied_the_words_are_gone() {
     let stays = new_chat(&b);
     asked(&b, stays, "Stays?", "It stays.");
     let draft_of_another = format!("draft.chat.{stays}");
-    b.store
-        .set_draft(
-            &owner_ctx(),
-            &draft_of_another,
-            None,
-            json!({ "from": "", "text": "Mine." }),
-            None,
-        )
-        .unwrap();
+    common::keep(&b, &draft_of_another, json!({"from": "", "text": "Mine."})).unwrap();
     assert!(has_the_word(b.dir.path()));
 
     trash(&b, TrashKind::Chat, chat);
@@ -2952,6 +2957,15 @@ fn a_notice_about_a_lost_file_of_a_chat_names_the_chat_and_not_the_file() {
     let said = about_files(&b).pop().expect("no notice");
     assert!(said.contains("\n> a file of chat number 1\n"), "{said}");
     assert!(!format!("{asks:?}").to_lowercase().contains(WORD), "{said}");
+    let warning = || {
+        let page = b.store.inbox(InboxFilter::Everything, None, 10).unwrap();
+        page.lines
+            .into_iter()
+            .find(|line| line.text.as_ref() == Some(&said))
+            .unwrap()
+    };
+    let open = warning();
+    assert_eq!((open.kind, open.done_at), (InboxKind::FromNonlinear, None));
     let history = format!("{:?}", b.store.history(None, None, 100).unwrap());
     assert!(!history.to_lowercase().contains(WORD), "{history}");
     // Whoever restores that backup is told the same.
@@ -2975,6 +2989,9 @@ fn a_notice_about_a_lost_file_of_a_chat_names_the_chat_and_not_the_file() {
     b.pass(DAY);
     b.store.back_up().unwrap();
     assert_eq!(about_files(&b), [""; 0]);
+    let closed = warning();
+    assert_eq!(closed.id, open.id);
+    assert!(closed.done_at.is_some());
 }
 
 /// The index that says who put what in the trash names every kind that can stand there, as

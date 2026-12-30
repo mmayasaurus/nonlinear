@@ -191,6 +191,30 @@ fn somebody_whose_teams_are_all_in_the_trash_hears_that() {
     );
 }
 
+#[test]
+fn a_checker_isnt_told_to_claim_accepted_work() {
+    let mut refusal = crate::ending::Failed {
+        stand_down: Some("claim_ended".into()),
+        message: "The work was accepted. Nobody has to check it now.".into(),
+        detail: serde_json::json!({"can_claim": false}),
+        ..Default::default()
+    };
+    let command = Command::Unclaim {
+        id: "TST-1".into(),
+        reason: Vec::new(),
+    };
+    assert_eq!(
+        super::hint(&refusal, &command).as_deref(),
+        Some("What else there is: non next")
+    );
+    refusal.detail["can_claim"] = true.into();
+    assert!(
+        super::hint(&refusal, &command)
+            .unwrap()
+            .contains("non claim TST-1")
+    );
+}
+
 /// The server says the same to a call that was on its way when the owner retired its agent.
 /// Nothing is added to that: there is nothing else for it to take.
 #[test]

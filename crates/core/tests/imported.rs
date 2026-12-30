@@ -195,6 +195,33 @@ fn a_person_is_never_taken_for_crew_with_that_name() {
 }
 
 #[test]
+fn imported_work_doesnt_fill_the_inbox() {
+    let b = Bench::empty();
+    let mut data = batch();
+    data.statuses[0].kind = "done".into();
+    for number in 8..=20 {
+        data.issues.push(IssueIn {
+            theirs: number.to_string(),
+            number,
+            team: "t".into(),
+            title: "Done elsewhere".into(),
+            status: "s".into(),
+            ..Default::default()
+        });
+    }
+    b.store.import(&owner_ctx(), data).unwrap();
+    assert_eq!(b.store.view_issue("TST-20").unwrap().status_kind, "done");
+    assert!(
+        b.store
+            .inbox(InboxFilter::Everything, None, 20)
+            .unwrap()
+            .lines
+            .is_empty()
+    );
+    assert!(b.store.worth_a_notice(0, 20).unwrap().is_empty());
+}
+
+#[test]
 fn the_same_batch_twice_changes_nothing() {
     let b = loaded();
     let at = newest_event(&b);
@@ -1086,6 +1113,12 @@ fn an_import_that_finishes_and_reopens_work_never_decides_a_waiting_check() {
     assert!(s.claim(&z.ctx(), ID, false, &[]).unwrap().pass_waits);
     s.check(&z.ctx(), ID, true, "Seen.").unwrap();
     let pass = newest_event(&b);
+    let line = || {
+        let page = s.inbox(InboxFilter::Everything, None, 10).unwrap();
+        assert_eq!(page.lines.len(), 1);
+        page.lines[0].clone()
+    };
+    let first = line();
     d.history[0].what = "check.pass".into();
     for kind in ["done", "needs_check"] {
         d.issues[0].status = kind.into();
@@ -1094,6 +1127,13 @@ fn an_import_that_finishes_and_reopens_work_never_decides_a_waiting_check() {
         assert_eq!(v.status_kind, kind);
         assert_eq!(v.own_proof_level, None);
         assert_eq!(v.owner_accepts, kind == "needs_check");
+        let after = line();
+        assert_eq!(after.id, first.id);
+        assert_eq!(after.done_at.is_none(), v.owner_accepts);
+        assert_eq!(
+            s.worth_a_notice(0, 10).unwrap().len(),
+            usize::from(v.owner_accepts)
+        );
         assert_eq!(
             v.waiting_check_by.as_deref(),
             (kind == "needs_check").then_some("agent-b")

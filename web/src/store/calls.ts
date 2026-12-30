@@ -28,6 +28,8 @@ import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { InSettings } from '../wire/InSettings.ts'
+import type { InboxKind } from '../wire/InboxKind.ts'
+import type { InboxPage } from '../wire/InboxPage.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -41,6 +43,7 @@ import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NameCounts } from '../wire/NameCounts.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
 import type { NextItem } from '../wire/NextItem.ts'
+import type { Numbers } from '../wire/Numbers.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
@@ -55,6 +58,7 @@ import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { Waiting } from '../wire/Waiting.ts'
 import type { WebLink } from '../wire/WebLink.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
@@ -128,6 +132,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   rename_crew: null
   answer: null
   reject_report: null
+  mark_read: number
   end_claim: null
   mark_done: Outcome
   undo: Undone
@@ -173,6 +178,10 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   add_link: number
   trash: Trash
   before_trash: BeforeTrash
+  waiting: Waiting
+  inbox: InboxPage
+  numbers: Numbers
+  mac_notices: InboxKind[]
   before_join: Joining
   set_pref: null
   set_draft: null
@@ -298,6 +307,7 @@ const ownerKinds = {
   rename_crew: 'changes',
   answer: 'changes',
   reject_report: 'changes',
+  mark_read: 'changes',
   end_claim: 'changes',
   mark_done: 'changes',
   undo: 'changes',
@@ -342,6 +352,10 @@ const windowKinds = {
   add_link: 'changes',
   trash: 'looks',
   before_trash: 'looks',
+  waiting: 'looks',
+  inbox: 'looks',
+  numbers: 'looks',
+  mac_notices: 'looks',
   before_join: 'looks',
   set_pref: 'changes',
   set_draft: 'changes',

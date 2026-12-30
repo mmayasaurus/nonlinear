@@ -7,7 +7,7 @@ import { goneFrom } from './gone.ts'
 const line = (id: number, metAt: number | null): DoneMeans => ({ id, text: 'It works', met_at: metAt, proof: null, by: null, attachment: null, gone_file: null })
 const ask = (id: number, answer: string | null): AskView => ({
   id, issue: 'TST-1', crew: 'agent-a', question: 'Which one?', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: 1, answer, answered_at: answer === null ? null : 2, reported_by: null, reopened_at: null,
+  asked_at: 1, answer, answered_at: answer === null ? null : 2, reported_by: null, reopened_at: null, closed_itself: false,
 })
 const comment: CommentView = { id: 7, author_is_person: false, check_mark: null, author: 'owner', kind: 'comment', body: 'Fine', outside: false, at: 1, attachment: null, gone_file: null }
 const issue = { done_means: [line(1, null), line(2, 5)], comments: [comment], asks: [ask(3, null), ask(4, 'Yes')] }

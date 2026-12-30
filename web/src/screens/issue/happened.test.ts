@@ -17,7 +17,7 @@ const comment = (more: Partial<CommentView> = {}): CommentView => ({
 })
 const ask: AskView = {
   id: 7, issue: 'TST-14', crew: 'agent-a', question: 'May it?', choices: [], pick: null, reason: null, meanwhile: null,
-  asked_at: noon, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+  asked_at: noon, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
 }
 const handoff: Handoff = {
   tried: 'Twice', works: '', next: '', branch: null, reason: null, automatic: false, at: noon, by: 'agent-a', last_heard: null,

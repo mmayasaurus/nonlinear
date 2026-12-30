@@ -146,6 +146,8 @@ pub(crate) struct Client {
     last_look: Duration,
     /// When all of it has to be over, if somebody waits no longer than that.
     until: Option<Instant>,
+    /// A tool with an old run name may have to throw even its last answer away.
+    pub may_discard: bool,
     /// The name in the form that names are compared in.
     name: Option<String>,
     current: Option<String>,
@@ -216,6 +218,7 @@ impl Client {
             patience: PATIENCE,
             last_look: PAUSE,
             until: None,
+            may_discard: false,
             name: None,
             current: None,
             crew: None,
@@ -327,10 +330,21 @@ impl Client {
         op: Op,
         wait: Duration,
     ) -> Result<Reply, ClientError> {
+        self.call_with_notice(place, op, wait, true)
+    }
+
+    /// A lookup, hook or wrapper may throw the answer away.
+    pub(crate) fn call_with_notice(
+        &mut self,
+        place: &Place,
+        op: Op,
+        wait: Duration,
+        is_read: bool,
+    ) -> Result<Reply, ClientError> {
         let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
         let mut can_retry = starting;
         let mut lost = false;
-        let call = written(place, op)?;
+        let call = written(place, op, is_read && !self.may_discard)?;
         loop {
             let mut rejected = false;
             let mut result = self.again(wait, |agent, open, patience| {
@@ -419,7 +433,9 @@ impl Client {
     /// nothing if it can't be asked: then the usual words are right enough.
     pub(crate) fn left_out(&mut self, place: &Place, name: &str) -> Option<String> {
         let op = Op::LeftOut { name: name.into() };
-        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        let reply = self
+            .call_with_notice(place, op, Duration::ZERO, false)
+            .ok()?;
         reply.ok.as_str().map(str::to_owned)
     }
 
@@ -430,7 +446,9 @@ impl Client {
             name: name.into(),
             crew: self.crew.as_ref().map(|(_, id, _)| *id),
         };
-        let reply = self.call(place, op, Duration::ZERO).ok()?;
+        let reply = self
+            .call_with_notice(place, op, Duration::ZERO, false)
+            .ok()?;
         shaped::<Option<String>>(&reply.ok)?
     }
 
@@ -440,7 +458,7 @@ impl Client {
         let op = Op::Told {
             notice: notice.clone(),
         };
-        let (Some(open), Ok(call)) = (&self.open, written(place, op)) else {
+        let (Some(open), Ok(call)) = (&self.open, written(place, op, false)) else {
             return;
         };
         let _ = self
@@ -743,10 +761,11 @@ fn shortened(patience: Duration, until: Option<Instant>) -> Duration {
 }
 
 /// A new request as it goes out, however often that is.
-fn written(place: &Place, op: Op) -> Result<Vec<u8>, ClientError> {
+fn written(place: &Place, op: Op, is_read: bool) -> Result<Vec<u8>, ClientError> {
     let call = Call {
         request_id: Uuid::new_v4(),
         place: place.clone(),
+        is_read,
         op,
     };
     serde_json::to_vec(&call).map_err(|error| {
