@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -10,6 +10,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { useLook } from '../find/look.ts'
+import { Goes } from '../goes.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -103,11 +104,14 @@ export function WaitingOnYou() {
 }
 
 function Limit({ value, off }: { value: number | null; off: string | undefined }) {
+  const store = useStore()
   const undoing = useUndoing()
   const { send, isSaving, refused, changed, forget } = useSend(undoing.sent)
   const [open, setOpen] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
   const writing = useDrafts('owner')
   const draft = writing.drafts['waits_for_me']
+  const hasDraft = (draft?.text.trim() ?? '') !== ''
   const text = draft?.text ?? String(value ?? 6)
   const number = Number(text)
   const valid = /^\d+$/.test(text.trim()) && number <= 4_294_967_295
@@ -116,7 +120,8 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
     send({ owner: { set_waits_for_me: { limit } } }, (events) => {
       undoing.noted(events ?? [], [], 'The limit on new work was changed.')
       writing.putAway('waits_for_me', text)
-      setOpen(false)
+      // A draft that survived the save was written while the answer was on its way.
+      if (!store.drafts('owner').drafts['waits_for_me']) setOpen(false)
     })
   }
   const now = value === null ? 'No limit' : value === 0 ? 'Paused' : `Limit of ${String(value)}`
@@ -126,16 +131,21 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
         title="Limit on new work"
         about={now}
         width={360}
-        button={<Button size="snug" off={offToWrite(off)} again>{`New work · ${draft && !open ? 'Go on writing' : now}`}</Button>}
+        button={<Button size="snug" off={offToWrite(off)} again>{`New work · ${hasDraft && !open ? 'Go on writing' : now}`}</Button>}
         isOpen={open}
         onOpenChange={(next) => {
+          if (draft && !hasDraft) writing.throwAway('waits_for_me')
           if (!next && refused !== undefined) forget()
           setOpen(next)
         }}
         answers={(close) => (
           <>
             <Button look="primary" off={off} isDisabled={!valid} isPending={isSaving} onPress={() => { save(number) }}>Set limit</Button>
-            {value !== null && <Button off={off} isPending={isSaving} onPress={() => { save(null) }}>No limit</Button>}
+            {value !== null && (
+              <Goes to={input}>
+                <Button off={off} isPending={isSaving} onPress={() => { save(null) }}>No limit</Button>
+              </Goes>
+            )}
             <Button look="quiet" onPress={close}>Cancel</Button>
           </>
         )}
@@ -145,6 +155,7 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
           hint="At this number, agents stop taking new issues. Enter 0 to pause new work."
           error={!valid && text !== '' ? 'Enter a whole number from 0 to 4,294,967,295.' : undefined}
           autoFocus
+          inputRef={input}
           inputMode="numeric"
           off={off}
           value={text}
@@ -159,7 +170,7 @@ function Limit({ value, off }: { value: number | null; off: string | undefined }
         />
         <Refused what="Limit not changed.">{refused}</Refused>
       </FieldAsk>
-      {!open && refused && <Refused what="Limit not changed.">{refused}</Refused>}
+      {!open && <Refused what="Limit not changed.">{refused}</Refused>}
     </>
   )
 }
