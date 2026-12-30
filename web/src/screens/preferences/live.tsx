@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
+import { LiveBackups } from '../backups/live.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
 import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
@@ -13,7 +14,7 @@ import { tellings, type Telling } from './telling.ts'
 // Preferences, with what the store has.
 
 export function PreferencesScreen({ page }: ScreenProps) {
-  return page === 'look' ? <Appearance /> : <General />
+  return page === 'look' ? <Appearance /> : page === 'backups' ? <LiveBackups /> : <General />
 }
 
 /** Whether all that was changed here has arrived. Nothing is said while something in the window

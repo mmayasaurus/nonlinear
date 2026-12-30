@@ -3389,6 +3389,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::Fit { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows

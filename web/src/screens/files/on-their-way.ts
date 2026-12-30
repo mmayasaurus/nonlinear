@@ -5,6 +5,7 @@ import type { Store, Unsaved } from '../../store/store.ts'
 import type { Attached } from '../../wire/Attached.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { fileLine, idOfNew } from '../new/kept.ts'
 import type { Undoing } from '../shell/undoing.tsx'
 import type { Going } from '../usage-and-files.ts'
 import { againName, staysWithNext } from './files.tsx'
@@ -84,6 +85,8 @@ export class OnTheirWay {
   readonly #spoken = new Map<string, number>()
   /** From before the page was loaded again, until somebody has read about them. */
   #before: readonly Noted[] = readNotes()
+  /** In a draft here, until the server has it too. The next upload can replace its line by then. */
+  #inDraft: Noted[] = []
   #isLooking = false
   /** Who takes back what is done here besides, once the window has said so. */
   #undoing: Pick<Undoing, 'sent' | 'noted'> = { sent: () => undefined, noted: () => undefined }
@@ -97,6 +100,13 @@ export class OnTheirWay {
     // A no to one of the calls that attach a file is said at the file. And the file is said once:
     // by the page that shows it, or by a message, and else in the list of what isn't saved.
     store.showsItself(({ first, needsYou }) => needsYou && this.#all.some((one) => one.call === first || (this.#beside.get(one.key)?.key === first && (this.#isShown(one) || this.#spoken.has(one.key)))))
+    store.subscribe(() => {
+      if (this.#inDraft.length === 0) return
+      const left = this.#inDraft.filter(this.#needsNote)
+      if (left.length === this.#inDraft.length) return
+      this.#inDraft = left
+      this.#note()
+    })
     // After the store, which listens since before: what it says of itself stands there already.
     window.addEventListener('nonlinear:leaving', this.#onLeaving)
   }
@@ -307,7 +317,14 @@ export class OnTheirWay {
     const mine = this.#all.filter(staysWithNext).map(({ bytes: { name, size }, place, file, address, sha }): Noted => ({
       name, size, place, address, page: thisPage, ...(file !== undefined && { file }), ...(sha !== undefined && { sha }),
     }))
-    writeNotes([...this.#before, ...mine])
+    writeNotes([...this.#before, ...this.#inDraft, ...mine])
+  }
+
+  // A file taken out of the draft on purpose needs no warning either.
+  readonly #needsNote = (one: Noted) => this.#store.drafts(one.place).states['picks']?.state !== 'saved' && this.#hasFile(one)
+
+  #hasFile({ place, sha, name }: Noted) {
+    return sha !== undefined && this.#store.drafts(place).drafts['picks']?.text.split('\n').includes(fileLine({ sha, name }))
   }
 
   /** Whoever else waits for a file, once. */
@@ -327,7 +344,7 @@ export class OnTheirWay {
     this.#send(next).catch(() => undefined)
   }
 
-  async #send({ key, place, bytes, file, inTrash, until, takes }: One) {
+  async #send({ key, place, address, bytes, file, inTrash, until, takes }: One) {
     try {
       // Not quite 1 before the server has said yes: until then it can be stopped.
       const onProgress = (part: number) => { this.#change(key, { part: Math.min(part, 0.999) }) }
@@ -340,6 +357,9 @@ export class OnTheirWay {
       if (!this.#change(key, { part: 1, sha, inTrash: false })) return
       const op = takes({ name: bytes.name, sha, place: this.#store.calledNow(place) })
       if (!op) {
+        const note = { name: bytes.name, size: bytes.size, place, address, sha, page: thisPage }
+        const known = this.#inDraft.some((one) => one.place === place && one.sha === sha && one.name === bytes.name)
+        if (!known && this.#needsNote(note)) this.#inDraft.push(note)
         this.#isThere(key, undefined)
         return
       }
@@ -474,12 +494,14 @@ export class OnTheirWay {
     this.#note()
   }
 
-  /** Those of one page that aren't on their issue. */
+  /** Those of one page that aren't on their issue or in their draft. */
   async #notThere(noted: readonly Noted[]): Promise<Noted[]> {
     const [first] = noted
     if (!first) return []
     for (;;) {
       await this.#whenHere()
+      // All new issues have the same address, but each file names its own draft.
+      if (idOfNew(first.place) !== undefined) return noted.filter((one) => !this.#hasFile(one))
       try {
         const { attachments } = await this.#store.call({ view: { id: first.place } })
         return noted.filter(({ file, name, sha }) => {
@@ -487,7 +509,7 @@ export class OnTheirWay {
           return !attachments.some(({ id, versions }) => id === to && versions.some((one) => one.sha === sha))
         })
       } catch (why) {
-        // The issue is gone too, or the file goes into a draft, which has it or not by itself.
+        // The issue is gone too.
         if (why instanceof Refused) return [...noted]
         await new Promise((resolve) => setTimeout(resolve, LAST_CALL))
       }

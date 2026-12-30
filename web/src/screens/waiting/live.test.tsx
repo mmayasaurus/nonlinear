@@ -82,6 +82,7 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
     reason: null, meanwhile: null, asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
   }
   server.answers['ask_list'] = () => [ask]
+  server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
   const store = new Store(server, { first: 2, longest: 5, typing: 5 })
   stores.push(store)
   store.start()

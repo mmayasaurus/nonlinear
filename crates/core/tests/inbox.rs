@@ -1647,6 +1647,8 @@ fn which_kinds_make_a_notice_on_the_mac_is_a_preference() {
         worth(0),
         [(InboxKind::NeedsSomebody, Some("Two".to_owned()))]
     );
+    b.store.mark_done(&owner_ctx(), &ids[1], "", None).unwrap();
+    assert!(worth(0).is_empty());
     // Something that isn't a choice counts as none.
     choose("from_nonlinear", json!("all"));
     choose("needs_somebody", json!(null));

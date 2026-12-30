@@ -6607,7 +6607,7 @@ test('a one-time slow call can run out of time waiting for a turn, also on its s
 })
 
 test('nothing else waits while the window asks another program or disk', async () => {
-  for (const other of ['github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies', { before_going_back: { backup: '/b' } }] as const) {
+  for (const other of ['github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies', { before_going_back: { backup: '/b' } }, { fit: { folder: '/c' } }] as const) {
     expect(asksOthers({ window: other }), JSON.stringify(other)).toBe(true)
   }
   for (const op of ['accounts', { look_at_folder: { folder: '/a' } }] as const) {

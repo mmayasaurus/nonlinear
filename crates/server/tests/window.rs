@@ -1713,11 +1713,16 @@ fn a_file_goes_in_and_out_with_the_windows_key() {
 /// says nothing of what was there already.
 #[test]
 fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
-    let s = open();
-    s.desk.prepare(Answers {
+    let allowed = Answers {
         mac_shows: MacShows::Allowed,
         ..Answers::default()
-    });
+    };
+    let start = |dir| {
+        let desk = Arc::new(StandIn::default());
+        desk.prepare(allowed.clone());
+        Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, |_| ())
+    };
+    let s = start(TempDir::new().unwrap());
     let key = s.crew_key();
     let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
     assert_eq!(s.call(&key, &on).status, 200);
@@ -1795,4 +1800,56 @@ fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
     ok(json!({ "claim": { "id": id, "anyway": false, "with": [] } }));
     ok(json!({ "stuck": { "id": id, "why": null } }));
     until("nothing says any more that it is stuck", || left() < before);
+
+    // One waits for a group, one is refused, and the next one comes at once.
+    let ask_again = |question, answers| {
+        s.desk.prepare(answers);
+        ok(ask(question, &id));
+        let line = s
+            .store
+            .inbox(nonlinear_wire::InboxFilter::Everything, None, 1)
+            .unwrap()
+            .lines[0]
+            .id;
+        until("what became of the notice is saved", || {
+            let (last, pending) = s.store.told_on_the_mac().unwrap();
+            last == line || pending.contains(&line)
+        });
+        line
+    };
+    let held = ask_again(
+        "Which yarn?",
+        Answers {
+            with_others: true,
+            ..allowed.clone()
+        },
+    );
+    let refused = ask_again(
+        "How much?",
+        Answers {
+            fails: Some("No.".into()),
+            ..allowed.clone()
+        },
+    );
+    let shown = ask_again("Which pattern?", allowed.clone());
+    assert!(s.desk.notices_there().contains(&shown));
+    assert_eq!(told().len(), 7);
+
+    // No banners are left on the Mac. Only the two that nobody saw should come.
+    let restart = |s: Open| {
+        let s = start(s.leave());
+        until("the Mac has heard the count", || {
+            s.desk
+                .told()
+                .iter()
+                .any(|one| matches!(one, AskedOfMac::Badge { .. }))
+        });
+        s
+    };
+    let again = restart(s);
+    until("both notices are saved", || {
+        again.store.told_on_the_mac().unwrap().1.is_empty()
+    });
+    assert_eq!(again.desk.notices_there(), [held, refused]);
+    assert!(restart(again).desk.notices_there().is_empty());
 }

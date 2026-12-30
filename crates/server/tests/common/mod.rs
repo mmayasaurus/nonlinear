@@ -20,7 +20,8 @@ use axum::response::Response;
 use http_body_util::BodyExt;
 use nonlinear_core::testing::TestClock;
 use nonlinear_core::{Clock, Home, Store};
-use nonlinear_server::{App, Log, Settings};
+use nonlinear_server::{App, Log, Settings, StandIn, Window, talk::Prepared};
+use nonlinear_wire::CopyKind;
 use rusqlite::types::FromSql;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -121,6 +122,18 @@ impl Answer {
     pub fn notice(&self) -> Option<&str> {
         self.body["notice"]["line"].as_str()
     }
+}
+
+pub fn talking() -> (Server, Agent, Arc<Prepared>) {
+    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    let key = win.key.clone();
+    let fake = Arc::new(Prepared::default());
+    let s = Server::with(|settings| {
+        settings.window = Some(win);
+        settings.talk_with = Some(fake.clone());
+    });
+    let who = Agent { key, ..s.owner() };
+    (s, who, fake)
 }
 
 impl Server {

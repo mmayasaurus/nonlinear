@@ -25,6 +25,7 @@ use crate::claims::{NEEDS_CHECK, quiet_before};
 use crate::issues::{WAITING_PASS, level_of};
 use crate::sizes::{at_once, changed_at_once};
 use crate::store::newest_event;
+use crate::teams::open_condition;
 use crate::undo_rules::{held_after, step_of};
 use crate::views::{issue_view, owner_accepts, shown};
 use crate::{
@@ -711,22 +712,33 @@ impl Store {
         self.read(mac_notice_kinds)
     }
 
-    /// The last line that the Mac was told of, also before a restart. 0 if there was none.
-    pub fn told_on_the_mac(&self) -> Result<i64, CoreError> {
+    /// How far the Mac got, and which lines still wait for a notice.
+    pub fn told_on_the_mac(&self) -> Result<(i64, BTreeSet<i64>), CoreError> {
         self.read(|conn| {
-            let sql = "SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1";
-            let told = conn.query_row(sql, [TOLD_ON_THE_MAC], |r| r.get(0));
-            Ok(told.optional()?.unwrap_or(0))
+            let sql = "SELECT value FROM settings WHERE key = ?1";
+            let told = conn.query_row(sql, [TOLD_ON_THE_MAC], |r| r.get::<_, String>(0));
+            let Some(kept) = told.optional()? else {
+                return Ok(Default::default());
+            };
+            // Earlier copies kept just the last number.
+            if let Ok(last) = kept.parse() {
+                return Ok((last, BTreeSet::new()));
+            }
+            Ok(serde_json::from_str(&kept)?)
         })
     }
 
     /// Notes that. Nobody decides it, so the history has no line about it.
-    pub fn note_told_on_the_mac(&self, line: i64) -> Result<(), CoreError> {
+    pub fn note_told_on_the_mac(
+        &self,
+        last: i64,
+        pending: &BTreeSet<i64>,
+    ) -> Result<(), CoreError> {
         self.without_history(|tx| {
             tx.conn.execute(
                 "INSERT INTO settings(key, value) VALUES(?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [TOLD_ON_THE_MAC, &line.to_string()],
+                [TOLD_ON_THE_MAC, &serde_json::to_string(&(last, pending))?],
             )?;
             Ok(())
         })
@@ -747,15 +759,17 @@ impl Store {
             } else {
                 Vec::new()
             };
+            let open = open_condition("s.kind");
             let sql = format!(
                 "{LINES} AND l.kind IN ({}) AND l.id > ?2 AND l.read_at IS NULL
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
                      AND (l.kind <> 'stuck' OR i.stuck_reason IS NOT NULL)
-                     AND (l.kind <> 'needs_somebody' OR NOT EXISTS(
-                         SELECT 1 FROM claims
-                         WHERE claims.issue_id = i.id AND claims.ended_at IS NULL))
+                     AND (l.kind <> 'needs_somebody' OR (
+                         EXISTS(SELECT 1 FROM statuses s WHERE s.id = i.status_id AND {open})
+                         AND NOT EXISTS(SELECT 1 FROM claims
+                             WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
                  ORDER BY l.id LIMIT ?3",
                 list_of(kinds.into_iter())
             );
@@ -785,7 +799,7 @@ impl Store {
     }
 }
 
-/// The setting with the number of the last line that the Mac was told of.
+/// The setting with how far the Mac got and what it still owes.
 const TOLD_ON_THE_MAC: &str = "told_on_the_mac";
 
 fn mac_notice_kinds(conn: &Connection) -> Result<Vec<InboxKind>, CoreError> {

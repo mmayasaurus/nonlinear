@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useClock } from '../../parts/ago.tsx'
 import { askOfDraft } from '../../parts/question.tsx'
 import { useAllDrafts, useAnswer, useRows, useStore } from '../../store/hooks.tsx'
 import type { Answered } from '../../store/store.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
+import { onHold } from './sort.ts'
 
-// What waits for the owner, of all teams. This is the one place that puts it together. Once the
-// server gives all of it in one answer, with its own numbers, only this file changes.
+// The sidebar and the page share one answer, including checks whose issues haven't arrived yet.
+const top = { window: 'waiting_on_you' } as const
+
+function useSummary() {
+  return useAnswer(top, { anyIssue: true, parts: ['asks', 'crew', 'teams'] })
+}
 
 const needsCheck = ({ flags }: IssueRow) => flags.includes('needs_your_check')
 
 /** How many things need the owner: open questions, notices, and work that only the owner can
     accept. Nothing as long as nobody knows. */
 export function useHowManyWait(): number | undefined {
-  const rows = useRows()
-  const { answer: open } = useAnswer('ask_list', { parts: ['asks', 'crew'] })
-  return useMemo(() => open && open.length + rows.filter(needsCheck).length, [open, rows])
+  return useSummary().answer?.waiting
 }
 
 /** Several issues at once, each as the server has it. The same list as long as none of them
@@ -56,21 +61,29 @@ export interface WhatWaits {
   /** Those that are open, and those that were over while this page was there. */
   asks: readonly AskView[]
   checks: readonly IssueView[]
-  /** How many things need the owner. */
-  count: number
+  summary: WaitingOnYou | undefined
   /** All of it is here, of every team. */
   knowsAll: boolean
-  /** Why not even the questions could be loaded. */
+  /** Why part of the page couldn't be loaded. */
   problem: string | undefined
 }
 
 /** Everything under "Waiting on you". `undefined` for `asks` can't happen: until the first answer
     `knowsAll` is false and nothing is there. */
 export function useWhatWaits(): WhatWaits {
+  const store = useStore()
   const rows = useRows()
   const drafts = useAllDrafts()
-  const { answer: open, problem } = useAnswer('ask_list', { parts: ['asks', 'crew'] })
-  const count = useHowManyWait() ?? 0
+  const { answer: open, problem: questions } = useAnswer('ask_list', { parts: ['asks', 'crew'] })
+  const { answer: summary, problem: counting } = useSummary()
+  // A quiet shift can run out and a sign of life can bring it back without a line in the history.
+  const tick = useClock((now) => summary && onHold(summary) ? now : 0)
+  useEffect(() => {
+    if (!tick || store.standing().is !== 'here') return
+    store.askAgain(top).catch(() => {
+      // The store keeps the last answer and says what went wrong.
+    })
+  }, [store, tick])
   const toCheck = useMemo(() => rows.filter(needsCheck).map(({ id }) => id), [rows])
   /** Every question that was open on this page, as it stood last. */
   const [had, setHad] = useState<ReadonlyMap<number, AskView>>(new Map())
@@ -104,5 +117,6 @@ export function useWhatWaits(): WhatWaits {
     () => [...(open ?? []), ...[...over].flatMap(([id, issue]) => overBy(id, views.get(issue), had.get(id)) ?? [])],
     [open, over, views, had],
   )
-  return { asks, checks, count, knowsAll: open !== undefined && [...toCheck, ...over.values()].every(isThere), problem }
+  const problem = questions ?? counting ?? [...views.values()].find((view) => !view.isGone && view.problem !== undefined)?.problem
+  return { asks, checks, summary, knowsAll: open !== undefined && [...toCheck, ...over.values()].every(isThere), problem }
 }

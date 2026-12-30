@@ -82,8 +82,7 @@ export const screens: readonly Line[] = [
     place: 'foot',
     icon: 'display',
     settings: true,
-    // The backups are a third page here, `preferencesPages` as a whole, once they have real data.
-    pages: { general: preferencesPages.general, look: preferencesPages.look },
+    pages: preferencesPages,
     screen: PreferencesScreen,
   },
 

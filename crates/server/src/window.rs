@@ -256,6 +256,13 @@ pub(crate) async fn answer(
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
         }
+        WindowOp::Fit { folder } => {
+            let look = crate::fit::for_window(&folder, app.store.now(), &app.settings.watching);
+            tokio::select! {
+                answer = look => value(Ok(answer)),
+                () = app.live.over() => Err(CoreError::Stopping.into()),
+            }
+        }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
             at_the_store(app, move |app| value(app.store.member_at_work(crew))).await

@@ -39,6 +39,7 @@ struct Now {
     waiting: u32,
     /// The last line that was told, also before this run.
     told: i64,
+    pending: BTreeSet<i64>,
 }
 
 /// What the owner has been told.
@@ -49,6 +50,8 @@ struct Told {
     lines: BTreeSet<i64>,
     /// The last of them, for after a restart.
     last: i64,
+    /// Tried in this run, but still owed if the app stops before they are shown.
+    pending: BTreeSet<i64>,
     /// The number on the icon. An app that has just started has none.
     waiting: u32,
 }
@@ -63,6 +66,8 @@ pub(crate) async fn follow(app: Arc<App>) {
         return;
     }
     let desk = Arc::clone(&window.desk);
+    let (shown, mut together) = tokio::sync::mpsc::unbounded_channel();
+    desk.when_shown_together(shown);
     let wake = Arc::new(Notify::new());
     let changed = Arc::clone(&wake);
     app.store
@@ -76,16 +81,19 @@ pub(crate) async fn follow(app: Arc<App>) {
         match looked {
             Ok(Some(now)) => {
                 has_failed = false;
-                let (desk, log, before) = (Arc::clone(&desk), app.settings.log.clone(), now.told);
+                let (desk, log) = (Arc::clone(&desk), app.settings.log.clone());
                 let telling = task::spawn_blocking(move || {
                     told.goes_by(&now, &*desk, &log);
-                    told
+                    let changed = told.last != now.told || told.pending != now.pending;
+                    (told, changed)
                 });
                 // After a crash it is as after a start: what stands there is asked for anew.
-                told = telling.await.unwrap_or_default();
-                if told.last > before {
-                    let (store, last) = (Arc::clone(&app.store), told.last);
-                    let note = move || store.note_told_on_the_mac(last);
+                let (next, changed) = telling.await.unwrap_or_default();
+                told = next;
+                if changed {
+                    let store = Arc::clone(&app.store);
+                    let (last, pending) = (told.last, told.pending.clone());
+                    let note = move || store.note_told_on_the_mac(last, &pending);
                     if !matches!(task::spawn_blocking(note).await, Ok(Ok(()))) {
                         let log = &app.settings.log;
                         log.line("couldn't note what the Mac was told, so it may be told again");
@@ -101,8 +109,16 @@ pub(crate) async fn follow(app: Arc<App>) {
             }
             Err(_) => {}
         }
-        wake.notified().await;
-        sleep(GATHERING).await;
+        tokio::select! {
+            () = wake.notified() => sleep(GATHERING).await,
+            Some(lines) = together.recv() => {
+                for line in lines {
+                    if told.pending.remove(&line) {
+                        told.last = told.last.max(line);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -120,13 +136,14 @@ fn look(store: &Store) -> Result<Option<Now>, CoreError> {
         }
     }
     let waiting = store.numbers()?.waiting;
-    let told = store.told_on_the_mac()?;
+    let (told, pending) = store.told_on_the_mac()?;
     // Asked last: then nothing of the above was left out because of it.
     Ok((!store.is_going_back()).then_some(Now {
         kinds,
         open,
         waiting,
         told,
+        pending,
     }))
 }
 
@@ -144,10 +161,18 @@ impl Told {
                 desk.notices_over(&over);
             }
             if before.is_none() {
+                // A notice can still stand there if the app stopped just after showing it.
                 self.lines = there;
-                self.lines.extend(open.range(..=now.told));
+                self.lines.extend(
+                    open.range(..=now.told)
+                        .filter(|line| !now.pending.contains(*line)),
+                );
+                if let Some(&line) = self.lines.intersection(&open).last() {
+                    self.last = self.last.max(line);
+                }
             }
             self.lines.retain(|line| open.contains(line));
+            self.pending.retain(|line| open.contains(line));
         }
         for one in &now.open {
             if !self.lines.insert(one.line) {
@@ -160,13 +185,16 @@ impl Told {
                 self.last = self.last.max(one.line);
                 continue;
             }
-            // It stands in the inbox in any case, so nothing is lost. What the Mac says to it can
-            // have names in it, and the app has written down what it may of that.
+            // A later notice can come first. Keep the gap until the app says it showed this one.
             match desk.tell(one) {
-                // Nobody was told, and the page offers it. After a restart it does so again.
-                Ok(desk::Told::Unasked) => {}
+                Ok(desk::Told::Unasked | desk::Told::WithOthers) => {
+                    self.pending.insert(one.line);
+                }
                 Ok(_) => self.last = self.last.max(one.line),
-                Err(_) => log.line("a notice wasn't shown"),
+                Err(_) => {
+                    self.pending.insert(one.line);
+                    log.line("a notice wasn't shown");
+                }
             }
         }
         if self.waiting != now.waiting {

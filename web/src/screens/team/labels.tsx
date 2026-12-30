@@ -125,22 +125,23 @@ function Group({ team, group, off, edit, useDrafts }: LabelsProps & { group: Lab
     wasNamed.current = false
     if (document.activeElement === document.body) more.current?.focus()
   }, [name])
-  // What holds for a group is set at any of its labels. The team's own comes before one of all teams.
-  const at = labels.find((label) => label.team === team.prefix) ?? labels[0]
+  // The team can't lift a rule that holds for every team.
+  const at = labels.find((label) => label.team === null && label.pick_one) ?? labels.find((label) => label.team === team.prefix) ?? labels[0]
+  const scope = at?.team === null ? ' · For every team' : ''
   return (
     <li className="team-line team-group" data-key={headOf(name)} tabIndex={-1}>
       <h2><Words>{name ?? 'In no group'}</Words></h2>
       {name !== null && at && (
         <>
           <Switch
-            label={`Only one label of ${name} on an issue`}
+            label={`Only one label of ${name} on an issue${scope}`}
             isSelected={pickOne}
             off={off}
             onChange={(to) => {
               edit([{ what: { label: at.id }, changes: [{ field: 'pick_one', from: pickOne, to }] }]).catch(quietly)
             }}
           >
-            Only one of these on an issue
+            {`Only one of these on an issue${scope}`}
           </Switch>
           <Menu label={`The group ${name}`} width={220} button={<IconButton ref={more} icon="more" label={`More about the group ${name}`} size={30} iconSize={18} />}>
             <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setNaming(name) }}>{isBegun ? 'Go on writing its name…' : 'Change its name…'}</MenuItem>

@@ -21,6 +21,7 @@ import { Title } from '../parts/title.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkKey, checkOfDraft, OnlyYou, Verdict } from '../parts/verdict.tsx'
 import { YouWereWriting } from '../parts/you-were-writing.tsx'
+import { Around } from '../screens/shell/around.ts'
 import { useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
@@ -333,11 +334,13 @@ export function Shared() {
       </Part>
 
       <Part name="The head of a screen">
-        <PageHead title="Usage and stats" tabs={tabs} page="work">
-          <Button look="primary" icon="plus">
-            New issue
-          </Button>
-        </PageHead>
+        <Around value={{ entry: 'gallery', instead: false, isBuilt: () => false, team: undefined, takeKeys: () => () => undefined, guide: { isOpen: false, toggle: () => undefined } }}>
+          <PageHead title="Usage and stats" tabs={tabs} page="work">
+            <Button look="primary" icon="plus">
+              New issue
+            </Button>
+          </PageHead>
+        </Around>
       </Part>
 
       <AllOff value={isAllOff ? 'Not while this window has lost Nonlinear' : undefined}>

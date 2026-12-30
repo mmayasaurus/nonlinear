@@ -17,7 +17,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, dialogFor, kindOf, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -946,7 +946,7 @@ export class Store {
     const watched = isSlow && ends !== undefined
     // A one-time call counts the wait too. A watched question gets its whole turn.
     const dialog = dialogFor(op)
-    const wait = dialog === 'maybe' ? this.#patience.others : this.#patience.answer
+    const wait = dialog === 'maybe' || takesMinutes(op) ? this.#patience.others : this.#patience.answer
     let timer = dialog === 'always' || watched ? undefined : setTimeout(giveUp, wait)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()

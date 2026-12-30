@@ -59,6 +59,7 @@ function aStore({ versions = [] as string[], ...has }: { versions?: string[]; tr
     keepsBeside: () => ({ key: -1, is: () => undefined }),
     unsaved: () => unsaved,
     notNow: () => undefined,
+    drafts: () => ({ drafts: {}, states: {} }),
     subscribe: (tell: () => void) => {
       listeners.add(tell)
       return () => { listeners.delete(tell) }

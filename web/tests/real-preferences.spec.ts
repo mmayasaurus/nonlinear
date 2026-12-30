@@ -152,10 +152,10 @@ test.describe('Preferences', () => {
     await page.getByRole('link', { name: 'Preferences' }).click()
     const list = page.getByRole('navigation', { name: 'Settings' })
     await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences'])
-    await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance'])
+    await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     // No page has a line for these yet, so nothing leads there.
-    for (const words of ['back up', 'command non', 'add an account', 'hooks']) {
+    for (const words of ['command non', 'add an account', 'hooks']) {
       await find.fill(words)
       await expect(list.getByRole('status')).toHaveText('Nothing found')
     }

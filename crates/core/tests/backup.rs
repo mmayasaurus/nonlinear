@@ -1740,6 +1740,12 @@ fn a_file_that_only_a_draft_names_is_in_a_backup_and_comes_back() {
     b.clock.advance(HOUR);
     b.store.back_up().unwrap();
     assert_eq!(which(), before);
+    // One that is gone comes back from there.
+    fs::remove_file(stored(b.dir.path(), &sha)).unwrap();
+    b.store.back_up().unwrap();
+    assert_eq!(kept_files(b.dir.path()), right);
+    let told = open_notices(&b, "Nonlinear put back");
+    assert!(told[0].1.contains("a file in a draft"), "{told:?}");
 
     let place = TempDir::new().unwrap();
     let home = place.path().join("restored");

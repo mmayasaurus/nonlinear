@@ -67,6 +67,9 @@ pub trait Desk: Send + Sync {
     /// a thread of its own, and never while the store is held.
     fn tell(&self, notice: &MacNotice) -> Result<Told, String>;
 
+    /// A desk that holds lines for one notice sends their numbers once it has shown them.
+    fn when_shown_together(&self, _shown: tokio::sync::mpsc::UnboundedSender<Vec<i64>>) {}
+
     /// The lines that a notice on the Mac still stands for, or will after a while. They can be
     /// from before the last start.
     fn notices_there(&self) -> Vec<i64>;
@@ -314,6 +317,8 @@ pub struct Answers {
     pub trash: Option<PathBuf>,
     /// What the Mac says about notices.
     pub mac_shows: MacShows,
+    /// Keep the notice for later, as the app does when several come together.
+    pub with_others: bool,
     /// What went wrong, for everything that can go wrong.
     pub fails: Option<String>,
 }
@@ -327,6 +332,7 @@ impl Default for Answers {
             at_login: false,
             trash: None,
             mac_shows: MacShows::Unasked,
+            with_others: false,
             fails: None,
         }
     }
@@ -557,6 +563,7 @@ impl Desk for StandIn {
         match answers.fails {
             Some(why) => Err(why),
             None => Ok(match answers.mac_shows {
+                MacShows::Allowed if answers.with_others => Told::WithOthers,
                 MacShows::Allowed => {
                     self.standing().insert(notice.line);
                     Told::Shown

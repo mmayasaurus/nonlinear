@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
+import { useClock } from '../../parts/ago.tsx'
 import { useAnswer, useBasics, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { Op } from '../../wire/Op.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
@@ -61,7 +62,19 @@ function Plans() {
   const { crew } = useBasics()
   const rows = useRows()
   const store = useStore()
-  const { answer: limits } = useAnswer({ window: 'limits' }, { parts: ['usage', 'crew'] })
+  const { answer: limits, problem } = useAnswer({ window: 'limits' }, { parts: ['usage', 'crew'] })
+  // A window asks only while this page is mounted. The server shares the ten-minute
+  // wait with other windows and with work on shift.
+  const minute = useClock((at) => Math.floor(at / 60_000))
+  const ask = useCallback(() => {
+    store.askAgain({ window: 'limits' }).catch(() => {
+      // useAnswer shows the problem alongside the last reading.
+    })
+  }, [store])
+  const next = Math.min(...(limits ?? []).flatMap((one) => one.can_ask && one.known ? [one.known.at + 600_000] : []))
+  useEffect(() => {
+    if (!props.off && next <= minute * 60_000) ask()
+  }, [minute, next, ask, props.off])
   const tokensOp = { window: { tokens: { days: daysOf[props.span] } } } as const
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
@@ -77,8 +90,10 @@ function Plans() {
     <>
       <Usage
         {...props}
+        problem={problem}
         accounts={accounts}
-        asking={[]}
+        onAsk={accounts?.some((one) => one.canAsk) ? ask : undefined}
+        asking={accounts?.filter(({ answer, isAsking }) => isAsking || answer.kind === 'asking').map(({ id }) => id) ?? []}
         accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
         tokens={tokens}
         by={by}

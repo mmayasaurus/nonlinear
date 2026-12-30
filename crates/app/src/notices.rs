@@ -152,6 +152,7 @@ pub struct Coming {
 
 #[derive(Default)]
 pub struct Known {
+    shown: Option<tokio::sync::mpsc::UnboundedSender<Vec<i64>>>,
     /// What the Mac said last.
     says: Option<MacShows>,
     /// The first thing that nobody was told, because the Mac hasn't asked yet.
@@ -165,6 +166,17 @@ pub struct Known {
 }
 
 impl Notices {
+    pub fn when_shown_together(&self, shown: tokio::sync::mpsc::UnboundedSender<Vec<i64>>) {
+        self.known().shown = Some(shown);
+    }
+
+    fn shown_together(&self, notices: &[MacNotice]) {
+        if let Some(shown) = &self.known().shown {
+            // A closed channel means the server has stopped.
+            let _ = shown.send(notices.iter().map(|one| one.line).collect());
+        }
+    }
+
     /// Tells the owner, on the Mac or in the page.
     pub fn tell(self: &Arc<Self>, notice: &MacNotice) -> Result<Told, String> {
         if self.somebody_sees_us() && self.say_in_the_page(std::slice::from_ref(notice)) {
@@ -266,6 +278,7 @@ impl Notices {
             return;
         }
         if self.somebody_sees_us() && self.say_in_the_page(&last.since) {
+            self.shown_together(&last.since);
             return;
         }
         match self.look() {
@@ -289,6 +302,7 @@ impl Notices {
         all.extend(last.since.iter().cloned());
         match self.show(all) {
             Ok(shown) => {
+                self.shown_together(&last.since);
                 // After that, so that there is never none of them. One with the same name has
                 // taken its place already.
                 if is_there && shown.name != last.name {

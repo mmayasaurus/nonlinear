@@ -293,13 +293,17 @@ const HALF_A_MINUTE: Duration = Duration::from_secs(30);
 #[test]
 fn the_first_one_comes_at_once_and_the_others_become_one_with_it() {
     let b = bench();
+    let (shown, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    b.notices.when_shown_together(shown);
     assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
     assert_eq!(b.there(), ["agent-a asks you something"]);
     assert_eq!(b.tell(2, InboxKind::Stuck), Told::WithOthers);
     assert_eq!(b.tell(3, InboxKind::Stuck), Told::WithOthers);
     assert_eq!(b.there(), ["agent-a asks you something"]);
     assert_eq!(b.notices.there(), [1, 2, 3]);
+    assert!(heard.is_empty());
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
+    assert_eq!(heard.try_recv().unwrap(), [2, 3]);
     assert_eq!(b.there(), ["3 things need you"]);
     assert_eq!(b.notices.there(), [1, 2, 3]);
     assert_eq!(b.how_often_shown(), 2);
