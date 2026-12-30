@@ -619,7 +619,8 @@ test.describe('the page of an issue', () => {
     await nonlinear.call({ owner: { add_label_to_team: { team: null, group: null, name: 'Urgent wool', color: null } as never } })
     const { id, page } = await opened({ nonlinear, openWindow })
     const pick = async (name: string, choice: string) => {
-      await fact(page, name).getByRole('button').click()
+      // How long it has been there can have a button of its own behind it.
+      await fact(page, name).getByRole('button').first().click()
       await page.mouse.move(3, 3)
       await page.getByRole('option', { name: choice }).click()
     }

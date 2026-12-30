@@ -15,12 +15,13 @@ import type { Had } from '../../wire/Had.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { Op } from '../../wire/Op.ts'
 import { useKept } from '../shell/around.ts'
+import { useNonLink } from '../preferences/non-link.ts'
 import { useChoice } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isWritingAbout } from './agent-draft.ts'
 import { AgentForm, type ChangedMeanwhile } from './agent-form.tsx'
 import { AgentRetire } from './agent-retire.tsx'
-import { AgentSignOn } from './agent-sign-on.tsx'
+import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, CrewPage, lineOrNext } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
@@ -156,7 +157,7 @@ export function LiveCrew() {
       )}
       {open?.what === 'change' && <Changing key={open.id} id={open.id} form={{ ...form, onClose: () => { closeChange(open) } }} />}
       {open?.what === 'sign-on' && (
-        <AgentSignOn
+        <SigningOn
           crew={crew.find(({ id }) => id === open.crew.id) ?? open.crew}
           accounts={accounts}
           accountsHref={links.accounts}
@@ -345,4 +346,10 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
       }}
     />
   )
+}
+
+/** Whoever left the first agent for later has never been asked about the link. */
+function SigningOn(props: Omit<AgentSignOnProps, 'link'>) {
+  const { non, failure, isLinking, make } = useNonLink()
+  return <AgentSignOn {...props} link={typeof non === 'string' ? undefined : { non, failure, isLinking, onLink: make }} />
 }

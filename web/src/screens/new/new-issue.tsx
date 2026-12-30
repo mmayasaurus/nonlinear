@@ -17,7 +17,7 @@ import type { DraftState } from '../../parts/drafts.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { useNextLine } from '../../parts/lines.ts'
+import { useLines, useNextLine } from '../../parts/lines.ts'
 import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -36,7 +36,7 @@ import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
 import type { Added, Landed } from './filing.ts'
-import { addedWords, countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
+import { addedWords, countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, lineKeys, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
 import { useThrownDrafts } from './thrown-drafts.ts'
 import './new-issue.css'
 
@@ -456,9 +456,14 @@ function Writing({
     set({ listTicks: ticksToSaved(lines, next) })
   }
 
+  // By its words, and not by where it stands: another window can change the list meanwhile.
+  const keys = useMemo(() => lineKeys(lines), [lines])
+  const shownLines = useMemo(() => [{ id: 'new issues', keys }], [keys])
+  useLines({ around: listBox, shown: shownLines, isOwn: () => false })
+
   const selectedKeys = useMemo(
-    () => new Set(ticks.flatMap((on, i) => (on ? [String(i)] : []))),
-    [ticks],
+    () => new Set(keys.filter((_, i) => ticks[i])),
+    [keys, ticks],
   )
   const tickedCount = selectedKeys.size
   const addLabel = tickedCount === 0 ? 'Add issues' : `Add ${countedIssues(tickedCount)}`
@@ -476,11 +481,11 @@ function Writing({
     const added = [...next].map(String).filter((key) => !selectedKeys.has(key))
     const removed = [...selectedKeys].filter((key) => !next.has(key))
     if (added.length === 1 && removed.length === 0) {
-      updateTicks(toggleTick(lines, ticks, Number(added[0]), true))
+      updateTicks(toggleTick(lines, ticks, keys.indexOf(added[0] ?? ''), true))
     } else if (removed.length === 1 && added.length === 0) {
-      updateTicks(toggleTick(lines, ticks, Number(removed[0]), false))
+      updateTicks(toggleTick(lines, ticks, keys.indexOf(removed[0] ?? ''), false))
     } else {
-      let result = lines.map((_, i) => next.has(String(i)))
+      let result = keys.map((key) => next.has(key))
       for (let i = 0; i < lines.length; i += 1) {
         if (result[i] === true) result = toggleTick(lines, result, i, true)
       }
@@ -522,8 +527,8 @@ function Writing({
   }
 
   const listItems = useMemo(
-    () => lines.map((preview, index) => ({ id: String(index), index, preview, depth: depthOf(lines, index) })),
-    [lines],
+    () => lines.map((preview, index) => ({ id: keys[index] ?? '', index, preview, depth: depthOf(lines, index) })),
+    [keys, lines],
   )
 
   return (
