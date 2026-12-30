@@ -132,14 +132,19 @@ pub fn look_at_place(
     let there = own.unwrap_or(chosen);
     let is_there = is_there(there);
     let (kind, name) = name_of_place(chosen, cloud);
+    // A link in iCloud Drive that leads out of it is copied nowhere.
+    let is_copied = kind == PlaceKind::Cloud
+        && fs::canonicalize(there).is_ok_and(|real| {
+            let cloud = cloud.and_then(|cloud| fs::canonicalize(cloud).ok());
+            real == there || name_of_place(&real, cloud.as_deref()).0 == PlaceKind::Cloud
+        });
     Placed {
         kind,
         name,
         is_there,
-        is_same_disk: kind != PlaceKind::Cloud
-            && is_there
-            && disk(there).is_some()
-            && disk(there) == disk(data),
+        is_same_disk: is_there
+            && !is_copied
+            && disk(there).is_some_and(|its| Some(its) == disk(data)),
         newest: own
             .filter(|_| is_there)
             .and_then(|own| snapshots_in(own).ok()?.first().map(|newest| newest.at)),
