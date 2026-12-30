@@ -56,6 +56,51 @@ test('ten windows show each change within a second, also one that nobody sees an
   expect(Math.max(...late)).toBeLessThan(LATEST)
 })
 
+// A window is open all day long. More questions than the store keeps answers that nobody watches.
+const ANSWERED = 45
+test('“Waiting on you” asks for no more after many answers than after the first one', async ({ nonlinear, openWindow }) => {
+  const [agent, other] = [await nonlinear.asAgent('agent-a'), await nonlinear.asAgent('agent-b')]
+  const page = await openWindow({ path: '/waiting' })
+  let asked = 0
+  page.on('request', (request) => { if ((request.postData() ?? '').includes('"op":{"view":')) asked++ })
+  const elsewhere = await file(other.call, 'Card the fleece')
+  const asks = async (n: number) => {
+    const id = await file(agent.call, `Dye piece ${String(n)}`)
+    return agent.call({ ask: { issue: id, question: `Which blue for ${String(n)}?`, choices: [], pick: null, reason: null, meanwhile: null } })
+  }
+  const answers = (ask: number) => nonlinear.call({ owner: { answer: { ask, answer: 'Woad' } } })
+  /** So many questions, and beside them the notice that there is no second backup folder yet. */
+  const waits = async (questions: number) => {
+    await expect(link(page, `Waiting on you ${String(questions + 1)}`)).toBeVisible()
+  }
+  const all: number[] = []
+  for (let n = 0; n <= ANSWERED; n++) all.push(await asks(n))
+  // Whatever was open here stands on the page until it is left.
+  await waits(ANSWERED + 1)
+  const last = all.pop() ?? 0
+  for (const ask of all) await answers(ask)
+  await waits(1)
+  // What still comes of those is no part of it.
+  let before = -1
+  await expect.poll(() => {
+    const isCalm = asked === before
+    before = asked
+    return isCalm
+  }, { intervals: [500] }).toBe(true)
+  asked = 0
+  // Each of these is a change of the crew, and has nothing to do with any of the questions.
+  for (let i = 0; i < 3; i++) {
+    await other.call({ claim: { id: elsewhere, anyway: false, with: [] } })
+    await other.call({ unclaim: { id: elsewhere, reason: null } })
+  }
+  await answers(last)
+  await waits(0)
+  await expect(page.getByRole('option', { name: new RegExp(`for ${String(ANSWERED)}\\?.*Woad`) })).toBeVisible()
+  // The one that was answered, and once more if something else about it came apart from that.
+  expect(asked).toBeGreaterThan(0)
+  expect(asked).toBeLessThanOrEqual(3)
+})
+
 /** Goes on with Tab until this has the focus, as somebody does who has no mouse. */
 async function tabTo(page: Page, to: Locator, most = 45) {
   await expect(to).toBeVisible()
@@ -180,7 +225,7 @@ test.describe('from start to end with the keyboard alone', () => {
     await press(page, 'Meta+k')
     await expect(page.getByRole('dialog', { name: 'Command menu' })).toBeVisible()
     await page.keyboard.type('Drafts')
-    await expect(page.getByRole('menuitem', { name: /^Drafts/ })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: /^Drafts/ }).first()).toBeVisible()
     await press(page, 'Enter')
     await expect(heading(page, 'Drafts')).toBeVisible()
     await tabTo(page, button(page, /^Go on writing/))

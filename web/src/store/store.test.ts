@@ -4538,7 +4538,7 @@ test('a view follows its new ID, its links and the names in it', async () => {
   server.answers['view'] = () => ({ id: 'OTH-1', links: [{ issue: 'TST-2' }], count: ++count })
   store.watch(op, { issues: ['TST-1'] })
   await until('the page', () => store.answered(op).answer !== undefined)
-  for (const part of ['OTH-1', 'TST-2', 'teams', 'labels', 'crew'] as const) {
+  for (const part of ['OTH-1', 'TST-2', 'teams', 'labels', 'names'] as const) {
     const before = store.answered(op).answer
     if (part === 'OTH-1' || part === 'TST-2') server.change(part, {})
     else server.changePart(part, {})

@@ -410,6 +410,7 @@ fn changes_name_each_issue_once() {
     let parts = vec![
         Part::Projects,
         Part::Crew,
+        Part::Names,
         Part::Brain,
         Part::Asks,
         Part::Inbox,

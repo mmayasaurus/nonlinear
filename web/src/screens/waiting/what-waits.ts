@@ -40,12 +40,26 @@ function useIssues(ids: readonly string[]): ReadonlyMap<string, Answered<IssueVi
       return last.current
     }, [store, named]),
   )
+  // One that stays in the list stays watched. The store keeps 30 answers that nobody watches, so
+  // whoever lets go of all for a moment asks for all others anew: after a day of answers that was two
+  // hundred issues for each answer.
+  const watched = useRef(new Map<string, () => void>())
   useEffect(() => {
-    const ends = (JSON.parse(named) as string[]).map((id) => store.watch({ view: { id } }, { issues: [id] }))
-    return () => {
-      for (const end of ends) end()
+    const all = new Set(JSON.parse(named) as string[])
+    for (const id of all) if (!watched.current.has(id)) watched.current.set(id, store.watch({ view: { id } }, { issues: [id] }))
+    for (const [id, end] of watched.current) {
+      if (all.has(id)) continue
+      watched.current.delete(id)
+      end()
     }
   }, [store, named])
+  useEffect(() => {
+    const ends = watched.current
+    return () => {
+      for (const end of ends.values()) end()
+      ends.clear()
+    }
+  }, [store])
   return seen
 }
 

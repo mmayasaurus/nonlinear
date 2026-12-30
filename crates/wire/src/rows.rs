@@ -130,8 +130,11 @@ pub enum Part {
     Teams,
     Projects,
     Labels,
-    /// Also who starts and ends a session.
+    /// Also who starts and ends a session, and who claims something or lets it go.
     Crew,
+    /// What somebody of the crew is called. Everything about an issue has that in it, and
+    /// nothing else of the crew.
+    Names,
     Brain,
     Asks,
     Inbox,
@@ -149,11 +152,12 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 13] = [
+    pub const ALL: [Part; 14] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
         Part::Crew,
+        Part::Names,
         Part::Brain,
         Part::Asks,
         Part::Inbox,
