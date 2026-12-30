@@ -650,6 +650,37 @@ fn what_waits_for_something_filed_by_hand_is_held_back_until_that_is_settled() {
 }
 
 #[test]
+fn what_comes_in_later_blocks_what_was_waiting_for_it_all_along() {
+    let (board, issues) = brought();
+    // The seventh waits for something of another project, and that one isn't there yet.
+    let row = "| 15/7 | The keys and words of Windows | 15/2, 1c/1 |";
+    board.changes("issues.md", "| 15/7 |", row);
+    let id = issues["15 7"]["id"].as_str().unwrap();
+    board.brings(&[WINDOWS]);
+    assert_eq!(
+        board.issues()["15 7"]["blocked_by"],
+        issues["15 7"]["blocked_by"]
+    );
+    let said = board.brings(&[COPY]);
+    let now = board.issues();
+    let first = now["1c 1"]["id"].as_str().unwrap();
+    assert!(
+        said.contains(&format!("changed  {id}  waits for {first} now")),
+        "{said}"
+    );
+    assert!(said.contains(" added, 1 changed, "), "{said}");
+    let blocked = now["15 7"]["blocked_by"].as_array().unwrap();
+    assert!(blocked.contains(&now["1c 1"]["id"]), "{blocked:?}");
+    // Only the link is new there.
+    for what in ["title", "description", "project"] {
+        assert_eq!(now["15 7"][what], issues["15 7"][what], "{what}");
+    }
+    board.brings(&[WINDOWS]);
+    let again = board.brings(&[WINDOWS, COPY]);
+    assert!(again.trim().starts_with(NOTHING), "{again}");
+}
+
+#[test]
 fn an_edit_that_is_refused_ends_with_a_failure_and_the_rest_is_done() {
     let (board, issues) = brought();
     let id = |task: &str| issues[task]["id"].as_str().unwrap();

@@ -924,6 +924,7 @@ class Bringing:
         self.all, self.board, self.really = all_of_it, board, really
         self.projects = board.projects(names, team)
         self.ids = board.brought(team)
+        self.new = set()  # Tasks that this run added.
         self.missing = set()  # Tasks that this run couldn't add, and what waits for them.
         self.refused = []
         self.issues = [issue for issue in all_of_it.issues.values() if issue.project in names]
@@ -986,6 +987,9 @@ class Bringing:
         for issue in before:
             if issue.key not in traded:
                 self.compare(issue)
+        for issue in self.all.issues.values():
+            if issue.project not in self.projects and issue.key in self.ids:
+                self.link(issue)
 
     def traded(self, issue):
         """The heading that the issue was brought with, if that belongs to another task by now."""
@@ -1012,7 +1016,7 @@ class Bringing:
     def make(self, issue):
         waits = [self.ids[key][0] for key in issue.waits if key in self.ids]
         project = self.projects[issue.project]
-        # Of a project that isn't brought now. A later run with that project links it.
+        # Of a project that isn't brought now. The run that brings it links it.
         later = [key for key in issue.waits if key in self.all.issues and key not in self.ids]
         later = f"  Not linked yet, because it isn't there: {', '.join(later)}" if later else ""
         if not self.really:
@@ -1039,6 +1043,7 @@ class Bringing:
                 return
             self.ids[issue.key] = (identity, "", "")
             self.say(f"new      {identity}  {issue.title}  ({issue.key}){later}")
+        self.new.add(issue.key)
         self.did["new"] += 1
         for question in issue.questions:
             self.question(issue, question)
@@ -1051,6 +1056,36 @@ class Bringing:
             self.board.ask(*words, f"--reason={because}", "--", self.ids[issue.key][0], question["question"])
         self.did["asked"] += 1
         self.say(f"  asked  {question['question']}")
+
+    def link(self, issue):
+        """An issue of a project that isn't brought now can wait for one that is new. Nothing else is
+        changed there. Its own next run finds the link, and writes the rest down."""
+        waits = {self.ids[key][0]: key for key in issue.waits if key in self.new}
+        if not waits:
+            return
+        identity = self.ids[issue.key][0]
+        view = self.board.ask("view", identity)
+        linked = {one["issue"] for one in view["links"] if one["kind"] == "blocked_by"} | set(view["blocked_by"])
+        added = [one for one in waits if one not in linked]
+        if view["status_kind"] not in OVER and added:
+            self.edit(issue, view, [f"--blocked-by={one}" for one in added], [f"waits for {one} now" for one in added])
+
+    def edit(self, issue, view, words, what):
+        """Sends one change, and says what became of it."""
+        identity = self.ids[issue.key][0]
+        if self.really:
+            try:
+                self.board.ask("edit", *words, identity)
+            except No as no:
+                self.say(f"look     {identity} stays as it is for now. {no}")
+                # While it waits for a check, nobody may change what was asked for.
+                if not no.is_expected() and view["status_kind"] != "needs_check":
+                    self.refused.append(identity)
+                    self.say(f"         By the plan it {' and '.join(what)}. That is for the owner, or "
+                             "for whoever has the issue.")
+                return
+        self.did["changed"] += 1
+        self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
 
     def compare(self, issue):
         identity, text_then, rest_then = self.ids[issue.key]
@@ -1110,19 +1145,7 @@ class Bringing:
         what = [f"waits for {one} now" for one in added]
         what += ["has the plan's text of today"] if any(word.startswith("--desc") for word in words) else []
         what += [f"goes to the project \"{issue.project}\""] if goes else []
-        if self.really:
-            try:
-                self.board.ask("edit", *words, identity)
-            except No as no:
-                self.say(f"look     {identity} stays as it is for now. {no}")
-                # While it waits for a check, nobody may change what was asked for.
-                if not no.is_expected() and view["status_kind"] != "needs_check":
-                    self.refused.append(identity)
-                    self.say(f"         By the plan it {' and '.join(what)}. That is for the owner, or "
-                             "for whoever has the issue.")
-                return
-        self.did["changed"] += 1
-        self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
+        self.edit(issue, view, words, what)
 
 
 def alike(one, other, share):
