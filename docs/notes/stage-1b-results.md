@@ -1,12 +1,12 @@
 # Stage 1b: what was proved about the window, and what wasn't
 
-Stage 1b is the window: the Mac app in which the owner sees, changes and answers what agents do. The design names five points under "It works when". This page says what was tried for each, what came out, and what nobody has tried yet. All of it was measured on 2026-12-30, between 5:00 and 7:35 in the morning.
+Stage 1b is the window: the Mac app in which the owner sees, changes and answers what agents do. The design names five points under "It works when". This page says what was tried for each, what came out, and what nobody has tried yet. It was measured on 2026-12-30, between 5:00 and 7:35 in the morning. Then the list of findings was mended, and what those mends change was measured again between 7:55 and 9:37. Those numbers say "mended".
 
 **The Mac:** an Apple M5 Pro with 18 cores and 48 GB of memory, macOS 27.3.1. Some twenty other programs were building and testing on it the whole time, so it was never quiet. Each number has the load beside it that the Mac gave for the last minute.
 
 **The disk:** all data lay on an outside disk that the others used too, because this work had no leave to write anywhere else. The data of the owner lies on the Mac's own disk. A change is answered only once the disk has it, so what a busy disk costs is in many of these numbers. Before the mends one byte written there without Nonlinear took up to 1,373 ms, and 6 of 100 took over 400 ms.
 
-**The code:** commit af6718961, with all mends of today but one word. Where a number is from before the mends (commit 0aeba55cd), it says "before".
+**The code:** commit af6718961, with all mends of today but one word. Where a number is from before the mends (commit 0aeba55cd), it says "before". What says "mended" is from commits f20a98d6f to 61f1a2fce.
 
 **The programs:** the app, the server and `non`, built as for a release. The app was the build for tries: the same program, but it takes orders, and it has a home and a data folder of its own. The data was made up. What was measured in the browser of the tests (Playwright's WebKit) says so.
 
@@ -17,7 +17,7 @@ Stage 1b is the window: the Mac app in which the owner sees, changes and answers
 | 3 | The owner needs no manual | **Not tried.** That is the owner's part |
 | 4 | Every screen with the keyboard alone, and by its accessibility tree | **Holds,** with the findings below. VoiceOver itself wasn't tried |
 | 5 | No text is cut off in Lexend at 960 × 640 | **Holds since the mends of today.** With larger text it doesn't |
-| | A long day | **Holds in 20 minutes:** the pages end with 1.28 times the memory of the first eighth, and 1.5 was the limit. They were still growing. Eight real hours weren't tried |
+| | A long day | **Holds in 20 minutes:** the pages end with 1.26 times the memory of the first eighth, and 1.5 was the limit. A change costs the server at the end what it cost at the beginning. Eight real hours weren't tried |
 
 ## 1. Ten windows side by side
 
@@ -79,19 +79,30 @@ All 33 pages in Lexend at 960 × 640, by the check that measures and by eye. Two
 
 Ten agents worked through the real `non`: file, claim, comment, change the priority, ask, hand off, finish, and check the work of another one. The owner answered and went from screen to screen. 2,400 changes are one every two minutes for each agent in eight hours. Here they were squeezed into 20 minutes, so "the first hour" is the first eighth.
 
-In the finished app, with three windows that the Mac called hidden, from 6:48 on, at a load of 3 to 17:
+In the finished app, with three windows that the Mac called hidden. Mended: from 9:05 on, at a load of 3 to 21. The morning: from 6:48 on, at a load of 3 to 17. Before: from 5:48 on, at a load of 5 to 16.
 
 | | End of the first eighth | End | Times | Most |
 |---|---|---|---|---|
-| The app with its server | 44.3 MB | 44.1 MB | 1.00 | 51.9 MB |
-| The three pages together | 446.0 MB | 568.8 MB | **1.28** | 617.6 MB |
-| What fetches for the pages | 6.0 MB | 6.0 MB | 1.01 | 6.5 MB |
+| The app with its server, mended | 45.8 MB | 44.1 MB | 0.96 | 46.7 MB |
+| The three pages together, mended | 471.5 MB | 592.2 MB | **1.26** | 636.1 MB |
+| What fetches for the pages, mended | 5.8 MB | 5.8 MB | 0.99 | 6.2 MB |
+| The three pages, in the morning | 446.0 MB | 568.8 MB | **1.28** | 617.6 MB |
 | The three pages, before | 471.7 MB | 696.3 MB | **1.48** | 833.9 MB |
 
-- **The pages grew until the end.** The middle of each eighth was 425, 473, 484, 505, 518, 536, 556 and 568 MB. So whether it holds for eight hours has to be seen in eight hours.
-- 2,394 changes by `non` and 252 answers, and none was refused. The slowest command took 7.7 seconds, and before 16.1. Why, wasn't looked into.
-- The server had a processor for 487 seconds and wrote 509 MB. The data was 10.7 MB at the end.
-- **A change cost the server six times as much at the end as at the beginning:** 62 ms of a processor in the first eighth and 364 ms in the last. The first finding that isn't mended says what grows.
+- **Whether the pages still grow can't be said.** Mended, the middle of each eighth was 457, 444, 517, 476, 558, 504, 526 and 578 MB. So whether it holds for eight hours has to be seen in eight hours.
+- 2,399 changes by `non` and 252 answers, and none was refused. The slowest command took 9.9 seconds, in the morning 7.7. Why, wasn't looked into.
+- The server wrote 509 MB, as in the morning. The data was 10.7 MB at the end.
+- **A change costs the server the same all day:** 33 ms of a processor in the first eighth and 31 ms in the last. In the morning it was 64 and then 364 ms. Over the whole day the server had a processor for 90 seconds, and in the morning for 488.
+
+The same day squeezed into nine minutes, with three windows in the browser of the tests, shows what each mend did. The numbers are for each change, in the first and in the last sixth of the day:
+
+| | Before | With the first mend | With all of them |
+|---|---|---|---|
+| Calls for one whole issue | 12.6, then 98.5 | 0.8, then 0.7 | 0.7, then 0.7 |
+| What they took | 39 ms, then 257 ms | 2.0 ms, then 2.2 ms | 1.6 ms, then 1.6 ms |
+| What the calls for the owner's history took | 21 ms, then 44 ms | 21 ms, then 36 ms | 2.0 ms, then 4.2 ms |
+| The server had a processor for | 374 seconds | 108 seconds | 59 seconds |
+| Load | not noted | 8 to 19 | 3 to 31 |
 
 **The browser of the tests isn't a measure for this.** Before the mends the same day ended in it with 2.10 times the memory of the pages, and the two processes that fetch and draw for them grew from 165 to 2,091 MB. In the app the one that fetches had 6.8 MB at the end.
 
@@ -112,16 +123,18 @@ The finished app with 5,000 issues and one window. After five minutes without a 
 
 ## 7. What a change costs the server
 
-Not asked for, but it showed in the long day. This is from before the mends: processor time of the server for one comment by `non`, with one window open.
+Not asked for, but it showed in the long day. Processor time of the server for one comment by `non`, with one window open. Mended: at a load of about 10.
 
-| Open window | 200 issues | 5,000 issues |
-|---|---|---|
-| none | 1.6 ms | 4.9 ms |
-| Board | 6.9 ms | 16.4 ms |
-| Waiting on you | 6.4 ms | 15.7 ms |
-| Work | 9.7 ms | 29.2 ms |
-| Page of an issue | 18.8 ms | 110.7 ms |
-| Crew | 11.6 ms | 118.8 ms |
+| Open window | 200 issues, before | Mended | 5,000 issues, before | Mended |
+|---|---|---|---|---|
+| none | 1.6 ms | 2.6 ms | 4.9 ms | 6.6 ms |
+| Board | 6.9 ms | 5.8 ms | 16.4 ms | 14.3 ms |
+| Waiting on you | 6.4 ms | 5.6 ms | 15.7 ms | 14.2 ms |
+| Work | 9.7 ms | 8.2 ms | 29.2 ms | 30.2 ms |
+| Page of an issue | 18.8 ms | 15.0 ms | 110.7 ms | 33.6 ms |
+| Crew | 11.6 ms | 8.5 ms | 118.8 ms | 26.2 ms |
+
+The call `crew` alone took 80 ms with 5,000 issues, and takes 8 now.
 
 Each change wrote about 150 KB to the disk.
 
@@ -136,20 +149,24 @@ Mended today, each in a commit of its own:
 5. VoiceOver heard "1 times stuck", and "Go on writing" for each draft without which one.
 6. On the page of an issue a handoff said "let it go", while the agent still had the issue.
 
-Not mended, the weightiest first:
+Then these, that stood here as not mended:
 
-1. **"Waiting on you" asks for more and more as the day goes on.** It goes on asking for the issue of each question that was answered since it was opened. In a day squeezed into nine minutes with three windows in the browser, the server's log had 13 such calls for each change at the beginning and 99 at the end, after 252 answers. They took 39 ms for each change, and then 257. A comment on another issue causes none. A claim on another issue causes 8 after 50 answers, and 24 after 150. `goesBy` in `web/src/store/store.ts` calls every fetched issue old when the crew changes, which may be why. That wasn't shown.
-2. **After an answer is sent, nothing says so** to somebody who can't see it. The keyboard goes to the next question, while beside it the one that was just answered still stands. Tab leads into that one.
-3. **"Esc: Close, or go back"** stands in the list of shortcuts, and does nothing on an issue, a file, the history, My issues, the Inbox, a project, the trash and Usage. It works in Search, Drafts, the crew and Preferences. ⌘[ does go back.
-4. **A fact of the shared brain that Search finds opens nothing** if it belongs to no project: "This version has no page for that yet."
-5. **In All issues the arrows and J and K do nothing** until Tab was pressed seven times. G and A don't help if that page is open already.
-6. **On My issues the keys S, P, L and A do nothing** on an issue, though the list of shortcuts has them.
-7. **Each window asks for the owner's history again after every change** of anybody, to know what ⌘Z would take back. If none of the owner's last 20 changes can go back, as after a row of answers, it asks for 200, and then for 1,000. In a day with many answers that was 330 to 350 KB for each window, up to 0.7 times for each change.
-8. **The call `crew` takes the server about 80 ms with 5,000 issues,** and an open page of an issue or of the crew asks for it after every change.
-9. **There is no larger text,** and Preferences finds "text size" and leads to the font. See point 4 above.
-10. The history names other settings by their inner names too, such as "look.font".
-11. In New issue VoiceOver hears "Priority Priority", "Project Project", "Label Label" and "Owner Owner" as long as nothing is chosen.
-12. An agent's name gets a capital letter in "Agent-k’s pick", and nowhere else.
+1. **"Waiting on you" asked for more and more as the day went on,** for two reasons. Everything about an issue was asked for anew whenever the crew changed, and each claim is such a change, though only the names of the crew stand in there. The server says now when a name changes. And the page let go of all issues that it watches, and watched them anew, whenever one came to them: beyond 30 that meant asking again. `proof.spec.ts` counts the calls after 45 answers.
+2. Each window read the owner's history again after every change, up to 1,000 lines. Now only the window in front asks, and the server gives only what can still go back: 0.4 KB in place of 316 KB after 1,000 comments of the owner.
+3. The call `crew` read what everybody owns, did in the last day and has as pull requests. Only the page of one agent shows that, and asks for it by itself. That call takes 38 ms in the test data, where each agent did over 1,000 things in one day.
+4. In All issues the arrows, J and K did nothing until Tab was pressed seven times. Now the first of them finds the list on every page with one, also in the crew, the trash, the history and the drafts.
+5. Esc leaves a page that was opened from another one: an issue, its history, a file, the inner pages of a project, the history.
+6. After an answer is sent, the next question is open and has the keyboard, and VoiceOver hears both.
+7. A fact of the shared brain that is for no project folds out in Search.
+8. The history calls settings by names. A picker without a choice says its name once. An agent's name has no capital letter in "agent-k's pick".
+9. On My issues the keys S, P, L and A work. That came with another branch.
+
+Not mended:
+
+1. **There is no larger text,** and Preferences finds "text size" and leads to the font. See point 4 above. It gets a piece of work of its own.
+2. In a field Esc does what it did: where the field has no use for it, nothing. So whoever writes a comment gets out of the field with Tab, and then Esc leaves the page.
+3. In the test data an agent's own page in the crew costs 38 ms for each change while it is open.
+4. A command of `non` took up to 9.9 seconds in a long day, and nobody has looked why.
 
 ## What nobody tried
 
