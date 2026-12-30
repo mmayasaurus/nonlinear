@@ -162,6 +162,19 @@ test.describe('looking through a folder', () => {
     await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Work\\nOld"}}'])
   })
 
+  test('a folder that wasn’t looked into while its disk was away is looked into once the disk is back', async ({ page }) => {
+    await open(page, { fails: '' })
+    await meanwhile(page, 'disk-goes')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    const column = page.locator('.folder-column')
+    await expect(column.getByRole('alert')).toContainText('It wasn’t looked into.')
+    await meanwhile(page, 'works')
+    await expect(column.getByRole('alert')).toBeVisible()
+    await meanwhile(page, 'disk-back')
+    await expect(column.getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
   test('if it can’t be looked into, that is said with the way to try again, and the list folds it', async ({ page }) => {
     await open(page, { fails: '' })
     await line(page, 'Recipes').focus()

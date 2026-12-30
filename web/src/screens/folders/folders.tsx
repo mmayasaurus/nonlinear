@@ -53,7 +53,8 @@ export interface FoldersProps extends FileHooks, PageChanges {
   onOpen: (path: string) => void
   seen: Seen
   /** Looks into a folder. What is in it comes with `seen`. It is asked for once somebody unfolds it, or
-      opens it, or opens something in it. */
+      opens it, or opens something in it. Also while its disk is away: then what was seen last comes,
+      or a no in words. */
   onLook: (path: string) => Promise<void>
   changes: readonly OutsideChange[] | undefined
   docsHref: string
@@ -127,6 +128,15 @@ export function Folders(props: FoldersProps) {
   useEffect(() => {
     if (off === undefined) for (const path of JSON.parse(needed) as string[]) lookInto(path)
   }, [needed, off])
+  // As long as its disk is away, the answer is what was seen last, or a no if nobody had looked
+  // there. Once the disk is back it can be another one.
+  const lookOnceBack = useEffectEvent(() => {
+    for (const path of Object.keys(refused)) look(path)
+  })
+  const isAway = folder.away !== null
+  useEffect(() => {
+    if (!isAway) lookOnceBack()
+  }, [isAway])
   // With what was open, or with the list in a small window, whatever had the focus there is gone.
   const at = isAtChanges ? null : open
   const wasAt = useRef(at)
