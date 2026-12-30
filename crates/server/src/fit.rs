@@ -293,7 +293,10 @@ fn inspect(git: &Git, until: Instant, progress: &Mutex<Signs>) -> Option<()> {
                         continue;
                     }
                     workflows += 1;
-                    match text().as_deref().and_then(checks_changes) {
+                    match text()
+                        .as_deref()
+                        .and_then(|file| checks_changes(file, until))
+                    {
                         Some(true) => {
                             checks = Some(true);
                             found().checks = checks;
@@ -375,36 +378,146 @@ fn test_script(script: &str) -> bool {
         && exit.next().is_none())
 }
 
-// Only events directly under "on" count. An input or branch can have the same name.
-fn checks_changes(file: &str) -> Option<bool> {
-    use noyalib::{DuplicateKeyPolicy, ParserConfig, ParserLimits, Value as Yaml};
+// Keep the parser's events flat. Each entry points past its children, so we can
+// skip a job or visit an earlier anchor without copying or expanding its contents.
+fn checks_changes(file: &str, until: Instant) -> Option<bool> {
+    use saphyr_parser::{Event::*, Parser};
+    use std::collections::BTreeSet;
 
-    if file.trim().is_empty() {
+    let mut nodes: Vec<(saphyr_parser::Event<'_>, usize)> = Vec::new();
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    let mut anchors = BTreeMap::new();
+    let mut bytes_left = MAX_TEXT;
+    let mut aliases = 0;
+    for item in Parser::new_from_str(file) {
+        if Instant::now() >= until {
+            return None;
+        }
+        let (event, _) = item.ok()?;
+        let (anchor, slots) = match &event {
+            StreamStart | DocumentEnd | StreamEnd => continue,
+            DocumentStart(_) if nodes.is_empty() => continue,
+            MappingEnd | SequenceEnd => {
+                let (start, _) = groups.pop()?;
+                let end = nodes.len();
+                nodes[start].1 = end;
+                continue;
+            }
+            Scalar(text, _, id, _) => {
+                bytes_left = bytes_left.checked_sub(text.len())?;
+                (*id, 0)
+            }
+            MappingStart(id, _) => (*id, 2 * 1024),
+            SequenceStart(id, _) => (*id, 1024),
+            Alias(_) if aliases < 100 => {
+                aliases += 1;
+                (0, 0)
+            }
+            _ => return None,
+        };
+        if let Some((_, left)) = groups.last_mut() {
+            *left = left.checked_sub(1)?;
+        }
+        if slots != 0 {
+            groups.push((nodes.len(), slots));
+        }
+        if groups.len() > 64 || nodes.len() >= 25_000 {
+            return None;
+        }
+        if anchor != 0 {
+            anchors.insert(anchor, nodes.len());
+        }
+        nodes.push((event, nodes.len() + 1));
+    }
+    if nodes.is_empty() {
         return Some(false);
     }
-    // Limit nesting and alias expansion even when the file itself is small.
-    let config = ParserConfig::new()
-        .with_limits(ParserLimits::strict())
-        .max_document_length(MAX_TEXT)
-        .max_total_scalar_bytes(MAX_TEXT)
-        .duplicate_key_policy(DuplicateKeyPolicy::Error);
-    let yaml: Yaml = noyalib::from_str_with_config(file, &config).ok()?;
-    let workflow = yaml.as_mapping()?;
-    let event = |name: &str| matches!(name, "push" | "pull_request");
-    let changes = match workflow.get("on") {
-        None => false,
-        Some(Yaml::String(name)) => event(name),
-        Some(Yaml::Sequence(names)) => {
-            let mut found = false;
-            for name in names {
-                found |= event(name.as_str()?);
+    if !matches!(nodes[0].0, MappingStart(_, None)) {
+        return None;
+    }
+    let nodes = nodes.as_slice();
+    let children = |i: usize| {
+        let mut next = i + 1;
+        let end = nodes[i].1;
+        std::iter::from_fn(move || {
+            let at = next;
+            if at >= end {
+                return None;
             }
-            found
+            next = nodes[at].1;
+            Some(at)
+        })
+    };
+    let word = |i: usize| match &nodes[i].0 {
+        Scalar(name, _, _, None) if !name.is_empty() => Some(name.as_ref()),
+        _ => None,
+    };
+    let mut keys = BTreeSet::new();
+    let mut root = children(0);
+    let mut on = None;
+    while let Some(key) = root.next() {
+        let key = word(key)?;
+        let value = root.next()?;
+        if !keys.insert(key) || key == "<<" {
+            return None;
         }
-        Some(Yaml::Mapping(events)) => {
-            events.contains_key("push") || events.contains_key("pull_request")
+        if key == "on" {
+            on = Some(value);
+        }
+    }
+    let Some(on) = on else { return Some(false) };
+    // Follow one alias, either for the whole trigger or for an event name.
+    let resolve = |i: usize| match nodes[i].0 {
+        Alias(id) => anchors.get(&id).copied().filter(|&at| nodes[at].1 <= i),
+        _ => Some(i),
+    };
+    let trigger = resolve(on)?;
+    let changes = |name: &str| matches!(name, "push" | "pull_request");
+    let mut found = false;
+    match nodes[trigger].0 {
+        Scalar(..) => found = changes(word(trigger)?),
+        MappingStart(_, None) | SequenceStart(_, None) => {
+            let map = matches!(nodes[trigger].0, MappingStart(..));
+            let mut names = children(trigger);
+            let mut seen = BTreeSet::new();
+            while let Some(i) = names.next() {
+                let name = word(if on == trigger { resolve(i)? } else { i })?;
+                if map {
+                    if !seen.insert(name) || name == "<<" {
+                        return None;
+                    }
+                    names.next()?;
+                }
+                found |= changes(name);
+            }
         }
         _ => return None,
-    };
-    Some(changes && workflow.contains_key("jobs"))
+    }
+    Some(found && keys.contains("jobs"))
+}
+
+#[test]
+fn decoded_workflow_text_has_the_same_size_limit_as_the_file() {
+    // Each two-byte escape becomes a three-byte line separator.
+    let escapes = "\\L".repeat(MAX_TEXT / 3 + 1);
+    let file = format!("on: push\njobs: {{}}\nname: \"{escapes}\"");
+    assert!(file.len() < MAX_TEXT);
+    let until = Instant::now() + Watching::default().patience;
+    assert_eq!(checks_changes(&file, until), None);
+}
+
+#[test]
+fn a_workflow_follows_an_event_alias_only_once() {
+    for (events, expected) in [
+        ("name: &n push\non: *n", Some(true)),
+        ("name: &n push\non: [*n]", Some(true)),
+        ("events: &e {pull_request: {}}\non: *e", Some(true)),
+        ("events: &e [schedule]\non: *e", Some(false)),
+        ("name: &n push\nevents: &e [*n]\non: *e", None),
+        ("events: &e [*e]\non: *e", None),
+    ] {
+        let file = format!("{events}\njobs: {{}}");
+        let until = Instant::now() + Watching::default().patience;
+        assert_eq!(checks_changes(&file, until), expected, "{events}");
+    }
 }
