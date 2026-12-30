@@ -7,6 +7,9 @@ Read these before you change anything. The project owner is "the owner".
 - **No service of the makers.** Nothing may count on a service that only the
   makers have. Every new web address or host name in a program needs its line
   and reason in `docs/addresses.txt`.
+- **Drawings first.** The layout of nearly every screen is approved and stands in
+  `docs/mockups/`. `where.md` there says which drawing shows what and what is built.
+  Look before you build or change a screen, and build what is drawn.
 - **No built-in names.** Put no agent, project, account or person's name in
   code, default data, tests or help text. Tests use `agent-a`, `agent-b` and
   the team prefix `TST`. `scripts/check-names.sh` checks for the sample names
