@@ -177,6 +177,13 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     if (!isAnswerInThisTurn(id)) restKeys()
     change(false, true)
   })
+  /** React Aria gives the focus back with the next picture. If the button went too, a window around it
+      could take the focus for itself before that, and would keep it. */
+  const giveBack = useEffectEvent(() => {
+    if (!returnTo || document.activeElement !== document.body) return
+    const to = restoreFocus({ defaultTarget: null })
+    if (to !== document.body) to?.focus()
+  })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
     if (bring) return bring()
@@ -237,7 +244,9 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
       // back at once. An answer inside of it can take away what it hangs on: `close` knows
       // that, and nobody is surprised by it then.
       queueMicrotask(() => {
-        if (!isThere()) close()
+        if (isThere()) return
+        close()
+        giveBack()
       })
     }
   }, [isOpen])
