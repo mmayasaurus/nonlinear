@@ -1,6 +1,6 @@
 //! What both `non` and a brief say of an issue, so that one thing has one name.
 
-use crate::{Handoff, IssueView};
+use crate::{ChecksIt, Handoff, IssueView, WhoChecks};
 
 /// What the files are called that an issue is said to change.
 pub const FILES: &str = "Files it changes";
@@ -28,23 +28,37 @@ pub fn retired(name: &str) -> String {
 }
 
 impl IssueView {
-    /// Who has to check the work, in a sentence. Nobody, once it is finished.
-    pub fn who_checks(&self) -> Option<&'static str> {
+    /// Who has to check the work, in a sentence, and which line of the team's setting says
+    /// so. Nobody, once it is finished.
+    pub fn who_checks(&self) -> Option<String> {
         if self.finished_at.is_some() {
             return None;
         }
+        let waits = self.status_kind == NEEDS_CHECK;
         // Where it stands comes before what its type asks for: work that nobody would
         // have had to check needs a check if a line wasn't met when it was said to be
         // done, and still does once the line is.
-        let alone = self.proof_level == "checks" && self.status_kind != NEEDS_CHECK;
-        Some(if self.owner_accepts {
-            "Only the owner can accept the work."
-        } else if !alone {
-            "Another agent has to check the work before it is done."
-        } else if self.done_means.is_empty() {
-            "Saying done finishes it, and nobody has to check it."
+        let alone = self.proof_level == "checks" && !waits;
+        let ChecksIt { who, set_for, .. } = &self.who_checks;
+        let set = format!("(set for {set_for})");
+        Some(if self.proof_level == "owner" {
+            "Only the owner can accept the work.".into()
+        } else if alone && self.done_means.is_empty() {
+            "Saying done finishes it, and nobody has to check it.".into()
+        } else if alone {
+            "Once every line is met, saying done finishes it, and nobody has to check it.".into()
+        } else if *who == WhoChecks::Nobody && self.proof_level == "agent" && !waits {
+            format!("Nobody checks this: saying done finishes it {set}.")
         } else {
-            "Once every line is met, saying done finishes it, and nobody has to check it."
+            match who.of_waiting() {
+                WhoChecks::Owner => format!("Only the owner checks this {set}."),
+                WhoChecks::AnyOther => format!("Any other agent checks this {set}."),
+                // The line says "Nobody", and this waits for a check all the same.
+                _ if *who == WhoChecks::Nobody => {
+                    "Another agent has to check the work before it is done.".into()
+                }
+                _ => format!("An agent of another kind of model checks this {set}."),
+            }
         })
     }
 }

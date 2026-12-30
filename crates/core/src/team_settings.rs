@@ -3,20 +3,22 @@
 
 use std::collections::BTreeMap;
 
-use nonlinear_wire::name_key;
-use rusqlite::{Connection, params};
+use nonlinear_wire::{WhoChecks, WhoChecksLine, name_key};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::crew::readable_name;
 use crate::edit::nobody_knows;
-use crate::edit_forms::texts;
+use crate::edit_forms::{object, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{clean_type, one_line, optional};
+use crate::proof::{EVERY_TYPE, WHOLE_TEAM};
 use crate::pulls::{forget_unlinked, is_repo_name};
 use crate::sizes::{LINE, SHORTER, at_most};
 use crate::teams::{known_kind, team_id};
-use crate::things::Thing;
-use crate::{Actor, Change, CoreError, Ctx, Field, Store, Tx};
+use crate::things::{Thing, begin};
+use crate::{Actor, Change, CoreError, Ctx, Field, Store, Tx, What};
 
 /// The kinds that Nonlinear puts issues into by itself. One status of each has to show.
 const NEEDED: [&str; 4] = ["todo", "progress", "needs_check", "done"];
@@ -81,17 +83,17 @@ fn team_column(field: Field) -> Option<&'static str> {
         Field::Name => "name",
         Field::ProofRules => "proof_rules",
         Field::Repos => "repos",
-        Field::AgentsCheck => "agents_check",
         _ => return None,
     })
 }
 
-/// Which settings on the team itself can be shared. Who may check work is a permission.
+/// Which settings on the team itself can be shared. Who checks the team's work is a
+/// permission. What is set for a type of work goes along: see `copy_settings`.
 pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
         ProofRules => true,
-        Name | AgentsCheck | Repos => false,
+        Name | WhoChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
@@ -101,7 +103,10 @@ pub(crate) fn goes_along(setting: Field) -> bool {
     }
 }
 
-pub(crate) fn copy_settings(tx: &Tx, source: i64, team: i64) -> Result<(), CoreError> {
+/// Gives a new team what another one has. Says whether who checks was set for a type of
+/// work there: those lines come along, and the ones for a project don't, because a project is
+/// one team's. The new team's own line stays the first choice.
+pub(crate) fn copy_settings(tx: &Tx, source: i64, team: i64) -> Result<bool, CoreError> {
     for &field in Field::ALL {
         if let Some(column) = team_column(field)
             && goes_along(field)
@@ -119,7 +124,13 @@ pub(crate) fn copy_settings(tx: &Tx, source: i64, team: i64) -> Result<(), CoreE
          ORDER BY position, id",
         params![source, team],
     )?;
-    Ok(())
+    let lines = tx.conn.execute(
+        "INSERT INTO who_checks(team_id, project_id, type, issues, pulls)
+         SELECT ?2, project_id, type, issues, pulls FROM who_checks
+         WHERE team_id = ?1 AND project_id = ?3 AND type <> ?4",
+        params![source, team, WHOLE_TEAM, EVERY_TYPE],
+    )?;
+    Ok(lines > 0)
 }
 
 /// What is there, written as an edit takes it.
@@ -132,7 +143,8 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::Name => team.column(conn, "name"),
         Field::ProofRules => stored("proof_rules"),
         Field::Repos => stored("repos"),
-        Field::AgentsCheck => Ok(json!(team.column(conn, "agents_check")? == json!(1))),
+        // Whoever asks for no line gets the team's own.
+        Field::WhoChecks => who_checks_line(conn, team, &json!({})),
         _ => Err(nobody_knows(team, field)),
     }
 }
@@ -143,6 +155,7 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
         Field::Name => json!(readable_name(to.as_str().unwrap_or_default())?),
         Field::ProofRules => clean_rules(to)?,
         Field::Repos => clean_repos(to)?,
+        Field::WhoChecks => clean_line(to)?,
         _ => return Ok(None),
     }))
 }
@@ -155,6 +168,9 @@ pub(crate) fn set_team(
     change: &Change,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
+    if *field == Field::WhoChecks {
+        return set_who_checks(tx, team, rule, change);
+    }
     let column = team_column(*field).ok_or_else(|| nobody_knows(team, *field))?;
     let (before, after) = (team_now(tx.conn, team, *field)?, to.clone());
     if before == after {
@@ -166,6 +182,245 @@ pub(crate) fn set_team(
     }
     let said = team.said().field(*field, before, after);
     said.save(tx, rule.event)
+}
+
+// ---- Who checks an agent's work ----
+
+/// One line of "Who checks an agent's work" as an edit writes it. Without `issues` there is
+/// no such line.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WhoLine {
+    #[serde(default)]
+    project: Option<i64>,
+    #[serde(default, rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    issues: Option<WhoChecks>,
+    #[serde(default)]
+    pulls: Option<WhoChecks>,
+}
+
+impl WhoLine {
+    fn read(written: &Value) -> Result<WhoLine, CoreError> {
+        object(written).ok_or_else(|| {
+            CoreError::Invalid(
+                "A line of who checks an agent's work is written as {\"project\": null, \
+                 \"type\": null, \"issues\": \"owner\", \"pulls\": null}."
+                    .into(),
+            )
+        })
+    }
+
+    /// The project and the type as the table names them.
+    fn place(&self) -> (i64, &str) {
+        (
+            self.project.unwrap_or(WHOLE_TEAM),
+            self.kind.as_deref().unwrap_or(EVERY_TYPE),
+        )
+    }
+
+    fn is_the_teams_own(&self) -> bool {
+        self.place() == (WHOLE_TEAM, EVERY_TYPE)
+    }
+
+    fn written(&self) -> Value {
+        json!({
+            "project": self.project,
+            "type": self.kind,
+            "issues": self.issues,
+            "pulls": self.pulls,
+        })
+    }
+}
+
+/// A line as it will be kept: its type as a type is on an issue, and `*` as no type.
+fn clean_line(written: &Value) -> Result<Value, CoreError> {
+    let mut line = WhoLine::read(written)?;
+    line.kind = clean_type(line.kind.as_deref())?.filter(|kind| kind != EVERY_TYPE);
+    // It stands in a sentence that an agent reads: "set for the type docs".
+    if let Some(kind) = &line.kind {
+        one_line(kind, "A type of work")?;
+    }
+    line.project = line.project.filter(|project| *project != WHOLE_TEAM);
+    if line.issues.is_none() && line.pulls.is_some() {
+        return Err(CoreError::Invalid(
+            "A line of who checks can't be for pull requests alone. Say who checks finished \
+             issues there too."
+                .into(),
+        ));
+    }
+    Ok(line.written())
+}
+
+/// Refuses a change whose two sides name different lines.
+pub(crate) fn names_one_line(change: &Change) -> Result<(), CoreError> {
+    let (from, to) = (WhoLine::read(&change.from)?, WhoLine::read(&change.to)?);
+    if from.place() == to.place() {
+        return Ok(());
+    }
+    Err(CoreError::Invalid(
+        "A change to who checks is about one line. Name the same project and the same type in \
+         what was there and in what should be there."
+            .into(),
+    ))
+}
+
+/// What a team has in the line that this one names, written as an edit takes it. The team's
+/// own line is always there: without a row it is the first choice.
+pub(crate) fn who_checks_line(
+    conn: &Connection,
+    team: &Thing,
+    named: &Value,
+) -> Result<Value, CoreError> {
+    let mut line = WhoLine::read(named)?;
+    let (project, kind) = line.place();
+    let found: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT issues, pulls FROM who_checks
+             WHERE team_id = ?1 AND project_id = ?2 AND type = ?3",
+            params![team.id, project, kind],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let first = line.is_the_teams_own().then_some(WhoChecks::OtherKind);
+    (line.issues, line.pulls) = match found {
+        Some((issues, pulls)) => (
+            WhoChecks::of(&issues),
+            pulls.as_deref().and_then(WhoChecks::of),
+        ),
+        None => (first, None),
+    };
+    Ok(line.written())
+}
+
+/// Sets one line, or takes it away.
+fn set_who_checks(tx: &Tx, team: &Thing, rule: &Rule, change: &Change) -> Result<(), CoreError> {
+    let line = WhoLine::read(&change.to)?;
+    let before = who_checks_line(tx.conn, team, &change.to)?;
+    if before == change.to {
+        return Ok(());
+    }
+    let (project, kind) = line.place();
+    if let Some(project) = line.project {
+        // One in the trash is refused here, in the words of every other change to it.
+        let project = Thing::find(tx.conn, &What::Project(project))?;
+        if project.team != Some(team.id) {
+            return Err(CoreError::Invalid(format!(
+                "{} isn't a project of {}, so {} can't say who checks its work.",
+                begin(&project.name),
+                team.name,
+                team.name
+            )));
+        }
+    }
+    // The first choice is what a team has without a row. So the way back from another choice
+    // leaves everything as it was before.
+    let first = line.is_the_teams_own()
+        && line.issues == Some(WhoChecks::OtherKind)
+        && line.pulls.is_none();
+    match line.issues {
+        Some(_) if first => {
+            tx.conn.execute(
+                "DELETE FROM who_checks WHERE team_id = ?1 AND project_id = ?2 AND type = ?3",
+                params![team.id, project, kind],
+            )?;
+        }
+        Some(issues) => {
+            tx.conn.execute(
+                "INSERT INTO who_checks(team_id, project_id, type, issues, pulls)
+                 VALUES(?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(team_id, project_id, type)
+                 DO UPDATE SET issues = excluded.issues, pulls = excluded.pulls",
+                params![
+                    team.id,
+                    project,
+                    kind,
+                    issues.word(),
+                    line.pulls.map(WhoChecks::word)
+                ],
+            )?;
+            let lines: i64 = tx.conn.query_row(
+                "SELECT count(*) FROM who_checks WHERE team_id = ?1 AND project_id = ?2",
+                params![team.id, project],
+                |r| r.get(0),
+            )?;
+            // The line for every type is one more.
+            if lines > TYPES as i64 + 1 {
+                return Err(CoreError::Invalid(format!(
+                    "Who checks can be set for {TYPES} types at most, in a team and in each of \
+                     its projects. Take one away first."
+                )));
+            }
+        }
+        None if line.is_the_teams_own() => {
+            return Err(CoreError::Invalid(format!(
+                "The line of {} itself is always there. Say who checks: other_kind, any_other, \
+                 owner or nobody.",
+                team.name
+            )));
+        }
+        None => {
+            tx.conn.execute(
+                "DELETE FROM who_checks WHERE team_id = ?1 AND project_id = ?2 AND type = ?3",
+                params![team.id, project, kind],
+            )?;
+        }
+    }
+    let said = team
+        .said()
+        .field(Field::WhoChecks, before, change.to.clone());
+    said.save(tx, rule.event)
+}
+
+/// The lines of every team that isn't in the trash, by the team's number: its own line
+/// first, then those for a type, then those for a project and for a type in it. A project in
+/// the trash keeps its lines, and they aren't among these until it comes back.
+pub(crate) fn who_checks_lines(
+    conn: &Connection,
+) -> Result<BTreeMap<i64, Vec<WhoChecksLine>>, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT teams.id, w.project_id, w.type, w.issues, w.pulls
+         FROM teams
+         LEFT JOIN who_checks w ON w.team_id = teams.id AND (w.project_id = 0 OR EXISTS(
+             SELECT 1 FROM projects p WHERE p.id = w.project_id AND p.trashed_at IS NULL))
+         LEFT JOIN projects p ON p.id = w.project_id
+         WHERE teams.trashed_at IS NULL
+         ORDER BY teams.id, w.project_id <> 0, p.name COLLATE NOCASE, w.project_id,
+             w.type <> '*', w.type",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut teams: BTreeMap<i64, Vec<WhoChecksLine>> = BTreeMap::new();
+    while let Some(r) = rows.next()? {
+        let lines = teams.entry(r.get(0)?).or_default();
+        let (project, kind): (Option<i64>, Option<String>) = (r.get(1)?, r.get(2)?);
+        let words: (Option<String>, Option<String>) = (r.get(3)?, r.get(4)?);
+        let line = WhoChecksLine {
+            project: project.filter(|project| *project != WHOLE_TEAM),
+            kind: kind.filter(|kind| kind != EVERY_TYPE),
+            issues: words
+                .0
+                .as_deref()
+                .and_then(WhoChecks::of)
+                .unwrap_or(WhoChecks::OtherKind),
+            pulls: words.1.as_deref().and_then(WhoChecks::of),
+        };
+        let is_own = line.project.is_none() && line.kind.is_none();
+        // A team without a line of its own has the first choice, and that comes first.
+        if lines.is_empty() && !is_own {
+            lines.push(WhoChecksLine {
+                project: None,
+                kind: None,
+                issues: WhoChecks::OtherKind,
+                pulls: None,
+            });
+        }
+        // A team without any line has one row here, with nothing in it.
+        if words.0.is_some() || is_own {
+            lines.push(line);
+        }
+    }
+    Ok(teams)
 }
 
 /// The level for each type, written as a type is on an issue.

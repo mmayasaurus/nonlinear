@@ -233,7 +233,7 @@ const RULES: &[Rule] = &[
     // ---- Teams, statuses and labels ----
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
-    rule(Kind::Team, Field::AgentsCheck, "team.agents_check", TEAMS),
+    rule(Kind::Team, Field::WhoChecks, "team.who_checks", TEAMS),
     rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
     rule(Kind::Status, Field::Name, "status.rename", TEAMS),
     rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
@@ -268,7 +268,7 @@ pub(crate) fn changed_by(event: &str) -> Option<(Kind, Field)> {
 }
 
 /// Whether a field is read to allow something to an agent or to refuse it: where it may work,
-/// whether agents check each other's work, and how much proof a team asks for, which says
+/// who checks an agent's work, and how much proof a team asks for, which says
 /// whether an agent may take a check at all. Whoever takes back an older change to one of
 /// these is asked first if the owner has changed it again since. See `edit::ruled_since`.
 ///
@@ -279,7 +279,7 @@ pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
     matches!(
         (kind, field),
         (Kind::Crew, Field::Teams)
-            | (Kind::Team, Field::AgentsCheck)
+            | (Kind::Team, Field::WhoChecks)
             | (Kind::Team, Field::ProofRules)
     )
 }

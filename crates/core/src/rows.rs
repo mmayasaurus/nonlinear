@@ -18,14 +18,16 @@ use crate::issues::{find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
+use crate::proof::who_checks_each;
 use crate::pulls::pulls_of;
 use crate::sizes::at_once;
 use crate::store::newest_event;
+use crate::team_settings::who_checks_lines;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::views::{needs_owner, owner_accepts};
 use crate::{
     Basics, ClaimView, CopyKind, CoreError, CrewView, Flag, IssueRow, LabelView, Ms, ProjectView,
-    RetiredView, Rows, RowsPage, StatusView, Store, TeamView,
+    RetiredView, Rows, RowsPage, StatusView, Store, TeamView, WhoChecks,
 };
 
 /// How long a finished issue stays among the current ones.
@@ -179,11 +181,12 @@ fn numbered_where(
                  JOIN teams ct ON ct.id = c.team_id
                  WHERE c.parent_id = i.id AND c.trashed_at IS NULL AND ct.trashed_at IS NULL";
     let open_child = open_condition("cs.kind");
+    let who_checks = who_checks_each();
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
              i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
              i.created_at, i.updated_at, i.finished_at, i.stuck_reason IS NOT NULL,
-             i.flagged_at IS NOT NULL, i.proof_level, t.proof_rules, t.agents_check,
+             i.flagged_at IS NOT NULL, i.proof_level, t.proof_rules, {who_checks},
              EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id AND closed_at IS NULL),
              (SELECT count(met_at) FROM done_means WHERE issue_id = i.id),
              (SELECT count(*) FROM done_means WHERE issue_id = i.id),
@@ -236,7 +239,9 @@ fn made(r: &Row) -> Result<Made, CoreError> {
     // It takes reading the team's rules, and only matters there.
     let owner_accepts = status_kind == NEEDS_CHECK && {
         let level = level_of(r.get(19)?, &r.get::<_, String>(20)?, kind.as_deref())?;
-        owner_accepts(&level, r.get(21)?, &status_kind)
+        let who: String = r.get(21)?;
+        let who = WhoChecks::of(&who).unwrap_or(WhoChecks::OtherKind);
+        owner_accepts(&level, who, &status_kind)
     };
     let row = IssueRow {
         id: format!("{team}-{}", r.get::<_, i64>(2)?),
@@ -398,9 +403,10 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, agents_check, repos FROM teams
+        "SELECT id, prefix, name, proof_rules, repos FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
+    let mut who_checks = who_checks_lines(conn)?;
     let mut rows = statement.query([])?;
     let mut teams = Vec::new();
     while let Some(r) = rows.next()? {
@@ -411,8 +417,8 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
             name: r.get(2)?,
             statuses: statuses.remove(&id).unwrap_or_default(),
             proof_rules: serde_json::from_str(&r.get::<_, String>(3)?)?,
-            agents_check: r.get(4)?,
-            repos: serde_json::from_str(&r.get::<_, String>(5)?)?,
+            who_checks: who_checks.remove(&id).unwrap_or_default(),
+            repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
         });
     }
     Ok(teams)

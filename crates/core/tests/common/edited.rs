@@ -9,7 +9,7 @@ use nonlinear_core::{Actor, Ctx, Field, NewLabel, ToTrash, TrashId, TrashKind, W
 use serde_json::{Value, json};
 
 use super::edits::{add, basics, change_it, drag, new_project, row, set, status, status_from};
-use super::{create, new_issue, question, row_id, seed};
+use super::{create, new_issue, question, row_id, seed, who};
 
 /// Who did it, which kind of event it is, and what can be read of it before and after.
 pub type Said<'a> = (&'a str, &'a str, &'a str, &'a str);
@@ -318,7 +318,7 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     let rules = json!({ "*": "agent", "chore": "checks", "docs": "checks" });
     let named = "everything else: agent, chore: checks, docs: checks";
     let (yes, no) = (|| json!(true), || json!(false));
-    let agents = "Agents check each other's work";
+    let agents = "Another kind of model";
     #[rustfmt::skip]
     let team = vec![
         (Field::Name, json!("Test"), json!("Tests"), "team.name", "Test", "Tests"),
@@ -326,8 +326,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "everything else: owner"),
         (Field::ProofRules, json!({ "*": "owner" }), json!({}), "team.proof_rules",
             "everything else: owner", ""),
-        (Field::AgentsCheck, yes(), no(), "team.agents_check", agents,
-            "The owner does the checks"),
+        (Field::WhoChecks, who("other_kind"), who("owner"), "team.who_checks", agents,
+            "Only me"),
         (Field::Repos, json!([]), json!(["a/b", "c/d"]), "team.repos", "", "a/b, c/d"),
     ];
     change_each(b, &What::Team("TST".into()), team, says);

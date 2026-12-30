@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use nonlinear_wire::{is_invisible, name_key};
+use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -11,7 +11,7 @@ use crate::asks::of_issue;
 use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
 use crate::issues::{area_key, find_issue, proof_level};
-use crate::proof::HAD_THE_WORK;
+use crate::proof::{HAD_THE_WORK, checks_issue};
 use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
@@ -148,11 +148,11 @@ pub(crate) fn issue_view(
     issue: i64,
     quiet_before: Ms,
 ) -> Result<IssueView, CoreError> {
-    let (mut view, touches, created_by, agents_check) = conn.query_row(
+    let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
+             i.updated_at, i.finished_at, i.stuck_by, i.proof_level
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -193,8 +193,13 @@ pub(crate) fn issue_view(
                 attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
-                own_proof_level: r.get(23)?,
+                own_proof_level: r.get(22)?,
                 owner_accepts: false,
+                who_checks: ChecksIt {
+                    who: WhoChecks::OtherKind,
+                    from: SetFor::Team,
+                    set_for: String::new(),
+                },
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -206,7 +211,7 @@ pub(crate) fn issue_view(
                 described_by: None,
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
-            Ok((view, touches, created_by, r.get::<_, bool>(22)?))
+            Ok((view, touches, created_by))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
@@ -222,7 +227,8 @@ pub(crate) fn issue_view(
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
     view.proof_level = proof_level(conn, issue)?;
-    view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
+    view.who_checks = checks_issue(conn, issue)?;
+    view.owner_accepts = owner_accepts(&view.proof_level, view.who_checks.who, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
     view.labels = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
@@ -239,10 +245,11 @@ pub(crate) fn issue_view(
 }
 
 /// Whether nobody but the owner can accept the work, by the level that applies and
-/// by whether agents do the team's checks. Where the owner does them, work that
+/// by who checks an agent's work there. Where only the owner does, work that
 /// checks alone can pass is only the owner's once it waits for someone to look.
-pub(crate) fn owner_accepts(level: &str, agents_check: bool, status_kind: &str) -> bool {
-    level == "owner" || (!agents_check && (level != "checks" || status_kind == NEEDS_CHECK))
+pub(crate) fn owner_accepts(level: &str, who: WhoChecks, status_kind: &str) -> bool {
+    let owner = who == WhoChecks::Owner;
+    level == "owner" || (owner && (level != "checks" || status_kind == NEEDS_CHECK))
 }
 
 /// Whether an issue is in review and nobody has it.

@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{
-    DAY, MINUTE, World, any_step, create, keep, listen_to_reading, new_issue, newest_event, plan,
-    question, row_id, seed,
+    AGENTS_CHECK, DAY, MINUTE, OWNER_CHECKS, World, any_step, create, keep, listen_to_reading,
+    new_issue, newest_event, plan, question, row_id, seed, who,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -487,11 +487,11 @@ fn each_flag_has_its_reason() {
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
-    seed(&b, "seed", "UPDATE teams SET agents_check = 0");
+    seed(&b, "seed", OWNER_CHECKS);
     assert_eq!(flags(&b, &id), none);
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
-    seed(&b, "seed", "UPDATE teams SET agents_check = 1");
+    seed(&b, "seed", AGENTS_CHECK);
 
     let id = b.issue("In review");
     claim(&b, &a, &id);
@@ -830,8 +830,9 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
              VALUES(5, 'orchestrator', {b}, 'The boss');
              UPDATE crew SET trashed_at = 1 WHERE id = {gone};
              UPDATE teams SET trashed_at = 1 WHERE prefix = 'BIN';
-             UPDATE teams SET agents_check = 0, repos = '[\"somebody/something\"]'
-             WHERE prefix = 'OTH';
+             UPDATE teams SET repos = '[\"somebody/something\"]' WHERE prefix = 'OTH';
+             INSERT INTO who_checks(team_id, project_id, type, issues)
+             SELECT id, 0, '*', 'owner' FROM teams WHERE prefix = 'OTH';
              UPDATE statuses SET position = 99, name = 'Later' WHERE team_id = 1 AND kind = 'backlog'",
             a = crew[1],
             b = crew[0],
@@ -854,10 +855,17 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         (other.prefix.as_str(), test.prefix.as_str()),
         ("OTH", "TST")
     );
-    assert_eq!((test.name.as_str(), test.agents_check), ("Test", true));
+    assert_eq!(test.name.as_str(), "Test");
+    assert_eq!(
+        serde_json::to_value(&test.who_checks).unwrap(),
+        json!([who("other_kind")])
+    );
     assert_eq!(test.proof_rules["*"], "agent");
     assert_eq!(test.repos, [""; 0]);
-    assert!(!other.agents_check);
+    assert_eq!(
+        serde_json::to_value(&other.who_checks).unwrap(),
+        json!([who("owner")])
+    );
     assert_eq!(other.repos, ["somebody/something"]);
     let statuses: Vec<(&str, &str, bool)> = test
         .statuses

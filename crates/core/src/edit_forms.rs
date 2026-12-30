@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::lines::Line;
 use crate::stuck::Stuck;
+use crate::team_settings::WhoLine;
 use crate::{CoreError, Field, Had, Ms};
 
 /// How much proof something can need.
@@ -227,7 +228,12 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         Field::Order => (value.is_number(), "a number"),
         Field::Position => (value.is_u64(), "a number from 0 up"),
         Field::Flagged => (flag(value).is_some(), "true or false"),
-        Field::AgentsCheck | Field::Hidden => (value.is_boolean(), "true or false"),
+        Field::Hidden => (value.is_boolean(), "true or false"),
+        Field::WhoChecks => (
+            object::<WhoLine>(value).is_some(),
+            "written as {\"project\": null, \"type\": null, \"issues\": \"owner\", \"pulls\": null}, \
+             with other_kind, any_other, owner or nobody",
+        ),
         Field::NotStuck => (
             none || value.is_string() || object::<Stuck>(value).is_some(),
             "why it is stuck, or null if it isn't",

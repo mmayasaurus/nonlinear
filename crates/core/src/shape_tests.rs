@@ -254,7 +254,7 @@ fn an_upgrade_can_build_a_table_anew() {
         1,
     );
     assert_ne!(anew, sql);
-    let columns = "id, prefix, name, next_number, proof_rules, agents_check, repos, trashed_at, \
+    let columns = "id, prefix, name, next_number, proof_rules, repos, trashed_at, \
                    emptied_at";
     let step = format!(
         "{anew};

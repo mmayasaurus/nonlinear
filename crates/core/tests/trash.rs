@@ -1865,6 +1865,8 @@ fn every_column_with_a_text_is_thought_of() {
         ("repos", "name default_branch", ""),
         ("statuses", "name", ""),
         ("teams", "name", "repos proof_rules"),
+        // A type of work is a word of the owner's.
+        ("who_checks", "type", ""),
         // A chat with a model goes with what was said in it and the files that went along.
         ("chat_files", "name sha", ""),
         ("chat_said", "failed model words", ""),
@@ -1908,6 +1910,8 @@ fn every_column_with_a_text_is_thought_of() {
              worktree",
         ),
         ("name_folders", "folder name name_key repo"),
+        // One of four words that Nonlinear knows. The line goes with its team all the same.
+        ("who_checks", "issues pulls"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
@@ -1988,6 +1992,9 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(b.store.chat_said(coming, failed).unwrap());
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
+    let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
+    let none = json!({ "project": null, "type": "docs", "issues": null, "pulls": null });
+    change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     for (table, texts, lists) in GOES {
         let count: i64 = b
             .store

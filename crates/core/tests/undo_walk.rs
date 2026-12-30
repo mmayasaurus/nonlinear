@@ -15,7 +15,7 @@ use common::edits::{
     add, all_there_is, basics, change, difference, drag, edit, edit_and_say_yes, new_project,
     remove, row, set, status, status_from,
 };
-use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step};
+use common::{LABELS, Step, World, create, new_issue, newest_event, parts, row_id, step, who};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
     ChangedSince, ChatPlace, CoreError, Edit, Field, HadIt, HistoryLine, IssueRow, LabelView,
@@ -2072,9 +2072,9 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
                     values,
                     rules,
                 };
-                let check = vec![json!(true), json!(false)];
+                let check = vec![who("other_kind"), who("owner")];
                 [
-                    of(Field::AgentsCheck, check, true),
+                    of(Field::WhoChecks, check, true),
                     of(Field::Name, names.into(), false),
                 ]
             }

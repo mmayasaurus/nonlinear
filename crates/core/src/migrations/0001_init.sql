@@ -14,7 +14,7 @@ INSERT INTO settings VALUES('safe.word', lower(hex(randomblob(16))));
 CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner chose in the window, as JSON
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
-  next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
+  next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
@@ -30,6 +30,14 @@ CREATE TABLE projects(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT 
   health TEXT, agreement TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT 'planned' CHECK(state IN ('planned','started','paused','completed','canceled')),
   priority INTEGER NOT NULL DEFAULT 0 CHECK(priority BETWEEN 0 AND 4), trashed_at INTEGER, emptied_at INTEGER) STRICT;
+-- Who checks an agent's work: other_kind (an agent of another kind of model, and any other agent if none of those is on
+-- shift), any_other, owner or nobody. project_id 0 is the whole team, and type '*' is every type. The nearest line counts:
+-- the type in this project, the project, the type in the team, the team. A team without a line of its own has other_kind.
+-- pulls is for pull requests, and none there means the same as issues. proof.rs is the one place that reads it.
+CREATE TABLE who_checks(team_id INTEGER NOT NULL REFERENCES teams, project_id INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL DEFAULT '*', issues TEXT NOT NULL CHECK(issues IN ('other_kind','any_other','owner','nobody')),
+  pulls TEXT CHECK(pulls IN ('other_kind','any_other','owner','nobody')),
+  PRIMARY KEY(team_id, project_id, type)) STRICT;
 CREATE TABLE project_roles(project_id INTEGER NOT NULL REFERENCES projects, role TEXT NOT NULL CHECK(role IN ('orchestrator')),
   crew_id INTEGER NOT NULL REFERENCES crew, shown_name TEXT, PRIMARY KEY(project_id, role)) STRICT;
 CREATE TABLE issues(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, number INTEGER NOT NULL,

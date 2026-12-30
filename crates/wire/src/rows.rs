@@ -258,10 +258,101 @@ pub struct TeamView {
     /// How much proof each type of issue needs: `checks`, `agent` or `owner`. `*`
     /// is every other type.
     pub proof_rules: BTreeMap<String, String>,
-    /// Agents check each other's work. If not, the owner does all of it.
-    pub agents_check: bool,
+    /// Who checks an agent's work. The team's own line comes first and is always there. Then
+    /// what is set for a type of work, and then for a project and for a type in it, without the
+    /// projects in the trash.
+    pub who_checks: Vec<WhoChecksLine>,
     /// The repositories that are linked to it.
     pub repos: Vec<String>,
+}
+
+/// Who checks an agent's work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum WhoChecks {
+    /// An agent of another kind of model. If none is on shift, any other agent.
+    OtherKind,
+    /// Any agent that didn't work on it.
+    AnyOther,
+    /// Only the owner.
+    Owner,
+    /// Nobody: "Done" then only means that an agent said so.
+    Nobody,
+}
+
+impl WhoChecks {
+    pub const ALL: [WhoChecks; 4] = [
+        WhoChecks::OtherKind,
+        WhoChecks::AnyOther,
+        WhoChecks::Owner,
+        WhoChecks::Nobody,
+    ];
+
+    /// As it is kept and sent.
+    pub fn word(self) -> &'static str {
+        match self {
+            WhoChecks::OtherKind => "other_kind",
+            WhoChecks::AnyOther => "any_other",
+            WhoChecks::Owner => "owner",
+            WhoChecks::Nobody => "nobody",
+        }
+    }
+
+    /// The choice that is kept under this word.
+    pub fn of(word: &str) -> Option<WhoChecks> {
+        WhoChecks::ALL.into_iter().find(|who| who.word() == word)
+    }
+
+    /// Who looks at work that waits for a check. With "Nobody" an agent's own word is enough
+    /// when it says done at the level "Another agent". What waits for a check all the same,
+    /// because it waited already or because a line of "Done means" wasn't met at the level
+    /// "Checks", goes by the first choice.
+    pub fn of_waiting(self) -> WhoChecks {
+        match self {
+            WhoChecks::Nobody => WhoChecks::OtherKind,
+            who => who,
+        }
+    }
+
+    /// What the page calls it.
+    pub fn called(self) -> &'static str {
+        match self {
+            WhoChecks::OtherKind => "Another kind of model",
+            WhoChecks::AnyOther => "Any other agent",
+            WhoChecks::Owner => "Only me",
+            WhoChecks::Nobody => "Nobody",
+        }
+    }
+}
+
+/// Which line a choice of who checks comes from. The nearest one counts, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SetFor {
+    /// The type of work in this project.
+    TypeInProject,
+    Project,
+    /// The type of work in the whole team.
+    Type,
+    /// The team. Also if it never chose: then it is `other_kind`.
+    Team,
+}
+
+/// One line of "Who checks an agent's work".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WhoChecksLine {
+    /// The number of a `ProjectView`. `null` is the whole team.
+    pub project: Option<i64>,
+    /// A type of work, as it is on an issue. `null` is every type.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    /// For finished issues.
+    pub issues: WhoChecks,
+    /// For pull requests. `null` is the same as for finished issues.
+    pub pulls: Option<WhoChecks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

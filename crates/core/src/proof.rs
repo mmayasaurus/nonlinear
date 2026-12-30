@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use nonlinear_wire::name_key;
+use nonlinear_wire::{ChecksIt, WhoChecks, name_key};
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,12 +17,12 @@ use crate::claims::{
     not_finished, status_kind, wrong_team,
 };
 use crate::edit_events::Said;
-use crate::issues::{Found, add_comment, find_issue, proof_level, touch};
+use crate::issues::{Found, add_comment, clean_type, find_issue, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
-use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to};
+use crate::teams::{Way, finishes, first_status, hand_to_checkers, move_to, team_id};
 use crate::undo_rules::events_of_step;
 use crate::views::shown;
 use crate::{
@@ -32,6 +32,23 @@ use crate::{
 
 /// How many versions a refusal lists.
 const VERSIONS_LISTED: usize = 10;
+
+/// Which line a choice of who checks comes from.
+pub use nonlinear_wire::SetFor as From;
+
+/// What somebody is to check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum What {
+    /// A finished issue.
+    Issue,
+    /// A pull request.
+    Pull,
+}
+
+/// The whole team, as a line of `who_checks` names its project.
+pub(crate) const WHOLE_TEAM: i64 = 0;
+/// Every type, as a line of `who_checks` names its type.
+pub(crate) const EVERY_TYPE: &str = "*";
 
 impl Store {
     /// Writes down what was tried, what works and what comes next. The claim
@@ -229,6 +246,11 @@ impl Store {
             // done even where the owner does the team's checks: that setting only
             // says who looks at work that needs a look.
             if level == "checks" && !unproven {
+                move_to(tx, issue.id, "done")?;
+                return Ok(Outcome::Done);
+            }
+            // With "Nobody" an agent's own word is enough, at this level alone.
+            if level == "agent" && checks_issue(tx.conn, issue.id)?.who == WhoChecks::Nobody {
                 move_to(tx, issue.id, "done")?;
                 return Ok(Outcome::Done);
             }
@@ -656,17 +678,20 @@ pub(crate) fn may_take_check(
     if proof_level(conn, issue.id)? == "owner" {
         return Err(waits_for_owner(&issue.name));
     }
-    if !agents_check(conn, issue.team)? {
-        return Err(CoreError::Invalid(format!(
-            "The owner does this team's checks, so {} waits for the owner.",
-            issue.name
-        )));
+    let checks = checks_issue(conn, issue.id)?;
+    let who = checks.who.of_waiting();
+    if who == WhoChecks::Owner {
+        return Err(CoreError::Invalid(the_owner_checks(issue, &checks, "")));
     }
     if worked_on(conn, issue.id, crew)? {
         let how = how_it_worked(conn, issue, crew)?;
         return Err(own_work(format!(
             "{how}, so somebody else has to check it. Pick something else."
         )));
+    }
+    // Any agent that didn't work on it, of whichever kind.
+    if who == WhoChecks::AnyOther {
+        return Ok(());
     }
     let worked = worked_families(conn, issue.id)?;
     let better = families_on_shift(conn, now, issue, &worked)?;
@@ -731,12 +756,128 @@ fn families_on_shift(
     Ok(families)
 }
 
-fn agents_check(conn: &Connection, team: i64) -> Result<bool, CoreError> {
-    Ok(conn.query_row(
-        "SELECT agents_check FROM teams WHERE id = ?1",
-        [team],
-        |r| r.get(0),
-    )?)
+// ---- Who checks an agent's work ----
+
+/// The nearest line of "Who checks an agent's work" for a team, a project and a type. Those
+/// are the first three values that come with the question, or what a row of `issues` has
+/// under this name. A project or a type that is `NULL` has only the lines above it.
+fn nearest(columns: &str, row: Option<&str>) -> String {
+    let of = |column: &str, value: &str| match row {
+        Some(row) => format!("{row}.{column}"),
+        None => value.to_owned(),
+    };
+    let (team, project, kind) = (
+        of("team_id", "?1"),
+        of("project_id", "?2"),
+        of("type", "?3"),
+    );
+    format!(
+        "SELECT {columns} FROM who_checks w
+         WHERE w.team_id = {team} AND w.project_id IN ({WHOLE_TEAM}, coalesce({project}, {WHOLE_TEAM}))
+           AND w.type IN ('{EVERY_TYPE}', coalesce({kind}, '{EVERY_TYPE}'))
+         ORDER BY w.project_id = {WHOLE_TEAM}, w.type = '{EVERY_TYPE}' LIMIT 1"
+    )
+}
+
+/// Who checks finished issues, as SQL for each row `i` of `issues`: the word of the choice.
+/// `rows.rs` asks so for many issues at once, and `who_checks` below is the same for one.
+pub(crate) fn who_checks_each() -> String {
+    let nearest = nearest("w.issues", Some("i"));
+    format!("coalesce(({nearest}), '{}')", WhoChecks::OtherKind.word())
+}
+
+/// The one place that decides who checks an agent's work, and which line says so. The
+/// nearest one counts: the type in this project, the project, the type in the team, the team.
+/// A team that never chose has "Another kind of model". For a pull request it is what the
+/// same line says for those, and without that the same as for finished issues.
+pub(crate) fn who_checks(
+    conn: &Connection,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+    what: What,
+) -> Result<(WhoChecks, From), CoreError> {
+    let columns =
+        format!("w.issues, w.pulls, w.project_id <> {WHOLE_TEAM}, w.type <> '{EVERY_TYPE}'");
+    let sql = nearest(&columns, None);
+    let found: Option<(String, Option<String>, bool, bool)> = conn
+        .query_row(&sql, params![team, project, kind], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()?;
+    let Some((issues, pulls, of_project, of_type)) = found else {
+        return Ok((WhoChecks::OtherKind, From::Team));
+    };
+    let word = match what {
+        What::Issue => issues,
+        What::Pull => pulls.unwrap_or(issues),
+    };
+    let who = WhoChecks::of(&word).ok_or_else(|| {
+        CoreError::Internal(format!(
+            "Nonlinear doesn't know who \"{word}\" is, in the setting for who checks an agent's \
+             work. This is a bug in Nonlinear."
+        ))
+    })?;
+    let from = match (of_project, of_type) {
+        (true, true) => From::TypeInProject,
+        (true, false) => From::Project,
+        (false, true) => From::Type,
+        (false, false) => From::Team,
+    };
+    Ok((who, from))
+}
+
+/// Who checks the work of one issue, and the line that says so in words.
+pub(crate) fn checks_issue(conn: &Connection, issue: i64) -> Result<ChecksIt, CoreError> {
+    let (team, prefix, project, name, kind): (
+        i64,
+        String,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+    ) = conn.query_row(
+        "SELECT i.team_id, t.prefix, i.project_id, p.name, i.type
+             FROM issues i JOIN teams t ON t.id = i.team_id
+             LEFT JOIN projects p ON p.id = i.project_id
+             WHERE i.id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
+    let (who, from) = who_checks(conn, team, project, kind.as_deref(), What::Issue)?;
+    let (name, kind) = (name.unwrap_or_default(), kind.unwrap_or_default());
+    let set_for = match from {
+        From::TypeInProject => format!("the type {kind} in the project {name}"),
+        From::Project => format!("the project {name}"),
+        From::Type => format!("the type {kind}"),
+        From::Team => format!("the team {prefix}"),
+    };
+    Ok(ChecksIt { who, from, set_for })
+}
+
+/// The refusal for an agent where only the owner checks, by the line that says so.
+fn the_owner_checks(issue: &Found, checks: &ChecksIt, then: &str) -> String {
+    format!(
+        "Only the owner checks {} (set for {}), so it waits for the owner.{then}",
+        issue.name, checks.set_for
+    )
+}
+
+impl Store {
+    /// Who checks an agent's work for a team, a project of it and a type of work, and which
+    /// line says so. `what` is a finished issue or a pull request.
+    pub fn who_checks(
+        &self,
+        team: &str,
+        project: Option<i64>,
+        kind: Option<&str>,
+        what: What,
+    ) -> Result<(WhoChecks, From), CoreError> {
+        let kind = clean_type(kind)?;
+        self.read(|conn| {
+            let team = team_id(conn, team)?;
+            who_checks(conn, team, project, kind.as_deref(), what)
+        })
+    }
 }
 
 fn waits_for_owner(issue: &str) -> CoreError {
@@ -745,7 +886,7 @@ fn waits_for_owner(issue: &str) -> CoreError {
 
 /// Whether no agent may check an issue with this level.
 fn only_the_owner_checks(tx: &Tx, issue: &Found, level: &str) -> Result<bool, CoreError> {
-    Ok(level == "owner" || !agents_check(tx.conn, issue.team)?)
+    Ok(level == "owner" || checks_issue(tx.conn, issue.id)?.who == WhoChecks::Owner)
 }
 
 fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
@@ -783,9 +924,11 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     // family rule is not asked again: a check once started is kept, whoever
     // signs on later.
     if holds && only_the_owner_checks(tx, issue, level)? {
-        return Err(CoreError::Forbidden(format!(
-            "The owner does this team's checks, so {} waits for the owner. {LET_IT_GO}",
-            issue.name
+        let checks = checks_issue(tx.conn, issue.id)?;
+        return Err(CoreError::Forbidden(the_owner_checks(
+            issue,
+            &checks,
+            &format!(" {LET_IT_GO}"),
         )));
     }
     // With nobody on it, what a claim would be refused for comes first, so that

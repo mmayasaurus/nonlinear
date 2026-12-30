@@ -495,6 +495,8 @@ fn changed_since(
     let mut back = match field {
         Field::Order => json!(place_in_words(conn, thing.id)?),
         Field::Teams => json!(teams_in_words(conn, &thing)?),
+        // The line that it was about.
+        Field::WhoChecks => crate::team_settings::who_checks_line(conn, &thing, &was)?,
         _ => now(conn, &thing, field)?,
     };
     let (by, at) = who_changed(conn, [event, at], &thing, field)?;

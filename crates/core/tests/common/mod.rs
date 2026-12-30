@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     ChatFind, CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts,
-    RepoSeen, SeenPull, What,
+    RepoSeen, SeenPull, What, WhoChecks,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -23,6 +23,20 @@ use rusqlite::types::Value;
 use serde_json::json;
 
 pub const MINUTE: i64 = 60_000;
+
+/// Only the owner checks an agent's work, in every team, written into the table by hand.
+pub const OWNER_CHECKS: &str = "INSERT INTO who_checks(team_id, project_id, type, issues)
+    SELECT id, 0, '*', 'owner' FROM teams WHERE true
+    ON CONFLICT(team_id, project_id, type) DO UPDATE SET issues = excluded.issues";
+/// And an agent of another kind of model again, as at first.
+pub const AGENTS_CHECK: &str = "INSERT INTO who_checks(team_id, project_id, type, issues)
+    SELECT id, 0, '*', 'other_kind' FROM teams WHERE true
+    ON CONFLICT(team_id, project_id, type) DO UPDATE SET issues = excluded.issues";
+
+/// A team's own line of who checks an agent's work, as an edit writes it.
+pub fn who(issues: &str) -> serde_json::Value {
+    json!({ "project": null, "type": null, "issues": issues, "pulls": null })
+}
 pub const DAY: i64 = 24 * 60 * MINUTE;
 
 /// A few cases here, or as many as the night asks for. Failures stay in the log.
@@ -413,7 +427,10 @@ const LATER: &[&str] = &[
     "UPDATE comments SET trashed_at = 5 WHERE issue_id = {issue}",
     "UPDATE attachments SET trashed_at = 5 WHERE issue_id = {issue}",
     "UPDATE labels SET trashed_at = 5 WHERE id = {crew}",
-    "UPDATE teams SET agents_check = 1 - agents_check",
+    "INSERT INTO who_checks(team_id, project_id, type, issues)
+     SELECT id, 0, '*', 'owner' FROM teams WHERE true
+     ON CONFLICT(team_id, project_id, type)
+     DO UPDATE SET issues = iif(issues = 'owner', 'other_kind', 'owner')",
     "UPDATE teams SET proof_rules = '{\"*\":\"owner\"}' WHERE prefix = 'OTH'",
 ];
 
@@ -700,9 +717,13 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
             (issue, Field::DoneMeans, json!(from), json!(lines))
         }
         12 => {
-            let agents = team.agents_check;
+            let now = team.who_checks[0].issues;
+            let to = match now {
+                WhoChecks::Owner => "other_kind",
+                _ => "owner",
+            };
             let team = What::Team(team.prefix.clone());
-            (team, Field::AgentsCheck, json!(agents), json!(!agents))
+            (team, Field::WhoChecks, who(now.word()), who(to))
         }
         13 => {
             let rules = json!({ "*": level.unwrap_or(&"agent") });

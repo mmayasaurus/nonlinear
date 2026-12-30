@@ -76,7 +76,7 @@ mod people;
 mod prefs;
 mod project_lines;
 mod projects;
-mod proof;
+pub mod proof;
 mod pull_ids;
 mod pull_moves;
 mod pull_text;
@@ -168,6 +168,8 @@ pub use nonlinear_wire::{
     ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
     TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
+// Who checks an agent's work. What it is asked for is `proof::What`.
+pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};
 // Chats with AI models.
 pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,

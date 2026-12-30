@@ -8,9 +8,9 @@ use std::thread;
 use common::asked::{lines_after, undo, undo_anyway};
 use common::bin::{empty, trash};
 use common::edits::{agent_in, basics, change_it, nothing_changes, status};
-use common::{create, led_by, link, new_issue, newest_event, seed};
+use common::{create, led_by, link, new_issue, newest_event, seed, who};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, Field, NewLabel, Part, TeamView, TrashKind, What};
+use nonlinear_core::{CoreError, Field, NewLabel, Part, TeamView, TrashKind, What, WhoChecks};
 use serde_json::json;
 
 fn team(b: &Bench, prefix: &str) -> TeamView {
@@ -125,9 +125,9 @@ fn repositories_people_and_rights_never_do() {
     change_it(
         &b,
         What::Team("TST".into()),
-        Field::AgentsCheck,
-        json!(true),
-        json!(false),
+        Field::WhoChecks,
+        who("other_kind"),
+        who("owner"),
     )
     .unwrap();
     let mut outside = new_issue("Outside words");
@@ -145,7 +145,9 @@ fn repositories_people_and_rights_never_do() {
     let new = team(&b, "TSU");
     assert!(new.statuses.iter().any(|s| s.name == "Soon"));
     assert!(new.repos.is_empty());
-    assert!(new.agents_check); // The usual setting of a new team.
+    // The usual setting of a new team.
+    assert_eq!(new.who_checks.len(), 1);
+    assert_eq!(new.who_checks[0].issues, WhoChecks::OtherKind);
     let mut issue = new_issue("First");
     issue.team = Some(new.prefix);
     assert_eq!(create(&b, issue), "TSU-1");

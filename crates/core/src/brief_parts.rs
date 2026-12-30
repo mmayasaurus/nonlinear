@@ -330,7 +330,8 @@ impl About<'_> {
     fn done_means(&self) -> Vec<Entry> {
         let none = "No \"done means\" lines are written.";
         let none = self.view.done_means.is_empty().then_some(none);
-        let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
+        let checks = self.view.who_checks();
+        let first: Vec<&str> = none.into_iter().chain(checks.as_deref()).collect();
         let first = (!first.is_empty()).then(|| first.join(" "));
         // Once for all the lines, which have the line for outside each.
         let by = self.view.done_means.iter().map(|line| {

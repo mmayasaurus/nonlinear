@@ -13,7 +13,7 @@ use common::edits::{
     add, agent_in, all_there_is, basics, change, change_it, column, difference, drag, edit,
     events_after, invalid, kinds, left, new_project, nothing_changes, remove, row, set, status,
 };
-use common::{create, new_issue, newest_event, row_number, seed};
+use common::{create, new_issue, newest_event, row_number, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     ChangedSince, CoreError, Ctx, Edit, Field, HadIt, NewLabel, SignOn, TrashId, TrashKind, Tx,
@@ -1930,12 +1930,9 @@ fn rulings(b: &Bench) -> Vec<Ruled> {
         ),
         (
             What::Team("TST".into()),
-            Field::AgentsCheck,
-            [json!(true), json!(false), json!(true)],
-            [
-                "The owner does the checks",
-                "Agents check each other's work",
-            ],
+            Field::WhoChecks,
+            [who("other_kind"), who("owner"), who("other_kind")],
+            ["Only me", "Another kind of model"],
         ),
         // How much proof is needed: "owner" keeps every agent from taking a check.
         (

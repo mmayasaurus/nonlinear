@@ -371,6 +371,7 @@ pub fn all_there_is(b: &Bench) -> Value {
     let mut all = json!({});
     for (name, without, order) in [
         ("teams", &[][..], "id"),
+        ("who_checks", &[], "team_id, project_id, type"),
         ("statuses", &[], "id"),
         ("crew", &[], "id"),
         ("crew_teams", &[], "crew_id, team_id"),

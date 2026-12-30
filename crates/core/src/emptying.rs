@@ -910,6 +910,15 @@ const BLANK: &[(TrashKind, &str)] = &[
         "DELETE FROM project_labels WHERE project_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        // Who checks its work. A type of work is a word of the owner's.
+        TrashKind::Project,
+        "DELETE FROM who_checks WHERE project_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Team,
+        "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
         TrashKind::Label,
         "UPDATE labels SET name = '', grp = NULL, color = NULL, pick_one = 0, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)

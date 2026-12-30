@@ -174,8 +174,16 @@ fields! {
     // ---- Teams, statuses and labels ----
     /// The level for each type of issue, as in `TeamView`.
     ProofRules: "setting for how much proof is needed",
-    /// `true` or `false`.
-    AgentsCheck: "setting for who checks",
+    /// One line of "Who checks an agent's work", written as
+    /// `{"project": 3, "type": "docs", "issues": "owner", "pulls": null}`. `project` is the
+    /// number of a `ProjectView`, and `null` is the whole team. `type` is a type of work,
+    /// and `null` is every type. `issues` is `other_kind`, `any_other`, `owner` or `nobody`.
+    /// `pulls` is the same for pull requests, and `null` there is the same as `issues`.
+    ///
+    /// `from` and `to` name the same line. With `"issues": null` there is no such line, and
+    /// the next one counts: so `to` takes a line away, and `from` adds one. The team's own
+    /// line is always there.
+    WhoChecks: "setting for who checks",
     /// A list of repositories.
     Repos: "list of repositories",
     /// `true` or `false`.

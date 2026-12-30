@@ -4,7 +4,20 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GoneFile, Ms, NameFolder, PullView};
+use crate::{GoneFile, Ms, NameFolder, PullView, SetFor, WhoChecks};
+
+/// Who checks an agent's work on one issue. It counts at the level "Another agent", and for
+/// work that waits for a check at the level "Checks". At the level "You" it is the owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChecksIt {
+    pub who: WhoChecks,
+    /// The nearest line that says so.
+    pub from: SetFor,
+    /// That line in words, as they follow "set for": `the team TST`, `the project Website`,
+    /// `the type docs`, or `the type docs in the project Website`.
+    pub set_for: String,
+}
 
 /// Everything about one issue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,9 +60,11 @@ pub struct IssueView {
     pub proof_level: String,
     /// The level that was chosen for this issue. None if its team's rules decide.
     pub own_proof_level: Option<String>,
-    /// Nobody but the owner can accept the work, by that level or because the owner
-    /// does this team's checks.
+    /// Nobody but the owner can accept the work, by that level or because only the owner
+    /// checks an agent's work here.
     pub owner_accepts: bool,
+    /// Who checks an agent's work on this issue, and which line of its team's setting says so.
+    pub who_checks: ChecksIt,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the

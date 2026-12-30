@@ -142,7 +142,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "team.proof_rules" | "team.who_checks" => (&[Part::Teams], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -210,9 +210,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,
         ),
-        "project.put_back" | "project.trash" => {
-            (&[Part::Trash, Part::Projects, Part::Brain], Others::None)
-        }
+        // A team shows who checks the work of each of its projects that isn't in the trash.
+        "project.put_back" | "project.trash" => (
+            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            Others::None,
+        ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
         "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
@@ -247,7 +249,7 @@ const SINCE: &str = "
             WHEN 'crew.rename' THEN after ->> 'crew'
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
-            WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
