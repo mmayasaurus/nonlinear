@@ -96,6 +96,8 @@
     h1 {
       font-size: 28px;
       line-height: 1.2;
+      /* It has the focus where nothing is to be typed, so that VoiceOver begins there. */
+      outline: none;
     }
   }
   .start-text {
