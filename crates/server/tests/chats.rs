@@ -806,6 +806,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::GoOn { .. }
                     | ChatOp::AskAgain { .. } => "starts",
                     ChatOp::Models => "asks",
+                    // Starts one of the owner's own models, and sends it nothing. The tests
+                    // in `talk_splash.rs` see that no other call starts one.
+                    ChatOp::MacStart { .. } => "starts a model",
+                    // Asks a program for its version, and how it is doing.
+                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -813,7 +818,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Model { .. }
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
-                    | ChatOp::WhoWorks => "nothing",
+                    | ChatOp::WhoWorks
+                    | ChatOp::MacPick { .. }
+                    | ChatOp::MacAdd { .. }
+                    | ChatOp::MacChange { .. }
+                    | ChatOp::MacStop { .. }
+                    | ChatOp::MacBefore { .. }
+                    | ChatOp::MacKey { .. } => "nothing",
                 },
             },
         }
@@ -821,15 +832,21 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let (s, page, fake) = talking();
     let mut starts = Vec::new();
     let mut asks = Vec::new();
+    let mut sent = 0;
     for op in common::window_ops::window_ops("word") {
-        let index = common::window_ops::window_place(&op);
         let op = Op::Window(op);
         let may = kind(&op);
+        let name = match &op {
+            Op::Window(WindowOp::Chats(op)) => common::window_ops::call_name(op),
+            other => format!("{other:?}"),
+        };
         if may == "starts" && !fake.begun().is_empty() {
             // Stop a quiet program so each start is seen by itself.
             if !fake.sent().is_empty() {
                 ended(&s, 1).await;
             }
+            // Until the answer was there, nothing more has gone out.
+            assert_eq!(fake.sent().len(), sent, "before {op:?}");
             s.call(&page, chats(json!({"stop":{"chat":1}}))).await.ok();
         }
         let before = (fake.begun().len(), fake.sent().len(), fake.looks());
@@ -838,24 +855,30 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
         match may {
             "starts" => {
                 answer.ok();
-                starts.push(index);
+                starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
+                // The page has its answer as soon as the words are saved. They go out after that.
+                until(|| fake.sent().len() > before.1 || !sends).await;
+                let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
                     (before.0 + 1, before.1 + usize::from(sends), before.2),
                     "{op:?}"
                 );
+                sent = after.1;
             }
             "asks" => {
                 answer.ok();
-                asks.push(index);
+                asks.push(name);
                 assert_eq!(after, (before.0, before.1, before.2 + 1));
             }
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    assert_eq!(starts, [58, 59, 60, 61]);
-    assert_eq!(asks, [55]);
+    ended(&s, 1).await;
+    assert_eq!(fake.sent().len(), sent, "after the last one");
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(asks, ["models"]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {
