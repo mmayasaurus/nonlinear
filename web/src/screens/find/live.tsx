@@ -52,9 +52,11 @@ export function LiveSearch() {
   // A line of the shared brain that is for no project stands on no page, so it opens in its place.
   const isFolded = (hit: Hit) => isFact(hit) && leadsTo(hit, isBuilt) === undefined
   const [unfolded, setUnfolded] = useKept<string | null>('unfolded', null)
-  const page = useLook(unfolded === null ? undefined : { window: { brain: { project: null, before: Number(unfolded) + 1, limit: 1 } } }, { parts: ['brain'] })
+  // With other words it can be gone from the list. Then nothing of it is read out any more.
+  const isListed = last.hits.some((hit) => hit.id === unfolded && isFolded(hit))
+  const page = useLook(unfolded === null || !isListed ? undefined : { window: { brain: { project: null, before: Number(unfolded) + 1, limit: 1 } } }, { parts: ['brain'] })
   const fact = page?.answer?.lines[0]
-  const whole = unfolded === null ? undefined : {
+  const whole = unfolded === null || !isListed ? undefined : {
     id: unfolded,
     text: String(fact?.id) === unfolded ? fact?.text : undefined,
     problem: page?.problem ?? (page?.answer && String(fact?.id) !== unfolded ? 'It isn’t in the shared brain any more.' : undefined),

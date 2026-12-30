@@ -205,6 +205,7 @@ function Line({ hit, words, crew, lineKey, isBackRef, folds, whole }: LineProps)
   const { kind, row, where, snippet, at, outside, reported } = hit
   const who = whoOf(hit)
   const said = where ?? saidBy(hit)
+  const isOpen = whole?.text !== undefined || whole?.problem !== undefined
   const flag = row && !finishes(row.status_kind) ? row.flags[0] : undefined
   return (
     <>
@@ -239,7 +240,7 @@ function Line({ hit, words, crew, lineKey, isBackRef, folds, whole }: LineProps)
         )}
       </span>
       <span className="search-when"><When at={at} /></span>
-      {folds && <span className="search-folds" data-open={whole !== undefined || undefined}><Icon name="chevron" size={14} label={whole ? 'Enter shows less of it' : 'Enter shows all of it'} /></span>}
+      {folds && <span className="search-folds" data-open={isOpen || undefined}><Icon name="chevron" size={14} label={isOpen ? 'Enter shows less of it' : 'Enter shows all of it'} /></span>}
     </>
   )
 }
