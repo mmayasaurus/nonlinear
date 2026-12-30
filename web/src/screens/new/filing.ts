@@ -318,17 +318,23 @@ export class NewIssues {
     address: '/new',
     takes: ({ name, sha }) => {
       const before = this.#awaiting.get(id)
+      const comes = () => {
+        const draft = this.draft(id)
+        // The same contents can go along under two names.
+        if (!draft.files.some((one) => one.sha === sha && one.name === name)) this.change({ ...draft, files: [...draft.files, { sha, name }] })
+        return undefined
+      }
       // Whoever wrote there threw it away since, or another window has filed it. With the file
-      // alone it would be a draft that nobody wrote.
-      if (before && !isNothing(before.known) && isNothing(this.#textsOf(id))) {
+      // alone it would be a draft that nobody wrote. What stood there goes in more than one step,
+      // so without its title it may be on the way out.
+      if (before && !isNothing(before.known) && (this.#textsOf(id).title === '' && before.known.title !== '' || isNothing(this.#textsOf(id)))) {
         return this.#filedSoon(before.known, before.since).then((its) => {
-          throw new Error(its === undefined ? 'The draft that it was for isn’t there any more.' : `${its} was filed meanwhile. Attach it there.`)
+          if (its !== undefined) throw new Error(`${its} was filed meanwhile. Attach it there.`)
+          if (isNothing(this.#textsOf(id))) throw new Error('The draft that it was for isn’t there any more.')
+          return comes()
         })
       }
-      const draft = this.draft(id)
-      // The same contents can go along under two names.
-      if (!draft.files.some((one) => one.sha === sha && one.name === name)) this.change({ ...draft, files: [...draft.files, { sha, name }] })
-      return undefined
+      return comes()
     },
   })
 
@@ -496,7 +502,8 @@ export class NewIssues {
     }
     for (const [id, one] of this.#awaiting) {
       const now = this.#textsOf(id)
-      if (!isNothing(now)) one.known = now
+      // By its title the filed issue is found, so that is kept when the rest goes a step later.
+      if (!isNothing(now)) one.known = { ...now, title: now.title === '' ? one.known.title : now.title }
     }
     // The last part of a draft can get to the server after this page did.
     for (const { id, texts, isFromBefore } of this.#mayBeFiled.values()) {
