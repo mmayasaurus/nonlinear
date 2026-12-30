@@ -583,15 +583,17 @@ test.describe('⌘Z', () => {
     await (await read).finished()
     await expect(heading(page, 'Dye it twice')).toBeVisible()
     await nonlinear.stop()
-    // The first read breaks, the next waits. Everything else comes as usual.
-    const retry = await hold(page, owner)
+    // The first read breaks, the next ones wait, also that of the key. Everything else comes as usual.
+    const retry = await hold(page, owner, { times: Infinity })
     await breaks(page, owner)
     await nonlinear.startAgain({ folder: before })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await retry.isHeld()
     await undo(page)
-    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('There is no answer to this yet.')
+    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('Nonlinear didn’t say in time which change was the last one.')
+    // An answer after that comes too late to take anything back.
     retry.go('on')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
   })
 
   test('after going back to a backup no old number counts: what this window changed there goes first, and what isn’t on the page is asked about', async ({ nonlinear, openWindow }) => {
