@@ -120,6 +120,7 @@ mod undo;
 mod undo_ends;
 mod undo_rules;
 mod views;
+mod waits_for_me;
 
 pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
@@ -164,9 +165,9 @@ pub use nonlinear_wire::{
     Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
     Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
-    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift,
-    ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
-    TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
+    PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
+    Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId,
+    TrashItem, TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
 pub use nonlinear_wire::{
     AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
@@ -196,3 +197,4 @@ pub use tokens::{
     Answer, FilePart, MOST_IN_ONE, Mark, TokenFolder, Used, is_a_models_name, is_a_runs_name,
 };
 pub use troubles::Trouble;
+pub use waits_for_me::holds;

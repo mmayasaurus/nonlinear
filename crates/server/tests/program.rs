@@ -125,6 +125,11 @@ impl Drop for Running {
     }
 }
 
+/// The server's answer as `non` prints it. The order of its parts means nothing.
+fn told(asked: &Output) -> Value {
+    serde_json::from_slice(&asked.stdout).unwrap()
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
@@ -357,7 +362,7 @@ fn the_owner_can_ask_from_the_command_line() {
     let team = json!({ "add_team": { "prefix": "TST", "name": "Test" } });
     let added = place.owner(&team);
     assert!(added.status.success(), "{}", text(&added.stderr));
-    assert_eq!(text(&added.stdout), "{\"ok\":1,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 1, "notice": null }));
     let twice = place.owner(&team);
     assert_eq!(twice.status.code(), Some(1));
     let refused: Value = serde_json::from_slice(&twice.stdout).unwrap();
@@ -367,6 +372,14 @@ fn the_owner_can_ask_from_the_command_line() {
             .unwrap()
             .contains("already used")
     );
+
+    // The terminal shows the escape, but whoever reads the JSON gets the exact name.
+    let kind = "a\u{200b}b\u{1}\u{fe0f} 1\u{fe0f}\u{20e3}";
+    let bad = place.owner(&json!({"add_status": {"team": "TST", "name": "new", "kind": kind}}));
+    let reply: Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert!(reply["message"].as_str().unwrap().contains(kind));
+    assert!(text(&bad.stdout).contains(r"a\u200bb\u0001\ufe0f"));
+    assert!(text(&bad.stdout).contains("1\u{fe0f}\u{20e3}"));
 
     // It sends the owner's calls and nothing else.
     for call in [
@@ -519,10 +532,10 @@ fn a_call_for_a_copied_folder_never_reaches_the_original() {
     // The original never heard of it, and with a server of its own the copy
     // takes the same call.
     let added = original.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
     let _own = copied.start();
     let added = copied.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
 }
 
 /// The same with hard links: the files have a second name and are no copies, the
@@ -579,7 +592,12 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     server.signal("-KILL");
     server.ends_with();
     let (port, folder) = (there.port, there.folder);
+    let answer = json!({"ok": "a\u{200b}b", "more": {"size": 1.5}});
+    let body = answer.to_string();
     let (_, hears) = listens(port, move |asked| {
+        if asked.starts_with("POST ") {
+            return body.clone();
+        }
         let asked = asked.to_lowercase();
         let mut lines = asked.lines();
         let challenge = lines.find_map(|line| line.strip_prefix("nonlinear-challenge: "));
@@ -592,16 +610,21 @@ fn a_call_for_a_copy_made_with_hard_links_goes_nowhere() {
     // It would have got the key if there were no such copy.
     drop(copied);
     assert_eq!(FolderId::of(&original.data).unwrap(), folder);
-    original.owner(&add("CPY"));
+    let asked = original.owner(&add("CPY"));
     let heard: Vec<String> = hears.try_iter().collect();
     let key = fs::read_to_string(original.data.join("owner.key")).unwrap();
     assert_eq!(heard.len(), 2, "{heard:?}");
     assert!(heard[1].contains(&key));
 
+    // A server of another version can say more than we know. A program gets all of it.
+    let printed: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    assert_eq!(printed, answer);
+    assert!(text(&asked.stdout).contains(r"a\u200bb"));
+
     // And the original is as it was.
     let _server = original.start();
     let added = original.owner(&add("CPY"));
-    assert_eq!(text(&added.stdout), "{\"ok\":2,\"notice\":null}\n");
+    assert_eq!(told(&added), json!({ "ok": 2, "notice": null }));
 }
 
 // ---- With a page for a browser ----

@@ -7,7 +7,7 @@ use std::os::unix::fs::MetadataExt;
 
 use rusqlite::Connection;
 
-use super::{about, free_bytes, free_space, in_megabytes, needed_on_each, temporary_folder};
+use super::{about, free_bytes, free_space, needed_on_each, temporary_folder};
 
 #[test]
 fn free_bytes_works_with_signed_and_unsigned_block_sizes() {
@@ -35,11 +35,26 @@ fn sizes_are_rounded_up_as_the_mac_counts() {
     for (bytes, said) in rounded {
         assert_eq!(about(bytes), said, "{bytes}");
     }
-    assert_eq!(in_megabytes(999_999_999), "999 MB");
-    assert_eq!(in_megabytes(63_900_000_000), "63 GB");
     // However large the number is.
     about(u64::MAX);
-    in_megabytes(u64::MAX);
+}
+
+#[test]
+fn a_shortfall_never_reads_as_enough_room() {
+    for (needed, wants, has) in [
+        (200_000_000, "200 MB", "199.9 MB"),
+        (1_000_000_000, "1 GB", "999.9 MB"),
+        (2_000_000_000, "2 GB", "1.9 GB"),
+    ] {
+        let room = super::NoRoom {
+            needed,
+            free: needed - 1,
+            disk: super::OF_THE_DATA,
+        };
+        let why = room.refusal().to_string();
+        assert!(why.contains(&format!("needs about {wants}")), "{why}");
+        assert!(why.contains(&format!("there is only {has}.")), "{why}");
+    }
 }
 
 /// The new database is there twice on the way: among the temporary files, and in the log.

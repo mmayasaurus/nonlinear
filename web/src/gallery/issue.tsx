@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
+import { draftAfter, restAfter, type Draft, type Drafting } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -72,14 +72,18 @@ interface OneIssueProps {
   onLook?: (look: Look) => void
   /** What stands around the page. Without it that is the gallery's own window. */
   around?: (page: ReactNode) => ReactNode
+  /** What planning adds to it. It writes into the same drafts. */
+  planning?: (writing: Pick<Drafting, 'drafts' | 'write' | 'putAway'>) => IssuePageProps['planning']
+  /** Which of the made-up issues it is. */
+  sample?: string
 }
 const noLook = () => undefined
 
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
-  const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
+export function OneIssue({ onLook = noLook, around, planning, sample: begins = samples[first] ? first : 'page' }: OneIssueProps) {
+  const [show, setShow] = useState<string | null>(begins)
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
   /** The agent heard the answer: the event `gallery-agent-hears`. Another one passed on an
@@ -126,8 +130,13 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     window.addEventListener('gallery-agent-hears', onHears)
     window.addEventListener('gallery-answer-passed-on', onPassedOn)
     const madeUp: MadeUp = {
+      // This one, `off` and `show` are on the page before the test goes on. Else a key that comes right
+      // after a change still finds the page as it was. A test can also write into the page that is just
+      // going, or press Enter while the page still thinks that Nonlinear answers.
       change: (by) => {
-        change(by)
+        flushSync(() => {
+          change(by)
+        })
       },
       answers: (now) => {
         how.current = now
@@ -143,8 +152,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
-      // These two are on the page before the test goes on. Else it can write into the page that
-      // is just going, or press Enter while the page still thinks that Nonlinear answers.
       off: (why) => {
         flushSync(() => {
           setOff(why ?? undefined)
@@ -200,6 +207,18 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     )
   }
   const flags = flagsOf[show ?? ''] ?? []
+  const drafting: Pick<Drafting, 'drafts' | 'write' | 'putAway'> = {
+    drafts,
+    write: (name, text) => {
+      setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? '', text } }))
+    },
+    putAway: (name, sent) => {
+      setDrafts((now) => {
+        const left = draftAfter(now[name], sent)
+        return left ? { ...now, [name]: left } : without(now, name)
+      })
+    },
+  }
   const props: IssuePageProps = {
     issue,
     flags,
@@ -219,23 +238,14 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     off,
     found: found.filter(({ id, title }) => `${id} ${title}`.toLowerCase().includes(typed.toLowerCase())),
     writing: {
-      drafts,
+      ...drafting,
       saving,
       unsaved: Object.entries(ops).flatMap(([place, op]) => {
         const state = saving[place]?.state
         return state === undefined || state === 'saved' ? [] : [{ op, needsYou: state === 'refused' }]
       }),
-      write: (name, text) => {
-        setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? '', text } }))
-      },
       writeOver: (name, text, shown) => {
         setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? shown, text } }))
-      },
-      putAway: (name, sent) => {
-        setDrafts((now) => {
-          const left = draftAfter(now[name], sent)
-          return left ? { ...now, [name]: left } : without(now, name)
-        })
       },
       takeOut: (name, sent) => {
         setDrafts((now) => {
@@ -350,7 +360,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       setTwo(null)
     },
   }
-  if (around) return around(<IssuePage {...props} />)
+  if (around) return around(<IssuePage {...props} planning={planning?.(drafting)} />)
   return (
     <LinksProvider
       openLink={(address) => {

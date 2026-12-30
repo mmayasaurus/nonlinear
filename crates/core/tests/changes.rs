@@ -994,14 +994,14 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let elsewhere = || {
         let (sha, _) = b.store.save_blob(&ctx(0), &b"a key"[..]).unwrap();
         // A folder can be called anything, and stays in its line.
-        let from = Some("/tmp/a\n\u{202e}b/a key.txt");
+        let from = Some("/tmp/a\n\u{202e}\u{200b}\u{ad}\u{feff}\u{3164}b/a key.txt");
         done(
             b.store
                 .attach_from(&ctx(0), two, "notes.txt", &sha, from)
                 .unwrap(),
         );
     };
-    let line = "notes.txt (from /tmp/a\u{fffd}\u{fffd}b/a key.txt)";
+    let line = "notes.txt (from /tmp/a������b/a key.txt)";
     says(&elsewhere, &[("agent-a", "attachment.add", "", line)]);
     let shot = Some(ProofFile {
         id: 1,

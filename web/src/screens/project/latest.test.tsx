@@ -1,0 +1,33 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+import type { ProjectUpdate } from '../planning/made-of.ts'
+import { Update } from './latest.tsx'
+
+const base: ProjectUpdate = {
+  id: 1,
+  health: 'on_track',
+  text: 'Everything holds.',
+  drafted_by: 'owner',
+  published_by: 'owner',
+  at: Date.UTC(2026, 11, 16, 12),
+  facts: { from: Date.UTC(2026, 11, 7, 12), to: Date.UTC(2026, 11, 16, 12), done: [], added: [], canceled: [], sent_back: [], stuck: [], waits_for_owner: [], worked: 0 },
+  late_steps: [{ id: 2, name: 'The import', due_on: '2026-12-13', due_by: 'day', all: 16, done: 12 }],
+}
+
+test('a published "On track" update keeps the late steps that stood beside it', () => {
+  const html = renderToStaticMarkup(
+    <Update today="2026-12-23" isPlanned={false} update={base} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,
+  )
+  expect(html).toContain('On track')
+  expect(html).toContain('The step <strong>The import</strong> was due on December 13, and 4 of its 16 issues are still open.')
+  expect(html).not.toContain('Both will stand in the update.')
+})
+
+test('late steps don’t stand beside "At risk" or "Off track"', () => {
+  for (const health of ['at_risk', 'off_track'] as const) {
+    const html = renderToStaticMarkup(
+      <Update today="2026-12-23" isPlanned={false} update={{ ...base, health }} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,
+    )
+    expect(html).not.toContain('was due on December 13')
+  }
+})

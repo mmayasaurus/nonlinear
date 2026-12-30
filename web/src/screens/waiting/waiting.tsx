@@ -21,11 +21,12 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { Lost } from './lost.tsx'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -38,6 +39,8 @@ export interface AboutIssue {
 }
 
 export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+  /** The same count the agents get, even while the list is still coming in. */
+  summary: WaitingOnYou | undefined
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
@@ -78,8 +81,7 @@ export function Waiting(props: WaitingProps) {
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
   const shown = all.find(({ key }) => key === isOpen)
-  const count = countWaiting(asks, checks)
-  const since = waitingSince(asks, checks)
+  const since = props.knowsAll ? waitingSince(asks, checks) : undefined
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
   const unsaved = useUnsaved()
@@ -119,9 +121,24 @@ export function Waiting(props: WaitingProps) {
   /** For a check: finished anew it still waits, and else the next one comes. */
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
-  if (all.length === 0) {
+  const { summary } = props
+  const empty = all.length === 0 && props.knowsAll && summary?.waiting === 0
+  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty && since === undefined))
+    ? <HowMany summary={summary} since={since} />
+    : undefined
+
+  if (all.length === 0 && !empty) {
     return (
-      <Screen title="Waiting on you">
+      <Screen title="Waiting on you" sub={sub}>
+        {lost}
+        <div aria-busy="true" />
+      </Screen>
+    )
+  }
+
+  if (empty) {
+    return (
+      <Screen title="Waiting on you" sub={sub}>
         {lost}
         <Quiet>
           <Empty icon="check" color="done" title="Nothing waits for you" actions={<Button href={props.boardHref}>Go to the board</Button>}>
@@ -139,7 +156,7 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
+    <Screen title="Waiting on you" sub={sub}>
       {lost}
       <Panes>
         <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
@@ -161,9 +178,21 @@ const titles: Record<WaitingKind, string> = {
   over: 'Over',
 }
 
-function HowMany({ count, since }: { count: number; since: number | undefined }) {
+function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | undefined }) {
+  const { waiting: count, held_agents: agents, waits_for_me: limit } = summary
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
+  if (limit !== null && count >= limit) {
+    const held = agents === 0
+      ? 'No agent is working.'
+      : agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
+    const waits = count === 1 ? '1 thing waits' : `${String(count)} things wait`
+    const why = limit === 0
+      ? `${count === 0 ? '' : `${waits} for you. `}New work is paused.`
+      : `No new work while ${waits} for you.`
+    return `${why} Work that has begun goes on. ${held}`
+  }
   if (count === 0) return 'Nothing needs you now'
+  if (since === undefined) return count === 1 ? '1 thing' : `${String(count)} things`
   return count === 1 ? `1 thing, since ${day}` : `${String(count)} things, the oldest since ${day}`
 }
 

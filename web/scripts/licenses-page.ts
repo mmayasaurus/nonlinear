@@ -179,7 +179,7 @@ function page(ours: string, entries: Entry[], rust: string): string {
   // Texts that are for the same packages stand below one line.
   const lines = new Map<string, string[]>()
   for (const { text, names, notes } of entries) {
-    const line = [...names].sort().join(', ')
+    const line = [...names].sort((one, other) => one.localeCompare(other, 'en')).join(', ')
     const below = [...notes].map((note) => `<p>${escaped(note)}</p>\n`).join('')
     lines.set(line, [...(lines.get(line) ?? []), `${below}<pre>${escaped(text)}</pre>`])
   }
