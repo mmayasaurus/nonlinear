@@ -331,6 +331,80 @@ fn another_look_changes_an_old_link_without_moving_the_issue() {
     );
 }
 
+/// Whether the finishing word was there from the beginning or came later is the same to the issue.
+#[test]
+fn a_finishing_word_that_comes_later_counts_like_one_from_the_start() {
+    for word in ["Part of", "Related to", "Skip"] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let (free, has) = (b.issue("Nobody has it"), b.issue("Somebody has it"));
+        claim(&b, &a, &has);
+        let begins = later(&b);
+        let mut one = pull(1, "a-branch", begins);
+        one.title = format!("{word} {free} and {has}");
+        assert_eq!(look(&b, slice::from_ref(&one)), [], "{word}");
+        one.title = format!("Fixes {free} and {has}");
+        assert_eq!(
+            look(&b, &[now(&one, Open, begins + 1)]),
+            [
+                followed(&free, 1, "todo", "review"),
+                followed(&has, 1, "progress", "review"),
+            ],
+            "{word}"
+        );
+        assert!(b.store.view_issue(&has).unwrap().claim.is_some());
+        assert_eq!(look(&b, &[now(&one, Open, begins + 2)]), [], "{word}");
+        // Closed without a merge, both go back to where they were.
+        assert_eq!(
+            look(&b, &[now(&one, Closed, begins + 3)]),
+            [
+                followed(&free, 1, "review", "todo"),
+                followed(&has, 1, "review", "progress"),
+            ],
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn a_finishing_word_that_comes_later_moves_nothing_that_it_couldnt_from_the_start() {
+    let b = bench();
+    let id = b.issue("One");
+    let begins = later(&b);
+    let mut one = pull(1, "a-branch", begins);
+    one.title = format!("Part of {id}");
+    let fixes = |one: &SeenPull| SeenPull {
+        title: format!("Fixes {id}"),
+        ..one.clone()
+    };
+    // A draft waits until it is ready.
+    look(&b, &[now(&one, Draft, begins)]);
+    assert_eq!(look(&b, &[now(&fixes(&one), Draft, begins + 1)]), []);
+    assert_eq!(
+        look(&b, &[now(&fixes(&one), Open, begins + 2)]),
+        [followed(&id, 1, "todo", "review")]
+    );
+    // One of a stranger is only shown until it is merged.
+    set_status(&b, &id, "todo");
+    let begins = later(&b);
+    let mut two = pull(2, "a-branch", begins);
+    two.title.clone_from(&one.title);
+    two.from = Some("another/copy".into());
+    look(&b, slice::from_ref(&two));
+    assert_eq!(look(&b, &[now(&fixes(&two), Open, begins + 1)]), []);
+    // What somebody chose for the issue since it was opened stays, and a finished one too.
+    for (number, chosen) in [(3, "progress"), (4, "done")] {
+        let begins = later(&b);
+        let mut pull = pull(number, "a-branch", begins);
+        pull.title.clone_from(&one.title);
+        look(&b, slice::from_ref(&pull));
+        b.clock.advance(2000);
+        set_status(&b, &id, chosen);
+        assert_eq!(look(&b, &[now(&fixes(&pull), Open, begins + 2)]), []);
+        assert_eq!(status(&b, &id), chosen);
+    }
+}
+
 #[test]
 fn two_looks_at_new_words_tell_it_once() {
     let b = bench();

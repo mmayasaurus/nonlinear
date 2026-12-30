@@ -965,23 +965,20 @@ impl Pull<'_> {
             let missed = tie.now == finishes && self.missed_merge(tx.conn, repo, issue)?;
             say(event, Some(issue), what, missed && tie.by_hand)?;
             told = true;
-            // Reading different words alone is no change of state. In particular,
-            // dropping a finishing link must not let an older merge end a claim.
             if missed || late || self.is_old {
                 continue;
             }
-            if tie.before.is_none() && tie.now == finishes {
+            // Whether it said from the beginning that it finishes the issue is all the same, and
+            // one that first counts at close never put the issue in review. Weaker words alone
+            // move nothing: dropping a finishing link must not let an older merge end a claim.
+            if tie.now == finishes && tie.before != finishes {
                 changes.push((issue, None, Some(self.now.counts(tx.conn, issue)?)));
-            } else if let Some(old) = &self.was {
-                if tie.before == finishes && tie.now.is_none() {
-                    changes.push((issue, Some(old.now.counts(tx.conn, issue)?), None));
+            } else if let Some(old) = self.was.as_ref().filter(|_| tie.before == finishes) {
+                let was = Some(old.now.counts(tx.conn, issue)?);
+                if tie.now.is_none() {
+                    changes.push((issue, was, None));
                 } else if tie.now == finishes && self.state_changed() {
-                    // A pull that first counts at close never put the issue in review.
-                    let was = (tie.before == finishes)
-                        .then(|| old.now.counts(tx.conn, issue))
-                        .transpose()?;
-                    let is = self.now.counts(tx.conn, issue)?;
-                    changes.push((issue, was, Some(is)));
+                    changes.push((issue, was, Some(self.now.counts(tx.conn, issue)?)));
                 }
             }
         }
