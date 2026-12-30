@@ -300,6 +300,7 @@ function found(account: AccountView, looks: boolean): FoundProgram {
 }
 
 function Agent({ onNext, ...shared }: Shared) {
+  const go = useGo()
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   // That asks the programs themselves, so it can take a few seconds.
@@ -337,6 +338,14 @@ function Agent({ onNext, ...shared }: Shared) {
           if (text !== undefined) putAway('agent', text)
           if (linkNon) link()
           onNext('agent', 'over')
+          // Nothing else says how it begins to work, and this screen doesn't come again.
+          toast({
+            text: `${agent.name} is in the crew, but doesn’t work yet.`,
+            note: 'Its menu under Crew and accounts has “Show how to sign on”: a text to paste into a new session.',
+            icon: 'crew',
+            action: { name: 'Go there', onPress: () => { go.to('/crew') } },
+            stays: true,
+          })
         })
       }}
       onLater={() => {

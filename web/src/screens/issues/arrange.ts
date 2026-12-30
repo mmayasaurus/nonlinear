@@ -258,6 +258,8 @@ function inOrder(sortBy: View['sortBy'], statusRank: (row: IssueRow) => Rank): C
     priority: (one, other) => urgency(one.priority) - urgency(other.priority),
     updated: (one, other) => other.updated_at - one.updated_at,
     created: (one, other) => other.created_at - one.created_at,
+    // The number goes on where two came in the same moment.
+    oldest: (one, other) => one.created_at - other.created_at || byId(one, other),
     due: (one, other) => {
       const [a, b] = [one.due_on ?? '9999', other.due_on ?? '9999']
       return a === b ? 0 : a < b ? -1 : 1

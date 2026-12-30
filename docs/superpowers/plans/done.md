@@ -55,7 +55,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/17 | begun | #89, #107, #111, #192, #204 | First start, Preferences and Backups work with real data. First start doesn't detect iCloud Drive, same-disk folders or where `non` is linked; linking `non` in Preferences and asking before closing a backup window wait on pull request 209, which is open. |
 | 1b/18 | finished | #66, #86, #116, #131, #163 | |
 | 1b/18b | begun | #68, #86, #117, #191, #204 | Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
-| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, `AGENTS.md` doesn't say how agents find work with `non`, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
+| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
 
 ## Practice, the phone, GitHub, and make it yours
 

@@ -23,7 +23,7 @@ interface DisplayProps {
 }
 
 const sortNames: Record<SortBy, string> = {
-  hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', due: 'Due', title: 'Title', in_status: 'Longest in status',
+  hand: 'By hand', priority: 'Priority', updated: 'Last changed', created: 'Newest', oldest: 'Oldest', due: 'Due', title: 'Title', in_status: 'Longest in status',
 }
 const showNames: Record<Show, string> = {
   number: 'Number', priority: 'Priority', who: 'Who has it', labels: 'Labels', due: 'Due', done_means: 'Done means', files: 'Files', comments: 'Comments',

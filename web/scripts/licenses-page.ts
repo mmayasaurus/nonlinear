@@ -150,7 +150,7 @@ export function make(lists: Lists): { page: string; problems: string[] } {
     const path = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(part)?.[0]
     if (path !== undefined) {
       packages.add(path)
-      if (/^LICENSE(?:_|$)/.test(basename(part))) add(read(join(lists.web, part)), part.slice('node_modules/'.length))
+      if (/^LICENSE(?:_|$)/.test(basename(part))) add(read(join(lists.web, part)), part.replace(/^.*node_modules\//, ''))
     } else if (FONT.test(part)) fonts.set(dirname(part), part)
     else addCopied(part)
   }

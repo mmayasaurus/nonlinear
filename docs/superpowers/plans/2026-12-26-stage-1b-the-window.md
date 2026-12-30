@@ -689,12 +689,12 @@ From here on there is work in the database that must not be lost.
   - Each stage is a project, with its goal as the description. Each task is an issue of it. "Done means" comes from what the task tests and what it ends with, one line for each. "Is blocked by" comes from what a task or a stage waits for.
   - What only the owner can decide in a plan becomes a question to the owner on the issue that needs it first, with the plan's own recommendation as one of the answers.
   - Nonlinear's open work from GitHub's issues, and what the notes of 1a and 1b call "later", comes along in the same way. Close those on GitHub, with a link to nowhere private.
-  - **The projects come first, and the owner makes them,** because only the owner can: about fifteen, with "New project" in the window. The dry run writes the list of names and goals to copy from. The script finds each one by its exact name, in the test copy as in the real one, and if one is missing it names it and stops before it adds anything.
+  - **The projects come first, and the owner makes them,** because only the owner can: 45 today. `--projects` prints the list, and the owner pastes it into "Add a project" and presses the button. [The first day](../../notes/the-first-day.md) says each step. The script finds each one by its exact name, in the test copy as in the real one, and if one is missing it names it and stops before it adds anything.
   - **The script works as one of the crew,** never as the owner: an agent of the owner's choosing that is on shift. So the issues and questions are that agent's, it may edit them because it filed them, and `non ask` takes them (the owner can't ask themselves something).
   - A small script reads the plans and calls `non create`, `non edit` and `non ask`, nothing else. It has a dry run that only prints. It says which line of which plan an issue comes from, and running it again adds nothing twice. **It is run in a test copy first,** and the owner looks at the board there before it runs in the real one.
   - From then on the issue is what counts for the state of a task, and the plan for how it is done. `README.md` in that folder says so.
 - [ ] **Step 6: Put a backup back** into another folder on the same day, and compare.
-- [ ] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
+- [x] **Step 7: `AGENTS.md`:** how an agent finds its work with `non`, and that the real folder is only ever touched through it.
 - [ ] **The guide:** the articles for the screens of this stage are Task 6 of [the guide](2026-12-29-the-guide.md). They are written from Task 19 on, so that the "?" in each screen's top bar has something to say at the first real use, or right after it. From then on a screen brings its article when it is built.
 - [ ] **Step 8: Commit.** `git commit -m "core, docs: close the first version of the tables and use Nonlinear for its own work"`
 
