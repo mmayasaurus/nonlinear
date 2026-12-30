@@ -139,17 +139,20 @@ impl Store {
         })
     }
 
+    /// Only a new change may stop a running model. A saved reply stays the same.
     pub fn mac_model_change(
         &self,
         ctx: &Ctx,
         id: i64,
         change: &MacModelChange,
-    ) -> Result<(), CoreError> {
+    ) -> Result<bool, CoreError> {
         owner_only(ctx)?;
+        let mut changed = false;
         self.write(ctx, "mac_model_change", &(id, change), |tx| {
             let was = one(tx.conn, id)?;
-            let set = |column: &str, value: &dyn rusqlite::ToSql| {
+            let mut set = |column: &str, value: &dyn rusqlite::ToSql| {
                 let sql = format!("UPDATE mac_models SET {column} = ?1 WHERE id = ?2");
+                changed = true;
                 tx.conn.execute(&sql, params![value, id])
             };
             match change {
@@ -189,7 +192,8 @@ impl Store {
                 }
             }
             said_of(tx, "mac_model.change", id)
-        })
+        })?;
+        Ok(changed)
     }
 
     /// Notes where the owner said that a program is. Nothing: where it usually is.
@@ -198,9 +202,10 @@ impl Store {
         ctx: &Ctx,
         engine: i64,
         at: Option<&Path>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<bool, CoreError> {
         owner_only(ctx)?;
         let checked = at.map(path_text).transpose();
+        let mut changed = false;
         self.write(ctx, "mac_engine_at", &(engine, at), |tx| {
             let at = checked?;
             let was = engine_there(tx.conn, engine)?;
@@ -209,10 +214,12 @@ impl Store {
             }
             let sql = "UPDATE mac_engines SET address = ?1 WHERE id = ?2";
             tx.conn.execute(sql, params![at, engine])?;
+            changed = true;
             // The name is Nonlinear's own for a program that it starts itself.
             let about = json!({ "engine": was.name });
             tx.event("mac_engine.change", None, Value::Null, about)
-        })
+        })?;
+        Ok(changed)
     }
 
     /// Notes how long a start took. Nothing that anybody decided, so the history has no line.

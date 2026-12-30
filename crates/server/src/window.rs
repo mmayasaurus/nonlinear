@@ -73,6 +73,14 @@ pub(crate) async fn answer(
     let app = Arc::clone(app);
     match op {
         WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
+            let by = ctx.clone();
+            let previous = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::previous(app, &by, &ChatOp::MacPick { engine, what })
+            })
+            .await?;
+            if let Some(reply) = previous {
+                return Ok(reply);
+            }
             let why = at_the_store(Arc::clone(&app), move |app| {
                 own_calls::why(app, engine, what)
             })
@@ -89,13 +97,15 @@ pub(crate) async fn answer(
                 }))
             })
             .await?;
-            let Some(path) = path.as_str().map(PathBuf::from) else {
-                return Ok(Value::Null);
+            let reply = if let Some(path) = path.as_str().map(PathBuf::from) {
+                at_the_store(known, move |app| {
+                    Ok(json!(own_calls::picked(app, engine, what, &path)?))
+                })
+                .await?
+            } else {
+                Value::Null
             };
-            at_the_store(known, move |app| {
-                Ok(json!(own_calls::picked(app, engine, what, &path)?))
-            })
-            .await
+            Ok(own_calls::remember(&app, &ctx, reply))
         }
         WindowOp::Chats(op @ (ChatOp::MacAdd { .. } | ChatOp::MacChange { .. })) => {
             let (asks, by) = (op.clone(), ctx.clone());

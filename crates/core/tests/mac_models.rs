@@ -219,8 +219,8 @@ fn only_the_owner_sets_any_of_it() {
     };
     refused(b.store.mac_model_add(&agent, &new).map(drop));
     let away = MacModelChange::Away(true);
-    refused(b.store.mac_model_change(&agent, 1, &away));
-    refused(b.store.mac_engine_at(&agent, 1, None));
+    refused(b.store.mac_model_change(&agent, 1, &away).map(drop));
+    refused(b.store.mac_engine_at(&agent, 1, None).map(drop));
 }
 
 #[test]
@@ -308,13 +308,22 @@ fn repeating_an_approved_start_saves_it_only_once() {
         start: tuning(json!({ "internet": true })),
         opens,
     };
-    b.store
-        .mac_model_change(&ctx, id, &change(vec!["may use the internet".into()]))
-        .unwrap();
+    assert!(
+        b.store
+            .mac_model_change(&ctx, id, &change(vec!["may use the internet".into()]))
+            .unwrap()
+    );
     let before = last_events(&b.store, 2);
     // On a repeat, the internet is already open.
-    b.store
-        .mac_model_change(&ctx, id, &change(Vec::new()))
-        .unwrap();
+    assert!(
+        !b.store
+            .mac_model_change(&ctx, id, &change(Vec::new()))
+            .unwrap()
+    );
+    assert!(
+        !b.store
+            .mac_model_change(&owner_ctx(), id, &change(Vec::new()))
+            .unwrap()
+    );
     assert_eq!(last_events(&b.store, 2), before);
 }

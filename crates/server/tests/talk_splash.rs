@@ -1036,6 +1036,20 @@ fn the_page_never_gets_a_path_and_never_sends_one() {
 }
 
 #[test]
+fn the_same_request_to_pick_a_folder_opens_only_one_window() {
+    let b = bench();
+    b.mac(Some(b.home.path().join("model-a")), None, false);
+    let op = json!({"window":{"chats":{"mac_pick":{"engine":1,"what":"folder"}}}});
+    let body = b.s.call_as_json(&op);
+    let pick = || b.s.page_sends("POST /v1/call", &body).ok();
+    let first = pick();
+    assert_eq!(first["name"], "model-a");
+    let asked = b.s.desk.asked().len();
+    assert_eq!(pick(), first);
+    assert_eq!(b.s.desk.asked().len(), asked);
+}
+
+#[test]
 fn a_model_is_put_away_and_the_program_can_be_somewhere_else() {
     let b = bench();
     let model = b.add("model-a");

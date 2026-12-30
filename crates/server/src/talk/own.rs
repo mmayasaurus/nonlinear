@@ -20,7 +20,7 @@ use http_body_util::BodyExt;
 use nonlinear_core::{ChatToRun, CoreError, MacEngine, MacModel, Store};
 use nonlinear_wire::{
     ChatFile, ChatPlace, ChatSetting, ChatState, ChatWait, MODELS_AT_ONCE, MORE, MacWarning,
-    ModelView, OwnUse, RunsWhere, SaidBy, SaidState,
+    ModelView, OwnUse, RunsWhere, SaidBy, SaidState, quoted_from,
 };
 use serde_json::{Map, Value};
 use tokio::sync::watch;
@@ -59,6 +59,8 @@ pub(crate) struct Own {
     engines: Vec<Arc<dyn Engine>>,
     pub(crate) runs: Runs,
     pub(crate) setting: Mutex<()>,
+    /// A pick is good only in this server. Its name and settings stay out of receipts.
+    pub(crate) replies: Mutex<BTreeMap<uuid::Uuid, Value>>,
     line: Arc<Line>,
     /// Which form a model answered in, or nothing if it has none of the three. A model that
     /// isn't here hasn't been asked yet.
@@ -80,6 +82,7 @@ impl Own {
             engines,
             runs: Runs::default(),
             setting: Mutex::new(()),
+            replies: Mutex::default(),
             line: Arc::default(),
             forms: Mutex::default(),
             chats: Mutex::default(),
@@ -434,6 +437,7 @@ struct Answer {
 enum Ended {
     /// Somebody pressed Stop, or nobody listens any more.
     Stopped,
+    Longest,
     /// It broke off, and nobody can say more.
     BrokeOff,
     /// In words for the owner.
@@ -465,6 +469,7 @@ impl Answer {
         runtime.shutdown_background();
         self.said.answer.send(match ended {
             Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
+            Err(Ended::Longest) => Heard::Stopped(LONGEST),
             Err(Ended::BrokeOff) => Heard::Ended(None),
             Err(Ended::Says(says)) => Heard::Problem(says),
             Err(Ended::Tool(name)) => Heard::Tool(name),
@@ -497,8 +502,11 @@ impl Answer {
             .turn(|before| self.now(ChatState::Waits(ChatWait::Turn { before })))
             .await;
         self.now(ChatState::Writes);
-        let question = self.question(&**engine, &model)?;
-        for form in self.own.forms_to_try(&**engine, &model) {
+        let mut shorter = Vec::new();
+        let mut question = self.question(&**engine, &model, &mut shorter)?;
+        let forms = self.own.forms_to_try(&**engine, &model);
+        let mut forms = forms.into_iter().peekable();
+        while let Some(&form) = forms.peek() {
             let body = form.body(&question);
             let asked = reach::send(&reach, Method::POST, form.path(), Some(&body)).await;
             let answer = asked.map_err(|error| match error {
@@ -518,10 +526,23 @@ impl Answer {
             let said = timeout(LAST, reach::whole(answer)).await;
             let said = said.unwrap_or_default();
             let said: Value = serde_json::from_slice(&said).unwrap_or_default();
+            // Only a clear refusal before an answer permits another try. A smaller model
+            // may have room for the conversation only without the old files.
+            if !shorter.is_empty()
+                && (status == 413
+                    || matches!(status, 400 | 422)
+                        && said["error"]["code"] == "context_length_exceeded")
+            {
+                for (index, turn) in shorter.drain(..) {
+                    question.turns[index] = turn;
+                }
+                continue;
+            }
             // An engine that doesn't have a form says that there is no such page. No model has
             // seen the message then, so the next form is no second sending.
             let has_no_such_model = said["error"]["code"] == "model_not_found";
             if matches!(status, 404 | 405 | 501) && !has_no_such_model {
+                forms.next();
                 continue;
             }
             return Err(Ended::Says(refused(&model.engine.name, status, &said)));
@@ -613,17 +634,30 @@ impl Answer {
         }
         match end {
             Some(End::Whole) => Ok(()),
-            Some(End::Longest) => Err(Ended::Says(LONGEST.into())),
+            Some(End::Longest) => Err(Ended::Longest),
             Some(End::Broken(Some(says))) => Err(Ended::Says(short(&says))),
             // It ended without saying that it was done.
             Some(End::Broken(None)) | None => Err(Ended::BrokeOff),
         }
     }
 
-    fn question(&self, engine: &dyn Engine, model: &MacModel) -> Result<Question, Ended> {
+    fn question(
+        &self,
+        engine: &dyn Engine,
+        model: &MacModel,
+        shorter: &mut Vec<(usize, Turn)>,
+    ) -> Result<Question, Ended> {
         let app = self.app()?;
-        let mut turns = so_far(&app.store, self.said.answer.chat, self.said.before)?;
-        turns.push(turn(&app.store, true, &self.said.words, &self.said.files)?);
+        let mut turns = so_far(&app.store, self.said.answer.chat, self.said.before, shorter)?;
+        let mut current = Turn {
+            is_owner: true,
+            words: self.said.words.clone(),
+            pictures: Vec::new(),
+        };
+        for file in &self.said.files {
+            attach(&app.store, &mut current, file)?;
+        }
+        turns.push(current);
         Ok(Question {
             model: match &model.model {
                 nonlinear_core::ModelAt::Named(name) => Some(name.clone()),
@@ -667,7 +701,12 @@ fn fields(
 
 /// Everything that was said in a chat before this message, the oldest first. Lines of
 /// Nonlinear's own aren't among it, and neither is what still waits.
-fn so_far(store: &Store, chat: i64, before: i64) -> Result<Vec<Turn>, Ended> {
+fn so_far(
+    store: &Store,
+    chat: i64,
+    before: i64,
+    shorter: &mut Vec<(usize, Turn)>,
+) -> Result<Vec<Turn>, Ended> {
     let mut before = Some(before);
     let mut pages = Vec::new();
     loop {
@@ -689,45 +728,65 @@ fn so_far(store: &Store, chat: i64, before: i64) -> Result<Vec<Turn>, Ended> {
         if said.words.trim().is_empty() && said.files.is_empty() {
             continue;
         }
-        turns.push(turn(store, is_owner, &said.words, &said.files)?);
+        let mut turn = Turn {
+            is_owner,
+            words: said.words,
+            pictures: Vec::new(),
+        };
+        if !said.files.is_empty() {
+            let mut names = turn.clone();
+            let mut sent = false;
+            for file in said.files {
+                let name = quoted_from(
+                    &format!("A file was here that this model can't read: {}", file.name),
+                    true,
+                );
+                append(&mut names, &name);
+                if attach(store, &mut turn, &file).is_ok() {
+                    sent = true;
+                } else {
+                    append(&mut turn, &name);
+                }
+            }
+            if sent {
+                shorter.push((turns.len(), names));
+            }
+        }
+        turns.push(turn);
     }
     Ok(turns)
 }
 
-/// One message with its files. A text goes along as words, and a picture as a picture.
-fn turn(store: &Store, is_owner: bool, words: &str, files: &[ChatFile]) -> Result<Turn, Ended> {
-    let mut turn = Turn {
-        is_owner,
-        words: words.to_owned(),
-        pictures: Vec::new(),
-    };
-    for file in files {
-        let (_, sha) = store.chat_file(file.id)?;
-        let bytes = read(&store.blob_path(&sha)?, &file.name)?;
-        if let Some(kind) = picture(&bytes) {
-            turn.pictures.push(Picture {
-                kind,
-                base64: STANDARD.encode(&bytes),
-            });
-            continue;
-        }
-        let text = String::from_utf8(bytes)
-            .ok()
-            .filter(|text| !text.contains('\0'));
-        let text = text.ok_or_else(|| {
-            Ended::Says(format!(
-                "\"{}\" is neither a text nor a picture that a model can look at. Send the \
-                 message again without it.",
-                file.name
-            ))
-        })?;
-        if !turn.words.is_empty() {
-            turn.words.push_str("\n\n");
-        }
-        turn.words
-            .push_str(&format!("The file \"{}\":\n{text}", file.name));
+fn append(turn: &mut Turn, text: &str) {
+    if !turn.words.is_empty() {
+        turn.words.push_str("\n\n");
     }
-    Ok(turn)
+    turn.words.push_str(text);
+}
+
+/// Nothing is added until the whole file is known to be readable.
+fn attach(store: &Store, turn: &mut Turn, file: &ChatFile) -> Result<(), Ended> {
+    let (_, sha) = store.chat_file(file.id)?;
+    let bytes = read(&store.blob_path(&sha)?, &file.name)?;
+    if let Some(kind) = picture(&bytes) {
+        turn.pictures.push(Picture {
+            kind,
+            base64: STANDARD.encode(&bytes),
+        });
+        return Ok(());
+    }
+    let text = String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'));
+    let text = text.ok_or_else(|| {
+        Ended::Says(format!(
+            "\"{}\" is neither a text nor a picture that a model can look at. Send the \
+             message again without it.",
+            file.name
+        ))
+    })?;
+    append(turn, &format!("The file \"{}\":\n{text}", file.name));
+    Ok(())
 }
 
 fn read(path: &Path, name: &str) -> Result<Vec<u8>, Ended> {

@@ -80,6 +80,7 @@ struct Answer {
     words: String,
     letters: usize,
     ending: Option<SaidState>,
+    note: Option<&'static str>,
     refused: bool,
     // While say has the program in hand, it isn't in running.
     sending: Option<nonlinear_wire::WhichAccount>,
@@ -744,7 +745,7 @@ fn changed(app: &App, chat: i64) {
 }
 
 fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
-    let (id, end, last) = {
+    let (id, end, last, note) = {
         let mut book = app.talks.book();
         let Some(answer) = book.answers.get_mut(&chat) else {
             return Ok(());
@@ -753,9 +754,14 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
             Some((_, at)) => answer.words[*at..].to_owned(),
             None => String::new(),
         };
-        (answer.id, answer.ending.get_or_insert(end).clone(), last)
+        (
+            answer.id,
+            answer.ending.get_or_insert(end).clone(),
+            last,
+            answer.note,
+        )
     };
-    app.store.chat_said_with_last(id, end, last)?;
+    app.store.chat_said_with_last(id, end, last, note)?;
     let mut book = app.talks.book();
     book.save_failed = false;
     if let Some(answer) = book.answers.remove(&chat) {
@@ -1127,6 +1133,7 @@ impl Answer {
             words: String::new(),
             letters: 0,
             ending: None,
+            note: None,
             refused: false,
             sending: None,
             stopping: None,
@@ -1383,7 +1390,7 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                     a.append(&mut words);
                     return true;
                 }
-                Heard::TurnEnded => {
+                Heard::TurnEnded | Heard::Stopped(_) => {
                     let _ = ack.try_send(true);
                 }
                 Heard::Ended(_) | Heard::Problem(_) | Heard::Tool(_) => {
@@ -1460,6 +1467,12 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
             SaidState::Failed("The answer is too long. Ask for a shorter one.".into())
         }
         Heard::TurnEnded => SaidState::Whole,
+        Heard::Stopped(why) => {
+            if let Some(answer) = book.answers.get_mut(&chat) {
+                answer.note = Some(why);
+            }
+            SaidState::Stopped
+        }
         Heard::Ended(None) => SaidState::Stopped,
         Heard::Ended(Some(_)) => SaidState::Failed(FAILED.into()),
         Heard::Problem(says) => SaidState::Failed(says),

@@ -429,11 +429,35 @@ fn an_answer_that_breaks_off_is_never_whole() {
     b.answers(200, &(upto(3) + more + &all[3..].concat()));
     let whole = ("Some words".to_owned(), SaidState::Whole);
     assert_eq!(b.hears(chat, "Hello?"), whole);
-    // One that was cut at its longest says so, and can go on.
+}
+
+#[test]
+fn at_its_longest_an_answer_stops_and_goes_on_from_there() {
+    let b = bench();
+    let chat = b.chat();
+    let all = events(Form::Chat, &["Some ", "words"]);
     let longest = r#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#;
-    b.answers(200, &format!("{}{longest}\n\n", upto(4)));
-    let why = failed(b.hears(chat, "Hello?"));
-    assert!(why.contains("as long as it may be"), "{why}");
+    b.answers(200, &format!("{}{longest}\n\n", all[..4].concat()));
+    b.say(chat, "Hello?");
+    until("the end of the answer", || {
+        !matches!(b.last(chat).1, SaidState::Waits | SaidState::Coming)
+    });
+    let said = b.s.store.chat(chat, None).unwrap().said;
+    assert_eq!(said[1].state, SaidState::Stopped);
+    assert_eq!(said[1].words, "Some words");
+    assert_eq!(said[2].by, SaidBy::Note);
+    assert!(said[2].words.contains("as long as it may be"));
+    b.played.unset("answer");
+    b.ask(json!({ "go_on": { "chat": chat } }));
+    until("the rest of the answer", || b.last(chat) == whole());
+    assert_eq!(
+        b.played.asked()[1]["body"]["messages"],
+        json!([
+            {"role":"user","content":"Hello?"},
+            {"role":"assistant","content":"Some words"},
+            {"role":"user","content":"Go on."}
+        ])
+    );
 }
 
 #[test]
@@ -542,6 +566,87 @@ fn a_text_and_a_picture_go_along_and_anything_else_is_said() {
         why.starts_with("\"a.zip\" is neither a text nor a picture"),
         "{why}"
     );
+    assert_eq!(b.hears(chat, "Without it."), whole());
+    let asked = b.played.asked();
+    let messages = asked.last().unwrap()["body"]["messages"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        messages.last().unwrap()["content"],
+        format!(
+            "Look.\n\n{}\n\nWithout it.",
+            nonlinear_wire::quoted_from("A file was here that this model can't read: a.zip", true)
+        )
+    );
+}
+
+#[test]
+fn old_files_that_are_gone_or_unreadable_do_not_hold_up_the_next_message() {
+    let b = bench();
+    let chat = b.chat();
+    let save = |bytes: &[u8]| b.s.store.save_blob(&owner_ctx(), bytes).unwrap().0;
+    let gone = save(b"old words");
+    let broken = save(b"readable");
+    let files = json!([
+        { "name": "a.txt", "sha": gone },
+        { "name": "b.txt", "sha": save(b"keep this") },
+        { "name": "c.txt", "sha": broken }
+    ]);
+    b.ask(json!({ "say": { "chat": chat, "words": "Look.", "files": files } }));
+    until("the first answer", || b.last(chat) == whole());
+    fs::rename(
+        b.s.store.blob_path(&gone).unwrap(),
+        b.home.path().join("gone"),
+    )
+    .unwrap();
+    fs::write(b.s.store.blob_path(&broken).unwrap(), b"broken\0!").unwrap();
+    assert_eq!(b.hears(chat, "Next."), whole());
+    let asked = b.played.asked();
+    assert_eq!(
+        asked[1]["body"]["messages"][0]["content"],
+        format!(
+            "Look.\n\n{}\n\nThe file \"b.txt\":\nkeep this\n\n{}",
+            nonlinear_wire::quoted_from("A file was here that this model can't read: a.txt", true),
+            nonlinear_wire::quoted_from("A file was here that this model can't read: c.txt", true)
+        )
+    );
+}
+
+#[test]
+fn an_old_file_that_no_longer_fits_is_named_in_its_place() {
+    let b = bench();
+    let chat = b.chat();
+    let (sha, _) =
+        b.s.store
+            .save_blob(&owner_ctx(), &[b'x'; 2048][..])
+            .unwrap();
+    let files = json!([{ "name": "long.txt", "sha": sha }]);
+    let send = || b.ask(json!({ "say": { "chat": chat, "words": "Look.", "files": files } }));
+    send();
+    until("the first answer", || b.last(chat) == whole());
+    b.played.set("small", "");
+    assert_eq!(b.hears(chat, "Next."), whole());
+    let asked = b.played.asked();
+    assert_eq!(asked.len(), 3);
+    let messages = &asked[2]["body"]["messages"];
+    assert_eq!(
+        messages[0]["content"],
+        format!(
+            "Look.\n\n{}",
+            nonlinear_wire::quoted_from(
+                "A file was here that this model can't read: long.txt",
+                true
+            )
+        )
+    );
+    assert_eq!(messages[1]["content"], ANSWER);
+    assert_eq!(messages[2]["content"], "Next.");
+    // The new message still has to fit with its own file.
+    send();
+    until("the refusal", || {
+        matches!(b.last(chat).1, SaidState::Failed(_))
+    });
+    assert!(failed(b.last(chat)).starts_with("This chat is too long"));
 }
 
 #[test]

@@ -111,6 +111,8 @@ pub enum Heard {
     /// What the chat is doing until its first word comes, such as waiting for its turn.
     Now(ChatState),
     TurnEnded,
+    /// The answer can continue. Keep the reason below it, out of the conversation.
+    Stopped(&'static str),
     Ended(Option<String>),
     /// The answer ends here, and this says why, in words for the owner.
     Problem(String),

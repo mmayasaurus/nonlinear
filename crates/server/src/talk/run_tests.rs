@@ -147,6 +147,56 @@ fn a_waiting_model_can_stop_before_the_other_one_ends() {
 }
 
 #[test]
+fn putting_a_model_away_twice_with_one_request_leaves_a_later_start_alone() {
+    use crate::talk::own_calls::set as change_model;
+    let (_dir, app, model) = with_model();
+    let change = |away| ChatOp::MacChange {
+        model,
+        change: nonlinear_wire::MacChange::Away(away),
+    };
+    let ctx = owner_ctx();
+    change_model(&app, &ctx, change(true), None).unwrap();
+    change_model(&app, &owner_ctx(), change(false), None).unwrap();
+    // Keep the new start waiting so that it cannot end by itself.
+    let old = running(model + 1, app.store.now());
+    old.ask_to_end();
+    app.own.runs.all().insert(old.model, Arc::clone(&old));
+    app.own
+        .launch(&app, &app.store.mac_model(model).unwrap())
+        .unwrap();
+    change_model(&app, &ctx, change(true), None).unwrap();
+    let up = app.own.runs.is_up(model);
+    app.own.runs.end(model);
+    set(&Arc::downgrade(&app), &old, Is::Ended);
+    assert!(up);
+    assert!(!app.store.mac_model(model).unwrap().is_away);
+    assert!(change_model(&app, &ctx, change(false), None).is_err());
+}
+
+#[test]
+fn replaying_a_start_or_stop_does_not_undo_a_later_press() {
+    let (_dir, app, model) = with_model();
+    let runs = &app.own.runs;
+    let old = running(model + 1, app.store.now());
+    old.ask_to_end();
+    runs.all().insert(old.model, Arc::clone(&old));
+    let start =
+        |ctx| crate::talk::own_calls::answer(&app, ctx, ChatOp::MacStart { model }).unwrap();
+    let stop = |ctx| crate::talk::own_calls::answer(&app, ctx, ChatOp::MacStop { model }).unwrap();
+    let (first, second) = (owner_ctx(), owner_ctx());
+    start(&first);
+    stop(&second);
+    start(&first);
+    let started_again = runs.is_up(model);
+    start(&owner_ctx());
+    stop(&second);
+    let still_up = runs.is_up(model);
+    runs.end(model);
+    set(&Arc::downgrade(&app), &old, Is::Ended);
+    assert_eq!((started_again, still_up), (false, true));
+}
+
+#[test]
 fn a_new_setting_counts_only_from_the_next_start() {
     let (_dir, app, model) = with_model();
     let store = &app.store;

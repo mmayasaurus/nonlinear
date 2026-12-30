@@ -1455,7 +1455,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     let place = std::path::Path::new("/somewhere/splash");
     says(
-        &|| b.store.mac_engine_at(&owner(), 1, Some(place)).unwrap(),
+        &|| assert!(b.store.mac_engine_at(&owner(), 1, Some(place)).unwrap()),
         &[("owner", "mac_engine.change", "", "Splash")],
     );
 

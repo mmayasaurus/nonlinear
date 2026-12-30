@@ -1490,6 +1490,35 @@ fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
 }
 
 #[test]
+fn a_note_about_a_stopped_answer_is_saved_once_and_stays_out_of_the_conversation() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let answer = take(&b, say(&b, chat, "Hello?"));
+    let finish = || {
+        b.store
+            .chat_said_with_last(
+                answer,
+                SaidState::Stopped,
+                "First words".into(),
+                Some("The reason."),
+            )
+            .unwrap()
+    };
+    assert!(finish());
+    assert!(!finish());
+    assert_eq!(
+        said(&b.store, chat),
+        [
+            (SaidBy::Owner, "Hello?".into(), SaidState::Whole),
+            (SaidBy::Model, "First words".into(), SaidState::Stopped),
+            (SaidBy::Note, "The reason.".into(), SaidState::Whole),
+        ]
+    );
+    let copy = b.store.chat_so_far(chat, 1000).unwrap();
+    assert!(copy.contains("First words") && !copy.contains("The reason."));
+}
+
+#[test]
 fn so_far_keeps_the_newest_whole_messages_and_says_what_it_left_out() {
     let b = Bench::quick();
     let chat = new_chat(&b);

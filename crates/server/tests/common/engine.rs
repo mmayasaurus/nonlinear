@@ -226,6 +226,10 @@ async fn answer(State(plays): State<Plays>, request: Request) -> Response {
         .open(played.0.join("asked"))
         .unwrap();
     asked.write_all(format!("{line}\n").as_bytes()).unwrap();
+    if played.has("small") && line["body"].to_string().len() > 1024 {
+        let why = json!({"error":{"code":"context_length_exceeded"}});
+        return (StatusCode::BAD_REQUEST, why.to_string()).into_response();
+    }
     if played.has("answer") {
         let answer = played.read("answer");
         let (status, body) = answer.split_once('\n').unwrap();

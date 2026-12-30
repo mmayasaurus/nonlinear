@@ -452,6 +452,43 @@ pub(crate) fn no_yes() -> Refusal {
     Refusal::invalid(NO_YES)
 }
 
+/// Take the request before opening a window or touching a program. Only one caller
+/// gets through the write, even when two copies arrive together.
+pub(crate) fn previous(app: &App, ctx: &Ctx, op: &ChatOp) -> Result<Option<Value>, Refusal> {
+    let mut first = false;
+    app.store.write(ctx, "mac_once", op, |_| {
+        first = true;
+        Ok(())
+    })?;
+    if first {
+        return Ok(None);
+    }
+    let replies = app
+        .own
+        .replies
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    ctx.request_id
+        .and_then(|id| replies.get(&id).cloned())
+        .map(Some)
+        .ok_or_else(|| {
+            Refusal::invalid(
+                "Nonlinear already received this request. Check the model before trying again.",
+            )
+        })
+}
+
+pub(crate) fn remember(app: &App, ctx: &Ctx, reply: Value) -> Value {
+    if let Some(id) = ctx.request_id {
+        app.own
+            .replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, reply.clone());
+    }
+    reply
+}
+
 pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Refusal> {
     let store = &app.store;
     match op {
@@ -478,7 +515,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::MacAdd { picked } => {
             let added = match app.picks.get(picked) {
                 Ok(Picked::Engine { engine, at }) => {
-                    store.mac_engine_at(ctx, engine, Some(&at))?;
+                    if !store.mac_engine_at(ctx, engine, Some(&at))? {
+                        return Ok(Value::Null);
+                    }
                     Value::Null
                 }
                 Ok(Picked::Model {
@@ -490,7 +529,10 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 }) => {
                     let model = new_one(app, engine, name, at, helper, start)?;
                     let (opens, _) = opened_by(app, &model, &Tuning::default())?;
-                    json!(store.mac_model_add(
+                    // The setting lock covers both the look and the write. The store
+                    // still checks the contents of a repeated request.
+                    let repeat = store.has_answered(ctx)?;
+                    let added = json!(store.mac_model_add(
                         ctx,
                         &NewMacModel {
                             engine: model.engine.id,
@@ -500,7 +542,11 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                             start: model.start,
                             opens: in_words(opens.iter()),
                         }
-                    )?)
+                    )?);
+                    if repeat {
+                        return Ok(added);
+                    }
+                    added
                 }
                 Err(why) => return Err(why),
             };
@@ -537,7 +583,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                     }
                 }
             };
-            store.mac_model_change(ctx, model, &change)?;
+            if !store.mac_model_change(ctx, model, &change)? {
+                return Ok(Value::Null);
+            }
             if matches!(change, MacModelChange::Away(true)) {
                 app.own.runs.end(model);
             }
@@ -545,18 +593,19 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             app.talks.look_again();
             Ok(Value::Null)
         }
-        ChatOp::MacStart { model } => {
-            // A repeat after a broken connection finds it up, and changes nothing.
-            app.own
-                .launch(app, &store.mac_model(model)?)
-                .map_err(Refusal::invalid)?;
-            app.talks.no_longer_waits_for(app, model);
-            Ok(Value::Null)
-        }
-        ChatOp::MacStop { model } => {
-            app.own.runs.end(store.mac_model(model)?.id);
-            app.live.name(Part::Chats);
-            Ok(Value::Null)
+        ChatOp::MacStart { model } | ChatOp::MacStop { model } => {
+            if let Some(reply) = previous(app, ctx, &op)? {
+                return Ok(reply);
+            }
+            let row = store.mac_model(model)?;
+            if matches!(op, ChatOp::MacStart { .. }) {
+                app.own.launch(app, &row).map_err(Refusal::invalid)?;
+                app.talks.no_longer_waits_for(app, model);
+            } else {
+                app.own.runs.end(model);
+                app.live.name(Part::Chats);
+            }
+            Ok(remember(app, ctx, Value::Null))
         }
         // `window.rs` has shown the Mac's own window for this one, and `chats.rs` has all
         // the others.
