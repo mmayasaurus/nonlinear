@@ -58,7 +58,7 @@ export function SnoozeRow({ row: { id, claim, finished_at: finishedAt }, known, 
   return (
     <SnoozeAt
       id={id}
-      claim={claim && { crew: claim.crew, face: <Face name={claim.crew} known={known} size={22} /> }}
+      claim={claim && { crew: claim.crew, since: claim.since, face: <Face name={claim.crew} known={known} size={22} /> }}
       isOpen
       // One that is on its way already can't be put away once more either.
       isFinished={finishedAt !== null || snoozing.going.has(id)}

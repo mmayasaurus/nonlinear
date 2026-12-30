@@ -456,6 +456,7 @@ test('and from a line of the list, where the claim that was asked about goes alo
   await expectSent(page)
   // Keys rest for a moment after something closed by itself.
   await page.clock.runFor(1_000)
+  await page.mouse.move(5, 5)
   await begin()
   await ask.getByRole('button', { name: 'End the claim and snooze' }).click()
   await expectSent(page, ['snooze', 'TST-14', { until: at('21'), end_claim: { crew: 'agent-a', since: 2_000 } }])
