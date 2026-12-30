@@ -1,8 +1,16 @@
 import { expect, test } from 'vitest'
 import { known, madeUp } from '../../gallery/made-up.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { cardLook } from './row.tsx'
+import { cardLook, waited } from './row.tsx'
 import type { Known, Show } from './view.ts'
+
+test('the wait counts local dates, even across a short night or a clock set back', () => {
+  const since = new Date(2026, 2, 7, 23, 59).getTime()
+  expect(waited(since, '2026-03-06')).toBe('Today')
+  expect(waited(since, '2026-03-08')).toBe('1 day')
+  expect(waited(since, '2026-03-10')).toBe('3 days')
+  expect(waited(since, '2026-03-21')).toBe('2 weeks')
+})
 
 const usual: readonly Show[] = ['number', 'priority', 'who']
 

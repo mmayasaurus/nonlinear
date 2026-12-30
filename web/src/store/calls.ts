@@ -190,6 +190,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   brain: BrainPage
   alike: IssueRow[]
   read_list: ListPreview[]
+  in_statuses: [number, number][]
   time_spent: Spent
   as_text: string
   in_settings: InSettings
@@ -378,6 +379,7 @@ const windowKinds = {
   brain: 'looks',
   alike: 'looks',
   read_list: 'looks',
+  in_statuses: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   in_settings: 'looks',

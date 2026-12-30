@@ -199,6 +199,7 @@ fn imported_work_doesnt_fill_the_inbox() {
     let b = Bench::empty();
     let mut data = batch();
     data.statuses[0].kind = "done".into();
+    data.issues[0].status_since = Some(42);
     for number in 8..=20 {
         data.issues.push(IssueIn {
             theirs: number.to_string(),
@@ -211,6 +212,7 @@ fn imported_work_doesnt_fill_the_inbox() {
     }
     b.store.import(&owner_ctx(), data).unwrap();
     assert_eq!(b.store.view_issue("TST-20").unwrap().status_kind, "done");
+    assert_eq!(common::edits::row(&b, ID).status_since, 42);
     assert!(
         b.store
             .inbox(InboxFilter::Everything, None, 20)
@@ -227,6 +229,7 @@ fn imported_work_doesnt_fill_the_inbox() {
         b.store.import(&owner_ctx(), data).unwrap();
         let issue = b.store.view_issue("TST-20").unwrap();
         assert_eq!(issue.finished_at.is_some(), is_done, "{kind}");
+        assert_eq!(common::edits::row(&b, ID).status_since, 42);
     }
 }
 
@@ -246,11 +249,13 @@ fn a_record_that_changed_is_brought_up_to_date() {
     let old = b.store.view_issue(ID).unwrap();
     let mut data = batch();
     data.issues[0].title = "Replacement".into();
+    data.issues[0].updated_at += 100;
     data.comments[0].body = "Reworded".into();
     data.links[0].title = "Changed".into();
     b.store.import(&owner_ctx(), data).unwrap();
     let v = b.store.view_issue(ID).unwrap();
     assert_eq!(v.title, "Replacement");
+    assert_eq!(common::edits::row(&b, ID).status_since, old.created_at);
     assert_eq!(v.comments[0].id, old.comments[0].id);
     assert_eq!(v.comments[0].body, "Reworded");
     assert_eq!(b.store.links(ID).unwrap()[0].title, "Changed");

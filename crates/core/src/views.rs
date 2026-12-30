@@ -154,7 +154,8 @@ pub(crate) fn issue_view(
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
              i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
-             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
+             i.status_since
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -190,6 +191,7 @@ pub(crate) fn issue_view(
                 created_at: r.get(18)?,
                 updated_at: r.get(19)?,
                 finished_at: r.get(20)?,
+                status_since: r.get(25)?,
                 labels: Vec::new(),
                 claim: None,
                 needs_owner: false,

@@ -127,13 +127,13 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;
 
-    let (kind, left_project, finished_at): (String, Option<String>, Option<Ms>) =
+    let (kind, left_project, finished_at, status_since): (String, Option<String>, Option<Ms>, Ms) =
         tx.conn.query_row(
-            "SELECT statuses.kind, projects.name, finished_at
+            "SELECT statuses.kind, projects.name, finished_at, status_since
              FROM issues JOIN statuses ON statuses.id = status_id
              LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
             [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
     let there = first_status(tx.conn, team, &kind)?;
     let labels = take_labels(tx, issue, team)?;
@@ -144,6 +144,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
         status: there.id,
         // It is of the same kind, so nothing was finished by this or opened again.
         finished_at,
+        status_since,
         order: top_of(tx.conn, there.id)?,
         project: None,
     };
@@ -168,6 +169,7 @@ struct Place<'a> {
     id: &'a str,
     status: i64,
     finished_at: Option<Ms>,
+    status_since: Ms,
     order: f64,
     project: Option<i64>,
 }
@@ -185,18 +187,18 @@ fn check_after_move(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
 /// that it had and those that it has.
 fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
-    let (status, order, project, finished_at): (i64, f64, Option<i64>, Option<Ms>) =
+    let (status, order, project, finished_at, since): (i64, f64, Option<i64>, Option<Ms>, Ms) =
         tx.conn.query_row(
-            "SELECT status_id, board_order, project_id, finished_at FROM issues WHERE id = ?1",
+            "SELECT status_id, board_order, project_id, finished_at, status_since FROM issues WHERE id = ?1",
             [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
     let was_below = above(tx.conn, issue.id)?;
     // That stays as it is. It says what the label for the owner's own look had brought.
     let own_level = own_level(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = ?5, finished_at = ?6 WHERE id = ?7",
+             project_id = ?5, finished_at = ?6, status_since = ?8 WHERE id = ?7",
         params![
             to.team,
             to.number,
@@ -204,7 +206,8 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
             to.order,
             to.project,
             to.finished_at,
-            issue.id
+            issue.id,
+            to.status_since
         ],
     )?;
     tx.conn.execute(
@@ -220,12 +223,12 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         Some(issue.id),
         json!({
             "issue": issue.name, "team": issue.team, "status": status,
-            "finished_at": finished_at, "order": order,
+            "finished_at": finished_at, "status_since": since, "order": order,
             "above": was_below, "project": project, "labels": had, "own_level": own_level,
         }),
         json!({
             "issue": to.id, "team": to.team, "status": to.status,
-            "finished_at": to.finished_at, "order": to.order,
+            "finished_at": to.finished_at, "status_since": to.status_since, "order": to.order,
             "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
             "own_level": own_level,
         }),
@@ -292,6 +295,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         id: &id,
         status: status.id,
         finished_at,
+        status_since: then["status_since"].as_i64().unwrap_or(tx.now),
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
     };

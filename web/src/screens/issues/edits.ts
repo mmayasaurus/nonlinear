@@ -202,7 +202,7 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
   }
   const isSame = (field: keyof IssueRow) => JSON.stringify(before[field]) === JSON.stringify(row[field])
   const moved = sent.has('status')
-  if (!moved && (before.status_kind !== row.status_kind || before.finished_at !== row.finished_at)) return false
+  if (!moved && (before.status_kind !== row.status_kind || before.status_since !== row.status_since || before.finished_at !== row.finished_at)) return false
   if (!moved && !sent.has('order') && before.order !== row.order) return false
   // A move can end a claim, but never gives one. Signs of life don't count.
   const ended = moved && before.claim !== null && row.claim === null && endsClaim(before.status_kind, row.status_kind)

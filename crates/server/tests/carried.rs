@@ -128,6 +128,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
             | WindowOp::ReadList { .. }
+            | WindowOp::InStatuses { .. }
             | WindowOp::TimeSpent { .. }
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
@@ -2588,6 +2589,9 @@ async fn what_the_screens_read() {
         counting: false,
     };
     assert_eq!(spent().await, nothing);
+    let op = WindowOp::InStatuses { id: ids[0].clone() };
+    let visits: Vec<(i64, i64)> = ask(&s, &window, Op::Window(op)).await;
+    assert_eq!(visits, s.store.in_statuses(&ids[0]).unwrap());
     let _: ClaimReply = ask(&s, &agent, claim(&ids[0])).await;
     s.clock.advance(60_000);
     let now = Spent {
@@ -2687,6 +2691,7 @@ async fn what_the_screens_read() {
             title: "Fix the login page".into(),
             parent: None,
         },
+        WindowOp::InStatuses { id: id() },
         WindowOp::TimeSpent { id: id() },
         WindowOp::AsText { id: id() },
         WindowOp::InSettings { team: "TST".into() },

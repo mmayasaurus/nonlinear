@@ -1,8 +1,8 @@
 //! What happened, as a person reads it. The history keeps numbers of the database,
 //! so that a new name never rewrites it. Here they are names again.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
@@ -32,6 +32,50 @@ const TRASHED_FILE: &str = "a file that is in the trash";
 const REMOVED_FILE: &str = "a file that was removed for good";
 
 impl Store {
+    /// Total time in each status, including the visit still in progress.
+    pub fn in_statuses(&self, id: &str) -> Result<Vec<(i64, Ms)>, CoreError> {
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?.id;
+            let (current, since, created): (i64, Ms, Ms) = conn.query_row(
+                "SELECT status_id, status_since, created_at FROM issues WHERE id = ?1",
+                [issue],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            // A move to another team has the status number in place of its name.
+            // Only the original step counts, even if its undo was taken back too.
+            let mut statement = conn.prepare(
+                "SELECT step, at, coalesce(before ->> 'column', before ->> 'status'),
+                     coalesce(after ->> 'column', after ->> 'status'), before ->> 'status_since'
+                 FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.team')
+                     AND undoes IS NULL AND (kind = 'issue.team' OR after ->> 'column' IS NOT NULL)
+                 ORDER BY id",
+            )?;
+            let mut rows = statement.query([issue])?;
+            let mut totals = BTreeMap::<i64, Ms>::new();
+            let mut count = |status, start, end: Ms| {
+                let total = totals.entry(status).or_default();
+                *total = total.saturating_add(end.saturating_sub(start).max(0));
+            };
+            let mut visit = None;
+            while let Some(row) = rows.next()? {
+                // An automatic change, such as a claim expiring, has no step to undo.
+                if let Some(step) = row.get(0)?
+                    && !crate::undo_rules::held_after(conn, step, i64::MAX)?
+                {
+                    continue;
+                }
+                let at: Ms = row.get(1)?;
+                let (status, start) =
+                    visit.unwrap_or((row.get(2)?, row.get::<_, Option<Ms>>(4)?.unwrap_or(created)));
+                count(status, start, at);
+                visit = Some((row.get(3)?, at));
+            }
+            let (status, start) = visit.unwrap_or((current, since));
+            count(status, start, self.now());
+            Ok(totals.into_iter().collect())
+        })
+    }
+
     /// The history of one issue or all of it, newest first, leaving out draft saves.
     /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(

@@ -53,6 +53,7 @@ function inStatus(row: IssueRow, id: JsonValue, order: number, basics: Named, no
   return {
     ...row,
     status: status.id,
+    status_since: status.id === row.status ? row.status_since : now,
     status_kind: status.kind,
     order,
     flags: finished ? [] : row.flags,
@@ -243,7 +244,8 @@ function changedView(view: IssueView, { field, to }: Change, { teams, labels: al
       const status = statusOf(to, { teams, labels: all })
       if (!status) return view
       const finished_at = isFinished(status.kind) ? (view.finished_at ?? now) : null
-      return { ...view, status: status.name, status_kind: status.kind, finished_at }
+      const status_since = status.name === view.status ? view.status_since : now
+      return { ...view, status: status.name, status_kind: status.kind, status_since, finished_at }
     }
     case 'labels': {
       const numbers = view.labels.flatMap((name) => all.find((label) => labelName(label) === name)?.id ?? [])

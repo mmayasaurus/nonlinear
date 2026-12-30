@@ -137,6 +137,25 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .issue-waited-head {
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  .issue-waited {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--mut);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .issue-row .issue-waited {
+    flex: none;
+    min-width: 74px;
+    justify-content: flex-end;
+  }
   .issue-row-when {
     flex: none;
     width: 82px;
@@ -146,6 +165,7 @@
     white-space: nowrap;
   }
   @container issues (max-width: 1000px) {
+    .issue-waited-head,
     .issue-row-project,
     .issue-row-name,
     .issue-row-when {
@@ -360,6 +380,9 @@
   }
   .issue-card-number {
     flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
   .issue-card-title {
     font-size: 15px;

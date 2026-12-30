@@ -375,6 +375,14 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
+        status_since: match purpose {
+            Purpose::Change => None,
+            Purpose::TakeBack { event, .. } => tx.conn.query_row(
+                "SELECT before ->> 'status_since' FROM events WHERE id = ?1",
+                [event],
+                |r| r.get(0),
+            )?,
+        },
         by_hand: matches!(purpose, Purpose::Change),
         ..Way::default()
     };

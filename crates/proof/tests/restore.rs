@@ -503,7 +503,7 @@ fn nobody_has_it(shown: &mut Value, whole: &str, viewed: &Value) {
         let is_it = named("id") || (named("issue") && fields.contains_key("title"));
         if is_it && fields.contains_key("claim") {
             assert_eq!(fields["claim"]["crew"], "agent-a");
-            for field in ["claim", "updated_at"] {
+            for field in ["claim", "updated_at", "status_since"] {
                 fields[field] = viewed[field].clone();
             }
             // The agent's own handoff stays, and has the reason in it now.
@@ -760,7 +760,7 @@ fn is_the_same(old: &Look, new: &Look) {
         (
             "issues",
             "SELECT issue_id FROM claims WHERE ended_at IS NULL",
-            &["status_id", "board_order", "updated_at"],
+            &["status_id", "status_since", "board_order", "updated_at"],
         ),
         (
             "handoffs",

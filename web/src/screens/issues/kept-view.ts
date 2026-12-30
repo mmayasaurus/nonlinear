@@ -13,7 +13,7 @@ import { dues, shows, sorts, usualView, type Condition, type FilterBy, type Grou
 const layouts = ['list', 'board'] as const
 const finished = ['none', '2 weeks', 'all'] as const
 const groups = ['status', 'who', 'project', 'priority', 'area', 'parent', 'nothing'] as const
-const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project'] as const satisfies readonly FilterBy[]
+const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'in_status'] as const satisfies readonly FilterBy[]
 
 const oneOf = <T extends string>(all: readonly T[], value: unknown): T | undefined => all.find((one) => one === value)
 const named = (value: unknown): Partial<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {})
@@ -23,6 +23,10 @@ function conditionOf(value: unknown): Condition[] {
   const { by, is, any } = named(value)
   const field = oneOf(fields, by)
   if (field === undefined || typeof is !== 'boolean' || !Array.isArray(any)) return []
+  if (field === 'in_status') {
+    const [days] = listed(any)
+    return typeof days === 'number' && Number.isSafeInteger(days) && days >= 0 ? [{ by: field, is, any: [days] }] : []
+  }
   const values = listed(any).filter((one) => one === null || typeof one === 'string' || typeof one === 'number')
   // A day that a later version knows and this one doesn't would match nothing.
   const known = field === 'due' ? values.filter((one) => one === null || oneOf(dues, one) !== undefined) : values
@@ -39,6 +43,7 @@ function groupOf(value: unknown): GroupBy | undefined {
 export function viewFrom(kept: JsonValue, usual: View = usualView): View {
   const { filter, groupBy, sortBy, show, finished: ended, layout } = named(kept)
   return {
+    v: usualView.v,
     filter: Array.isArray(filter) ? filter.flatMap(conditionOf) : usual.filter,
     groupBy: groupOf(groupBy) ?? usual.groupBy,
     sortBy: oneOf(sorts, sortBy) ?? usual.sortBy,
@@ -71,7 +76,8 @@ export function useKeptView(place: string, usual: View = usualView): [View, (vie
     (next) => {
       mine.set(place, next)
       setOwn(next)
-      keep(next as unknown as JsonValue)
+      const { v } = named(kept)
+      if (typeof v !== 'number' || v <= usualView.v) keep(next as unknown as JsonValue)
       if (next.layout !== layout) setLayout(next.layout)
     },
   ]

@@ -1679,6 +1679,7 @@ test('a plain retry never agrees to a claim learned in the background', async ()
   const store = await open(server)
   server.byHand.add('place')
   const sent = outcome(store.place(move(1, 4)))
+  expect(store.row('TST-1')?.status_since).toBe(store.row('TST-1')?.finished_at)
   held(server).refuse(400, 'No.')
   await sent
   server.change('TST-1', { status: 2, claim: claimed })

@@ -4,6 +4,7 @@ import { viewFrom } from './kept-view.ts'
 import { usualView, type View } from './view.ts'
 
 const chosen: View = {
+  v: usualView.v,
   filter: [{ by: 'priority', is: true, any: [1, 2] }, { by: 'who', is: false, any: [null, 'agent-a'] }],
   groupBy: { labels: 'Size' }, sortBy: 'due', show: ['number', 'labels'], finished: 'all', layout: 'board',
 }
@@ -11,6 +12,8 @@ const chosen: View = {
 const asKept = (view: View) => JSON.parse(JSON.stringify(view)) as Record<string, JsonValue>
 
 test('a view comes back as it was kept', () => {
+  const waiting: View = { ...chosen, sortBy: 'in_status', show: ['in_status'], filter: [{ by: 'in_status', is: true, any: [7] }] }
+  expect(viewFrom(asKept(waiting))).toEqual(waiting)
   expect(viewFrom(asKept(chosen))).toEqual(chosen)
   expect(viewFrom({ ...asKept(chosen), groupBy: { labels: null } }).groupBy).toEqual({ labels: null })
 })

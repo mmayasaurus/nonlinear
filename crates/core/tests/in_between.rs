@@ -3044,6 +3044,18 @@ fn an_issue_that_was_canceled_again_is_not_opened_without_a_question() {
     }
 }
 
+#[test]
+fn an_older_status_change_starts_counting_again_at_undo() {
+    let b = two_teams();
+    let id = b.issue("An issue");
+    b.store.set_status(&owner_ctx(), &id, "review").unwrap();
+    let event = newest_event(&b);
+    without(&b, "status_since");
+    b.clock.advance(1000);
+    undo(&b, event).unwrap();
+    assert_eq!(row(&b, &id).status_since, b.store.now());
+}
+
 /// Makes the history of all moves and labels as it was before it kept this.
 fn without(b: &Bench, kept: &str) {
     // Nothing of the history can be changed as long as this one is there.
@@ -3051,7 +3063,7 @@ fn without(b: &Bench, kept: &str) {
         "DROP TRIGGER IF EXISTS events_no_update;
          UPDATE events SET before = json_remove(before, '$.{kept}'),
              after = json_remove(after, '$.{kept}')
-         WHERE kind IN ('issue.team', 'issue.label')"
+         WHERE kind IN ('issue.team', 'issue.label', 'issue.status')"
     );
     seed(b, "seed", &forget);
 }
@@ -3067,6 +3079,7 @@ fn an_older_move_goes_back_without_the_time() {
         b.clock.advance(1000);
         let event = moved(&b, &id);
         without(&b, "finished_at");
+        without(&b, "status_since");
         let kept = |event: i64| {
             let of = &events_after(&b, event - 1)[0];
             [&of.before, &of.after].map(|side| side.get("finished_at").cloned())
@@ -3082,6 +3095,7 @@ fn an_older_move_goes_back_without_the_time() {
             "done" => undo(&b, event).unwrap(),
             _ => undo_anyway(&b, event).unwrap(),
         };
+        assert_eq!(row(&b, &id).status_since, b.store.now());
         let back = there.or(Some(b.store.now()));
         assert_eq!(finished(&id), back);
         let sides = [there, back].map(|at| Some(json!(at)));

@@ -287,6 +287,7 @@ fn a_moved_issue_has_a_status_of_the_same_kind() {
             b.store.set_status(&owner_ctx(), &id, &kind).unwrap();
         }
         let before = row(&b, &id);
+        b.clock.advance(10);
         let first = moved(&b, &id, "OTH");
         let after = row(&b, &first);
         assert_eq!(
@@ -294,6 +295,7 @@ fn a_moved_issue_has_a_status_of_the_same_kind() {
             (theirs, kind.as_str())
         );
         assert_eq!(after.finished_at, before.finished_at, "{kind}");
+        assert_eq!(after.status_since, before.status_since, "{kind}");
         let second = b.issue("Another issue");
         b.store
             .set_status(&owner_ctx(), &second, "backlog")
@@ -702,6 +704,8 @@ fn drafts(b: &Bench) -> Vec<(String, serde_json::Value)> {
 fn what_the_owner_began_to_write_comes_back_with_an_issue_whose_move_is_undone() {
     let b = two_teams();
     b.issue("The first");
+    let since = row(&b, "TST-1").status_since;
+    b.clock.advance(10);
     set_draft(&b, "draft.TST-1.comment", draft("", "About the first"));
     let ids = ["TST-1".to_owned()];
     let there = b
@@ -719,6 +723,7 @@ fn what_the_owner_began_to_write_comes_back_with_an_issue_whose_move_is_undone()
     set_draft(&b, "draft.OTH-1.description", draft("", "Begun over there"));
     let at = newest_event(&b);
     b.store.undo(&owner_ctx(), there.events[0], None).unwrap();
+    assert_eq!(row(&b, "TST-1").status_since, since);
     assert_eq!(keys(), ["draft.TST-1.comment", "draft.TST-1.description"]);
     let mut named = b.store.changes_since(at).unwrap().drafts;
     named.sort();

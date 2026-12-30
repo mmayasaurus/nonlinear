@@ -529,8 +529,8 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
             for number in 1..=500 {
                 tx.conn.execute(
                     "INSERT INTO issues(team_id, number, title, status_id, board_order, created_by,
-                         created_at, updated_at)
-                     VALUES(1, ?1, 'An issue', 3, 0, 'owner', 0, 0)",
+                         created_at, updated_at, status_since)
+                     VALUES(1, ?1, 'An issue', 3, 0, 'owner', 0, 0, 0)",
                     [number],
                 )?;
                 let issue = tx.conn.last_insert_rowid();
