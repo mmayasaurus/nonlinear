@@ -1181,7 +1181,7 @@ fn a_draft_can_be_as_long_as_what_it_is_a_draft_of() {
     // A choice is no text of anybody's, and stays small.
     assert_eq!(
         invalid(set("list.height", json!("x".repeat(200 * 1024)))),
-        "What is kept under one name can be 200 KB at most. Make it shorter."
+        "What is kept under one name can be 204.8 KB at most. Make it shorter."
     );
 }
 
@@ -1337,7 +1337,7 @@ fn what_the_owner_chose_has_a_limit() {
     );
     assert_eq!(
         invalid(set("a", text(200 * 1024 + 1))),
-        "What is kept under one name can be 200 KB at most. Make it shorter."
+        "What is kept under one name can be 204.8 KB at most. Make it shorter."
     );
     assert_eq!(
         invalid(set(" ", json!(1))),
