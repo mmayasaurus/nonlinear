@@ -126,9 +126,10 @@ pub(crate) fn take_back(
     last: i64,
 ) -> Result<(String, Option<ChangedSince>), CoreError> {
     let was = serde_json::from_value(event.before["limit"].clone())?;
-    let left = serde_json::from_value(event.after["limit"].clone())?;
+    // Only to say whether somebody changed it since. What can't be read counts as changed.
+    let left = serde_json::from_value::<Option<u32>>(event.after["limit"].clone()).ok();
     let now = limit(tx.conn)?;
-    let since = if now == was || now == left {
+    let since = if now == was || Some(now) == left {
         None
     } else {
         let sql = "SELECT at FROM events WHERE kind = 'owner.waits_for_me'

@@ -118,6 +118,16 @@ fn a_backup_that_failed_names_the_real_cause() {
 }
 
 #[test]
+fn the_core_and_the_window_use_the_same_kind_of_backup_place() {
+    use std::any::TypeId;
+
+    assert_eq!(
+        TypeId::of::<nonlinear_core::PlaceKind>(),
+        TypeId::of::<nonlinear_wire::PlaceKind>()
+    );
+}
+
+#[test]
 fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     let dir = tempfile::TempDir::new().unwrap();
     let top = dir.path().canonicalize().unwrap();

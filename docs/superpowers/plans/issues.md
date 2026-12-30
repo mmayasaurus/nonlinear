@@ -526,6 +526,9 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/7 | The guide on the phone | 2/10, guide/2 |
 | guide/9 | | finding/5 to 7 |
 | guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
+| watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
+| watching/1b | Try out which engine can show pages to an agent | nothing |
+| watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
 
 
 ## What "done" means, and questions
@@ -7522,3 +7525,45 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A button was changed without changing its name, and it is written down how long it took until somebody noticed that the article is wrong.
 - Done: The owner has worked a day with the guide closed and has then read it on the three screens that they know least.
 - Done: What was tried and what wasn't is in `docs/notes/guide-results.md`.
+
+### watching/1a
+
+- For: The plan for what works for an agent right now fits the code of the day, and what isn't drawn yet is drawn.
+- Done: The tasks about helpers and background work are read against the code as it is by then, and against what the makers of the AI programs say about their hooks and streams.
+- Done: It is written down from which version on Claude Code and Codex tell when a helper starts and ends.
+- Done: Three lines are drawn: "Ask agent-a to stop it", "This program doesn't say which helpers it has" and "Shares a run with agent-a".
+
+### watching/1b
+
+- For: Which engine shows pages to an agent is known from trying it, not from guessing.
+- Done: The tasks about the browser are read against the code as it is by then.
+- Done: The gate that keeps pages away from this Mac was tried before the engine was chosen, and so were presses that an agent makes.
+- Done: What each trial showed is in `docs/notes/watching-trial.md`, also what didn't work.
+- Done: The questions for the own network, for another program and for a download are drawn, and a page that refuses, sleeps or has ended.
+- Done: The owner has decided, if the engine isn't the one that the Mac has already.
+
+### watching/1c
+
+- For: What only a person at this Mac can see is known before it is built.
+- Done: The trial app and its scratch folder are ready, and each try takes two minutes at most.
+- Done: The owner has done the tries in the table of the plan that they wanted to do, in any order.
+- Done: Each answer is written down, and for each try that was left out what is built instead.
+
+### watching/6
+
+- For: The browser for agents opens websites only after somebody has really tried to misuse it.
+- Done: A fresh helper that knows only the list of attacks has attacked it on a test copy, as a website, as an agent and as a program.
+- Done: What it found is mended and was attacked once more.
+- Done: Agents of three AI programs filled in a form, found an answer in a long page and tried an app, ten times each, and how often it worked is written down.
+- Done: Ten tabs were open for a long day with a sleep and a locked screen, and the memory is written down.
+- Done: The owner has read one page about what was tried and what stays open, and has said whether websites may be opened.
+
+### watching/10
+
+- For: Somebody away from their Mac sees what works for an agent, and can stop it.
+- Done: The phone shows the same lines as the Mac and says how old they are.
+- Done: Stopping something needs the right for the daily work, and without the Mac it waits and says so.
+- Done: A picture of a page is made when the phone asks for it and is kept nowhere, and there is none while the owner has the page.
+- Done: Nothing can be pressed in such a picture.
+- Done: All other tests that the plan names for this task pass, too.
+- Done: The owner has worked a day with three agents that use helpers, and has said whether the panel shows what they wanted to know.

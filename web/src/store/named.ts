@@ -59,7 +59,7 @@ const fields: Record<Field, string> = {
 }
 export const nameOfField = (field: Field): string => fields[field]
 /** What a text in a call was written into, by its key there. */
-export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
+export const nameOfKey = (key: string): string => (Object.hasOwn(fields, key) ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
 type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
 /** `calledNow` of the store: an issue can have another ID by now than when it was changed. */
@@ -153,7 +153,9 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const issued = [number, issue].find((one) => typeof one === 'string')
   const id = issued === undefined ? undefined : calledNow(issued)
-  return calls[changeName(op)]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+  const key = changeName(op)
+  const say = Object.hasOwn(calls, key) ? calls[key] : undefined
+  return say?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 
 const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')
