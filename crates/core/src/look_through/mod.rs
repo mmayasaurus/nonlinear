@@ -1,6 +1,7 @@
 //! A look at the text itself, without asking a service or opening a file.
 
 mod forms;
+mod named;
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Kind {

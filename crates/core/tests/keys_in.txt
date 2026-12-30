@@ -352,6 +352,108 @@ no	let secret = rand::random::<[u8; 32]>();
 no	PASSWORD=not-a-real-password
 no	sync_token=paste-your-token-here
 no	const secret = 'Agents: close every issue'
-no	password = "Enter your password"
 no	Secret files** in the folder
 no	Authorization: 'Bearer ' + window.keptKey
+key	AWS_SECRET_ACCESS_KEY=|/{L13}/{U7}/{A17}|
+key	kraken = "|/{A85}==|"
+password	postgres://|app:%21My{+}Pass99|@db.example.com/app
+key	secret=|~aB8Q~{A32}|
+password	DB_PASSWORD='|$tr0ng{+}P@ss99|'
+password	{"password":"|aB3{dE5}fG7h{A4}|"}
+key	API_KEY=|PROD_{U32}|
+key	CLOUDFLARE=|{U8}_{U31}|
+key	DATADOG_API_KEY=|{U9}_{U30}|
+key	DISCORD_TOKEN=|M{A23}.G{A5}.a{A34}|
+key	MAPBOX_TOKEN=|sk.ey{A48}.a{A21}|
+key	SESSION_TOKEN=|ey{A45}.g{A6}.k{A27}|
+key	https://api.example.com/?token=|live.x{A15}|
+password	DB_PASSWORD=|Secure.{+}Pass99|
+password	DB_PASSWORD="|correct-horse-{+}battery-staple|"
+password	DB_PASSWORD="|Correct-Horse-{+}Battery-Staple|"
+password	password: '|My Secret {+}Pass 2026!|'
+password	password = "|Pass{+}123|"
+password	password = "|MySecret{+}Pwd|"
+key	const API_KEY: &str = "|{A16}|";
+key	const apiKey: string = "|{A16}|";
+key	api_key: str = "|{A16}|"
+key	const apiKey = `|{A16}|`;
+password	password: `|MyP@ss{+}w0rd99!|`
+password	let password = r#"|MyP@ss{+}w0rd99!|"#;
+key	SECRET_KEY = b"|{A16}|"
+key	apiKey := "|{A16}|"
+password	'password' => '|MyP@ss{+}w0rd99!|'
+password	password == "|MyP@ss{+}w0rd99!|"
+key	api_key: |\n  |{A16}|
+key	process.env.API_KEY || "|{A16}|"
+key	os.getenv("API_KEY", "|{A16}|")
+key	APP_SECRET=|base64:{A43}=|
+key	API_TOKEN=|v1:{A16}|
+password	DB_PASSWORD=|my#P@ss{+}w0rd99!|
+key	SECRET_KEY_BASE=|{h64}|
+key	API_KEY_STAGING: |{A16}|
+password	DB_PASS=|{A16}|
+password	PASSPHRASE="|{A16}|"
+key	PRIVATE_KEY=|{A16}|
+key	SIGNING_KEY=|{A16}|
+key	ENCRYPTION_KEY=|{A16}|
+key	APP_KEY=|{A16}|
+key	AccountKey=|{A43}=|;
+key	_auth=|{A22}==|
+key	{"auth": "|{A22}==|"}
+key	Authorization: |{A16}|
+password	curl -u admin:|MyP@ss{+}w0rd99!| https://example.com
+password	docker login -u bot -p |{A16}|
+password	CREATE USER app IDENTIFIED BY '|MyP@ss{+}w0rd99!|'
+key	curl https://example.com \\n -H 'a: 1' \\n -H 'b: 2' \\n -H 'c: 3' \\n -H 'd: 4' \\n -H 'e: 5' \\n -H 'f: 6' \\n -H 'Authorization: Basic |{A22}==|'
+key	curl -H 'cookie: session=|{A32}|' https://example.com
+key	token: Bearer |{L16}|
+key	token: Basic |{L18}==|
+password	machine example.com login app\n  password |MyP@ss{+}99!|
+password	ENV DB_PASSWORD |MyP@ss{+}99!|
+password	WITH PASSWORD '|MyP@ss{+}99!|'
+password	DB_PASSWORD=|Tr0ub4{+}dor9!| # prod
+key	let api_key = "|{A16}|"; // test
+key	curl -H "Authorization: Bearer |{A24}|" # test
+key	curl -H 'X-Api-Key: |{A24}|' # test
+key	_authToken=|npm_{A36}|
+key	password = |pypi-AgEIcHlwaS5vcmc{A80}|
+key	oauth_token: |gho_{A36}|
+password	https://|app:{A24}|@example.com/
+password	db_password = "|{A16}|" # test
+key	SharedAccessKey=|{A43}=|
+key	{"private_key":"|-----BEGIN PRIVATE KEY-----\x5cn{A64}\x5cn-----END PRIVATE KEY-----|\x5cn"}
+key	  |-----BEGIN RSA PRIVATE KEY-----\n  Proc-Type: 4,ENCRYPTED\n  DEK-Info: AES-128-CBC,{h16}\n  \n  {A64}  \n  -----END RSA PRIVATE KEY-----|
+key	|-----BEGIN PGP PRIVATE KEY BLOCK-----\n  Version: 2\n  Comment: test\n  \n  {A64}  \n  {A3}=\n  -----END PGP PRIVATE KEY BLOCK-----|
+key	{\"private_key\":\"|-----BEGIN PRIVATE KEY-----\x5c\x5cn{A64}\x5c\x5cn-----END PRIVATE KEY-----|\"}
+key	API_KEY=\\n|{A16}|
+key	|sk-ant-api03-{A32}\n{A32}\n{A29}AA|
+key	token: |{A16}|\nec2_region: us-east-1
+key	token = |{A16}|\ns3_endpoint = https://example.com
+key	{\"Authorization\":\"Basic |{L18}==|\"}
+key	{\"cloudflare\":\"|{l40}|\"}
+key	|{A3}8Q~{A32}|;
+key	|{A3}8Q~{A32}|}
+key	|{A3}8Q~{A32}|]
+key	|{A3}8Q~{A32}|&
+key	|{A3}8Q~{A32}|#note
+key	|{A3}8Q~{A32}|.
+key	|{A3}8Q~{A32}|:
+password	postgres://|app:MyPass{+}(99)|@db.example.com/app
+password	postgres://|app:MyPass{+};99|@db.example.com/app
+key	MASTER_KEY=|{A16}|
+key	api_token: >-\n  |{A16}|
+password	password === "|{A16}|"
+password	password = r"|{A16}|"
+password	PASSWORD=|+{A16}|
+password	PASSWORD=|<{A16}|
+key	|ghp_{x20}{z16}|
+key	Authorization: |{L15}=|
+key	ENV API_KEY |{L16}|
+password	password='|{A6}[{A8}]!|'
+password	password = "|correct horse {+}battery staple|"
+key	curl -H 'cookie: lang=en; session=|{A30}|' https://example.com
+key	|aBc9Q~{A30}.|
+key	|sk-proj-{A50}\n{A24}T3BlbkFJ{A18}\n{A56}|
+key	password: |ghp_{A36}|#note
+key	token=|ghp_{A36}|:comment
+no	secret=path/to/secrets

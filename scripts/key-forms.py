@@ -45,6 +45,14 @@ def forms(rules):
         # The optional text before a service name is outside the key.
         pattern = pattern.replace(r"[\w.-]{0,50}?", "")
         pattern = pattern.replace(r"\w", "[[:word:]]").replace(r"\d", "[0-9]")
+        # The quotes around a name or value may themselves be in a JSON string.
+        pattern = pattern.replace(r"""[\s'"]""", r"""[\\\s'"]""")
+        pattern = pattern.replace(r"""[\x60'"\s=]""", r"""[\\\x60'"\s=]""")
+        if name == "azure-ad-client-secret":
+            pattern = pattern.replace(r"\s<),]", r"\s<),;}\]&#.:/!?]")
+            # Leave a sentence-ending period outside the variable-length tail.
+            pattern = pattern.replace("[a-zA-Z0-9_~.-]{31,34}",
+                                      "[a-zA-Z0-9_~.-]{31}(?:[a-zA-Z0-9_~.-]{0,2}[a-zA-Z0-9_~-])?")
         pattern = pattern.replace(r"""[\x60'"\s;]""", r"""[\x60'"\s;,.!?)\]}&:<>/#]""")
         pattern = pattern.replace(r"\\[nr]", r"""\\[nrt"']""")
         # The first participating capture names the key. Some parentheses

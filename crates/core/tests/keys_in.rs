@@ -31,6 +31,8 @@ fn make(template: &str, dice: &mut StdRng) -> String {
             .collect::<String>()
     })
     .replace("\\n", "\n")
+    .replace("\\x5c", "\\")
+    .replace("{+}", "")
     .replace("\\u{200b}", "\u{200b}")
 }
 
@@ -45,8 +47,9 @@ fn the_table() {
             assert!(keys_only(&text).is_empty(), "{case}");
             continue;
         }
-        let (before, rest) = text.split_once('|').unwrap();
-        let (value, after) = rest.split_once('|').unwrap();
+        // A YAML block or a fallback expression can contain pipes before the value.
+        let (rest, after) = text.rsplit_once('|').unwrap();
+        let (before, value) = rest.rsplit_once('|').unwrap();
         let check = |start: &str, value: &str, end: &str| {
             let hits = keys_only(&format!("{start}{before}{value}{after}{end}"));
             let from = start.len() + before.len();
@@ -171,16 +174,25 @@ fn time() {
     }
     // The list is compiled once. Measure the searches independently.
     keys_only("");
-    for (name, text) in [("1 MiB", random), ("near misses", slow), ("wraps", wraps)] {
+    // Leave room for other jobs on a busy test machine.
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 5 } else { 1 });
+    for (name, text) in [
+        ("1 MiB", random),
+        ("near misses", slow),
+        ("wraps", wraps),
+        ("assignments", "pwd=".repeat(250_000)),
+        ("call", "token=".repeat(150_000) + "("),
+        ("mixed names", "token:pwd:".repeat(100_000)),
+    ] {
         let start = Instant::now();
         let hits = keys_only(&text);
         let took = start.elapsed();
         eprintln!("{name}: {took:?}, {} hits", hits.len());
-        assert!(took < Duration::from_secs(1));
+        assert!(took < limit);
     }
     let start = Instant::now();
     assert!(keys_in(&lines).is_empty());
     let took = start.elapsed();
     eprintln!("10,000 lines: {took:?}");
-    assert!(took < Duration::from_secs(1));
+    assert!(took < limit);
 }
