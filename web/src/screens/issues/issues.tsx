@@ -7,6 +7,7 @@ import { Segments } from '../../parts/segments.tsx'
 import type { Place } from '../../store/store.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { AnotherWay, ShownIssues } from './another.ts'
 import { useSelected } from '../command/selected.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
@@ -29,7 +30,7 @@ import './issues.css'
 interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
       changes there later is never taken for the change that was made here. */
-  onEdit: (edits: Edit[]) => unknown
+  onEdit: (edits: Edit[], then?: () => void) => unknown
   /** A card was put down by hand: with the pointer, or with the keys. Without it no card can be
       moved like that. */
   onPlace?: ((place: Place) => unknown) | undefined
@@ -57,6 +58,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   beside?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
+  /** Another way to look at them, instead of the list and the board. */
+  another?: AnotherWay | undefined
   /** Opens the big search, with what was typed in the one inside this view. Without it nothing
       offers that. */
   onSearchEverything?: ((typed: string) => void) | undefined
@@ -77,7 +80,7 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows, view, usual, kept, known, today, showsProject, off, beside, empty } = props
+  const { label, rows, view, usual, kept, known, today, showsProject, off, beside, empty, another } = props
   const { onMove, onCopy, onPlace, onSearchEverything } = props
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
@@ -104,16 +107,17 @@ export function Issues(props: IssuesProps) {
   const [typed, setTyped] = useState<string | null>(null)
   const word = (typed ?? '').trim()
   const opener = useRef<HTMLButtonElement>(null)
-  const isBoard = view.layout === 'board'
+  const isBoard = view.layout === 'board' && !another
 
   const hits = useMemo(() => search(rows, word), [rows, word])
-  const groups = useMemo(
-    () => arrange(hits, view, today, withHidden(known, (column) => columns[column] === true)),
-    [hits, view, today, known, columns],
-  )
+  const arrangeAnew = another?.arrange
+  const groups = useMemo(() => {
+    if (arrangeAnew) return arrangeAnew(arrange(hits, { ...view, layout: 'list' }, today, known), { rows, view, today, known })
+    return arrange(hits, view, today, withHidden(known, (column) => columns[column] === true))
+  }, [hits, rows, view, today, known, columns, arrangeAnew])
   /** The card that somebody holds, on a board. */
   const [carried, setCarried] = useState<Carried | null>(null)
-  if (carried && (!canCarry(view) || off !== undefined)) setCarried(null)
+  if (carried && (!canCarry(view) || off !== undefined || another)) setCarried(null)
   const held = useMemo(() => withCarried(groups, carried), [groups, carried])
   // A folded column opens for as long as a card is held in it.
   const openNow = useMemo(() => (carried?.by === 'keys' ? { ...columns, [carried.to]: true } : columns), [columns, carried])
@@ -137,10 +141,11 @@ export function Issues(props: IssuesProps) {
 
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
-  const seen = useMemo(
-    () => (isBoard ? held.filter((group) => isColumnOpen(group, openNow, isNarrow)) : held),
-    [held, isBoard, openNow, isNarrow],
-  )
+  const isGroupOpen = another?.isOpen
+  const seen = useMemo(() => {
+    if (isGroupOpen) return groups.filter(isGroupOpen)
+    return isBoard ? held.filter((group) => isColumnOpen(group, openNow, isNarrow)) : groups
+  }, [groups, held, isBoard, openNow, isNarrow, isGroupOpen])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
     () =>
@@ -176,7 +181,7 @@ export function Issues(props: IssuesProps) {
     const lately = its?.edits.filter(({ at, isGoing }) => isGoing || isLately(at)).map(({ edit }) => edit) ?? []
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
-  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, takes: another?.takes })
   useEffect(() => {
     const { sent, trashed, placed } = mine.current
     for (const [id, { edits }] of sent) {
@@ -188,7 +193,7 @@ export function Issues(props: IssuesProps) {
     for (const [id, at] of placed) if (Date.now() - at > OWN) placed.delete(id)
     for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
   }, [rows])
-  const send = (edits: Edit[]) => {
+  const send = (edits: Edit[], then?: () => void) => {
     const { sent } = mine.current
     const these: { id: string; one: Sent }[] = []
     for (const edit of edits) {
@@ -203,7 +208,7 @@ export function Issues(props: IssuesProps) {
       these.push({ id, one })
       sent.set(id, its)
     }
-    const answer = props.onEdit(edits)
+    const answer = props.onEdit(edits, then)
     if (!(answer instanceof Promise)) return
     for (const { one } of these) one.isGoing = true
     answer.then(
@@ -291,7 +296,7 @@ export function Issues(props: IssuesProps) {
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues">
         <div className="issues-bar">
-          <Segments
+          {another?.switcher ?? <Segments
             label="How to look at the issues"
             size="medium"
             value={view.layout}
@@ -299,7 +304,7 @@ export function Issues(props: IssuesProps) {
               onView({ ...view, layout })
             }}
             choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }]}
-          />
+          />}
           <span className="issues-bar-end">
             <ViewSearch
               typed={typed}
@@ -319,7 +324,7 @@ export function Issues(props: IssuesProps) {
               }}
             />
             <FilterMenu {...filtering} />
-            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
+            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow)} />
           </span>
         </div>
         <FilterBar {...filtering} found={inView} of={inPlace} />
@@ -336,6 +341,8 @@ export function Issues(props: IssuesProps) {
           <div className="issues-place" ref={place}>
             {instead ? (
               <div className="issues-empty">{instead}</div>
+            ) : another ? (
+              <Another show={another.show} its={{ ...showing, label, isNarrow }} />
             ) : isBoard ? (
               <IssueBoard
                 {...showing}
@@ -385,6 +392,11 @@ export function Issues(props: IssuesProps) {
       </div>
     </ClaimQuestion>
   )
+}
+
+/** A component of its own, so that whatever it shows is drawn as one. */
+function Another({ show, its }: { show: AnotherWay['show']; its: ShownIssues }) {
+  return show(its)
 }
 
 function useNarrow(box: RefObject<HTMLElement | null>): boolean {

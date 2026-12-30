@@ -24,10 +24,10 @@ use nonlinear_wire::{
     HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, IssueRow, IssueView,
     Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NameCounts, NameFolders,
     NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, Newest,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, ProjectLine,
-    ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace,
-    SessionFolder, ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash,
-    TrashId, TrashItem, TrashKind, Undone, What, WhichAccount, WindowOp, WorkStats,
+    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, Process,
+    ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved,
+    SecondPlace, SessionFolder, ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens,
+    Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -39,9 +39,12 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
-        Op::Whoami | Op::SignOn { .. } | Op::SignOff | Op::Heard { .. } | Op::LeftOut { .. } => {
-            who_and_where
-        }
+        Op::Whoami
+        | Op::SignOn { .. }
+        | Op::RunsAs { .. }
+        | Op::SignOff
+        | Op::Heard { .. }
+        | Op::LeftOut { .. } => who_and_where,
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
@@ -279,6 +282,18 @@ async fn who_and_where() {
         let run: String = s.one("SELECT external_id FROM sessions");
         assert_eq!(run, "run-1");
     }
+
+    let process = Process::find(std::process::id()).unwrap();
+    let runs_as = Op::RunsAs {
+        process: Some(process.clone()),
+    };
+    assert!(ask::<bool>(&s, &a, runs_as).await);
+    let noted = "FROM session_runs WHERE run = 'run-1'";
+    assert_eq!(s.one::<u32>(&format!("SELECT pid {noted}")), process.pid);
+    assert_eq!(
+        s.one::<String>(&format!("SELECT began {noted}")),
+        process.began
+    );
 
     // Only a sign of progress moves the second of these.
     let times = || {

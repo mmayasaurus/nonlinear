@@ -62,6 +62,8 @@ export const words = {
   windowStays: 'This window stays as it is, because something in it isn’t saved yet.',
   /** The two values of a field that somebody else changed first. `name` is the field's. */
   anotherByNow: (name: string) => `The ${name} is another one by now`,
+  /** For a field that somebody gave its name. */
+  fieldByNow: (name: string) => `“${name}” has another value by now`,
   inAnotherWindow: (name: string) => `You changed the ${name} in another window`,
   beforeYou: (who: string, name: string) => `${who} changed the ${name} before you`,
   keptCantBeRead: (name: string) => `What was kept as “${name}” can’t be read any more.`,

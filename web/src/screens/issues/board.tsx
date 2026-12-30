@@ -338,12 +338,12 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       hand.onPlace(place)
       return
     }
-    change(toStatus([row], [place.status], known), on, ([edit]) => {
+    change(toStatus([row], [place.status], known), on, { send: ([edit]) => {
       // With whoever the question named, if there was one.
       const from = edit?.changes[0]?.from ?? null
       const seen = statusNumber(from)
       hand.onPlace({ ...place, ...(typeof seen === 'number' && { from: seen }), had: claimIn(from) })
-    })
+    } })
   }
 
   const move = (next: Carried) => {

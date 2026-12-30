@@ -14,6 +14,9 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
+  /** Which part of a line takes the focus that comes back to it: in a table the cell of the
+      column that somebody is in. Without it, the line itself. */
+  takes?: ((line: HTMLElement) => HTMLElement) | undefined
   /** The other lists of this one, by their ids, the nearest first: for the focus, if a line goes
       and none is left in its list. What came into that list in the same moment comes before them. Without it they come in the order in which they stand. */
   nearest?: (list: string) => readonly string[]
@@ -117,7 +120,7 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
-export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
+export function useLines({ around, shown, isOwn, takes = (line) => line, nearest }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
   const at = useRef<{
@@ -197,7 +200,7 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       const line = key === undefined ? undefined : find(key)
       if (line) {
         wanted.current = null
-        line.focus()
+        takes(line).focus()
         line.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {
         leave()
@@ -421,10 +424,11 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     const its = first === undefined ? undefined : find(first)
     // A list of React Aria doesn't let the focus come back to a line that it is told. It
     // gives it to the one that had it last in that list, or to none. So this does it.
-    if (its) its.focus()
+    const to = its && takes(its)
+    if (to) to.focus()
     // It isn't drawn yet, or it is far down. The page itself has the focus until then.
     else give(keys)
-    return its ?? null
+    return to ?? null
   }
   return {
     line,

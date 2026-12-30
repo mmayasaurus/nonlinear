@@ -71,6 +71,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   set_draft: 'passed over',
   set_second_backup_folder: 'passed over',
   count_tokens: 'passed over',
+  runs_as: 'passed over',
   ask_about_folders: 'passed over',
   answer_name_folder: 'passed over',
   change_hooks: 'passed over',
