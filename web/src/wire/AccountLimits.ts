@@ -21,4 +21,4 @@ family: string,
 /**
  * `null`: its program has never said anything about its limits.
  */
-known: KnownAllowances | null, can_ask: boolean, };
+known: KnownAllowances | null, can_ask: boolean, is_asking: boolean, };

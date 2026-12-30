@@ -124,6 +124,7 @@ pub enum AllowanceLeft {
 pub enum NotKnownWhy {
     NotTold,
     NoAnswer(String),
+    Stale,
     UsedModel,
     PaidKey,
 }
@@ -232,26 +233,25 @@ pub fn may_begin(
     let mut score = None;
     let mut not_told = false;
     let mut failed = None;
+    let mut no_answer = None;
     for one in together.filter(|one| one.costs_money == paid) {
         if one.starts_anew.is_some_and(|at| at <= now) {
-            return MayBegin::NoAnswer("The allowance began again. Ask again.".into());
+            no_answer.get_or_insert("The allowance began again. Ask again.");
+            continue;
         }
         if let AllowanceLeft::NotKnown(why) = &one.left {
-            match why {
+            let reason = match why {
                 NotKnownWhy::NotTold => {
                     not_told = true;
                     continue;
                 }
-                NotKnownWhy::NoAnswer(why) => return MayBegin::NoAnswer(why.clone()),
-                NotKnownWhy::UsedModel => {
-                    return MayBegin::NoAnswer(
-                        "Asking used a model, so Nonlinear stopped asking.".into(),
-                    );
-                }
-                NotKnownWhy::PaidKey => {
-                    return MayBegin::NoAnswer("This account runs on a paid key.".into());
-                }
-            }
+                NotKnownWhy::NoAnswer(why) => why,
+                NotKnownWhy::Stale => "The reading is out of date.",
+                NotKnownWhy::UsedModel => "Asking used a model, so Nonlinear stopped asking.",
+                NotKnownWhy::PaidKey => "This account runs on a paid key.",
+            };
+            no_answer.get_or_insert(reason);
+            continue;
         }
         if !one.left.passes(share) {
             failed.get_or_insert(one);
@@ -288,6 +288,10 @@ pub fn may_begin(
             left: one.left.clone(),
             starts_anew: one.starts_anew,
         };
+    }
+    // A window known to be full settles it even when another one hasn't answered.
+    if let Some(why) = no_answer {
+        return MayBegin::NoAnswer(why.into());
     }
     match tightest {
         Some(one) if paid && !paid_on => would_cost(one),
@@ -380,6 +384,7 @@ pub struct AccountLimits {
     pub known: Option<KnownAllowances>,
     // The program is here and this copy can ask it.
     pub can_ask: bool,
+    pub is_asking: bool,
 }
 
 // ---- Tokens ----

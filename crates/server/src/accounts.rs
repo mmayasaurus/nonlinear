@@ -109,11 +109,10 @@ impl Asked {
         true
     }
 
-    /// Nobody else asks while a plan is being read or an account goes. Only when an
-    /// account goes is the last answer forgotten.
+    /// Keep new chats and account checks out while the folder goes. Forget the last answer too.
     pub(crate) fn alone(
         &self,
-        which: impl Into<Option<WhichAccount>>,
+        which: WhichAccount,
         interrupted: impl Fn() -> bool,
     ) -> Option<Alone<'_>> {
         let until = Instant::now() + crate::chats::WAIT_FOR_PROGRAM;
@@ -132,9 +131,7 @@ impl Asked {
         if self.is_over() || interrupted() {
             return None;
         }
-        if let Some(which) = which.into() {
-            *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
-        }
+        *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
         Some(Alone {
             of: self,
             _last: last,
@@ -166,7 +163,7 @@ impl Drop for Checking<'_> {
     }
 }
 
-/// An account goes or its plan is being read. Nobody else may move its folder.
+/// An account goes. The list and its folders stay put until then.
 pub(crate) struct Alone<'a> {
     of: &'a Asked,
     _folders: RwLockWriteGuard<'a, ()>,
@@ -222,6 +219,9 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
                 .collect()
         }
     };
+    if going.is_none() {
+        crate::usage::ask_again(app);
+    }
     // Last, because the programs can have taken their time.
     let runs = app.store.at_work_on()?;
     let all = accounts.into_iter().zip(programs);

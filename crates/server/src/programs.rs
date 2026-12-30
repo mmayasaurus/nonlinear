@@ -35,7 +35,7 @@ const PAUSE: Duration = Duration::from_millis(5);
 /// How long is waited for its last words once it has ended. Something that it has started
 /// and that goes on can hold them open for ever.
 pub(crate) const LAST_WORDS: Duration = Duration::from_secs(1);
-/// How much of an answer is read. A real one has a few hundred bytes.
+/// How much of an answer can be used as a reading.
 const MOST: usize = 64 * 1024;
 /// How long a version can be.
 const VERSION: usize = 40;
@@ -641,42 +641,58 @@ fn ask_until(
     mut answered: impl FnMut(&mut Child, &[u8]) -> Result<bool, NoAnswer>,
 ) -> Result<Said, NoAnswer> {
     let over = |until: Instant| Instant::now() >= until || stop.load(Ordering::SeqCst);
-    let until = Instant::now() + patience;
+    let mut until = Instant::now() + patience;
     if over(until) {
         return Err(NoAnswer::Silent);
     }
     let mut asked = Asked::start(command, input)?;
     let mut out = Heard::from(asked.program.stdout.take());
     let mut err = Heard::from(asked.program.stderr.take());
+    let mut ended = false;
     let mut heard = None;
-    while !asked.has_ended() {
-        out.hear();
-        err.hear();
-        if heard != Some(out.text.len()) {
-            heard = Some(out.text.len());
+    let answered = loop {
+        if !ended && asked.has_ended() {
+            ended = true;
+            until = Instant::now() + LAST_WORDS;
+        }
+        // Check the last words too. A short-lived program can finish before
+        // the first look, and a long answer may still say that it used a model.
+        let more = out.hear() | err.hear();
+        let changed = heard != Some(out.text.len());
+        if changed {
             if answered(&mut asked.program, &out.text)? {
-                return Ok(Said {
-                    code: Some(0),
-                    out: out.text(),
-                    err: String::new(),
-                });
+                break true;
             }
+            // After a long introduction only keep the unfinished line. A turn
+            // itself can be as long as a line in a session file.
+            if out.is_too_long {
+                if let Some(end) = out.text.iter().rposition(|b| *b == b'\n') {
+                    out.text.drain(..=end);
+                } else if out.text.len() as u64 >= crate::usage::LINE {
+                    out.text.clear();
+                }
+            }
+            heard = Some(out.text.len());
+        }
+        if err.is_too_long {
+            err.text.clear();
+        }
+        if ended && (!more || over(until)) {
+            break false;
         }
         if over(until) {
             return Err(NoAnswer::Silent);
         }
-        thread::sleep(PAUSE);
-    }
-    let until = Instant::now() + LAST_WORDS;
-    while (out.hear() | err.hear()) && !over(until) {
-        thread::sleep(PAUSE);
-    }
+        if !changed || !out.is_too_long {
+            thread::sleep(PAUSE);
+        }
+    };
     if out.is_too_long || err.is_too_long {
         // The first part of it could say something that the rest takes back.
         return Ok(Said::default());
     }
     Ok(Said {
-        code: asked.end(),
+        code: if answered { Some(0) } else { asked.end() },
         out: out.text(),
         err: err.text(),
     })
@@ -708,20 +724,19 @@ impl<R: Read + AsFd> Heard<R> {
 
     /// Takes what there is, and says whether more can come.
     fn hear(&mut self) -> bool {
+        let before = self.text.len();
         let mut piece = [0; 4096];
         while let Some(from) = &mut self.from {
             match from.read(&mut piece) {
-                Ok(count @ 1..) if self.text.len() < MOST => {
+                Ok(count @ 1..) => {
                     self.text.extend_from_slice(&piece[..count]);
+                    self.is_too_long |= self.text.len() > MOST;
+                    if self.text.len() - before >= MOST {
+                        return true;
+                    }
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                // No answer that anybody knows is as long as that. A program that talks on isn't
-                // listened to until it is done: that could be never.
-                Ok(1..) => {
-                    self.is_too_long = true;
-                    self.from = None;
-                }
                 _ => self.from = None,
             }
         }

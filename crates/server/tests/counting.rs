@@ -227,6 +227,14 @@ case "$*" in
   "auth status") echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
   *"/usage"*"--no-session-persistence"*)
     echo asked >> "$HOME/asked"
+    if [ -f "$HOME/wait" ]; then
+      touch "$HOME/checking"
+      while [ ! -f "$HOME/continue" ]; do sleep 0.05; done
+    fi
+    if grep -q '"num_turns":1' "$HOME/answer"; then
+      cat "$HOME/init"
+      cat "$HOME/init" >&2
+    fi
     cat "$HOME/answer"
     if grep -q '"num_turns":1' "$HOME/answer"; then exec sleep 20; fi
     ;;
@@ -267,15 +275,32 @@ esac"#,
             .count()
     };
     assert_eq!(asked(), 1);
-    say(0, "Current session: 30% used\nCurrent week: 80% available");
+    say(
+        0,
+        &format!("Current session: 30% used\nCurrent week: 80% available\n{SECRET}"),
+    );
     w.s.clock.advance(600_000);
-    until_it_answers("no partial answer", || {
-        read()[0]["left"]["not_known"]["no_answer"].is_string()
+    fs::write(w.home.path().join("wait"), "").unwrap();
+    w.asks(WindowOp::Accounts);
+    until_it_answers("a reading from AI accounts", || {
+        w.home.path().join("checking").exists()
     });
-    say(1, "Current session: 30% used");
+    assert_eq!(w.asks(WindowOp::Limits)[0]["is_asking"], true);
+    fs::write(w.home.path().join("continue"), "").unwrap();
+    until_it_answers("the next answer", || {
+        let plan = &w.asks(WindowOp::Limits)[0];
+        plan["known"]["at"] == w.s.store.now() && plan["is_asking"] == false
+    });
+    let rows = read();
+    assert_eq!(rows[0]["left"]["percent"], 70.0);
+    assert!(rows[1]["left"]["not_known"]["no_answer"].is_string());
+    // A long introduction and a long error must not hide the model turn.
+    let init = json!({"type":"system","data":SECRET.repeat(10_000)});
+    fs::write(w.home.path().join("init"), format!("{init}\n")).unwrap();
+    say(1, &SECRET.repeat(10_000));
     w.s.clock.advance(600_000);
     until_it_answers("asking to stop", || {
-        read()[0]["left"]["not_known"] == "used_model"
+        w.asks(WindowOp::Limits)[0]["known"]["at"] == w.s.store.now()
     });
     w.s.clock.advance(600_000);
     assert_eq!(read()[0]["left"]["not_known"], "used_model");
@@ -322,6 +347,10 @@ fn a_week_a_model_and_paid_credit_are_not_one_limit() {
     stand_in(
         &bin.join("codex"),
         r#"
+if [ "$*" = "login status" ]; then
+    if [ -f "$HOME/turn" ]; then echo "API key configured" >&2; else echo "Logged in using ChatGPT" >&2; fi
+    exit 0
+fi
 [ "$1" = app-server ] || exit 1
 read -r first
 echo '{"id":1,"result":{}}'
@@ -331,7 +360,7 @@ case "$question" in *account/rateLimits/read*) ;; *) exit 1 ;; esac
 echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80},"credits":{"balance":"12.50","hasCredits":true,"unlimited":false}},'\
 '"rateLimitsByLimitId":{'\
 '"codex":{"primary":{"usedPercent":80,"windowDurationMins":300,"resetsAt":1700000600},"secondary":{"usedPercent":5,"windowDurationMins":10080}},'\
-'"other":{"limitName":"New limit","primary":{"usedPercent":99}},'\
+'"other":{"credits":{"hasCredits":false,"unlimited":false,"balance":null},"limitName":"New limit","primary":{"usedPercent":99},"secondary":{"windowDurationMins":10080,"usedPercent":"some"}},'\
 '"model":{"model":"model-a","primary":{"usedPercent":40,"windowDurationMins":10080}}}}}'
 read -r end"#,
     );
@@ -349,20 +378,21 @@ fi
 echo '{"email":"xylophone@example.org","groups":[
     {"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0,"reset_time":"2023-11-14T23:00:00Z"},{"window":"weekly","remaining_fraction":0.7}]},
     {"name":"Claude and GPT models","buckets":[{"window":"5h","remaining_fraction":0.9},{"window":"weekly","remaining_fraction":0.5}]},
-    {"name":"New group","buckets":[{"name":"Long tasks","window":"monthly","remaining_fraction":0.8}]}]}'"#,
+    {"name":"New group","buckets":[{"name":"Long tasks","window":"monthly","remaining_fraction":0.8},{"name":null,"remaining_fraction":0.95},{"name":"Other window","remaining_fraction":"some"}]},
+    {"name":"Other","buckets":null,"remaining_fraction":0.96}]}'"#,
     );
     let read = || w.asks(WindowOp::Limits);
     until_it_answers("both programs", || read()[2]["known"].is_object());
     let plans = read();
     let codex = &plans[1]["known"]["allowances"];
-    assert_eq!(codex.as_array().unwrap().len(), 5);
+    assert_eq!(codex.as_array().unwrap().len(), 6);
     assert_eq!(codex[0]["name"], "New limit");
     assert_eq!(codex[1]["starts_anew"], 1_700_000_600_000_i64);
     assert_eq!(codex[2]["models"]["named"], json!(["model-a"]));
     assert_eq!(codex[4]["left"]["credits"], 12.5);
     assert_eq!(codex[4]["holds"], "after");
     let groups = &plans[2]["known"]["allowances"];
-    assert_eq!(groups.as_array().unwrap().len(), 5);
+    assert_eq!(groups.as_array().unwrap().len(), 8);
     assert!(groups[3]["name"].as_str().unwrap().contains("Long tasks"));
     assert_eq!(groups[0]["left"]["percent"], 0.0);
     assert_eq!(groups[0]["models"]["families"], json!(["Gemini"]));
@@ -380,6 +410,10 @@ echo '{"email":"xylophone@example.org","groups":[
         next()["at"] != plans[2]["known"]["at"]
     });
     assert_eq!(next()["allowances"][0]["left"]["not_known"], "used_model");
+    assert_eq!(
+        read()[1]["known"]["allowances"][0]["left"]["not_known"],
+        "paid_key"
+    );
 }
 
 #[test]

@@ -73,8 +73,8 @@ function Plans() {
   }, [store])
   const next = Math.min(...(limits ?? []).flatMap((one) => one.can_ask && one.known ? [one.known.at + 600_000] : []))
   useEffect(() => {
-    if (next <= minute * 60_000) ask()
-  }, [minute, next, ask])
+    if (!props.off && next <= minute * 60_000) ask()
+  }, [minute, next, ask, props.off])
   const tokensOp = { window: { tokens: { days: daysOf[props.span] } } } as const
   // The titles of a few issues are in it, so it goes by those too. One that comes out of the trash
   // isn't among them yet.
@@ -88,12 +88,12 @@ function Plans() {
   const isOff = tokens !== null && 'folders' in tokens
   return (
     <>
-      {problem && <p role="alert">{problem}</p>}
       <Usage
         {...props}
+        problem={problem}
         accounts={accounts}
         onAsk={accounts?.some((one) => one.canAsk) ? ask : undefined}
-        asking={accounts?.filter(({ answer }) => answer.kind === 'asking').map(({ id }) => id) ?? []}
+        asking={accounts?.filter(({ answer, isAsking }) => isAsking || answer.kind === 'asking').map(({ id }) => id) ?? []}
         accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
         tokens={tokens}
         by={by}

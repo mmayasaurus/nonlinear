@@ -36,25 +36,26 @@ function answerOf({ known, can_ask }: AccountLimits): PlanAnswer {
     if (why === 'not_told') return { kind: 'cannot_ask', notTold: true }
     if (why === 'used_model') return { kind: 'used_model', at, shows: null, last: null }
     if (why === 'paid_key') return { kind: 'paid_key' }
-    return { kind: 'no_answer', at, last: null, reason: why.no_answer }
+    if (typeof why === 'object') return { kind: 'no_answer', at, last: null, reason: why.no_answer }
   }
   return { kind: 'limits', at, limits: allowances.map(limitOf) }
 }
 
 export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewView[], rows: readonly IssueRow[]): PlanAccount[] {
   return limits.map((plan) => {
-    const { account, name, program, family, known, can_ask } = plan
+    const { account, name, program, known, can_ask } = plan
     const agents = crew.filter((one) => one.account === name)
     const has = (row: IssueRow) => agents.some((one) => one.name === row.claim?.crew)
     const issues = rows.filter(has)
     return {
       id: `${program} ${String(account)}`,
       name,
-      program: family === 'GLM' ? family : programNames[program],
+      program: programOf(plan),
       agents: agents.map((one) => ({ name: one.name, portrait: one.portrait })),
       working: { agents: agents.map((one) => one.name).filter((one) => issues.some(({ claim }) => claim?.crew === one)), issues: issues.map(({ id }) => id) },
       credits: null,
       canAsk: can_ask,
+      isAsking: plan.is_asking,
       ask_again_at: known && can_ask ? known.at + 600_000 : null,
       answer: answerOf(plan),
     }
@@ -62,6 +63,8 @@ export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewVie
 }
 
 const programNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' } as const
+
+const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programNames[program]
 
 const isNothing = ({ read, written, read_again, sessions }: Counts) => read === 0 && written === 0 && read_again === 0 && sessions === 0
 
@@ -82,7 +85,7 @@ export function tokensOf(
     no_agent: said.no_agent,
     programs: [
       ...said.programs.map(({ program, counts }) => ({ name: programNames[program], counts })),
-      ...[...new Set(others.map(({ family }) => family))].map((name) => ({ name, counts: null })),
+      ...[...new Set(others.map(programOf))].map((name) => ({ name, counts: null })),
     ],
     accounts: [
       ...said.programs.flatMap(({ program, accounts }) =>

@@ -81,6 +81,7 @@ export interface PlanAccount {
       press would ask nothing, so the button says so. `null`: now. */
   ask_again_at: Ms | null
   canAsk?: boolean
+  isAsking?: boolean
   answer: PlanAnswer
 }
 

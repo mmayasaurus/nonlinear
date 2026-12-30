@@ -14,9 +14,9 @@ const crew = (name: string, account: string | null): CrewView => ({
 const row = (id: string, more: Partial<IssueRow> = {}) => ({ id, flags: [], claim: null, ...more }) as unknown as IssueRow
 const has = (who: string) => ({ claim: { crew: who } }) as Partial<IssueRow>
 const limits: AccountLimits[] = [
-  { can_ask: false, account: null, name: 'Claude', program: 'claude', family: 'Claude', known: null },
-  { can_ask: true, account: 7, name: 'For work', program: 'claude', family: 'Claude', known: { at: 5, allowances: [{ name: '5 hours', left: { percent: 65 }, models: 'all', window: 300, starts_anew: 9, holds: 'together', costs_money: false, runs_out: null }] } },
-  { can_ask: false, account: null, name: 'Gemini', program: 'antigravity', family: 'Gemini', known: null },
+  { is_asking: false, can_ask: false, account: null, name: 'Claude', program: 'claude', family: 'Claude', known: null },
+  { is_asking: false, can_ask: true, account: 7, name: 'For work', program: 'claude', family: 'Claude', known: { at: 5, allowances: [{ name: '5 hours', left: { percent: 65 }, models: 'all', window: 300, starts_anew: 9, holds: 'together', costs_money: false, runs_out: null }] } },
+  { is_asking: false, can_ask: false, account: null, name: 'Gemini', program: 'antigravity', family: 'Gemini', known: null },
 ]
 
 test('an account that never said how full it is has no number, and no zero', () => {
@@ -47,7 +47,7 @@ test('every number is the server’s own, also of what was removed and of what n
   const page = tokensOf(said, of)
   if (!page || 'folders' in page) throw new Error('It is counted.')
   expect(page.accounts.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 20], ['For work', 0], ['An account that you removed', 10], ['Gemini', undefined]])
-  expect(page.programs.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 30], ['Codex', 0], ['Gemini', undefined]])
+  expect(page.programs.map(({ name, counts }) => [name, counts?.read])).toEqual([['Claude', 30], ['Codex', 0], [plansOf(limits, [], [])[2]?.program, undefined]])
   expect(page.models).toEqual([{ name: 'Not known', counts: counts(30) }])
   expect(page.no_issue).toEqual({ tokens: 30, sessions: 1 })
   expect(page.missing).toEqual([{ program: 'Claude', not_read: 2, not_understood: 0 }])

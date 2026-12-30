@@ -209,6 +209,12 @@ fn readings_are_kept_without_an_event_and_each_account_has_its_own() {
     about(week.runs_out, known.at + 220 * MINUTE);
     let second = b.store.known_allowances(claude, Some(7)).unwrap().unwrap();
     assert_eq!(second.allowances[0].left, AllowanceLeft::Percent(0.0));
+    b.pass(2 * HOUR);
+    let old = b.store.known_allowances(claude, Some(7)).unwrap().unwrap();
+    assert_eq!(
+        old.allowances[0].left,
+        AllowanceLeft::NotKnown(nonlinear_core::NotKnownWhy::Stale)
+    );
     assert_eq!(
         b.store.known_allowances(AiProgram::Codex, None).unwrap(),
         None
@@ -364,6 +370,7 @@ fn a_fast_reset_cannot_hide_a_full_window_and_credits_only_come_after() {
         matches!(begin(&all, "Gemini", false), MayBegin::Yes { tightest, score: Some(_), .. } if tightest == all[0])
     );
     all[0].left = AllowanceLeft::Percent(0.0);
+    all[1].starts_anew = Some(NOW);
     assert!(matches!(
         begin(&all, "Gemini", true),
         MayBegin::NoRoom { .. }

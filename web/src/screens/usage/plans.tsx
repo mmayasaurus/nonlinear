@@ -39,13 +39,16 @@ const isAsked = ({ answer, canAsk }: PlanAccount) => canAsk !== false && answer.
 
 /** How full the AI plans are, with what needs a look at the very top. */
 export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off }: PlansProps) {
+  const section = useRef<HTMLElement>(null)
   // As one text, because the clock only draws again what has changed.
   const top = JSON.parse(useClock((now) => JSON.stringify(headline(accounts, now)))) as ReturnType<typeof headline>
   const asked = accounts.filter(isAsked)
-  const early = useClock((now) => tooEarly(asked, now))
+  const waiting = asked.filter(({ id }) => !asking.includes(id))
+  const early = useClock((now) => tooEarly(waiting, now))
+  const pending = waiting.length < asked.length && (waiting.length === 0 || early !== '')
   if (accounts.length === 0) {
     return (
-      <section aria-label="How full your plans are">
+      <section aria-label="How full your plans are" ref={section} tabIndex={-1}>
         <Empty title="No AI account is here yet" actions={accountsHref !== undefined && <Button href={accountsHref}>Look at AI accounts</Button>}>
           As soon as one is, this says how much of its plan is left.
         </Empty>
@@ -57,7 +60,7 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
   const oldest = Math.min(...times)
   const isTogether = times.length > 0 && Math.max(...times) - oldest < MINUTE
   return (
-    <section aria-label="How full your plans are">
+    <section aria-label="How full your plans are" ref={section} tabIndex={-1}>
       <h2 className="unseen">How full your plans are</h2>
       <div className="usage-now">
         <Icon name={top.look === 'done' ? 'check' : 'away'} size={20} color={top.look} />
@@ -67,14 +70,16 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
         <span className="usage-asked">
           {isTogether && <span>Asked <Ago at={oldest} />.</span>}
           {onAsk && (
-            <Button
-              look="text"
-              off={off ?? (early === '' ? undefined : early)}
-              isPending={asked.length > 0 && asked.every(({ id }) => asking.includes(id))}
-              onPress={() => { onAsk() }}
-            >
-              Ask again
-            </Button>
+            <Goes to={section}>
+              <Button
+                look="text"
+                off={off ?? (pending || early === '' ? undefined : early)}
+                isPending={pending}
+                onPress={() => { onAsk() }}
+              >
+                Ask again
+              </Button>
+            </Goes>
           )}
         </span>
       </div>
@@ -265,6 +270,7 @@ function balance(left: AllowanceLeft): string {
   if ('not_known' in left) {
     const why = left.not_known
     if (typeof why === 'object') return `Not known. ${why.no_answer}`
+    if (why === 'stale') return 'Not known'
     if (why === 'used_model') return 'Not known. Asking used a model, so Nonlinear stopped asking.'
     if (why === 'not_told') return 'Not known. This program doesn’t say how much is left.'
     return 'Not known. Each request costs money.'

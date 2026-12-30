@@ -164,9 +164,7 @@ impl Store {
                 };
                 let stale = now - at > USAGE_OLD || starts_anew.is_some_and(|reset| reset <= now);
                 if stale && !matches!(left, AllowanceLeft::NotKnown(_)) {
-                    left = AllowanceLeft::NotKnown(NotKnownWhy::NoAnswer(
-                        "The reading is out of date. Ask again.".into(),
-                    ));
+                    left = AllowanceLeft::NotKnown(NotKnownWhy::Stale);
                 }
                 let runs_out = if matches!(left, AllowanceLeft::Percent(_)) && starts_anew.is_some()
                 {

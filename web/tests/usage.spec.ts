@@ -84,6 +84,12 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
   await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
   await expect(first.locator('.limit')).toHaveCount(0)
+
+  // Another window removes the last account while the top button has focus.
+  await open(page, 'UsageEmpty')
+  await button(page, 'Ask again').focus()
+  await goOn(page)
+  await expect(plans(page)).toBeFocused()
 })
 
 test('one model that is used up, an answer that used a model, and a press that comes too early', async ({ page }) => {

@@ -3,13 +3,13 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use nonlinear_core::{
     Account, AccountLimits, AiProgram, AllowanceLeft, CoreError, FilesRead, KnownAllowances, Ms,
-    NotKnownWhy, Part, SessionFolder, Store, Tokens,
+    NotKnownWhy, Part, SessionFolder, Store, Tokens, WhichAccount,
 };
 use tokio::sync::Notify;
 use tokio::task;
@@ -36,11 +36,16 @@ pub(crate) struct Counting {
     files: AtomicI64,
     wake: Notify,
     plans: Notify,
+    asking: Mutex<Option<WhichAccount>>,
     // Even if the disk is full when a model answers, don't ask that program again.
     stopped: Mutex<Vec<(AiProgram, Ms)>>,
 }
 
 impl Counting {
+    fn asking(&self) -> MutexGuard<'_, Option<WhichAccount>> {
+        self.asking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The owner has just turned it on or off. Off, a look that goes on ends soon.
     pub(crate) fn goes_on(&self, on: bool) {
         self.is_wanted.store(on, Ordering::SeqCst);
@@ -197,7 +202,7 @@ pub(crate) fn plan(
     let unknown = |at, why| {
         Some(KnownAllowances {
             at,
-            allowances: allowances::unknown(why),
+            allowances: vec![allowances::unknown(why)],
         })
     };
     if account.own_key {
@@ -221,16 +226,29 @@ pub(crate) fn plan(
     Ok((known, can_ask))
 }
 
-/// What the program of each account said last about its limits.
-pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
-    let accounts = app.store.accounts()?.into_iter();
+pub(crate) fn ask_again(app: &App) {
     if app.settings.places.is_some() && !app.is_only_looked_at() {
         app.counting.plans.notify_one();
     }
+}
+
+fn due(known: Option<&KnownAllowances>, now: Ms) -> bool {
+    known.is_none_or(|old| now - old.at >= 600_000)
+}
+
+/// What the program of each account said last about its limits.
+pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
+    ask_again(app);
+    let accounts = app.store.accounts()?.into_iter();
+    let asking = *app.counting.asking();
     let one = |account: Account| {
         let (known, can_ask) = plan(app, &account)?;
         Ok(AccountLimits {
             can_ask,
+            // This request also queues the other accounts that are due.
+            is_asking: asking.is_some_and(|which| {
+                which == account.which() || (can_ask && due(known.as_ref(), app.store.now()))
+            }),
             account: account.id,
             family: account.family().into(),
             name: account.label,
@@ -265,6 +283,17 @@ pub(crate) async fn plans(app: Arc<App>) {
     }
 }
 
+// There is one reader. A window can see both when it starts and when it gives up,
+// even if saving its answer fails.
+struct Asking<'a>(&'a App);
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        *self.0.counting.asking() = None;
+        self.0.live.name(Part::Usage);
+    }
+}
+
 fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
     let Some(places) = &app.settings.places else {
         return Ok(());
@@ -289,16 +318,20 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         }
         let program = account.program;
         let (known, can_ask) = plan(app, &account)?;
-        if !can_ask || known.is_some_and(|old| store.now() - old.at < 600_000) {
+        if !can_ask || !due(known.as_ref(), store.now()) {
             continue;
         }
-        let Some(_alone) = app.asked.alone(None, || check().is_err()) else {
-            break;
-        };
+        // Mark the folder before looking again. Removal either sees this check or
+        // we see the account gone. No other account waits for the answer.
+        let checking = account.id.map(|id| app.asked.checking_sign_in(id));
         if !store.accounts()?.contains(&account) {
             continue;
         }
+        *app.counting.asking() = Some(account.which());
+        let _asking = Asking(app);
+        app.live.name(Part::Usage);
         let answer = allowances::ask(places, &account, store.now(), &app.asked.stop);
+        drop(checking);
         if answer
             .iter()
             .any(|a| a.left == AllowanceLeft::NotKnown(NotKnownWhy::UsedModel))
@@ -308,13 +341,11 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((program, store.now()));
-            app.live.name(Part::Usage);
         }
         if check().is_err() {
             break;
         }
         store.save_allowances(program, account.id, &answer)?;
-        app.live.name(Part::Usage);
     }
     Ok(())
 }

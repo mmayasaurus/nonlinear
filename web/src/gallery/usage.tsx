@@ -199,7 +199,7 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
     <Usage
       accounts={accounts}
       asking={asking}
-      onAsk={ask}
+      onAsk={accounts.length ? ask : undefined}
       accountsHref="#accounts"
       plansHref="/gallery.html?only=usage&show=Usage"
       workHref="/gallery.html?only=usage&show=UsageWork"
@@ -280,7 +280,7 @@ const longStats: WorkStats = {
 const states: Record<string, ReactNode> = {
   Usage: <Plans of={accounts} with={tokens} />,
   UsageTrouble: <Plans of={troubled} then={troubled.map((one) => (one.id === '2' ? { ...one, answer: { kind: 'used_model', at: START, shows: '/usage', last: null } } : one))} with={{ ...tokens, paid_in_span: ['Codex'] }} />,
-  UsageEmpty: <Plans of={accounts} with={notCounting} />,
+  UsageEmpty: <Plans of={accounts} then={[]} with={notCounting} />,
   UsageOdd: <Plans of={odd} with={tokens} />,
   UsageLong: <Plans of={[one, { ...two, answer: { kind: 'limits', at: ASKED, limits: [limit('A limit that nobody knew before', 104.4, null), limit('5 hours', 0.4, START - HOUR)] } }, { ...gemini, answer: { kind: 'asking' } }]} with={{ ...long, is_reading: true, files: { read: 1200, of: 4300 }, no_agent: counts(900, 160, 11, 9), missing: [{ program: 'Claude', not_read: 2, not_understood: 1 }], would_have_cost: null }} />,
   UsageNobody: <Plans of={[]} with={null} />,
