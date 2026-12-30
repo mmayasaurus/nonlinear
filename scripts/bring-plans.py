@@ -1195,7 +1195,8 @@ def print_projects(all_of_it, names):
     for name in names:
         here = [issue for issue in all_of_it.issues.values() if issue.project == name]
         if here:
-            print(f"{name}\n{all_of_it.goals[name]}\n")
+            # The page shows a goal as it is written, so marks of Markdown would stay in it.
+            print(f"{name}\n{all_of_it.goals[name].replace(chr(96), '')}\n")
 
 
 def print_issue(all_of_it, issue):
