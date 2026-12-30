@@ -400,8 +400,8 @@ CREATE TRIGGER runs_of_known AFTER UPDATE OF external_id, program_run ON session
 END;
 -- With which model a run worked and how hard it thought, for whoever counts later which did what. A row only when one of
 -- them has changed. run: the program's own name for it, or the one that non run gave it. said_by: hook, if the program
--- said it while it ran, or start, if somebody asked for it in the command that non run started. That can be a short name
--- such as opus. What wasn't said is empty.
+-- said it while it ran, start, if somebody asked for it in the command that non run started (that can be a short name such
+-- as opus), or file, if it was read in the program's own session file afterwards. What wasn't said is empty.
 CREATE TABLE run_models(id INTEGER PRIMARY KEY, run TEXT NOT NULL, at INTEGER NOT NULL, model TEXT, effort TEXT,
   said_by TEXT NOT NULL, CHECK(model IS NOT NULL OR effort IS NOT NULL)) STRICT;
 CREATE INDEX models_of_run ON run_models(run, id);
