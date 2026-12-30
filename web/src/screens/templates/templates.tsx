@@ -127,7 +127,7 @@ export function Templates(props: TemplatesProps) {
   const [thrown, setThrown] = useState<number | null>(null)
   const { said, setSaid } = useSaid(shown, '', (id) => id === thrown)
   const kept = useBegun(props)
-  const putBack = usePutBack(props)
+  const removedParts = useRemovedParts(props)
   /** As it is when a part of the page goes. */
   const latest = useRef(templates)
   useLayoutEffect(() => {
@@ -184,11 +184,7 @@ export function Templates(props: TemplatesProps) {
               kept.drop(keyOf(aboutTemplate(team, shown.id), name))
             }}
             onGone={(gone) => {
-              const names = listed(gone.map(({ part }) => `“${part.title}”`))
-              toast({
-                text: `The ${gone.length === 1 ? 'sub-issue' : 'sub-issues'} ${names} ${gone.length === 1 ? 'is' : 'are'} gone from “${shown.name}”`,
-                action: { name: 'Undo', icon: 'undo', onPress: () => { putBack(shown.id, gone) } },
-              })
+              removedParts(shown.id, shown.name, gone)
             }}
             onTrash={() => {
               if (off !== undefined) return
@@ -240,31 +236,80 @@ interface GonePart {
   at: number
 }
 
-/** Puts sub-issues back that went. The message with the Undo is there for a while, and by then
-    something else can be open, or changed. So it goes by what is there at the press. */
-function usePutBack(props: TemplatesProps) {
+/** What sub-issues went while the one Undo message is showing, and what takes that message away. */
+interface Removed {
+  batches: readonly { id: number; name: string; gone: readonly GonePart[] }[]
+  close?: () => void
+}
+
+/** Shows one protected Undo message for removed sub-issues, and puts them all back in their places
+    when Undo is pressed. Successive removals while the message is up become one message. */
+function useRemovedParts(props: TemplatesProps) {
   const now = useRef(props)
   useLayoutEffect(() => {
     now.current = props
   })
-  return (id: number, gone: readonly GonePart[]) => {
+  const removed = useRef<Removed>({ batches: [] })
+  useEffect(() => {
+    const last = removed
+    return () => {
+      last.current.close?.()
+    }
+  }, [])
+  const putBack = (batches: Removed['batches']) => {
     const no = (note: string) => {
       toast({ text: 'It didn’t come back.', note, wrong: true, stays: true })
     }
     const { team, templates, onSave, off } = now.current
-    const its = templates.find((one) => one.id === id)
-    if (off !== undefined || !its || !('issue' in its.body)) {
-      no(off ?? 'This template isn’t there any more.')
+    if (off !== undefined) {
+      no(off)
       return
     }
-    const put: Change = (one) => {
-      if (!('issue' in one.body)) return one
-      const parts = [...one.body.issue.parts]
-      for (const { part, at } of gone) parts.splice(at, 0, part)
-      return { ...one, body: { issue: { ...one.body.issue, parts } } }
+    for (const id of new Set(batches.map((one) => one.id))) {
+      const its = templates.find((one) => one.id === id)
+      if (!its || !('issue' in its.body)) {
+        no('This template isn’t there any more.')
+        continue
+      }
+      const ofTemplate = batches.filter((one) => one.id === id)
+      const put: Change = (one) => {
+        if (!('issue' in one.body)) return one
+        const parts = [...one.body.issue.parts]
+        // Undo the newest removal first, so each earlier removal's indices match again.
+        for (const { gone } of ofTemplate.toReversed()) {
+          for (const { part, at } of gone) parts.splice(at, 0, part)
+        }
+        return { ...one, body: { issue: { ...one.body.issue, parts } } }
+      }
+      saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
+        no(why instanceof Error ? why.message : String(why))
+      })
     }
-    saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
-      no(why instanceof Error ? why.message : String(why))
+  }
+  return (id: number, name: string, gone: readonly GonePart[]) => {
+    const { batches: before, close } = removed.current
+    const batches = [...before, { id, name, gone }]
+    const mine: Removed = { batches }
+    // Before the old message goes, which would begin anew otherwise.
+    removed.current = mine
+    close?.()
+    const all = batches.flatMap((one) => one.gone)
+    const names = listed(all.map(({ part }) => `“${part.title}”`))
+    const sameTemplate = new Set(batches.map((one) => one.id)).size === 1
+    const from = sameTemplate ? ` from “${batches.at(-1)?.name ?? name}”` : ''
+    mine.close = toast({
+      text: `The ${all.length === 1 ? 'sub-issue' : 'sub-issues'} ${names} ${all.length === 1 ? 'is' : 'are'} gone${from}`,
+      action: {
+        name: 'Undo',
+        icon: 'undo',
+        onPress: () => {
+          putBack(batches)
+        },
+      },
+      onlyWayBack: true,
+      onGone: () => {
+        if (removed.current === mine) removed.current = { batches: [] }
+      },
     })
   }
 }
@@ -399,16 +444,17 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   })
   const editingNow = useRef(new Set<string>())
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
-  const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
+  const save = (place: string, change: Change, then?: (from: TemplateView) => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
     if (off !== undefined) return
     setChanges((all) => [...all, change])
+    let from = given
     send(place, { no: `“${given.name}” wasn’t changed.`, ...(isSeen && { isSeen }) }, async () => {
       try {
-        await saveTemplateInTurn(about, given, change, seen, onSave)
+        from = await saveTemplateInTurn(about, given, change, seen, onSave)
       } finally {
         setChanges((all) => all.filter((one) => one !== change))
       }
-    }, then, true)
+    }, then && (() => { then(from) }), true)
   }
   const { body, name, used, default_for: who } = template
   const kind = kindOf(template)
@@ -426,7 +472,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     const change: Change = (one) => ({ ...one, name: text.trim() })
     const seen: Change = (one) => ({ ...one, name: from.trim() })
     // Written on while it was sent, it goes on from the words as they were typed. The server has them without a space at the end.
-    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isRenameSeen }, () => saveTemplateInTurn(about, given, change, seen, onSave), () => {
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isRenameSeen }, async () => { await saveTemplateInTurn(about, given, change, seen, onSave) }, () => {
       writing.putAway(NAME, text)
       setRenaming(false)
     })
@@ -505,7 +551,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
           onChange={(place, change, then, seen, isDraftField) => {
             const inIssue = (does: (shape: IssueShape) => IssueShape): Change => (one) => ('issue' in one.body ? { ...one, body: { issue: does(one.body.issue) } } : one)
             const isSeen = isDraftField ? () => draftsNow.current[place] !== undefined && !editingNow.current.has(place) : undefined
-            save(place, inIssue(change), then, seen && inIssue(seen), isSeen)
+            save(place, inIssue(change), then && ((from) => { if ('issue' in from.body) then(from.body.issue) }), seen && inIssue(seen), isSeen)
           }}
         />
       )}
@@ -532,7 +578,7 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
   writing: StepWriting
   stateOf: ReturnType<typeof useSendingTold>['stateOf']
   onWriting: (place: string, isWriting: boolean) => void
-  onChange: (place: string, change: InShape, then?: () => void, seen?: InShape, isDraftField?: boolean) => void
+  onChange: (place: string, change: InShape, then?: (from: IssueShape) => void, seen?: InShape, isDraftField?: boolean) => void
 }
 
 const HOLES = 'What stands in [square brackets] is filled in each time.'
@@ -576,9 +622,10 @@ function Shape({ shape, writing, stateOf, onWriting, onChange, onDrop, onGone, .
       <section>
         <h4>Sub-issues</h4>
         <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
-          const gone = partsOf(linesOf(to), shape.parts).gone.map((part) => ({ part, at: shape.parts.indexOf(part) }))
-          onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), () => {
+          onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), ({ parts }) => {
             then()
+            // By what the server had: a change that it refused was drawn already when this was written.
+            const gone = partsOf(linesOf(to), parts).gone.map((part) => ({ part, at: parts.indexOf(part) }))
             if (gone.length > 0) onGone(gone)
           }, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts).parts }), true)
         }}>

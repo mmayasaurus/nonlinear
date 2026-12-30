@@ -33,6 +33,32 @@ export async function saveInTurn(about: string, name: string, draft: RuleDraft, 
   return id
 }
 
+/** What a line of hand-on saves has confirmed so far. */
+interface TakenHandOns {
+  /** What the server has now. */
+  now: number
+  /** Every confirmed count this line has begun from or saved, to tell our own earlier saves from
+      somebody else's. */
+  states: readonly number[]
+}
+
+/** Saves the hand-on count after whatever is already on its way for this team. Each save begins
+    from the last confirmed count in the line, while a `from` outside the line still clashes with
+    the server. */
+export async function saveHandOnsInTurn(
+  key: string,
+  count: number,
+  from: number,
+  save: (count: number, from: number) => Promise<unknown>,
+): Promise<void> {
+  await inTurn<TakenHandOns>(key, async (done) => {
+    const was = done && done.states.includes(from) ? done.now : from
+    if (done && count === done.now && was === done.now) return done
+    await save(count, was)
+    return { now: count, states: done ? [...done.states, count] : [was, count] }
+  })
+}
+
 /** Which rule a team's `new` draft became when its save succeeded. Belongs to the window so it
     survives leaving and returning to the Rules page, and never guesses a rule by matching words. */
 const made = new Map<string, { id: number; from: string; moved: boolean }>()

@@ -16,11 +16,25 @@ vi.mock('react', async (original) => ({
   useEffectEvent: (act: unknown) => act,
 }))
 
-const toasts: unknown[] = []
+interface MockToast {
+  text: string
+  note?: string
+  wrong?: boolean
+  stays?: boolean
+  onlyWayBack?: boolean
+  action?: { name: string; icon?: string; onPress: () => void }
+  onGone?: () => void
+}
+const toasts: MockToast[] = []
+const activeToasts = new Set<MockToast>()
 vi.mock('../../parts/toast.tsx', () => ({
-  toast: (message: unknown) => {
+  toast: (message: MockToast) => {
     toasts.push(message)
-    return () => undefined
+    activeToasts.add(message)
+    return () => {
+      if (!activeToasts.delete(message)) return
+      message.onGone?.()
+    }
   },
 }))
 
@@ -330,4 +344,112 @@ test('a refusal to rename a template shows a toast when the name is cleared whil
   refuse(new Error('Refused.'))
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(toasts).toEqual([{ text: '“Found on the way” wasn’t renamed.', note: 'Refused.', wrong: true, stays: true }])
+})
+
+test('removing sub-issues marks the toast as the only way back and consolidates successive removals in place', async () => {
+  toasts.length = 0
+  activeToasts.clear()
+  effects.length = 0
+  cleanups.length = 0
+  vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+
+  const partA = { ...emptyShape, title: 'First part', priority: 1 }
+  const partB = { ...emptyShape, title: 'Second part', priority: 2 }
+  const partC = { ...emptyShape, title: 'Third part', priority: 3 }
+  const bugPart = { ...emptyShape, title: 'Bug detail', priority: 4 }
+  let currentTemplates: TemplateView[] = [
+    { id: 1, name: 'Found on the way', default_for: 'agents', used: 2, body: { issue: { ...emptyShape, parts: [partA, partB, partC] } } },
+    { id: 2, name: 'Bug', default_for: 'nobody', used: 1, body: { issue: { ...emptyShape, parts: [bugPart] } } },
+  ]
+  const saved: TemplateView[] = []
+  let onGoneOne: ((gone: readonly { part: typeof partA; at: number }[]) => void) | undefined
+  let openId = 1
+
+  function Screen() {
+    const tree = Templates({
+      team,
+      tabs: [],
+      known,
+      types: ['bug'],
+      estimates: [],
+      templates: currentTemplates,
+      open: openId,
+      onOpen: (next) => { if (next !== null) openId = next },
+      onSave: (next) => {
+        saved.push(next)
+        currentTemplates = currentTemplates.map((one) => (one.id === next.id ? next : one))
+        return Promise.resolve()
+      },
+      onNew: () => Promise.resolve(3),
+      onTrash: () => Promise.resolve(),
+      useDrafts: () => ({ drafts: {}, write: () => undefined, putAway: () => undefined, throwAway: () => undefined }),
+      useAllDrafts: () => [],
+      write: () => undefined,
+    })
+    const one = findEl<{ template?: TemplateView; onGone?: (gone: readonly { part: typeof partA; at: number }[]) => void }>(
+      tree,
+      (el) => el.props.template?.id === openId && typeof el.props.onGone === 'function',
+    )
+    onGoneOne = one?.props.onGone
+    flush()
+    return null
+  }
+
+  let trigger: ((step: number) => void) | undefined
+  function Harness() {
+    const [step, setStep] = useState(0)
+    trigger = setStep
+    Screen()
+    if (step === 0) {
+      // Remove First part (index 0) -> leaves [B, C].
+      currentTemplates = currentTemplates.map((one) => (one.id === 1 && 'issue' in one.body ? { ...one, body: { issue: { ...one.body.issue, parts: [partB, partC] } } } : one))
+      onGoneOne?.([{ part: partA, at: 0 }])
+      setStep(1)
+    } else if (step === 1) {
+      // Remove Third part (now at index 1 in [B, C]) -> leaves [B].
+      currentTemplates = currentTemplates.map((one) => (one.id === 1 && 'issue' in one.body ? { ...one, body: { issue: { ...one.body.issue, parts: [partB] } } } : one))
+      onGoneOne?.([{ part: partC, at: 1 }])
+      setStep(2)
+    } else if (step === 2) {
+      // Also remove a sub-issue from template 2 while the message is still showing.
+      openId = 2
+      setStep(3)
+    } else if (step === 3) {
+      currentTemplates = currentTemplates.map((one) => (one.id === 2 && 'issue' in one.body ? { ...one, body: { issue: { ...one.body.issue, parts: [] } } } : one))
+      onGoneOne?.([{ part: bugPart, at: 0 }])
+      setStep(4)
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<Harness />)
+  expect(trigger).toBeDefined()
+  // Only one protected message stays active at a time, and every emission carries onlyWayBack.
+  expect(toasts).toHaveLength(3)
+  expect(toasts.every((one) => one.onlyWayBack === true)).toBe(true)
+  expect(toasts[1]?.text).toBe('The sub-issues “First part” and “Third part” are gone from “Found on the way”')
+  expect(activeToasts.size).toBe(1)
+  const [current] = [...activeToasts]
+  if (!current) throw new Error('Expected active toast.')
+  expect(current.text).toBe('The sub-issues “First part”, “Third part” and “Bug detail” are gone')
+  expect(current.action?.name).toBe('Undo')
+
+  // Pressing Undo brings all removed sub-issues back into their original places on both templates.
+  activeToasts.delete(current)
+  current.onGone?.()
+  current.action?.onPress()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  const one = currentTemplates.find((t) => t.id === 1)
+  const two = currentTemplates.find((t) => t.id === 2)
+  expect(one && 'issue' in one.body ? one.body.issue.parts : []).toEqual([partA, partB, partC])
+  expect(two && 'issue' in two.body ? two.body.issue.parts : []).toEqual([bugPart])
+  // Template 1 was restored in one save rather than two conflicting saves.
+  expect(saved.filter((t) => t.id === 1)).toHaveLength(1)
+
+  // A removal after the previous Undo toast has gone starts a fresh message.
+  onGoneOne?.([{ part: bugPart, at: 0 }])
+  expect(toasts.at(-1)?.text).toBe('The sub-issue “Bug detail” is gone from “Bug”')
+  expect(toasts.at(-1)?.onlyWayBack).toBe(true)
 })

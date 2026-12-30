@@ -55,6 +55,22 @@ test('what isn’t among the choices, or is of another kind, is no answer', () =
   expect(answersTo([where, when], { 'Where was it?': 'Mac', 'Since when?': '2026-12-28' })).toEqual({ 'Where was it?': 'Mac', 'Since when?': '2026-12-28' })
 })
 
+test('an impossible calendar date counts as missing, never goes out, and stays shown as out of place', () => {
+  const when = ask('Since when?', true, 'date')
+  for (const bad of ['2026-02-30', '2025-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '0000-01-01']) {
+    const answers = { 'Since when?': bad }
+    expect(missingIn([when], answers), bad).toEqual([when])
+    expect(notYet([when], answers), bad).toBe('1 answer is still missing')
+    expect(answersTo([when], answers), bad).toEqual({})
+    expect(answersIn(form(8, { template: 5, answers }), [when]), bad).toEqual({})
+    expect(outOfPlace(form(5, { template: 5, answers }), [when]), bad).toEqual([{ name: 'Since when?', text: bad }])
+  }
+  // A real leap day is accepted.
+  expect(missingIn([when], { 'Since when?': '2024-02-29' })).toEqual([])
+  expect(answersTo([when], { 'Since when?': '2024-02-29' })).toEqual({ 'Since when?': '2024-02-29' })
+  expect(outOfPlace(form(5, { template: 5, answers: { 'Since when?': '2024-02-29' } }), [when])).toEqual([])
+})
+
 test('only the answers to its own questions go out', () => {
   expect(answersTo(asks, { 'What?': ' It jumps ', 'Where?': ['List'], 'Since when?': '', 'Another one?': 'Yes' })).toEqual({ 'What?': 'It jumps', 'Where?': ['List'] })
 })
@@ -81,12 +97,35 @@ test('each form has its own answers, and begins with what another one says that 
 
 test('an issue takes out of the draft only what went into it', () => {
   const draft = form(8, { template: 5, answers: { 'What?': 'It jumps ', 'What did you do?': 'A long story' } }, { template: 8, answers: { 'What did you do?': 'Nothing' } })
-  const sent = { answers: { 'What?': 'It jumps', 'What did you do?': 'Nothing' }, files: [] }
+  const sent = { template: 8, answers: { 'What?': 'It jumps', 'What did you do?': 'Nothing' }, files: [] }
   expect(draftLeft(draft, sent)).toEqual({ ...draft, template: 5, answers: [{ template: 5, answers: { 'What did you do?': 'A long story' } }] })
   // What was written on since stays, and so does a file that came later.
-  expect(draftLeft(form(5, { template: 5, answers: { 'What?': 'It jumps, twice' } }), sent)?.answers).toEqual([{ template: 5, answers: { 'What?': 'It jumps, twice' } }])
+  expect(draftLeft(form(5, { template: 5, answers: { 'What?': 'It jumps, twice' } }), { ...sent, template: 5 })?.answers).toEqual([{ template: 5, answers: { 'What?': 'It jumps, twice' } }])
   expect(draftLeft({ ...form(8, { template: 8, answers: sent.answers }), files: [{ sha: 'a', name: 'a.png' }] }, sent)?.files).toHaveLength(1)
   expect(draftLeft(form(8, { template: 8, answers: { ...sent.answers, 'Where?': [] } }), sent)).toBeNull()
+})
+
+test('filing one form leaves another form’s own matching answers and kept choices alone', () => {
+  // Both forms have their own identical answer to the same question: filing form 8 only clears form 8.
+  const both = form(
+    8,
+    { template: 5, answers: { 'What?': 'It jumps', 'Where?': ['Me', 'People outside'] }, kept: { 'How?': 'Mac' } },
+    { template: 8, answers: { 'What?': 'It jumps', 'Where?': ['Me'], 'How?': 'Mac' } },
+  )
+  expect(draftLeft(both, { template: 8, answers: { 'What?': 'It jumps', 'Where?': ['Me'], 'How?': 'Mac' }, files: [] })).toEqual(
+    form(5, { template: 5, answers: { 'What?': 'It jumps', 'Where?': ['Me', 'People outside'] }, kept: { 'How?': 'Mac' } }),
+  )
+
+  // When form 8 borrows an answer from the latest other form (form 7), an earlier form 5 with the same answer keeps it.
+  const three = form(
+    8,
+    { template: 5, answers: { 'What?': 'It jumps' } },
+    { template: 7, answers: { 'What?': 'It jumps', 'Note?': 'Keep' } },
+    { template: 8, answers: { 'Where?': 'Mac' } },
+  )
+  expect(draftLeft(three, { template: 8, answers: { 'What?': 'It jumps', 'Where?': 'Mac' }, files: [] })).toEqual(
+    form(7, { template: 5, answers: { 'What?': 'It jumps' } }, { template: 7, answers: { 'Note?': 'Keep' } }),
+  )
 })
 
 test('an answer whose question is gone, or has other answers now, is found', () => {
@@ -102,7 +141,7 @@ test('a choice that isn’t offered any more stays out of place even when other 
   expect(outOfPlace(draft, [who])).toEqual([{ name: 'Who is it for?', text: 'People outside' }])
   expect(answersTo([who], draft.answers[0]?.answers ?? {})).toEqual({ 'Who is it for?': ['Me'] })
   // Submitting only removes what went out, leaving the unoffered choice in the draft.
-  expect(draftLeft(draft, { answers: { 'Who is it for?': ['Me'] }, files: [] })).toEqual(
+  expect(draftLeft(draft, { template: 7, answers: { 'Who is it for?': ['Me'] }, files: [] })).toEqual(
     form(7, { template: 7, answers: { 'Who is it for?': ['People outside'] } }),
   )
 })
