@@ -754,6 +754,22 @@ test('as drawn: where the chain goes on out of sight it says how many come, and 
   await expect(box(page, now)).toHaveCSS('opacity', '1')
 })
 
+test('the first press after the wheel has moved the map counts, on whatever lies there then', async ({ page }) => {
+  await open(page)
+  const [first, second] = [await center(box(page, 'TST-21')), await center(box(page, 'TST-34'))]
+  await page.mouse.move(first.x, first.y)
+  await page.waitForTimeout(1_600)
+  const [x, y] = [second.x - first.x, second.y - first.y]
+  // There and back. The map moves half as far as the wheel, and the pointer stays where it is.
+  for (const way of [1, -1, 1, -1, 1, -1]) {
+    await page.mouse.wheel(way * 2 * x, way * 2 * y)
+    await page.waitForTimeout(300)
+    await page.mouse.down()
+    await page.mouse.up()
+  }
+  expect(await opened(page)).toEqual(['TST-34', 'TST-21', 'TST-34', 'TST-21', 'TST-34', 'TST-21'])
+})
+
 test('in the smallest window it is as drawn: short words, "2 more" on the third box, and the words at the foot lie over no box', async ({ page }) => {
   await page.setViewportSize({ width: 748, height: 565 })
   await open(page)
