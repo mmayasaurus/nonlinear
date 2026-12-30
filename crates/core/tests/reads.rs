@@ -1714,7 +1714,7 @@ fn the_owners_answer_closes_a_notice_and_decides_nothing() {
     let told = b.store.changes_since(at).unwrap();
     assert_eq!(
         (told.parts, told.issues),
-        (vec![Part::Asks], Vec::<String>::new())
+        (vec![Part::Asks, Part::Inbox], Vec::<String>::new())
     );
     // Nobody but the owner, and not without a word.
     b.store
