@@ -147,16 +147,18 @@ impl Practice {
             let _ = worker.recv_timeout(crate::CLOSING);
         }
         if let Some(desk) = desk {
-            // The app has already asked all editable windows to save.
+            // The server may be ending on its own. Ask once more while Practice can save.
             let _ = close(&mut self.open(), desk, false);
         }
     }
 }
 
-fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>, ask: bool) -> Result<(), Refusal> {
-    if ask && let Some(server) = open.as_ref() {
-        desk.before_closing_practice(server.port)
-            .map_err(Refusal::invalid)?;
+fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>, must_save: bool) -> Result<(), Refusal> {
+    if let Some(server) = open.as_ref() {
+        let saved = desk.before_closing_practice(server.port);
+        if must_save {
+            saved.map_err(Refusal::invalid)?;
+        }
     }
     if let Some(server) = open.take() {
         desk.close_copy(server.port);
