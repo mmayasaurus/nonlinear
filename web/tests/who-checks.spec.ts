@@ -175,9 +175,11 @@ test('a place that has a line already is changed, not added twice', async ({ pag
   await open(page)
   await button(page, `Add: ${ELSE}`).click()
   const dialog = page.getByRole('dialog', { name: ELSE })
+  // A choice alone is about nothing yet: the team's own line is at the top of the page.
+  await pick(page, HEAD, 'Nobody')
+  await expect(dialog.getByRole('button', { name: 'Add it' })).toBeDisabled()
   await pick(page, 'Project', 'Phone app')
   await expect(dialog.getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
-  await pick(page, HEAD, 'Nobody')
   await dialog.getByRole('button', { name: 'Change it' }).click()
   await expect(sent(page)).toHaveText([edit(line(2, null, 'owner'), line(2, null, 'nobody'))])
   await expect(rows(page)).toHaveCount(3)
@@ -232,6 +234,10 @@ test('while Nonlinear doesn’t answer, nothing is sent and each control says wh
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(sent(page)).toHaveCount(0)
   await expect(rows(page)).toHaveCount(3)
-  await button(page, `Add: ${ELSE}`).focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  // Each of them says why, where it stands.
+  for (const control of [button(page, `Add: ${ELSE}`), button(page, 'Remove: Docs'), picker(page, 'Who checks: Docs'), choice(page, 'Only me')]) {
+    await control.focus()
+    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(control).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+  }
 })

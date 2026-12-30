@@ -440,8 +440,8 @@ fn the_page_gets_the_lines_in_one_order_and_the_history_in_words() {
     );
 }
 
-/// The list of issues asks for many at once, in SQL. It has to say the same as the page of
-/// each issue, whichever lines there are.
+/// The list of issues asks for many at once, in SQL. It has to say what the nearest line says,
+/// whichever lines there are, and the same as the page of each issue.
 #[test]
 fn a_row_goes_by_the_same_line_as_its_issue() {
     let places = [
@@ -462,12 +462,18 @@ fn a_row_goes_by_the_same_line_as_its_issue() {
                 set(&b, line(project, *kind, own), to).unwrap();
             }
         }
+        // Whether the nearest of the lines that an issue can have says "Only me". The last of
+        // those that are there is the nearest.
+        let owner = |among: u8| {
+            let there = |bit: &usize| with & among & (1 << bit) != 0;
+            (0..4).rev().find(there).map(|bit| places[bit].2) == Some("owner")
+        };
         let mut ids = Vec::new();
-        for (kind, project) in [
-            (Some("bug"), Some(website)),
-            (Some("docs"), Some(website)),
-            (Some("bug"), None),
-            (None, None),
+        for (kind, project, among) in [
+            (Some("bug"), Some(website), 0b1111),
+            (Some("docs"), Some(website), 0b0101),
+            (Some("bug"), None, 0b0011),
+            (None, None, 0b0001),
         ] {
             let mut new = new_issue("An issue");
             (new.kind, new.project) = (kind.map(Into::into), project);
@@ -475,16 +481,20 @@ fn a_row_goes_by_the_same_line_as_its_issue() {
             b.store
                 .set_status(&owner_ctx(), &id, "needs_check")
                 .unwrap();
-            ids.push(id);
+            ids.push((id, owner(among)));
         }
         let rows = b.store.rows(Rows::Current { team: None }).unwrap();
-        for id in ids {
+        for (id, owner) in ids {
             let view = b.store.view_issue(&id).unwrap();
             let row = rows.rows.iter().find(|row| row.id == id).unwrap();
             let waits_for_the_owner = row.flags.contains(&Flag::NeedsYourCheck);
-            assert_eq!(waits_for_the_owner, view.owner_accepts, "{with:04b} {id}");
-            let owner = view.who_checks.who == WhoChecks::Owner;
+            assert_eq!(waits_for_the_owner, owner, "{with:04b} {id}");
             assert_eq!(view.owner_accepts, owner, "{with:04b} {id}");
+            assert_eq!(
+                view.who_checks.who == WhoChecks::Owner,
+                owner,
+                "{with:04b} {id}"
+            );
         }
     }
 }
