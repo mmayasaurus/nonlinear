@@ -553,7 +553,7 @@ test.describe('New issue', () => {
     // Esc still leads to where it was opened.
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
-    expect(at(page).pathname).toBe(`/issue/${parent}`)
+    await expect.poll(() => at(page).pathname).toBe(`/issue/${parent}`)
     await press(page, 'Add a sub-issue')
     await press(page, '1 draft', dialog(page))
     await page.mouse.move(6, 6)
@@ -632,7 +632,7 @@ test.describe('New issue', () => {
     holds.shift()?.()
     await page.keyboard.type('c/?c/?', { delay: 30 })
     await expect(dialog(page)).toHaveCount(0)
-    expect(at(page).pathname).toBe('/drafts')
+    await expect.poll(() => at(page).pathname).toBe('/drafts')
     await expect(heading(page, 'Drafts')).toBeVisible()
     expect(await titles(nonlinear)).toEqual(['Dye the wools'])
   })
@@ -923,7 +923,7 @@ test.describe('Drafts', () => {
     await isThere(page)
     // Begin a project in the first team (Test), then cancel.
     await page.getByRole('link', { name: 'Add a project' }).click()
-    const projectDialog = page.getByRole('dialog', { name: 'Make a project' })
+    const projectDialog = page.getByRole('dialog', { name: 'Add a project' })
     await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
     await page.keyboard.type('Night shift')
     await projectDialog.getByRole('textbox', { name: 'What it is for' }).fill('In the morning I see what they did.')
@@ -944,7 +944,7 @@ test.describe('Drafts', () => {
     await expect(projectDialog.getByRole('textbox', { name: 'What it is for' })).toHaveValue('In the morning I see what they did.')
     expect(at(page).pathname).toBe('/projects/new')
     expect(at(page).search).toBe('?team=TST')
-    await press(page, 'Make it', projectDialog)
+    await press(page, 'Add Night shift', projectDialog)
     await expect(projectDialog).toHaveCount(0)
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects).toMatchObject([
       { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.' },

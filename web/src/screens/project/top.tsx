@@ -60,7 +60,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
               }
             >
               {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>}
-              {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>How to work here</MenuItem>}
+              {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>Shared brain</MenuItem>}
               {onTrash && <MenuRule />}
               {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>}
             </Menu>

@@ -65,7 +65,7 @@ const odd: PlanAccount[] = [{ ...one, answer: { kind: 'odd', at: ASKED, shows: '
 const mixed: PlanAccount[] = [
   { ...plan('1', 'Claude, account 1', 'Claude', some(1, 3), [
     limit('This week, all models', 62, clock(3, 19)), limit('This week, Opus', 100, clock(3, 19)), limit('5 hours', 91, START + 2 * HOUR, START + HOUR),
-  ]), credits: true, working: { agents: ['agent-b'], issues: ['TST-14'] } },
+  ]), credits: true, working: { agents: ['agent-b'], issues: ['TST-14'] }, ask_again_at: START + 8 * MINUTE },
   { ...two, answer: { kind: 'used_model', at: START - 12 * MINUTE, shows: '/usage', last: last(START - 56 * MINUTE, 33, 18) } },
   { ...gemini, answer: { kind: 'no_answer', at: ASKED, last: null }, ask_again_at: START + 8 * MINUTE },
   other,
@@ -190,10 +190,12 @@ function Plans({ of, with: counted, asking = [], then = of }: { of: PlanAccount[
     return () => { window.removeEventListener('gallery-next', go) }
   }, [])
   const off = use(ServerAway)
-  // An account that is asked by itself answers at once, with limits.
-  const ask = (id?: string) => {
-    called('onAsk', id)
-    if (id !== undefined) setAccounts(accounts.map((one) => (one.id === id ? { ...one, answer: { kind: 'limits', at: Date.now(), limits: [limit('This week', 33, clock(3, 19))] } } : one)))
+  // Asking again refreshes every eligible account at once.
+  const ask = () => {
+    called('onAsk')
+    setAccounts(accounts.map((one) => (one.answer.kind === 'no_answer'
+      ? { ...one, answer: { kind: 'limits', at: Date.now(), limits: [limit('This week', 33, clock(3, 19))] } }
+      : one)))
   }
   return (
     <Usage

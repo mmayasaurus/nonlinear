@@ -20,6 +20,7 @@ import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
+import { TeamGitHub } from '../screens/team/github.tsx'
 import { Proof } from '../screens/team/proof.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
 import { countWaiting } from '../screens/waiting/sort.ts'
@@ -768,7 +769,7 @@ function NewNow() {
   })
   return (
     <div className="one-screen-alone">
-      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Make a project'}</Button>
+      <Button onPress={() => { setOpen(true) }}>{isMakingProject(ofTeam) ? 'Go on writing the project' : 'Add a project'}</Button>
       <ul aria-label="What was made">{made.map((name) => <li key={name}>{name}</li>)}</ul>
       <ProjectNew {...store} off={off} team={team} crew={crew} isOpen={isOpen} onClose={() => { setOpen(false) }} />
     </div>
@@ -852,6 +853,37 @@ function ProofNow() {
   )
 }
 
+function GitHubNow() {
+  const [repos, setRepos] = useState<string[]>(asked.has('linked') ? ['somebody/app'] : [])
+  const [isChoosing, setChoosing] = useState(asked.has('open'))
+  const { off, isElsewhere } = useMade(() => undefined)
+  const choices = [
+    { name: 'somebody/app', pushed_at: now - 2 * HOUR, private: false },
+    { name: 'somebody/docs', pushed_at: now - 3 * DAY, private: false },
+    { name: 'somebody/site', pushed_at: now - 10 * DAY, private: true },
+    { name: 'somebody/scripts', pushed_at: null, private: false },
+  ]
+  if (isElsewhere) return elsewhere
+  return (
+    <div className="screen">
+      <div className="screen-inside">
+        <PageHead title="Settings of Test" />
+        <TeamGitHub
+          team={{ ...proofTeam, repos }}
+          now={{ gh: 'fine', repos: repos.map((name) => ({ name, looked_at: now - MIN, gone: false, trouble: null })) }}
+          choices={isChoosing ? choices : undefined}
+          isChoosing={isChoosing}
+          onChoosing={setChoosing}
+          onSignIn={() => { toast({ text: 'GitHub sign-in would open in Terminal.' }) }}
+          onLookAgain={() => { toast({ text: 'Looked at GitHub again.' }) }}
+          onRepos={setRepos}
+          off={off}
+        />
+      </div>
+    </div>
+  )
+}
+
 const beside: Record<string, () => ReactNode> = { TeamSwitch: () => <SwitchNow /> }
 const known = { teams, projects, labels, crew }
 export const screens: Record<string, () => ReactNode> = {
@@ -882,6 +914,7 @@ export const screens: Record<string, () => ReactNode> = {
   ProjectNew: () => <NewNow />,
   ProjectSettings: () => <SettingsNow />,
   TeamProof: () => <ProofNow />,
+  TeamGitHub: () => <GitHubNow />,
 }
 
 /** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a

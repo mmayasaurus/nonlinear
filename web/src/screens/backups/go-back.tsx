@@ -98,8 +98,8 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
         </Line>
         <Line icon="folder">
           The folder with everything as it is now is kept too
-          {keptAs !== null && <>, as <Words>{`“${keptAs}”`}</Words></>}. What you changed in its folder{' '}
-          <code>copies</code> stays in there.
+          {keptAs !== null && <>, as <Words>{`“${keptAs}”`}</Words></>}. Files that you opened from an issue and changed
+          are in there, too, in <code>copies</code>.
         </Line>
         {working === null && (
           <Line icon="crew">

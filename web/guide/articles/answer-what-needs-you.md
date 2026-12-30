@@ -7,7 +7,7 @@ gallery: [WaitingAsk, WaitingCheck, WaitingNotice]
 checked: 2026-12-30 c4bf7a38b9
 tried: not yet
 ---
-Agents pause and ask when they need a decision from you, and issues that need your sign-off wait for your check. You can answer both in `screen:/waiting` or directly on the issue’s page.
+Agents pause and ask when they need a decision from you, and finished issues that only you can accept wait for your check. You can answer both in `screen:/waiting` or directly on the issue’s page.
 
 ## Steps
 
