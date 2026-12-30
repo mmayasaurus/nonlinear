@@ -1,4 +1,5 @@
 import type { AccountLimits } from '../../wire/AccountLimits.ts'
+import type { Allowance } from '../../wire/Allowance.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { Counts } from '../../wire/Counts.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -6,7 +7,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SessionFolder } from '../../wire/SessionFolder.ts'
 import type { Tokens as Said } from '../../wire/Tokens.ts'
 import type { WorkStats as Work } from '../../wire/WorkStats.ts'
-import type { NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from '../usage-and-files.ts'
+import type { Limit, NotCounting, PlanAccount, PlanAnswer, Span, Tokens, WorkNow, WorkStats } from '../usage-and-files.ts'
 
 // What the server says about usage and work, in the form in which the page shows it. Nothing is
 // added up here: each number is one that the server gave.
@@ -14,27 +15,56 @@ import type { NotCounting, PlanAccount, Span, Tokens, WorkNow, WorkStats } from 
 /** How many days a span has, as the server is asked for them. `null`: all there are. */
 export const daysOf: Readonly<Record<Span, number | null>> = { '7': 7, '30': 30, '90': 90, all: null }
 
-/** The accounts, each with what its program said last about its limits. No server asks them for
-    that yet. So one that never said anything can't be asked, and is never shown as a zero. */
+/** Keep the balance in its own units. Only a known share has a bar. */
+export function limitOf(allowance: Allowance): Limit {
+  const { name, left, starts_anew, runs_out } = allowance
+  let used: number | null = null
+  if ('percent' in left) used = 100 - left.percent
+  else if ('money' in left || 'requests' in left) {
+    const amount = 'money' in left ? left.money : left.requests
+    if (amount.of) used = 100 * (1 - amount.left / amount.of)
+  }
+  return { name, used, full_again: starts_anew, runs_out, stops_all: null, allowance }
+}
+
+function answerOf({ known, can_ask }: AccountLimits): PlanAnswer {
+  if (!known) return can_ask ? { kind: 'asking' } : { kind: 'cannot_ask' }
+  const { at, allowances } = known
+  const first = allowances[0]?.left
+  if (allowances.length === 1 && first && 'not_known' in first) {
+    const why = first.not_known
+    if (why === 'not_told') return { kind: 'cannot_ask', notTold: true }
+    if (why === 'used_model') return { kind: 'used_model', at, shows: null, last: null }
+    if (why === 'paid_key') return { kind: 'paid_key' }
+    if (typeof why === 'object') return { kind: 'no_answer', at, last: null, reason: why.no_answer }
+  }
+  return { kind: 'limits', at, limits: allowances.map(limitOf) }
+}
+
 export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewView[], rows: readonly IssueRow[]): PlanAccount[] {
-  return limits.map(({ account, name, program, family, known }) => {
+  return limits.map((plan) => {
+    const { account, name, program, known, can_ask } = plan
     const agents = crew.filter((one) => one.account === name)
     const has = (row: IssueRow) => agents.some((one) => one.name === row.claim?.crew)
     const issues = rows.filter(has)
     return {
       id: `${program} ${String(account)}`,
       name,
-      program: family,
+      program: programOf(plan),
       agents: agents.map((one) => ({ name: one.name, portrait: one.portrait })),
       working: { agents: agents.map((one) => one.name).filter((one) => issues.some(({ claim }) => claim?.crew === one)), issues: issues.map(({ id }) => id) },
       credits: null,
-      ask_again_at: null,
-      answer: known ? { kind: 'limits', at: known.at, limits: known.limits.map((limit) => ({ ...limit, stops_all: null })) } : { kind: 'cannot_ask' },
+      canAsk: can_ask,
+      isAsking: plan.is_asking,
+      ask_again_at: known && can_ask ? known.at + 600_000 : null,
+      answer: answerOf(plan),
     }
   })
 }
 
 const programNames = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' } as const
+
+const programOf = ({ family, program }: AccountLimits) => family === 'GLM' ? family : programNames[program]
 
 const isNothing = ({ read, written, read_again, sessions }: Counts) => read === 0 && written === 0 && read_again === 0 && sessions === 0
 
@@ -55,7 +85,7 @@ export function tokensOf(
     no_agent: said.no_agent,
     programs: [
       ...said.programs.map(({ program, counts }) => ({ name: programNames[program], counts })),
-      ...[...new Set(others.map(({ family }) => family))].map((name) => ({ name, counts: null })),
+      ...[...new Set(others.map(programOf))].map((name) => ({ name, counts: null })),
     ],
     accounts: [
       ...said.programs.flatMap(({ program, accounts }) =>

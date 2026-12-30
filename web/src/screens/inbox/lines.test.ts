@@ -31,3 +31,11 @@ test('an issue that an agent checked and that is done went well, and says who ch
   expect(sayInbox(checked)).toBe('agent-d checked it, and it is done')
   expect(ids(sortInbox([checked], 0).well)).toEqual([4])
 })
+
+test('two agents that went back and forth may need a look, and say how often', () => {
+  const circle = { room: { issue: 'TST-34' }, room_name: 'TST-34', between: ['agent-a', 'agent-b'] as [string, string], rounds: 3, at: 5, said: [] }
+  const one = line(5, 'went_in_circles', { circle })
+  expect(ids(sortInbox([one, line(4, 'finished')], 0).look)).toEqual([5])
+  expect(sayInbox(one)).toBe('Went back and forth 3 times')
+  expect(sayInbox({ ...one, circle: { ...circle, rounds: 1 } })).toBe('Went back and forth once')
+})

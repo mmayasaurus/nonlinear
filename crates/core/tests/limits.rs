@@ -7,7 +7,9 @@ use common::{DAY, MINUTE, newest_event};
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::Bench;
-use nonlinear_core::{AiProgram, Clock, CoreError, Limit, Reading, runs_out};
+use nonlinear_core::{
+    AiProgram, Allowance, AllowanceLeft, Clock, CoreError, Limit, Reading, runs_out,
+};
 
 const HOUR: i64 = 60 * MINUTE;
 const NOW: i64 = 1_700_000_000_000;
@@ -160,13 +162,14 @@ fn it_never_runs_out_in_the_past() {
     assert_eq!(runs_out(&fast, later), Some(later + MINUTE));
 }
 
-fn limit(name: &str, used: f64) -> Limit {
+fn limit(name: &str, used: f64) -> Allowance {
     Limit {
         name: name.into(),
         used,
         window: Some(300),
         full_again: None,
     }
+    .into()
 }
 
 #[test]
@@ -174,52 +177,74 @@ fn readings_are_kept_without_an_event_and_each_account_has_its_own() {
     let b = Bench::quick();
     let events = newest_event(&b);
     let claude = AiProgram::Claude;
-    assert_eq!(b.store.known_limits(claude, None).unwrap(), None);
+    assert_eq!(b.store.known_allowances(claude, None).unwrap(), None);
     for used in [50.0, 52.0, 54.0, 56.0] {
-        let limits = [limit("This week", used), limit("5 hours", 4.0)];
-        b.store.save_limits(claude, None, &limits).unwrap();
+        let limits = [
+            Allowance {
+                starts_anew: Some(NOW + DAY),
+                ..limit("This week", used)
+            },
+            limit("5 hours", 4.0),
+        ];
+        b.store.save_allowances(claude, None, &limits).unwrap();
         b.pass(10 * MINUTE);
     }
     let other = [limit("5 hours", 104.4)];
-    b.store.save_limits(claude, Some(7), &other).unwrap();
+    b.store.save_allowances(claude, Some(7), &other).unwrap();
     assert_eq!(newest_event(&b), events);
 
-    let known = b.store.known_limits(claude, None).unwrap().unwrap();
+    let known = b.store.known_allowances(claude, None).unwrap().unwrap();
     assert_eq!(known.at, b.clock.now() - 10 * MINUTE);
-    let [hours, week] = known.limits.as_slice() else {
+    let [week, hours] = known.allowances.as_slice() else {
         panic!("{known:?}")
     };
     assert_eq!(
-        (&*hours.name, hours.used, hours.runs_out),
-        ("5 hours", 4.0, None)
+        (&*hours.name, &hours.left, hours.runs_out),
+        ("5 hours", &AllowanceLeft::Percent(96.0), None)
     );
-    assert_eq!((&*week.name, week.used), ("This week", 56.0));
+    assert_eq!(
+        (&*week.name, &week.left),
+        ("This week", &AllowanceLeft::Percent(44.0))
+    );
     about(week.runs_out, known.at + 220 * MINUTE);
-    let second = b.store.known_limits(claude, Some(7)).unwrap().unwrap();
-    assert_eq!(second.limits[0].used, 104.4);
-    assert_eq!(b.store.known_limits(AiProgram::Codex, None).unwrap(), None);
+    let second = b.store.known_allowances(claude, Some(7)).unwrap().unwrap();
+    assert_eq!(second.allowances[0].left, AllowanceLeft::Percent(0.0));
+    b.pass(2 * HOUR);
+    let old = b.store.known_allowances(claude, Some(7)).unwrap().unwrap();
+    assert_eq!(
+        old.allowances[0].left,
+        AllowanceLeft::NotKnown(nonlinear_core::NotKnownWhy::Stale)
+    );
+    assert_eq!(
+        b.store.known_allowances(AiProgram::Codex, None).unwrap(),
+        None
+    );
 }
 
 #[test]
 fn a_reading_from_ahead_of_the_clock_cant_hide_the_latest_limits() {
     let b = Bench::quick();
-    let save = |limits: &[Limit]| b.store.save_limits(AiProgram::Codex, None, limits).unwrap();
-    let known = || b.store.known_limits(AiProgram::Codex, None).unwrap();
+    let save = |limits: &[Allowance]| {
+        b.store
+            .save_allowances(AiProgram::Codex, None, limits)
+            .unwrap()
+    };
+    let known = || b.store.known_allowances(AiProgram::Codex, None).unwrap();
     save(&[limit("5 hours", 50.0), limit("This week", 12.0)]);
     b.clock.advance(-HOUR);
     let only_future = known();
     let again = b.clock.now() + 2 * HOUR;
-    save(&[Limit {
-        full_again: Some(again),
+    save(&[Allowance {
+        starts_anew: Some(again),
         ..limit("5 hours", 60.0)
     }]);
     let now = known().unwrap();
     assert_eq!(now.at, b.clock.now());
-    assert_eq!(now.limits.len(), 1);
-    let one = &now.limits[0];
+    assert_eq!(now.allowances.len(), 1);
+    let one = &now.allowances[0];
     assert_eq!(
-        (&*one.name, one.used, one.full_again),
-        ("5 hours", 60.0, Some(again))
+        (&*one.name, &one.left, one.starts_anew),
+        ("5 hours", &AllowanceLeft::Percent(40.0), Some(again))
     );
     assert_eq!(only_future, None);
 }
@@ -227,20 +252,24 @@ fn a_reading_from_ahead_of_the_clock_cant_hide_the_latest_limits() {
 #[test]
 fn a_limit_that_the_program_no_longer_names_is_gone() {
     let b = Bench::quick();
-    let save = |limits: &[Limit]| b.store.save_limits(AiProgram::Codex, None, limits).unwrap();
+    let save = |limits: &[Allowance]| {
+        b.store
+            .save_allowances(AiProgram::Codex, None, limits)
+            .unwrap()
+    };
     save(&[limit("30 days", 4.0), limit("A new one", 1.0)]);
     b.pass(10 * MINUTE);
     save(&[limit("30 days", 5.0)]);
     let known = b
         .store
-        .known_limits(AiProgram::Codex, None)
+        .known_allowances(AiProgram::Codex, None)
         .unwrap()
         .unwrap();
-    assert_eq!(known.limits.len(), 1);
+    assert_eq!(known.allowances.len(), 1);
     // An answer without any limit says nothing, and what was known stays.
     save(&[]);
     assert_eq!(
-        b.store.known_limits(AiProgram::Codex, None).unwrap(),
+        b.store.known_allowances(AiProgram::Codex, None).unwrap(),
         Some(known)
     );
 }
@@ -261,13 +290,16 @@ fn what_is_no_limit_is_refused_and_not_repeated() {
         let good = limit("This week", 5.0);
         let refused = b
             .store
-            .save_limits(AiProgram::Claude, None, &[good, odd.clone()]);
+            .save_allowances(AiProgram::Claude, None, &[good, odd.clone()]);
         let Err(CoreError::Invalid(why)) = refused else {
             panic!("{odd:?}: {refused:?}")
         };
         assert!(!why.contains("somebody") && !why.contains("two"), "{why}");
     }
-    assert_eq!(b.store.known_limits(AiProgram::Claude, None).unwrap(), None);
+    assert_eq!(
+        b.store.known_allowances(AiProgram::Claude, None).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -282,7 +314,7 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     for _ in 0..40 {
         let limits = [limit("This week", 5.0), limit("5 hours", 4.0)];
         (b.store)
-            .save_limits_in(&zone, AiProgram::Claude, None, &limits)
+            .save_allowances_in(&zone, AiProgram::Claude, None, &limits)
             .unwrap();
         b.clock.advance(6 * HOUR);
     }
@@ -304,4 +336,54 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let old: Vec<i64> = old.map(|at| (at - start) / HOUR).collect();
     assert_eq!(old, [0, 24], "the last one of each day");
     assert_eq!(of("5 hours"), kept);
+}
+
+#[test]
+fn a_fast_reset_cannot_hide_a_full_window_and_credits_only_come_after() {
+    use nonlinear_wire::{AllowanceHolds, ForModels, MayBegin, may_begin, room_for_time_left};
+    let mut hours = limit("5 hours", 90.0);
+    hours.models = ForModels::Families(vec!["Gemini".into()]);
+    hours.starts_anew = Some(NOW + MINUTE);
+    let mut week = limit("This week", 10.0);
+    week.window = Some(10_080);
+    week.starts_anew = Some(NOW + 5 * DAY);
+    let mut paid = limit("Credits", 0.0);
+    paid.holds = AllowanceHolds::After;
+    paid.costs_money = true;
+    paid.left = AllowanceLeft::Money { left: 0, of: None };
+    let begin =
+        |all: &[Allowance], family, on| may_begin(all, "model-a", family, false, 80, on, NOW);
+    assert_eq!(room_for_time_left(&hours, NOW), Some(30.0));
+    let mut all = [week, hours, paid];
+    assert!(
+        matches!(begin(&all, "Gemini", false), MayBegin::NoRoom { allowance, .. } if allowance == "5 hours")
+    );
+    assert!(matches!(
+        begin(&all, "Other", false),
+        MayBegin::Yes {
+            costs_money: false,
+            ..
+        }
+    ));
+    all[1].left = AllowanceLeft::Percent(100.0);
+    assert!(
+        matches!(begin(&all, "Gemini", false), MayBegin::Yes { tightest, score: Some(_), .. } if tightest == all[0])
+    );
+    all[0].left = AllowanceLeft::Percent(0.0);
+    all[1].starts_anew = Some(NOW);
+    assert!(matches!(
+        begin(&all, "Gemini", true),
+        MayBegin::NoRoom { .. }
+    ));
+    all[2].left = AllowanceLeft::Money { left: 1, of: None };
+    assert!(
+        matches!(begin(&all, "Gemini", false), MayBegin::WouldCost { allowance, .. } if allowance == "This week")
+    );
+    assert!(matches!(
+        begin(&all, "Gemini", true),
+        MayBegin::Yes {
+            costs_money: true,
+            ..
+        }
+    ));
 }

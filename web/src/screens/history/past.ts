@@ -127,6 +127,13 @@ const things: Record<string, string> = {
   attachment: 'a file', chat: 'a chat',
 }
 
+/** What a line is about, in words: the field that it changed, "priority", and what that is a part
+    of, if it is no issue: "a project". Nothing of what nobody here has words for. */
+export function aboutWhat(what: string): { field: string | undefined; thing: string | undefined } {
+  const [thing = '', deed = ''] = what.split('.')
+  return { field: plain.includes(deed) ? deed : others[deed], thing: things[thing] }
+}
+
 const deeds: Record<string, string> = {
   'issue.create': 'filed it',
   'issue.relate': 'tied it to another issue',
@@ -184,6 +191,12 @@ const deeds: Record<string, string> = {
   'chat.model': 'went on with another AI model in a chat',
   'chat.tune': 'changed how a chat is answered',
   'tuning.usual': 'changed how new chats are answered',
+  'mac_model.add': 'added a model of your own',
+  'mac_model.change': 'changed a model of your own',
+  'mac_model.open': 'opened something for a model of your own',
+  'mac_model.away': 'put a model of your own away',
+  'mac_model.back': 'took a model of your own back',
+  'mac_engine.change': 'said where a program for models is',
   'trash.empty': 'emptied things out of the trash for good',
   'session.start': 'signed on',
   'session.continue': 'came back',

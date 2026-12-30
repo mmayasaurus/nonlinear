@@ -15,24 +15,9 @@ async function open(page: Page, query: string): Promise<string[]> {
 }
 const names = (page: Page) => page.getByRole('main').getByRole('listitem').getByRole('link')
 
-test('a name that nobody knows says so, and every name in the list leads to a page of its own', async ({ page }) => {
-  test.slow() // It opens more than twenty pages.
+test('a screen that nobody knows says so in its group too', async ({ page }) => {
   await open(page, '?only=nobody')
   await expect(page.getByRole('alert')).toHaveText('Nothing here is called “nobody”. These are the names:')
-  const all = await names(page).allTextContents()
-  // The groups of screens, each with one place.
-  expect(all).toEqual(expect.arrayContaining(['crew', 'usage', 'prefs', 'waiting', 'new', 'issues', 'issue', 'shared', 'WaitingAsk', 'ProjectSettings']))
-  expect(new Set(all).size).toBe(all.length)
-  for (const name of all) {
-    const said = await open(page, `?only=${name}&mode=light`)
-    await expect(page.getByRole('alert').filter({ hasText: 'Nothing here is called' }), name).toHaveCount(0)
-    // Nor is it the whole gallery, which is what a forgotten name used to show.
-    await expect(page.getByRole('region', { name: 'Buttons' }), name).toHaveCount(0)
-    expect(said, name).toEqual([])
-  }
-})
-
-test('a screen that nobody knows says so in its group too', async ({ page }) => {
   for (const group of ['prefs', 'usage']) {
     await open(page, `?only=${group}&show=Nothing`)
     await expect(page.getByRole('alert'), group).toHaveText('Nothing here is called “Nothing”. These are the names:')

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Refused } from '../said/refused.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Plans, type PlansProps } from './plans.tsx'
 import { Tokens, type TokensProps } from './tokens.tsx'
@@ -25,6 +26,7 @@ export function UsageFrame({ page, plansHref, workHref, children }: UsageLinks &
 }
 
 export interface UsageProps extends UsageLinks, Omit<PlansProps, 'accounts'>, Omit<TokensProps, 'shownAbove'> {
+  problem?: string | undefined
   /** Nothing while they come. */
   accounts: PlansProps['accounts'] | null
 }
@@ -34,6 +36,7 @@ export function Usage(props: UsageProps) {
   const { accounts, off } = props
   return (
     <UsageFrame page="plans" plansHref={props.plansHref} workHref={props.workHref}>
+      {props.problem && <Refused>{props.problem}</Refused>}
       {accounts ? <Plans {...props} accounts={accounts} /> : <NotYet off={off} />}
       {/* Only of a program whose limits stand above does the part below say so. */}
       <Tokens {...props} shownAbove={(accounts ?? []).filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />

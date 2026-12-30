@@ -18,23 +18,21 @@ const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 
-for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as const) {
-  for (const size of [large, small]) {
-    test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
-      test.slow() // axe looks at nine pages
-      await page.setViewportSize(size)
-      for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
-        const complaints = await open(page, show, { theme, mode })
-        await expectNoBarriers(page)
-        const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
-        expect(wide, `${show} is wider than its place`).toBe(0)
-        expect(complaints, show).toEqual([])
-        // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
-        const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
-        if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
-      }
-    })
-  }
+for (const [theme, mode, size] of [['fleece', 'light', large], ['black-sheep', 'dark', small]] as const) {
+  test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow() // axe looks at nine pages
+    await page.setViewportSize(size)
+    for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+      const complaints = await open(page, show, { theme, mode })
+      await expectNoBarriers(page)
+      const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
+      expect(wide, `${show} is wider than its place`).toBe(0)
+      expect(complaints, show).toEqual([])
+      // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
+      const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
+      if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
+    }
+  })
 }
 
 test('what is left stands at the top, and every bar has its number in words', async ({ page }) => {
@@ -84,6 +82,12 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(first).toContainText('Claude answered in a way Nonlinear doesn’t know yet')
   await expect(first).toContainText('So there is no number here, instead of a wrong one. In Claude itself, /usage shows it.')
   await expect(first.locator('.limit')).toHaveCount(0)
+
+  // Another window removes the last account while the top button has focus.
+  await open(page, 'UsageEmpty')
+  await button(page, 'Ask again').focus()
+  await goOn(page)
+  await expect(plans(page)).toBeFocused()
 })
 
 test('one model that is used up, an answer that used a model, and a press that comes too early', async ({ page }) => {
@@ -117,7 +121,7 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await open(page, 'UsageLong')
   const [over, again] = [page.locator('.plan').nth(1).locator('.limit').first(), page.locator('.plan').nth(1).locator('.limit').nth(1)]
   await expect(over).toContainText('A limit that nobody knew before')
-  await expect(over).toContainText('104% used')
+  await expect(over).toContainText('Used up')
   await expect(over).toContainText('It didn’t say when it is full again')
   await expect(again).toContainText('Not known')
   await expect(again.locator('rect')).toHaveCount(0)

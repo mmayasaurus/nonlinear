@@ -1,16 +1,17 @@
-
+import type { CircleView } from '../rooms/made-of.ts'
 
 // The core has no type for a line of the Inbox yet. This is what the screen needs of one, with
 // the kinds that the plan names.
 export type InboxKind =
   | 'asked' | 'reported' | 'needs_your_check' | 'from_nonlinear'
-  | 'stuck' | 'needs_somebody' | 'sent_back'
+  | 'stuck' | 'needs_somebody' | 'sent_back' | 'went_in_circles'
   | 'finished' | 'checked' | 'pull_merged'
 
 export interface InboxLine {
   id: number
   at: number
   kind: InboxKind
+  /** Empty for a circle in a room that isn't one of an issue. */
   issue: string
   /** Who did it. Nobody if that isn't known, as for a pull request. */
   by: string | null
@@ -21,10 +22,12 @@ export interface InboxLine {
   /** How often it happened in ten minutes. Those are one line. */
   count: number
   read_at: number | null
+  /** The two agents that went back and forth, for `went_in_circles`. */
+  circle?: CircleView
 }
 
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. */
-const mayNeedALook: readonly InboxKind[] = ['stuck', 'needs_somebody', 'sent_back']
+const mayNeedALook: readonly InboxKind[] = ['stuck', 'needs_somebody', 'sent_back', 'went_in_circles']
 const wentWell: readonly InboxKind[] = ['finished', 'checked', 'pull_merged']
 
 /** The lines in their groups, the newest first. `since` is when the owner was last here. */
@@ -47,13 +50,14 @@ export function countUnread(lines: readonly InboxLine[]): number {
 }
 
 /** What happened, in words. */
-export function sayInbox({ kind, by, pull, count }: InboxLine): string {
+export function sayInbox({ kind, by, pull, count, circle }: InboxLine): string {
   const who = by ?? 'Somebody'
   const often = count > 1 ? `, ${String(count)} times` : ''
   switch (kind) {
     case 'stuck': return `${who} is stuck${often}`
     case 'needs_somebody': return 'Nobody has it any more'
     case 'sent_back': return `${who} sent it back${often}`
+    case 'went_in_circles': return `Went back and forth ${circle?.rounds === 1 ? 'once' : `${String(circle?.rounds ?? 'several')} times`}`
     case 'finished': return `${who} finished it`
     case 'checked': return `${who} checked it, and it is done`
     case 'pull_merged': return pull === null ? 'Its pull request is merged' : `Pull request ${String(pull)} is merged`

@@ -17,6 +17,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import { AccountAllowances } from '../usage/plans.tsx'
 import { programs } from './words.ts'
 import './settings.css'
 
@@ -181,7 +182,9 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
               </MenuItem>
             </Menu>,
           )}
-        />
+        >
+          <AccountAllowances known={account.allowances} />
+        </SettingsLine>
       )
     case 'own':
       return (
@@ -195,6 +198,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
             The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
             check it.{guide !== null && ' The guide shows where it goes.'}
           </p>
+          <AccountAllowances known={account.allowances} />
         </SettingsLine>
       )
     case 'paid':
@@ -221,6 +225,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
           <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
+          <AccountAllowances known={account.allowances} />
         </SettingsLine>
       )
   }

@@ -14,3 +14,9 @@ export const fonts: readonly [Font, ...Font[]] = [
   { id: 'shantell-sans', name: 'Shantell Sans' },
   { id: 'mac', name: 'Your Mac’s own font' },
 ]
+
+/** For code and files: in these every letter is equally wide. The usual one first. */
+export const codeFonts: readonly [Font, ...Font[]] = [
+  { id: 'jetbrains-mono', name: 'JetBrains Mono' },
+  { id: 'atkinson-mono', name: 'Atkinson Hyperlegible Mono' },
+]

@@ -370,7 +370,7 @@ fn asked(
             let folder = there(folder.or_else(started_in).unwrap_or_default())?;
             let (place, run) = place::of_a_tool(&folder)?;
             if run == Run::NotKnown && is_about_who_asks(command) {
-                return Err(which_conversation(&typed.line));
+                return Err(which_conversation(typed.line.as_deref()));
             }
             // If the hook is there, this call's word went with another one's, or got lost. So
             // nobody knows whose it is either, unless the agent says the folder.
@@ -398,7 +398,8 @@ fn asked(
         _ => who(command, agent, &place, nobody_by_a_tool)?,
     };
     let (ready, only_reads) = Ready::signed_in(command, client, place, named)?;
-    let mut ready = ready.by_a_tool((run == Run::NotKnown).then(|| type_instead(&typed.line)));
+    let mut ready =
+        ready.by_a_tool((run == Run::NotKnown).then(|| type_instead(typed.line.as_deref())));
     let Answer {
         mut text,
         code,
@@ -407,7 +408,7 @@ fn asked(
     } = ready.answer(command);
     if kept_out && run == Run::MayBeOld {
         // What the server says goes for another run, and this may be the same one.
-        return Err(which_conversation(&typed.line));
+        return Err(which_conversation(typed.line.as_deref()));
     }
     if let Some(only_reads) = only_reads {
         text.insert_str(0, &format!("{only_reads}\n"));
@@ -460,15 +461,18 @@ fn started_in() -> Option<PathBuf> {
     project.or_else(|| env::current_dir().ok())
 }
 
-fn type_instead(line: &str) -> String {
-    format!("Type it as a command instead, in the folder you work in:\n{line}")
+fn type_instead(line: Option<&str>) -> String {
+    match line {
+        Some(line) => format!("Type it as a command instead, in the folder you work in:\n{line}"),
+        None => "Only the tool can send this text. Send it again once the tool works.".into(),
+    }
 }
 
 /// Claude Code tells this program the name of the conversation in which it started it, and
 /// nothing when another one begins. A change under an old name would be refused as another
 /// run's, and one without a name would keep the agent's own commands out from then on. A
 /// look at what is somebody's own would show another run's, and use up what is new for it.
-fn which_conversation(line: &str) -> Failed {
+fn which_conversation(line: Option<&str>) -> Failed {
     let instead = type_instead(line);
     Failed::new(format!(
         "This tool can't tell which conversation you're in, so nothing was done. {instead}\n\

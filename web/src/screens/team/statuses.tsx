@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button as Grip } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { StatusMark } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
@@ -20,6 +18,7 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { counted } from '../said/said.ts'
+import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { hasToShow, meansOf, newKinds, placeAfterDrop } from './kinds.ts'
 import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
 
@@ -61,12 +60,12 @@ export function Statuses(props: StatusesProps) {
       if (document.activeElement === document.body) list.current?.querySelector<HTMLElement>(`[data-key="${String(status)}"]`)?.focus()
     }, 150)
   }
-  const { dragAndDropHooks } = useDragAndDrop({
+  const moving = useMoving({
     isDisabled: off !== undefined,
-    getItems: (keys) => [...keys].map((key) => ({ 'text/plain': statuses.find(({ id }) => id === key)?.name ?? '' })),
-    onReorder: ({ keys, target: { key, dropPosition } }) => {
-      const [one] = keys
-      if (dropPosition === 'on' || one === undefined || off !== undefined) return
+    keys: statuses.map(({ id }) => String(id)),
+    nameOf: (key) => statuses.find(({ id }) => id === Number(key))?.name ?? '',
+    onMove: ([one], key, dropPosition) => {
+      if (one === undefined || off !== undefined) return
       const status = Number(one)
       const place = placeAfterDrop(statuses, status, Number(key), dropPosition)
       if (!place) return
@@ -78,15 +77,13 @@ export function Statuses(props: StatusesProps) {
     <div className="settings" data-place="team-statuses">
       <div>
         <p className="settings-intro">An issue moves through these from top to bottom. Give them any name and any order you like: what happens in each one stays the same.</p>
-        <div className="team-list">
+        <div className="team-list" ref={list}>
           <GridList
-            ref={list}
+            {...moving}
             {...lettersAreShortcuts}
             aria-label={`Statuses of ${team.name}`}
             items={statuses}
             dependencies={[counts, off, statuses]}
-            keyboardNavigationBehavior="tab"
-            dragAndDropHooks={dragAndDropHooks}
           >
             {(status) => <Row key={status.id} {...props} status={status} issues={counts && (counts.find(({ id }) => id === status.id)?.issues ?? 0)} />}
           </GridList>
@@ -110,11 +107,7 @@ function Row({ team, status, issues, off, edit, useField, useUnsaved }: Statuses
   const [isOpen, setOpen] = useState(false)
   return (
     <GridListItem id={id} textValue={name} className="team-line">
-      <Grip slot="drag" className="team-grip" aria-label={`Move ${name}`}>
-        <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
-          {[2, 8].flatMap((x) => [3, 8, 13].map((y) => <circle key={`${String(x)} ${String(y)}`} cx={x} cy={y} r="1.3" />))}
-        </svg>
-      </Grip>
+      <MoveGrip name={name} className="team-grip" />
       <StatusMark kind={kind} silent />
       <span className="team-line-name" data-muted={hidden || undefined}>
         <NameInPlace label={`Name of ${name}`} {...{ name, writing, isOpen, isSaving, off }} onOpen={setOpen} />

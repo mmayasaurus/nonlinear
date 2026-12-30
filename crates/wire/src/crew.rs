@@ -151,7 +151,7 @@ pub struct UsualSignIn {
 }
 
 /// An account that agents run on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AccountView {
     /// What `SignInTo::Ai` takes, and together with `program` what `WhichAccount` does. `null`
@@ -183,10 +183,14 @@ pub struct AccountView {
     pub held: Option<String>,
     /// Show this before asking whether to remove the account.
     pub sign_out_warning: Option<String>,
+    // What the program said last, if it has been asked about its plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub allowances: Option<crate::KnownAllowances>,
 }
 
 /// What `WindowOp::Accounts` answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Accounts {
     pub accounts: Vec<AccountView>,

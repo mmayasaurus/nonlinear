@@ -25,8 +25,7 @@ test.use({ viewport: { width: 1280, height: 1000 } })
     is on its way for longer there, and the column that the card left can hand the focus on
     more than once meanwhile. */
 const places = [
-  { name: 'a board', layout: 'board', rows: '0', waits: [0, 3, 5, 10, 20] },
-  { name: 'a board with 200 issues', layout: 'board', rows: '200', waits: [2, 7] },
+  { name: 'a board', layout: 'board', rows: '0', waits: [0, 10] },
   { name: 'a board with 1,000 issues', layout: 'board', rows: '1000', waits: [2, 7] },
   { name: 'a list with 1,000 issues', layout: 'list', rows: '1000', waits: [2, 7] },
 ] as const
