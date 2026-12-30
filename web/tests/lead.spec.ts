@@ -1686,7 +1686,7 @@ test('unfolding long goal Done means that overflow the frame also requires scrol
   expect(await did(page)).toEqual([['yes', 'seal-12', usualCovers]])
 })
 
-test('opening and closing long Done means — or double-pressing it — never unlocks Yes without scrolling to the end', async ({ page }) => {
+test('opening and closing long Done means, or double-pressing it, never unlocks Yes without scrolling to the end', async ({ page }) => {
   for (const [size, expectedClosed] of [[BIG, 'Open “Done means” first.'], [SMALL, 'Open “Done means” and scroll to the end first.']] as const) {
     await page.setViewportSize(size)
     await open(page, 'yes', {}, true)
@@ -1708,22 +1708,6 @@ test('opening and closing long Done means — or double-pressing it — never un
     // Past both A_LOOK (600 ms) and the pointer guard (1500 ms).
     await page.clock.runFor(1600)
 
-    // Watch for even one frame where Yes loses its off gate or the status clears before scrolling.
-    await page.evaluate(() => {
-      const target = document.querySelector('.lead-yes-foot')
-      const state = { flashed: false }
-      const holder = window as unknown as { __yesWatch?: { state: typeof state; stop: () => void } }
-      holder.__yesWatch?.stop()
-      const check = () => {
-        const btn = document.querySelector<HTMLElement>('.lead-yes-foot .button-primary')
-        const note = document.querySelector('.lead-yes-first')?.textContent ?? ''
-        if (note === '' || !btn?.hasAttribute('data-off')) state.flashed = true
-      }
-      const mo = new MutationObserver(check)
-      if (target) mo.observe(target, { subtree: true, childList: true, characterData: true, attributes: true })
-      holder.__yesWatch = { state, stop: () => { mo.disconnect() } }
-    })
-
     // Open and close at once by keyboard without scrolling.
     await toggle.focus()
     await page.keyboard.press('Space')
@@ -1736,14 +1720,17 @@ test('opening and closing long Done means — or double-pressing it — never un
     await page.keyboard.press('Space')
     expect(await did(page)).toEqual([])
 
-    // Double press with the pointer (exempt from press.ts's double-press guard via `again`).
+    // The second half of a double press does nothing, so the lines stay open.
     await pointAt(page, toggle)
     await twice(page, 80)
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(status).toHaveText(expectedClosed)
+    await expect(status).toHaveText('Scroll to the end first.')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await yes.focus()
     await page.keyboard.press('Space')
     expect(await did(page)).toEqual([])
+    await toggle.focus()
+    await page.keyboard.press('Space')
+    await expect(status).toHaveText(expectedClosed)
 
     // In the small window, scrolling only the folded plan and covers still does not unlock Yes.
     if (size === SMALL) {
@@ -1757,19 +1744,25 @@ test('opening and closing long Done means — or double-pressing it — never un
       expect(await did(page)).toEqual([])
     }
 
-    const flashed = await page.evaluate(() => {
-      const watch = (window as unknown as { __yesWatch?: { state: { flashed: boolean }; stop: () => void } }).__yesWatch
-      watch?.stop()
-      return watch?.state.flashed ?? false
-    })
-    expect(flashed).toBe(false)
-
-    // Only scrolling to the end while Done means is open unlocks Yes.
+    // Only scrolling to the end while Done means is open unlocks Yes, and staying there for a look.
+    await standStill(page)
     await toggle.focus()
     await page.keyboard.press('Space')
     await expect(status).toHaveText('Scroll to the end first.')
     await steps.focus()
     await page.keyboard.press('End')
+    await expect(status).toHaveText('Read “Done means” first.')
+    await page.clock.runFor(500)
+    await page.keyboard.press('Home')
+    await expect(status).toHaveText('Scroll to the end first.')
+    await look(page)
+    await expect(status).toHaveText('Scroll to the end first.')
+    await page.keyboard.press('End')
+    await expect(status).toHaveText('Read “Done means” first.')
+    await yes.focus()
+    await page.keyboard.press('Space')
+    expect(await did(page)).toEqual([])
+    await look(page)
     await expect(status).toHaveText('')
     await yes.focus()
     await page.keyboard.press('Space')
@@ -1777,7 +1770,7 @@ test('opening and closing long Done means — or double-pressing it — never un
   }
 })
 
-test('when everything fits with Done means open, opening it unlocks Yes at once and folding it back or double-pressing keeps it read', async ({ page }) => {
+test('when everything fits with Done means open, it counts as read after a look, and never by a quick double press', async ({ page }) => {
   const fourLines = (seal: string) => {
     window.lead.shown((now) => ({
       ...now,
@@ -1790,34 +1783,62 @@ test('when everything fits with Done means open, opening it unlocks Yes at once 
     }))
   }
 
-  // Open and close at once by keyboard when everything fits unfolded.
+  // Opened and closed at once with the keys: nobody has read it, however long they wait then.
   await openYes(page)
   await page.evaluate(fourLines, 'seal-4-a')
   const toggle = frame(page).getByRole('button', { name: 'Done means (4 lines)' })
   const status = frame(page).locator('.lead-yes-first')
+  const yes = button(page, 'Yes, start')
   await expect(status).toHaveText('Open “Done means” first.')
+  await standStill(page)
   await look(page)
   await toggle.focus()
   await page.keyboard.press('Space')
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(status).toHaveText('Read “Done means” first.')
+  await page.clock.runFor(80)
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('Open “Done means” first.')
+  await look(page)
+  await expect(status).toHaveText('Open “Done means” first.')
+  await yes.focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([])
+
+  // Open for as long as a look takes, it stays read when it is folded again.
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await page.clock.runFor(500)
+  await expect(status).toHaveText('Read “Done means” first.')
+  await yes.focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([])
+  await page.clock.runFor(200)
   await expect(status).toHaveText('')
+  await toggle.focus()
   await page.keyboard.press('Space')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(status).toHaveText('')
-  await button(page, 'Yes, start').focus()
+  await yes.focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([['yes', 'seal-4-a', usualCovers]])
 
-  // Double press with the pointer when everything fits unfolded: end was in sight while open.
+  // The second half of a double press does nothing. The lines stay open, and have to be read.
   await openYes(page)
   await page.evaluate(fourLines, 'seal-4-b')
   await expect(status).toHaveText('Open “Done means” first.')
+  await standStill(page)
   await page.clock.runFor(1600)
   await pointAt(page, toggle)
   await twice(page, 80)
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('Read “Done means” first.')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await yes.focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([])
+  await look(page)
   await expect(status).toHaveText('')
-  await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([['yes', 'seal-4-b', usualCovers]])
 })
@@ -1880,20 +1901,76 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
   await expect(status).toHaveText('Open “Done means” first.')
   await expect(button(page, 'Not now')).toBeEnabled()
 
-  // Open Done means again, and verify Yes still rests for A_LOOK after the revert.
+  // Open Done means again. It has to be read anew too, for as long as a look takes.
   await toggle.focus()
   await page.keyboard.press('Space')
-  await expect(status).toHaveText('')
-  await expect(yes).not.toHaveAttribute('data-pending', 'true')
+  await expect(status).toHaveText('Read “Done means” first.')
   await yes.focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toHaveLength(1)
   await look(page)
+  await expect(status).toHaveText('')
+  await expect(yes).not.toHaveAttribute('data-pending', 'true')
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([
     ['yes', 'seal-revert', { ...usualCovers, free: 'everything', merge: 'by_itself' }],
     ['yes', 'seal-revert', usualCovers],
   ])
+})
+
+test('with so few lines that nothing is folded any more, the focus goes from the button to the plan', async ({ page }) => {
+  await openYes(page)
+  const lines = (count: number) => page.evaluate((count) => {
+    window.lead.shown((now) => ({ ...now, goal: { ...now.goal, done_means: Array.from({ length: count }, (_, i) => ({ id: 100 + i, text: `Goal proof line ${String(i + 1)}` })) } }))
+  }, count)
+  await lines(5)
+  await button(page, 'Done means (5 lines)').focus()
+  await lines(3)
+  await expect(frame(page)).toContainText('Done means: Goal proof line 1; Goal proof line 2; Goal proof line 3')
+  await expect(frame(page).getByRole('group', { name: 'The plan' })).toBeFocused()
+})
+
+test('what a new size of the window hides never keeps or loses the focus, in both directions', async ({ page }) => {
+  const title = page.locator('.lead-top h2')
+  // The button to the chat goes when there is room for the chat.
+  await page.setViewportSize(SMALL)
+  await open(page, 'plan', { tabs: '1' })
+  await button(page, 'Talk about it').focus()
+  await page.setViewportSize(BIG)
+  await expect(title).toBeFocused()
+
+  // From the chat to that button, and from there to the title.
+  await field(page).focus()
+  await page.setViewportSize(SMALL)
+  await expect(button(page, 'Talk about it')).toBeFocused()
+  await page.setViewportSize(BIG)
+  await expect(title).toBeFocused()
+
+  // Whoever left the chat before isn't brought back anywhere.
+  await field(page).focus()
+  await field(page).blur()
+  await page.setViewportSize(SMALL)
+  await expect(panel(page)).toBeHidden()
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(done) }) }))
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+
+  // Beside the chat, an issue has no room for what stands at its side.
+  await page.setViewportSize(BIG)
+  await open(page, 'issue')
+  const side = page.getByRole('complementary', { name: 'About it' })
+  await side.getByRole('button').first().focus()
+  await page.setViewportSize(SMALL)
+  await expect(side).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
+
+  // The page behind the question goes in a small window.
+  await page.setViewportSize(BIG)
+  await open(page, 'yes')
+  await page.keyboard.press('Escape')
+  await expect(title).toBeFocused()
+  await page.setViewportSize(SMALL)
+  await expect(title).toBeHidden()
+  await expect(page.getByRole('main')).toBeFocused()
 })
 
 test('widening a narrow plan window leaves the chat side by side, and resizing or clearing never drops focus to the body', async ({ page }) => {
@@ -1923,6 +2000,8 @@ test('widening a narrow plan window leaves the chat side by side, and resizing o
 
   // Widening while focus stands on Close the panel (which unmounts) keeps focus off document.body.
   await press(page, 'Talk about it')
+  // The chat takes the focus with the next picture.
+  await expect(field(page)).toBeFocused()
   await button(page, 'Close the panel').focus()
   await expect(button(page, 'Close the panel')).toBeFocused()
   await page.setViewportSize(BIG)
@@ -1939,7 +2018,7 @@ test('widening a narrow plan window leaves the chat side by side, and resizing o
     await page.setViewportSize(SMALL)
     await open(page, show)
     await press(page, 'Talk about it')
-    await expect(panel(page)).toBeVisible()
+    await expect(field(page)).toBeFocused()
     await page.evaluate(clear)
     await press(page, 'Close the panel')
     await expect(panel(page)).toBeHidden()

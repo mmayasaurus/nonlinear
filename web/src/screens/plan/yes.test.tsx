@@ -6,7 +6,7 @@ import { shown as sampleShown } from '../../gallery/lead-samples.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Covers, PlanShown } from './made-of.ts'
 
-// Drive layout effects and ResizeObserver by hand so we can inspect every render before paint.
+// Drive effects and ResizeObserver by hand so we can inspect every render before paint.
 interface PendingLayout {
   index: number
   start: EffectCallback
@@ -23,16 +23,17 @@ function sameDeps(a: DependencyList | undefined, b: DependencyList | undefined):
 
 vi.mock('react', async (original) => {
   const real = await original<typeof import('react')>()
+  const later = (start: EffectCallback, deps?: DependencyList) => {
+    const index = layoutCursor++
+    const prev = layoutSlots[index]
+    if (!prev || !sameDeps(prev.deps, deps)) {
+      pendingLayout.push({ index, start, deps })
+    }
+  }
   return {
     ...real,
-    useLayoutEffect: (start: EffectCallback, deps?: DependencyList) => {
-      const index = layoutCursor++
-      const prev = layoutSlots[index]
-      if (!prev || !sameDeps(prev.deps, deps)) {
-        pendingLayout.push({ index, start, deps })
-      }
-    },
-    useEffect: () => undefined,
+    useLayoutEffect: later,
+    useEffect: later,
     useEffectEvent: <T extends (...args: never[]) => unknown>(fn: T): T => {
       const box = real.useRef(fn)
       box.current = fn
@@ -152,6 +153,7 @@ function resetHarness() {
   layoutCursor = 0
   resizeListeners.clear()
   now = 1000
+  vi.useRealTimers()
   restPressesMock.mockClear()
 }
 
@@ -191,6 +193,7 @@ function inspectYes(tree: ReactNode) {
 
 test('unfolding overflowing Done means never flashes Yes pressable before ResizeObserver, and closing or double-pressing does not bypass scrolling', () => {
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(performance, 'now').mockImplementation(() => now)
 
   const shown = manyMeans(12)
@@ -287,6 +290,30 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
       stepsBox.scroll(400) // 400 + 500 >= 900
       setStep(10)
     } else if (step === 10) {
+      expect(status).toBe('Read “Done means” first.')
+      flushLayout()
+      // Scrolling away before a look is over begins it anew.
+      vi.advanceTimersByTime(500)
+      stepsBox.scroll(0)
+      setStep(11)
+    } else if (step === 11) {
+      expect(status).toBe('Scroll to the end first.')
+      flushLayout()
+      vi.advanceTimersByTime(1000)
+      stepsBox.scroll(400)
+      setStep(12)
+    } else if (step === 12) {
+      expect(status).toBe('Read “Done means” first.')
+      flushLayout()
+      vi.advanceTimersByTime(599)
+      setStep(13)
+    } else if (step === 13) {
+      expect(status).toBe('Read “Done means” first.')
+      yesBtn?.props.onPress?.()
+      expect(saidYes).toHaveLength(0)
+      vi.advanceTimersByTime(1)
+      setStep(14)
+    } else if (step === 14) {
       expect(status).toBeUndefined()
       expect(yesBtn?.props.off).toBeUndefined()
       yesBtn?.props.onPress?.()
@@ -302,6 +329,7 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
 
 test('in a small window where folded overflows, opening, closing, and scrolling only the folded plan does not unlock Yes', () => {
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(performance, 'now').mockImplementation(() => now)
 
   const shown = manyMeans(12)
@@ -366,10 +394,16 @@ test('in a small window where folded overflows, opening, closing, and scrolling 
       expect(yesBtn?.props.off).toBe('Scroll to the end first.')
       yesBtn?.props.onPress?.()
       expect(saidYes).toHaveLength(0)
+      flushLayout()
       // Now scroll to the end while Done means is open.
       stepsBox.scroll(600) // 600 + 300 === 900
       setStep(7)
     } else if (step === 7) {
+      expect(status).toBe('Read “Done means” first.')
+      flushLayout()
+      vi.advanceTimersByTime(600)
+      setStep(8)
+    } else if (step === 8) {
       expect(status).toBeUndefined()
       expect(yesBtn?.props.off).toBeUndefined()
       yesBtn?.props.onPress?.()
@@ -383,8 +417,9 @@ test('in a small window where folded overflows, opening, closing, and scrolling 
   expect(finished).toBe(true)
 })
 
-test('when unfolded Done means fits in the window, opening it unlocks Yes in the layout effect without waiting for ResizeObserver', () => {
+test('when unfolded Done means fits in the window, it counts as read after a look, and not when it is folded before that', () => {
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(performance, 'now').mockImplementation(() => now)
 
   const shown = manyMeans(4)
@@ -426,15 +461,35 @@ test('when unfolded Done means fits in the window, opening it unlocks Yes in the
       setStep(3)
     } else if (step === 3) {
       // Unfolded fits and was measured in layout effect (without ResizeObserver).
-      expect(status).toBeUndefined()
-      expect(yesBtn?.props.off).toBeUndefined()
-      // Closing after its end was seen while open keeps it read.
+      expect(status).toBe('Read “Done means” first.')
+      expect(yesBtn?.props.off).toBe('Read “Done means” first.')
+      // Folded before a look is over: it wasn't read, however long somebody waits then.
+      vi.advanceTimersByTime(500)
       toggleBtn?.props.onPress?.()
       setStep(4)
     } else if (step === 4) {
       flushLayout()
+      vi.advanceTimersByTime(1000)
       setStep(5)
     } else if (step === 5) {
+      expect(isOpen).toBe(false)
+      expect(status).toBe('Open “Done means” first.')
+      toggleBtn?.props.onPress?.()
+      setStep(6)
+    } else if (step === 6) {
+      flushLayout()
+      vi.advanceTimersByTime(600)
+      setStep(7)
+    } else if (step === 7) {
+      expect(status).toBeUndefined()
+      expect(yesBtn?.props.off).toBeUndefined()
+      // Closing after it was read while open keeps it read.
+      toggleBtn?.props.onPress?.()
+      setStep(8)
+    } else if (step === 8) {
+      flushLayout()
+      setStep(9)
+    } else if (step === 9) {
       expect(isOpen).toBe(false)
       expect(status).toBeUndefined()
       yesBtn?.props.onPress?.()
@@ -450,6 +505,7 @@ test('when unfolded Done means fits in the window, opening it unlocks Yes in the
 
 test('reverting a displayed crew change (A -> B -> A) does not resurrect forgotten Covers, unfolded, or taken state and still rests Yes', () => {
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   vi.spyOn(performance, 'now').mockImplementation(() => now)
 
   const shown = manyMeans(4)
@@ -494,6 +550,7 @@ test('reverting a displayed crew change (A -> B -> A) does not resurrect forgott
     } else if (step === 2) {
       flushLayout()
       fireResize()
+      vi.advanceTimersByTime(600)
       setStep(3)
     } else if (step === 3) {
       expect(coversList?.props.covers?.free).toBe('everything')
@@ -533,12 +590,14 @@ test('reverting a displayed crew change (A -> B -> A) does not resurrect forgott
       expect(status).toBe('Open “Done means” first.')
       expect(yesBtn?.props.isPending).toBe(false)
       expect(restPressesMock).toHaveBeenCalledTimes(4)
-      // Open Done means again so it is read, without advancing the clock past A_LOOK.
+      // Open Done means again so it is read. Only the timers go on here, and not the clock that Yes
+      // looks at, so that its own rest can be seen.
       toggleBtn?.props.onPress?.()
       setStep(8)
     } else if (step === 8) {
       flushLayout()
       fireResize()
+      vi.advanceTimersByTime(600)
       setStep(9)
     } else if (step === 9) {
       expect(status).toBeUndefined()

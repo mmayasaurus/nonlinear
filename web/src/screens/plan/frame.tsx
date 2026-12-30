@@ -1,9 +1,10 @@
-import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { isShown, useStaysShown } from '../../parts/stays-shown.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { FailedView, GoalView } from './made-of.ts'
 import { goneFrom, type LeadName, type NotesHere } from './words.ts'
@@ -21,8 +22,6 @@ interface PlanFrameProps {
   isTalkOpen?: boolean | undefined
   /** Called if the frame widens enough for both sides to stand side by side while `isTalkOpen` is true. */
   onWide?: (() => void) | undefined
-  /** Called if the frame narrows and hides the side-by-side chat while the focus was inside it. */
-  onNarrow?: (() => void) | undefined
   /** All drafts of this page: those of the notes and those of the goal. */
   writing: Drafting
   /** The list of notes that shows now. */
@@ -36,43 +35,20 @@ interface PlanFrameProps {
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, isTalkOpen = false, onWide, onNarrow, writing, notes, goal, failed, drop }: PlanFrameProps) {
-  const frame = useRef<HTMLDivElement>(null)
-  const inTalk = useRef(false)
-  const resized = useEffectEvent((wide: boolean, wasWide: boolean) => {
-    if (wide && isTalkOpen) {
-      onWide?.()
-      return
-    }
-    if (!wasWide || wide || isTalkOpen || !inTalk.current) return
-    const active = document.activeElement
-    if (!active || active === document.body || (active instanceof Element && active.closest('.lead-talk') !== null)) {
-      inTalk.current = false
-      onNarrow?.()
-    }
-  })
+export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing, notes, goal, failed, drop }: PlanFrameProps) {
+  const frame = useStaysShown<HTMLDivElement>(toTalk)
+  const widened = useEffectEvent(() => { onWide?.() })
   useEffect(() => {
     const one = frame.current
-    if (!one) return
-    let wasWide = one.clientWidth >= SIDE_BY_SIDE
+    if (!one || !isTalkOpen) return
     const watching = new ResizeObserver(([entry]) => {
-      if (!entry) return
-      const wide = entry.contentRect.width >= SIDE_BY_SIDE
-      resized(wide, wasWide)
-      wasWide = wide
+      if (entry && entry.contentRect.width >= SIDE_BY_SIDE) widened()
     })
     watching.observe(one)
     return () => { watching.disconnect() }
-  }, [isTalkOpen])
+  }, [frame, isTalkOpen])
   return (
-    <div
-      ref={frame}
-      className="lead-beside lead-plan"
-      data-open={isTalkOpen || undefined}
-      onFocusCapture={(event) => {
-        inTalk.current = event.target instanceof Element && event.target.closest('.lead-talk') !== null
-      }}
-    >
+    <div ref={frame} className="lead-beside lead-plan" data-open={isTalkOpen || undefined}>
       <div className="lead-page">
         <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
         {children}
@@ -94,7 +70,12 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
 
 /** Where the focus goes when what had it goes with the page around it: to the title of the page
     that is there then. What isn't drawn can't have it. */
-export const toTheTop = () => [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find((one) => one.getClientRects().length > 0) ?? null
+export const toTheTop = () => [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? null
+
+/** Where the focus goes when the chat of the plan goes out of sight, or the button that leads to it:
+    to that button if it is there, else to the title of the page, else to the page itself. */
+export const toTalk = () =>
+  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find(isShown) ?? toTheTop() ?? document.querySelector<HTMLElement>('main')
 
 /** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
 export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {

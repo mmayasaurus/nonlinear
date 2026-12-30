@@ -97,11 +97,12 @@ interface FakeEl {
   name: string
   visible: boolean
   isConnected: boolean
-  clientWidth: number
   focused: number
   getClientRects: () => object[]
   focus: () => void
-  closest: (selector: string) => FakeEl | null
+  listeners: Map<string, (event: { target: unknown }) => void>
+  addEventListener: (name: string, fn: (event: { target: unknown }) => void) => void
+  removeEventListener: (name: string) => void
   setSelectionRange?: () => void
   value?: string
 }
@@ -110,15 +111,13 @@ class FakeNode implements FakeEl {
   name: string
   visible: boolean
   isConnected = true
-  clientWidth = 700
   focused = 0
+  listeners = new Map<string, (event: { target: unknown }) => void>()
   private readonly doc: { activeElement: FakeEl | null } | undefined
-  private readonly inTalk: boolean
-  constructor(name: string, visible = true, doc?: { activeElement: FakeEl | null }, inTalk = false) {
+  constructor(name: string, visible = true, doc?: { activeElement: FakeEl | null }) {
     this.name = name
     this.visible = visible
     this.doc = doc
-    this.inTalk = inTalk
   }
   getClientRects() { return this.visible ? [{}] : [] }
   focus() {
@@ -126,13 +125,12 @@ class FakeNode implements FakeEl {
     this.focused += 1
     if (this.doc) this.doc.activeElement = this
   }
-  closest(selector: string) {
-    return selector === '.lead-talk' && this.inTalk ? this : null
-  }
+  addEventListener(name: string, fn: (event: { target: unknown }) => void) { this.listeners.set(name, fn) }
+  removeEventListener(name: string) { this.listeners.delete(name) }
 }
 
-function makeEl(name: string, visible = true, doc?: { activeElement: FakeEl | null }, inTalk = false): FakeEl {
-  return new FakeNode(name, visible, doc, inTalk)
+function makeEl(name: string, visible = true, doc?: { activeElement: FakeEl | null }): FakeEl {
+  return new FakeNode(name, visible, doc)
 }
 
 function reset() {
@@ -144,6 +142,10 @@ function reset() {
   effectCursor = 0
   observers.clear()
 }
+
+/** In milliseconds. Each of these loads all of the gallery's pages anew, and that takes seconds on a
+    busy computer. */
+const LOADS = 60_000
 
 afterEach(() => {
   reset()
@@ -196,13 +198,13 @@ async function setupLead(search: string, elements: { talkBtn?: FakeEl; heading?:
   return { mod, doc, win, PlanFrame, Talk }
 }
 
-test('widening a narrow plan window resets talk to plan mode, keeps textarea focus, and rescues focus when Close unmounts', async () => {
+test('widening a narrow plan window resets talk to plan mode, keeps textarea focus, and rescues focus when Close unmounts', { timeout: LOADS }, async () => {
   const body = makeEl('body', true)
   const docRef = { activeElement: body as FakeEl | null }
   const talkBtn = makeEl('talk-btn', true, docRef)
   const heading = makeEl('heading', true, docRef)
   const main = makeEl('main', true, docRef)
-  const textarea = Object.assign(makeEl('textarea', true, docRef, true), { value: '', setSelectionRange: () => undefined })
+  const textarea = Object.assign(makeEl('textarea', true, docRef), { value: '', setSelectionRange: () => undefined })
   const { mod, doc, PlanFrame, Talk } = await setupLead('?only=lead&show=plan&tabs=1', { talkBtn, heading, main, textarea, body })
   docRef.activeElement = doc.activeElement
   Object.defineProperty(doc, 'activeElement', { get: () => docRef.activeElement, set: (v: FakeEl | null) => { docRef.activeElement = v } })
@@ -237,7 +239,7 @@ test('widening a narrow plan window resets talk to plan mode, keeps textarea foc
     const waitsEl = findOne<{ onTalk?: () => void }>(frameEl?.props.children, (el) => typeof el.props.onTalk === 'function')
     // Also mount PlanFrame so its ResizeObserver attaches.
     const frameTree = frameEl ? PlanFrame(frameEl.props as Parameters<typeof PlanFrame>[0]) : null
-    const frameDiv = findOne<{ ref?: { current: unknown }; onFocusCapture?: (event: { target: unknown }) => void }>(frameTree, (el) => el.type === 'div')
+    const frameDiv = findOne<{ ref?: { current: unknown } }>(frameTree, (el) => el.type === 'div')
     if (frameDiv?.props.ref) frameDiv.props.ref.current = frameNode
 
     flushAll()
@@ -253,9 +255,8 @@ test('widening a narrow plan window resets talk to plan mode, keeps textarea foc
       expect(place?.is).toBe('beside')
       // Focus is now in the textarea. Widen to >= 860px.
       doc.activeElement = textarea
-      frameDiv?.props.onFocusCapture?.({ target: textarea })
+      frameNode.listeners.get('focusin')?.({ target: textarea })
       talkBtn.visible = false // Hidden at >= 860px.
-      frameNode.clientWidth = 920
       expect(observers.size).toBeGreaterThan(0)
       for (const one of [...observers]) one.cb([{ contentRect: { width: 920 } }])
       setStep(2)
@@ -267,10 +268,18 @@ test('widening a narrow plan window resets talk to plan mode, keeps textarea foc
       expect(heading.focused).toBe(0)
       // Shrinking back while focus was in the chat rescues focus to the now-visible Talk about it button.
       talkBtn.visible = true
-      frameNode.clientWidth = 700
+      textarea.visible = false
       doc.activeElement = body
       for (const one of [...observers]) one.cb([{ contentRect: { width: 700 } }])
       expect(doc.activeElement).toBe(talkBtn)
+      // Growing again hides that button, and the title of the page has the focus.
+      frameNode.listeners.get('focusin')?.({ target: talkBtn })
+      talkBtn.visible = false
+      textarea.visible = true
+      doc.activeElement = body
+      for (const one of [...observers]) one.cb([{ contentRect: { width: 920 } }])
+      expect(doc.activeElement).toBe(heading)
+      talkBtn.visible = true
       // Open talk again, pretend focus was on Close the panel (drops to body on widen).
       waitsEl?.props.onTalk?.()
       setStep(3)
@@ -278,7 +287,6 @@ test('widening a narrow plan window resets talk to plan mode, keeps textarea foc
       expect(frameEl?.props.isTalkOpen).toBe(true)
       doc.activeElement = body
       talkBtn.visible = false
-      frameNode.clientWidth = 920
       for (const one of [...observers]) one.cb([{ contentRect: { width: 920 } }])
       setStep(4)
     } else if (step === 4) {
@@ -297,13 +305,13 @@ test('widening a narrow plan window resets talk to plan mode, keeps textarea foc
   expect(finished).toBe(true)
 })
 
-test('closing narrow plan chat skips a hidden Talk about it button and falls back to heading or main when Empty', async () => {
+test('closing narrow plan chat skips a hidden Talk about it button and falls back to heading or main when Empty', { timeout: LOADS }, async () => {
   const body = makeEl('body', true)
   const docRef = { activeElement: body as FakeEl | null }
   const talkBtn = makeEl('talk-btn', false, docRef) // hidden (display: none)
   const heading = makeEl('heading', true, docRef)
   const main = makeEl('main', true, docRef)
-  const textarea = Object.assign(makeEl('textarea', true, docRef, true), { value: '', setSelectionRange: () => undefined })
+  const textarea = Object.assign(makeEl('textarea', true, docRef), { value: '', setSelectionRange: () => undefined })
   const { mod, doc, win, PlanFrame } = await setupLead('?only=lead&show=notes', { talkBtn, heading, main, textarea, body })
   Object.defineProperty(doc, 'activeElement', { get: () => docRef.activeElement, set: (v: FakeEl | null) => { docRef.activeElement = v } })
 

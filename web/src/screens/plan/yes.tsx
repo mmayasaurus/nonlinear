@@ -2,12 +2,13 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, us
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { restPresses } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { useStaysShown } from '../../parts/stays-shown.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { inWords } from '../crew/words.ts'
 import { SheetHead, toTheTop } from './frame.tsx'
@@ -28,8 +29,9 @@ interface BehindYesProps {
 /** The page of the plan while the frame for the yes stands over it. In a small window the frame has
     all of the room. */
 export function BehindYes({ goal, steps, lead, face, onTalk }: BehindYesProps) {
+  const box = useStaysShown<HTMLDivElement>()
   return (
-    <div className="lead-behind">
+    <div ref={box} className="lead-behind">
       <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, ${stepsOf(steps)}`}</Words>} title={goal.text}>
         <span className="lead-waits"><Icon name="waiting" size={18} />Waits for your yes</span>
       </SheetHead>
@@ -108,14 +110,23 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   const [unfolded, setUnfolded] = useState<{ of: number; isOpen: boolean; wasRead: boolean }>({ of: rev, isOpen: false, wasRead: false })
   const isMeansOpen = unfolded.of === rev && unfolded.isOpen
   const meansRead = !needsUnfold || (unfolded.of === rev && unfolded.wasRead)
-  const markMeansRead = () => {
-    setUnfolded((now) => (now.of === rev && now.isOpen && !now.wasRead ? { ...now, wasRead: true } : now))
-  }
-  const [stepsRead, stepsBox] = useRead(rev, isMeansOpen, markMeansRead)
+  /** The end of what is read is in sight right now, for this revision. */
+  const [atEnd, setAtEnd] = useState<number | null>(null)
+  const isReading = isMeansOpen && !meansRead && atEnd === rev
+  // The unfolded lines count as read once their end has been in sight for as long as a look takes.
+  // Whoever opens and folds them at once, or only scrolls past, hasn't read them.
+  useEffect(() => {
+    if (!isReading) return
+    const timer = setTimeout(() => {
+      setUnfolded((now) => (now.of === rev && now.isOpen ? { ...now, wasRead: true } : now))
+    }, A_LOOK)
+    return () => { clearTimeout(timer) }
+  }, [isReading, rev])
+  const [stepsRead, stepsBox] = useRead(rev, isMeansOpen, (isInSight) => { setAtEnd(isInSight ? rev : null) })
   const [restRead, restBox] = useRead(rev)
   const isRead = stepsRead && restRead && meansRead
   const needsOpen = !meansRead && !isMeansOpen
-  const needsScroll = !stepsRead || !restRead || (!meansRead && isMeansOpen)
+  const needsScroll = !stepsRead || !restRead || (isMeansOpen && !meansRead && !isReading)
   const unread =
     needsOpen && needsScroll
       ? 'Open “Done means” and scroll to the end first.'
@@ -123,7 +134,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
         ? 'Open “Done means” first.'
         : needsScroll
           ? 'Scroll to the end first.'
-          : undefined
+          : isReading
+            ? 'Read “Done means” first.'
+            : undefined
   /** Which revision's yes counted. Anything else is another question. */
   const [taken, setTaken] = useState<number | null>(null)
   const isBusy = (sending?.isSaving ?? false) || taken === rev
@@ -188,37 +201,34 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
                 <span key={said}><span>Your words for everybody: </span><Words>{`“${allInSight(text)}”`}</Words></span>
               ))}
             </p>
-            {goal.done_means.length > 0 && (
-              <div className="lead-yes-means">
-                {needsUnfold ? (
-                  <>
-                    <Button
-                      look="text"
-                      icon="chevron"
-                      again
-                      aria-expanded={isMeansOpen}
-                      {...(isMeansOpen && { 'aria-controls': meansId })}
-                      onPress={() => {
-                        setUnfolded((now) => ({
-                          of: rev,
-                          isOpen: !(now.of === rev && now.isOpen),
-                          wasRead: now.of === rev && now.wasRead,
-                        }))
-                      }}
-                    >
-                      {`Done means (${String(goal.done_means.length)} lines)`}
-                    </Button>
-                    {isMeansOpen && (
-                      <ul id={meansId} aria-label="Done means">
-                        {goal.done_means.map(({ id, text }) => (
-                          <li key={id}><Words>{allInSight(text)}</Words></li>
-                        ))}
-                      </ul>
-                    )}
-                  </>
-                ) : (
-                  <p><span>Done means: </span><Words>{goal.done_means.map(({ text }) => allInSight(text)).join('; ')}</Words></p>
+            {needsUnfold ? (
+              <Folds returnTo={() => stepsBox.current}>
+                <Button
+                  look="text"
+                  icon="chevron"
+                  aria-expanded={isMeansOpen}
+                  {...(isMeansOpen && { 'aria-controls': meansId })}
+                  onPress={() => {
+                    setUnfolded((now) => ({
+                      of: rev,
+                      isOpen: !(now.of === rev && now.isOpen),
+                      wasRead: now.of === rev && now.wasRead,
+                    }))
+                  }}
+                >
+                  {`Done means (${String(goal.done_means.length)} lines)`}
+                </Button>
+                {isMeansOpen && (
+                  <ul id={meansId} aria-label="Done means">
+                    {goal.done_means.map(({ id, text }) => (
+                      <li key={id}><Words>{allInSight(text)}</Words></li>
+                    ))}
+                  </ul>
                 )}
+              </Folds>
+            ) : goal.done_means.length > 0 && (
+              <div className="lead-yes-means">
+                <p><span>Done means: </span><Words>{goal.done_means.map(({ text }) => allInSight(text)).join('; ')}</Words></p>
               </div>
             )}
             <div className="lead-yes-columns lead-yes-titles" aria-hidden="true">
@@ -257,6 +267,13 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
       </footer>
     </section>
   )
+}
+
+/** Around the lines that can be unfolded. With fewer lines there is nothing to press any more, and
+    `returnTo` has the focus then. */
+function Folds({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return <div ref={box} className="lead-yes-means">{children}</div>
 }
 
 function Step({ piece: { number, title, done_means: means, who, checked_by: by = null }, crew, ownerName }: Everybody & { piece: PieceView & { number: number } }) {
@@ -361,21 +378,22 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
 
 /** Whether somebody has seen the end of something that scrolls. What fits has no end to look for.
     `of`: which revision is shown. If that changes, it has to be read anew.
-    `expanded`: whether something folded inside is open right now; `onEnd` runs only when the end is
-    in sight while `expanded` is true, and opening measures before paint so an overflow never leaves
-    the box marked read for a frame. */
-function useRead(of: number, expanded = false, onEnd?: () => void): readonly [boolean, RefObject<HTMLDivElement | null>] {
+    `expanded`: whether something folded inside is open right now. Opening measures before it is
+    drawn, so what is longer now is never marked read for a frame. `onEnd` hears whether the end is
+    in sight each time that this is looked at. */
+function useRead(of: number, expanded = false, onEnd?: (isInSight: boolean) => void): readonly [boolean, RefObject<HTMLDivElement | null>] {
   const [read, setRead] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const highest = useRef(0)
-  const isExpanded = useRef(expanded)
   const look = useEffectEvent((resized: boolean) => {
     const one = box.current
-    if (!one || one.clientHeight <= 0) return
-    if (one.scrollTop + one.clientHeight >= one.scrollHeight - 2) {
+    if (!one) return
+    const isInSight = one.clientHeight > 0 && one.scrollTop + one.clientHeight >= one.scrollHeight - 2
+    onEnd?.(isInSight)
+    if (one.clientHeight <= 0) return
+    if (isInSight) {
       highest.current = Math.max(highest.current, one.scrollHeight)
       setRead(of)
-      if (isExpanded.current) onEnd?.()
     } else if (resized && one.scrollHeight > highest.current + 2) {
       // What was unfolded made the plan longer than what was read.
       setRead(null)
@@ -398,7 +416,6 @@ function useRead(of: number, expanded = false, onEnd?: () => void): readonly [bo
     }
   }, [of])
   useLayoutEffect(() => {
-    isExpanded.current = expanded
     look(true)
   }, [of, expanded])
   return [read === of, box]

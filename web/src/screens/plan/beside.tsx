@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 import { Button } from '../../parts/button.tsx'
+import { useStaysShown } from '../../parts/stays-shown.ts'
 import type { ChatWriting } from './from-chats.ts'
 import { ABOUT, askAbout, goToLine } from './talk.tsx'
 import './plan.css'
@@ -8,8 +9,9 @@ import './plan.css'
     stands over the page until it is closed. */
 export function Beside({ children, panel }: { children: ReactNode; panel: ReactNode }) {
   const isOpen = panel !== null && panel !== undefined && panel !== false
+  const box = useStaysShown<HTMLDivElement>()
   return (
-    <div className="lead-beside" data-open={isOpen || undefined}>
+    <div ref={box} className="lead-beside" data-open={isOpen || undefined}>
       <div className="lead-page">{children}</div>
       {panel}
     </div>

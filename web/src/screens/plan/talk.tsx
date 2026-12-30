@@ -9,6 +9,7 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { isShown } from '../../parts/stays-shown.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
@@ -50,7 +51,7 @@ export function goToLine(elsewhere?: () => void) {
   // The words that were just written into it come first.
   requestAnimationFrame(() => {
     const line = document.querySelector<HTMLTextAreaElement>('.lead-talk textarea')
-    if (!line || line.getClientRects().length === 0) {
+    if (!line || !isShown(line)) {
       elsewhere?.()
       return
     }

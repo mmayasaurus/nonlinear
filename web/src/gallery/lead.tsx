@@ -4,6 +4,7 @@ import { Button } from '../parts/button.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
+import { isShown } from '../parts/stays-shown.ts'
 import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import type { ChatDoes, GoingAlong } from '../screens/chats/props.ts'
@@ -12,7 +13,7 @@ import { Issues } from '../screens/issues/issues.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import { AskAbout, Beside, pressAsk } from '../screens/plan/beside.tsx'
 import { ASK_FOR_PLAN, GoalNew, takeLinePlace, takeWishPlace, type UseGoalField } from '../screens/plan/goal-new.tsx'
-import { PlanFrame, toTheTop } from '../screens/plan/frame.tsx'
+import { PlanFrame, toTalk } from '../screens/plan/frame.tsx'
 import { Log } from '../screens/plan/log.tsx'
 import type { BelowAll, FailedView, GoalView, LiveIssue, MainFailsView, NotesView, OfferState, PlanShown, PlanView, RunningPiece } from '../screens/plan/made-of.ts'
 import { Notes, sayMade } from '../screens/plan/notes.tsx'
@@ -313,13 +314,6 @@ export function useOthers(name: string, set: unknown) {
 
 const onTalk = () => { did('talk'); say('This would open the chat') }
 
-/** Where the focus goes when the narrow chat closes: to the visible "Talk about it" button, else
-    the page's title, else the page itself. */
-const talkReturnTo = () =>
-  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find((one) => one.getClientRects().length > 0)
-  ?? toTheTop()
-  ?? document.querySelector<HTMLElement>('main')
-
 /** Opens the chat in place of the plan in a narrow window, keeping the same draft, and restores
     focus to the plan when closed. */
 function usePlanTalk(talk: Omit<TalkProps, 'place'>) {
@@ -330,10 +324,10 @@ function usePlanTalk(talk: Omit<TalkProps, 'place'>) {
     if (wasOpen.current && !isTalkOpen) {
       if (returning.current) {
         returning.current = false
-        talkReturnTo()?.focus()
+        toTalk()?.focus()
       } else if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) {
         const line = document.querySelector<HTMLElement>('.lead-talk textarea')
-        ;(line && line.getClientRects().length > 0 ? line : talkReturnTo())?.focus()
+        ;(line && isShown(line) ? line : toTalk())?.focus()
       }
     }
     wasOpen.current = isTalkOpen
@@ -352,21 +346,17 @@ function usePlanTalk(talk: Omit<TalkProps, 'place'>) {
     returning.current = false
     setTalkOpen(false)
   }
-  const onNarrow = () => {
-    talkReturnTo()?.focus()
-  }
   return {
     onTalk: openTalk,
     frame: {
       isTalkOpen,
       onWide,
-      onNarrow,
       talk: (
         <Talk
           {...talk}
           place={
             isTalkOpen
-              ? { is: 'beside', onClose: closeTalk, returnTo: talkReturnTo }
+              ? { is: 'beside', onClose: closeTalk, returnTo: toTalk }
               : planPlace
           }
         />
