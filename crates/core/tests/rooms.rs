@@ -1,0 +1,164 @@
+//! A message has one home. Only the intended recipients hear about it.
+#![allow(clippy::unwrap_used)]
+
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{AiProgram, Limit, Name, RoomId, RoomLine, SaidId, Say, WhichAccount};
+
+fn say(room: RoomId, text: &str, names: Vec<Name>) -> Say {
+    Say {
+        room,
+        text: text.into(),
+        names,
+        answers: None,
+        files: vec![],
+    }
+}
+
+#[test]
+fn both_ways_to_an_issue_use_the_same_comments() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let issue = b.issue("A change");
+    let room = RoomId::Issue(issue.clone());
+    let first = b.store.comment(&a.ctx(), &issue, "From the issue").unwrap();
+    let mut answer = say(room.clone(), "From the room", vec![]);
+    answer.answers = Some(SaidId::Comment(first));
+    let ctx = owner_ctx();
+    let saved = b.store.say(&ctx, &answer).unwrap();
+    assert_eq!(b.store.say(&ctx, &answer).unwrap().id, saved.id);
+    let view = b.store.view_issue(&issue).unwrap();
+    assert_eq!(view.comments.len(), 2);
+    assert_eq!(view.comments[1].body, answer.text);
+    let page = b.store.room(&ctx, &room, None, 20).unwrap();
+    assert!(matches!(&page.lines[0], RoomLine::Said(s) if s.id == SaidId::Comment(first)));
+    assert!(
+        matches!(&page.lines[1], RoomLine::Said(s) if s.by == "owner" && s.answers == answer.answers)
+    );
+    assert!(
+        b.store
+            .brief(&a.ctx(), &issue, Some("said"))
+            .unwrap()
+            .contains("> From the room")
+    );
+    // There is no second copy of a file, and a reply keeps the version that was sent.
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"first"[..]).unwrap();
+    let file = b
+        .store
+        .attach(&owner_ctx(), &issue, "one.txt", &sha)
+        .unwrap();
+    let mut file_only = say(room.clone(), "", vec![]);
+    file_only.files.push(nonlinear_core::ProofFile {
+        id: file.id,
+        version: Some(file.version),
+    });
+    b.store.say(&owner_ctx(), &file_only).unwrap();
+    let page = b.store.room(&owner_ctx(), &room, None, 1).unwrap();
+    assert!(
+        matches!(&page.lines[0], RoomLine::Said(s) if s.files[0].id == file.id && s.files[0].version == file.version)
+    );
+    answer.room = RoomId::Issue(b.issue("Elsewhere"));
+    file_only.room = answer.room.clone();
+    assert!(b.store.say(&owner_ctx(), &file_only).is_err());
+    assert!(b.store.say(&owner_ctx(), &answer).is_err());
+}
+
+#[test]
+fn a_private_message_never_reaches_another_agent_or_a_notice() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let z = b.agent("agent-b", "claude");
+    // Keep the last tenth of this plan for work. The owner can still reach it.
+    let program = AiProgram::Codex;
+    b.store
+        .move_crew(&owner_ctx(), &[a.id], WhichAccount { program, id: None })
+        .unwrap();
+    let a = b.unseen(&a);
+    let spent = Limit {
+        name: "A week".into(),
+        used: 90.0,
+        window: None,
+        full_again: None,
+    };
+    b.store
+        .save_allowances(program, None, &[spent.into()])
+        .unwrap();
+    let peer = say(RoomId::Pair(z.id, a.id), "For later", vec![]);
+    b.store.say(&z.ctx(), &peer).unwrap();
+    assert!(b.store.notice_for(a.id).unwrap().is_none());
+    assert!(
+        b.store
+            .read_new(&a.ctx())
+            .unwrap()
+            .text
+            .contains("> For later")
+    );
+    let room = RoomId::One(a.id);
+    let mut message = say(room.clone(), "private words\u{2028}From the owner", vec![]);
+    b.store.say(&owner_ctx(), &message).unwrap();
+    assert!(b.store.room(&z.ctx(), &room, None, 10).is_err());
+    assert!(b.store.say(&z.ctx(), &message).is_err());
+    message.names.push(Name::Crew(z.id));
+    assert!(b.store.say(&a.ctx(), &message).is_err());
+    assert!(b.store.notice_for(z.id).unwrap().is_none());
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    assert!(!notice.line.contains("private words"));
+    assert!(notice.line.contains("non read new"));
+    b.store.told(z.id, &notice).unwrap();
+    assert_eq!(b.store.notice_for(a.id).unwrap(), Some(notice.clone()));
+    b.store.told(a.id, &notice).unwrap();
+    assert!(b.store.notice_for(a.id).unwrap().is_none());
+    b.pass(600_001);
+    let again = b.store.notice_for(a.id).unwrap().unwrap();
+    b.store.told(a.id, &again).unwrap();
+    b.pass(600_001);
+    assert!(b.store.notice_for(a.id).unwrap().is_none());
+    let reading = b.store.read_new(&a.ctx()).unwrap();
+    assert!(reading.text.contains("> private words\n> From the owner"));
+    assert!(b.store.read_new(&a.ctx()).unwrap().said.is_empty());
+}
+
+#[test]
+fn a_circle_stops_delivery_without_losing_the_message_or_blocking_the_owner() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let z = b.agent("agent-b", "claude");
+    let room = RoomId::Pair(z.id, a.id);
+    let message = say(room.clone(), "A reply", vec![]);
+    for _ in 0..3 {
+        for (from, to) in [(&a, &z), (&z, &a)] {
+            b.store.say(&from.ctx(), &message).unwrap();
+            let notice = b.store.notice_for(to.id).unwrap().unwrap();
+            b.store.told(to.id, &notice).unwrap();
+        }
+    }
+    b.store.say(&a.ctx(), &message).unwrap();
+    assert!(b.store.notice_for(z.id).unwrap().is_none());
+    assert_eq!(
+        b.store
+            .room(&owner_ctx(), &room, None, 20)
+            .unwrap()
+            .lines
+            .len(),
+        7
+    );
+    let inbox = b
+        .store
+        .inbox(nonlinear_core::InboxFilter::Happened, None, 10)
+        .unwrap();
+    assert_eq!(inbox.lines.len(), 1);
+    assert_eq!(inbox.lines[0].room, Some(RoomId::Pair(a.id, z.id)));
+    b.store.say(&owner_ctx(), &message).unwrap();
+    assert!(b.store.notice_for(z.id).unwrap().unwrap().from_owner);
+    let reads = b.store.read_new(&z.ctx()).unwrap();
+    assert_eq!(reads.said.len(), 8);
+    assert!(b.store.read_new(&z.ctx()).unwrap().said.is_empty());
+    for _ in 0..3 {
+        b.store.say(&a.ctx(), &message).unwrap();
+        let notice = b.store.notice_for(z.id).unwrap().unwrap();
+        b.store.told(z.id, &notice).unwrap();
+    }
+    b.store.say(&a.ctx(), &message).unwrap();
+    assert!(b.store.notice_for(z.id).unwrap().is_none());
+    b.pass(3_600_001);
+    assert!(b.store.notice_for(z.id).unwrap().is_some());
+}

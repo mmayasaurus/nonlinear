@@ -134,6 +134,13 @@ pub fn names_its_run(program: &str) -> bool {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    Rooms,
+    Say(crate::Say),
+    ReadNew,
+    ReadRoom {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+    },
     /// Answers `Me`.
     Whoami,
     /// For somebody whose name the crew doesn't have. Answers the line that they have to

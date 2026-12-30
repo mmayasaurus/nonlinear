@@ -666,6 +666,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     fn kind(op: &Op) -> &'static str {
         match op {
             Op::Whoami
+            | Op::Say(_)
+            | Op::Rooms
+            | Op::ReadRoom { .. }
+            | Op::ReadNew
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
             | Op::RunsAs { .. }
@@ -736,7 +740,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
-                WindowOp::AddLink { .. }
+                WindowOp::RoomPage { .. }
+                | WindowOp::SeenRoom { .. }
+                | WindowOp::ListRoom { .. }
+                | WindowOp::AddLink { .. }
                 | WindowOp::Waiting
                 | WindowOp::Inbox { .. }
                 | WindowOp::Numbers

@@ -1009,6 +1009,11 @@ const BLANK: &[(TrashKind, &str)] = &[
          WHERE comment_id IN (SELECT value FROM json_each(:these))",
     ),
     (
+        TrashKind::Project,
+        "UPDATE messages SET body = '', trashed_at = :now WHERE room_id IN
+         (SELECT id FROM rooms WHERE project_id IN (SELECT value FROM json_each(:these)))",
+    ),
+    (
         TrashKind::Comment,
         "UPDATE comments SET body = '', check_mark = NULL, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)

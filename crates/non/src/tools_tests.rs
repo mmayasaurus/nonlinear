@@ -56,7 +56,14 @@ fn no_tool_takes_a_path() {
     }
     // Or this test would look at nothing.
     let file = |tool: &str| (tool.to_owned(), "description_file".to_owned());
-    assert_eq!(paths, [file("create"), file("edit")]);
+    assert_eq!(
+        paths,
+        [
+            ("say".to_owned(), "file".to_owned()),
+            file("create"),
+            file("edit")
+        ]
+    );
 }
 
 /// Nobody reads of them, but whoever tries one gets to the server, which says who can.

@@ -138,7 +138,7 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
+        if notice.rooms.len() > NEWS || notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
             return Err(CoreError::Invalid(format!(
                 "A notice is about {NEWS} issues at most. Give back the one you got."
             )));
@@ -163,11 +163,12 @@ impl Store {
             }
             Ok(false)
         })?;
-        if !left {
+        if !left && notice.rooms.is_empty() {
             return Ok(());
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
+            crate::rooms::told::heard(tx,crew,&notice.rooms)?;
             for about in &notice.moves {
                 let Some(issue) = unheard(tx.conn, crew, &recipient, about)? else {
                     continue;
@@ -211,6 +212,12 @@ impl Store {
                 let Some(issue) = unheard_of(tx.conn, crew, &recipient, about)? else {
                     continue;
                 };
+                if let Some(comment) = about.comment {
+                    tx.conn.execute("UPDATE room_names SET crew_id=?1, told_at=?2 WHERE issue_id=?3 AND who='comment'
+                        AND told_at IS NULL AND comment_id<=?4 AND comment_id>(SELECT after_comment FROM claims WHERE id=?5)
+                        AND comment_id IN (SELECT id FROM comments WHERE issue_id=?3 AND trashed_at IS NULL)",
+                        params![crew,tx.now,issue,comment,about.claim])?;
+                }
                 tx.conn.execute(
                     "UPDATE claims SET given = iif(?2 AND given <> 1, 1, given),
                          end_untold = iif(?3 OR (?2 AND ended_at IS NULL), NULL, end_untold),
@@ -243,12 +250,21 @@ fn notice(
     let news = news(conn, crew, &recipient)?;
     let moves = moves(conn, crew, &recipient)?;
     let claims = of_claims(conn, crew, &recipient, when, said)?;
-    if news.is_empty() && moves.is_empty() && claims.is_empty() {
+    let (rooms, from_owner) = crate::rooms::told::notice(conn, crew, when.0)?;
+    if news.is_empty() && moves.is_empty() && claims.is_empty() && rooms.is_empty() {
         return Ok(None);
     }
     let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
     lines.extend((!news.is_empty()).then(|| line(&news)));
     lines.extend(commented(&claims));
+    if !rooms.is_empty() {
+        let count = rooms.len();
+        let what = if count == 1 { "message" } else { "messages" };
+        let by = if from_owner { " from the owner" } else { "" };
+        lines.push(format!(
+            "{count} {what}{by} in Rooms. To read: non read new"
+        ));
+    }
     // One that the answer tells of already has no words here.
     let lost = claims.iter().filter(|one| one.about.ended);
     lines.extend(
@@ -264,6 +280,8 @@ fn notice(
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
     Ok(Some(Notice {
+        rooms,
+        from_owner,
         line: parts.join("\n"),
         asks: news.into_iter().map(|one| one.about).collect(),
         moves: moves.into_iter().map(|one| one.about).collect(),
@@ -283,6 +301,7 @@ struct OfClaim {
 /// when the claim began is in the brief.
 const UNHEARD_COMMENT: &str = "comments.issue_id = claims.issue_id AND comments.author = 'owner'
     AND comments.trashed_at IS NULL
+    AND NOT EXISTS(SELECT 1 FROM room_names n WHERE n.comment_id=comments.id AND (n.who<>'comment' OR n.read_at IS NOT NULL))
     AND comments.id > max(claims.after_comment, coalesce(claims.told_comment, 0))";
 
 struct Recipient<'a> {

@@ -71,6 +71,10 @@ fn rule(op: &Op) -> (&'static str, Needs) {
     use Needs::{Looks, Owner, Sets, Shift, Shows, Stores, Works};
     use nonlinear_wire::ChatOp;
     match op {
+        Op::Rooms => ("rooms", Looks),
+        Op::Say(_) => ("say", Works),
+        Op::ReadNew => ("read new", Works),
+        Op::ReadRoom { .. } => ("read room", Works),
         Op::Whoami => ("whoami", Looks),
         Op::LeftOut { .. } => ("left_out", Looks),
         Op::RunsOn => ("runs on", Looks),
@@ -166,6 +170,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
+        Op::Window(WindowOp::RoomPage { .. }) => ("room page", Shows),
+        Op::Window(WindowOp::SeenRoom { .. }) => ("seen room", Stores),
+        Op::Window(WindowOp::ListRoom { .. }) => ("list room", Stores),
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
@@ -897,6 +904,10 @@ impl Asked<'_> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
+            Op::Rooms => value(store.rooms(ctx)),
+            Op::Say(say) => value(store.say(ctx, &say)),
+            Op::ReadNew => value(store.read_new(ctx)),
+            Op::ReadRoom { room, before } => value(store.read_room(ctx, &room, before)),
             Op::LeftOut { name } => value(store.left_out_by_going_back(&name)),
             Op::Retired { name, crew } => value(store.retired_name(&name, crew)),
             // Nothing can be saved in a backup that is only looked into, so nobody is asked.

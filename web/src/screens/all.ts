@@ -1,4 +1,5 @@
 import { LiveCommandMenu } from './command/live.tsx'
+import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
 import { FileScreen } from './files/live-file.tsx'
@@ -38,6 +39,7 @@ export const screens: readonly Line[] = [
   // What needs the owner, and what happened.
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
+  { address: '/rooms', name: 'Rooms', place: 'news', icon: 'rooms', useCount: useUnreadRooms, screen: LiveRooms },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
   // The team that the window shows, and its projects.
@@ -54,7 +56,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    pages: { issues: 'Issues', room: 'Room', brain: 'Shared brain' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },

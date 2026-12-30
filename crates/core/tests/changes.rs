@@ -349,7 +349,8 @@ fn changes_name_each_issue_once() {
         say(&two);
         b.store.stuck(&owner_ctx(), &two, Some("Why?")).unwrap();
     });
-    assert_eq!(many, with_inbox(&[&one, &two]));
+    let with_rooms = |ids: &[&str]| (only(ids).0, vec![Part::Inbox, Part::Rooms]);
+    assert_eq!(many, with_rooms(&[&one, &two]));
     // Both ends.
     assert_eq!(
         after(&b, || relate(&two, "related", &one)),
@@ -358,7 +359,7 @@ fn changes_name_each_issue_once() {
     // A claim that ends by itself.
     // Whoever came on shift by itself is there only while it has something, so the crew is
     // named with it.
-    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox]);
+    let with_the_crew = |ids: &[&str]| (only(ids).0, vec![Part::Crew, Part::Inbox, Part::Rooms]);
     let claimed = after(&b, || claim(&b, &a, &one));
     assert_eq!(claimed, with_the_crew(&[&one]));
     assert_eq!(after(&b, || b.pass(QUIET + 60_000)), with_the_crew(&[&one]));
@@ -373,7 +374,7 @@ fn changes_name_each_issue_once() {
         after(&b, || set(&child, "done")),
         with_inbox(&[&one, &child])
     );
-    assert_eq!(after(&b, || say(&child)), only(&[&child]));
+    assert_eq!(after(&b, || say(&child)), with_rooms(&[&child]));
     // Once this one is finished, that one is free.
     assert_eq!(
         after(&b, || relate(&two, "blocks", &one)),
@@ -394,7 +395,7 @@ fn changes_name_each_issue_once() {
     );
     let let_go = after(&b, || b.store.unclaim(&a.ctx(), &mine, None).unwrap());
     assert_eq!(let_go, with_the_crew(&[&mine, &theirs]));
-    assert_eq!(after(&b, || say(&nobodys)), only(&[&nobodys]));
+    assert_eq!(after(&b, || say(&nobodys)), with_rooms(&[&nobodys]));
 
     // A name stands in the rows of what its bearer has and owns.
     let owns = format!(
@@ -1065,6 +1066,34 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             b.store.told(id(0), &notice).unwrap();
         },
         &[("system", "ask.told", "", "agent-a")],
+    );
+
+    // A private message leaves a number in the history, never its text.
+    let message = nonlinear_core::Say {
+        room: nonlinear_core::RoomId::One(id(0)),
+        text: "A private message".into(),
+        names: vec![],
+        answers: None,
+        files: vec![],
+    };
+    says(
+        &|| done(b.store.say(&owner(), &message).unwrap()),
+        &[("owner", "room.say", "", "Message m1")],
+    );
+    says(
+        &|| {
+            let notice = b.store.notice_for(id(0)).unwrap().unwrap();
+            b.store.told(id(0), &notice).unwrap();
+        },
+        &[("system", "room.told", "", "agent-a")],
+    );
+    says(
+        &|| done(b.store.read_new(&ctx(0)).unwrap()),
+        &[("agent-a", "room.read", "", "1 message")],
+    );
+    says(
+        &|| b.store.list_room(&owner(), one).unwrap(),
+        &[("owner", "room.list", "", one)],
     );
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();

@@ -1494,6 +1494,28 @@ fn stop_asks_for_a_handoff_once_per_claim() {
     // No more once it was said that it was read.
     until_read(|| uses_a_tool(&a, session).is_some_and(|again| context(Some(again)) == answered));
     assert_eq!(uses_a_tool(&a, session), None);
+
+    // A peer can leave a message, but can't keep this run going.
+    let b = agent(&team, "agent-b");
+    b.does(&["say", "agent-a", "A detail"]);
+    assert_eq!(stops(false), None);
+    let line = context(uses_a_tool(&a, session));
+    assert!(
+        line.contains("non read new") && !line.contains("A detail"),
+        "{line}"
+    );
+    assert!(a.does(&["read", "new"]).contains("> A detail"));
+
+    team.owner(json!({"say":{"room":{"issue":one},"text":"A change of plan","names":["holder"],"answers":null,"files":[]}}));
+    assert_eq!(stops(true), None);
+    let line = context(stops(false));
+    assert!(
+        line.contains("from the owner") && !line.contains("A change of plan"),
+        "{line}"
+    );
+    until_read(|| stops(false).is_some());
+    assert_eq!(stops(false), None);
+    assert!(a.does(&["read", "new"]).contains("> A change of plan"));
 }
 
 #[test]

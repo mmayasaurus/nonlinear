@@ -342,7 +342,7 @@ function IssueLink({ id, about, more }: { id: string | null; about: WaitingProps
   return issue?.href !== undefined ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
 }
 
-interface AskingProps extends WaitingProps {
+interface AskingProps extends Pick<WaitingProps, 'crew' | 'about' | 'off' | 'useSend' | 'useUnsaved' | 'useDrafts'> {
   ask: AskView
   /** The answer that it has, if it is answered again. */
   was?: string | null
@@ -355,7 +355,7 @@ const ANSWERED = 'Your answer is sent.'
 
 /** One question with its own sending, so that the server's no to it never stands at another
     one. Where it is used it has `key={askKey(ask)}`. */
-function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
+export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, crew, about, off, useSend, useUnsaved, useDrafts }: AskingProps) {
   const sending = useSend()
   const onItsWay = answerOnItsWay(useUnsaved(), ask.id)
   // One of Nonlinear's own notices is about no issue: its drafts go under the question itself.

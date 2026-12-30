@@ -80,6 +80,8 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::NewFolder => "Nonlinear asks you something".into(),
         InboxKind::SentBack => format!("{who} sent work back"),
         InboxKind::Finished => format!("{who} finished an issue"),
+        InboxKind::NamedYou => format!("{who} mentioned you in Rooms"),
+        InboxKind::WentInCircles => "Two agents need your help in Rooms".into(),
         InboxKind::PullMerged => "A pull request is merged".into(),
         // Never told: this version has no words for it.
         InboxKind::Other => "Something happened".into(),
@@ -114,6 +116,8 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::PullMerged
+        | InboxKind::NamedYou
+        | InboxKind::WentInCircles
         | InboxKind::Other => false,
     }
 }

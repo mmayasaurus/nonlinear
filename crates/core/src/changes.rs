@@ -255,6 +255,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
             (&[Part::Chats], Others::None)
         }
+        "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
+        "room.read" | "room.list" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
         _ => return None,
     })
@@ -265,7 +267,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
 fn also_changed_by(kind: &str) -> &'static [Part] {
     match kind {
         // Whoever came on shift by itself counts as being there only while it has something.
-        "claim.end" | "claim.start" => &[Part::Crew],
+        "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
+        "claim.told" => &[Part::Rooms],
+        "comment.add" => &[Part::Rooms, Part::Inbox],
+        "comment.body" | "comment.trash" | "comment.put_back" | "handoff.add" => &[Part::Rooms],
         // A decision says on which issue its question was asked, by the ID of today, and not
         // while that issue is in the trash.
         "issue.put_back" | "issue.team" | "issue.trash" => &[Part::Brain],

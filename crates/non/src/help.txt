@@ -55,6 +55,9 @@ Work on it:
   done         Say that the work is finished
   check        Pass or send back somebody else's work that you claimed to check
 Ask and tell:
+  rooms        List rooms and unread counts
+  read new     Read messages for you. Use read WHERE for one room
+  say          Send a message to everyone, an issue, a project or an agent
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know

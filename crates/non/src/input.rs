@@ -137,7 +137,8 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 /// Every `-` that stands for a text.
 pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
-        Command::Comment { text, .. }
+        Command::Say { text, .. }
+        | Command::Comment { text, .. }
         | Command::Resolve { text, .. }
         | Command::Done { text, .. }
         | Command::Unclaim { reason: text, .. }
@@ -193,6 +194,8 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
+        | Command::Rooms
+        | Command::Read { .. }
         | Command::Comments { .. }
         | Command::Search { .. }
         | Command::Brief { .. }

@@ -190,6 +190,7 @@ export interface Hearing {
 
 /** Below the field: who hears this, and when. It says the truth about what would be sent now. */
 export function hearingSaid({ room, named, everybody, holder, asHolder, both, circle, tooLong = false }: Hearing, now: Ms): string {
+  if (typeof room === 'object' && 'one' in room) return hearSentences(both, now, 'it')
   if (typeof room === 'object' && 'pair' in room) {
     if (both.length === 2 && both.every((one) => whyOf(one) === 'working')) return 'Both hear it at their next step.'
     return hearSentences(both, now, 'it')

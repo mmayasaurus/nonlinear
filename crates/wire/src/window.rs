@@ -22,6 +22,18 @@ use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashI
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    RoomPage {
+        room: crate::RoomId,
+        before: Option<crate::SaidId>,
+        limit: u32,
+    },
+    SeenRoom {
+        room: crate::RoomId,
+        upto: crate::SaidId,
+    },
+    ListRoom {
+        issue: String,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.
