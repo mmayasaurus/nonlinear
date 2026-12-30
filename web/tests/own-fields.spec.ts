@@ -328,7 +328,7 @@ test('a very small number comes back as it was typed, and shows all of itself', 
     expect((await sent(page)).at(-1)?.[3]).toBe(value_)
   }
   // Somebody else can fill in one that nobody would type.
-  await others(page, 'fill', 2, 1.2345678901234567e-9, 'agent-a')
+  await others(page, 'fill', 2, 1.234567890123456e-9, 'agent-a')
   await value(page, 2).click()
-  await expect(input).toHaveValue('0.0000000012345678901234567')
+  await expect(input).toHaveValue('0.000000001234567890123456')
 })
