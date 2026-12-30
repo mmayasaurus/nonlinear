@@ -6,6 +6,7 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
+import { FactInFull } from './fact.tsx'
 import { isFact, leadsTo, placeOfHit } from './leads.ts'
 import { useLook } from './look.ts'
 import { Search } from './search.tsx'
@@ -49,57 +50,47 @@ export function LiveSearch() {
 
   const [marked, setMarked] = useKept<string | undefined>('marked', undefined)
   const [choice, setChoice] = useKept<HitChoice>('kind', 'all')
-  // A line of the shared brain that is for no project stands on no page, so it opens in its place.
-  const isFolded = (hit: Hit) => isFact(hit) && leadsTo(hit, isBuilt) === undefined
-  const [unfolded, setUnfolded] = useKept<string | null>('unfolded', null)
-  // With other words it can be gone from the list. Then nothing of it is read out any more.
-  const isListed = last.hits.some((hit) => hit.id === unfolded && isFolded(hit))
-  const page = useLook(unfolded === null || !isListed ? undefined : { window: { brain: { project: null, before: Number(unfolded) + 1, limit: 1 } } }, { parts: ['brain'] })
-  const fact = page?.answer?.lines[0]
-  const whole = unfolded === null || !isListed ? undefined : {
-    id: unfolded,
-    text: String(fact?.id) === unfolded ? fact?.text : undefined,
-    problem: page?.problem ?? (page?.answer && String(fact?.id) !== unfolded ? 'It isn’t in the shared brain any more.' : undefined),
-  }
+  const [fact, setFact] = useState<Hit>()
   return (
-    <Search
-      words={typed}
-      onWords={onType}
-      found={found}
-      problem={said?.problem}
-      marked={marked}
-      onMark={setMarked}
-      choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
-      onChoice={setChoice}
-      crew={crew}
-      isFolded={isFolded}
-      whole={whole}
-      onOpen={(hit) => {
-        if (isFolded(hit)) {
-          setUnfolded(unfolded === hit.id ? null : hit.id)
-          return
-        }
-        const address = leadsTo(hit, isBuilt)
-        if (address === undefined) {
-          toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
-          return
-        }
-        // Whoever comes back finds the words as they stand now.
-        flush()
-        go.to(address)
-      }}
-      onNewIssue={isBuilt('/new') ? (title) => {
-        flush()
-        newIssues.begin(title)
-        go.to('/new')
-      } : undefined}
-      onLeave={() => {
-        flush()
-        // Opened as the first thing in this window, it has nothing to go back to.
-        if (step === 0) go.to('/')
-        else go.back()
-      }}
-    />
+    <>
+      <Search
+        words={typed}
+        onWords={onType}
+        found={found}
+        problem={said?.problem}
+        marked={marked}
+        onMark={setMarked}
+        choice={hitChoices.find(({ id }) => id === choice)?.id ?? 'all'}
+        onChoice={setChoice}
+        crew={crew}
+        onOpen={(hit) => {
+          const address = leadsTo(hit, isBuilt)
+          if (address === undefined && isFact(hit)) {
+            setFact(hit)
+            return
+          }
+          if (address === undefined) {
+            toast({ text: 'This version has no page for that yet.', note: 'A later one opens it from here.' })
+            return
+          }
+          // Whoever comes back finds the words as they stand now.
+          flush()
+          go.to(address)
+        }}
+        onNewIssue={isBuilt('/new') ? (title) => {
+          flush()
+          newIssues.begin(title)
+          go.to('/new')
+        } : undefined}
+        onLeave={() => {
+          flush()
+          // Opened as the first thing in this window, it has nothing to go back to.
+          if (step === 0) go.to('/')
+          else go.back()
+        }}
+      />
+      {fact && <FactInFull hit={fact} onClose={() => { setFact(undefined) }} />}
+    </>
   )
 }
 

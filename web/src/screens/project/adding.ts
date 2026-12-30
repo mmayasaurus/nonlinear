@@ -33,8 +33,13 @@ export async function addEach(store: Store, team: string, projects: readonly New
   if (now !== null) throw new Error('Another list is being added. Wait until it is done, then press again.')
   let added = 0
   set({ team, done: 0, of: projects.length })
+  // Between two of them nothing is on its way that the store knows of. It has to, or the window could
+  // close in the middle of the list.
+  const beside = store.keepsBeside()
+  const ends = store.showsItself(({ key }) => key === beside.key)
   try {
     for (const [at, project] of projects.entries()) {
+      beside.is({ op: { owner: { add_project: project } }, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: nothing, drop: () => nothing })
       // Not what this window has: another one, or an answer that got lost, can have added it by now.
       const { projects: there } = await store.call({ window: 'basics' })
       if (!there.some((one) => one.team === team && nameKey(one.name) === nameKey(project.name))) {
@@ -44,10 +49,13 @@ export async function addEach(store: Store, team: string, projects: readonly New
       set({ team, done: at + 1, of: projects.length })
     }
   } finally {
+    beside.is(undefined)
+    ends()
     set(null)
   }
   return added
 }
+const nothing = () => undefined
 
 async function addOne(store: Store, project: NewProject) {
   const { key, answer } = store.send({ owner: { add_project: project } })

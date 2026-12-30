@@ -125,8 +125,11 @@ impl Store {
         });
         if used && set.is_ok() {
             self.running.forget_second_look();
-            let wants = folder.is_some();
-            self.running.wants_second.store(wants, Ordering::SeqCst);
+            // Taken out, it says nothing: another window may have chosen one since. One backup too
+            // many does no harm.
+            if folder.is_some() {
+                self.running.wants_second.store(true, Ordering::SeqCst);
+            }
         }
         // Refused, or a repeat of an earlier request: the folder made for it is
         // nobody's. This only takes one that is empty.
