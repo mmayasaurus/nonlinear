@@ -161,9 +161,13 @@ fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
         Command::Create {
             title,
             desc,
+            from,
             done_means,
             ..
-        } => (Some(title), done_means.iter_mut().chain(desc).collect()),
+        } => (
+            Some(title),
+            done_means.iter_mut().chain(desc).chain(from).collect(),
+        ),
         Command::Edit { edits, .. } => {
             let given = [&mut edits.title, &mut edits.desc];
             (None, given.into_iter().flatten().collect())
@@ -206,9 +210,9 @@ fn read(from: impl Read) -> Result<String, String> {
     let place = "standard input";
     let all = all_of(from, place)?.ok_or_else(|| {
         format!(
-            "There is more than {} MB on {place}, so nothing was done. Put a long text in a file, \
+            "There is more than {} on {place}, so nothing was done. Put a long text in a file, \
              and attach that: non attach ABC-12 PATH",
-            MAX_CALL / (1024 * 1024)
+            nonlinear_wire::size_down(MAX_CALL as u64)
         )
     })?;
     as_text(all, place)

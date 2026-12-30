@@ -33,6 +33,8 @@ export interface MadeUp extends FromStore {
   /** Sends something that `Op` has no word for: `said` goes into the list of what was sent,
       and `does` says whether the server takes it. */
   ask: (said: string, does: () => string | undefined) => Promise<void>
+  /** As `write`, for a field of something that is there: `from` is what it showed at the first letter. */
+  writeOver: (about: string, name: string, text: string, from: string) => void
   /** Everything that was sent, in its order, as it went out. */
   useSent: () => readonly string[]
   /** What the window would say isn't saved, each in one sentence. */
@@ -251,6 +253,9 @@ export function madeUp(): MadeUp {
     useAllDrafts: () => useSyncExternalStore(listen, () => all),
     useSent: () => useSyncExternalStore(listen, () => sent),
     useNotSaved: () => useSyncExternalStore(listen, () => unshown),
+    writeOver: (about, name, text, from) => {
+      keep(about, name, (now) => ({ from: now?.from ?? from, text }))
+    },
     write: (about, name, text) => {
       keep(about, name, (now) => (text === null ? null : { from: now?.from ?? '', text }))
     },

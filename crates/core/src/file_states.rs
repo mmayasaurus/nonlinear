@@ -1,7 +1,6 @@
 //! A list belongs to a folder, even after its repository or chat is gone.
 //! The database carries the lists into backups. The files themselves never
 //! enter the attachment store, even when their hashes are known.
-pub use crate::files::plain_size;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{MutexGuard, PoisonError};

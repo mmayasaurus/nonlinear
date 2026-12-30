@@ -628,6 +628,12 @@ fn owner_ops() -> Vec<OwnerOp> {
             anyway: true,
             blocked_by: Vec::new(),
         },
+        OwnerOp::AddTeamLike {
+            prefix: "TSV".into(),
+            name: "Next".into(),
+            like: "TST".into(),
+        },
+        OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
 
@@ -656,6 +662,8 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::CallOwner { .. } => 18,
         OwnerOp::JoinLabels { .. } => 19,
         OwnerOp::FileIssue { .. } => 20,
+        OwnerOp::AddTeamLike { .. } => 21,
+        OwnerOp::SetWaitsForMe { .. } => 22,
     }
 }
 
@@ -821,7 +829,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (
             Op::Create {
-                issue,
+                issue: issue.clone(),
                 anyway: true,
                 blocked_by: Vec::new(),
             },
@@ -934,6 +942,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             true,
         ),
         (Op::RunsAs { process: None }, false),
+        (
+            Op::CreateMany {
+                issues: vec![issue],
+                under: vec![None],
+                anyway: true,
+            },
+            false,
+        ),
     ]
 }
 
@@ -982,6 +998,7 @@ fn agent_place(op: &Op) -> usize {
         Op::LeftOut { .. } => 38,
         Op::NameInFolder { .. } => 39,
         Op::RunsAs { .. } => 40,
+        Op::CreateMany { .. } => 41,
         Op::Owner(_) | Op::Window(_) => usize::MAX,
     }
 }
@@ -2121,7 +2138,7 @@ async fn a_call_that_is_too_long_is_refused() {
                 answer.ok();
             } else {
                 let why = answer.refused(413);
-                assert!(why.contains("too long"), "{why}");
+                assert!(why.contains("A call can be 2 KB at most."), "{why}");
             }
         }
     }
@@ -3383,6 +3400,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::GoBack { .. } => true,
         WindowOp::Rows(_)
         | WindowOp::Basics
+        | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
         | WindowOp::ChangesSince { .. }
         | WindowOp::PickFolder { .. }
@@ -3416,6 +3434,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
         | WindowOp::Alike { .. }
+        | WindowOp::ReadList { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
         | WindowOp::Brain { .. }

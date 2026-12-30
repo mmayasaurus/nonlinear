@@ -3,6 +3,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Chip } from '../../parts/tick.tsx'
 import type { ColumnsShown } from './another.ts'
+import { words } from './arrange.ts'
 import { shows, type GroupBy, type Known, type Show, type SortBy, type View } from './view.ts'
 
 interface DisplayProps {
@@ -35,7 +36,7 @@ const pickable = <K extends string>(names: Record<K, string>) =>
 /** The ways to group, by a word that a picker can keep. */
 function groupings({ labels }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
   const plain = (by: Extract<GroupBy, string>, name: string) => ({ id: by, name, by })
-  const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort()
+  const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort((one, other) => words.compare(one, other))
   return [
     plain('status', 'Status'), plain('who', 'Who has it'), plain('priority', 'Priority'),
     ...(showsProject ? [plain('project', 'Project')] : []),

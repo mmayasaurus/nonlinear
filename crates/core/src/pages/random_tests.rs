@@ -1,5 +1,6 @@
 //! Many random pages, each changed by two sides. New ones at each run. The seed is printed if
 //! something fails. `PAGES_SEED=…` runs that one again, and `PAGES_ROUNDS=100000` runs more.
+//! On GitHub a pull request always gets the same ones: see `ci.yml`.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

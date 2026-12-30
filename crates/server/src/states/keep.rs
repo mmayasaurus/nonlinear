@@ -8,7 +8,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use nonlinear_core::{
     Store,
-    file_states::{Entry, List, Marks, in_time, plain_size},
+    file_states::{Entry, List, Marks, in_time},
 };
 use rustix::fd::OwnedFd;
 use rustix::fs::{
@@ -348,7 +348,7 @@ pub fn keep_with(
         let what = if count == 1 { "file" } else { "files" };
         return Err(CantKeep::Invalid(format!(
             "Ask first before keeping {count} {what} ({}). Choose a smaller folder or confirm this one.",
-            plain_size(total)
+            nonlinear_wire::size(total)
         )));
     }
     let folder = name(&folder)?;

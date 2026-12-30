@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -248,7 +249,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       keepWidth(width ?? 0)
       setDragged(undefined)
     } else {
-      setDragged(width ?? usual)
+      // At once. Else the next width can still wait when the browser tells a long list how wide it is.
+      // React Aria makes React draw right then, the list changes again while it is being told, and
+      // the browser complains.
+      flushSync(() => { setDragged(width ?? usual) })
     }
   }
 
