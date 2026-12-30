@@ -158,6 +158,9 @@ const rows: Record<string, string> = {
   'a long run of dots in an address': `https://a.com/${'.'.repeat(30_000)}a`,
   'a run of entities and semicolons just below the limit': `${'&a;'.repeat(30)}${';'.repeat(939)}`,
   'a near-limit run of entities before a long run of semicolons': `${'&a;'.repeat(20)}${';'.repeat(959)} https://a.com/${';'.repeat(30_000)}a`,
+  'semicolons before a long entity in an address': `https://a.com/${';'.repeat(998)}&${'a'.repeat(48_900)}`,
+  'semicolons before a long closed entity in an address': `https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`,
+  'repeated bounded semicolon runs in an address': `https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`,
   'dots after an open bracket': `[${'. '.repeat(24_900)}`,
   'much to strike out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
   'one word of many short ones': many('a.'),
@@ -613,4 +616,9 @@ test('entities and semicolons near the limit hold nothing up and cannot bypass t
   const bypassed = `${almost} https://a.com/${';'.repeat(1_500)}a`
   await expectSoon(page, 'near-limit entities before a long run of semicolons', [bypassed])
   await expect(written(page)).toHaveCount(1)
+  // A long `&aaaa...` entity after many semicolons is stopped, while a lone one after `?&` keeps its format.
+  await expectSoon(page, 'semicolons before a long entity in an address', [`https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'a lone long query parameter after `&`', [`https://a.com/?&${'a'.repeat(48_900)};a`])
+  await expect(written(page)).toHaveCount(0)
 })

@@ -59,7 +59,7 @@ const fields: Record<Field, string> = {
 }
 export const nameOfField = (field: Field): string => fields[field]
 /** What a text in a call was written into, by its key there. */
-export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
+export const nameOfKey = (key: string): string => (Object.hasOwn(fields, key) ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
 type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
 

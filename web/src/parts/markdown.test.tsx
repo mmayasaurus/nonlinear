@@ -561,6 +561,18 @@ test('a run of entities and semicolons just below or at the limit does not hold 
     ['30 entities, 1,000 in a row', `${'&a;'.repeat(30)}${';'.repeat(940)}`, true],
     ['near-limit prefix before a real run', `https://a.com/${'&a;'.repeat(20)}${';'.repeat(959)} ${';'.repeat(1_000)}a`, true],
     ['many near-limit runs across 48 KB', `${'&a;'.repeat(25)}${';'.repeat(949)} `.repeat(45), false],
+    // Inside one URL, many trailing signs before a huge `&aaaa...` entity would make the parser
+    // walk all 48,900 letters from every sign without checking the clock.
+    ['semicolons before a long entity ending in a semicolon', `https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`, true],
+    ['semicolons before a long unclosed entity', `https://a.com/${';'.repeat(998)}&${'a'.repeat(48_900)}`, true],
+    ['short entities before a long entity', `https://a.com/${'&a;'.repeat(498)}&${'a'.repeat(47_000)};a`, true],
+    // What people write (and bounded runs) keeps its format and stays quick.
+    ['a lone long query parameter after `&`', `https://a.com/?&${'a'.repeat(48_900)};a`, false],
+    ['a long URL with many query parameters', `https://example.com/search?${Array.from({ length: 100 }, (_, i) => `param_${String(i)}=value-${String(i)}`).join('&')}`, false],
+    ['a URL with many valueless query flags', `https://example.com/api?${'&featureFlag'.repeat(100)}`, false],
+    ['prose with entities and punctuation', 'Wait... &ldquo;hello&rdquo; &mdash; &amp; more?! '.repeat(50), false],
+    ['hundreds of consecutive `&amp;` entities', '&amp;'.repeat(400), false],
+    ['many alphanumeric entity-like pieces in one URL', `https://a.com/${'&a1;'.repeat(12_000)}a`, false],
   ] as const) {
     const began = performance.now()
     const html = drawn(text)
@@ -570,27 +582,61 @@ test('a run of entities and semicolons just below or at the limit does not hold 
   }
 })
 
-test('hasLongRun agrees with the old regular expression on every short text', () => {
+test('hasLongRun agrees with the old grammar on every short text and bounds long entities', () => {
+  const trailing = `!"')*,.:;?_~]`
+  const isLetter = (code: number) => (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+  // Reference matcher for the old grammar: a trailing sign, `&` + ASCII letters, or `&` + ASCII
+  // letters + `;`, repeated `limit` times — without constructing a backtracking regular expression.
+  const matchesOldGrammar = (text: string, limit: number): boolean => {
+    const from = (at: number, left: number): boolean => {
+      if (left === 0) return true
+      if (at >= text.length) return false
+      const sign = text.charAt(at)
+      if (trailing.includes(sign)) return from(at + 1, left - 1)
+      if (sign !== '&') return false
+      let end = at + 1
+      while (end < text.length && isLetter(text.charCodeAt(end))) end++
+      return (text.charAt(end) === ';' && from(end + 1, left - 1)) || from(end, left - 1)
+    }
+    for (let at = 0; at <= text.length; at++) if (from(at, limit)) return true
+    return false
+  }
+  // Check the reference matcher itself on the entity-splitting edge cases.
+  expect(matchesOldGrammar('', 0)).toBe(true)
+  expect(matchesOldGrammar('', 1)).toBe(false)
+  expect(matchesOldGrammar('&;', 2)).toBe(true)
+  expect(matchesOldGrammar('&a;', 2)).toBe(true)
+  expect(matchesOldGrammar('&a;', 3)).toBe(false)
+  expect(matchesOldGrammar('&amp;;', 3)).toBe(true)
+  expect(matchesOldGrammar('&ä;', 2)).toBe(false)
+
   const pieces = [
     '!', '"', "'", ')', '*', ',', '.', ':', ';', '?', '_', '~', ']',
     '&', '&;', '&a;', '&amp;', '&AMP;', '&a', '&Z', 'a', 'Z', '0', ' ', '-', '\n', '/',
   ]
   const any = numbers(17)
   for (const limit of [1, 2, 3, 5, 8]) {
-    const old = new RegExp(`(?:[!"')*,.:;?_~\\]]|&[a-z]*;?){${String(limit)}}`, 'i')
     for (let i = 0; i < 1_000; i++) {
       const length = any(12)
       let text = ''
       for (let j = 0; j < length; j++) text += pieces[any(pieces.length)] ?? ''
-      expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(old.test(text))
+      expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(matchesOldGrammar(text, limit))
     }
   }
-  // Edge cases: empty string, zero limit, non-ASCII letters after `&`, and 50 KB linear scan.
+  // Edge cases: empty string, zero limit, non-ASCII letters after `&`, work bound, and 50 KB scan.
   expect(hasLongRun('', 1)).toBe(false)
   expect(hasLongRun('', 0)).toBe(true)
   expect(hasLongRun('&ä;', 2)).toBe(false)
   expect(hasLongRun('&a;', 2)).toBe(true)
   expect(hasLongRun('&a;', 3)).toBe(false)
+  // Work bound: `run * span > 2 * most * most` stops long-entity runs without tripping a lone `&`.
+  expect(hasLongRun(`;&${'a'.repeat(7)}`, 3)).toBe(false)
+  expect(hasLongRun(`;&${'a'.repeat(8)}`, 3)).toBe(true)
+  expect(hasLongRun(`&${'a'.repeat(100)}`, 3)).toBe(false)
+  expect(hasLongRun(`${';'.repeat(997)}&${'a'.repeat(48_900)};a`)).toBe(true)
+  expect(hasLongRun(`${';'.repeat(998)}&${'a'.repeat(48_900)}`)).toBe(true)
+  expect(hasLongRun(`?&${'a'.repeat(48_900)};a`)).toBe(false)
+  expect(hasLongRun(`https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`)).toBe(false)
   const began = performance.now()
   expect(hasLongRun(`${'&a;'.repeat(499)} `.repeat(32))).toBe(false)
   expect(hasLongRun(`${';'.repeat(999)} `.repeat(50))).toBe(false)

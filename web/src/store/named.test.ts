@@ -144,3 +144,11 @@ test('an unknown call name inherited from Object.prototype falls back to a plain
   expect(name({ toString: {} } as unknown as Op)).toBe('A change')
   expect(name({ constructor: { id: 'TST-1' } } as unknown as Op)).toBe('A change to TST-1')
 })
+
+test('nameOfKey ignores names inherited from Object.prototype', () => {
+  expect(nameOfKey('toString')).toBe('toString')
+  expect(nameOfKey('constructor')).toBe('constructor')
+  expect(nameOfKey('valueOf')).toBe('valueOf')
+  expect(nameOfKey('__proto__')).toBe('  proto  ')
+  expect(nameOfKey('done_means')).toBe('list of what done means')
+})

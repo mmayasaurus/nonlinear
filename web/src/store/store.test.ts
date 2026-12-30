@@ -6327,3 +6327,15 @@ test('issueValue ignores names inherited from Object.prototype', async () => {
   expect(store.issueValue('toString' as Field, view)).toBeUndefined()
   expect(store.issueValue('constructor' as Field, view)).toBeUndefined()
 })
+
+test('valueNow ignores names inherited from Object.prototype', async () => {
+  const store = await open(one())
+  for (const what of [{ team: 'TST' }, { issue: 'TST-1' }] as const) {
+    expect(store.valueNow(what, 'toString' as Field)).toBeUndefined()
+    expect(store.valueNow(what, 'constructor' as Field)).toBeUndefined()
+    expect(store.valueNow(what, 'valueOf' as Field)).toBeUndefined()
+    expect(store.valueNow(what, '__proto__' as Field)).toBeUndefined()
+  }
+  expect(store.valueNow({ team: 'TST' }, 'name')).toBe('Test')
+  expect(store.valueNow({ issue: 'TST-1' }, 'title')).toBe('The issue TST-1')
+})

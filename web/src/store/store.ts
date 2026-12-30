@@ -1126,7 +1126,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
-    return field in plain ? row[plain[field as keyof typeof plain]] : undefined
+    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
   }
 
   /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
@@ -1141,7 +1141,7 @@ export class Store {
       return undefined
     }
     const thing = this.#basics && thingOf(this.#basics, what)
-    const value = thing && field in thing ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
     return typeof value === 'object' && value !== null ? undefined : value
   }
 

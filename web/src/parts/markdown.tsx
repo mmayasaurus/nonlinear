@@ -149,22 +149,24 @@ const MOST_IN_A_ROW = 1_000
 const TRAILING = `!"')*,.:;?_~]`
 const isAsciiLetter = (code: number) => (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
 
-/** Whether the text has `most` signs in a row from which the parser looks through all those behind
-    them, if they are a part of an address. One walk through the text, so its time grows only with
-    the length. A `;` after `&abc` counts as a sign of its own, matching both the parser (which
-    checks again at `;`) and the old regular expression (which could split `&abc;` into `&abc` and `;`). */
+/** Whether the text has a run of trailing signs and entities from which the parser would look
+    through all those behind them, if they are a part of an address — either `most` signs in a
+    row, or a run whose `run * span` passes `2 * most * most` because an entity holds very many
+    ASCII letters. One walk through the text, so its time grows only with the length. A `;` after
+    `&abc` counts as a sign of its own, matching both the parser (which checks again at `;`) and
+    the old regular expression (which could split `&abc;` into `&abc` and `;`). */
 export function hasLongRun(text: string, most = MOST_IN_A_ROW): boolean {
   if (most <= 0) return true
+  const mostWork = 2 * most * most
   let run = 0
+  let start = 0
   for (let at = 0; at < text.length; ) {
     const sign = text.charAt(at)
-    if (TRAILING.includes(sign)) {
-      if (++run >= most) return true
+    if (TRAILING.includes(sign) || sign === '&') {
+      if (run === 0) start = at
       at++
-    } else if (sign === '&') {
-      if (++run >= most) return true
-      at++
-      while (at < text.length && isAsciiLetter(text.charCodeAt(at))) at++
+      if (sign === '&') while (at < text.length && isAsciiLetter(text.charCodeAt(at))) at++
+      if (++run >= most || (run > 1 && run * (at - start) > mostWork)) return true
     } else {
       run = 0
       at++
