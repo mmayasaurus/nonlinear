@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -52,6 +52,13 @@ export function SettingsOfProject({ project }: ScreenProps) {
 
 /** Over whatever screen was there. */
 export function NewProject({ close }: ScreenProps) {
+  const isGone = useRef(false)
+  useEffect(() => {
+    isGone.current = false
+    return () => {
+      isGone.current = true
+    }
+  }, [])
   const store = useStore()
   const { crew, teams, projects } = useBasics()
   const adding = useAdding()
@@ -87,7 +94,15 @@ export function NewProject({ close }: ScreenProps) {
   const isThere = async (id: number) => (await store.call({ window: 'basics' })).projects.some((one) => one.id === id)
   const has = projects.filter((one) => one.team === team).map(({ name }) => name)
   const onAddEach = async (all: readonly NewProjectOf[]) => {
-    const added = await addEach(store, team, all)
+    let added: number
+    try {
+      added = await addEach(store, team, all)
+    } catch (why) {
+      // The small window says it, if it is still there. The list is among the drafts.
+      if (!isGone.current) throw why
+      toast({ text: 'Not all projects were added.', note: `${why instanceof Error ? why.message : String(why)} The list is still in “Add a project”.`, wrong: true, stays: true })
+      return
+    }
     toast({ text: added === 0 ? 'All of them were there already.' : `${String(added)} ${added === 1 ? 'project was' : 'projects were'} added.` })
   }
   return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} has={has} onAddEach={onAddEach} adding={adding} />
