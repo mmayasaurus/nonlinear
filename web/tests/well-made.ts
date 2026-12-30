@@ -128,11 +128,15 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
   return seen
 }
 
+/** A draft, or when somebody looked at the Inbox: nobody presses anything for these. */
+const isByItself = (key: string) => isDraftKey(key) || key === 'inbox.visited'
+
 /** Whatever a screen changes can be refused, and then somebody has to be able to read why. This
     has the server say no to the next change that the window sends, with a sentence of its own,
     and looks for that sentence: beside what was changed, in a message, or in the list behind
     the bar at the bottom. `change` does in the screen what changes something. What is only kept
-    as a draft while somebody types doesn't count as the change.
+    as a draft while somebody types doesn't count as the change, nor does what a window notes by
+    itself.
 
     Try each thing that a screen can change with it. A screen that shows by itself what isn't
     saved (`useUnsavedHere`) and forgets one kind of it would be quiet otherwise, and nothing else
@@ -146,7 +150,7 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
   let refused = 0
   const refuse = async (route: Route) => {
     const { op } = route.request().postDataJSON() as Call
-    if (refused > 0 || kindOf(op) !== 'changes' || isDraftKey(prefOf(op)?.key ?? '')) return route.fallback()
+    if (refused > 0 || kindOf(op) !== 'changes' || isByItself(prefOf(op)?.key ?? '')) return route.fallback()
     refused += 1
     return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ stand_down: null, message: says, detail: null, notice: null }) })
   }

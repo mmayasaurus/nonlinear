@@ -187,6 +187,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   )
   if (isOver) return alone(empty, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
   if (kind === 'needs_check') {
+    if (issue.owner_accepts) return alone(empty, 'Nobody has it', 'It waits for you', 'You can accept it or send it back.')
     return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
   if (findsAgain !== undefined) return alone(empty, 'Nobody has it', 'No agent is offered it now', findsAgain, give || undefined, why)

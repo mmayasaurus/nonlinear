@@ -926,7 +926,7 @@ test.describe('Waiting on you', () => {
     const [todo, done] = ['todo', 'done'].map((kind) => statuses.find((one) => one.kind === kind)?.id ?? 0)
     await nonlinear.call({ edit: [{ what: { issue }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
     await nonlinear.stop()
-    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
     database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
     database.close()
     await nonlinear.startAgain()
@@ -1240,7 +1240,7 @@ test.describe('teams', () => {
     // A project brought in from outside can belong to this team while another leads it.
     await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
     const project = await nonlinear.call({ owner: { add_project: { team: 'TST2', name: 'Website', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
-    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
     try {
       database.prepare('INSERT INTO project_teams(project_id, team_id) SELECT ?, id FROM teams WHERE prefix = ?').run(project, 'TST')
     } finally {
@@ -1251,7 +1251,8 @@ test.describe('teams', () => {
     const reads = async () => (await agent.call({ view: { id: issue } })).who_checks
     expect(await reads()).toEqual({ who: 'other_kind', from: 'team', set_for: 'the team TST' })
     const path = '/team/TST/settings/proof'
-    const [page, other] = [await openWindow({ path }), await openWindow({ path })]
+    // The reload near the end cuts what the first window has open.
+    const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]
     const lines = async () => (await team(nonlinear))?.who_checks
     const own = { project: null, type: null, issues: 'other_kind', pulls: null }
     await expect(elseList(page)).toContainText('Nothing else yet.')
@@ -1294,6 +1295,20 @@ test.describe('teams', () => {
     const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 20 } } })
     const said = history.filter(({ what }) => what === 'team.who_checks').map(({ before, after }) => [before, after])
     expect(said).toEqual([[`docs in Website: Nobody`, null], ['Website: Only me', null], [null, 'docs in Website: Nobody'], [null, 'Website: Only me']])
+
+    // An import took the team off the project. Its old line can still be found and removed.
+    const from = { project, type: null, issues: null, pulls: null }
+    await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from, to: { ...from, issues: 'owner' } }] }] })
+    const changed = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+    try {
+      changed.prepare('DELETE FROM project_teams WHERE project_id = ? AND team_id = (SELECT id FROM teams WHERE prefix = ?)').run(project, 'TST')
+    } finally {
+      changed.close()
+    }
+    await page.reload()
+    await expect(button(page, /Who checks: Website$/)).toBeDisabled()
+    await button(page, 'Remove: Website').click()
+    await expect.poll(lines).toEqual([own])
   })
 
   test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {

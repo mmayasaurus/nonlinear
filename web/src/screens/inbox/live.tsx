@@ -6,9 +6,8 @@ import { inParts } from '../../store/in-parts.ts'
 import type { Answered } from '../../store/store.ts'
 import type { InboxLine } from '../../wire/InboxLine.ts'
 import type { InboxPage } from '../../wire/InboxPage.ts'
-import { useLook } from '../find/look.ts'
 import { STEP } from '../history/reader.ts'
-import { AT_ONCE } from '../history/titles.ts'
+import { useOlderRows } from '../history/titles.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useKept } from '../shell/around.ts'
@@ -60,17 +59,21 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
     // A window that nobody looks at shows nothing to anybody.
     if (!isOff && document.hasFocus()) setLast(Date.now())
   })
+  const isThere = newest !== undefined
   useEffect(() => {
-    if (newest === undefined) return
+    if (!isThere) return
     if (since === undefined) setSince(first)
     if (keptBegan === undefined) setBegan(now)
+  }, [isThere, since, setSince, first, keptBegan, setBegan, now])
+  useEffect(() => {
+    if (newest === undefined) return
     isHere()
     const again = new AbortController()
     window.addEventListener('focus', () => { isHere() }, again)
     return () => {
       again.abort()
     }
-  }, [newest, since, setSince, first, keptBegan, setBegan, now])
+  }, [newest])
   return { since: since === undefined ? first : since, began: keptBegan ?? now }
 }
 
@@ -79,7 +82,7 @@ export function WhatHappened() {
   const { crew } = useBasics()
   const off = useNotNow()
   const [count, setCount] = useKept('lines', STEP)
-  const { answers, lines, hasMore, isLoading, problem } = useLines(count)
+  const { parts, answers, lines, hasMore, isLoading, problem } = useLines(count)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
   const isThere = answers.length > 0
@@ -89,11 +92,10 @@ export function WhatHappened() {
   const [open, setOpen] = useChoice('open', '', ['', ...lines.map(({ id }) => String(id))])
 
   // An issue that was finished more than 14 days ago isn't among those that the window has.
-  const older = [...new Set(lines.flatMap(({ issue }) => (issue !== null && store.row(store.calledNow(issue)) === undefined ? [issue] : [])))].sort().slice(0, AT_ONCE)
-  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
+  const older = useOlderRows(lines.flatMap(({ issue }) => (issue === null ? [] : [store.calledNow(issue)])))
   const row = (issue: string) => {
     const now = store.calledNow(issue)
-    return store.row(now) ?? asked?.rows.find(({ id }) => id === now || id === issue)
+    return store.row(now) ?? older.get(now)
   }
 
   /** What is being said to be read, as it stands: a press and the choice that comes of it are
@@ -130,8 +132,14 @@ export function WhatHappened() {
       }}
       onMore={() => {
         setIsMore(true)
-        setCount(count + STEP)
+        // As in the history: what couldn't be read is asked for once more.
+        const failed = parts.filter((part) => store.answered(part).problem !== undefined)
+        for (const part of failed) store.askAgain(part).catch(() => {
+          // The part says itself what went wrong.
+        })
+        if (failed.length === 0) setCount(count + STEP)
       }}
+      problem={problem}
       // What comes anew by itself is no loading: the button would wait each time an agent works.
       isLoading={isLoading && isMore}
       waitingHref={addressOf('/waiting', {})}

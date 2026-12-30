@@ -280,6 +280,10 @@ fn now_there(conn: &Connection, thing: &Thing, change: &Change) -> Result<Value,
     now(conn, thing, change.field)
 }
 
+pub(crate) const SAME_CHECK_LINE: &str = "made.after ->> '$.fields.who_checks.project'
+               IS it.after ->> '$.fields.who_checks.project'
+           AND made.after ->> '$.fields.who_checks.type' IS it.after ->> '$.fields.who_checks.type'";
+
 /// Whether somebody has said since what agents may do here, and that still stands. Then all
 /// can be just as an older decision left it, and that still isn't the owner's last word: taking
 /// the older one back would lift the newer one too, and nobody would have been asked.
@@ -300,14 +304,12 @@ fn ruled_since(tx: &Tx, thing: &Thing, field: Field, purpose: Purpose) -> Result
     // this, because it writes none where it finds all as it wants it.
     // Who checks is decided line by line: a decision about another line is another decision.
     let (name, _) = thing.kind.in_events();
-    let mut decisions = tx.conn.prepare(
+    let mut decisions = tx.conn.prepare(&format!(
         "SELECT DISTINCT made.step, it.step FROM events it, events made
          WHERE it.id = ?1 AND made.undoes IS NULL AND (made.step IS NOT NULL OR made.id > it.id)
            AND made.kind = it.kind AND made.after ->> ?2 = ?3
-           AND made.after ->> '$.fields.who_checks.project'
-               IS it.after ->> '$.fields.who_checks.project'
-           AND made.after ->> '$.fields.who_checks.type' IS it.after ->> '$.fields.who_checks.type'",
-    )?;
+           AND {SAME_CHECK_LINE}"
+    ))?;
     let mut rows = decisions.query(params![event, name, thing.id])?;
     // Before what this call has done so far.
     let last = tx.call.map_or(i64::MAX, |call| call.step - 1);
