@@ -881,7 +881,7 @@ test('a filter that nothing tied fits, and a place without issues', async ({ pag
 
 test('while the server is away nothing is changed, and it says why', async ({ page }) => {
   await open(page, { off: '1' })
-  const why = 'Not while Nonlinear doesn’t answer'
+  const why = 'Unavailable while Nonlinear isn’t responding'
   const [a, b] = [await center(box(page, 'TST-19')), await center(box(page, 'TST-14'))]
   await page.mouse.move(a.x, a.y)
   await page.mouse.down()

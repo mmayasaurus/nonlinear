@@ -85,7 +85,7 @@ test('the server is stopped hard and comes back: what was typed meanwhile is sav
   await expect(page.getByRole('status').first()).toHaveText('away')
   await expect(page.getByRole('row', { name: 'TST-2' })).toContainText('The second')
   await page.getByRole('textbox', { name: 'A comment' }).fill('Half a sentence')
-  await expect(page.getByLabel('The draft')).toHaveText('Kept only in this window until Nonlinear answers.')
+  await expect(page.getByLabel('The draft')).toHaveText('Only in this window until Nonlinear responds.')
   const field = page.getByRole('textbox', title('TST-1'))
   await field.fill('Typed while it was gone')
   await field.press('Enter')
@@ -401,7 +401,7 @@ test('a title that somebody else changed while the owner was typing isn’t writ
   await expect(page.getByLabel('What isn’t saved of TST-1')).toContainText('changed:')
   // Once the screen that shows it by itself is gone, the window asks which of the two stays.
   await page.getByRole('button', { name: 'Go elsewhere' }).click()
-  await expect(page.getByRole('button', { name: 'Keep what’s there' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Keep current' })).toBeVisible()
   expect((await nonlinear.call({ view: { id: 'TST-1' } })).title).toBe('What the agent wrote meanwhile')
   await page.getByRole('button', { name: 'Use mine' }).click()
   await expect(page.getByRole('row', { name: 'TST-1' })).toContainText('What the owner types')

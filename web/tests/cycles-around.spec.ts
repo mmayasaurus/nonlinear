@@ -13,9 +13,9 @@ for (const look of looks) {
   })
 }
 
-const planned = (page: Page) => page.getByRole('region', { name: 'What is planned' })
-const how = (page: Page) => page.getByRole('region', { name: 'How it went' })
-const moved = (page: Page) => page.getByRole('region', { name: 'Moved on to cycle 7' })
+const planned = (page: Page) => page.getByRole('region', { name: 'Planned work' })
+const how = (page: Page) => page.getByRole('region', { name: 'Progress' })
+const moved = (page: Page) => page.getByRole('region', { name: 'Carried over to cycle 7' })
 const past = (page: Page) => page.getByRole('region', { name: 'Finished cycles' })
 
 test('the next cycle says how much is planned, and what will come on top', async ({ page }) => {
@@ -27,9 +27,9 @@ test('the next cycle says how much is planned, and what will come on top', async
   await expect(planned(page).getByRole('img')).toHaveAccessibleName('16 planned. Usually 9 to 14 are finished.')
   await expect(planned(page)).toContainText('8 issues of cycle 7 are still open. What isn’t done on Sunday comes on top.')
   await expect(page.locator('.issue-group')).toHaveText([/To do\s*12/, /Backlog\s*4/])
-  await expect(page.getByText('Cycle 7 then ends today, and its open issues come along.')).toBeVisible()
+  await expect(page.getByText('Cycle 7 will end today. Open issues will move to this cycle.')).toBeVisible()
   await enter(page, '8 issues of cycle 7 still open: show the issues')
-  await enter(page, 'Begin it now…')
+  await enter(page, 'Start now…')
   expect(await called(page)).toEqual(['onShow cycle 7 open now', 'onBegin'])
 })
 
@@ -44,7 +44,7 @@ test('its two days are one change, and it never begins before the other one ends
 
   await enter(page, 'First day: December 21')
   await page.keyboard.type('Dec 18 2026')
-  await expect(page.getByText('That isn’t a day.')).toBeVisible()
+  await expect(page.getByText('Enter a valid date.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await called(page)).toHaveLength(1)
   // One that begins after its end takes the end along, and stays as long as it was.
@@ -65,9 +65,9 @@ test('a day that stands there already is no change', async ({ page }) => {
 
 test('when nothing runs, only what is planned stands there', async ({ page }) => {
   await open(page, 'CycleNextAlone')
-  await expect(planned(page)).toContainText('Nothing is planned yet. How many you usually finish isn’t known yet.')
+  await expect(planned(page)).toContainText('Nothing is planned yet. There’s no typical completion rate yet.')
   await expect(planned(page)).not.toContainText('comes on top')
-  await expect(page.getByRole('region', { name: 'Begin it now' })).toHaveText('Begin it now…')
+  await expect(page.getByRole('region', { name: 'Start now' })).toHaveText('Start now…')
 })
 
 test('a finished cycle says how it went, with numbers that open their issues', async ({ page }) => {
@@ -81,7 +81,7 @@ test('a finished cycle says how it went, with numbers that open their issues', a
   await enter(page, '14 of 19 done: show the issues')
   await enter(page, '4 moved on: show the issues')
   await enter(page, '1 canceled: show the issues')
-  expect(await called(page)).toEqual(['onShow cycle 6 all 2026-12-06', 'onShowIssues Moved on, cycle 6: TST-15, TST-12, TST-17, TST-36', 'onShowIssues Canceled, cycle 6: TST-84'])
+  expect(await called(page)).toEqual(['onShow cycle 6 all 2026-12-06', 'onShowIssues Carried over, cycle 6: TST-15, TST-12, TST-17, TST-36', 'onShowIssues Canceled, cycle 6: TST-84'])
   await expect(page.locator('.issue-group')).toHaveText([/Done\s*14/, /Canceled\s*1/])
 })
 
@@ -89,7 +89,7 @@ test('what moved on can be taken out again, once each, and the next line has the
   await open(page, 'CycleOver')
   await expect(moved(page).getByRole('listitem')).toHaveCount(4)
   await expect(moved(page).getByRole('link', { name: 'Waiting on you inbox' })).toHaveAttribute('href', '#TST-15')
-  await button(page, 'Take it out again: TST-12').focus()
+  await button(page, 'Remove TST-12 from cycle').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await expect(moved(page).getByRole('listitem')).toHaveCount(3)
@@ -101,7 +101,7 @@ test('what moved on can be taken out again, once each, and the next line has the
 
 test('after a no it stays where it is, and can be taken out again', async ({ page }) => {
   await open(page, 'CycleOver', { answers: 'no' })
-  await enter(page, 'Take it out again: TST-15')
+  await enter(page, 'Remove TST-15 from cycle')
   await expect.poll(async () => {
     await page.keyboard.press('Enter')
     return (await called(page)).length
@@ -113,17 +113,17 @@ test('after a no it stays where it is, and can be taken out again', async ({ pag
 
 test('why one is still in the cycle goes when another one is taken out', async ({ page }) => {
   await open(page, 'CycleOver', { answers: 'wait' })
-  await enter(page, 'Take it out again: TST-15')
+  await enter(page, 'Remove TST-15 from cycle')
   await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
   await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: 'no' })) })
   await expect(moved(page).getByRole('status')).toHaveText(/^TST-15 is still in cycle 7/)
-  await enter(page, 'Take it out again: TST-12')
+  await enter(page, 'Remove TST-12 from cycle')
   await expect(moved(page).getByRole('status')).toHaveText('')
 })
 
 test('when the last one is taken out by somebody else, the page keeps the focus', async ({ page }) => {
   await open(page, 'CycleOver')
-  await button(page, 'Take it out again: TST-15').focus()
+  await button(page, 'Remove TST-15 from cycle').focus()
   await others(page, { moved: { to: { id: 7, team: 'TST', number: 7, name: null, note: '', starts_on: '2026-12-07', ends_on: '2026-12-20', state: 'running' }, issues: ['TST-15'], rows: [] } })
   await expect(moved(page)).toHaveCount(0)
   await expect(page.locator('main')).toBeFocused()
@@ -144,28 +144,28 @@ const hearsAKeyAfterTakeOut = (page: Page, trigger: 'others' | 'next') => page.e
   return hears
 }, [trigger, emptyMoved] as const)
 
-test('after a refused Take it out again, a removal elsewhere rests the keys for a moment', async ({ page }) => {
+test('after a refused Remove from cycle, a removal elsewhere rests the keys for a moment', async ({ page }) => {
   await open(page, 'CycleOver', { answers: 'wait' })
-  await enter(page, 'Take it out again: TST-15')
-  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  await enter(page, 'Remove TST-15 from cycle')
+  await expect(button(page, 'Remove TST-15 from cycle')).toHaveAttribute('data-pending')
   await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
   await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: 'no' })) })
-  await expect(button(page, 'Take it out again: TST-15')).not.toHaveAttribute('data-pending')
-  await expect(button(page, 'Take it out again: TST-15')).toBeFocused()
+  await expect(button(page, 'Remove TST-15 from cycle')).not.toHaveAttribute('data-pending')
+  await expect(button(page, 'Remove TST-15 from cycle')).toBeFocused()
   expect(await hearsAKeyAfterTakeOut(page, 'others')).toBe(false)
   await expect(page.locator('main')).toBeFocused()
 })
 
-test('a Take it out again that the owner sent lets the keys go on at once', async ({ page }) => {
+test('a Remove from cycle that the owner sent lets the keys go on at once', async ({ page }) => {
   await open(page, 'CycleOver', { answers: 'never' })
-  await enter(page, 'Take it out again: TST-15')
-  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  await enter(page, 'Remove TST-15 from cycle')
+  await expect(button(page, 'Remove TST-15 from cycle')).toHaveAttribute('data-pending')
   expect(await hearsAKeyAfterTakeOut(page, 'others')).toBe(true)
   await expect(page.locator('main')).toBeFocused()
 
   await open(page, 'CycleOver', { answers: 'wait' })
-  await enter(page, 'Take it out again: TST-15')
-  await expect(button(page, 'Take it out again: TST-15')).toHaveAttribute('data-pending')
+  await enter(page, 'Remove TST-15 from cycle')
+  await expect(button(page, 'Remove TST-15 from cycle')).toHaveAttribute('data-pending')
   await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
   expect(await hearsAKeyAfterTakeOut(page, 'next')).toBe(true)
   await expect(moved(page).getByRole('listitem').filter({ hasText: 'TST-12' })).toBeFocused()
@@ -206,10 +206,10 @@ test('the finished ones stand below each other, three at first, and lead to thei
 
 test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {
   await open(page, 'CycleOver', { off: '1' })
-  await enter(page, 'Take it out again: TST-15')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await enter(page, 'Remove TST-15 from cycle')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   await open(page, 'CycleNext', { off: '1' })
-  await enter(page, 'Begin it now…')
+  await enter(page, 'Start now…')
   await enter(page, 'First day: December 21')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await called(page)).toEqual([])
@@ -217,6 +217,6 @@ test('while Nonlinear doesn’t answer nothing changes', async ({ page }) => {
 
 test('before any cycle has ended it says what will stand there', async ({ page }) => {
   await open(page, 'CycleOverNone')
-  await expect(page.getByRole('heading', { name: 'No cycle has ended yet' })).toBeVisible()
-  await expect(page.getByText('After three of them you read here how much you usually finish.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No completed cycles yet' })).toBeVisible()
+  await expect(page.getByText('After three cycles, you’ll see how much work you typically finish.')).toBeVisible()
 })

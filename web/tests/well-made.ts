@@ -168,12 +168,12 @@ export async function expectRefusalIsSaid(page: Page, change: () => Promise<unkn
     if (!(await list.isVisible()) && (await look.isVisible())) await look.click()
     const line = list.getByRole('listitem').filter({ hasText: says })
     if ((await line.count()) > 0) {
-      await line.getByRole('button', { name: 'Let it go' }).click()
+      await line.getByRole('button', { name: 'Discard change' }).click()
       await expect(line).toHaveCount(0)
     }
     // The list closes by itself with its last line. If others are left in it, they stay there.
     if ((await list.getByRole('listitem').count()) > 0) {
-      await list.getByRole('button', { name: 'Close, and keep them' }).click({ timeout: 1_000 }).catch(() => undefined)
+      await list.getByRole('button', { name: 'Close and keep changes' }).click({ timeout: 1_000 }).catch(() => undefined)
     }
     await expect(list).toHaveCount(0)
     const message = page.locator('.toast[data-stays]').filter({ hasText: says })

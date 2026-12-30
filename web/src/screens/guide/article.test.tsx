@@ -10,7 +10,7 @@ test('the article uses today’s names and only its own links, even beside HTML 
   const article = articles.find((one) => one.id === 'trash')
   if (!article) throw new Error('The guide has no article for the trash.')
   const text = [
-    '`key:command` `button:Put back` `screen:/trash` `screen:/issue/:issue/history`',
+    '`key:command` `button:Restore` `screen:/trash` `screen:/issue/:issue/history`',
     '`non:brief` `flag:stuck` [Read more](guide:claims)',
     '![An unseen picture](gallery:prefs?show=Trash) [Elsewhere](https://example.com)',
     '<b>Captain</b> ~~gone~~',
@@ -18,7 +18,7 @@ test('the article uses today’s names and only its own links, even beside HTML 
   ].join('\n')
   const html = renderToStaticMarkup(<Article article={{ ...article, text }} onArticle={() => undefined} />)
   expect(html.match(/<kbd>.*?<\/kbd>/g)).toEqual(capsFor('command').map((key) => `<kbd>${key}</kbd>`))
-  expect(html).toContain('<strong>Put back</strong>')
+  expect(html).toContain('<strong>Restore</strong>')
   expect(html).toContain('History of an issue')
   expect(html.match(/href="[^"]+"/g)).toEqual(['href="/trash"'])
   expect(html).toContain('role="link"')
@@ -41,6 +41,6 @@ test('the panel gives the screen’s own actions first and has a way to search w
   expect(missing).toContain('Search the guide')
   expect(missing).toContain('doesn’t have a guide article')
   const panel = renderToStaticMarkup(<Screen here />)
-  expect(panel).toMatch(/About this screen.*Trash.*Actions.*Bring something back.*Keyboard shortcuts.*Open guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
+  expect(panel).toMatch(/About this screen.*Trash.*Actions.*Restore an item from Trash.*Keyboard shortcuts.*Open guide for this screen.*<kbd>⌘<\/kbd><kbd>\?<\/kbd>.*Related.*Claims/s)
   expect(panel).not.toMatch(/Show me|Ask the guide|<img/)
 })

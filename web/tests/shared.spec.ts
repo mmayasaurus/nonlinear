@@ -13,9 +13,9 @@ const sent = (page: Page) => page.getByRole('list', { name: 'What was sent' }).g
 const heard = (page: Page) => page.locator('.gallery-heard')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const question = (page: Page) => page.getByRole('region', { name: 'agent-a is asking' })
-const answerField = (page: Page) => question(page).getByRole('textbox', { name: 'Or say it your way' })
+const answerField = (page: Page) => question(page).getByRole('textbox', { name: 'Or write your own answer' })
 const verdict = (page: Page) => page.locator('.verdict')
-const wereWriting = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+const wereWriting = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 const agent = (page: Page, what: string, detail?: string) =>
   page.evaluate(([name, said]) => window.dispatchEvent(new CustomEvent(name, { detail: said })), [`gallery-${what}`, detail] as const)
 
@@ -111,7 +111,7 @@ test.describe('an open question', () => {
     await page.keyboard.press('Meta+Enter')
     await question(page).getByRole('button', { name: 'Answer' }).click({ force: true })
     await button(page, 'Remove them right away You can still find them on their issue.').click({ force: true })
-    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await expect(sent(page)).toHaveCount(0)
     await expect(answerField(page)).toHaveValue('Only for an hour')
   })
@@ -222,21 +222,21 @@ test.describe('an open question', () => {
   test('an answer so far that is none of the choices is said in words', async ({ page }) => {
     await open(page)
     await button(page, 'Answer it again, after own words').click()
-    await expect(question(page).getByText('Your answer so far: “Only for an hour”')).toBeVisible()
+    await expect(question(page).getByText('Your current answer is “Only for an hour”')).toBeVisible()
     await expect(question(page).getByText('your answer so far', { exact: true })).toHaveCount(0)
     // And a choice isn't said twice.
     await page.mouse.move(5, 5)
     await button(page, 'Answer it again').click()
-    await expect(question(page).getByText(/^Your answer so far: /)).toHaveCount(0)
+    await expect(question(page).getByText(/^Your current answer is /)).toHaveCount(0)
   })
 
   test('it says where the answer is kept: with the project, or with the team', async ({ page }) => {
     await open(page)
-    await expect(question(page).getByText(/kept with the decisions of this project, where/)).toBeVisible()
+    await expect(question(page).getByText(/saved in this project’s decisions, where/)).toBeVisible()
     await open(page, { kept: 'team' })
-    await expect(question(page).getByText(/kept with the decisions of this team, where/)).toBeVisible()
+    await expect(question(page).getByText(/saved in this team’s decisions, where/)).toBeVisible()
     await button(page, 'Answer it again').click()
-    await expect(question(page).getByText(/also among the decisions of this team, and/)).toBeVisible()
+    await expect(question(page).getByText(/including in this team’s decisions\./)).toBeVisible()
   })
 
   test('if everything around it goes off while somebody writes, ⌘ Enter sends nothing, and the words stay', async ({ page }) => {
@@ -254,7 +254,7 @@ test.describe('an open question', () => {
     await open(page)
     await button(page, 'Answer it again').click()
     await expect(button(page, 'Remove them right away You can still find them on their issue. Your answer so far')).toBeVisible()
-    await expect(question(page)).toContainText('It takes the place of your answer so far')
+    await expect(question(page)).toContainText('This replaces your previous answer')
   })
 })
 
@@ -269,7 +269,7 @@ test.describe('a check', () => {
 
   test('Accept needs no words, and says which lines it counts although nobody showed them', async ({ page }) => {
     await open(page)
-    await expect(verdict(page)).toContainText('Accept puts it in Done, with or without words from you. 2 of 3 lines were shown. Accepting counts the other one too.')
+    await expect(verdict(page)).toContainText('Accepting moves the issue to Done. Feedback is optional. 2 of 3 requirements are marked as met. Accepting marks the remaining one as met too.')
     await button(page, 'Accept').click()
     await expect(sent(page)).toHaveText(['accept TST-14: Accepted.'])
   })
@@ -292,13 +292,13 @@ test.describe('a check', () => {
     await saw(page).fill('The undo works')
     await button(page, 'Send back…').click()
     await expect(missing(page)).toBeFocused()
-    await expect(button(page, 'Send it back')).toBeDisabled()
+    await expect(button(page, 'Send back')).toBeDisabled()
     await page.keyboard.press('Meta+Enter')
     await missing(page).fill('The board doesn’t say who has it')
     await button(page, 'Cancel').click()
     await expect(sent(page)).toHaveCount(0)
-    const again = button(page, 'Go on writing what is missing')
-    await expect(again).toHaveText('Go on writing')
+    const again = button(page, 'Resume feedback')
+    await expect(again).toHaveText('Resume draft')
     await until(page, () => expect(again).toBeFocused({ timeout: 100 }))
     // Accept would send what was seen, not the reason that was kept.
     await page.keyboard.press('Enter')
@@ -316,7 +316,7 @@ test.describe('a check', () => {
     await button(page, 'Accept').click()
     await expect(sent(page)).toHaveText(['accept TST-14: The undo works'])
     // The reason wasn't sent, so it is still a draft.
-    await expect(button(page, 'Go on writing what is missing')).toBeVisible()
+    await expect(button(page, 'Resume feedback')).toBeVisible()
   })
 
   test('Esc cancels, but not the Esc that an input method took', async ({ page }) => {
@@ -329,7 +329,7 @@ test.describe('a check', () => {
     await expect(sent(page)).toHaveCount(0)
     await key(missing(page), 'Escape', { keyCode: 27 })
     await expect(missing(page)).toHaveCount(0)
-    await expect(button(page, 'Go on writing what is missing')).toBeVisible()
+    await expect(button(page, 'Resume feedback')).toBeVisible()
   })
 
   test('after an Accept that was refused, the keys rest when the check is over by itself', async ({ page }) => {
@@ -404,7 +404,7 @@ test.describe('a check', () => {
     await button(page, 'Send back…').click()
     await verdict(page).getByRole('textbox', { name: 'What is missing?' }).fill('The board')
     await agent(page, 'all-off')
-    await expect(button(page, 'Send it back')).toHaveAttribute('aria-disabled', 'true')
+    await expect(button(page, 'Send back')).toHaveAttribute('aria-disabled', 'true')
     await page.keyboard.press('Meta+Enter')
     await page.clock.runFor(100)
     await expect(sent(page)).toHaveCount(0)
@@ -419,7 +419,7 @@ test.describe('a check', () => {
     await page.keyboard.press('Escape')
     // The button that opens it again is there one picture later.
     await page.clock.runFor(50)
-    await expect(button(page, 'Go on writing what is missing')).toBeFocused()
+    await expect(button(page, 'Resume feedback')).toBeFocused()
     expect(await heard(page).innerText()).toBe(before)
   })
 
@@ -470,7 +470,7 @@ test.describe('a check', () => {
     await button(page, 'Send back…').click()
     await missing(page).fill('Nothing')
     await page.keyboard.press('Meta+Enter')
-    await button(page, 'Send it back').click({ force: true })
+    await button(page, 'Send back').click({ force: true })
     await expect(sent(page)).toHaveCount(0)
     await expect(missing(page)).toHaveValue('Nothing')
   })
@@ -487,26 +487,26 @@ test.describe('words whose place has gone', () => {
     expect(await lines(page).first().locator('.were-writing-where').evaluate((one) => getComputedStyle(one, '::first-letter').textTransform)).toBe('uppercase')
     // Line by line, as they were written.
     expect(await lines(page).first().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.')
-    await lines(page).first().getByRole('button', { name: 'Copy it' }).click()
+    await lines(page).first().getByRole('button', { name: 'Copy draft' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible()
   })
 
-  test('"Throw mine away" is one press, with a way back', async ({ page }) => {
+  test('"Discard my draft" is one press, with a way back', async ({ page }) => {
     await open(page, { lost: '1' })
-    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).click()
+    await lines(page).first().getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lines(page)).toHaveText([/The undo works on both/])
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(2)
     await expect(lines(page).filter({ hasText: 'Only for an hour,' })).toHaveCount(1)
   })
 
   test('Undo keeps what was written in the same place since, below the words that come back', async ({ page }) => {
     await open(page, { lost: '1' })
-    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).click()
+    await lines(page).first().getByRole('button', { name: 'Discard my draft' }).click()
     await expect(lines(page)).toHaveCount(1)
     await agent(page, 'written', 'answer 7')
     await expect(lines(page).filter({ hasText: 'New words in the same place' })).toHaveCount(1)
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(2)
     // It has come back as the last one. Its words, line by line:
     expect(await lines(page).last().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.\n\nNew words in the same place')
@@ -514,7 +514,7 @@ test.describe('words whose place has gone', () => {
 
   /** Each press after a move of the hand: the next line comes up where the last one was. */
   const throwAway = async (page: Page, words: string) => {
-    await lines(page).filter({ hasText: words }).getByRole('button', { name: 'Throw mine away' }).click()
+    await lines(page).filter({ hasText: words }).getByRole('button', { name: 'Discard my draft' }).click()
     await page.mouse.move(5, 5)
   }
   const messages = (page: Page) => page.getByRole('region', { name: 'Messages' }).locator('.toast')
@@ -523,23 +523,23 @@ test.describe('words whose place has gone', () => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')
     for (const words of ['The undo works on both', 'Words number 3', 'Words number 4', 'Words number 5']) {
-      await lines(page).filter({ hasText: words }).getByRole('button', { name: 'Copy it' }).click()
+      await lines(page).filter({ hasText: words }).getByRole('button', { name: 'Copy draft' }).click()
       await page.mouse.move(5, 5)
     }
-    await expect(button(page, 'Undo that')).toBeVisible()
+    await expect(button(page, 'Undo')).toBeVisible()
     await expect(messages(page).filter({ hasText: 'Copied' })).toHaveCount(2)
   })
 
-  test('"Throw mine away" several times is one message that counts, and its Undo brings all of them back', async ({ page }) => {
+  test('"Discard my draft" several times is one message that counts, and its Undo brings all of them back', async ({ page }) => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')
-    await expect(messages(page)).toHaveText([/^Your words were thrown away/])
+    await expect(messages(page)).toHaveText([/^Draft discarded/])
     await throwAway(page, 'Words number 3')
-    await expect(messages(page)).toHaveText([/^2 texts were thrown away/])
+    await expect(messages(page)).toHaveText([/^Discarded 2 drafts/])
     await throwAway(page, 'Words number 5')
-    await expect(messages(page)).toHaveText([/^3 texts were thrown away/])
+    await expect(messages(page)).toHaveText([/^Discarded 3 drafts/])
     await expect(lines(page)).toHaveCount(2)
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(5)
     for (const words of ['Only for an hour,', 'Words number 3', 'Words number 5']) await expect(lines(page).filter({ hasText: words })).toHaveCount(1)
     await expect(messages(page)).toHaveCount(0)
@@ -552,12 +552,12 @@ test.describe('words whose place has gone', () => {
     await throwAway(page, 'Words number 3')
     await page.clock.runFor(10_000)
     // Twenty seconds after the first one, and both can still come back.
-    await expect(messages(page)).toHaveText([/^2 texts were thrown away/])
+    await expect(messages(page)).toHaveText([/^Discarded 2 drafts/])
     await page.clock.runFor(2_500)
     await expect(messages(page)).toHaveCount(0)
     await throwAway(page, 'Words number 4')
-    await expect(messages(page)).toHaveText([/^Your words were thrown away/])
-    await button(page, 'Undo that').click()
+    await expect(messages(page)).toHaveText([/^Draft discarded/])
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(3)
     await expect(lines(page).filter({ hasText: 'Words number 4' })).toHaveCount(1)
   })
@@ -567,7 +567,7 @@ test.describe('words whose place has gone', () => {
     await throwAway(page, 'Only for an hour,')
     await throwAway(page, 'Words number 3')
     await agent(page, 'written', 'answer 100')
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(5)
     const words = (of: string) => lines(page).filter({ hasText: of }).locator('.were-writing-words').innerText()
     expect(await words('Words number 3')).toBe('Words number 3\n\nNew words in the same place')
@@ -579,8 +579,8 @@ test.describe('words whose place has gone', () => {
     await throwAway(page, 'Only for an hour,')
     await agent(page, 'written', 'answer 7: Second words')
     await throwAway(page, 'Second words')
-    await expect(messages(page)).toHaveText([/^2 texts were thrown away/])
-    await button(page, 'Undo that').click()
+    await expect(messages(page)).toHaveText([/^Discarded 2 drafts/])
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(2)
     expect(await lines(page).last().locator('.were-writing-words').innerText()).toBe('Only for an hour,\nand then for a day.\n\nSecond words')
   })
@@ -592,11 +592,11 @@ test.describe('words whose place has gone', () => {
     await throwAway(page, 'Second words')
     await agent(page, 'written', 'answer 7: Third words')
     await throwAway(page, 'Third words')
-    await expect(messages(page)).toHaveText([/^3 texts were thrown away/])
+    await expect(messages(page)).toHaveText([/^Discarded 3 drafts/])
     // Another one in between, so that the names are not all the same.
     await throwAway(page, 'The undo works on both')
     await agent(page, 'written', 'answer 7: Fourth words, not thrown away')
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(2)
     const words = (of: string) => lines(page).filter({ hasText: of }).locator('.were-writing-words').innerText()
     expect(await words('Second words')).toBe('Only for an hour,\nand then for a day.\n\nSecond words\n\nThird words\n\nFourth words, not thrown away')
@@ -625,7 +625,7 @@ test.describe('words whose place has gone', () => {
   test('the newest message always comes, also when none of the others can go yet', async ({ page }) => {
     await open(page, { lost: '1' })
     for (let i = 0; i < 3; i++) await button(page, 'A change with an Undo').click()
-    await lines(page).first().getByRole('button', { name: 'Copy it' }).click()
+    await lines(page).first().getByRole('button', { name: 'Copy draft' }).click()
     // Three young ones with something to press, and still it says that the copy worked.
     await expect(messages(page)).toHaveText([/^Change 1 is done/, /^Change 2 is done/, /^Change 3 is done/, /^Copied/])
     // Five seconds later the oldest has made room.
@@ -655,17 +655,17 @@ test.describe('words whose place has gone', () => {
     }
     await page.clock.runFor(5000)
     // Eleven seconds after it came. It has one of the three places, and its Undo works.
-    await expect(messages(page)).toHaveText([/^Your words were thrown away/, /^Change 11 is done/, /^Change 12 is done/])
-    await button(page, 'Undo that').click()
+    await expect(messages(page)).toHaveText([/^Draft discarded/, /^Change 11 is done/, /^Change 12 is done/])
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(5)
   })
 
   test('the Undo goes with the page: from somewhere else nobody sees what it would write over', async ({ page }) => {
     await open(page, { lost: '5' })
     await throwAway(page, 'Only for an hour,')
-    await expect(button(page, 'Undo that')).toBeVisible()
+    await expect(button(page, 'Undo')).toBeVisible()
     await button(page, 'Look at something else').click()
-    await expect(button(page, 'Undo that')).toHaveCount(0)
+    await expect(button(page, 'Undo')).toHaveCount(0)
   })
 
   test('what comes back is what was thrown away, letter for letter', async ({ page }) => {
@@ -675,7 +675,7 @@ test.describe('words whose place has gone', () => {
     const before = await lines(page).first().locator('.were-writing-words').innerText()
     expect(before).toBe('  It begins with two spaces,\n\nand ends with one. ')
     await throwAway(page, 'It begins with two spaces,')
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(lines(page)).toHaveCount(2)
     expect(await words()).toBe(before)
   })
@@ -691,8 +691,8 @@ test.describe('words whose place has gone', () => {
       Object.defineProperty(navigator, 'clipboard', { value: undefined })
     })
     await open(page, { lost: '1' })
-    await lines(page).first().getByRole('button', { name: 'Copy it' }).click()
-    await expect(messages(page)).toHaveText([/^It couldn’t be copied\s*Mark the words with the pointer, and press ⌘C\./])
+    await lines(page).first().getByRole('button', { name: 'Copy draft' }).click()
+    await expect(messages(page)).toHaveText([/^Couldn’t copy draft\s*Select the text and press ⌘C\./])
   })
 
   test('of many only the first five show, and a button shows the others', async ({ page }) => {
@@ -709,7 +709,7 @@ test.describe('words whose place has gone', () => {
 
   test('by keyboard the focus goes to the next one, never to its button, and at last to the page', async ({ page }) => {
     await open(page, { lost: '1' })
-    await lines(page).first().getByRole('button', { name: 'Throw mine away' }).focus()
+    await lines(page).first().getByRole('button', { name: 'Discard my draft' }).focus()
     await page.keyboard.press('Enter')
     await expect(lines(page)).toHaveCount(1)
     await expect(lines(page).first()).toBeFocused()
@@ -718,7 +718,7 @@ test.describe('words whose place has gone', () => {
     await expect(lines(page)).toHaveCount(1)
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
-    await expect(lines(page).first().getByRole('button', { name: 'Throw mine away' })).toBeFocused()
+    await expect(lines(page).first().getByRole('button', { name: 'Discard my draft' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(wereWriting(page)).toHaveCount(0)
     await expect(page.getByRole('main')).toBeFocused()
@@ -1068,12 +1068,12 @@ test.describe('pressed twice, as a hand does it', () => {
       }
     })
 
-    test(`"Send it back" takes one press, with a server that takes ${slow} ms`, async ({ page }) => {
+    test(`"Send back" takes one press, with a server that takes ${slow} ms`, async ({ page }) => {
       for (const gap of gaps) {
         await open(page, { slow })
         await button(page, 'Send back…').click()
         await verdict(page).getByRole('textbox', { name: 'What is missing?' }).fill('The board doesn’t say who has it')
-        await pointAt(page, button(page, 'Send it back'))
+        await pointAt(page, button(page, 'Send back'))
         await twice(page, gap)
         await page.clock.runFor(Number(slow) + 10)
         await expect(sent(page), `${String(gap)} ms apart`).toHaveText(['send back TST-14: The board doesn’t say who has it'])
@@ -1081,11 +1081,11 @@ test.describe('pressed twice, as a hand does it', () => {
     })
   }
 
-  test('"Throw mine away" throws one away, and not the next one that moves up', async ({ page }) => {
+  test('"Discard my draft" throws one away, and not the next one that moves up', async ({ page }) => {
     for (const gap of gaps) {
       await open(page, { lost: '1' })
       const lines = wereWriting(page).getByRole('listitem')
-      await pointAt(page, lines.first().getByRole('button', { name: 'Throw mine away' }))
+      await pointAt(page, lines.first().getByRole('button', { name: 'Discard my draft' }))
       await twice(page, gap)
       await expect(lines, `${String(gap)} ms apart`).toHaveText([/The undo works on both/])
     }
@@ -1152,7 +1152,7 @@ for (const { theme, mode } of twoPalettes) {
     await openGallery(page, { only: 'shared', lost: '1', refuse: '1', theme, mode })
     await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
     // With everything showing that can: a refusal in both boxes, and the field for what is missing.
-    await page.getByRole('textbox', { name: 'Or say it your way' }).fill('Only for an hour')
+    await page.getByRole('textbox', { name: 'Or write your own answer' }).fill('Only for an hour')
     await page.keyboard.press('Meta+Enter')
     await page.getByRole('button', { name: 'Accept' }).click()
     await expect(page.getByText('Not sent.')).toHaveCount(2)

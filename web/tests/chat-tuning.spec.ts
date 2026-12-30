@@ -763,10 +763,10 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
   await refusedLine(page)
   await press(page, /^Model: Gemma/)
   await press(page, 'Reset')
-  await expect(page.getByText('Your words were thrown away')).toBeVisible()
+  await expect(page.getByText('Draft discarded')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(small(page)).toHaveCount(0)
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await press(page, /^Model: Gemma/)
   await press(page, /^Everything there is to set… 9 more/)
   await expect(page.getByRole('textbox', { name: 'Anything else it takes' })).toHaveValue('tau = 5.0')
@@ -774,7 +774,7 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
 
 test('words for a setting that the next model doesn’t have can still be read and copied', async ({ page }) => {
   await refusedLine(page, 'alone/writes')
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toHaveCount(0)
   await press(page, /^Model: Gemma/)
   await press(page, /Choose another model$/)
@@ -786,7 +786,7 @@ test('words for a setting that the next model doesn’t have can still be read a
   await expect(button(page, /^Model: Qwen 32B/)).toBeVisible()
   await expect(lost).toContainText('in “Anything else it takes”, which Qwen 32B doesn’t have')
   await expect(lost).toContainText('tau = 5.0')
-  await expect(lost.getByRole('button', { name: 'Copy it' })).toBeInViewport({ ratio: 1 })
+  await expect(lost.getByRole('button', { name: 'Copy draft' })).toBeInViewport({ ratio: 1 })
   for (const size of [{ width: 960, height: 640 }, { width: 320, height: 640 }]) {
     await page.setViewportSize(size)
     await expectNothingCutOff(page, `lost words, ${String(size.width)} wide`)
@@ -794,9 +794,9 @@ test('words for a setting that the next model doesn’t have can still be read a
     await expect(page.getByRole('textbox', { name: /^Write to/ })).toBeInViewport({ ratio: 1 })
   }
   await expectNoBarriers(page)
-  await press(page, 'Throw mine away')
+  await press(page, 'Discard my draft')
   await expect(lost).toHaveCount(0)
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await expect(lost).toContainText('tau = 5.0')
 })
 
@@ -806,7 +806,7 @@ test('when Nonlinear stops answering, nothing in the big window can be set, and 
   const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
   for (const name of ['Back to the model’s own', 'Use for new chats']) {
     await box.getByRole('button', { name }).focus()
-    await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await page.keyboard.press('Enter')
   }
   await slider(page, 'Imagination').focus()
@@ -828,7 +828,7 @@ test('what is typed in the big window while Nonlinear doesn’t answer stays the
   const typed = [[number, '0.3'], [words, 'The end']] as const
   for (const [field, text] of typed) {
     await field.fill(text)
-    await expect(box).toContainText('Kept only in this window until Nonlinear answers.')
+    await expect(box).toContainText('Only in this window until Nonlinear responds.')
     await page.keyboard.press('Enter')
     await box.getByRole('button', { name: 'Done' }).focus()
     await expect(field).toHaveValue(text)
@@ -962,7 +962,7 @@ test('a model on this Mac: “Back to the usual” throws no words away without 
   await line.fill('--threads 8')
   await press(page, 'Back to the usual')
   await expect(line).toHaveValue('')
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await expect(line).toHaveValue('--threads 8')
   await expect(mind(page)).toHaveValue('32,000')
 })

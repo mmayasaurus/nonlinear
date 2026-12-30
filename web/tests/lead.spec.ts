@@ -203,9 +203,9 @@ test('without a name of the owner’s it is “your orchestrator”', async ({ p
 test('while Nonlinear doesn’t answer nothing is sent, and what is written stays', async ({ page }) => {
   await open(page, 'board')
   await field(page).fill('Are you')
-  await page.evaluate(() => { window.lead.off('Not while Nonlinear doesn’t answer') })
+  await page.evaluate(() => { window.lead.off('Unavailable while Nonlinear isn’t responding') })
   await page.keyboard.type(' there?')
-  await expect(panel(page).getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
+  await expect(panel(page).getByText('Only in this window until Nonlinear responds.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual([])
   await page.evaluate(() => { window.lead.off(null) })
@@ -249,16 +249,16 @@ const row = (page: Page, words: string) => changes(page).getByRole('listitem').f
 test('each change says what it was and what it is now, and one that was taken back says so', async ({ page }) => {
   await open(page, 'board')
   await expect(changes(page).getByRole('heading')).toHaveText(/^Changed\s+TST-23\s*(?:\d+:\d\d [AP]M|Yesterday)$/)
-  await expect(changes(page).getByRole('listitem')).toHaveText([/^Priority from Medium to High\s*Undo$/, /^Place in To do from 2 to 1\s*Undo$/, /^Owner from nobody to agent-b\s*Taken back$/])
+  await expect(changes(page).getByRole('listitem')).toHaveText([/^Priority from Medium to High\s*Undo$/, /^Place in To do from 2 to 1\s*Undo$/, /^Owner from nobody to agent-b\s*Undone$/])
 })
 
 test('“Undo” takes back one change, its line has the focus then, and Enter doesn’t press the next one', async ({ page }) => {
   await open(page, 'board', { wait: '1' })
   await press(page, 'Undo: Priority')
   await page.keyboard.press('Enter')
-  await expect(row(page, 'Priority')).not.toContainText('Taken back')
+  await expect(row(page, 'Priority')).not.toContainText('Undone')
   await answer(page)
-  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).toContainText('Undone')
   await expect(row(page, 'Priority')).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(row(page, 'Place in To do')).toContainText('Undo')
@@ -278,10 +278,10 @@ test('the card that was changed last has an edge, until all of it is taken back 
   await expect.poll(() => edge('TST-23')).toBe(true)
   expect(await edge('TST-17')).toBe(false)
   await press(page, 'Undo: Priority')
-  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).toContainText('Undone')
   expect(await edge('TST-23')).toBe(true)
   await press(page, 'Undo: Place in To do')
-  await expect(row(page, 'Place in To do')).toContainText('Taken back')
+  await expect(row(page, 'Place in To do')).toContainText('Undone')
   await expect.poll(() => edge('TST-23')).toBe(false)
 
   await open(page, 'board')
@@ -298,12 +298,12 @@ test('a no to an undo stands at its line, and it can be tried again', async ({ p
   await open(page, 'board', { wait: '1' })
   await press(page, 'Undo: Priority')
   await answer(page, 'The disk is full. Make some room, and try again.')
-  await expect(row(page, 'Priority')).toContainText('Not taken back. The disk is full. Make some room, and try again.')
+  await expect(row(page, 'Priority')).toContainText('Couldn’t undo this change. The disk is full. Make some room, and try again.')
   await expect(row(page, 'Place in To do')).not.toContainText('Not taken back')
   await expect(button(page, 'Undo: Priority')).toBeFocused()
   await page.keyboard.press('Enter')
   await answer(page)
-  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).toContainText('Undone')
   await expect(row(page, 'Priority')).not.toContainText('disk')
 })
 
@@ -315,11 +315,11 @@ test('if somebody changed it since, both values are shown, and nothing is writte
   await expect(asks).toBeVisible()
   await press(page, /^Keep Urgent/)
   await expect(asks).toHaveCount(0)
-  await expect(row(page, 'Priority')).not.toContainText('Taken back')
+  await expect(row(page, 'Priority')).not.toContainText('Undone')
   await expect(button(page, 'Undo: Priority')).toBeFocused()
   await page.keyboard.press('Enter')
   await press(page, /^Put back Medium/)
-  await expect(row(page, 'Priority')).toContainText('Taken back')
+  await expect(row(page, 'Priority')).toContainText('Undone')
   await expect(row(page, 'Priority')).toBeFocused()
   expect(await did(page)).toEqual([['undo', 501, null], 'keep', ['undo', 501, null], ['undo', 501, 'mark-1']])
 })
@@ -346,7 +346,7 @@ test('one call changed two issues: the button says so, and asks before both go b
   expect(await did(page)).toEqual([])
   await page.keyboard.press('Enter')
   await press(page, 'Undo all 2')
-  await expect(changes(page).getByText('Taken back')).toHaveCount(3)
+  await expect(changes(page).getByText('Undone')).toHaveCount(3)
   await expect(row(page, 'Priority').first()).toBeFocused()
   expect(await did(page)).toEqual([['undo', 501, null]])
 })
@@ -367,7 +367,7 @@ test('the question about an undo goes once somebody else has taken the change ba
 test('while Nonlinear doesn’t answer nothing is taken back, taken or answered', async ({ page }) => {
   await open(page, 'board', { off: '1' })
   await press(page, 'Undo: Priority')
-  await expect(button(page, 'Undo: Priority')).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
+  await expect(button(page, 'Undo: Priority')).toHaveAccessibleDescription('Unavailable while Nonlinear isn’t responding')
   expect(await did(page)).toEqual([])
   await open(page, 'offers', { off: '1' })
   for (const one of ['Put TST-19 in the trash', 'Leave it', 'How it looks']) await press(page, one)
@@ -381,7 +381,7 @@ test('somebody else takes a change back while its button has the focus: the line
     window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((line) => ({ ...line, undone: true })) })) }])))
   })
   await expect(row(page, 'Priority')).toBeFocused()
-  await expect(row(page, 'Priority').getByRole('status').filter({ hasText: 'Taken back' })).toHaveCount(1)
+  await expect(row(page, 'Priority').getByRole('status').filter({ hasText: 'Undone' })).toHaveCount(1)
   expect(await did(page)).toEqual([])
 })
 
@@ -411,7 +411,7 @@ test('taking an offer twice does it once, and then it says what was done', async
   await expect(button(page, 'Leave it')).toBeDisabled()
   await answer(page)
   await expect(offer(page)).toHaveCount(0)
-  await expect(panel(page).getByRole('status').filter({ hasText: 'You put TST-19 in the trash' })).toHaveCount(1)
+  await expect(panel(page).getByRole('status').filter({ hasText: 'You moved TST-19 to Trash' })).toHaveCount(1)
   await expect(field(page)).toBeFocused()
   expect(await did(page)).toEqual([['take', 7]])
 })
@@ -443,7 +443,7 @@ test('no answer to a question is pushed: all of them look the same, and as a pla
   const plain = await lookOf(button(page, 'Leave it'))
   expect(plain).not.toEqual(await lookOf(button(page, 'Put TST-19 in the trash')))
   for (const one of answers) expect(await lookOf(one)).toEqual(plain)
-  await expect(question(page)).toContainText('An answer is only an answer. It starts nothing and changes nothing.')
+  await expect(question(page)).toContainText('Replying won’t start work or change anything.')
 })
 
 test('an answer goes out once, the others wait with it, and a no gives all of them back', async ({ page }) => {
@@ -481,7 +481,7 @@ test('a very long answer shows its beginning, and goes out whole', async ({ page
   }, long)
   const [first] = await question(page).getByRole('button').all()
   expect((await first?.innerText())?.length).toBeLessThan(220)
-  await press(page, 'Show all of it')
+  await press(page, 'Show more')
   await expect(question(page).getByRole('button', { name: long })).toBeVisible()
   await question(page).getByRole('button', { name: long }).focus()
   await page.keyboard.press('Enter')
@@ -512,7 +512,7 @@ test('a title can be changed, one can be unticked, and only what is ticked is ma
   await tick(page, 6).focus()
   await page.keyboard.press('Space')
   await expect(page.getByText('All 5 go to To do in Claims and status.')).toBeVisible()
-  await press(page, 'Make these 5')
+  await press(page, 'Create 5 issues')
   await page.keyboard.press('Enter')
   await answer(page)
   await expect(page.getByText('5 issues are in To do')).toBeVisible()
@@ -528,7 +528,7 @@ test('a title can be changed, one can be unticked, and only what is ticked is ma
 test('after they were made the focus is on the page, and nothing can be made a second time meanwhile', async ({ page }) => {
   await open(page, 'notes', { stays: '1' })
   await title(page, 0).fill('Remember the folded columns')
-  await press(page, 'Make these 6')
+  await press(page, 'Create 6 issues')
   // The server has them, and the page still shows the list.
   await expect(page.getByText('6 issues are in To do')).toBeVisible()
   await page.keyboard.press('Enter')
@@ -543,7 +543,7 @@ test('a line of the notes goes while its title is typed: the words are still the
   await open(page, 'notes')
   await title(page, 0).fill('A better title')
   await page.evaluate(() => { window.lead.notes((now) => now && { ...now, found: now.found.slice(1) }) })
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toContainText('for something in your notes that isn’t in the list any more')
   await expect(lost).toContainText('A better title')
 })
@@ -553,9 +553,9 @@ test('a very long sentence of the notes shows its beginning', async ({ page }) =
   await page.evaluate(() => { window.lead.notes((now) => now && { ...now, found: now.found.map((one, i) => (i === 0 ? { ...one, sentence: 'Please do it. '.repeat(3000) } : one)) }) })
   const first = page.getByRole('list', { name: 'What was found' }).getByRole('listitem').first()
   expect((await first.boundingBox())?.height).toBeLessThan(200)
-  await expect(title(page, 0)).not.toHaveAccessibleDescription(/Show all of it/)
+  await expect(title(page, 0)).not.toHaveAccessibleDescription(/Show more/)
   await expect(title(page, 0)).toHaveAccessibleDescription(/^“Please do it\..*…”$/)
-  await press(page, 'Show all of it')
+  await press(page, 'Show more')
   expect((await first.boundingBox())?.height).toBeGreaterThan(200)
 })
 
@@ -565,8 +565,8 @@ test('making issues clears drafts only for ticked notes and keeps every word of 
   await title(page, 6).fill('Keep old drafts carefully')
   await tick(page, 6).focus()
   await page.keyboard.press('Space')
-  await press(page, 'Make these 5')
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  await press(page, 'Create 5 issues')
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toContainText('in a list from your notes that is over')
   await expect(lost).toContainText('Keep old drafts carefully')
   await expect(lost).not.toContainText('Remember the folded columns')
@@ -578,11 +578,11 @@ test('making issues clears drafts only for ticked notes and keeps every word of 
 test('a no makes none of them, and nothing of what was changed is lost', async ({ page }) => {
   await open(page, 'notes', { wait: '1' })
   await title(page, 1).fill('Keep the list where it is')
-  await press(page, 'Make these 6')
+  await press(page, 'Create 6 issues')
   await answer(page, 'The status “To do” was taken away.')
-  await expect(page.getByText('Nothing was made. The status “To do” was taken away. What you wrote is still here.')).toBeVisible()
+  await expect(page.getByText('No issues created. The status “To do” was taken away. What you wrote is still here.')).toBeVisible()
   await expect(title(page, 1)).toHaveValue('Keep the list where it is')
-  await expect(button(page, 'Make these 6')).toBeFocused()
+  await expect(button(page, 'Create 6 issues')).toBeFocused()
 })
 
 test('a field that was emptied makes the title that was found, and shows it', async ({ page }) => {
@@ -591,7 +591,7 @@ test('a field that was emptied makes the title that was found, and shows it', as
   await expect(title(page, 0)).toHaveAttribute('placeholder', 'Remember which columns are folded')
   await page.keyboard.press('Enter')
   await expect(title(page, 1)).toBeFocused()
-  await press(page, 'Make these 6')
+  await press(page, 'Create 6 issues')
   const [[, taken]] = (await did(page)) as [[string, { title: string }[]]]
   expect(taken[0]?.title).toBe('Remember which columns are folded')
 })
@@ -602,18 +602,18 @@ test('with nothing ticked there is nothing to make', async ({ page }) => {
     await tick(page, i).focus()
     await page.keyboard.press('Space')
   }
-  await expect(button(page, 'Make them')).toBeDisabled()
-  await expect(page.getByText('Tick what you want to have as an issue.')).toBeVisible()
+  await expect(button(page, 'Create issues')).toBeDisabled()
+  await expect(page.getByText('Select the notes to turn into issues.')).toBeVisible()
   await tick(page, 4).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, 'Make this one')).toBeEnabled()
+  await expect(button(page, 'Create issue')).toBeEnabled()
 })
 
 test('another list comes while a title is being typed: the words are still there to copy', async ({ page }) => {
   await open(page, 'notes')
   await title(page, 0).fill('A better title')
   await page.evaluate(() => { window.lead.notes((now) => now && ({ ...now, offer: 13, found: now.found.slice(1), left_out: 4 })) })
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toContainText('in a list from your notes that is over')
   await expect(lost).toContainText('A better title')
   await expect(page.getByText('4 more were found. Make these first, and then ask for the rest.')).toBeVisible()
@@ -622,9 +622,9 @@ test('another list comes while a title is being typed: the words are still there
 
 // ---------------------------------------------------------------- A goal while it is written
 
-const want = (page: Page) => page.getByRole('textbox', { name: 'What you want in the end' })
-const lines = (page: Page) => page.getByRole('textbox', { name: 'A line of Done means' })
-const newLine = (page: Page) => page.getByRole('textbox', { name: 'A new line of Done means' })
+const want = (page: Page) => page.getByRole('textbox', { name: 'Goal' })
+const lines = (page: Page) => page.getByRole('textbox', { name: 'Requirement under “Done means”' })
+const newLine = (page: Page) => page.getByRole('textbox', { name: 'New requirement under “Done means”' })
 
 test('Enter saves a line with what stood there when the writing began', async ({ page }) => {
   await open(page, 'goal')
@@ -651,14 +651,14 @@ test('the line that is being typed in is taken away by somebody else: the words 
   await open(page, 'goal')
   await lines(page).nth(1).fill('No comment is missing')
   await page.evaluate(() => { window.lead.goal((now) => ({ ...now, done_means: now.done_means.filter(({ id }) => id !== 42) })) })
-  await expect(page.getByRole('region', { name: 'You were writing' })).toContainText('No comment is missing')
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('No comment is missing')
   await expect(lines(page)).toHaveCount(2)
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe('43')
 })
 
 test('lines are added one after the other, and each goes out once', async ({ page }) => {
   await open(page, 'goal', { wait: '1' })
-  await press(page, 'Add a line')
+  await press(page, 'Add requirement')
   await expect(newLine(page)).toBeFocused()
   await page.keyboard.type('Everybody can still sign in')
   await page.keyboard.press('Enter')
@@ -672,16 +672,16 @@ test('lines are added one after the other, and each goes out once', async ({ pag
   await expect(lines(page)).toHaveCount(5)
   await page.keyboard.press('Escape')
   await expect(newLine(page)).toHaveCount(0)
-  await expect(button(page, 'Add a line')).toBeFocused()
+  await expect(button(page, 'Add requirement')).toBeFocused()
   expect(await did(page)).toEqual([['add', 'Everybody can still sign in'], ['add', 'The old one can be closed']])
 })
 
 test('Esc in a new line sends nothing, and the words stay in their field', async ({ page }) => {
   await open(page, 'goal')
-  await press(page, 'Add a line')
+  await press(page, 'Add requirement')
   await page.keyboard.type('half a tho')
   await page.keyboard.press('Escape')
-  await expect(button(page, 'Add a line')).toBeFocused()
+  await expect(button(page, 'Add requirement')).toBeFocused()
   await expect(newLine(page)).toHaveValue('half a tho')
   expect(await did(page)).toEqual([])
   // Whoever goes on in it can still send it.
@@ -694,7 +694,7 @@ test('no plan is asked for before all that was written is saved', async ({ page 
   await open(page, 'goal', { wait: '1' })
   await want(page).fill('Lose nothing at all')
   await press(page, 'Ask for a plan')
-  const why = 'Not before all that you wrote is saved'
+  const why = 'Wait for your changes to save'
   await expect(button(page, 'Ask for a plan')).toHaveAccessibleDescription(why)
   await answer(page, 'The goal was put in the trash.')
   await press(page, 'Ask for a plan')
@@ -710,7 +710,7 @@ test('no plan is asked for before all that was written is saved', async ({ page 
 
 test('a no to a new line gives its field back, with the words in it', async ({ page }) => {
   await open(page, 'goal', { wait: '1' })
-  await press(page, 'Add a line')
+  await press(page, 'Add requirement')
   await page.keyboard.type('Everybody can still sign in')
   await page.keyboard.press('Enter')
   await answer(page, 'The goal was put in the trash.')
@@ -720,10 +720,10 @@ test('a no to a new line gives its field back, with the words in it', async ({ p
 
 test('taking a line away leads to the next one, and the keys go on', async ({ page }) => {
   await open(page, 'goal')
-  await press(page, 'Take this line away: No comment, label or person is missing')
+  await press(page, 'Remove requirement: No comment, label or person is missing')
   await expect(lines(page)).toHaveCount(2)
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-key'))).toBe('43')
-  await press(page, /^Take these words out/)
+  await press(page, /^Remove instructions/)
   await expect(page.getByRole('heading', { name: /^Your words/ })).toHaveCount(0)
   expect(await did(page)).toEqual([['take line', 42], ['take wish', 900]])
 })
@@ -736,7 +736,7 @@ test('a plan is asked for once, and only for a goal that says what it wants', as
   expect(await did(page)).toEqual(['ask for a plan'])
   await page.evaluate(() => { window.lead.goal((now) => ({ ...now, done_means: [] })) })
   await press(page, 'Ask for a plan')
-  await expect(button(page, 'Ask for a plan')).toHaveAccessibleDescription('Say first what “Done” means, in at least one line')
+  await expect(button(page, 'Ask for a plan')).toHaveAccessibleDescription('Add at least one requirement under “Done means” first')
   expect(await did(page)).toEqual(['ask for a plan'])
 })
 
@@ -748,19 +748,19 @@ test('a plan says what comes when, who does it and when it is proven, and that n
   await open(page, 'plan')
   await expect(whole(page).getByRole('heading')).toHaveText(['First', 'Then, side by side 3 agents at once', 'Then when all three are proven', 'Last by somebody who did none of it'])
   await expect(whole(page).locator('[data-key=import]')).toContainText('Proven when: The count is the same on both sides')
-  await expect(page.getByText('Nothing has started. With your yes agent-e makes these 6 issues and starts agent-b.')).toBeVisible()
-  await expect(page.getByText('It uses your plans, never money. Codex has the least left: 29% of the week.')).toBeVisible()
+  await expect(page.getByText('Nothing has started. If you approve, agent-e creates these 6 issues and starts agent-b.')).toBeVisible()
+  await expect(page.getByText('This uses your plans. There’s no extra charge. Codex has the least left: 29% of the week.')).toBeVisible()
   expect(await did(page)).toEqual([])
 })
 
 test('the page starts nobody: its button only brings up the window for the yes, once', async ({ page }) => {
   await open(page, 'plan', { wait: '1' })
-  await press(page, 'Look at it and start')
+  await press(page, 'Review and start')
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual(['look'])
   await answer(page, 'The window of the Mac is open already.')
   await expect(page.getByText('It didn’t open. The window of the Mac is open already.')).toBeVisible()
-  await expect(button(page, 'Look at it and start')).toBeFocused()
+  await expect(button(page, 'Review and start')).toBeFocused()
 })
 
 test('somebody else does a step: it shows at once, and a no takes it back and says why', async ({ page }) => {
@@ -784,7 +784,7 @@ test('“Add a step” and the menu of a step write into the chat, below what st
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: ')
   await press(page, /^More about step 2/)
-  await page.getByRole('menuitem', { name: 'Change this step…' }).focus()
+  await page.getByRole('menuitem', { name: 'Edit step…' }).focus()
   await page.keyboard.press('Enter')
   await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nChange step 2, “Bring the issues over”: ')
   // The first menu fades by the real clock, and has the same lines.
@@ -821,13 +821,13 @@ test('a run that rests, one that waits for the owner’s merge, and what one cal
   await open(page, 'run')
   await page.evaluate(() => { window.lead.pieces((all) => all.map((one) => (one.issue === 'TST-33' ? { ...one, state: { rests: { until: Date.now() + 85 * 60_000 } } } : one.issue === 'TST-34' ? { ...one, state: 'waits_for_merge' as const } : one))) })
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/Rests until 5:10 PM/)
-  await expect(whole(page).locator('[data-key=TST-34]')).toHaveText(/Waits for your merge/)
+  await expect(whole(page).locator('[data-key=TST-34]')).toHaveText(/Waiting for you to merge/)
   await open(page, 'board')
   await page.evaluate(() => {
     window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((line) => ({ ...line, step: 501, undone: false })) })) }])))
   })
   await press(page, 'Undo all 3: Priority')
-  await expect(changes(page).getByText('Taken back')).toHaveCount(3)
+  await expect(changes(page).getByText('Undone')).toHaveCount(3)
 })
 
 test('a piece that is proven while its link has the focus keeps it, and VoiceOver hears of it', async ({ page }) => {
@@ -856,7 +856,7 @@ test('“Stop everything” asks nothing first, goes out once, and stays in its 
   expect(await did(page)).toEqual(['stop everything'])
 })
 
-test('“Pause” can be refused. After a yes it is “Go on…”, which a double press doesn’t reach, and which only opens the window for it', async ({ page }) => {
+test('“Pause” can be refused. After a yes it is “Resume…”, which a double press doesn’t reach, and which only opens the window for it', async ({ page }) => {
   await open(page, 'run', { wait: '1' }, true)
   await press(page, 'Pause')
   await answer(page, 'The database is busy. Try again in a moment.')
@@ -866,7 +866,7 @@ test('“Pause” can be refused. After a yes it is “Go on…”, which a doub
   // The yes, and the second half of a double press right after it.
   await standStill(page)
   await answer(page)
-  await expect(button(page, 'Go on…')).toBeFocused()
+  await expect(button(page, 'Resume…')).toBeFocused()
   await page.keyboard.press('Enter')
   expect(await did(page)).toEqual(['pause', 'pause'])
   await expect(page.getByText(/^You paused this at 3:4\d PM\.$/)).toBeVisible()
@@ -885,7 +885,7 @@ test('“Stop everything” acts at one press, also right after “Pause”', as
   await press(page, 'Pause')
   await standStill(page)
   await answer(page)
-  await expect(button(page, 'Go on…')).toBeFocused()
+  await expect(button(page, 'Resume…')).toBeFocused()
   // No time goes by between the two.
   await page.keyboard.press('Tab')
   await expect(button(page, 'Stop everything')).toBeFocused()
@@ -895,7 +895,7 @@ test('“Stop everything” acts at one press, also right after “Pause”', as
 
 test('while it is paused it says who finishes, who rests and what waits', async ({ page }) => {
   await open(page, 'paused')
-  await expect(page.getByText('You paused this at 3:20 PM. Whoever works now finishes their step. Nothing new starts, and nothing is merged.')).toBeVisible()
+  await expect(page.getByText('You paused this at 3:20 PM. Agents finish their current step. Nothing new starts, and nothing is merged.')).toBeVisible()
   await expect(whole(page).getByRole('heading')).toHaveText(['Finishing their step', 'Next waits until you go on', 'Done'])
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/TST-33, half done.*Rests until 5:10 PM/)
   await expect(whole(page).locator('[data-key=TST-21]')).toHaveText(/To be merged/)
@@ -912,8 +912,8 @@ test('after a stop it says what was in the middle, what was on its way, and who 
   await expect(whole(page).locator('[data-key=TST-34]')).toHaveText(/TST-34, was writing a test.*Stopped/)
   await expect(whole(page)).toContainText('Pull request 36, for TST-21, was merged at 3:12 PM')
   const [one, two] = [whole(page).getByRole('listitem').filter({ hasText: 'agent-a, on TST-14' }), whole(page).getByRole('listitem').filter({ hasText: 'agent-b, on TST-12' })]
-  await expect(one).toHaveText(/In the Terminal\..*Heard it at 3:12 PM/)
-  await expect(two).toHaveText(/Close it in the Terminal if it can’t wait\..*Hasn’t heard it yet/)
+  await expect(one).toHaveText(/In the Terminal\..*Received stop request at 3:12 PM/)
+  await expect(two).toHaveText(/Close it in the Terminal if it can’t wait\..*Stop request pending/)
   // Somebody who was only asked still works, so it can be asked again.
   await press(page, 'Stop everything')
   expect(await did(page)).toEqual(['stop everything'])
@@ -921,12 +921,12 @@ test('after a stop it says what was in the middle, what was on its way, and who 
     window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, heard_at: one.heard_at ?? Date.now(), has_stopped: one.crew === 1 })) } }) }))
   })
   await expect(one.getByRole('status')).toHaveText('Stopped')
-  await expect(two.getByRole('status')).toHaveText('Heard it at 3:45 PM')
+  await expect(two.getByRole('status')).toHaveText('Received stop request at 3:45 PM')
   await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('')
   await page.evaluate(() => {
     window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, has_stopped: true })) } }) }))
   })
-  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('All work has already stopped')
   await press(page, 'Stop everything')
   expect(await did(page)).toEqual(['stop everything'])
 })
@@ -936,7 +936,7 @@ test('whoever a stop hasn’t ended stays on the page, and can be stopped again'
   await page.evaluate(() => {
     window.lead.running((now) => ({ ...now, ...(now.stopped && { stopped: { ...now.stopped, not_ours: now.stopped.not_ours.map((one) => ({ ...one, has_stopped: true })) } }) }))
   })
-  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('All work has already stopped')
   await page.evaluate(() => { window.lead.pieces((all) => all.map((one) => (one.issue === 'TST-33' ? { ...one, state: { works: { since: Date.now() - 60_000 } } } : one))) })
   await expect(whole(page).getByRole('heading').first()).toHaveText('Still working')
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/agent-d.*Working, 1 min/)
@@ -944,14 +944,14 @@ test('whoever a stop hasn’t ended stays on the page, and can be stopped again'
   await press(page, 'Stop everything')
   expect(await did(page)).toEqual(['stop everything'])
   await expect(whole(page).getByRole('heading').first()).toHaveText(/^Stopped, 2/)
-  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('Everything is stopped already')
+  await expect(button(page, 'Stop everything')).toHaveAccessibleDescription('All work has already stopped')
 })
 
 // ---------------------------------------------------------------- What changed since the yes, and a small crew
 
 test('each change since the yes says what was, what is now, and why, and the new words stand out', async ({ page }) => {
   await open(page, 'changed')
-  const all = page.getByRole('list', { name: 'New since your yes' }).getByRole('listitem')
+  const all = page.getByRole('list', { name: 'Changed since approval' }).getByRole('listitem')
   await expect(all).toHaveCount(3)
   await expect(all.nth(0)).toHaveText(/^New stepBring over the 3 big picturesagent-d does it, and agent-a checks it\.Proven when: all 3 pictures open here“You asked for them in the chat\.”$/)
   await expect(all.nth(1)).toContainText('Wasagent-f does itNowagent-b does it')
@@ -961,12 +961,12 @@ test('each change since the yes says what was, what is now, and why, and the new
 
 test('the changes are left or looked at once, and the page itself starts nothing', async ({ page }) => {
   await open(page, 'changed', { wait: '1' })
-  await press(page, 'Look at it and start')
+  await press(page, 'Review and start')
   await page.keyboard.press('Enter')
-  await expect(button(page, 'Leave it as it was')).toBeDisabled()
+  await expect(button(page, 'Keep approved plan')).toBeDisabled()
   await answer(page, 'The window of the Mac is open already.')
   await expect(page.getByText('It didn’t open. The window of the Mac is open already.')).toBeVisible()
-  await press(page, 'Leave it as it was')
+  await press(page, 'Keep approved plan')
   await answer(page, 'The plan was changed again since.')
   await expect(page.getByText('Nothing was changed. The plan was changed again since.')).toBeVisible()
   expect(await did(page)).toEqual(['look', 'leave the changes'])
@@ -1020,14 +1020,14 @@ test('an answer goes out once with its hint, a no keeps both, and then the focus
   await answer(page)
   await expect(asks(page)).toHaveCount(0)
   await expect(page.getByRole('main')).toBeFocused()
-  await expect(page.getByRole('region', { name: 'You were writing' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
   const sent = ['answer', { way: 'again', to: null, hint: 'Count them twice' }]
   expect(await did(page)).toEqual([sent, sent])
 })
 
 test('who gets it is picked beside its card: that chooses the card, and the arrows of the list choose no other one', async ({ page }) => {
   await open(page, 'failed')
-  const who = asks(page).getByRole('button', { name: /Who gets it/ })
+  const who = asks(page).getByRole('button', { name: /Assignment/ })
   await who.focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('listbox')).toBeVisible()
@@ -1046,7 +1046,7 @@ test('who gets it is picked beside its card: that chooses the card, and the arro
 })
 
 const give = (page: Page) => way(page, 'Give it to somebody else')
-const who1 = (page: Page) => asks(page).getByRole('button', { name: /Who gets it/ })
+const who1 = (page: Page) => asks(page).getByRole('button', { name: /Assignment/ })
 
 test('it can’t be given to nobody: the button waits until somebody is chosen', async ({ page }) => {
   await open(page, 'failed')
@@ -1054,12 +1054,12 @@ test('it can’t be given to nobody: the button waits until somebody is chosen',
   await give(page).focus()
   await page.keyboard.press('Space')
   await expect(give(page)).toBeChecked()
-  await expect(button(page, 'Do that…')).toHaveAccessibleDescription('Choose somebody first')
+  await expect(button(page, 'Do that…')).toHaveAccessibleDescription('Choose an agent first')
   await press(page, 'Do that…')
   expect(await did(page)).toEqual([])
   // Nobody comes in by themselves afterwards.
   await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: { who: 4, why: 'agent-d has time.' } }) })
-  await expect(who1(page)).toContainText('Choose somebody')
+  await expect(who1(page)).toContainText('Choose an agent')
   await press(page, 'Do that…')
   expect(await did(page)).toEqual([])
   await who1(page).focus()
@@ -1090,7 +1090,7 @@ test('if the one who was chosen leaves the crew, the choice is taken back, and i
   await expect(give(page)).toBeChecked()
   await page.evaluate(() => { window.lead.crew((all) => all.filter(({ id }) => id !== 4)) })
   await expect(give(page)).not.toBeChecked()
-  await expect(asks(page).locator('.lead-several-lost')).toHaveText('Whoever you chose isn’t in the crew any more. Choose again.')
+  await expect(asks(page).locator('.lead-several-lost')).toHaveText('That agent is no longer in your crew. Choose another agent.')
   await expect(button(page, 'Do that…')).toBeDisabled()
   // Another choice is one, and then nothing is left to say.
   await give(page).focus()
@@ -1101,7 +1101,7 @@ test('if the one who was chosen leaves the crew, the choice is taken back, and i
 })
 
 test('an answer that the server has goes out no second time while the page still shows the question', async ({ page }) => {
-  for (const [show, choice] of [['failed', 'Leave it out'], ['main', 'Take pull request 36 back']] as const) {
+  for (const [show, choice] of [['failed', 'Leave it out'], ['main', 'Revert pull request 36']] as const) {
     await open(page, show, { stays: '1', wait: '1' })
     await way(page, choice).focus()
     await page.keyboard.press('Space')
@@ -1135,7 +1135,7 @@ test('“Pause” and “Stop everything” stand in their place on every page o
     await press(page, 'Pause')
     await answer(page)
     await expect(page.getByText(/^You paused this at 3:45 PM\./)).toBeVisible()
-    await expect(button(page, 'Go on…')).toBeVisible()
+    await expect(button(page, 'Resume…')).toBeVisible()
     await press(page, 'Stop everything')
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await answer(page)
@@ -1149,20 +1149,20 @@ test('the question is answered somewhere else while a hint is typed: the words a
   await open(page, 'failed')
   await page.getByRole('textbox', { name: 'A hint' }).fill('Ask for one page at a')
   await page.evaluate(() => { window.lead.failed(() => null) })
-  const lost = page.getByRole('region', { name: 'You were writing' })
+  const lost = page.getByRole('region', { name: 'Unsent draft' })
   await expect(lost).toContainText('as a hint for TST-21, which isn’t asked about any more')
   await expect(lost).toContainText('Ask for one page at a')
 })
 
 test('a main branch that fails says what is held and for whom, and what can be done', async ({ page }) => {
   await open(page, 'main', { wait: '1' })
-  await expect(asks(page)).toContainText('It has failed since pull request 36 was merged at 3:27 PM.Nothing more is merged until this is mended.')
-  await expect(asks(page).getByRole('link', { name: 'See it on GitHub' })).toBeVisible()
+  await expect(asks(page)).toContainText('It has failed since pull request 36 was merged at 3:27 PM.Merges are paused until the checks pass.')
+  await expect(asks(page).getByRole('link', { name: 'View on GitHub' })).toBeVisible()
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/agent-d.*Waits for the main branch/)
   await expect(asks(page).getByRole('radio')).toHaveCount(3)
   await expect(button(page, 'Do that…')).toBeDisabled()
   await expect(asks(page)).toContainText('Pick one first.')
-  await way(page, 'Take pull request 36 back').focus()
+  await way(page, 'Revert pull request 36').focus()
   await page.keyboard.press('Space')
   await expect(asks(page)).not.toContainText('Pick one first.')
   await press(page, 'Do that…')
@@ -1174,9 +1174,9 @@ test('a main branch that fails says what is held and for whom, and what can be d
 
 test('while Nonlinear doesn’t answer a question can be looked at, and nothing is sent', async ({ page }) => {
   await open(page, 'main', { off: '1' })
-  await way(page, 'Take pull request 36 back').focus()
+  await way(page, 'Revert pull request 36').focus()
   await page.keyboard.press('Space')
-  await expect(way(page, 'Take pull request 36 back')).not.toBeChecked()
+  await expect(way(page, 'Revert pull request 36')).not.toBeChecked()
   expect(await did(page)).toEqual([])
 })
 
@@ -1247,7 +1247,7 @@ test('a yes is for the plan that stands there and for what was chosen, once', as
   await page.keyboard.press('Space')
   await page.keyboard.press('Escape')
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
-  await frame(page).getByRole('button', { name: /Your yes ends/ }).focus()
+  await frame(page).getByRole('button', { name: /Approval expires/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: 'When the goal is done' }).focus()
   await page.keyboard.press('Enter')
@@ -1274,7 +1274,7 @@ test('a plan that is longer than the frame has to be seen to its end, and anothe
   expect(await did(page)).toEqual([])
   await steps.focus()
   await page.keyboard.press('End')
-  await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+  await frame(page).getByRole('group', { name: 'What you’re approving' }).focus()
   await page.keyboard.press('End')
   await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
   // One word changes, far above what is in sight, and nothing gets longer. Nobody has read that plan.
@@ -1334,7 +1334,7 @@ test('another plan is another question: nothing that was chosen for the last one
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', covers: { ...now.covers, addresses: ['pypi.org'], free: 'asks_all' } })) })
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('pypi.org')
   // Nor does it come back with the first thing that is chosen for the new one.
-  await pick(/Merging/, /^By itself/)
+  await pick(/Merging/, /^Automatically/)
   await look(page)
   await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
@@ -1390,13 +1390,13 @@ test('in the smallest window the plan has the room, and the chat is one press aw
   await page.setViewportSize(SMALL)
   await open(page, 'plan')
   await expect(panel(page)).toBeHidden()
-  await press(page, 'Talk about it')
+  await press(page, 'Discuss plan')
   expect(await did(page)).toEqual(['talk'])
   await expect(panel(page)).toBeVisible()
   await expect(field(page)).toBeFocused()
   await press(page, 'Close the panel')
   await expect(panel(page)).toBeHidden()
-  await expect(button(page, 'Talk about it')).toBeFocused()
+  await expect(button(page, 'Discuss plan')).toBeFocused()
   // What writes into the chat opens it in the narrow window with those words in its line.
   await press(page, 'Add a step')
   await expect.poll(() => did(page)).toEqual(['talk', ['write', 'Add a step: '], 'talk'])
@@ -1404,10 +1404,10 @@ test('in the smallest window the plan has the room, and the chat is one press aw
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Add a step: ')
 
-  // The same for "Change it" on a running plan.
+  // The same for "Edit plan" on a running plan.
   await open(page, 'run')
   await expect(panel(page)).toBeHidden()
-  await press(page, 'Change it')
+  await press(page, 'Edit plan')
   await expect(panel(page)).toBeVisible()
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Change the plan: ')
@@ -1451,14 +1451,14 @@ test('in the smallest window everything is in sight that the drawings show', asy
     await page.setViewportSize(size)
     await open(page, 'failed')
     await page.evaluate(() => { window.lead.failed((now) => now && { ...now, suggest: null }) })
-    await expect(who1(page)).toContainText('Choose somebody')
+    await expect(who1(page)).toContainText('Choose an agent')
     expect.soft(await who1(page).locator('.picker-words').evaluate((it) => it.scrollWidth - it.clientWidth)).toBeLessThanOrEqual(0)
   }
 })
 
 // ---------------------------------------------------------------- What is easily lost, or said wrongly
 
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const away = (page: Page, why: string | null = AWAY) => page.evaluate((words) => { window.lead.off(words) }, why)
 
 test('a second line of the command for a new copy is never shown as a part of the first', async ({ page }) => {
@@ -1472,11 +1472,11 @@ test('Esc in a line of a goal shows what was there, and the typed words can come
   await lines(page).nth(1).fill('No comment is missing')
   await page.keyboard.press('Escape')
   await expect(lines(page).nth(1)).toHaveValue('No comment, label or person is missing')
-  await expect(page.getByText('Your words were thrown away')).toBeVisible()
+  await expect(page.getByText('Draft discarded')).toBeVisible()
   await want(page).fill('Lose nothing')
   await page.keyboard.press('Escape')
   await expect(want(page)).toHaveValue('Move everything out of the old tracker, with nothing lost')
-  await press(page, 'Undo that')
+  await press(page, 'Undo')
   await expect(lines(page).nth(1)).toHaveValue('No comment is missing')
   await expect(want(page)).toHaveValue('Lose nothing')
   // They come back with what stood there, so they can be saved without a question.
@@ -1530,7 +1530,7 @@ test('nobody who isn’t in the crew any more can mend the main branch, or try o
   await page.keyboard.press('Space')
   await page.evaluate(() => { window.lead.crew((all) => all.filter(({ id }) => id !== 1)) })
   await expect(way(page, /mend it first/)).toHaveCount(0)
-  await expect(asks(page).locator('.lead-several-lost')).toHaveText('Whoever you chose isn’t in the crew any more. Choose again.')
+  await expect(asks(page).locator('.lead-several-lost')).toHaveText('That agent is no longer in your crew. Choose another agent.')
   await expect(button(page, 'Do that…')).toBeDisabled()
 
   await open(page, 'failed')
@@ -1539,7 +1539,7 @@ test('nobody who isn’t in the crew any more can mend the main branch, or try o
   await page.evaluate(() => { window.lead.crew((all) => all.filter(({ id }) => id !== 3)) })
   await expect(way(page, /try once more/)).toBeDisabled()
   await expect(way(page, /try once more/)).not.toBeChecked()
-  await expect(asks(page).locator('.lead-several-lost')).toHaveText('Whoever you chose isn’t in the crew any more. Choose again.')
+  await expect(asks(page).locator('.lead-several-lost')).toHaveText('That agent is no longer in your crew. Choose another agent.')
   await expect(button(page, 'Do that…')).toBeDisabled()
   await expect(asks(page)).toContainText('Somebody who isn’t in the crew worked on')
 })
@@ -1547,18 +1547,18 @@ test('nobody who isn’t in the crew any more can mend the main branch, or try o
 test('with one agent at a time nothing is said to go side by side, and a smaller cap or shared agent never overstates it', async ({ page }) => {
   await openYes(page)
   await expect(frame(page)).toContainText('Steps 2 to 4 side by side')
-  await frame(page).getByRole('button', { name: /Agents at once/ }).focus()
+  await frame(page).getByRole('button', { name: /Concurrent agents/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: 'At most 2', exact: true }).focus()
   await page.keyboard.press('Space')
   await expect(frame(page)).toContainText('Steps 2 to 4, 2 at once')
   await expect(frame(page)).not.toContainText('Steps 2 to 4 side by side')
-  await frame(page).getByRole('button', { name: /Agents at once/ }).focus()
+  await frame(page).getByRole('button', { name: /Concurrent agents/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: 'At most 1', exact: true }).focus()
   await page.keyboard.press('Space')
   await expect(frame(page)).not.toContainText('side by side')
-  // The choice itself is called "Agents at once".
+  // The choice itself is called "Concurrent agents".
   await expect(frame(page)).not.toContainText(/, \d+ at once/)
   // One agent owning two pieces in the same wave runs them one after the other.
   await page.evaluate(() => {
@@ -1581,7 +1581,7 @@ test('when displayed crew details change while the frame is open, choices are fo
   await page.getByRole('option', { name: 'crates.io' }).focus()
   await page.keyboard.press('Space')
   await page.keyboard.press('Escape')
-  await frame(page).getByRole('button', { name: /Your yes ends/ }).focus()
+  await frame(page).getByRole('button', { name: /Approval expires/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: 'When the goal is done' }).focus()
   await page.keyboard.press('Enter')
@@ -1595,13 +1595,13 @@ test('when displayed crew details change while the frame is open, choices are fo
     ])
   })
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
-  await expect(frame(page).getByRole('button', { name: /Your yes ends/ })).toHaveText('When the goal is done')
+  await expect(frame(page).getByRole('button', { name: /Approval expires/ })).toHaveText('When the goal is done')
   // A shown account changes: choices reset and the 600 ms read delay begins anew.
   await page.evaluate(() => {
     window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Claude, account 2' } : one)))
   })
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('crates.io, npmjs.org')
-  await expect(frame(page).getByRole('button', { name: /Your yes ends/ })).toHaveText('In 7 days')
+  await expect(frame(page).getByRole('button', { name: /Approval expires/ })).toHaveText('In 7 days')
   await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([])
@@ -1616,7 +1616,7 @@ test('in a small window, a displayed crew change requires scrolling to the end a
   const steps = frame(page).getByRole('group', { name: 'The plan' })
   await steps.focus()
   await page.keyboard.press('End')
-  await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+  await frame(page).getByRole('group', { name: 'What you’re approving' }).focus()
   await page.keyboard.press('End')
   await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
   await page.evaluate(() => {
@@ -1739,7 +1739,7 @@ test('opening and closing long Done means, or double-pressing it, never unlocks 
     if (size === SMALL) {
       await steps.focus()
       await page.keyboard.press('End')
-      await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+      await frame(page).getByRole('group', { name: 'What you’re approving' }).focus()
       await page.keyboard.press('End')
       await expect(status).toHaveText('Open “Done means” first.')
       await yes.focus()
@@ -1815,8 +1815,8 @@ test('at the end of the steps, the lines of Done means above them are still unre
   await last.evaluate((one) => { one.scrollIntoView({ block: 'end' }) })
   await expect(status).toHaveText('Read “Done means” first.')
   await look(page)
-  await expect(status).toHaveText('Scroll to the end of “What your yes covers” first.')
-  await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+  await expect(status).toHaveText('Scroll to the end of “What you’re approving” first.')
+  await frame(page).getByRole('group', { name: 'What you’re approving' }).focus()
   await page.keyboard.press('End')
   await expect(status).toHaveText('')
   await yes.focus()
@@ -1922,7 +1922,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await frame(page).getByRole('button', { name: /Merging/ }).focus()
   await page.keyboard.press('Space')
-  await page.getByRole('option', { name: /^By itself/ }).first().focus()
+  await page.getByRole('option', { name: /^Automatically/ }).first().focus()
   await page.keyboard.press('Space')
   await expect(page.getByRole('listbox')).toHaveCount(0)
   await toggle.focus()
@@ -1939,7 +1939,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
     window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Claude, account 2' } : one)))
   })
   await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
-  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('You press each one')
+  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('Approve each merge')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(status).toHaveText('Open “Done means” first.')
   await expect(button(page, 'Not now')).toBeEnabled()
@@ -1950,7 +1950,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
     window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Codex' } : one)))
   })
   await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
-  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('You press each one')
+  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('Approve each merge')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(status).toHaveText('Open “Done means” first.')
   await expect(button(page, 'Not now')).toBeEnabled()
@@ -1989,14 +1989,14 @@ test('what a new size of the window hides never keeps or loses the focus, in bot
   // The button to the chat goes when there is room for the chat.
   await page.setViewportSize(SMALL)
   await open(page, 'plan', { tabs: '1' })
-  await button(page, 'Talk about it').focus()
+  await button(page, 'Discuss plan').focus()
   await page.setViewportSize(BIG)
   await expect(title).toBeFocused()
 
   // From the chat to that button, and from there to the title.
   await field(page).focus()
   await page.setViewportSize(SMALL)
-  await expect(button(page, 'Talk about it')).toBeFocused()
+  await expect(button(page, 'Discuss plan')).toBeFocused()
   await page.setViewportSize(BIG)
   await expect(title).toBeFocused()
 
@@ -2059,7 +2059,7 @@ test('what hangs on something that a narrower window hides gives the focus to so
   await expect(panel(page)).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(button(page, 'Talk about it')).toBeFocused()
+  await expect(button(page, 'Discuss plan')).toBeFocused()
 })
 
 test('what was taken away isn’t missed at the next size of the window', async ({ page }) => {
@@ -2076,7 +2076,7 @@ test('what was taken away isn’t missed at the next size of the window', async 
 test('widening a narrow plan window leaves the chat side by side, and resizing or clearing never drops focus to the body', async ({ page }) => {
   await page.setViewportSize(SMALL)
   await open(page, 'plan', { tabs: '1' })
-  await press(page, 'Talk about it')
+  await press(page, 'Discuss plan')
   await expect(panel(page)).toBeVisible()
   await expect(button(page, 'Close the panel')).toBeVisible()
   await expect(panel(page).getByRole('navigation', { name: 'Pages of agent-e' })).toHaveCount(0)
@@ -2095,11 +2095,11 @@ test('widening a narrow plan window leaves the chat side by side, and resizing o
   // Shrinking back hides the side-by-side chat and moves focus to the plan rather than document.body.
   await page.setViewportSize(SMALL)
   await expect(panel(page)).toBeHidden()
-  await expect(button(page, 'Talk about it')).toBeVisible()
-  await expect(button(page, 'Talk about it')).toBeFocused()
+  await expect(button(page, 'Discuss plan')).toBeVisible()
+  await expect(button(page, 'Discuss plan')).toBeFocused()
 
   // Widening while focus stands on Close the panel (which unmounts) keeps focus off document.body.
-  await press(page, 'Talk about it')
+  await press(page, 'Discuss plan')
   // The chat takes the focus with the next picture.
   await expect(field(page)).toBeFocused()
   await button(page, 'Close the panel').focus()
@@ -2117,7 +2117,7 @@ test('widening a narrow plan window leaves the chat side by side, and resizing o
   ] as const) {
     await page.setViewportSize(SMALL)
     await open(page, show)
-    await press(page, 'Talk about it')
+    await press(page, 'Discuss plan')
     await expect(field(page)).toBeFocused()
     await page.evaluate(clear)
     await press(page, 'Close the panel')
@@ -2143,24 +2143,24 @@ test('an unknown issue number in the chat line still shows a chip without error'
 test('the bar of a plan names everybody who begins, once, and nobody if the first step is yours', async ({ page }) => {
   await open(page, 'plan')
   await page.evaluate(() => { window.lead.plan((now) => ({ ...now, at_once: 2, pieces: now.pieces.map((one, i) => ({ ...one, after: [], who: ([2, 2, 'owner', 3, 1, 2] as const)[i] ?? 1 })) })) })
-  await expect(page.locator('.lead-bar-words')).toContainText('Nothing has started. With your yes agent-e makes these 6 issues and starts agent-b and agent-c.')
+  await expect(page.locator('.lead-bar-words')).toContainText('Nothing has started. If you approve, agent-e creates these 6 issues and starts agent-b and agent-c.')
   await open(page, 'few')
   await page.evaluate(() => { window.lead.plan((now) => ({ ...now, pieces: now.pieces.map((one, i) => (i === 0 ? { ...one, who: 'owner' as const } : one)) })) })
-  await expect(page.locator('.lead-bar-words > p').first()).toHaveText('Nothing has started. With your yes agent-e makes these 6 issues.')
+  await expect(page.locator('.lead-bar-words > p').first()).toHaveText('Nothing has started. If you approve, agent-e creates these 6 issues.')
 })
 
 test('the window for the lead can be closed while Nonlinear doesn’t answer, and keeps what was typed', async ({ page }) => {
   await open(page, 'none', { wait: '1' })
-  await press(page, 'Choose an orchestrator…')
-  await page.getByRole('textbox', { name: 'What is it called?' }).fill('agent-q')
-  await press(page, 'Give it the lead')
+  await press(page, 'Choose orchestrator…')
+  await page.getByRole('textbox', { name: 'Agent name' }).fill('agent-q')
+  await press(page, 'Assign orchestrator')
   await expect(button(page, 'Cancel')).toBeDisabled()
   await away(page)
   await press(page, 'Cancel')
   await expect(who(page)).toHaveCount(0)
   await away(page, null)
-  await press(page, 'Choose an orchestrator…')
-  await expect(page.getByRole('textbox', { name: 'What is it called?' })).toHaveValue('agent-q')
+  await press(page, 'Choose orchestrator…')
+  await expect(page.getByRole('textbox', { name: 'Agent name' })).toHaveValue('agent-q')
 })
 
 const heard = (page: Page) => panel(page).locator('.lead-heard')
@@ -2192,7 +2192,7 @@ test('a question below an answer is heard by itself, and not after words that we
 
 test('a new line that was refused isn’t sent again by leaving it, and never loses its field', async ({ page }) => {
   await open(page, 'goal', { wait: '1' })
-  await press(page, 'Add a line')
+  await press(page, 'Add requirement')
   await page.keyboard.type('Everybody can sign in')
   await page.keyboard.press('Enter')
   await answer(page, 'The goal was put in the trash.')
@@ -2213,7 +2213,7 @@ test('a new line that was refused isn’t sent again by leaving it, and never lo
 
 test('a new line on its way goes out once, also after the page has come anew', async ({ page }) => {
   await open(page, 'goal', { wait: '1' })
-  await press(page, 'Add a line')
+  await press(page, 'Add requirement')
   await page.keyboard.type('Everybody can sign in')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -2257,19 +2257,19 @@ test('the question before an undo of several goes with a word if somebody else d
     window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((line) => ({ ...line, undone: true, undone_by: 'agent-b' })) })) }])))
   })
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await expect(page.getByText('agent-b took these changes back already.')).toBeVisible()
+  await expect(page.getByText('agent-b already undid these changes.')).toBeVisible()
 })
 
 test('a no to one line stays in sight while another one is asked about', async ({ page }) => {
   await open(page, 'board', { wait: '1' })
   await press(page, 'Undo: Place in To do')
   await answer(page, 'The disk is full.')
-  await expect(row(page, 'Place in To do')).toContainText('Not taken back. The disk is full.')
+  await expect(row(page, 'Place in To do')).toContainText('Couldn’t undo this change. The disk is full.')
   await page.evaluate(() => { window.lead.changedSince() })
   await press(page, 'Undo: Priority')
   await answer(page)
   await expect(page.getByRole('alertdialog')).toBeVisible()
-  await expect(changes(page).locator('[data-event="502"]')).toContainText('Not taken back. The disk is full.')
+  await expect(changes(page).locator('[data-event="502"]')).toContainText('Couldn’t undo this change. The disk is full.')
 })
 
 test('a line that was taken back after all no longer says that it wasn’t', async ({ page }) => {
@@ -2277,12 +2277,12 @@ test('a line that was taken back after all no longer says that it wasn’t', asy
   await press(page, 'Undo: Place in To do')
   await answer(page, 'The disk is full.')
   const line = changes(page).locator('[data-event="502"]')
-  await expect(line).toContainText('Not taken back. The disk is full.')
+  await expect(line).toContainText('Couldn’t undo this change. The disk is full.')
   // Somebody did it at the other issue, or in another window.
   await page.evaluate(() => {
     window.lead.below((all) => Object.fromEntries(Object.entries(all).map(([id, its]) => [id, { ...its, did: (its.did ?? []).map((one) => ({ ...one, lines: one.lines.map((it) => (it.event === 502 ? { ...it, undone: true } : it)) })) }])))
   })
-  await expect(line).toContainText('Taken back')
+  await expect(line).toContainText('Undone')
   await expect(line).not.toContainText('Not taken back')
 })
 
@@ -2295,7 +2295,7 @@ test('an undo never says fewer changes than go back', async ({ page }) => {
   await button(page, /^Undo.*: Priority/).focus()
   await page.keyboard.press('Enter')
   const asked = page.getByRole('alertdialog')
-  await expect(asked).toContainText('There may be more of them than this page shows.')
+  await expect(asked).toContainText('There may be more changes than this page shows.')
   expect(await did(page)).toEqual([])
 })
 
@@ -2319,8 +2319,8 @@ test('whoever has a long text shown in full reads on in its line', async ({ page
   await open(page, 'notes')
   await page.evaluate(() => { window.lead.notes((now) => now && ({ ...now, found: now.found.map((one, i) => (i === 1 ? { ...one, sentence: 'The list jumps back to the top. '.repeat(40).trim() } : one)) })) })
   await expect(page.locator('p div')).toHaveCount(0)
-  await press(page, 'Show all of it')
-  await expect(button(page, 'Show all of it')).toHaveCount(0)
+  await press(page, 'Show more')
+  await expect(button(page, 'Show more')).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-key]')?.getAttribute('data-key') ?? document.activeElement?.tagName)).toBe(await page.locator('.lead-notes > li').nth(1).getAttribute('data-key'))
 })
 
@@ -2373,7 +2373,7 @@ test('what was sent stays as it was sent until there is an answer', async ({ pag
   await frame(page).getByRole('button', { name: /Merging/ }).focus()
   await page.keyboard.press('Space')
   await expect(page.getByRole('listbox')).toHaveCount(0)
-  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('You press each one')
+  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('Approve each merge')
   await answer(page, 'The plan was changed a moment ago.')
   await frame(page).getByRole('button', { name: /Merging/ }).focus()
   await page.keyboard.press('Space')
@@ -2388,11 +2388,11 @@ test('what was sent stays as it was sent until there is an answer', async ({ pag
   await expect(page.getByRole('listbox')).toHaveCount(0)
 
   await open(page, 'notes', { wait: '1' })
-  await press(page, 'Make these 6')
+  await press(page, 'Create 6 issues')
   await tick(page, 0).focus()
   await page.keyboard.press('Space')
   await expect(tick(page, 0)).toBeChecked()
-  await expect(button(page, 'Make these 6')).toBeVisible()
+  await expect(button(page, 'Create 6 issues')).toBeVisible()
 })
 
 test('a yes that counted is for its own plan: another one can be answered', async ({ page }) => {
@@ -2442,14 +2442,14 @@ test('a file that is let go over the panel goes along, and while Nonlinear is aw
 
 // ---------------------------------------------------------------- A project that nobody leads
 
-const who = (page: Page) => page.getByRole('dialog', { name: 'Who leads Claims and status?' })
+const who = (page: Page) => page.getByRole('dialog', { name: 'Who will orchestrate Claims and status?' })
 
 test('somebody new gets the lead, with a name, a face that nobody has, and a model with its effort', async ({ page }) => {
   await open(page, 'none', { wait: '1' })
-  await expect(page.getByRole('heading', { name: 'Nobody leads this project yet' })).toBeVisible()
-  await press(page, 'Choose an orchestrator…')
-  await expect(who(page).getByRole('textbox', { name: 'What is it called?' })).toBeFocused()
-  await expect(button(page, 'Give it the lead')).toBeDisabled()
+  await expect(page.getByRole('heading', { name: 'No orchestrator for this project yet' })).toBeVisible()
+  await press(page, 'Choose orchestrator…')
+  await expect(who(page).getByRole('textbox', { name: 'Agent name' })).toBeFocused()
+  await expect(button(page, 'Assign orchestrator')).toBeDisabled()
   await expect(who(page).getByRole('radio', { name: 'Red skein' })).toHaveCount(0)
   await page.keyboard.type('agent-z')
   await who(page).getByRole('radio', { name: 'Wool on a stick' }).focus()
@@ -2460,11 +2460,11 @@ test('somebody new gets the lead, with a name, a face that nobody has, and a mod
   await page.keyboard.press('Enter')
   await page.getByRole('option', { name: 'High', exact: true }).focus()
   await page.keyboard.press('Enter')
-  await press(page, 'Give it the lead')
+  await press(page, 'Assign orchestrator')
   await page.keyboard.press('Enter')
   await answer(page, 'Another project was changed at the same moment.')
-  await expect(who(page)).toContainText('It didn’t get the lead. Another project was changed at the same moment. What you wrote is still here.')
-  await press(page, 'Give it the lead')
+  await expect(who(page)).toContainText('Orchestrator not assigned. Another project was changed at the same moment. What you wrote is still here.')
+  await press(page, 'Assign orchestrator')
   await answer(page)
   await expect(who(page)).toHaveCount(0)
   const lead = { who: { new: { name: 'agent-z', face: 'wool-on-stick' } }, place: { account: { program: 'codex', account: null } }, model: 'GPT-6.3-Astra', tuning: { effort: 'high' } }
@@ -2473,7 +2473,7 @@ test('somebody new gets the lead, with a name, a face that nobody has, and a mod
 
 test('a switch that costs real money never goes along into a new orchestrator, also if it is usual for the model', async ({ page }) => {
   await open(page, 'none')
-  await press(page, 'Choose an orchestrator…')
+  await press(page, 'Choose orchestrator…')
   await page.keyboard.type('agent-z')
   await who(page).getByRole('radio', { name: /^Claude/ }).nth(1).focus()
   await page.keyboard.press('Space')
@@ -2481,35 +2481,35 @@ test('a switch that costs real money never goes along into a new orchestrator, a
   await page.keyboard.press('Enter')
   await page.getByRole('option', { name: /Sonnet 5\.6/ }).focus()
   await page.keyboard.press('Enter')
-  await press(page, 'Give it the lead')
+  await press(page, 'Assign orchestrator')
   expect(await did(page)).toMatchObject([['give', { model: 'Sonnet 5.6', tuning: { effort: 'low' } }]])
   expect(JSON.stringify(await did(page))).not.toContain('fast_mode')
 })
 
 test('one of the crew can lead under another name, and what was chosen is there again after “Cancel”', async ({ page }) => {
   await open(page, 'none')
-  await press(page, 'Choose an orchestrator…')
-  await who(page).getByRole('radio', { name: 'One of my crew' }).focus()
+  await press(page, 'Choose orchestrator…')
+  await who(page).getByRole('radio', { name: 'Crew member' }).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, 'Give it the lead')).toBeDisabled()
+  await expect(button(page, 'Assign orchestrator')).toBeDisabled()
   await who(page).getByRole('button', { name: /Who is it\?/ }).focus()
   await page.keyboard.press('Enter')
   await page.getByRole('option', { name: 'agent-b' }).focus()
   await page.keyboard.press('Enter')
   await press(page, 'Cancel')
-  await expect(button(page, 'Choose an orchestrator…')).toBeFocused()
+  await expect(button(page, 'Choose orchestrator…')).toBeFocused()
   await page.keyboard.press('Enter')
-  await press(page, 'Give it the lead')
+  await press(page, 'Assign orchestrator')
   const [[, lead]] = (await did(page)) as [[string, { who: unknown }]]
   expect(lead.who).toEqual({ crew: { id: 2, shown_name: null, face: 'spindle-blue' } })
 })
 
 test('without an account that is signed in it says what to do', async ({ page }) => {
   await open(page, 'none', { signed: '0' })
-  await press(page, 'Choose an orchestrator…')
-  await expect(who(page).getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
+  await press(page, 'Choose orchestrator…')
+  await expect(who(page).getByRole('link', { name: 'View AI accounts' })).toBeVisible()
   await page.keyboard.type('agent-z')
-  await expect(button(page, 'Give it the lead')).toBeDisabled()
+  await expect(button(page, 'Assign orchestrator')).toBeDisabled()
 })
 
 // ---------------------------------------------------------------- How all of it looks
@@ -2518,7 +2518,7 @@ test('every no can be read, light and dark', async ({ page }) => {
   test.slow()
   for (const { theme, mode } of twoPalettes) {
     await open(page, 'plan', { theme, mode, wait: '1' })
-    await press(page, 'Look at it and start')
+    await press(page, 'Review and start')
     await answer(page, 'The window of the Mac is open already.')
     await expect(page.getByText('It didn’t open.')).toBeVisible()
     await expectNoBarriers(page)
@@ -2529,7 +2529,7 @@ test('the window for the lead is well made, wide and narrow', async ({ page }) =
   for (const [size, look] of [[BIG, { mode: 'light' }], [SMALL, { mode: 'dark', theme: 'black-sheep' }], [SMALL, { font: 'lexend' }]] as const) {
     await page.setViewportSize(size)
     await open(page, 'none', look)
-    await press(page, 'Choose an orchestrator…')
+    await press(page, 'Choose orchestrator…')
     await expect(who(page)).toBeVisible()
     await expectNoBarriers(page, '.dialog-frame')
     await expectNothingCutOff(page)

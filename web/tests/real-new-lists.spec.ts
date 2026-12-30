@@ -171,7 +171,7 @@ test('what is written right after a paste stays, and a list that was added befor
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toBeFocused()
   await page.keyboard.press('Space')
-  const said = many.getByRole('alert').filter({ hasText: 'This list was added already.' })
+  const said = many.getByRole('alert').filter({ hasText: 'This list was already added.' })
   let sent = 0
   page.on('request', (request) => { if ((request.postData() ?? '').includes('"create_many"')) sent += 1 })
   for (let times = 0; times < 2; times += 1) {
@@ -186,7 +186,7 @@ test('what is written right after a paste stays, and a list that was added befor
   await expectWellMade(page)
 
   // Only this button adds them once more, and only the ticked ones.
-  await many.getByRole('button', { name: 'Add the ticked ones as new issues' }).press('Enter')
+  await many.getByRole('button', { name: 'Create issues from selected lines' }).press('Enter')
   await expect(many).toHaveCount(0)
   await expect.poll(async () => (await currentRows(nonlinear)).rows.map((row) => row.title)).toEqual(['Alpha', 'Beta', 'Beta'])
 })
@@ -273,14 +273,14 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await page.keyboard.press('Enter')
 
   const dialog = page.getByRole('dialog', { name: 'Add a team' })
-  await expect(dialog.getByRole('textbox', { name: 'What is it called?' })).toBeFocused()
+  await expect(dialog.getByRole('textbox', { name: 'Team name' })).toBeFocused()
   await page.keyboard.type('Dye house')
 
   // Tab to Like, pick Test by keyboard, verify the soft explanation line, then Tab to prefix and submit.
   await page.keyboard.press('Tab')
-  const like = dialog.getByRole('button', { name: /Like/ })
+  const like = dialog.getByRole('button', { name: /Copy settings from/ })
   await expect(like).toBeFocused()
-  await expect(like).toContainText('Nothing: the usual statuses')
+  await expect(like).toContainText('None (default statuses)')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('listbox')).toBeVisible()
   await page.keyboard.press('ArrowDown')
@@ -289,7 +289,7 @@ test('Add a team lets you start Like another team by keyboard and copies its sta
   await expect(dialog.getByText(LIKE_NOTE)).toBeVisible()
 
   await page.keyboard.press('Tab')
-  const prefix = dialog.getByRole('textbox', { name: 'What do its issues begin with?' })
+  const prefix = dialog.getByRole('textbox', { name: 'Issue ID prefix' })
   await expect(prefix).toBeFocused()
   await expect(prefix).toHaveValue('DYE')
   await page.keyboard.press('Enter')

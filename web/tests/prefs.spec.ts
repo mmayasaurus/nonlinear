@@ -157,7 +157,7 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
   // An empty name is never sent, and "saved" isn't said beside it.
   await name.fill('   ')
   await name.press('Tab')
-  await expect(page.getByText('Your agents have to call you something. Write a name.')).toBeVisible()
+  await expect(page.getByText('Enter a name for your agents to use.')).toBeVisible()
   await expect(saved).toHaveText('Your name isn’t saved yet')
   await name.press('Enter')
   expect(await asked(page)).toEqual([])
@@ -217,23 +217,23 @@ test('a name is a draft until the server has it: a no, an empty name and a serve
 
 test('each switch of Preferences sets what it says, and all of them are off while nothing answers', async ({ page }) => {
   await open(page, 'Preferences')
-  const finished = page.getByRole('switch', { name: 'Somebody finished an issue' })
+  const finished = page.getByRole('switch', { name: 'Issue completed' })
   await expect(finished).not.toBeChecked()
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).toBeChecked()
-  await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
+  await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
   await page.getByRole('switch', { name: 'When you log in to this Mac' }).press('Space')
   await button(page, 'Link non').click()
   expect(await asked(page)).toEqual(['tell finished true', 'tell stuck false', 'at login true', 'link non'])
   // What the command is stands behind its "i".
-  await expectNotSaid(page, 'Your agents talk to Nonlinear with it.')
+  await expectNotSaid(page, 'Agents use this command to connect to Nonlinear.')
 
   await open(page, 'Preferences', { off: '' })
   await finished.focus()
   await page.keyboard.press('Space')
   await expect(finished).not.toBeChecked()
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
 
   // Before the Mac has said whether Nonlinear starts with it, nobody can set it.
@@ -241,26 +241,26 @@ test('each switch of Preferences sets what it says, and all of them are off whil
   const atLogin = page.getByRole('switch', { name: 'When you log in to this Mac' })
   await atLogin.focus()
   await page.keyboard.press('Space')
-  await expect(page.getByRole('tooltip')).toHaveText('Your Mac hasn’t said yet whether it does')
+  await expect(page.getByRole('tooltip')).toHaveText('Waiting for your Mac to confirm this setting')
   expect(await asked(page)).toEqual([])
 })
 
 test('Preferences says whether the Mac shows notices, and the focus stays when that changes', async ({ page }) => {
   await openStill(page, 'PreferencesUnasked')
   const says = page.locator('.prefs-mac')
-  await expect(says).toContainText('Your Mac doesn’t show these yet. It hasn’t asked you yet.')
-  await button(page, 'Let my Mac ask…').focus()
+  await expect(says).toContainText('Notifications aren’t enabled yet. Your Mac hasn’t asked for permission.')
+  await button(page, 'Request permission…').focus()
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual(['mac unasked'])
   // The Mac allows it now: the box goes, and the switches below have the focus.
   await page.evaluate(() => window.dispatchEvent(new Event('mac-allows')))
   await expect(says).toHaveCount(0)
   await page.clock.runFor(50)
-  await expect(page.getByRole('group', { name: 'What your Mac tells you' })).toBeFocused()
+  await expect(page.getByRole('group', { name: 'Mac notifications' })).toBeFocused()
 
   await open(page, 'PreferencesOff')
-  await expect(says).toContainText('Your Mac shows none of these. Notifications from Nonlinear are turned off in its settings.')
-  await button(page, 'Open the Mac’s settings').click()
+  await expect(says).toContainText('Notifications are off. Notifications from Nonlinear are turned off in its settings.')
+  await button(page, 'Open System Settings').click()
   expect(await asked(page)).toEqual(['mac off'])
 })
 
@@ -283,25 +283,25 @@ test('the look is what was picked: light or dark, the theme and the height of a 
   await open(page, 'PreferencesLook', { off: '' })
   await page.getByRole('radio', { name: 'Compact' }).focus()
   await page.keyboard.press('Space')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
 })
 
 test('the Mac isn’t asked before a yes, and each answer of both windows does what it says', async ({ page }) => {
   await open(page, 'TellMe')
-  const ask = page.getByRole('dialog', { name: 'Should your Mac tell you when an agent needs you?' })
+  const ask = page.getByRole('dialog', { name: 'Get a notification on this Mac when an agent needs you?' })
   await expect(ask).toContainText('agent-b got stuck')
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
   expect(await asked(page)).toEqual(['not now'])
   await open(page, 'TellMe')
-  await ask.getByRole('button', { name: 'Yes, let my Mac ask' }).click()
+  await ask.getByRole('button', { name: 'Request permission' }).click()
   expect(await asked(page)).toEqual(['ask'])
 
   // The Mac took it for a no. Its settings open, and this stays open meanwhile.
   await open(page, 'TellMeOff')
-  const off = page.getByRole('dialog', { name: 'Your Mac doesn’t show them yet' })
-  await off.getByRole('button', { name: 'Open the Mac’s settings' }).click()
+  const off = page.getByRole('dialog', { name: 'Notifications are off' })
+  await off.getByRole('button', { name: 'Open System Settings' }).click()
   await settled(page)
   await expect(off).toBeVisible()
   await off.getByRole('button', { name: 'Leave it off' }).click()
@@ -311,8 +311,8 @@ test('the Mac isn’t asked before a yes, and each answer of both windows does w
 
 test('going back needs a new press when the counts change under a finger or a key', async ({ page }) => {
   await openStill(page, 'GoBack')
-  const ask = page.getByRole('dialog', { name: /^Go back to / })
-  const go = ask.getByRole('button', { name: /^Go back to / })
+  const ask = page.getByRole('dialog', { name: /^Restore the backup from / })
+  const go = ask.getByRole('button', { name: /^Restore backup from / })
   await settled(page)
   for (const [key, count] of [['Enter', 10], ['Space', 11], ['pointer', 12]] as const) {
     await page.clock.runFor(1500)
@@ -334,14 +334,14 @@ test('going back needs a new press when the counts change under a finger or a ke
 
 test('going back says what is lost and what is kept, and nothing can stop or repeat it halfway', async ({ page }) => {
   await open(page, 'GoBackCounting')
-  const ask = page.getByRole('dialog', { name: /^Go back to / })
-  const go = ask.getByRole('button', { name: /^Go back to / })
-  await expect(ask).toContainText('Counting what happened since then…')
+  const ask = page.getByRole('dialog', { name: /^Restore the backup from / })
+  const go = ask.getByRole('button', { name: /^Restore backup from / })
+  await expect(ask).toContainText('Counting changes since this backup…')
   await expect(go).toBeDisabled()
 
   await openStill(page, 'GoBack', { wait: '200' })
-  await expect(ask).toContainText('What happened since then isn’t in it: 2 new issues, 9 comments and 31 other changes.')
-  await expect(ask).toContainText('Nonlinear first makes a backup of how it is now')
+  await expect(ask).toContainText('This backup doesn’t include these later changes: 2 new issues, 9 comments and 31 other changes.')
+  await expect(ask).toContainText('Nonlinear backs up your current database first.')
   await expect(ask).toContainText('“Nonlinear before December 26”')
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
   // A press beside it is no answer, and Esc is a no. A window that is still coming up takes
@@ -361,7 +361,7 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
   await go.focus()
   await page.keyboard.press('Enter')
   await page.clock.runFor(210)
-  const going = ask.getByRole('button', { name: 'Going back…' })
+  const going = ask.getByRole('button', { name: 'Restoring…' })
   await expect(going).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -373,31 +373,31 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
   // Why it failed is said in the server's words, and whether something was changed.
   await open(page, 'GoBackFailed')
   await expect(ask.getByRole('alert')).toHaveText(
-    'It didn’t work, and nothing was changed. There is no room on the disk for another backup. Free up some space, then try again.',
+    'Restore failed. Nothing changed. There is no room on the disk for another backup. Free up some space, then try again.',
   )
   await open(page, 'GoBackHalfway')
-  await expect(ask.getByRole('alert')).toContainText('It didn’t work, and it had begun already. Start Nonlinear again.')
+  await expect(ask.getByRole('alert')).toContainText('The restore failed after it started. Start Nonlinear again.')
 
   // While Nonlinear doesn't answer, no yes is sent.
   await open(page, 'GoBack')
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await go.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
 })
 
 test('only the window of a backup leads back to it, and closing it is no going back', async ({ page }) => {
-  const back = page.getByRole('button', { name: 'Go back to this backup…' })
+  const back = page.getByRole('button', { name: 'Restore this backup…' })
   await open(page, 'LookInside')
-  await expect(page.getByText('You can look at everything in it, and change nothing.')).toBeVisible()
+  await expect(page.getByText('You can view everything in this backup. It’s read-only.')).toBeVisible()
   await expect(back).toBeVisible()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   expect(await asked(page)).toEqual(['close window'])
   await expect(page.getByRole('dialog')).toHaveCount(0)
   for (const show of ['BarTest', 'BarPractice']) {
     await open(page, show)
-    await expect(page.getByRole('region', { name: 'Which copy this is' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Copy type' })).toBeVisible()
     await expect(back).toHaveCount(0)
   }
 })
@@ -407,15 +407,15 @@ test('the page of the backups says what is wrong and what each button does, and 
   await openStill(page, 'BackupsSame', { wait: '50' })
   const now = page.locator('.backups-now')
   await expect(now).toHaveAttribute('data-state', 'warned')
-  await expect(now).toContainText('Backups on this Mac are working. But the second folder is on the same disk.')
-  await button(page, 'Take it away').focus()
+  await expect(now).toContainText('Backups on this Mac are working. Both folders are on the same disk.')
+  await button(page, 'Remove unfinished copy').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await page.clock.runFor(60)
-  await expect(page.getByText('Something is left over')).toHaveCount(0)
+  await expect(page.getByText('Incomplete restore')).toHaveCount(0)
   expect(await asked(page)).toEqual(['take away'])
   // The box is gone. The list above it has the focus, and no button.
-  await expect(page.getByRole('list', { name: 'Where your backups are' })).toBeFocused()
+  await expect(page.getByRole('list', { name: 'Backup locations' })).toBeFocused()
   await button(page, 'Choose…').click()
   await button(page, 'Show in Finder').click()
   expect(await asked(page)).toEqual(['take away', 'choose second', 'show in Finder'])
@@ -423,21 +423,21 @@ test('the page of the backups says what is wrong and what each button does, and 
   // The last backup failed: no green mark, the server's words, and a way to try again.
   await open(page, 'BackupsTrouble')
   await expect(now).toHaveAttribute('data-state', 'trouble')
-  await expect(now).toContainText('The last backup didn’t work. Your earlier ones are still there.')
+  await expect(now).toContainText('The last backup failed. Your previous backups are still available.')
   await expect(page.getByText('Free up some space on the disk, and check that you’re allowed to change the folder “backups”')).toBeVisible()
   // A disk that has been away for two days is trouble. One that was there yesterday isn't.
-  await expect(page.getByText('It can’t be reached')).toBeVisible()
+  await expect(page.getByText('Folder unavailable')).toBeVisible()
   await button(page, 'Try again').click()
   expect(await asked(page)).toEqual(['back up'])
   await open(page, 'BackupsAwayToday')
-  await expect(page.getByText('It isn’t connected now.')).toBeVisible()
-  await expectNotSaid(page, 'It can’t be reached')
+  await expect(page.getByText('The disk is disconnected.')).toBeVisible()
+  await expectNotSaid(page, 'Folder unavailable')
   await expect(now).toHaveAttribute('data-state', 'fine')
 
   // The copy to the second folder failed: "working" doesn't stand beside a green mark.
   await open(page, 'BackupsCopyFailed')
   await expect(now).toHaveAttribute('data-state', 'warned')
-  await expect(now).toContainText('Backups on this Mac are working. But the last copy in the second folder didn’t work.')
+  await expect(now).toContainText('Backups on this Mac are working. The last copy to the second folder failed.')
   await expect(page.getByText('The disk “Old photos” is full.')).toBeVisible()
 })
 
@@ -458,21 +458,21 @@ test('all backups can be seen and told apart, and the one that is pressed is the
   await hours.getByRole('button', { name: /^21 more, back to / }).click()
   await days.getByRole('button', { name: '30 more', exact: true }).click()
   await page.getByRole('region', { name: 'Every month' }).getByRole('button', { name: /^\d more$/ }).click()
-  const names = await page.getByRole('button', { name: /^Look inside, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
+  const names = await page.getByRole('button', { name: /^Preview backup, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
   expect(names).toHaveLength(58)
   expect(new Set(names).size).toBe(names.length)
   // Two of one day have their time, by the day and by the month. One that is alone has none.
   const namesIn = (group: string) =>
-    page.getByRole('region', { name: group }).getByRole('button', { name: /^Look inside, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
+    page.getByRole('region', { name: group }).getByRole('button', { name: /^Preview backup, / }).evaluateAll((all) => all.map((one) => one.getAttribute('aria-label') ?? ''))
   const withTime = (all: string[]) => all.filter((name) => /, \d+:\d\d [AP]M$/.test(name))
   expect(withTime(await namesIn('Every day'))).toHaveLength(2)
   expect(withTime(await namesIn('Every month'))).toHaveLength(2)
-  expect((await namesIn('Every day')).filter((name) => /^Look inside, \w+day, \w+ \d+$/.test(name)).length).toBeGreaterThan(27)
+  expect((await namesIn('Every day')).filter((name) => /^Preview backup, \w+day, \w+ \d+$/.test(name)).length).toBeGreaterThan(27)
 
   // The next backup is made, and the list shows three: the line with the focus goes. The one
   // before it has the focus then, and Enter opens nothing.
   await open(page, 'Backups')
-  await hours.getByRole('button', { name: /^Look inside, / }).nth(2).focus()
+  await hours.getByRole('button', { name: /^Preview backup, / }).nth(2).focus()
   const above = await hours.getByRole('listitem').nth(1).innerText()
   await page.evaluate(() => window.dispatchEvent(new Event('backed-up')))
   await expect(hours.getByRole('listitem').nth(2)).toHaveText(above, { useInnerText: true })
@@ -482,7 +482,7 @@ test('all backups can be seen and told apart, and the one that is pressed is the
 
   // The second one of the list opens, not the first.
   await open(page, 'BackupsFewHours')
-  await hours.getByRole('button', { name: /^Look inside, / }).nth(1).click()
+  await hours.getByRole('button', { name: /^Preview backup, / }).nth(1).click()
   expect(await asked(page)).toEqual(['look inside -300'])
   await expect(hours.getByRole('listitem').nth(1).getByRole('button')).toHaveText('Opening…')
 })
@@ -494,8 +494,8 @@ test('the history has an Undo only for what can be taken back, says why not for 
   await expect(line('agent-a claimed it').getByRole('button')).toHaveCount(0)
   await expect(line('agent-a claimed it')).toContainText('Can’t be undone')
   await expect(line('agent-a added a label')).toContainText('Taken back')
-  await expect(page.getByText('can’t be undone, because an agent went on from there.')).toBeVisible()
-  await expect(page.getByText('What is new can’t be undone. Put it in the trash instead.')).toBeVisible()
+  await expect(page.getByText('You can’t undo claims, answers, final checks, or proof because an agent has continued the work.')).toBeVisible()
+  await expect(page.getByText('You can’t undo creation. Move the new item to Trash instead.')).toBeVisible()
 
   // The second line that can be taken back, by the keyboard. Taking it back writes a line of
   // its own on top, so the line is looked up by its number.
@@ -535,7 +535,7 @@ test('the history has an Undo only for what can be taken back, says why not for 
   // While Nonlinear doesn't answer nothing is taken back, and a no from the server is said.
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toHaveLength(2)
   // It is in sight far down in a long history too, and the focus stays where it was.
   await page.setViewportSize(sizes.smallest)
@@ -543,7 +543,7 @@ test('the history has an Undo only for what can be taken back, says why not for 
   await undos.nth(30).focus()
   await page.keyboard.press('Enter')
   await page.clock.runFor(60)
-  await expect(page.getByRole('alert')).toHaveText('It wasn’t taken back. TST-14 is in the trash by now. Put it back first.')
+  await expect(page.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in the trash by now. Put it back first.')
   await expectInSight(page.getByRole('alert'))
   await expect(undos.nth(30)).toBeFocused()
 })
@@ -558,7 +558,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
   // Until it is known which issues they are, nobody can say yes.
-  await expect(ask).toContainText('Looking up which issues they are about…')
+  await expect(ask).toContainText('Finding affected issues…')
   await expect(ask.getByRole('button', { name: 'Undo all' })).toBeDisabled()
   await page.keyboard.press('Enter')
   await page.clock.runFor(110)
@@ -604,7 +604,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   expect(isHeld).toBe(true)
   await page.keyboard.press('Enter')
   await page.clock.runFor(50)
-  await expect(page.getByText('agent-a took these changes back already.')).toBeVisible()
+  await expect(page.getByText('agent-a already undid these changes.')).toBeVisible()
   await expect(taken).toBeFocused()
   expect(await asked(page)).toEqual([])
 
@@ -616,7 +616,7 @@ test('an undo that takes back more than its line says so, and asks first with th
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await ask.getByRole('button', { name: 'Undo all' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
 })
 
@@ -634,7 +634,7 @@ test('what one call did stands together with one Undo, and who took something ba
     await expect(at(event)).toHaveAttribute('data-further')
     await expect(at(event).getByRole('button')).toHaveCount(0)
     await expect(at(event).locator('.portrait, time')).toHaveCount(0)
-    await expect(at(event)).toContainText('Goes back with the lines beside it')
+    await expect(at(event)).toContainText('Undone with the adjacent changes')
   }
   // No edge between them, and one above the next call.
   await expect(at(901)).toHaveCSS('border-top-width', '0px')
@@ -653,7 +653,7 @@ test('what one call did stands together with one Undo, and who took something ba
   await at(851).getByRole('button', { name: 'Undo all: You moved it to another project, with others' }).focus()
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo all of these changes?' })
-  await expect(ask).toContainText('There may be more of them than this page shows.')
+  await expect(ask).toContainText('There may be more changes than this page shows.')
   // Nobody knows how many issues they are about, so no number is said.
   await expect(ask).toContainText('On this page they are about:')
   await expect(ask).not.toContainText('1 issue')
@@ -685,7 +685,7 @@ test('in the history of one issue, the question before an undo says that other i
     await button(page, name).focus()
     await page.keyboard.press('Enter')
     const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
-    await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
+    await expect(ask).toContainText('This action may have changed other issues. Undo reverses the entire action.')
     // No number, and no list with nothing in it but the issue that the whole page is about.
     await expect(ask).not.toContainText(/\d+ issue/)
     await expect(ask.getByRole('listitem')).toHaveCount(0)
@@ -699,7 +699,7 @@ test('in the history of one issue, the question before an undo says that other i
   await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
-  await expect(ask).toContainText('The same action may have changed other issues too. Undo takes back everything it changed.')
+  await expect(ask).toContainText('This action may have changed other issues. Undo reverses the entire action.')
   await expect(ask).not.toContainText(/\d/)
   expect(await asked(page)).toEqual([])
   await ask.getByRole('button', { name: 'Undo all' }).focus()
@@ -733,19 +733,19 @@ test('the history of everything names the issue of each line, shows whose lines 
   await page.getByRole('radio', { name: 'Everyone' }).click()
 
   // The earlier ones are the last: the button goes, and the first line that came has the focus.
-  await button(page, 'Show earlier ones').focus()
+  await button(page, 'Show earlier activity').focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
   await page.clock.runFor(60)
   await expect(lines).toHaveCount(14)
-  await expect(button(page, 'Show earlier ones')).toHaveCount(0)
+  await expect(button(page, 'Show earlier activity')).toHaveCount(0)
   await expect(lines.nth(12)).toBeFocused()
   expect(await asked(page)).toEqual(['more'])
 
   // Nothing of the owner's among what is loaded isn't "You haven't changed anything".
   await open(page, 'HistoryAgents')
   await page.getByRole('radio', { name: 'You' }).click()
-  await expect(page.getByText('Nothing in what is shown so far')).toBeVisible()
+  await expect(page.getByText('No matches so far')).toBeVisible()
   await expect(page.getByText('None of the changes shown so far is yours. Show earlier ones to look further back.')).toBeVisible()
   await expectNotSaid(page, 'You haven’t changed anything.')
 
@@ -768,8 +768,8 @@ test('what has changed since is shown beside the old value, each answer does wha
   // with a yes, so that the server can tell if it is another list by then.
   const forms = [
     ['HistoryChanged', 'The priority of TST-14 has changed since then', /^Keep Medium/, /^Put back Urgent/],
-    ['HistoryChangedText', 'The description of TST-14 has changed since then', 'Keep what’s there', 'Put back the old one'],
-    ['HistoryChangedMany', '2 things have changed since then', 'Keep what’s there', 'Put it back anyway'],
+    ['HistoryChangedText', 'The description of TST-14 has changed since then', 'Keep current', 'Restore previous value'],
+    ['HistoryChangedMany', '2 things have changed since then', 'Keep current', 'Undo anyway'],
   ] as const
   for (const [show, title, keep, putBack] of forms) {
     const ask = page.getByRole('alertdialog', { name: title })
@@ -807,14 +807,14 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   await open(page, 'HistoryChangedStuck')
   const stuck = page.getByRole('alertdialog', { name: 'Something has changed since then' })
   await expect(stuck.getByRole('listitem')).toHaveText(['TST-1, stuckNow: stuck, “The build fails on this Mac”. Before: not stuck.'])
-  await expect(stuck).toContainText('If you go on, what is there now is written over.')
+  await expect(stuck).toContainText('If you continue, the current value will be overwritten.')
 
   // While Nonlinear doesn't answer, no yes is sent. A no still closes it.
-  for (const [show, putBack] of [['HistoryChanged', /^Put back Urgent/], ['HistoryChangedText', 'Put back the old one'], ['HistoryChangedMany', 'Put it back anyway']] as const) {
+  for (const [show, putBack] of [['HistoryChanged', /^Put back Urgent/], ['HistoryChangedText', 'Restore previous value'], ['HistoryChangedMany', 'Undo anyway']] as const) {
     await open(page, show, { off: '' })
     await page.getByRole('alertdialog').getByRole('button', { name: putBack }).focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('tooltip'), show).toHaveText('Not while Nonlinear doesn’t answer')
+    await expect(page.getByRole('tooltip'), show).toHaveText('Unavailable while Nonlinear isn’t responding')
     expect(await asked(page), show).toEqual([])
   }
 
@@ -825,7 +825,7 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   await button(page, 'Open it').focus()
   await page.keyboard.press('Enter')
   const many = page.getByRole('alertdialog')
-  const anyway = many.getByRole('button', { name: 'Put it back anyway' })
+  const anyway = many.getByRole('button', { name: 'Undo anyway' })
   // Whoever has read all of the list is at its end.
   await many.getByRole('listitem').last().scrollIntoViewIfNeeded()
   await anyway.focus()
@@ -834,10 +834,10 @@ test('the question before an undo makes sense for a claim and for "stuck", and i
   await page.keyboard.press('Escape')
   await settled(page)
   await expect(many).toBeVisible()
-  await expect(many.getByRole('button', { name: 'Keep what’s there' })).toBeDisabled()
+  await expect(many.getByRole('button', { name: 'Keep current' })).toBeDisabled()
   expect(await asked(page)).toEqual(['put back mark-1'])
   await page.clock.runFor(210)
-  await expect(many.getByRole('alert')).toHaveText('It wasn’t taken back. TST-14 is in the trash by now. Put it back first.')
+  await expect(many.getByRole('alert')).toHaveText('Couldn’t undo this change. TST-14 is in the trash by now. Put it back first.')
   await expectInSight(many.getByRole('alert'))
   await expect(anyway).toBeFocused()
 
@@ -902,7 +902,7 @@ test('what is put back is the line that was pressed, the next line has the focus
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await lines.nth(0).getByRole('button').focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toHaveLength(2)
 
   // The server says no: its words stand there, and the thing is still in the trash.
@@ -922,7 +922,7 @@ test('what is put back is the line that was pressed, the next line has the focus
 })
 
 test('emptying the trash stays as it is while it removes, sends nothing while nothing answers, and says a no', async ({ page }) => {
-  const empty = page.getByRole('dialog', { name: 'Remove these for good?' })
+  const empty = page.getByRole('dialog', { name: 'Permanently remove these items?' })
   const word = empty.getByRole('textbox', { name: 'Type remove to go on' })
   const tick = async (name: RegExp) => {
     await empty.getByRole('checkbox', { name }).focus()
@@ -931,7 +931,7 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await openStill(page, 'TrashEmpty', { wait: '200' })
   // Files are spoken of only if one of them goes.
   await tick(/^Maybe later/)
-  await expect(empty).toContainText('Backups made up to now still have them')
+  await expect(empty).toContainText('Existing backups still contain copies')
   await expect(empty).not.toContainText('What was in files stays')
   await tick(/^old-claim-test\.csv/)
   await expect(empty).toContainText('What was in files stays in the backup folder for as long as that is there.')
@@ -964,16 +964,16 @@ test('emptying the trash stays as it is while it removes, sends nothing while no
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
   await empty.getByRole('button', { name: 'Remove 1 thing for good' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
 })
 
 test('the question about drafts keeps the focus and says a second no above the list', async ({ page }) => {
   await page.setViewportSize(sizes.smallest)
   await openStill(page, 'TrashDrafts', { wait: '200', refuses: '' })
-  const ask = page.getByRole('alertdialog', { name: 'Remove these for good?' })
+  const ask = page.getByRole('alertdialog', { name: 'Permanently remove these items?' })
   await expect(ask.getByRole('alert')).toContainText('You had begun to write a comment on TST-16.')
-  const yes = button(page, 'Remove them too')
+  const yes = button(page, 'Remove these too')
   await yes.press('Enter')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -984,7 +984,7 @@ test('the question about drafts keeps the focus and says a second no above the l
   expect(await asked(page)).toEqual(['remove issue TST-16 anyway mark-1 [916]'])
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
-  await button(page, 'Empty the trash').press('Enter')
+  await button(page, 'Empty Trash').press('Enter')
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(yes).toHaveCount(0)
 })
@@ -992,8 +992,8 @@ test('the question about drafts keeps the focus and says a second no above the l
 test('a question about drafts takes no yes while the server is away', async ({ page }) => {
   await open(page, 'TrashDrafts')
   await page.evaluate(() => window.dispatchEvent(new Event('goes-away')))
-  await button(page, 'Remove them too').press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while Nonlinear doesn’t answer')
+  await button(page, 'Remove these too').press('Enter')
+  await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
   expect(await asked(page)).toEqual([])
   // The first Esc takes away only the words that say why.
   await page.keyboard.press('Escape')
@@ -1005,14 +1005,14 @@ test('a question about drafts takes no yes while the server is away', async ({ p
 
 test('nothing in the trash is ticked at first, and only what is ticked goes, after the word', async ({ page }) => {
   await open(page, 'Trash')
-  await page.getByRole('button', { name: 'Empty the trash' }).click()
-  const ask = page.getByRole('dialog', { name: 'Remove these for good?' })
+  await page.getByRole('button', { name: 'Empty Trash' }).click()
+  const ask = page.getByRole('dialog', { name: 'Permanently remove these items?' })
   await expect(ask.getByRole('checkbox')).toHaveCount(6)
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(ask).toContainText('This can’t be undone.')
   const word = ask.getByRole('textbox', { name: 'Type remove to go on' })
   await word.fill('remove')
-  await expect(ask.getByRole('button', { name: 'Nothing is ticked' })).toBeDisabled()
+  await expect(ask.getByRole('button', { name: 'Nothing selected' })).toBeDisabled()
 
   await ask.getByRole('checkbox', { name: /^TST-16/ }).press('Space')
   await ask.getByRole('checkbox', { name: /^Maybe later/ }).press('Space')
@@ -1026,7 +1026,7 @@ test('nothing in the trash is ticked at first, and only what is ticked goes, aft
   await expect(page.getByText('These would go: issue TST-16, label 4', { exact: true })).toBeVisible()
 
   // Opened again it starts anew.
-  await page.getByRole('button', { name: 'Empty the trash' }).click()
+  await page.getByRole('button', { name: 'Empty Trash' }).click()
   await expect(ask.getByRole('checkbox', { checked: true })).toHaveCount(0)
   await expect(word).toHaveValue('')
 
@@ -1082,7 +1082,7 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await page.keyboard.type('Recipes')
   await page.keyboard.press('Enter')
   await page.clock.runFor(210)
-  await expect(heading(page, 'A second backup folder')).toBeVisible()
+  await expect(heading(page, 'Second backup folder')).toBeVisible()
   await expect(page.locator('.start-page')).toBeFocused()
 
   // "Do this later" keeps the focus while it is saved, and after a no.
@@ -1103,28 +1103,28 @@ test('the first start goes on by Enter once, loses no letter, and only the first
   await button(page, 'Choose a folder…').press('Enter')
   await button(page, 'Use this folder').press('Enter')
   await button(page, 'Choose another folder…').press('Enter')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
+  await expect(page.getByRole('tooltip')).toHaveText('Saving…')
   expect((await asked(page)).slice(1)).toEqual(['choose folder', 'backup {"folder":"/Volumes/Copies/Nonlinear"}'])
   await openStill(page, 'Start', { step: '4', non: '', wait: '200' })
   await page.keyboard.type('agent-a')
   await page.keyboard.press('Enter')
-  const link = page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ })
+  const link = page.getByRole('checkbox', { name: /^Link non/ })
   await link.press('Space')
-  await expect(page.getByRole('tooltip')).toHaveText('Not while this is being saved')
+  await expect(page.getByRole('tooltip')).toHaveText('Saving…')
   await expect(link).toBeChecked()
 })
 
 test('what the issues of a team begin with goes by its name, a no is said, and a name without Latin letters says what is missing', async ({ page }) => {
   await open(page, 'StartTeam')
-  const begins = page.getByRole('textbox', { name: 'What do its issues begin with?' })
+  const begins = page.getByRole('textbox', { name: 'Issue ID prefix' })
   await page.keyboard.type('Recipe book')
   await expect(begins).toHaveValue('REC')
-  await expect(page.getByText('The first one will be called REC-1.')).toBeVisible()
+  await expect(page.getByText('Your first issue will be REC-1.')).toBeVisible()
   await begins.fill('1st')
   await expect(page.getByText('That can’t be used.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await begins.fill('tst')
-  await page.getByRole('textbox', { name: 'What is it called?' }).fill('Another name')
+  await page.getByRole('textbox', { name: 'Team name' }).fill('Another name')
   await expect(begins).toHaveValue('TST')
   await page.keyboard.press('Enter')
   expect(await asked(page)).toEqual(['go {"name":"Another name","prefix":"TST"}'])
@@ -1137,18 +1137,18 @@ test('what the issues of a team begin with goes by its name, a no is said, and a
   await expect(begins).toHaveValue('TABST')
 
   // What a team is stands behind the little "i", and not in the open.
-  await expectNotSaid(page, /A team holds projects/)
+  await expectNotSaid(page, /A team groups related projects/)
   // It is as large as anything that can be pressed has to be.
   const about = await page.getByRole('button', { name: 'What a team is' }).boundingBox()
   expect(Math.min(about?.width ?? 0, about?.height ?? 0)).toBeGreaterThanOrEqual(24)
   await page.getByRole('button', { name: 'What a team is' }).click()
-  await expect(page.getByRole('dialog', { name: 'What a team is' })).toHaveText('A team holds projects and issues that belong together.')
+  await expect(page.getByRole('dialog', { name: 'What a team is' })).toHaveText('A team groups related projects and issues.')
 
   // Nothing of such a name can begin an issue, and the step says so.
   await open(page, 'StartTeam')
   await page.keyboard.type('羊毛')
   await expect(begins).toHaveValue('')
-  await expect(page.getByText('Write what its issues begin with. It takes 1 to 7 letters or digits, and starts with a letter.')).toBeVisible()
+  await expect(page.getByText('Enter an issue ID prefix. Use 1 to 7 letters (A–Z) or digits (0–9), starting with a letter.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
 
   // The server's no stands in the step, in its words.
@@ -1162,7 +1162,7 @@ test('a second folder is what was picked: chosen before it is used, warned about
   const other = page.getByRole('radio', { name: /^Another folder/ })
   await expect(other).toBeChecked()
   await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
-  await expect(page.getByText('This folder is on the same disk as the first one. If that disk breaks, both are gone.')).toBeVisible()
+  await expect(page.getByText('Both backup folders are on the same disk. If it fails, you’ll lose both copies.')).toBeVisible()
   await page.getByRole('button', { name: 'Use this folder' }).click()
   expect(await asked(page)).toEqual(['go {"folder":"/Volumes/Copies/Nonlinear"}'])
 
@@ -1214,7 +1214,7 @@ test('the first agent is the one that was put together: its name, its face, its 
   await expect(page.getByRole('button', { name: 'Add this agent' })).toBeDisabled()
   await page.keyboard.type('agent-a')
   await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
-  await page.getByRole('checkbox', { name: /^Let your agents find Nonlinear/ }).press('Space')
+  await page.getByRole('checkbox', { name: /^Link non/ }).press('Space')
   await page.getByRole('button', { name: 'Add agent-a' }).click()
   expect(await asked(page)).toEqual(['go {"name":"agent-a","face":"sheep-brown","account":"Claude, account 1","linkNon":false}'])
 
@@ -1273,7 +1273,7 @@ for (const gap of gaps) {
     await pointAt(page, button(page, 'Continue'))
     await twice(page, gap)
     await page.clock.runFor(110)
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await asked(page)).toEqual(['you "Owner"', 'team {"name":"Recipes","prefix":"REC"}'])
 
     // The next step has "Do this later" too, under the right end of this one.
@@ -1298,7 +1298,7 @@ for (const gap of gaps) {
     await pointAtEnd(page, 'Do this later', 'left')
     await twice(page, gap)
     await page.clock.runFor(110)
-    await expect(heading(page, 'A second backup folder')).toBeVisible()
+    await expect(heading(page, 'Second backup folder')).toBeVisible()
     expect(await asked(page)).toEqual(['you "Owner"', 'no team'])
   })
 }
@@ -1348,9 +1348,9 @@ test('of two presses on Undo and on Put back only the first one counts, whatever
 
 test('a second press closes no question again, sends nothing twice, and ticks nothing that has just come', async ({ page }) => {
   await openStill(page, 'LookInside', { wait: '200' })
-  const back = page.getByRole('dialog', { name: /^Go back to / })
+  const back = page.getByRole('dialog', { name: /^Restore the backup from / })
   for (const gap of [30, 200, 500]) {
-    await pointAt(page, button(page, 'Go back to this backup…'))
+    await pointAt(page, button(page, 'Restore this backup…'))
     await twice(page, gap)
     await settled(page)
     await expect(back, `${String(gap)} ms apart`).toBeVisible()
@@ -1358,17 +1358,17 @@ test('a second press closes no question again, sends nothing twice, and ticks no
     await expect(back).toHaveCount(0)
     await page.mouse.move(5, 5)
   }
-  await pointAt(page, button(page, 'Go back to this backup…'))
+  await pointAt(page, button(page, 'Restore this backup…'))
   await press(page)
   // The page hears only 200 ms later that it has begun.
-  await pointAt(page, back.getByRole('button', { name: /^Go back to / }))
+  await pointAt(page, back.getByRole('button', { name: /^Restore backup from / }))
   await twice(page, 30)
   await page.clock.runFor(250)
-  await expect(back.getByRole('button', { name: 'Going back…' })).toBeVisible()
+  await expect(back.getByRole('button', { name: 'Restoring…' })).toBeVisible()
   expect(await asked(page)).toEqual(['go back {"issues":2,"comments":9,"others":31}'])
 
   await openStill(page, 'TrashEmpty', { wait: '200' })
-  const empty = page.getByRole('dialog', { name: 'Remove these for good?' })
+  const empty = page.getByRole('dialog', { name: 'Permanently remove these items?' })
   const lines = empty.locator('.empty-line')
   const ticked = empty.getByRole('checkbox', { checked: true })
   // Something is thrown away in another window, and the list moves under the pointer.
