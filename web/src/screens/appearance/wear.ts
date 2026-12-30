@@ -253,20 +253,23 @@ export interface Step {
 }
 
 /** Takes one step back, for every "Undo" of a look. Each single thing that the step changed is again as it was, but only if
-    it still stands as the step left it. What somebody chose since stays. */
+    it still stands as the step left it. What somebody chose since stays, and so does a saved look that they put on since. */
 export function takeBack(now: On, { before, after }: Step): On {
   const back = <T>(of: (one: On) => T): T => (JSON.stringify(of(now)) === JSON.stringify(of(after)) ? of(before) : of(now))
+  /** The same for what a saved look sets as a whole. */
+  const isOther = now.on !== null && now.on !== after.on
+  const backOfLook: typeof back = (of) => (isOther ? of(now) : back(of))
   const [its, was, left] = [now.look, before.look, after.look]
   const jobs = new Set([...Object.keys(was.fonts), ...Object.keys(its.fonts)] as Job[])
   const dressed = new Set([...Object.keys(was.own), ...Object.keys(its.own)])
   const look: WholeLook = {
     v: its.v,
-    theme: back((one) => one.look.theme),
+    theme: backOfLook((one) => one.look.theme),
     mode: back((one) => one.look.mode),
-    rows: back((one) => one.look.rows),
-    icons: back((one) => one.look.icons),
+    rows: backOfLook((one) => one.look.rows),
+    icons: backOfLook((one) => one.look.icons),
     fonts: Object.fromEntries([...jobs].flatMap((job) => {
-      const font = back((one) => one.look.fonts[job])
+      const font = backOfLook((one) => one.look.fonts[job])
       return font ? [[job, font]] : []
     })),
     own: Object.fromEntries([...dressed].flatMap((theme) => {

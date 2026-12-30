@@ -293,6 +293,7 @@ function WithFavorites() {
   const [here, setHere] = useState('/favorite/1')
   const [isStarred, setStarred] = useState(true)
   const [agents, setAgents] = useState(onShift)
+  const [hasSide, setHasSide] = useState(true)
   const isSmall = useSmallWindow()
   const { off, away } = useAway()
   const folderNumber = useNumbers(12)
@@ -301,6 +302,7 @@ function WithFavorites() {
     away,
     folderLands: () => { folder.lands?.() },
     leave: () => { setAgents([]) },
+    preferences: () => { setHasSide(false) },
     drop: (id: number) => { setNow((all) => ({ ...all, favorites: all.favorites.filter((one) => one.id !== id) })) },
     dropFolder: (id: number) => {
       setNow((all) => ({ folders: all.folders.filter((one) => one.id !== id), favorites: all.favorites.map((one) => (one.folder === id ? { ...one, folder: null } : one)) }))
@@ -353,7 +355,7 @@ function WithFavorites() {
     />
   )
   return (
-    <Around side={side}>
+    <Around side={hasSide && side}>
       <PageHead
         title={
           <span className="yours-title">

@@ -524,3 +524,31 @@ test('whoever writes on after a no finds what there is already, and the no is ov
   await expect(page.getByRole('alert')).toContainText('The disk of this Mac is full.')
   await expectSent(page, ['create', 'tracker', false], ['create', 'tracker labels', false])
 })
+
+test('another project after a no: the no is over, and the search is back', async ({ page }) => {
+  await openYours(page, 'quick', { words: 'tracker', save: 'refused' })
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('The disk of this Mac is full.')
+  await expect(page.getByRole('option')).toHaveCount(0)
+  await button(page, 'Claims and status Project').click()
+  await page.getByRole('option', { name: 'First page' }).click()
+  await expect(button(page, 'First page Project')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('')
+  await expect(page.getByRole('option', { name: /TST-/ })).not.toHaveCount(0)
+})
+
+test('nor a line that had the mark once, before other words were typed', async ({ page }) => {
+  await openYours(page, 'quick', { words: 'tracker' })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(option(page, /TST-34/)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.type('x')
+  await page.keyboard.press('Backspace')
+  await expect(words(page)).toHaveValue('tracker')
+  await expect(page.locator('[aria-selected=true]')).toHaveCount(0)
+  await page.clock.runFor(1_000)
+  // The arrow was meant for the first line, and that goes.
+  await atOnce(page, ['lose', 'TST-21'], 'ArrowDown', 'Enter')
+  await expect(option(page, /TST-34/)).toHaveAttribute('aria-selected', 'true')
+  await expectSent(page)
+})

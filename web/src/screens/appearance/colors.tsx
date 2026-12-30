@@ -17,6 +17,7 @@ import { changed, type Own } from '../../theme/derive.ts'
 import { fix } from '../../theme/fix.ts'
 import { themes, type Color } from '../../theme/palettes.ts'
 import type { Side, WholeLook } from '../yours/made-of.ts'
+import { useNotSaved } from '../yours/not-saved.ts'
 import { fixedWords, looked, troubled, wells } from './readable.ts'
 import { baseOf, colorsOf, other, ownOf, withOwn } from './wear.ts'
 
@@ -190,6 +191,9 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
     onPick(asHex(to), false)
   }
   const { isOff, whileOff, why } = useOff(off)
+  /** What was typed as a number and not sent yet. If the page goes while the field has the focus, nobody hears of it. */
+  const typed = useRef('')
+  useNotSaved(() => (typed.current.toLowerCase() === value ? null : { words: typed.current, why: off === undefined ? 'You went on before Enter.' : `${off}.` }))
   const done = (to: Picked) => {
     // What was typed when the server went away comes when the field is left. Then it waits, as a color that is moved.
     onPick(asHex(to), !isOff)
@@ -213,7 +217,13 @@ function Picker({ name, value, says, onPick, off }: PickerProps) {
           <ColorThumb className="looks-thumb" />
         </SliderTrack>
       </ColorSlider>
-      <div className="looks-number">
+      <div
+        className="looks-number"
+        onInput={({ target }) => { if (target instanceof HTMLInputElement) typed.current = target.value }}
+        // Both send it, or show the old one again.
+        onBlur={() => { typed.current = '' }}
+        onKeyDownCapture={({ key }) => { if (key === 'Enter') typed.current = '' }}
+      >
         <span className="looks-swatch" style={{ background: value }} />
         <ColorField
           aria-label="The number of the color"

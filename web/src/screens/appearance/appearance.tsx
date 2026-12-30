@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { Icon } from '../../icons/icon.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { changed } from '../../theme/derive.ts'
 import { themes } from '../../theme/palettes.ts'
 import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
@@ -13,6 +14,7 @@ import { Fonts, type BadFont } from './fonts.tsx'
 import { IconsAndRows } from './icons.tsx'
 import { LooksList, SaveLook } from './looks-list.tsx'
 import { Preview } from './preview.tsx'
+import { useNotSaved } from '../yours/not-saved.ts'
 import { useWayBack } from './way-back.ts'
 import { chooseSaved, lostBy, nameOfLook, ownOf, saidLost, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
@@ -40,7 +42,7 @@ export interface AppearanceProps {
   /** What the look is from now on. `on`: the saved one that it comes from. */
   onLook: (look: WholeLook, on: number | null) => void
   /** This page is left with a color that was picked, while the server is away. Keep it, and do it to the look as
-      that is once the server answers again. */
+      that is once the server answers again. It goes to the theme that it was picked for. */
   onLater: (change: (look: WholeLook) => WholeLook) => void
   /** With both sides. `then`: once the server has it, and not before. */
   onSave: (name: string, look: WholeLook, then: () => void) => void
@@ -59,8 +61,13 @@ export interface AppearanceProps {
 
 const none: readonly BadFont[] = []
 const nameOfTheme = (theme: string) => themes.find(({ id }) => id === theme)?.name ?? 'this theme'
-const withMoved = (look: WholeLook, all: readonly Moved[]) => all.reduce((now, { side, color, hex }) => withOwn(now, side, changed(ownOf(now, side), color, hex)), look)
-const noneMoved: readonly Moved[] = []
+/** `theme`: the one that it was picked for, once it waits for the server. Until then it is for the one that is on. */
+type Waiting = Moved & { theme?: string }
+const withMoved = (look: WholeLook, all: readonly Waiting[]) => all.reduce((now, { side, color, hex, theme = look.theme }) => {
+  const its = { ...now, theme }
+  return { ...withOwn(its, side, changed(ownOf(its, side), color, hex)), theme: look.theme }
+}, look)
+const noneMoved: readonly Waiting[] = []
 
 /** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
@@ -79,13 +86,15 @@ export function Appearance(props: AppearanceProps) {
     setSeen({ look: props.look, saving })
     if (seen.look !== props.look || saving === 'failed') setDraft(null)
   }
+  // The server is away. Another window can put on another theme until it is back, and has its own colors there.
+  if (off !== undefined && moved.some(({ theme }) => theme === undefined)) setMoved(moved.map((one) => ({ theme: look.theme, ...one })))
   const set = (next: WholeLook, from: number | null = on) => {
     setDraft({ look: next, on: from })
     setMoved(noneMoved)
     props.onLook(next, from)
   }
   const move = (next: Moved) => {
-    const others = moved.filter(({ side: on, color }) => color !== next.color || on !== next.side)
+    const others = moved.filter(({ side: on, color, theme = look.theme }) => color !== next.color || on !== next.side || theme !== look.theme)
     // Another color begins: the one before is done.
     if (others.length > 0 && off === undefined) {
       set(look)
@@ -107,7 +116,10 @@ export function Appearance(props: AppearanceProps) {
   const leave = useEffectEvent(() => {
     if (moved.length > 0) {
       if (off === undefined) props.onLook(look, on)
-      else props.onLater((its) => withMoved(its, moved))
+      else {
+        props.onLater((its) => withMoved(its, moved))
+        toast({ text: `Your ${moved.length === 1 ? 'color is' : 'colors are'} saved once Nonlinear answers.`, icon: 'brush' })
+      }
     }
     props.onWear(null)
   })
@@ -122,6 +134,10 @@ export function Appearance(props: AppearanceProps) {
     const { look: to, on: from } = change(now.current)
     set(to, from)
   }, off)
+  /** The name for a new look, and the one that was sent last. */
+  const [newName, setNewName] = useState('')
+  const sentName = useRef<string | null>(null)
+  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You went on before the look was saved.' : `${off}.` }))
   const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)
@@ -153,11 +169,14 @@ export function Appearance(props: AppearanceProps) {
   }
   const save = (
     <SaveLook
+      name={newName}
+      onType={setNewName}
       taken={[...saved, ...themes].map((one) => one.name)}
       isSaving={props.isSaving ?? false}
       refused={props.saveRefused}
       off={off}
       onSave={(called, then) => {
+        sentName.current = called
         props.onSave(called, withBothSides(look), then)
       }}
     />

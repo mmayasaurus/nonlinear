@@ -917,7 +917,9 @@ test('a name for a look that somebody writes when the server goes away stays whe
   await expect(name).toHaveValue('Ink on paper')
   await page.mouse.click(5, 400)
   await expect(page.getByRole('dialog', { name: 'Your saved looks' })).toHaveCount(0)
-  await expect(page.getByRole('status').filter({ hasText: '“Ink on paper” wasn’t saved' })).toBeVisible()
+  const why = page.getByRole('status').filter({ hasText: '“Ink on paper” wasn’t saved' })
+  await expect(why).toContainText('“Paper and ink” keeps its name. Not while Nonlinear doesn’t answer.')
+  await expect(why).not.toContainText('before Enter')
   await expectSent(page)
 })
 
@@ -1021,4 +1023,149 @@ test('two colors that wait for the server are both kept, and go out together', a
   await page.clock.runFor(1_000)
   await expect.poll(async () => (await lastOwn(page))?.light).toEqual({ prog: gold, acc: '#0a7a3c' })
   expect(await looks(page)).toHaveLength(1)
+})
+
+const waits = (page: Page) => page.getByRole('status').filter({ hasText: 'Your color is saved once Nonlinear answers.' })
+/** Another window puts on another theme, which has an accent of its own. */
+const indigo = { theme: 'indigo', own: { indigo: { light: { acc: '#aa3300' }, dark: {} } } }
+
+for (const where of ['the page is left', 'the page stays open']) {
+  test(`a color that waits stays with its theme, whatever another window puts on: ${where}`, async ({ page }) => {
+    await openYours(page, 'look', { theme: 'fleece' })
+    await page.clock.pauseAt(STILL)
+    await color(page).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => wears(page, 'acc')).not.toBe('#2e4a86')
+    const mine = await wears(page, 'acc')
+    await others(page, 'away', true)
+    if (where === 'the page is left') {
+      await others(page, 'leave')
+      await expect(waits(page)).toBeVisible()
+    }
+    await others(page, 'look', indigo)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'indigo-light')
+    await expect.poll(() => wears(page, 'acc')).toBe('#aa3300')
+    await others(page, 'away', false)
+    await page.clock.runFor(1_000)
+    await expect.poll(() => lastLook(page)).toMatchObject({ theme: 'indigo', own: { fleece: { light: { acc: mine }, dark: {} }, indigo: { light: { acc: '#aa3300' } } } })
+    await expect.poll(() => wears(page, 'acc')).toBe('#aa3300')
+    expect(await looks(page)).toHaveLength(1)
+  })
+}
+
+test('nothing is said of a color on leaving while the server answers, or if none waits', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await others(page, 'away', true)
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+test('a saved look that was put on since stays as it is when something before it is undone', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await typeColor(page, '#0a7a3c')
+  await page.getByRole('radio', { name: 'Icons and rows' }).click()
+  await page.getByRole('radio', { name: 'Tight' }).click()
+  await page.getByRole('radio', { name: 'Theme and colors' }).click()
+  await page.clock.pauseAt(STILL)
+  await pick(page, 'Rainy Sunday')
+  await expect(button(page, 'Undo')).toBeVisible()
+  await pick(page, 'Night shift')
+  await button(page, 'Undo').click()
+  await expect.poll(() => lastLook(page)).toMatchObject({ theme: 'indigo', rows: 'roomy', own: { fleece: { light: { acc: '#0a7a3c' } } } })
+  await expect(button(page, 'Night shift, your look')).toBeVisible()
+})
+
+test('nor of a word that is no color, once its field was left', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  const field = picker(page).getByRole('textbox')
+  await field.fill('violet')
+  await page.getByText('Every theme has a light and a dark side.').click()
+  await expect(field).toHaveValue(/#2e4a86/i)
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+const notSaved = (page: Page, words: string) => page.getByRole('status').filter({ hasText: `“${words}” wasn’t saved` })
+
+test('a number of a color that was typed and not sent is named when the page is left', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await picker(page).getByRole('textbox').fill('#0a7a3c')
+  await others(page, 'leave')
+  await expect(notSaved(page, '#0a7a3c')).toContainText('You went on before Enter.')
+  await expectSent(page)
+})
+
+test('and nothing is said of one that was sent, or that was no color', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece' })
+  await typeColor(page, '#0a7a3c')
+  const field = picker(page).getByRole('textbox')
+  await field.fill('violet')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveValue(/#0a7a3c/i)
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+test('the name of a look that nobody saved is named when the page is left, with the true reason', async ({ page }) => {
+  for (const isAway of [false, true]) {
+    await openYours(page, 'look', { theme: 'fleece' })
+    await button(page, 'Save this look…').click()
+    await page.getByRole('textbox', { name: 'Name of the look' }).fill('Violet')
+    // Closing the window only closes it: the name is still there.
+    await page.keyboard.press('Escape')
+    if (isAway) await others(page, 'away', true)
+    await others(page, 'leave')
+    await expect(notSaved(page, 'Violet')).toContainText(isAway ? 'Not while Nonlinear doesn’t answer.' : 'You went on before the look was saved.')
+  }
+})
+
+test('nothing is said of the name of a look that is on its way', async ({ page }) => {
+  await openYours(page, 'look', { theme: 'fleece', save: 'saving' })
+  await button(page, 'Save this look…').click()
+  await page.getByRole('textbox', { name: 'Name of the look' }).fill('Violet')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => saves(page)).toBe(1)
+  await others(page, 'leave')
+  await expect(page.getByText('Another page')).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+test('in a small window the name of a look stays when the list around it closes', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await openYours(page, 'look', { look: 'rainy' })
+  await button(page, 'Rainy Sunday, your look').click()
+  await button(page, 'Save this look…').click()
+  const name = page.getByRole('textbox', { name: 'Name of the look' })
+  await name.fill('Violet')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.mouse.move(5, 5)
+  await button(page, 'Rainy Sunday, your look').click()
+  await button(page, 'Save this look…').click()
+  await expect(name).toHaveValue('Violet')
+})
+
+test('the button of the font that the list is about looks chosen', async ({ page }) => {
+  await openYours(page, 'look', { part: 'fonts' })
+  const ground = (name: RegExp) => button(page, name).evaluate((one) => getComputedStyle(one).backgroundColor)
+  await button(page, /^Font for headings/).click()
+  await page.mouse.move(5, 5)
+  await expect.poll(async () => (await ground(/^Font for headings/)) === (await ground(/^Font for buttons/))).toBe(false)
+  expect(await ground(/^Font for docs/)).toBe(await ground(/^Font for buttons/))
+})
+
+test('a look that goes while somebody gives it another name is said to be gone', async ({ page }) => {
+  await openYours(page, 'look', { look: 'rainy' })
+  const why = page.getByRole('status').filter({ hasText: '“Ink on paper” wasn’t saved' })
+  await button(page, 'Rainy Sunday, your look').click()
+  await button(page, 'More about Paper and ink').click()
+  await page.getByRole('menuitem', { name: 'Change its name' }).click()
+  await page.getByRole('textbox', { name: 'Another name for Paper and ink' }).fill('Ink on paper')
+  await others(page, 'dropLook', 2)
+  await expect(why).toContainText('“Paper and ink” isn’t there any more.')
 })
