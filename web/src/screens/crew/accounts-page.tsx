@@ -49,13 +49,28 @@ export interface AccountsPageProps {
   onRename?: ((account: AccountView) => void) | undefined
   /** Asks before taking an account out of Nonlinear. */
   onRemove?: ((account: AccountView) => void) | undefined
+  /** Optional API keys section rendered below the plan accounts in the same scrollable column. */
+  keys?: ReactNode
   off?: string | undefined
 }
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, off,
+  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, keys, off,
 }: AccountsPageProps) {
+  const plansEmpty = (
+    <div className="crew-empty">
+      {askedAt === null ? (
+        <Empty icon="key" title="Asking your AI programs">
+          Each one says itself how it is signed in. That can take a few seconds.
+        </Empty>
+      ) : (
+        <Empty icon="key" title="No account yet">
+          Add the first account, and sign in with the program itself.
+        </Empty>
+      )}
+    </div>
+  )
   return (
     <CrewScreen
       page="accounts"
@@ -64,41 +79,62 @@ export function AccountsPage({
         ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new account">Go on writing</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={offToWrite(off)}>Add an account</Button>}
     >
-      {accounts.length === 0 ? (
-        <div className="crew-empty">
-          {askedAt === null ? (
-            <Empty icon="key" title="Asking your AI programs">
-              Each one says itself how it is signed in. That can take a few seconds.
-            </Empty>
-          ) : (
-            <Empty icon="key" title="No account yet">
-              Add the first account, and sign in with the program itself.
-            </Empty>
-          )}
-        </div>
+      {keys === undefined ? (
+        accounts.length === 0 ? plansEmpty : (
+          <Settings
+            label="AI accounts"
+            place="accounts"
+            intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
+            foot={
+              <span className="settings-asked">
+                {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
+                <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+              </span>
+            }
+          >
+            <AccountLines
+              accounts={accounts}
+              signingIn={signingIn}
+              off={off}
+              onSignIn={onSignIn}
+              onNeverMind={onNeverMind}
+              isAsking={isAsking}
+              onAskAgain={onAskAgain}
+              manage={{ crew, writing, onRename, onRemove }}
+            />
+          </Settings>
+        )
       ) : (
-        <Settings
-          label="AI accounts"
-          place="accounts"
-          intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
-          foot={
-            <span className="settings-asked">
-              {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
-              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
-            </span>
-          }
-        >
-          <AccountLines
-            accounts={accounts}
-            signingIn={signingIn}
-            off={off}
-            onSignIn={onSignIn}
-            onNeverMind={onNeverMind}
-            isAsking={isAsking}
-            onAskAgain={onAskAgain}
-            manage={{ crew, writing, onRename, onRemove }}
-          />
-        </Settings>
+        <div className="settings" data-place="accounts">
+          <div>
+            {accounts.length === 0 ? plansEmpty : (
+              <>
+                <p className="settings-intro">
+                  Your agents run on these. You sign in with each program itself. Nonlinear never sees your password.
+                </p>
+                <ul className="settings-list" aria-label="AI accounts">
+                  <AccountLines
+                    accounts={accounts}
+                    signingIn={signingIn}
+                    off={off}
+                    onSignIn={onSignIn}
+                    onNeverMind={onNeverMind}
+                    isAsking={isAsking}
+                    onAskAgain={onAskAgain}
+                    manage={{ crew, writing, onRename, onRemove }}
+                  />
+                </ul>
+                <div className="settings-foot">
+                  <span className="settings-asked">
+                    {askedAt === null ? 'Not asked yet.' : <span>Asked <HeardAt at={askedAt} />.</span>}
+                    <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Ask again</Button>
+                  </span>
+                </div>
+              </>
+            )}
+            {keys}
+          </div>
+        </div>
       )}
     </CrewScreen>
   )

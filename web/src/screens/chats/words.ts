@@ -7,9 +7,11 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { ChatSetting } from '../../wire/ChatSetting.ts'
 import type { KnownLimits } from '../../wire/KnownLimits.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import { programs } from '../crew/words.ts'
+import { keyLabelOf } from '../keys/chat-keys.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 
 /** An AI account, and what its program said last about its plan. `null`: nothing yet. */
@@ -23,7 +25,9 @@ export interface ChatAccount {
 const isSamePlace = (one: ChatPlace, two: ChatPlace) =>
   'mac' in one
     ? 'mac' in two && one.mac.model === two.mac.model
-    : 'account' in two && one.account.program === two.account.program && one.account.account === two.account.account
+    : 'key' in one
+      ? 'key' in two && one.key.id === two.key.id
+      : 'account' in two && one.account.program === two.account.program && one.account.account === two.account.account
 
 /** The model of a chat in the server's list. Nothing if it isn't there any more. */
 export function modelOf({ place, model }: Pick<ChatRow, 'place' | 'model'>, models: readonly ModelView[]): ModelView | undefined {
@@ -36,17 +40,19 @@ export function accountOf(place: ChatPlace, accounts: readonly ChatAccount[]): C
   return accounts.find((one) => one.account.program === program && one.account.id === account)
 }
 
-/** "Claude, account 1", "On this Mac", or the name of a computer. */
-export function placeName(place: ChatPlace, accounts: readonly ChatAccount[], runs?: RunsAt): string {
+/** "Claude, account 1", "On this Mac", an API key's name, or the name of a computer. */
+export function placeName(place: ChatPlace, accounts: readonly ChatAccount[], runs?: RunsAt, keys?: readonly KeyRow[]): string {
   if (runs?.is === 'on_computer') return runs.computer
   if (runs?.is === 'at_company') return runs.company
   if ('mac' in place) return 'On this Mac'
+  if ('key' in place) return keyLabelOf(place, keys)
   return accountOf(place, accounts)?.account.label ?? programs[place.account.program].name
 }
 
-/** A cloud for a model at a company, a Mac for one that runs here, a link for another computer. */
+/** A cloud for a model at a company, a key for an API key, a Mac for one that runs here, a link for another computer. */
 export function placeIcon(place: ChatPlace, runs?: RunsAt): { name: IconName; color: 'acc' | 'mut' } {
   if (runs?.is === 'on_computer') return { name: 'link', color: 'acc' }
+  if ('key' in place) return { name: 'key', color: 'acc' }
   if (runs?.is === 'at_company' || !('mac' in place)) return { name: 'cloud', color: 'mut' }
   return { name: 'mac', color: 'acc' }
 }
@@ -67,6 +73,7 @@ const MAY_COST = 'May cost money.'
     said so: a program that runs here can pass them on. Then it may cost money as well. An account
     is always on a plan: the server starts no chat on another one. */
 export function whereItRuns(place: ChatPlace, runs?: RunsAt): WhereItRuns {
+  if ('key' in place) return { runs: 'Uses an API key.', costs: 'Costs real money.', isMoney: true }
   if (!runs) return 'mac' in place ? { runs: 'Runs on this Mac.', costs: MAY_COST, isMoney: true } : { costs: 'Counts toward your plan.', isMoney: false }
   switch (runs.is) {
     case 'shut_in':
@@ -110,6 +117,7 @@ export const LITTLE = 10
     have the same models. */
 export function whereKey({ id, place }: ModelView, accounts: readonly ChatAccount[], more: MoreOfModels): string {
   if ('account' in place) return place.account.program
+  if ('key' in place) return `key ${String(place.key.id)}`
   const runs = more[id]?.runs
   return ownKey(placeName(place, accounts, runs), whereItRuns(place, runs).costs)
 }
@@ -160,6 +168,7 @@ export function inPicker(
   }
   for (const model of models) {
     const { place } = model
+    if ('key' in place) continue
     if ('account' in place) {
       const id = accountKey(place.account.program, place.account.account)
       if (off.some((one) => one.id === id)) continue

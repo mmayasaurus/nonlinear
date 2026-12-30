@@ -10,6 +10,7 @@ import type { Op } from '../../wire/Op.ts'
 import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
 import type { WhichAccount } from '../../wire/WhichAccount.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { LiveKeysSection } from '../keys/live-keys.tsx'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
 import { AccountRemove } from './account-remove.tsx'
@@ -79,7 +80,12 @@ export function LiveAccounts() {
   if (!answer && problem !== undefined) {
     return (
       <CrewScreen page="accounts">
-        <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
+        <div className="settings" data-place="accounts">
+          <div>
+            <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
+            <LiveKeysSection />
+          </div>
+        </div>
       </CrewScreen>
     )
   }
@@ -102,6 +108,7 @@ export function LiveAccounts() {
         onAskAgain={askNow}
         onRename={(account) => { setOpen({ what: 'rename', which: { program: account.program, id: account.id } }) }}
         onRemove={(account) => { setOpen({ what: 'remove', which: { program: account.program, id: account.id } }) }}
+        keys={<LiveKeysSection />}
       />
       {open?.what === 'add' && <Adding accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
       {open?.what === 'rename' && (

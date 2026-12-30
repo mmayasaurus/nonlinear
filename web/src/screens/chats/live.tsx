@@ -10,7 +10,9 @@ import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { EngineView } from '../../wire/EngineView.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { KnownAllowances } from '../../wire/KnownAllowances.ts'
 import type { KnownLimits } from '../../wire/KnownLimits.ts'
 import type { MacModelView } from '../../wire/MacModelView.ts'
@@ -19,6 +21,8 @@ import type { Op } from '../../wire/Op.ts'
 import type { CommandGroup } from '../command/commands.tsx'
 import { useSignIns } from '../crew/sign-ins.ts'
 import { useLook, useSettled } from '../find/look.ts'
+import { priceLookupKey, type KeyModelPriceInfo, type KeyModelPrices } from '../keys/chat-keys.ts'
+import { LiveAddKeyDialog, LiveKeyModelsDialog, useCompanyKeys } from '../keys/live-keys.tsx'
 import { fileLine } from '../new/kept.ts'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
@@ -119,6 +123,7 @@ function knownLimitsOf(known: KnownAllowances | null): KnownLimits | null {
 }
 
 function useSharedChatsData() {
+  const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
   const { answer: modelsAnswer } = useAnswer(MODELS_OP, BY_MODELS)
@@ -126,7 +131,44 @@ function useSharedChatsData() {
   const { answer: limitsAnswer } = useAnswer(LIMITS_OP, BY_LIMITS)
   const { answer: macModelsAnswer } = useAnswer(MAC_MODELS_OP, BY_MAC)
   const { answer: macEnginesAnswer } = useAnswer(MAC_ENGINES_OP, BY_MAC)
+  const { answer: companyKeys } = useCompanyKeys()
   const { signIn } = useSignIns(accountsAnswer?.accounts)
+
+  // Read cached model prices (local only, no network) for saved keys so the picker shows prices.
+  const [keyPrices, setKeyPrices] = useState<KeyModelPrices>(() => new Map())
+  const savedKeyIds = useMemo(
+    () => (companyKeys?.keys ?? []).filter(({ state }) => state === 'saved').map(({ id }) => id),
+    [companyKeys],
+  )
+  const savedKeyStamp = savedKeyIds.join(',')
+  useEffect(() => {
+    if (savedKeyIds.length === 0) {
+      setKeyPrices(new Map())
+      return
+    }
+    let cancelled = false
+    Promise.all(
+      savedKeyIds.map((id) =>
+        store
+          .call({ window: { key_models: { id, refresh: false } } })
+          .then((res) => ({ id, models: res.models }))
+          .catch(() => ({ id, models: [] })),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return
+        const next = new Map<string, KeyModelPriceInfo>()
+        for (const { id, models: list } of results) {
+          for (const one of list) next.set(priceLookupKey(id, one.name), { price: one.price, is_from: one.is_from })
+        }
+        setKeyPrices(next)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, savedKeyStamp])
 
   const models = modelsAnswer ?? EMPTY_MODELS
   const accounts = useMemo<ChatAccount[]>(() => {
@@ -174,14 +216,21 @@ function useSharedChatsData() {
     [accountsAnswer, signIn, accountsHref, go],
   )
 
+  const onManageKeys = useCallback(() => {
+    if (accountsHref !== undefined) go.to(accountsHref)
+  }, [accountsHref, go])
+
   return {
     models,
     accounts,
+    companyKeys,
+    keyPrices,
     more,
     startTookByModel,
     accountsHref,
     isLoading: modelsAnswer === undefined || accountsAnswer === undefined,
     onSignIn,
+    onManageKeys,
   }
 }
 
@@ -428,6 +477,11 @@ interface LiveChatProps {
   fallback?: ChatRow | undefined
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
+  accountsHref?: string | undefined
+  onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onManageKeys?: (() => void) | undefined
   more: MoreOfModels
   startTookByModel: ReadonlyMap<number, number>
   off: string | undefined
@@ -444,7 +498,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, fallback, models, accounts, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, fallback, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -677,6 +731,11 @@ function LiveChat({ chat, fallback, models, accounts, more, startTookByModel, of
       page={page}
       models={models}
       accounts={accounts}
+      companyKeys={companyKeys}
+      keyPrices={keyPrices}
+      accountsHref={accountsHref}
+      onBrowseKeyModels={onBrowseKeyModels}
+      onManageKeys={onManageKeys}
       more={more}
       moreOfChat={moreOfChat}
       writing={writing}
@@ -698,7 +757,12 @@ export function ChatsScreen() {
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
   const { answer: listAnswer } = useAnswer(LIST_OP, BY_CHATS)
-  const { models, accounts, more, startTookByModel, accountsHref, isLoading, onSignIn } = useSharedChatsData()
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, isLoading, onSignIn, onManageKeys } = useSharedChatsData()
+  const [addingKey, setAddingKey] = useState(false)
+  const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
+  const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
+    setBrowsingKey({ row, onPicked })
+  }, [])
 
   // Newly created chats appear in `list` right away so `ManyChats` can open and focus them without waiting.
   const [pendingNew, setPendingNew] = useState<{ data: number; rows: Readonly<Record<number, ChatRow>> }>({
@@ -747,11 +811,14 @@ export function ChatsScreen() {
   const trash = isBuilt('/trash') ? addressOf('/trash') : '/trash'
 
   return (
+    <>
     <ManyChats
       ref={many}
       list={list}
       models={models}
       accounts={accounts}
+      companyKeys={companyKeys}
+      keyPrices={keyPrices}
       more={more}
       kept={kept}
       starting={starting}
@@ -760,6 +827,9 @@ export function ChatsScreen() {
       noSearch={noSearch}
       onSearch={setTyped}
       onSignIn={onSignIn}
+      onAddKey={() => { setAddingKey(true) }}
+      onBrowseKeyModels={browseKeyModels}
+      onManageKeys={onManageKeys}
       trash={trash}
       accountsHref={accountsHref}
       isLoading={isLoading}
@@ -795,6 +865,11 @@ export function ChatsScreen() {
           fallback={pendingNew.rows[chat]}
           models={models}
           accounts={accounts}
+          companyKeys={companyKeys}
+          keyPrices={keyPrices}
+          accountsHref={accountsHref}
+          onBrowseKeyModels={browseKeyModels}
+          onManageKeys={onManageKeys}
           more={more}
           startTookByModel={startTookByModel}
           off={off}
@@ -810,6 +885,22 @@ export function ChatsScreen() {
         />
       )}
     </ManyChats>
+    {addingKey && <LiveAddKeyDialog data={companyKeys} onClose={() => { setAddingKey(false) }} />}
+    {browsingKey && (
+      <LiveKeyModelsDialog
+        key={browsingKey.row.id}
+        row={browsingKey.row}
+        company={companyKeys?.companies.find((one) => one.id === browsingKey.row.settings.company)}
+        pickVerb="Use model"
+        onPicked={(picked) => {
+          const done = browsingKey.onPicked
+          setBrowsingKey(null)
+          done(picked)
+        }}
+        onClose={() => { setBrowsingKey(null) }}
+      />
+    )}
+    </>
   )
 }
 
@@ -819,7 +910,11 @@ export function OwnChatScreen({ words }: ScreenProps) {
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { models, accounts, more, startTookByModel, onSignIn } = useSharedChatsData()
+  const { models, accounts, companyKeys, keyPrices, more, startTookByModel, accountsHref, onSignIn, onManageKeys } = useSharedChatsData()
+  const [browsingKey, setBrowsingKey] = useState<{ row: KeyRow; onPicked: (model: ModelView) => void } | null>(null)
+  const browseKeyModels = useCallback((row: KeyRow, onPicked: (model: ModelView) => void) => {
+    setBrowsingKey({ row, onPicked })
+  }, [])
   const raw = words['chat'] ?? ''
   const valid = /^[1-9]\d{0,15}$/.test(raw)
   const chat = valid ? Number(raw) : 0
@@ -850,6 +945,11 @@ export function OwnChatScreen({ words }: ScreenProps) {
             chat={chat}
             models={models}
             accounts={accounts}
+            companyKeys={companyKeys}
+            keyPrices={keyPrices}
+            accountsHref={accountsHref}
+            onBrowseKeyModels={browseKeyModels}
+            onManageKeys={onManageKeys}
             more={more}
             startTookByModel={startTookByModel}
             off={off}
@@ -858,6 +958,20 @@ export function OwnChatScreen({ words }: ScreenProps) {
           />
         )}
       </OwnWindow>
+      {browsingKey && (
+        <LiveKeyModelsDialog
+          key={browsingKey.row.id}
+          row={browsingKey.row}
+          company={companyKeys?.companies.find((one) => one.id === browsingKey.row.settings.company)}
+          pickVerb="Use model"
+          onPicked={(picked) => {
+            const done = browsingKey.onPicked
+            setBrowsingKey(null)
+            done(picked)
+          }}
+          onClose={() => { setBrowsingKey(null) }}
+        />
+      )}
     </>
   )
 }

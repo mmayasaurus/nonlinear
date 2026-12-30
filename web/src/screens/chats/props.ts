@@ -3,9 +3,12 @@ import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { Writing } from '../issue/props.ts'
+import type { KeyModelPrices } from '../keys/chat-keys.ts'
 import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
 import type { ChatAccount } from './words.ts'
 
@@ -91,6 +94,11 @@ export interface ChatProps {
   page: ChatPage
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
+  accountsHref?: string | undefined
+  onBrowseKeyModels?: ((row: KeyRow, then: (model: ModelView) => void) => void) | undefined
+  onManageKeys?: (() => void) | undefined
   more?: MoreOfModels | undefined
   moreOfChat?: MoreOfChat | undefined
   writing: ChatWriting

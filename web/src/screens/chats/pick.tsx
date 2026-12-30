@@ -19,8 +19,11 @@ import { lineOf } from '../../parts/press.ts'
 import { Refused } from '../../parts/refused.tsx'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
+import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
+import { keyPickerSection, type KeyModelPrices } from '../keys/chat-keys.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
@@ -33,10 +36,14 @@ import './settings.css'
 interface PickProps {
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
+  keyPrices?: KeyModelPrices | undefined
   more?: MoreOfModels | undefined
   /** The chat that was used last, or the one that this is about. Its model is marked at first. */
   last?: Pick<ChatRow, 'place' | 'model'> | undefined
   onSignIn: (place: ChatPlace) => void
+  onBrowseKeyModels?: ((row: KeyRow) => void) | undefined
+  onManageKeys?: (() => void) | undefined
   onClose: () => void
   returnTo?: ReturnTo
   isPending?: boolean
@@ -203,17 +210,37 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ models, accounts, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed)
-  const lines = [...groups.flatMap((group) => group.models.map(keyOf)), ...offs.map(({ id }) => id)]
+  const keySection = keyPickerSection(models, companyKeys, keyPrices, typed)
+  const hasKeyItems = keySection.models.length > 0 || keySection.browse.length > 0
+  const lines = [
+    ...groups.flatMap((group) => group.models.map(keyOf)),
+    ...keySection.models.map(({ model: one }) => keyOf(one)),
+    ...keySection.browse.map(({ id }) => id),
+    ...offs.map(({ id }) => id),
+    ...keySection.off.map(({ id }) => id),
+  ]
+  const nonKeyModels = groups.flatMap((group) => group.models)
   const before = last && modelOf(last, models)
-  const wanted = beginsOn && groups.flatMap((group) => group.models).find(beginsOn)
-  const first = wanted ? keyOf(wanted) : typed === '' && before && lines.includes(keyOf(before)) ? keyOf(before) : lines[0]
+  // Never default to an API key: only pick a plan or local model automatically.
+  const beforeIsSafe = before !== undefined && !('key' in before.place)
+  const wanted = beginsOn && nonKeyModels.find(beginsOn)
+  const first = wanted
+    ? keyOf(wanted)
+    : typed === '' && beforeIsSafe && lines.includes(keyOf(before))
+      ? keyOf(before)
+      : nonKeyModels[0]
+        ? keyOf(nonKeyModels[0])
+        : undefined
   const marked = went !== null && lines.includes(went) ? went : first
   const model = models.find((one) => keyOf(one) === marked)
+  const keyModelInfo = keySection.models.find(({ model: one }) => keyOf(one) === marked)
+  const browseItem = keySection.browse.find(({ id }) => id === marked)
   const offAccount = offs.find(({ id }) => id === marked)
+  const offKey = keySection.off.find(({ id }) => id === marked)
   const offNow = off ?? (model && whyNot?.(model))
   const virtual = useVirtualLines(typed, lines, true)
 
@@ -224,7 +251,9 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
   const act = (isTab: boolean) => {
     if (offNow !== undefined || isPending) return
     if (model) onPick(model, isTab)
+    else if (browseItem) onBrowseKeyModels?.(browseItem.row)
     else if (offAccount) signIn(offAccount)
+    else if (offKey) onManageKeys?.()
   }
   return (
     <div
@@ -276,7 +305,9 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
-                {models.length + accounts.length === 0 ? 'There is no model yet. Sign in to an AI account under Crew and accounts.' : <>No model is found for “<Words>{typed}</Words>”.</>}
+                {models.length + accounts.length + (companyKeys?.keys.filter(({ state }) => state !== 'removed').length ?? 0) === 0
+                  ? 'There is no model yet. Sign in to an AI account or add an API key under AI accounts.'
+                  : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
             ) : (
               <Reached>
@@ -287,7 +318,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                 className="pop-lines pick-lines"
                 autoFocus
                 selectionMode="single"
-                disallowEmptySelection
+                disallowEmptySelection={marked !== undefined}
                 selectedKeys={marked === undefined ? [] : [marked]}
                 onSelectionChange={(chosen) => {
                   const [key] = chosen === 'all' ? [] : chosen
@@ -305,7 +336,41 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                     ))}
                   </ListBoxSection>
                 ))}
-                {offs.length > 0 && (
+                {hasKeyItems && (
+                  <ListBoxSection key="api-keys" id="api-keys">
+                    <Header className="chat-pick-group">
+                      <strong>API keys</strong>
+                      <span data-little="true">Costs real money</span>
+                    </Header>
+                    {keySection.models.map(({ model: one, keyName, priceText }) => (
+                      <Line
+                        key={one.id}
+                        model={one}
+                        notes={[one.id === before?.id && lastIs, keyName, noteOf ? noteOf(one) : priceText]}
+                        runs={undefined}
+                      />
+                    ))}
+                    {keySection.browse.map(({ id, row, companyName }) => (
+                      <ListBoxItem
+                        key={id}
+                        id={id}
+                        data-key={id}
+                        className="chat-pick-line"
+                        textValue={`Choose or type a model for ${row.settings.name}, ${companyName}`}
+                        onPress={() => {
+                          if (off === undefined) onBrowseKeyModels?.(row)
+                        }}
+                      >
+                        <Icon name="key" size={17} color="acc" />
+                        <span className="pick-name">
+                          Choose or type a model for <Words>{row.settings.name}</Words>…
+                        </span>
+                        <span className="pick-note"><Words>{companyName}</Words></span>
+                      </ListBoxItem>
+                    ))}
+                  </ListBoxSection>
+                )}
+                {(offs.length > 0 || keySection.off.length > 0) && (
                   <ListBoxSection key="off" id="off" aria-label="Not to be used now" className="pick-offs">
                     {offs.map((one) => (
                       <ListBoxItem
@@ -324,6 +389,25 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
                         {whyWords[one.why].does !== undefined && <span className="pick-sign-in">{whyWords[one.why].does}</span>}
                       </ListBoxItem>
                     ))}
+                    {keySection.off.map((one) => {
+                      const stateWords = one.why === 'paused' ? 'Paused after restore' : 'Waiting for key'
+                      return (
+                        <ListBoxItem
+                          key={one.id}
+                          id={one.id}
+                          data-key={one.id}
+                          className="chat-pick-line pick-off"
+                          textValue={`${one.row.settings.name}. ${stateWords}. Open AI accounts`}
+                          onPress={() => {
+                            if (off === undefined) onManageKeys?.()
+                          }}
+                        >
+                          <span className="pick-name"><Words>{one.row.settings.name}</Words></span>
+                          <span className="pick-state">{stateWords}</span>
+                          {onManageKeys && <span className="pick-sign-in">Open AI accounts…</span>}
+                        </ListBoxItem>
+                      )
+                    })}
                   </ListBoxSection>
                 )}
               </ListBox>
@@ -334,22 +418,50 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
           {/* Outside of the search, or its lists would take themselves for the one below the line. */}
           <div className="pick-right">
             {above}
-            {model && (
+            {model ? (
               <>
                 <div className="pick-where">
                   <Icon {...placeIcon(model.place, more[model.id]?.runs)} size={16} />
                   <div>
                     <Where place={model.place} runs={more[model.id]?.runs} />
-                    {model.note !== null && <p><Words>{model.note}</Words></p>}
+                    {keyModelInfo && (
+                      <p>
+                        <Words>{keyModelInfo.keyName}</Words>
+                        {keyModelInfo.companyName !== '' && <> · <Words>{keyModelInfo.companyName}</Words></>}
+                        {' · '}<Words>{keyModelInfo.priceText}</Words>
+                      </p>
+                    )}
+                    {!keyModelInfo && model.note !== null && <p><Words>{model.note}</Words></p>}
                   </div>
                 </div>
                 <span className="pick-room" />
                 {settings?.(model, more[model.id])}
               </>
+            ) : browseItem ? (
+              <>
+                <div className="pick-where">
+                  <Icon name="key" color="acc" size={16} />
+                  <div>
+                    <strong><Words>{browseItem.row.settings.name}</Words></strong>
+                    <p>
+                      <Words>{browseItem.companyName}</Words> · <span className="costs-money">Costs real money.</span> Browse available models or type any model ID.
+                    </p>
+                  </div>
+                </div>
+                <span className="pick-room" />
+              </>
+            ) : (
+              <span className="pick-room" />
             )}
             <Refused what="Not started.">{refused}</Refused>
-            <Button look="primary" off={offNow} isDisabled={!model} isPending={isPending} onPress={() => { act(false) }}>
-              <Words>{model ? verb(model) : 'Choose a model'}</Words>
+            <Button
+              look="primary"
+              off={offNow}
+              isDisabled={!model && !browseItem}
+              isPending={isPending}
+              onPress={() => { act(false) }}
+            >
+              <Words>{model ? verb(model) : browseItem ? 'Choose a model…' : 'Choose a model'}</Words>
             </Button>
             {keys && (
               <p className="pick-keys">

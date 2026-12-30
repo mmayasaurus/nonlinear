@@ -32,6 +32,11 @@ export const crewSearch: Readonly<Record<CrewPageId, SettingsPageMeta & { behind
         words: ['refresh', 'check', 'status', 'signed in'],
         ifMissing: 'There is no account to ask yet.',
       },
+      {
+        id: 'api-keys',
+        name: 'API keys',
+        words: ['add a key', 'spending limit', 'models', 'custom service', 'keychain'],
+      },
     ],
   },
   hooks: {

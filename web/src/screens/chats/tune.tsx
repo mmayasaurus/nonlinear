@@ -12,6 +12,7 @@ import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { LimitView } from '../../wire/LimitView.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
@@ -55,6 +56,7 @@ interface TuneProps {
   /** Nothing if the server doesn't list this model any more. */
   model: ModelView | undefined
   accounts: readonly ChatAccount[]
+  companyKeys?: CompanyKeys | undefined
   more: MoreOfModel | undefined
   writing: Drafting
   saving: ChatSaving
@@ -123,7 +125,7 @@ export function Tune(props: TuneProps) {
 
 type SheetProps = TuneProps & { hasDraft: boolean; textButton: Ref<HTMLButtonElement>; onText: () => void }
 
-function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
+function Sheet({ page, tuner, model, accounts, companyKeys, more, saving, does, onOther, onFine, textButton, onText, hasDraft }: SheetProps) {
   const { chat } = page
   const { tuning, instructions, refused, change, begin } = tuner
   const { free, money } = byMoney(model, more)
@@ -136,7 +138,7 @@ function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFi
       <div className="tune-top">
         <Button icon={<Icon name={icon} size={15} color={color} />} onPress={onOther}>
           <span>
-            <strong><Words>{chat.model}</Words></strong> · <Words>{placeName(chat.place, accounts, more?.runs)}</Words>
+            <strong><Words>{chat.model}</Words></strong> · <Words>{placeName(chat.place, accounts, more?.runs, companyKeys?.keys)}</Words>
             <span className="unseen">. Choose another model</span>
           </span>
           <Icon name="chevron" size={12} />

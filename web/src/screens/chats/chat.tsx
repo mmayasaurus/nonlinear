@@ -17,6 +17,7 @@ import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
+import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { Fine } from './fine.tsx'
 import { useFollowing } from './following.ts'
 import { plainWords } from './heard.ts'
@@ -48,7 +49,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
+function One({ page, models, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -67,7 +68,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   // The field comes once the menu has given the focus back.
   const begun = useRef('')
   const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
-  const place = 'mac' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs) : undefined
+  const place = 'mac' in chat.place || 'key' in chat.place || about?.runs ? placeName(chat.place, accounts, about?.runs, companyKeys?.keys) : undefined
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
@@ -205,7 +206,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={off}>
               <Trouble
-                {...{ page, accounts, model, moreOfChat, saving, does }}
+                {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
                 more={about}
                 onOther={() => { setOpens('goes_on') }}
@@ -228,12 +229,12 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={whyNoSending(page, about)}
+          notNow={whyNoSending(page, about, companyKeys)}
           noPictures={about?.pictures === false}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
           tune={
             <Tune
-              {...{ page, tuner, model, accounts, writing, saving, does }}
+              {...{ page, tuner, model, accounts, companyKeys, writing, saving, does }}
               more={about}
               isOpen={opens === 'tune'}
               onOpen={(isOpen) => { setOpens((now) => (isOpen ? 'tune' : now === 'tune' ? null : now)) }}
@@ -243,7 +244,11 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           }
           foot={
             <>
-              <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
+              {'key' in chat.place ? (
+                <KeyChatFoot place={chat.place} said={page.said} companyKeys={companyKeys} />
+              ) : (
+                <Where talks place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : undefined} />
+              )}
               {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}
             </>
           }
@@ -266,12 +271,26 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, more }}
+          {...{ models, accounts, companyKeys, keyPrices, more }}
           off={off ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(words, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}
           isChosen={chosen !== undefined}
           onSignIn={does.onSignIn}
+          onBrowseKeyModels={
+            onBrowseKeyModels
+              ? (row) => {
+                  const currentOpen = opens
+                  setOpens(null)
+                  onBrowseKeyModels(row, (one) => {
+                    if (currentOpen === 'goes_on') other.want(one)
+                    else if (currentOpen === 'too') does.onAskToo?.(one, null, () => undefined)
+                    else does.onAskToo?.(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+                  })
+                }
+              : undefined
+          }
+          onManageKeys={onManageKeys}
           onPick={(one) => {
             if (opens === 'goes_on') other.want(one)
             else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)

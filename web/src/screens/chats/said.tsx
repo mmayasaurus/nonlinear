@@ -9,6 +9,7 @@ import { toast } from '../../parts/toast.tsx'
 import type { ChatFile } from '../../wire/ChatFile.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { plainSize } from '../files/kinds.ts'
+import { ReplyBill } from '../keys/chat-spend.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
@@ -49,6 +50,7 @@ export const Said = memo(function Said({ one, model, waitsFor, isLast, pictureOf
       <span className="unseen"><Words>{name}</Words>:</span>
       <Answer text={words} isComing={state === 'coming'} />
       {state !== 'coming' && words !== '' && <Copy text={words} />}
+      {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>
   )

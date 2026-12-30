@@ -12,6 +12,7 @@ import { firstAccount, toSend } from '../crew/agent-draft.ts'
 import { Adding, useLiveAccounts } from '../crew/live-accounts.tsx'
 import { useAskedOnReturn } from '../crew/live-asks.ts'
 import { useLook } from '../find/look.ts'
+import { LiveAddKeyDialog, useCompanyKeys } from '../keys/live-keys.tsx'
 import { useNonLink } from '../preferences/non-link.ts'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
@@ -333,13 +334,16 @@ function Agent({ accounts, problem, onNext, ...shared }: Shared & { accounts: re
 function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'agent' }) {
   const store = useStore()
   const { answer, problem, off, addOff, signingIn, signIn, neverMind, askNow, isAsking } = useLiveAccounts()
+  const { answer: companyKeys } = useCompanyKeys()
   const writing = useDrafts('crew')
   const [adding, setAdding] = useState(false)
+  const [addingKey, setAddingKey] = useState(false)
   const accounts = answer?.accounts
+  const hasKey = (companyKeys?.keys ?? []).some(({ state }) => state === 'saved')
   if (step === 'agent') {
     let left = shared.left
     if (accounts) {
-      if (firstAccount(accounts)) left = left.filter((id) => id !== 'accounts')
+      if (firstAccount(accounts) || hasKey) left = left.filter((id) => id !== 'accounts')
       else if (!firstToTry(accounts) && !left.includes('accounts')) left = [...left, 'accounts']
     }
     return <Agent {...shared} left={left} onNext={onNext} accounts={accounts} problem={problem} />
@@ -354,12 +358,14 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
         off={off}
         addOff={addOff}
         isWriting={isWritingAnAccount(writing.drafts)}
+        hasKey={hasKey}
         signingIn={signingIn}
         onAskAgain={askNow}
         isAsking={isAsking}
         onSignIn={signIn}
         onNeverMind={neverMind}
         onAdd={() => { setAdding(true) }}
+        onUseKey={() => { setAddingKey(true) }}
         onGo={() => { onNext('accounts', 'agent') }}
         onLater={() => {
           leaveForLater(store, 'accounts')
@@ -367,6 +373,7 @@ function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'ag
         }}
       />
       {adding && <Adding accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
+      {addingKey && <LiveAddKeyDialog data={companyKeys} onClose={() => { setAddingKey(false) }} />}
     </>
   )
 }

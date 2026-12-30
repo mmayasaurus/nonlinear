@@ -19,6 +19,7 @@ import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
 import type { CommentView } from '../wire/CommentView.ts'
+import type { CompanyKeys } from '../wire/CompanyKeys.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
@@ -38,6 +39,7 @@ import type { NamedIn } from '../wire/NamedIn.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { KeyModels } from '../wire/KeyModels.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
@@ -190,6 +192,13 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
+  company_keys: CompanyKeys
+  save_company_key: number
+  ask_company_key: string | null
+  forget_company_key: null
+  all_keys_limit: null
+  key_models: KeyModels
+  pick_key_model: ModelView
   chats: ChatAnswers
   rows: RowsPage
   basics: Basics
@@ -380,6 +389,13 @@ const ownerKinds = {
 } as const satisfies Record<Name<OwnerOp>, Kind>
 
 const windowKinds = {
+  company_keys: 'looks',
+  save_company_key: 'once',
+  ask_company_key: 'once',
+  forget_company_key: 'once',
+  all_keys_limit: 'once',
+  key_models: 'looks',
+  pick_key_model: 'once',
   chats: {
     models: 'looks',
     list: 'looks',
@@ -517,7 +533,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_company_key', 'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -526,6 +542,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'ask_company_key', 'forget_company_key', 'key_models',
   'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',

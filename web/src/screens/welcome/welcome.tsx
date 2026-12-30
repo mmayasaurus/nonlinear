@@ -220,6 +220,8 @@ interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signing
   accounts: readonly AccountView[] | undefined
   addOff?: string | undefined
   isWriting?: boolean
+  hasKey?: boolean
+  onUseKey?: (() => void) | undefined
   onGo: () => void
   onLater: () => void
 }
@@ -231,7 +233,7 @@ export function firstToTry(accounts: readonly AccountView[]) {
   return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
 }
 
-export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
+export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, hasKey = false, onUseKey, ...rest }: StartAccountsProps) {
   const list = useNextLine()
   const text = accounts === undefined ? 'Your agents run on these.'
     : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
@@ -242,7 +244,7 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
       at={3}
       title="Your AI accounts"
       text={text}
-      go={accounts && firstToTry(accounts) ? 'Continue' : undefined}
+      go={(accounts && firstToTry(accounts)) || hasKey ? 'Continue' : undefined}
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
       {accounts && accounts.length > 0 && (
@@ -262,6 +264,9 @@ export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind,
       )}
       <div className="start-add">
         <Button look="quiet" onPress={onAdd} off={offToWrite(addOff)}>{isWriting ? 'Go on writing' : 'Add another account…'}</Button>
+        {onUseKey && (
+          <Button look="text" onPress={onUseKey} off={offToWrite(rest.off)}>Use an API key instead</Button>
+        )}
       </div>
     </Step>
   )
