@@ -963,3 +963,94 @@ test('when the second of three queued template saves is refused, the third still
   await expect(page.locator('.template-title')).not.toContainText('Not saved.')
   await expect(shape(page)).toContainText('The priority wasn’t changed.')
 })
+
+test('two sub-issue removals in a row become one protected Undo message that brings both back in their places', async ({ page }) => {
+  await openStill(page)
+  await button(page, /^Sub-issues: /).press('Enter')
+  await page.getByRole('textbox', { name: 'Sub-issues' }).fill('First\nWrite the test first\nThird')
+  await page.keyboard.press('Meta+Enter')
+  await answered(page)
+  expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2', 'Third 0'])
+
+  // Remove the first sub-issue, then remove the third while the Undo message is still up.
+  await button(page, /^Sub-issues: /).press('Enter')
+  await page.getByRole('textbox', { name: 'Sub-issues' }).fill('Write the test first\nThird')
+  await page.keyboard.press('Meta+Enter')
+  await answered(page)
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page)).toContainText('The sub-issue “First” is gone from “Found on the way”')
+
+  await button(page, /^Sub-issues: /).press('Enter')
+  await page.getByRole('textbox', { name: 'Sub-issues' }).fill('Write the test first')
+  await page.keyboard.press('Meta+Enter')
+  await answered(page)
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page)).toContainText('The sub-issues “First” and “Third” are gone from “Found on the way”')
+
+  // Past the five-second mark, unrelated messages cannot push out the only way back.
+  await page.clock.runFor(5_500)
+  for (let i = 0; i < 3; i++) await meanwhile(page, 'other-toast')
+  await expect(messages(page).filter({ hasText: 'The sub-issues “First” and “Third” are gone from “Found on the way”' })).toHaveCount(1)
+
+  await button(page, 'Undo').press('Enter')
+  await answered(page)
+  expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2', 'Third 0'])
+  await expect(button(page, 'Sub-issues: First, Write the test first, Third')).toBeVisible()
+})
+
+test('a text answer that isn’t a real calendar date counts as missing when the question becomes a date, and stays shown', async ({ page }) => {
+  await openStill(page, 'FormFill')
+  await did(page).fill('2026-02-30')
+  await expect(create(page)).toBeEnabled()
+  await meanwhile(page, 'text-to-date')
+  await answered(page)
+  await expect(inForm(page)).toContainText('1 answer is still missing')
+  await expect(inForm(page).getByText('Still missing', { exact: true })).toHaveCount(1)
+  await expect(create(page)).toBeDisabled()
+  const pick = button(page, 'What did you do just before? Pick a day')
+  await expect(pick).toHaveText('Pick a day')
+  await expect(lost(page)).toContainText('an answer to “What did you do just before?”')
+  await expect(lost(page).locator('.were-writing-words')).toHaveText('2026-02-30')
+
+  // Picking a real day enables Create while keeping the invalid text in sight until thrown away.
+  await pick.press('Enter')
+  await answered(page)
+  await page.keyboard.type('yesterday')
+  await answered(page)
+  await page.keyboard.press('Enter')
+  await answered(page)
+  await expect(create(page)).toBeEnabled()
+  await expect(lost(page).locator('.were-writing-words')).toHaveText('2026-02-30')
+  await create(page).press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveText([JSON.stringify({
+    create: {
+      template: 5,
+      answers: {
+        'What went wrong?': 'The board jumps to the top when I drop a card.',
+        'What did you do just before?': '2026-12-15',
+        'Where was it?': 'Board',
+        'How often?': 'Every time',
+      },
+      files: 0,
+    },
+  })])
+})
+
+test('filing one form leaves another form’s own identical answer intact', async ({ page }) => {
+  await openStill(page, 'FormFill')
+  await did(page).fill('A long story')
+  await toForm(page, 'An idea')
+  const wrong = page.getByRole('textbox', { name: /^What went wrong/ })
+  // Write the same answer directly in "An idea" so both forms hold their own copy of it.
+  await wrong.fill('Temp')
+  await wrong.fill('The board jumps to the top when I drop a card.')
+  await create(page).press('Enter')
+  await answered(page)
+  await expect(page.locator('.veil')).toHaveCount(0)
+  await button(page, 'Open the form').click()
+  await answered(page)
+  await expect(inForm(page)).toBeVisible()
+  await expect(did(page)).toHaveValue('A long story')
+  await expect(wrong).toHaveValue('The board jumps to the top when I drop a card.')
+})

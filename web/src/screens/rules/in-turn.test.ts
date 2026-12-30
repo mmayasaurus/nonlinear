@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { saveInTurn } from './in-turn.ts'
+import { saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import type { RuleDraft } from './made-of.ts'
 
 const draft = (name: string, more: Partial<RuleDraft> = {}): RuleDraft => ({ id: null, name, only_if: [], then: [], before: null, from: null, ...more })
@@ -136,4 +136,41 @@ test('three queued saves of a new rule never create a second rule when the secon
   expect(asked[2]?.draft).toMatchObject({ id: 7, name: 'C', before: null, from: { name: 'A' } })
   asked[2]?.yes(7)
   await expect(third).resolves.toBe(7)
+})
+
+function slowHandOns() {
+  const asked: { count: number; from: number; yes: () => void; no: () => void }[] = []
+  const save = (count: number, from: number) => new Promise<void>((yes, no) => {
+    asked.push({ count, from, yes, no: () => { no(new Error('No.')) } })
+  })
+  return { asked, save }
+}
+
+test('hand-on saves wait in turn, rebase after a refusal, and still catch an outside change', async () => {
+  const { asked, save } = slowHandOns()
+  // 3 -> 4 -> 5: first is refused, so second starts from 3 instead of 4.
+  const first = saveHandOnsInTurn('rules-1 hand on', 4, 3, save).catch(() => 'no')
+  const second = saveHandOnsInTurn('rules-1 hand on', 5, 3, save)
+  const third = saveHandOnsInTurn('rules-1 hand on', 6, 3, save)
+  await turn()
+  expect(asked.map(({ count, from }) => [count, from])).toEqual([[4, 3]])
+  asked[0]?.no()
+  await expect(first).resolves.toBe('no')
+  await turn()
+  expect(asked.map(({ count, from }) => [count, from])).toEqual([[4, 3], [5, 3]])
+  asked[1]?.yes()
+  await second
+  await turn()
+  // 5 succeeded, so 6 goes on from 5; a duplicate of 6 is skipped.
+  expect(asked.map(({ count, from }) => [count, from])).toEqual([[4, 3], [5, 3], [6, 5]])
+  const dup = saveHandOnsInTurn('rules-1 hand on', 6, 3, save)
+  // A stale draft whose `from` was never part of this line keeps its own `from`.
+  const stale = saveHandOnsInTurn('rules-1 hand on', 8, 2, save)
+  asked[2]?.yes()
+  await third
+  await dup
+  await turn()
+  expect(asked.map(({ count, from }) => [count, from])).toEqual([[4, 3], [5, 3], [6, 5], [8, 2]])
+  asked[3]?.yes()
+  await stale
 })

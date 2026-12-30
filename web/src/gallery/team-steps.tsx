@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
+import { toast } from '../parts/toast.tsx'
 import type { Effect, RuleDraft, RuleView, Tried } from '../screens/rules/made-of.ts'
 import { NEW, textOf, textOfDraft, wordsOf } from '../screens/rules/draft.ts'
 import { Rules } from '../screens/rules/rules.tsx'
@@ -248,6 +249,9 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
     'open-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== (open ?? 1)))
     },
+    'other-toast': () => {
+      toast({ text: 'Something else' })
+    },
   })
   if (isElsewhere) return elsewhere
   return (
@@ -295,7 +299,7 @@ function FormNow({ answers }: { answers: Answers }) {
   const [refused, setRefused] = useState<string>()
   const { store, isElsewhere, off } = useMade(() => undefined)
   /** How somebody else changed the open form meanwhile. */
-  const [altered, setAltered] = useState<'question-gone' | 'some-of-gone' | 'some-of-fewer' | 'some-of-to-one' | 'one-of-fewer'>()
+  const [altered, setAltered] = useState<'question-gone' | 'some-of-gone' | 'some-of-fewer' | 'some-of-to-one' | 'one-of-fewer' | 'text-to-date'>()
   useAgent({
     'question-gone': () => {
       setAltered('question-gone')
@@ -312,6 +316,9 @@ function FormNow({ answers }: { answers: Answers }) {
     'one-of-fewer': () => {
       setAltered('one-of-fewer')
     },
+    'text-to-date': () => {
+      setAltered('text-to-date')
+    },
     'some-of-back': () => {
       setAltered(undefined)
     },
@@ -326,6 +333,7 @@ function FormNow({ answers }: { answers: Answers }) {
       if (altered === 'some-of-fewer' && one.name === 'Who is it for?') return [{ ...one, kind: { some_of: ['Me', 'My agents'] } }]
       if (altered === 'some-of-to-one' && one.name === 'Who is it for?') return [{ ...one, kind: { one_of: ['Me', 'My agents'] } }]
       if (altered === 'one-of-fewer' && one.name === 'Where was it?') return [{ ...one, kind: { one_of: ['List', 'An issue', 'Somewhere else'] } }]
+      if (altered === 'text-to-date' && one.name === 'What did you do just before?') return [{ ...one, kind: 'date' }]
       return [one]
     }),
   }
@@ -348,7 +356,7 @@ function FormNow({ answers }: { answers: Answers }) {
               () => {
                 setCreating(false)
                 setOpen(false)
-                setDraft((now) => draftLeft(now, { answers: its, files }) ?? { ...now, answers: [], files: [] })
+                setDraft((now) => draftLeft(now, { template, answers: its, files }) ?? { ...now, answers: [], files: [] })
               },
               (why: unknown) => {
                 setCreating(false)

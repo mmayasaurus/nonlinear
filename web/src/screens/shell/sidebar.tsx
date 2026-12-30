@@ -417,51 +417,71 @@ export function AgentsOnShift({
         })
       }}
     >
-      {agents.map((agent) => {
-        const link = {
-          href: agent.href,
-          tabStop: agent.id === tabId,
-          'data-agent-id': agent.id,
-          onFocus: () => {
-            wasInside.current = true
-            setFocusedId(agent.id)
-          },
-        }
-        if (isRow) return <li key={agent.id}><FaceOnShift agent={agent} link={link} /></li>
-        return (
+      {agents.map((agent) => (
         <li key={agent.id}>
-          <RovingLink {...link} className="set-side-agent">
-            <Portrait name={agent.name} face={agent.portrait} size={18} silent />
-            <span className="set-side-agent-name">
-              <Title lines={1}>{agent.name}</Title>
-            </span>
-            <span
-              className="set-side-agent-state"
-              data-loud={agent.loud || undefined}
-              style={{ color: `var(--${agent.color})` }}
-            >
-              {agent.state}
-            </span>
-          </RovingLink>
+          <AgentOnShift
+            agent={agent}
+            isRow={isRow}
+            tabStop={agent.id === tabId}
+            onFocus={() => {
+              wasInside.current = true
+              setFocusedId(agent.id)
+            }}
+          />
         </li>
-        )
-      })}
+      ))}
     </ul>
   )
 }
 
-/** One face in the row. The signs have the shapes that they have on the board, so that the color
-    isn't alone. */
-function FaceOnShift({ agent: { name, portrait, state, color }, link }: { agent: OnShiftAgent; link: Omit<ComponentProps<typeof RovingLink>, 'children'> }) {
+/** One agent on shift, as a line or as a face in a small window. Keeping the same `TooltipTrigger`
+    and `RovingLink` mounted in both layouts preserves keyboard focus across resizes. */
+function AgentOnShift({
+  agent: { id, href, name, portrait, state, color, loud },
+  isRow,
+  tabStop,
+  onFocus,
+}: {
+  agent: OnShiftAgent
+  isRow: boolean
+  tabStop: boolean
+  onFocus: () => void
+}) {
   const words = `${name}: ${state}`
+  const [tip, setTip] = useState(false)
+  if (!isRow && tip) setTip(false)
   return (
-    <TooltipTrigger delay={250} closeDelay={0}>
-      <RovingLink {...link} className="side-face" aria-label={words}>
-        <Portrait name={name} face={portrait} size={22} silent />
-        {color === 'ask' && <span className="side-face-sign"><Icon name="waiting" size={15} color="ask" /></span>}
-        {color === 'stuck' && <span className="side-face-sign"><StatusMark kind="stuck" size={14} silent /></span>}
+    <TooltipTrigger isDisabled={!isRow} isOpen={isRow && tip} onOpenChange={setTip} delay={250} closeDelay={0}>
+      <RovingLink
+        href={href}
+        tabStop={tabStop}
+        data-agent-id={id}
+        onFocus={onFocus}
+        className={isRow ? 'side-face' : 'set-side-agent'}
+        {...(isRow && { 'aria-label': words })}
+      >
+        <Portrait name={name} face={portrait} size={isRow ? 22 : 18} silent />
+        {isRow ? (
+          <>
+            {color === 'ask' && <span className="side-face-sign"><Icon name="waiting" size={15} color="ask" /></span>}
+            {color === 'stuck' && <span className="side-face-sign"><StatusMark kind="stuck" size={14} silent /></span>}
+          </>
+        ) : (
+          <>
+            <span className="set-side-agent-name">
+              <Title lines={1}>{name}</Title>
+            </span>
+            <span
+              className="set-side-agent-state"
+              data-loud={loud || undefined}
+              style={{ color: `var(--${color})` }}
+            >
+              {state}
+            </span>
+          </>
+        )}
       </RovingLink>
-      <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>
+      {isRow && <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>}
     </TooltipTrigger>
   )
 }

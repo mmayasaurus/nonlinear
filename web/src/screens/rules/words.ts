@@ -1,7 +1,7 @@
-import { labelName, priorityName } from '../../icons/marks.tsx'
+import { labelName, priorities, priorityName } from '../../icons/marks.tsx'
 import type { Known } from '../issues/view.ts'
 import { whoName } from '../issues/words.tsx'
-import type { Effect, RuleBy, RuleCondition, RuleDraft, RuleValue, RuleView } from './made-of.ts'
+import { conditionKinds, type Effect, type RuleBy, type RuleCondition, type RuleDraft, type RuleValue, type RuleView } from './made-of.ts'
 
 /** Words of a sentence. What somebody chose stands out in it. */
 export interface Piece {
@@ -105,20 +105,50 @@ export function ruleSaid({ only_if: conditions, then: effects }: Pick<RuleView, 
 
 export const plainly = (pieces: readonly Piece[]) => pieces.map(({ text }) => text).join('')
 
-/** The group that somebody who files belongs to: an agent by name is an agent. */
-const groupOf = (value: RuleValue) => (typeof value === 'string' && value.startsWith('crew ') ? 'agents' : value)
+/** Any agent not named in either rule. */
+const OTHER_AGENT = Symbol('other agent')
 
-/** Whether one issue can be meant by both. An issue has one type, one project, one priority and
-    one area, and one who filed it, but several labels. */
+/** Whether an atomic filer (`'owner'`, `'outside'`, a named `'crew …'`, or another agent) matches a
+    `filed_by` value. */
+function matchesFiler(filer: string | typeof OTHER_AGENT, value: RuleValue): boolean {
+  if (value === 'agents') return filer !== 'owner' && filer !== 'outside'
+  return filer === value
+}
+
+/** Whether one issue can satisfy every non-empty condition on the same field `by`. */
+function canHoldTogether(by: RuleBy, conditions: readonly RuleCondition[]): boolean {
+  if (by === 'priority') {
+    return priorities.some((level) => conditions.every(({ is, any }) => any.includes(level) === is))
+  }
+  if (by === 'filed_by') {
+    const filers: (string | typeof OTHER_AGENT)[] = [
+      'owner',
+      'outside',
+      OTHER_AGENT,
+      ...new Set(conditions.flatMap(({ any }) => any).filter((value): value is string => typeof value === 'string' && value.startsWith('crew '))),
+    ]
+    return filers.some((filer) => conditions.every(({ is, any }) => any.some((value) => matchesFiler(filer, value)) === is))
+  }
+  const forbidden = new Set(conditions.filter(({ is }) => !is).flatMap(({ any }) => any))
+  const pos = conditions.filter(({ is }) => is)
+  if (by === 'label') {
+    const emptyWorks = pos.every(({ any }) => any.includes(null)) && !forbidden.has(null)
+    const someWorks = pos.every(({ any }) => any.some((value) => value !== null && !forbidden.has(value)))
+    return emptyWorks || someWorks
+  }
+  const [first, ...rest] = pos
+  if (!first) return true
+  return first.any.some((value) => !forbidden.has(value) && rest.every(({ any }) => any.includes(value)))
+}
+
+/** Whether one issue can be meant by both. An issue has one type, one project, one priority,
+    one area and one who filed it, and any number of labels. */
 function canBothHold(one: RuleView['only_if'], other: RuleView['only_if']): boolean {
-  return one.every((a) =>
-    other.every((b) => {
-      if (a.by !== b.by || a.by === 'label' || !a.is || !b.is || a.any.length === 0 || b.any.length === 0) return true
-      if (a.any.some((value) => b.any.includes(value))) return true
-      // "An agent" and one of them by name can be the same, and two names can't.
-      return a.by === 'filed_by' && (a.any.includes('agents') || b.any.includes('agents')) && a.any.some((value) => b.any.some((its) => groupOf(value) === groupOf(its)))
-    }),
-  )
+  const all = [...one, ...other].filter(({ any }) => any.length > 0)
+  return conditionKinds.every((by) => {
+    const its = all.filter((condition) => condition.by === by)
+    return its.length === 0 || canHoldTogether(by, its)
+  })
 }
 
 /** Those that stand above it, in their order. */

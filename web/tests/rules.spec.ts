@@ -1163,3 +1163,90 @@ test('a no to saving an open rule is said in a toast if that rule disappears whi
   await expect(messages(page)).toContainText('Your change of “Mine” wasn’t saved.')
   await expect(messages(page)).toContainText('This rule isn’t there any more.')
 })
+
+test('two hand-on saves in a row wait in turn, and after a no to the first the second still succeeds from the old value', async ({ page }) => {
+  await openStill(page)
+  await button(page, /^More options/).press('Enter')
+  const field = page.getByRole('textbox', { name: 'How many teams may hand it on' })
+  await expect(field).toHaveValue('3')
+  await meanwhile(page, 'holds')
+  await field.fill('4')
+  await field.press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveCount(1)
+  await field.fill('5')
+  await field.press('Enter')
+  await answered(page)
+  // The second waits for the first rather than sending immediately with unconfirmed `from: 4`.
+  await expect(sent(page)).toHaveCount(1)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await page.clock.runFor(10)
+  await meanwhile(page, 'works')
+  await answered(page)
+  await answered(page)
+  await expect(sent(page)).toHaveText([JSON.stringify({ hand_ons: 4 }), JSON.stringify({ hand_ons: 5 })])
+  await expect(field).toHaveValue('5')
+  await expect(page.locator('.more-options')).not.toContainText('Not changed.')
+  await expect(messages(page)).toHaveCount(0)
+})
+
+test('opposite “is” and “is not” conditions do not trigger a false clash warning', async ({ page }) => {
+  await openStill(page)
+  await button(page, 'Add a rule').press('Enter')
+  await answered(page)
+  const closeMenus = async () => {
+    while (await page.locator('.pop:not([data-exiting])').count() > 0) {
+      await page.keyboard.press('Escape')
+      await answered(page)
+    }
+    await expect(page.locator('.pop')).toHaveCount(0)
+  }
+  const pick = async (part: string, kind: string, what: string) => {
+    await dialog(page).getByRole('group', { name: part, exact: true }).getByRole('button', { name: 'Add' }).press('Enter')
+    await page.getByRole('menuitem', { name: kind }).press('ArrowRight')
+    await answered(page)
+    const one = page.getByRole(part === 'If' ? 'menuitemcheckbox' : 'menuitemradio', { name: what, exact: true })
+    if (await page.locator('.pop input:focus').count() > 0) {
+      await page.keyboard.type(what)
+      await answered(page)
+      await expect(one).toBeVisible()
+      await page.keyboard.press('Enter')
+    } else await one.press('Enter')
+    await answered(page)
+    await closeMenus()
+  }
+
+  // Setting Priority Urgent clashes with "Database work" (label is Database -> priority High).
+  await pick('Then', 'Priority', 'Urgent')
+  await expect(dialog(page)).toContainText('“Database work” sets the priority, too')
+  await pick('If', 'Label', 'Database')
+  await expect(dialog(page)).toContainText('“Database work” sets the priority, too')
+  await dialog(page).getByRole('button', { name: 'Label is Database' }).press('Enter')
+  await answered(page)
+  await page.getByRole('radio', { name: 'is not', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await expect(dialog(page)).not.toContainText('sets the priority, too')
+
+  // Switching to Status To do against "Texts can wait" (type is docs -> Backlog):
+  // "Type is not docs" cannot clash, while "Type is not bug" still can.
+  await button(page, 'Take Label away').press('Enter')
+  await button(page, 'Take Priority away').press('Enter')
+  await pick('Then', 'Status', 'To do')
+  await expect(dialog(page)).toContainText('“Texts can wait” says where it goes, too')
+  await pick('If', 'Type', 'docs')
+  await dialog(page).getByRole('button', { name: 'Type is docs' }).press('Enter')
+  await answered(page)
+  await page.getByRole('radio', { name: 'is not', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await expect(dialog(page)).not.toContainText('says where it goes, too')
+  await dialog(page).getByRole('button', { name: 'Type is not docs' }).press('Enter')
+  await answered(page)
+  await page.getByRole('menuitemcheckbox', { name: 'bug', exact: true }).press('Enter')
+  await page.getByRole('menuitemcheckbox', { name: 'docs', exact: true }).press('Enter')
+  await answered(page)
+  await closeMenus()
+  await expect(dialog(page)).toContainText('“Texts can wait” says where it goes, too')
+})
