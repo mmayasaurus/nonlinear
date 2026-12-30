@@ -98,7 +98,10 @@ test.describe('a yes closes only its own window', () => {
     await intoTrash(of, 'Dyed')
     await putIt(of)
     await held.isHeld()
-    await of.keyboard.press('Escape')
+    // The answer is held, and the page hears of the change all the same. Then the question is gone by itself, and
+    // an Esc would leave the settings.
+    await dialog(of).press('Escape', { timeout: 1_000 }).catch(() => undefined)
+    await expect(dialog(of)).toHaveCount(0)
     await intoTrash(of, 'Felted')
     held.go('on')
     await expect(line(of, 'Dyed')).toHaveCount(0)
