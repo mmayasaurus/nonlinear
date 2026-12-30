@@ -157,6 +157,9 @@ Read these before you change anything. The project owner is "the owner".
 From the day that the owner opens the finished app for the first time, the work on Nonlinear is in
 Nonlinear. The commands are in [the guide for agents](docs/guide/for-agents.md). What is different here:
 
+- If the owner asks whether Nonlinear is ready for the first real use, look at two things: the finished
+  app is in Applications, and `FROZEN` in `crates/core/src/shape.rs` has a line for each table file.
+  Without the second, a later version refuses their work. Then the answer is no.
 - Sign on in the worktree that you work in, then `non next`. Somebody's work that needs a check
   stands first there. Take that before anything new.
 - **The issue says how far a task is, and the plan that it names says how it is done.** Put the
