@@ -216,3 +216,21 @@ export async function twice(page: Page, gap: number) {
   await page.clock.runFor(gap)
   await press(page, gap <= DOUBLE ? 2 : 1)
 }
+
+/** Whether the page still draws. One that goes round without end never answers, and everything
+    that asks it would wait until the test is over. So this waits for five seconds at most. */
+export async function goesOn(page: Page): Promise<boolean> {
+  let limit: NodeJS.Timeout | undefined
+  const never = new Promise<false>((done) => {
+    limit = setTimeout(done, 5000, false)
+  })
+  const draws = page.evaluate(() => new Promise<true>((done) => {
+    requestAnimationFrame(() => {
+      done(true)
+    })
+  }))
+  // It is only asked for once. If the page is closed while it goes round, nobody needs the answer.
+  const isSo = await Promise.race([draws.catch(() => false), never])
+  clearTimeout(limit)
+  return isSo
+}

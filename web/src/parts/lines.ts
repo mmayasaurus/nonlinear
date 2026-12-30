@@ -196,6 +196,10 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       const line = key === undefined ? undefined : find(key)
       if (line) {
         wanted.current = null
+        // It can be the element that had the focus before, with another line in it by now. This
+        // time that line is meant. Or `onFocus` would give it back here, and the page would go
+        // round like that for good.
+        if (at.current && at.current.key !== key) at.current.had.one = null
         line.focus()
         line.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {

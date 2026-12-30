@@ -4,7 +4,7 @@ import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
+import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -2221,6 +2221,69 @@ for (const layout of ['list', 'board']) {
     await pictures(page)
     expect(await focused(page)).toBe(id)
     expect(await first(page).evaluate((one) => one.scrollTop)).toBe(0)
+  })
+}
+
+for (const layout of ['list', 'board']) {
+  test(`${layout}: whoever scrolls away from the focus just as React puts the lines into their order isn’t taken back`, async ({ page }) => {
+    await open(page, { layout, rows: '200' })
+    const list = page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+    await goDown(page, list, 0.8)
+    const id = await focused(page)
+    await list.evaluate((one) => {
+      const has = document.activeElement as HTMLElement
+      // While React moves elements it hears of no focus itself, and it leaves the lists where they are.
+      const hush = (event: Event) => { event.stopPropagation() }
+      const main = document.querySelector('main')
+      for (const what of ['focusin', 'focusout']) main?.addEventListener(what, hush)
+      one.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -5000 }))
+      one.scrollTop = 0
+      has.blur()
+      has.focus({ preventScroll: true })
+      for (const what of ['focusin', 'focusout']) main?.removeEventListener(what, hush)
+    })
+    await pictures(page)
+    expect(await focused(page)).toBe(id)
+    expect(await list.evaluate((one) => one.scrollTop)).toBe(0)
+  })
+}
+
+/** All issues of a list or a column, from the first to the last. It draws only what is in sight. */
+const inOrder = (list: Locator) =>
+  list.evaluate(async (one) => {
+    const all = new Map<number, string>()
+    for (let top = 0; top < one.scrollHeight; top += 300) {
+      one.scrollTop = top
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      for (const it of one.querySelectorAll<HTMLElement>('[data-issue]')) all.set(Number(it.getAttribute('aria-rowindex')), it.dataset['issue'] ?? '')
+    }
+    return [...all].sort(([a], [b]) => a - b).map(([, id]) => id)
+  })
+
+// The next one wasn't drawn yet, and gets the element of the one that had the focus.
+for (const [layout, at, many] of [['board', 0, 9], ['board', 5, 5], ['list', 5, 20]] as const) {
+  test(`${layout}: ${String(many)} issues go at once from number ${String(at + 1)} on, which has the focus: the page goes on, at the next one`, async ({ page }) => {
+    test.setTimeout(30_000)
+    // How many cards are drawn goes by this, and so does whose element the next one gets.
+    await page.setViewportSize({ width: 1194, height: 826 })
+    const list = page.locator(layout === 'list' ? '.issue-list' : '.issue-cards').first()
+    await open(page, { layout, rows: '200' })
+    const order = await inOrder(list)
+    await open(page, { layout, rows: '200' })
+    await list.locator('[data-issue]').first().focus()
+    for (let i = 0; i < at; i++) await page.keyboard.press('ArrowDown')
+    expect(await focused(page)).toBe(order[at])
+    await pictures(page)
+    // In a turn of its own: a page that goes round wouldn't answer here either.
+    await page.evaluate((go) => {
+      const { rows, give } = window.gallery
+      setTimeout(() => {
+        give({ rows: rows.filter(({ id }) => !go.includes(id)) })
+      })
+    }, order.slice(at, at + many))
+    expect(await goesOn(page), 'the page still draws').toBe(true)
+    await expect(row(page, order[at + many] ?? '')).toBeFocused()
+    await expect(row(page, order[at] ?? '')).toHaveCount(0)
   })
 }
 

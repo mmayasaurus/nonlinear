@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openGallery, openStill, until } from './gallery.ts'
+import { goesOn, openGallery, openStill, until } from './gallery.ts'
 
 // Lists that draw only what is in sight, and whose lines agents move while somebody uses the
 // keyboard there. The element of a line that goes is used again for another line, so it isn't
@@ -391,6 +391,38 @@ test('whoever takes a line away by hand goes on at once with the next one', asyn
   await isFocused(page, 'LIN-4')
   await page.keyboard.press('s')
   await until(page, () => expect(page.getByRole('menu', { name: 'For LIN-4' })).toBeVisible({ timeout: 100 }))
+})
+
+test('whoever takes away many lines at once by hand goes on at the next one, and the page goes on', async ({ page }) => {
+  test.setTimeout(30_000)
+  await open(page)
+  await line(page, 'LIN-1').focus()
+  for (let i = 1; i <= 8; i++) {
+    await page.keyboard.press('x')
+    if (i < 8) await page.keyboard.press('ArrowDown')
+  }
+  for (let i = 1; i < 8; i++) await page.keyboard.press('ArrowUp')
+  await expect(line(page, 'LIN-1')).toBeFocused()
+  await expect(page.getByText('8 chosen')).toBeVisible()
+  // The list draws a little more in the direction in which it was scrolled last. After a way up
+  // it draws just these eight. So the next one is new, and gets the element of the one with the focus.
+  await expect(async () => {
+    const drawn = await list(page, 'Open lines').evaluate(async (one) => {
+      for (const top of [30, 0]) {
+        one.scrollTop = top
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+      }
+      return [...one.querySelectorAll('.gallery-line')].map((it) => it.getAttribute('data-key')).sort()
+    })
+    expect(drawn).toEqual(Array.from({ length: 8 }, (_, i) => `LIN-${String(i + 1)}`))
+  }).toPass()
+  // In a turn of its own: a page that goes round wouldn't answer the key either.
+  await page.evaluate(() => {
+    setTimeout(() => document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true })))
+  })
+  expect(await goesOn(page), 'the page still draws').toBe(true)
+  await expect(line(page, 'LIN-9')).toBeFocused()
+  await expect(line(page, 'LIN-1')).toHaveCount(0)
 })
 
 test('somebody who is somewhere else isn’t called back', async ({ page }) => {
