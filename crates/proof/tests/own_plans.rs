@@ -680,6 +680,48 @@ fn what_comes_in_later_blocks_what_was_waiting_for_it_all_along() {
     assert!(again.trim().starts_with(NOTHING), "{again}");
 }
 
+/// The issue of another project can be somebody's just then, and nobody may change it.
+#[test]
+fn a_link_that_was_refused_is_tried_again_by_the_next_run() {
+    let (board, issues) = brought();
+    let row = "| 15/1 | Try what Windows does in another way | 1b/20, 1c/1 |";
+    board.changes("issues.md", "| 15/1 |", row);
+    let id = issues["15 1"]["id"].as_str().unwrap();
+    let other = Agent::new(&board.server, &board.place, "agent-b");
+    other.ok(&["sign-on"]);
+    other.ok(&["claim", id]);
+    let stays = format!("look     {id} stays as it is for now.");
+    for _ in 0..2 {
+        let said = board.brings(&[COPY]);
+        assert!(said.contains(&stays), "{said}");
+    }
+    other.ok(&["unclaim", id, "Somebody else can go on."]);
+    let said = board.brings(&[COPY]);
+    let now = board.issues();
+    let first = now["1c 1"]["id"].as_str().unwrap();
+    let waits = format!("changed  {id}  waits for {first} now");
+    assert!(said.contains(&waits), "{said}");
+    let blocked = now["15 1"]["blocked_by"].as_array().unwrap();
+    assert!(blocked.contains(&now["1c 1"]["id"]), "{blocked:?}");
+    let again = board.brings(&[COPY]);
+    assert!(again.trim().starts_with(NOTHING), "{again}");
+}
+
+#[test]
+fn an_issue_that_was_moved_to_another_team_is_named_and_not_added_again() {
+    let (board, issues) = brought();
+    assert_eq!(board.server.add_team("OTH").0, 200);
+    let id = issues["15 7"]["id"].as_str().unwrap();
+    board.owner(json!({ "owner": { "move_to_team": {
+        "ids": [id], "team": "OTH",
+    } } }));
+    let there = board.issues_of("OTH")["15 7"]["id"].clone();
+    let said = board.brings(&[WINDOWS]);
+    let names = format!("look     {} is in another team", there.as_str().unwrap());
+    assert!(said.contains(&names), "{said}");
+    assert!(said.contains("0 issues were added,"), "{said}");
+}
+
 #[test]
 fn an_edit_that_is_refused_ends_with_a_failure_and_the_rest_is_done() {
     let (board, issues) = brought();
