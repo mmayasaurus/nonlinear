@@ -184,7 +184,7 @@ fn words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-const HEADINGS: [&str; 9] = [
+const HEADINGS: [&str; 10] = [
     "## Issue",
     "## Done means",
     "## How to work here",
@@ -194,6 +194,7 @@ const HEADINGS: [&str; 9] = [
     "## Related",
     "## Nearby",
     "## Warnings",
+    "## Said in its room",
 ];
 
 // ---- Search ----

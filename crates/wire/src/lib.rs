@@ -20,6 +20,7 @@ mod process;
 mod pulls;
 mod quote;
 mod reads;
+mod rooms;
 mod rows;
 mod seen;
 mod server_file;
@@ -76,6 +77,7 @@ pub use quote::{
     quoted_from,
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
+pub use rooms::*;
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView,
     MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks,

@@ -173,12 +173,13 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    Rooms,
     /// Which pages were open lately, in `lately.json`.
     Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 15] = [
+    pub const ALL: [Part; 16] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -193,6 +194,7 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Rooms,
         Part::Lately,
     ];
 }

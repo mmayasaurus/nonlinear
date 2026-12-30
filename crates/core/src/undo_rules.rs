@@ -180,6 +180,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team", Err(NEW)),
     ("attach", Err(NEW)),
     ("comment", Err(NEW)),
+    (
+        "say",
+        Err("Someone may have read this message. Send a correction in the room."),
+    ),
+    ("read_room", Err(OWN)),
+    ("read_new", Err(OWN)),
+    ("seen_room", Err(OWN)),
+    ("list_room", Err(SETTING)),
     ("learn", Err(NEW)),
     ("resolve", Err(NEW)),
     // ---- Chats with AI models ----

@@ -100,6 +100,7 @@ mod replies;
 mod restore;
 mod retired;
 mod room;
+mod rooms;
 mod rows;
 mod runs;
 mod search;
@@ -189,6 +190,10 @@ pub use nonlinear_wire::{
 pub use nonlinear_wire::{
     InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
     WorthNotice,
+};
+pub use nonlinear_wire::{
+    Name, Named, NamedView, NoMore, RoomId, RoomLine, RoomPage, RoomReading, RoomView, RoomWait,
+    Said, SaidId, SaidView, Say,
 };
 // Who checks an agent's work. What it is asked for is `proof::What`.
 pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};

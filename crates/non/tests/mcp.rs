@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 27] = [
+const TOOLS: [&str; 30] = [
     "areas",
     "ask",
     "ask_answered",
@@ -54,7 +54,10 @@ const TOOLS: [&str; 27] = [
     "next",
     "projects",
     "prove",
+    "read",
     "resolve",
+    "rooms",
+    "say",
     "search",
     "sign_off",
     "sign_on",
@@ -91,8 +94,8 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let expected = [
-        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "search",
-        "brief", "ask_list", "Hook",
+        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "rooms",
+        "search", "brief", "ask_list", "Hook",
     ];
     assert_eq!(looks, expected);
 }
@@ -107,12 +110,18 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(size <= 512, "{size}");
     // The hints are for the program, and no agent reads them.
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
-    let read = listed.as_array().unwrap().iter().map(|tool| {
+    // Keep the existing budget and count the three room tools separately.
+    let (mut size, mut rooms) = (0, 0);
+    for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
-        read.to_string().chars().count()
-    });
-    let size: usize = read.sum();
+        let length = read.to_string().chars().count();
+        match tool["name"].as_str() {
+            Some("rooms" | "say" | "read") => rooms += length,
+            _ => size += length,
+        }
+    }
     assert!(size <= 10_500, "{size}");
+    assert!(rooms <= 900, "{rooms}");
 }
 
 #[test]

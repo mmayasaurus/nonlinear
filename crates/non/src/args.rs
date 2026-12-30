@@ -140,6 +140,42 @@ pub(crate) enum Command {
         #[arg(value_name = "ID")]
         id: String,
     },
+    /// List rooms and unread counts
+    #[command(after_help = "Example:\n  non rooms")]
+    Rooms,
+    /// Read new messages or a room
+    #[command(after_help = "Example:\n  non read new")]
+    Read {
+        /// new, everyone, an issue ID, a project or an agent
+        room: String,
+        /// Show earlier messages
+        #[arg(long)]
+        before: Option<String>,
+    },
+    /// Send a message to a room
+    #[command(
+        after_help = "Write when you need help, can answer, or know something that changes the work.
+Skip thanks and “on it.” File an issue for work. Use non ask for an owner decision.
+Use --to for each recipient. Pasting an @name won’t notify anyone.
+Example:
+  non say ABC-12 \"Can you check this?\" --to holder"
+    )]
+    Say {
+        /// everyone, an issue ID, a project or an agent
+        room: String,
+        /// Message
+        #[arg(required = true)]
+        text: Vec<String>,
+        /// Agent, owner or holder. Repeat it for each recipient
+        #[arg(long)]
+        to: Vec<String>,
+        /// Reply to c123 or m123
+        #[arg(long)]
+        answer: Option<String>,
+        /// Attach one file to the issue and include that version in the comment
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
+    },
     /// Look through issues, comments, names of files, decisions and facts
     #[command(after_help = "Example:\n  non search microphone permission")]
     Search {
@@ -746,8 +782,13 @@ const NEVER_GUESSED: [&str; 9] = [
 /// The commands that have options and a text of several words, and how many words
 /// come before that text. If it isn't in quotes, it can't be told from an option in
 /// it, nor from the text of an option before it.
-const TEXT_WITH_OPTIONS: [(&str, usize); 4] =
-    [("create", 0), ("learn", 0), ("ask", 1), ("prove", 1)];
+const TEXT_WITH_OPTIONS: [(&str, usize); 5] = [
+    ("create", 0),
+    ("learn", 0),
+    ("ask", 1),
+    ("prove", 1),
+    ("say", 1),
+];
 
 /// What the help of `attach` says before its example.
 const FROM_WHERE: &str = "\

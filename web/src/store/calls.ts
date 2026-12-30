@@ -64,6 +64,10 @@ import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
+import type { RoomPage } from '../wire/RoomPage.ts'
+import type { RoomReading } from '../wire/RoomReading.ts'
+import type { RoomView } from '../wire/RoomView.ts'
+import type { Said } from '../wire/Said.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
@@ -104,6 +108,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   projects: ProjectLine[]
   mine: IssueView[]
   view: IssueView
+  rooms: RoomView[]
+  say: Said
+  read_new: RoomReading
+  read_room: RoomReading
   comments: CommentView[]
   links: WebLink[]
   file: AttachedFile
@@ -191,6 +199,9 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
+  room_page: RoomPage
+  seen_room: null
+  list_room: null
   rows: RowsPage
   basics: Basics
   waiting_on_you: WaitingOnYou
@@ -321,6 +332,10 @@ const kinds = {
   projects: 'looks',
   mine: 'looks',
   view: 'looks',
+  rooms: 'looks',
+  say: 'changes',
+  read_new: 'changes',
+  read_room: 'changes',
   comments: 'looks',
   links: 'looks',
   file: 'looks',
@@ -407,6 +422,9 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  room_page: 'looks',
+  seen_room: 'changes',
+  list_room: 'changes',
   rows: 'looks',
   basics: 'looks',
   waiting_on_you: 'looks',

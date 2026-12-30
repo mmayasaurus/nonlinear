@@ -16,6 +16,7 @@ import { Problem } from '../panes/sending.tsx'
 import { useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { roomHref } from '../rooms/live.tsx'
 import { Inbox } from './inbox.tsx'
 
 // "Inbox", with what the store has.
@@ -125,6 +126,7 @@ export function WhatHappened() {
       {...{ lines, since, began, crew, teams, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
       crewNow={(team) => crewNowOf(crew, members, team)}
       write={store.write}
+      messageHref={roomHref}
       hrefOf={(issue) => addressOf('/issue/:issue', { issue })}
       open={open === '' ? null : Number(open)}
       onOpen={(line) => {

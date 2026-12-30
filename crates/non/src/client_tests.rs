@@ -732,6 +732,8 @@ fn what_was_told_is_said_once_and_briefly() {
         }],
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     for answer in [false, true] {
         let fake = Fake::on(home.path(), move |_| {

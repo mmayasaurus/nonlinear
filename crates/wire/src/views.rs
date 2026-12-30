@@ -376,6 +376,11 @@ pub struct Notice {
     /// on one that it has, and a claim that it lost.
     #[serde(default)]
     pub news: Vec<NoticeNews>,
+    /// Negative numbers acknowledge a reminder, never the first delivery.
+    #[serde(default)]
+    pub rooms: Vec<i64>,
+    #[serde(default)]
+    pub from_owner: bool,
 }
 
 /// One thing in a notice that is about a claim of the agent's.

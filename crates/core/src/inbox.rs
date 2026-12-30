@@ -120,7 +120,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .conn
         .query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind <> 'pull_merged' AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles') AND comment_id IS ?6
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
@@ -444,11 +444,13 @@ const LINES: &str = "
             substr(e.after ->> 'answer', 1, ?1), NULL),
         i.title, coalesce(i.outside, 0),
         iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
-        l.kind = 'finished' AND e.op IS 'check'
+        l.kind = 'finished' AND e.op IS 'check',
+        room.id, room.project_id, room.crew_a, room.crew_b
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
     LEFT JOIN events e ON e.id = l.event_id
+    LEFT JOIN rooms room ON room.id = iif(e.kind = 'room.say' AND json_valid(e.after), e.after ->> 'room', NULL)
     LEFT JOIN comments c ON c.id = l.comment_id AND c.trashed_at IS NULL
     LEFT JOIN asks a ON a.id = l.ask_id
     WHERE l.whose = 'owner' AND l.count > 0 AND i.trashed_at IS NULL AND t.trashed_at IS NULL";
@@ -486,9 +488,21 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
-        InboxKind::PullMerged => (None, false),
+        InboxKind::NamedYou | InboxKind::WentInCircles | InboxKind::PullMerged => (None, false),
+    };
+    let room = if matches!(kind, InboxKind::NamedYou | InboxKind::WentInCircles) {
+        if let Some(issue) = r.get(3)? {
+            Some(crate::RoomId::Issue(issue))
+        } else if r.get::<_, Option<i64>>(20)?.is_some() {
+            Some(crate::rooms::room_id(r.get(21)?, r.get(22)?, r.get(23)?))
+        } else {
+            None
+        }
+    } else {
+        None
     };
     let line = InboxLine {
+        room,
         id: r.get(0)?,
         at: r.get(1)?,
         kind,

@@ -40,6 +40,9 @@ use uuid::Uuid;
 /// it has one.
 fn seen_by(op: &Op) -> fn() {
     match op {
+        Op::Rooms | Op::Say(_) | Op::ReadNew | Op::ReadRoom { .. } => {
+            a_room_reaches_the_window_and_only_its_recipient
+        }
         Op::Whoami
         | Op::SignOn { .. }
         | Op::RunsAs { .. }
@@ -96,6 +99,9 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::RoomPage { .. } | WindowOp::SeenRoom { .. } | WindowOp::ListRoom { .. } => {
+                a_room_reaches_the_window_and_only_its_recipient
+            }
             WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
@@ -1465,6 +1471,8 @@ async fn a_question_and_its_answers() {
         asks: Vec::new(),
         moves: Vec::new(),
         news: Vec::new(),
+        rooms: Vec::new(),
+        from_owner: false,
     };
     for (notice, still_due) in [(nothing, true), (notice, false)] {
         let () = ask(&s, &a, Op::Told { notice }).await;
@@ -2170,6 +2178,58 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
         run: None,
     };
     (s, window, desk)
+}
+
+#[tokio::test]
+async fn a_room_reaches_the_window_and_only_its_recipient() {
+    use nonlinear_wire::{RoomId, RoomPage, RoomReading, RoomView, Said, Say};
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let z = s.agent("agent-b").await;
+    let room = RoomId::One(1);
+    let send = Op::Say(Say {
+        room: room.clone(),
+        text: "Private message".into(),
+        names: vec![],
+        answers: None,
+        files: vec![],
+    });
+    let sent: Said = ask(&s, &window, send).await;
+    let rooms: Vec<RoomView> = ask(&s, &a, Op::Rooms).await;
+    assert!(rooms.iter().any(|r| r.room == room && r.new == 1));
+    let page = Op::Window(WindowOp::RoomPage {
+        room: room.clone(),
+        before: None,
+        limit: 5,
+    });
+    assert_eq!(refused(&s, &a, page.clone()).await, "403");
+    let contents: RoomPage = ask(&s, &window, page).await;
+    assert_eq!(contents.lines.len(), 1);
+    assert_eq!(
+        refused(
+            &s,
+            &z,
+            Op::ReadRoom {
+                room: room.clone(),
+                before: None
+            }
+        )
+        .await,
+        "404"
+    );
+    let read: RoomReading = ask(&s, &a, Op::ReadNew).await;
+    assert_eq!(read.said[0].id, sent.id);
+    let () = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::SeenRoom {
+            room,
+            upto: sent.id,
+        }),
+    )
+    .await;
+    let () = ask(&s, &window, Op::Window(WindowOp::ListRoom { issue: id })).await;
 }
 
 #[tokio::test]

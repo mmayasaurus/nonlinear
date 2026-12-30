@@ -186,6 +186,15 @@ impl Store {
                 return Err(CoreError::Invalid("A comment can't be empty.".into()));
             }
             let comment = add_comment(tx, issue.id, "comment", body, None)?;
+            if ctx.actor == Actor::Owner {
+                // Existing claim notices still announce these. An explicit read
+                // can find the same comment even if the issue changed hands.
+                tx.conn.execute(
+                    "INSERT INTO room_names(comment_id,who,issue_id,event_id)
+                    VALUES(?1,'comment',?2,?3)",
+                    (comment, issue.id, newest_event(tx.conn)?),
+                )?;
+            }
             if outside {
                 tx.conn
                     .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
