@@ -6,14 +6,15 @@ Before you begin, ask your agent: *"Is Nonlinear ready for the first real use?"*
 
 ## 1. Open it (3 minutes)
 
-Open **Nonlinear** in Applications. It asks four things, one after the other.
+Open **Nonlinear** in Applications. It asks five things, one after the other.
 
 | It asks | You do |
 |---|---|
 | What should your agents call you? | Write your name. Press **Continue** |
 | Your first team | Write `Nonlinear`. The letters below it fill in by themselves. Press **Continue** |
 | A second backup folder | If **iCloud Drive** is picked already, press **Use iCloud Drive**. If not, press **Choose a folder…**, pick one on another disk, then press **Use this folder** |
-| Your first agent | Pick a face, write a name, choose the AI. If there is a box **Let your agents find Nonlinear**, leave it ticked. Press **Add** with its name |
+| Your AI accounts | Press **Sign in…** beside the one you use. Follow the steps in Terminal. When it says **Signed in with a plan**, press **Continue**. You can also press **Do this later** |
+| Your first agent | Pick a face, write a name, choose the account you signed in to. If there is a box **Let your agents find Nonlinear**, leave it ticked. Press **Add** with its name |
 
 Then you see **Waiting on you**, and a message with the button **Go there**. Press it.
 

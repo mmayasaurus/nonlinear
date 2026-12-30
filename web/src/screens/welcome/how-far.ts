@@ -8,8 +8,8 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 // somebody stopped, in whichever window and after whichever start.
 
 /** The step that is open, by its name. `over`: the last one was done, or left for later. */
-export type HowFar = 'you' | 'team' | 'backup' | 'agent' | 'over'
-const all: readonly unknown[] = ['you', 'team', 'backup', 'agent', 'over']
+export type HowFar = 'you' | 'team' | 'backup' | 'accounts' | 'agent' | 'over'
+const all: readonly unknown[] = ['you', 'team', 'backup', 'accounts', 'agent', 'over']
 const isHowFar = (one: JsonValue): one is HowFar | '' => one === '' || all.includes(one)
 
 const STEP = 'welcome.step'
@@ -28,7 +28,7 @@ export function goOn(store: Store, from: HowFar, to: HowFar): boolean {
 }
 
 /** The steps that can be left for later and have others after them. */
-type Left = 'team' | 'backup'
+type Left = 'team' | 'backup' | 'accounts'
 const laterOf = (step: Left) => `welcome.later.${step}`
 
 export function leaveForLater(store: Store, step: Left) {
@@ -39,8 +39,13 @@ export function leaveForLater(store: Store, step: Left) {
 export function useLeft(): readonly HowFar[] {
   const [team] = usePref<boolean>(laterOf('team'), false)
   const [backup] = usePref<boolean>(laterOf('backup'), false)
+  const [accounts] = usePref<boolean>(laterOf('accounts'), false)
   const hasTeam = useBasics().teams.length > 0
-  return [...(team && !hasTeam ? ['team' as const] : []), ...(backup ? ['backup' as const] : [])]
+  const left: Left[] = []
+  if (team && !hasTeam) left.push('team')
+  if (backup) left.push('backup')
+  if (accounts) left.push('accounts')
+  return left
 }
 
 /** Whether the window begins with the first start. Whoever has been through it is never led there

@@ -88,44 +88,45 @@ export function AccountsPage({
             </span>
           }
         >
-          {accounts.map((account) => (
-            <AccountLine
-              key={`${account.program}:${account.id === null ? 'usual' : String(account.id)}`}
-              account={account}
-              users={crew.filter((one) => one.account === account.label)}
-              isSigningIn={signingIn.includes(account.label)}
-              isAsking={isAsking}
-              off={off}
-              onSignIn={() => { onSignIn(account) }}
-              onNeverMind={() => { onNeverMind(account) }}
-              onAskAgain={onAskAgain}
-              isRenaming={writing.drafts[accountDraft(account)] !== undefined}
-              onRename={onRename ? () => { onRename(account) } : undefined}
-              onRemove={onRemove ? () => { onRemove(account) } : undefined}
-            />
-          ))}
+          <AccountLines
+            accounts={accounts}
+            signingIn={signingIn}
+            off={off}
+            onSignIn={onSignIn}
+            onNeverMind={onNeverMind}
+            manage={{ crew, writing, isAsking, onAskAgain, onRename, onRemove }}
+          />
         </Settings>
       )}
     </CrewScreen>
   )
 }
 
-interface AccountLineProps {
-  account: AccountView
-  users: readonly CrewView[]
-  isSigningIn: boolean
-  isAsking: boolean
-  off: string | undefined
-  onSignIn: () => void
-  onNeverMind: () => void
-  onAskAgain: () => void
-  /** Somebody began to write another name and didn't finish. */
-  isRenaming: boolean
-  onRename: (() => void) | undefined
-  onRemove: (() => void) | undefined
+type LinesProps = Pick<AccountsPageProps, 'accounts' | 'signingIn' | 'off' | 'onSignIn' | 'onNeverMind'> & {
+  /** The first start only offers sign-in. */
+  manage?: Pick<AccountsPageProps, 'crew' | 'writing' | 'isAsking' | 'onAskAgain' | 'onRename' | 'onRemove'>
 }
 
-function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onNeverMind, onAskAgain, isRenaming, onRename, onRemove }: AccountLineProps) {
+export function AccountLines({ accounts, signingIn = [], ...rest }: LinesProps) {
+  return accounts.map((account) => (
+    <AccountLine
+      key={`${account.program}:${String(account.id)}`}
+      account={account}
+      isSigningIn={signingIn.includes(account.label)}
+      {...rest}
+    />
+  ))
+}
+
+interface AccountLineProps extends Omit<LinesProps, 'accounts' | 'signingIn'> {
+  account: AccountView
+  isSigningIn: boolean
+}
+
+function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage }: AccountLineProps) {
+  const users = manage?.crew.filter((one) => one.account === account.label) ?? []
+  const { isAsking = false, onAskAgain, onRename, onRemove } = manage ?? {}
+  const isRenaming = manage?.writing.drafts[accountDraft(account)] !== undefined
   const { label, program, signed_in, guide } = account
   const { name, maker } = programs[program]
   const { is, words } = stateOf(account)
@@ -136,7 +137,8 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
   const who = listed(users.map((one) => one.name))
   const line = {
     name: label,
-    faces: users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
+    id: `${program}:${String(account.id)}`,
+    faces: manage && users.length > 0 && users.map((one) => <Portrait key={one.id} name={one.name} face={one.portrait} size={26} />),
   }
   // The button that had the focus can go: after "Never mind", or when the line changes by
   // itself. Then the main one that is there now gets it, which is the last before the menu.
@@ -158,9 +160,9 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
   const hasManage = onRename !== undefined || onRemove !== undefined
   const manageItems = hasManage && (
     <>
-      {onRename && <MenuItem icon="write" off={off} onAction={onRename}>{isRenaming ? 'Go on renaming…' : 'Rename…'}</MenuItem>}
+      {onRename && <MenuItem icon="write" off={off} onAction={() => { onRename(account) }}>{isRenaming ? 'Go on renaming…' : 'Rename…'}</MenuItem>}
       {onRemove && <MenuRule />}
-      {onRemove && <MenuItem icon="trash" off={off} onAction={onRemove}>Take out of Nonlinear…</MenuItem>}
+      {onRemove && <MenuItem icon="trash" off={off} onAction={() => { onRemove(account) }}>Take out of Nonlinear…</MenuItem>}
     </>
   )
   const manageMenu = hasManage && (
@@ -175,9 +177,9 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
     </Menu>
   )
   // The words before the name of the account are those of the button.
-  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>, manageMenu)
+  const again = onAskAgain && act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>, manageMenu)
   const signIn = (look: 'primary' | 'secondary', said: string) => (
-    <Button key="sign-in" look={look} onPress={onSignIn} off={off} label={`${said} ${label}`}>{said}</Button>
+    <Button key="sign-in" look={look} onPress={() => { onSignIn(account) }} off={off} label={`${said} ${label}`}>{said}</Button>
   )
 
   if (isOpen) {
@@ -189,14 +191,16 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
         state={`${maker}’s own sign-in is open in Terminal`}
         tone="ink"
         action={act(
-          <Button key="never-mind" look="quiet" onPress={onNeverMind} label={`Never mind ${label}`}>Never mind</Button>,
+          <Button key="never-mind" look="quiet" onPress={() => { onNeverMind(account) }} label={`Never mind ${label}`}>Never mind</Button>,
           signIn('secondary', 'Open it again'),
         )}
       >
-        <p>
-          Follow it there. It may send you to your browser. When you are done, this line changes by itself.
-          {is === 'paid' && ' Until then each request still costs money.'}
-        </p>
+        {manage && (
+          <p>
+            Follow it there. It may send you to your browser. When you are done, this line changes by itself.
+            {is === 'paid' && ' Until then each request still costs money.'}
+          </p>
+        )}
       </SettingsLine>
     )
   }
@@ -207,7 +211,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
           {...line}
           mark={<StatusMark kind="done" silent />}
           state={words}
-          action={act(
+          action={onAskAgain && act(
             // Not the menu of the other states: one that is open closes when the line changes, and
             // nobody presses something else than what stood there.
             <Menu
@@ -218,14 +222,14 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
               returnTo={mainOne}
             >
               <MenuItem icon="undo" off={off} onAction={onAskAgain}>Ask again</MenuItem>
-              <MenuItem icon="key" off={off} onAction={onSignIn} note={`Opens ${maker}’s own sign-in in Terminal`}>
+              <MenuItem icon="key" off={off} onAction={() => { onSignIn(account) }} note={`Opens ${maker}’s own sign-in in Terminal`}>
                 Sign in again…
               </MenuItem>
               {manageItems}
             </Menu>,
           )}
         >
-          <AccountAllowances known={account.allowances} />
+          {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
     case 'own':
@@ -234,40 +238,42 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
           {...line}
           mark={<KeyMark />}
           state={words}
-          action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
+          action={manage && act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
         >
-          <p>
-            The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
-            check it.{guide !== null && ' The guide shows where it goes.'}
-          </p>
-          <AccountAllowances known={account.allowances} />
+          {manage && (
+            <>
+              <p>
+                The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
+                check it.{guide !== null && ' The guide shows where it goes.'}
+              </p>
+              <AccountAllowances known={account.allowances} />
+            </>
+          )}
         </SettingsLine>
       )
     case 'paid':
       return (
         <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'), manageMenu)}>
-          <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>
+          {manage && <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>}
         </SettingsLine>
       )
     case 'out':
       return (
         <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={act(signIn('secondary', 'Sign in…'), manageMenu)}>
-          <p>
-            {who && `${who} can’t start until you sign in. `}The sign-in is {maker}’s own and opens in Terminal.
-          </p>
+          {manage && <p>{who && `${who} can’t start until you sign in. `}The sign-in is {maker}’s own and opens in Terminal.</p>}
         </SettingsLine>
       )
     case 'missing':
       return (
         <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={again}>
-          <p>{who && `${who} can’t start without it. `}Install {name} first, and then ask again.</p>
+          {manage && <p>{who && `${who} can’t start without it. `}Install {name} first, and then ask again.</p>}
         </SettingsLine>
       )
     case 'unknown':
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
-          <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
-          <AccountAllowances known={account.allowances} />
+          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
+          {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
   }

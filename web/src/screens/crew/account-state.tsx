@@ -13,6 +13,13 @@ export function stateOf(account: AccountView): { is: 'plan' | 'paid' | 'own' | '
   return signed_in === 'no' ? { is: 'out', words: 'Not signed in' } : { is: 'unknown', words: 'Not known' }
 }
 
+/** How an account appears when choosing what an agent runs on. */
+export function accountChoice(one: AccountView) {
+  const { is, words } = stateOf(one)
+  const note = is === 'paid' ? 'Runs on a paid key. Each request costs money.' : is === 'plan' || is === 'own' ? undefined : words
+  return { id: one.label, name: one.label, ...(note !== undefined && { note }) }
+}
+
 /** "Runs on a paid key", loud, because it costs money. */
 export function PaidWords() {
   return (

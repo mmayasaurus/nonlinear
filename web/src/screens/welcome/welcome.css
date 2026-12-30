@@ -43,12 +43,12 @@
       overflow: hidden;
       outline: none;
     }
-    ol {
+    > nav ol {
       display: flex;
       flex-direction: column;
       gap: 2px;
     }
-    li {
+    > nav li {
       display: flex;
       align-items: center;
       gap: 11px;
@@ -108,6 +108,30 @@
     display: flex;
     flex-direction: column;
     gap: 18px;
+  }
+  /* Keep the buttons below the accounts in sight, even with a long list. */
+  .start-scroll:has(.start-add) > div {
+    height: 100%;
+
+    > .start-step {
+      display: flex;
+      flex-direction: column;
+      max-height: 100%;
+    }
+  }
+  .start-accounts {
+    overflow: auto;
+
+    .settings-line {
+      align-items: center;
+      padding-block: 10px;
+    }
+    .settings-action {
+      gap: 8px;
+    }
+  }
+  .start-add {
+    margin-top: 12px;
   }
   .start-program {
     width: 300px;

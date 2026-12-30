@@ -4,6 +4,9 @@ import { expect, type Asks, type Nonlinear } from './nonlinear.ts'
 
 // What the tests of the real screens have in common.
 
+export const plan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": true, "authMethod": "claude.ai"}\''
+export const noPlan = 'case "$1" in --version) echo "2.1.0"; exit;; esac\necho \'{"loggedIn": false, "authMethod": "none"}\'; exit 1'
+
 export const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
   team: 'TST', title, description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [],
   done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [], ...more,

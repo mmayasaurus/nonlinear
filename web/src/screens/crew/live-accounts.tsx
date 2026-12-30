@@ -37,15 +37,10 @@ type Open =
 
 const isWhich = (account: AccountView, which: WhichAccount) => account.program === which.program && account.id === which.id
 
-export function LiveAccounts() {
+export function useLiveAccounts() {
   const store = useStore()
-  const { crew } = useBasics()
   const off = useNotNow()
   const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
-  const writing = useDrafts('crew')
-  const [open, setOpen] = useState<Open | null>(null)
-  const close = () => { setOpen((now) => (now === open ? null : now)) }
-  useClosesWithItsData(open?.what === 'rename' || open?.what === 'remove', close)
   const { signingIn, signIn, neverMind } = useSignIns(answer?.accounts)
   const [isAsking, setAsking] = useState(false)
   const askNow = () => {
@@ -69,6 +64,18 @@ export function LiveAccounts() {
   const isOld = () => isOpen || (askedAt !== null && Date.now() - askedAt > OLD)
   useAskedOnReturn(ACCOUNTS, isOld)
 
+  // Before the first answer nobody knows which names are taken.
+  const addOff = off ?? (answer ? undefined : 'Not before your AI programs have answered')
+  return { answer, problem, off, addOff, signingIn, signIn, neverMind, isAsking, askNow, askedAt }
+}
+
+export function LiveAccounts() {
+  const { crew } = useBasics()
+  const { answer, problem, off, addOff, signingIn, signIn, neverMind, isAsking, askNow, askedAt } = useLiveAccounts()
+  const writing = useDrafts('crew')
+  const [open, setOpen] = useState<Open | null>(null)
+  const close = () => { setOpen((now) => (now === open ? null : now)) }
+  useClosesWithItsData(open?.what === 'rename' || open?.what === 'remove', close)
   if (!answer && problem !== undefined) {
     return (
       <CrewScreen page="accounts">
@@ -88,8 +95,7 @@ export function LiveAccounts() {
         askedAt={askedAt}
         isLoading={!answer}
         isAsking={isAsking}
-        // Before the first answer nobody knows which names are taken.
-        off={off ?? (answer ? undefined : 'Not before your AI programs have answered')}
+        off={addOff}
         onAdd={() => { setOpen({ what: 'add' }) }}
         onSignIn={signIn}
         onNeverMind={neverMind}
@@ -120,7 +126,7 @@ interface AddingProps {
   onAdded: (account: ToSignIn) => void
 }
 
-function Adding({ accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
+export function Adding({ accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
   const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
