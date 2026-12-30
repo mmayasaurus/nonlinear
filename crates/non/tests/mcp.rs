@@ -1556,3 +1556,20 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     assert_eq!(who_has(&team, &other), json!(null));
     assert_eq!(who_has(&team, &id), "agent-a");
 }
+
+#[test]
+fn create_from_text_uses_the_same_list_and_warning() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let mut mcp = Mcp::start(&a);
+    let mut args = json!({"folder":here(&a),"from":"- One\n  - Two\n☑ Skip","outside":true});
+    let made = mcp.does("create", args.clone());
+    assert!(
+        made.contains("TST-1") && made.contains("\n  TST-2\n>   Two") && !made.contains("Skip"),
+        "{made}"
+    );
+    let why = mcp.fails("create", args.clone());
+    assert!(why.contains("TST-1") && why.contains("anyway"), "{why}");
+    args["anyway"] = json!(true);
+    assert!(mcp.does("create", args).contains("TST-4"));
+}

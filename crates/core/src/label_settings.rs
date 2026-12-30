@@ -64,6 +64,42 @@ impl Store {
     }
 }
 
+/// A label for every team can have the same name as an older one of the source team.
+/// The new team already has it.
+pub(crate) fn copy_labels(tx: &Tx, source: i64, team: i64) -> Result<usize, CoreError> {
+    let shared = Labels::of_team(tx.conn, team)?;
+    let of_source = Labels::of_team(tx.conn, source)?;
+    let known = of_source.known.iter();
+    let mut missing: BTreeSet<i64> = known
+        .filter_map(|(key, id)| (!shared.known.contains_key(key)).then_some(*id))
+        .collect();
+    // That a group allows one label at most can stand on a single one, and just that one may
+    // stay behind. Then another one of the group says it, or else it comes along after all.
+    let mut say_so = BTreeSet::new();
+    for group in of_source.allow_one() {
+        if shared.allow_one().any(|one| one == group) {
+            continue;
+        }
+        let is_in = |id: &&i64| of_source.is_in(**id, group);
+        let one = missing.iter().find(is_in).copied();
+        // One of the team itself: only that can say something else than those of every team.
+        let own = |id: &&i64| !shared.known.values().any(|one| one == *id) && is_in(id);
+        let own = || of_source.known.values().filter(own).min().copied();
+        say_so.extend(one.or_else(own));
+    }
+    missing.extend(&say_so);
+    Ok(tx.conn.execute(
+        "INSERT INTO labels(team_id, grp, pick_one, name, color)
+         SELECT ?2, grp, pick_one OR id IN (SELECT value FROM json_each(?3)), name, color
+         FROM labels WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        params![
+            serde_json::to_string(&missing)?,
+            team,
+            serde_json::to_string(&say_so)?
+        ],
+    )?)
+}
+
 struct Label {
     id: i64,
     team: Option<i64>,

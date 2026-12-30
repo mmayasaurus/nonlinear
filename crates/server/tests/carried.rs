@@ -50,6 +50,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Projects => what_is_added_to_a_team,
         Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
+        Op::CreateMany { .. } => a_pasted_list,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
         Op::Comment { .. } | Op::Handoff { .. } | Op::Stuck { .. } | Op::Resolve { .. } => {
             what_is_said_on_an_issue
@@ -70,6 +71,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::AddTeam { .. }
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
@@ -115,6 +117,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
+            | WindowOp::ReadList { .. }
             | WindowOp::TimeSpent { .. }
             | WindowOp::AsText { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
@@ -1666,6 +1669,23 @@ async fn issues_for_another_team() {
 }
 
 #[tokio::test]
+async fn a_team_like_another() {
+    let s = Server::new();
+    let op = OwnerOp::AddTeamLike {
+        prefix: "TSU".into(),
+        name: "Next".into(),
+        like: "TST".into(),
+    };
+    let made: nonlinear_wire::MadeLike = owner(&s, op).await;
+    assert_eq!(
+        made.team,
+        s.one::<i64>("SELECT id FROM teams WHERE prefix = 'TSU'")
+    );
+    assert!(made.took.iter().any(|one| one == "Statuses"));
+    assert!(made.left.iter().any(|one| one == "Permissions"));
+}
+
+#[tokio::test]
 async fn who_works_here() {
     let s = Server::new();
     let team = add_team(&s).await;
@@ -2185,6 +2205,30 @@ async fn what_the_window_asks_of_the_mac() {
 }
 
 #[tokio::test]
+async fn a_pasted_list() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let make = Op::CreateMany {
+        issues: vec![plain("First"), plain("Part")],
+        under: vec![None, Some(0)],
+        anyway: false,
+    };
+    let ids: Vec<String> = ask(&s, &window, make).await;
+    assert_eq!(ids, ["TST-1", "TST-2"]);
+    assert_eq!(
+        s.store.view_issue(&ids[1]).unwrap().parent.as_ref(),
+        Some(&ids[0])
+    );
+    let list = WindowOp::ReadList {
+        team: "TST".into(),
+        text: "- First\n  - [x] Part".into(),
+    };
+    let lines: Value = ask(&s, &window, Op::Window(list)).await;
+    assert_eq!(lines[0]["duplicates"], json!(["TST-1"]));
+    assert_eq!(lines[1]["line"]["under"], 0);
+    assert_eq!(lines[1]["line"]["ticked"], true);
+}
+
+#[tokio::test]
 async fn what_the_screens_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let agent = s.agent("agent-a").await;
@@ -2289,6 +2333,10 @@ async fn what_the_screens_read() {
     // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
     let id = || ids[0].clone();
     let only_the_windows = [
+        WindowOp::ReadList {
+            team: "TST".into(),
+            text: "One".into(),
+        },
         WindowOp::Brain {
             project: None,
             before: None,
