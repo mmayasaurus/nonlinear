@@ -337,6 +337,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
     'second-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 11))
     },
+    'lines-above': () => {
+      setLines((all) => [...Array.from({ length: 15 }, (_, i) => news(500 + i, 'stuck', 21, 0, { by: 'agent-a', text: 'It stops again.' })), ...all])
+    },
     'claim-ends': () => {
       setClaimed(false)
     },
@@ -380,6 +383,10 @@ function MineNow() {
   useAgent({
     'mine-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 'TST-18'))
+    },
+    // Copies of the first one that the owner has, so they come above all others but that one.
+    'mine-above': () => {
+      setAll((before) => before.flatMap((row) => (row.id === 'TST-18' ? [...Array.from({ length: 15 }, (_, i) => ({ ...row, id: `NEW-${String(i)}` })), row] : [row])))
     },
   })
   return (

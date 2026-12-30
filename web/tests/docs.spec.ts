@@ -155,6 +155,30 @@ test.describe('the list', () => {
     await expect(line(page, 'Page number 5000')).toBeVisible()
     expect(await drawn.count()).toBeLessThan(80)
   })
+
+  // See `src/parts/list-layout.ts`.
+  test('far down in many pages, End leads to the last one', async ({ page }) => {
+    await open(page, { rows: '300', page: '1' })
+    await tree(page).evaluate(async (one) => {
+      const picture = () => new Promise(requestAnimationFrame)
+      // Bit by bit, as somebody scrolls.
+      for (let step = 1; step <= 12; step++) {
+        one.scrollTop = ((one.scrollHeight - one.clientHeight) * 0.8 * step) / 12
+        await picture()
+        await picture()
+      }
+      const { top, bottom } = one.getBoundingClientRect()
+      const seen = [...one.querySelectorAll<HTMLElement>('[role=row]')].find((it) => it.getBoundingClientRect().top >= top && it.getBoundingClientRect().bottom <= bottom)
+      seen?.focus()
+      for (let i = 0; i < 8; i++) await picture()
+    })
+    const before = Number(await hasFocus(page))
+    expect(before).toBeGreaterThan(200)
+    expect(before).toBeLessThan(299)
+    await page.keyboard.press('End')
+    await expect.poll(() => hasFocus(page)).toBe('300')
+    await expect(line(page, 'Page number 300')).toBeInViewport()
+  })
 })
 
 test.describe('a new page', () => {
