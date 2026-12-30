@@ -468,6 +468,11 @@ const crewBefore = (id: keyof typeof crewPages) => {
   return behindPage && crewPages[behindPage]
 }
 
+const preferencesBefore = (id: keyof typeof preferencesPages) => {
+  const { behindPage } = preferencesSearch[id]
+  return behindPage && preferencesPages[behindPage as keyof typeof preferencesPages]
+}
+
 test('every search entry beside Preferences and Crew finds a real control on its page', async ({ openWindow }) => {
   test.slow()
   const page = await openWindow({ ...shell, path: '/preferences' })
@@ -479,7 +484,7 @@ test('every search entry beside Preferences and Crew finds a real control on its
   const allPages = [
     ...Object.entries(preferencesPages).map(([id, name]) => ({
       name,
-      before: undefined,
+      before: preferencesBefore(id as keyof typeof preferencesPages),
       settings: preferencesSearch[id as keyof typeof preferencesPages].settings ?? [],
     })),
     ...Object.entries(crewPages).map(([id, name]) => ({
