@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { atMost } from '../../scripts/slower.ts'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { allowed, countHolders, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
+import { allowed, countHolders, hasLongRun, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
@@ -549,6 +549,52 @@ test('a text that is too much is shown as it was written, and soon', () => {
   expect(both).toMatch(/Show [\d,]+ of the other 59,[\d,]+ characters/)
   // It ends at the end of a line, if there is one.
   expect(words(drawn(`${'a'.repeat(19_000)}\n${'b'.repeat(40_000)}`))).toMatch(/aaa\nThis is only the beginning/)
+})
+
+test('a run of entities and semicolons just below or at the limit does not hold the window up', () => {
+  // With the old regex, every `&a;` before a run of `;` could be split in two ways, stalling
+  // for seconds at 19 and for hours at 30, before the clock watch even started.
+  for (const [name, text, tooMuch] of [
+    ['19 entities, 999 in a row', `${'&a;'.repeat(19)}${';'.repeat(961)}`, false],
+    ['30 entities, 999 in a row', `${'&a;'.repeat(30)}${';'.repeat(939)}`, false],
+    ['50 entities, 999 in a row', `${'&a;'.repeat(50)}${';'.repeat(899)}`, false],
+    ['30 entities, 1,000 in a row', `${'&a;'.repeat(30)}${';'.repeat(940)}`, true],
+    ['near-limit prefix before a real run', `https://a.com/${'&a;'.repeat(20)}${';'.repeat(959)} ${';'.repeat(1_000)}a`, true],
+    ['many near-limit runs across 48 KB', `${'&a;'.repeat(25)}${';'.repeat(949)} `.repeat(45), false],
+  ] as const) {
+    const began = performance.now()
+    const html = drawn(text)
+    const took = performance.now() - began
+    expect(took, `${name}: ${String(took)} ms`).toBeLessThan(atMost(1_000))
+    expect(html.includes('class="markdown-written"'), name).toBe(tooMuch)
+  }
+})
+
+test('hasLongRun agrees with the old regular expression on every short text', () => {
+  const pieces = [
+    '!', '"', "'", ')', '*', ',', '.', ':', ';', '?', '_', '~', ']',
+    '&', '&;', '&a;', '&amp;', '&AMP;', '&a', '&Z', 'a', 'Z', '0', ' ', '-', '\n', '/',
+  ]
+  const any = numbers(17)
+  for (const limit of [1, 2, 3, 5, 8]) {
+    const old = new RegExp(`(?:[!"')*,.:;?_~\\]]|&[a-z]*;?){${String(limit)}}`, 'i')
+    for (let i = 0; i < 1_000; i++) {
+      const length = any(12)
+      let text = ''
+      for (let j = 0; j < length; j++) text += pieces[any(pieces.length)] ?? ''
+      expect(hasLongRun(text, limit), `${String(limit)}: ${JSON.stringify(text)}`).toBe(old.test(text))
+    }
+  }
+  // Edge cases: empty string, zero limit, non-ASCII letters after `&`, and 50 KB linear scan.
+  expect(hasLongRun('', 1)).toBe(false)
+  expect(hasLongRun('', 0)).toBe(true)
+  expect(hasLongRun('&ä;', 2)).toBe(false)
+  expect(hasLongRun('&a;', 2)).toBe(true)
+  expect(hasLongRun('&a;', 3)).toBe(false)
+  const began = performance.now()
+  expect(hasLongRun(`${'&a;'.repeat(499)} `.repeat(32))).toBe(false)
+  expect(hasLongRun(`${';'.repeat(999)} `.repeat(50))).toBe(false)
+  expect(performance.now() - began).toBeLessThan(atMost(500))
 })
 
 test('the title of an issue counts each time that its ID is named', () => {

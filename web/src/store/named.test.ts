@@ -139,3 +139,8 @@ test('the two issues of a tie, the proof line and a change of hooks have names',
   expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('The proof for line 2 of TST-1')
   expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
 })
+
+test('an unknown call name inherited from Object.prototype falls back to a plain name', () => {
+  expect(name({ toString: {} } as unknown as Op)).toBe('A change')
+  expect(name({ constructor: { id: 'TST-1' } } as unknown as Op)).toBe('A change to TST-1')
+})

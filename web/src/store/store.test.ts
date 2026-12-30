@@ -6320,3 +6320,10 @@ test('words about a check that already stand in its own draft aren’t kept a se
   await refused(true, 'Accepted.')
   expect(store.drafts('TST-1').drafts).toMatchObject({ 'send back 12': { text: 'The card still shows it ' }, check: { text: 'Something else' } })
 })
+
+test('issueValue ignores names inherited from Object.prototype', async () => {
+  const store = await open(one())
+  const view = { id: 'TST-1', team: 'TST', title: 'The issue TST-1' } as IssueView
+  expect(store.issueValue('toString' as Field, view)).toBeUndefined()
+  expect(store.issueValue('constructor' as Field, view)).toBeUndefined()
+})

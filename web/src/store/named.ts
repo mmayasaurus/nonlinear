@@ -133,7 +133,8 @@ export function nameOfChange(op: Op, basics: Named): string {
   if (name === 'reject_report' && typeof ask === 'number') return `Turning down the reported answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const id = [number, issue].find((one) => typeof one === 'string')
-  return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+  const say = Object.hasOwn(calls, name) ? calls[name] : undefined
+  return say?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 
 const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')

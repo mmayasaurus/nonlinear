@@ -156,6 +156,8 @@ const rows: Record<string, string> = {
   'Arabic letters and numbers': many('ب1'),
   'a long run of quotes in an address': `www.a.com/${'"'.repeat(48_900)}a`,
   'a long run of dots in an address': `https://a.com/${'.'.repeat(30_000)}a`,
+  'a run of entities and semicolons just below the limit': `${'&a;'.repeat(30)}${';'.repeat(939)}`,
+  'a near-limit run of entities before a long run of semicolons': `${'&a;'.repeat(20)}${';'.repeat(959)} https://a.com/${';'.repeat(30_000)}a`,
   'dots after an open bracket': `[${'. '.repeat(24_900)}`,
   'much to strike out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
   'one word of many short ones': many('a.'),
@@ -595,4 +597,20 @@ test('the rest of a very long text comes when it is asked for', async ({ page })
   await more.click()
   await expect(written(page)).toHaveCount(before + 1)
   await expect(more).toBeVisible()
+})
+
+test('entities and semicolons near the limit hold nothing up and cannot bypass the check', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  // In WebKit, the old regex hit its backtracking cap on each near-limit run (~0.5 s each)
+  // and returned false without checking the rest of the text.
+  const almost = `${'&a;'.repeat(25)}${';'.repeat(949)}`
+  await expectSoon(
+    page,
+    'twenty texts of entities and semicolons near the limit',
+    Array.from({ length: 20 }, (_, i) => `${String(i)} ${almost}`),
+  )
+  await expect(written(page)).toHaveCount(0)
+  const bypassed = `${almost} https://a.com/${';'.repeat(1_500)}a`
+  await expectSoon(page, 'near-limit entities before a long run of semicolons', [bypassed])
+  await expect(written(page)).toHaveCount(1)
 })

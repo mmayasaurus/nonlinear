@@ -265,8 +265,8 @@ test('`npm run licenses` prints what is wrong, and fails', () => {
     scripts: Record<string, string>
   }
   // What it starts after the build, with this folder in place of our own.
-  const command = scripts['licenses']?.split(' && ').at(-1) ?? ''
-  const run = () => spawnSync(`${command} '${folder}'`, { cwd: web, shell: true, encoding: 'utf8' })
+  const [program = '', ...args] = (scripts['licenses']?.split(' && ').at(-1) ?? '').split(' ')
+  const run = () => spawnSync(program, [...args, folder], { cwd: web, encoding: 'utf8' })
 
   lock({ 'node_modules/one': { version: '1.0.0', license: 'GPL-3.0-only' } })
   const bad = run()

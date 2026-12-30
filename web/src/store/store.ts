@@ -1114,7 +1114,7 @@ export class Store {
 
   /** What the question shows and its answer expects, without any changes still on their way. */
   readonly issueValue = (field: Field, view: IssueView): JsonValue | undefined =>
-    field in issueValues ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
+    Object.hasOwn(issueValues, field) ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
 
   /** What a field of a row is now, in the form in which an edit names it. Nothing for what a row
       doesn't have, such as the description. */
