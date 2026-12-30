@@ -3,7 +3,7 @@ import { toast } from '../../parts/toast.tsx'
 import { useBasics, useRows } from '../../store/hooks.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
-import { useAddress, useGo, useWords } from '../shell/router.tsx'
+import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
 import { hitChoices, MOST, type Found, type HitChoice } from './hits.ts'
 import { leadsTo, placeOfHit } from './leads.ts'
 import { useLook } from './look.ts'
@@ -89,6 +89,7 @@ export function LiveSearch() {
     counts, and else its words. */
 function useTyped() {
   const [inAddress, setInAddress] = useWords('words')
+  const { entry } = useAddress()
   // Kept with the entry of the history: a key can lead away before the words stand in the address,
   // and by then the address is another one's.
   const [typed, setTyped] = useKept('typed', inAddress)
@@ -106,14 +107,15 @@ function useTyped() {
   }
   // The clock belongs to these words and this entry. Whoever goes to another one stops it, or the
   // last letter from here would come up there. And whoever comes back finds the last word too.
-  const askNow = useEffectEvent(() => { ask(typed) })
+  // The window is at the other entry a moment before that one is drawn and stops the clock.
+  const askNow = useEffectEvent(() => { if (entryNow() === entry) ask(typed) })
   useEffect(() => {
     if (typed === asked) return
     const timer = setTimeout(() => { askNow() }, PAUSE)
     return () => {
       clearTimeout(timer)
     }
-  }, [typed, asked])
+  }, [typed, asked, entry])
   return {
     typed,
     asked,

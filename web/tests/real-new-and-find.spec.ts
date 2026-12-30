@@ -765,6 +765,34 @@ test.describe('Search', () => {
     expect(at(page).search).toBe('?words=fleece')
   })
 
+  // The window is at the new address before React has drawn it. On a busy Mac the pause behind a
+  // letter can end in between.
+  test('a letter never comes after the words that somebody went to, also if their page takes long to be drawn', async ({ nonlinear, openWindow }) => {
+    await words(nonlinear)
+    const page = await openWindow(start)
+    await isThere(page)
+    await page.keyboard.press('/')
+    await page.keyboard.type('dye wool')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wool')
+    await page.evaluate(() => {
+      const push = history.pushState.bind(history)
+      history.pushState = (...entry) => {
+        push(...entry)
+        const until = performance.now() + 400
+        while (performance.now() < until);
+      }
+    })
+    await page.keyboard.type('s')
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('fleece')
+    await line(page, /^Search everything for/).click()
+    await expect(search(page)).toHaveValue('fleece')
+    await expect.poll(() => at(page).search).toBe('?words=fleece')
+    await page.keyboard.press('Meta+[')
+    await expect(search(page)).toHaveValue('dye wools')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wools')
+  })
+
   test('hits that come in leave the mark on its line, and a late answer never takes the place of a newer one', async ({ nonlinear, openWindow }) => {
     await words(nonlinear)
     const page = await openWindow({ path: '/search' })
