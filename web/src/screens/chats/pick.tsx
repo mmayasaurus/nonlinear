@@ -31,6 +31,7 @@ import './pick.css'
 import './settings.css'
 
 interface PickProps {
+  isLoading?: boolean | undefined
   models: readonly ModelView[]
   accounts: readonly ChatAccount[]
   more?: MoreOfModels | undefined
@@ -205,10 +206,10 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
+function Inside({ models, accounts, isLoading, more = {}, last, onSignIn, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, keys = false, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
-  const { groups, off: offs } = inPicker(models, accounts, more, typed)
+  const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading)
   const lines = [...groups.flatMap((group) => group.models.map(keyOf)), ...offs.map(({ id }) => id)]
   const before = last && modelOf(last, models)
   const wanted = beginsOn && groups.flatMap((group) => group.models).find(beginsOn)
@@ -278,7 +279,7 @@ function Inside({ models, accounts, more = {}, last, onSignIn, isPending = false
           <div className="pick-left">
             {lines.length === 0 ? (
               <p className="pick-nothing" role="status">
-                {models.length + accounts.length === 0 ? 'There is no model yet. Sign in to an AI account under Crew and accounts.' : <>No model is found for “<Words>{typed}</Words>”.</>}
+                {isLoading ? 'Looking for your models…' : models.length + accounts.length === 0 ? 'There is no model yet. Sign in to an AI account under Crew and accounts.' : <>No model is found for “<Words>{typed}</Words>”.</>}
               </p>
             ) : (
               <Reached>

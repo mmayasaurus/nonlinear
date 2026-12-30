@@ -144,7 +144,7 @@ function useSharedChatsData() {
     const took = new Map<number, number>()
     for (const model of models) {
       if ('account' in model.place) {
-        built[model.id] = { textOnly: true, money: model.place.account.program === 'codex' ? ['ultrafast'] : [] }
+        built[model.id] = { money: model.place.account.program === 'codex' ? ['ultrafast'] : [] }
         continue
       }
       const mac = macById.get(model.place.mac.model)
@@ -427,6 +427,7 @@ function useLiveChatPage(chat: number, fallback: ChatRow | undefined, models: re
 // ---------------------------------------------------------------- One live chat
 
 interface LiveChatProps {
+  isLoading: boolean
   chat: number
   fallback?: ChatRow | undefined
   models: readonly ModelView[]
@@ -447,7 +448,7 @@ interface UploadingFile {
   state: 'sending' | { refused: string }
 }
 
-function LiveChat({ chat, fallback, models, accounts, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
+function LiveChat({ chat, isLoading, fallback, models, accounts, more, startTookByModel, off, onSignIn, onTrashed, standing }: LiveChatProps) {
   const store = useStore()
   const go = useGo()
   const isBuilt = useIsBuilt()
@@ -677,6 +678,8 @@ function LiveChat({ chat, fallback, models, accounts, more, startTookByModel, of
 
   return (
     <Chat
+      isLoading={isLoading}
+      textOnly={'account' in page.chat.place}
       page={page}
       models={models}
       accounts={accounts}
@@ -793,6 +796,7 @@ export function ChatsScreen() {
     >
       {(chat, standing: Standing): ReactNode => (
         <LiveChat
+          isLoading={isLoading}
           key={chat}
           chat={chat}
           fallback={pendingNew.rows[chat]}
@@ -822,7 +826,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const kept = useKeptChatsPage(off)
-  const { models, accounts, more, startTookByModel, onSignIn } = useSharedChatsData()
+  const { models, accounts, more, startTookByModel, isLoading, onSignIn } = useSharedChatsData()
   const raw = words['chat'] ?? ''
   const valid = /^[1-9]\d{0,15}$/.test(raw)
   const chat = valid ? Number(raw) : 0
@@ -850,6 +854,7 @@ export function OwnChatScreen({ words }: ScreenProps) {
       <OwnWindow chat={chat} kept={kept} off={off}>
         {(panes) => (
           <LiveChat
+            isLoading={isLoading}
             chat={chat}
             models={models}
             accounts={accounts}

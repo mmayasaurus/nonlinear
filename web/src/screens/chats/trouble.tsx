@@ -127,14 +127,14 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
             </>
           }
         >
-          Your message is saved. Once you sign in, choose Ask again.
+          {said.some(({ by }) => by === 'owner') && 'Your message is saved. '}Once you sign in, choose Ask again.
         </Halt>
       )
     }
     if (waits === 'no_program') {
       return (
         <Halt key="no_program" returnTo={returnTo} no={noAgain} icon="mac" color="stuck" title={`${who} isn’t on this Mac`} actions={<>{again('Try again')}{other}</>}>
-          This chat needs it to go on. Everything that was said is still here.
+          Install {who}, then choose Try again.
         </Halt>
       )
     }

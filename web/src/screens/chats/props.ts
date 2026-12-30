@@ -87,6 +87,8 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  isLoading?: boolean | undefined
+  textOnly?: boolean
   /** The chat with what has come since in it: see `withNews`. */
   page: ChatPage
   models: readonly ModelView[]

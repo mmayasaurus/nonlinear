@@ -131,7 +131,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           end={
             <>
               {tune}
-              {!textOnly && <AddFile onAdd={does.onAddFiles} />}
+              {!textOnly && <Goes returnTo={() => field.current}><AddFile onAdd={does.onAddFiles} /></Goes>}
               {isBusy && (
                 <Goes returnTo={() => field.current}>
                   <Button size="medium" label="Stop" isPending={saving.stop?.isSaving ?? false} onPress={() => { does.onStop(); field.current?.focus() }}>

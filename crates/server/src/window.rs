@@ -423,8 +423,9 @@ pub(crate) async fn answer(
                 let done = removed::from_the_list(&its, &ctx, account, &moves);
                 drop(place);
                 done?;
+                let result = removed::clear_away(&its, account);
                 its.talks.look_again();
-                Ok(json!(removed::clear_away(&its, account)))
+                Ok(json!(result))
             });
             tokio::select! {
                 answer = work => answer?,

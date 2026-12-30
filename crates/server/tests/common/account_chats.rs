@@ -18,6 +18,21 @@ fn with_program(program: &str, script: &str) -> (Server, Agent, tempfile::TempDi
     (s, page, home)
 }
 
+// The clock can take the request before the window's call does.
+async fn waiting(s: &Server, page: &Agent, chat: i64, why: Value) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let open = page_of(s, page, chat).await;
+            if open["chat"]["state"]["waits"] == why {
+                return open;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     let (s, page, home) = with_program("codex", include_str!("../stand-ins/codex"));
@@ -47,20 +62,20 @@ async fn codex_shares_one_program_but_never_a_turn_or_a_paid_key() {
     let c = begin(&s, &page).await;
     fs::write(home.path().join("full"), "").unwrap();
     s.call(&page, say(b, "no credits")).await.ok();
-    ended(&s, b).await;
-    let stopped = page_of(&s, &page, b).await;
-    assert_eq!(
-        stopped["chat"]["state"]["waits"]["limit"]["until"],
-        2_200_000_000_000_i64
-    );
+    let stopped = waiting(
+        &s,
+        &page,
+        b,
+        json!({"limit":{"until":2_200_000_000_000_i64}}),
+    )
+    .await;
+    assert_eq!(stopped["said"].as_array().unwrap().len(), 3);
+    assert_eq!(stopped["said"][2]["state"], "waits", "{stopped}");
     fs::write(home.path().join("key"), "").unwrap();
     s.call(&page, say(c, "keep here")).await.ok();
-    ended(&s, c).await;
+    let waiting = waiting(&s, &page, c, json!("sign_in")).await;
+    assert_eq!(waiting["said"][0]["state"], "waits");
     assert_eq!(fs::read_to_string(&sent).unwrap(), pids);
-    assert_eq!(
-        page_of(&s, &page, c).await["chat"]["state"]["waits"],
-        "sign_in"
-    );
 }
 
 #[tokio::test]
@@ -114,9 +129,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
     );
     fs::write(home.path().join("key"), "").unwrap();
     s.call(&page, say(chat, "stay here")).await.ok();
-    assert_eq!(
-        page_of(&s, &page, chat).await["chat"]["state"]["waits"],
-        "sign_in"
-    );
+    let waiting = waiting(&s, &page, chat, json!("sign_in")).await;
+    assert_eq!(waiting["said"][4]["state"], "waits");
     assert!(!home.path().join("sent").exists());
 }

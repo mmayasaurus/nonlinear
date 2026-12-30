@@ -134,10 +134,10 @@ export interface OffAccount {
 const ownKey = (name: string, costs: string) => `own ${costs} ${name}`
 const accountKey = (program: string, id: number | null) => `account ${program} ${id === null ? 'usual' : String(id)}`
 
-function whyNot({ signed_in: how, installed, own_key: ownKey }: AccountView): NoTalk | undefined {
+function whyNot({ program, signed_in: how, installed, own_key: ownKey }: AccountView): NoTalk | undefined {
   if (!installed) return 'no_program'
   if (ownKey) return undefined
-  if (typeof how === 'object') return 'unknown'
+  if (typeof how === 'object') return program === 'antigravity' ? undefined : 'unknown'
   return how === 'no' ? 'sign_in' : how === 'paid_key' ? 'paid_key' : undefined
 }
 
@@ -148,6 +148,7 @@ export function inPicker(
   accounts: readonly ChatAccount[],
   more: MoreOfModels,
   typed: string,
+  isLoading = false,
 ): { groups: ModelGroup[]; off: OffAccount[] } {
   const byAccount: ModelGroup[] = []
   const own = new Map<string, ModelGroup>()
@@ -180,7 +181,7 @@ export function inPicker(
     own.set(key, group)
   }
   for (const group of byAccount) {
-    if (group.account && group.models.length === 0 && group.account.account.program !== 'antigravity') {
+    if (!isLoading && group.account && group.models.length === 0 && group.account.account.program !== 'antigravity') {
       off.push({ id: group.id, account: group.account, why: 'unavailable' })
     }
   }
@@ -229,7 +230,7 @@ export const saysMoney = (model: ModelView | undefined, more: MoreOfModel | unde
 export const onlyMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
   Object.fromEntries(Object.entries(tuning).filter(([name, value]) => costsMoney(name, value, model, more)))
 export const besidesMoney = (tuning: Tuning, model: ModelView | undefined, more: MoreOfModel | undefined): Tuning =>
-  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => !costsMoney(name, value, model, more)))
+  Object.fromEntries(Object.entries(tuning).filter(([name, value]) => model?.can.some((one) => plainSetting(one).name === name) && !costsMoney(name, value, model, more)))
 
 /** What a setting is without anybody's doing. */
 export const usualValue = (setting: Setting) => (setting.kind === 'switch' ? setting.on : setting.usual)

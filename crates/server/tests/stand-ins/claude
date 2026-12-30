@@ -41,12 +41,14 @@ for line in sys.stdin:
     assert q["type"] == "user"
     if (home / "key").exists(): (home / "sent").touch()
     text = q["message"]["content"][0]["text"]
+    send(type="keep_alive")
     if text != "too soon":
         send(type="system",subtype="init",model="model-1",apiKeySource="none",served_by_anthropic=True,
              tools=["Read"] if text == "tools" else [],mcp_servers=[])
     if text in ("later", "unrecognized"):
         kind = "tool_use" if text == "later" else "future_tool"
         send(type="stream_event",event=dict(type="content_block_start",content_block=dict(type=kind)))
+    send(type="rate_limit_event", rate_limit_info=dict(status="allowed_warning", utilization=1.0))
     reply = "resumed" if "--resume" in args else "hello"
     send(type="stream_event",event=dict(type="content_block_delta",delta=dict(type="text_delta",text=reply)))
     send(type="assistant",message=dict(content=[dict(type="text",text=reply)]))

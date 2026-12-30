@@ -99,7 +99,7 @@ export function Chats(props: ChatsProps) {
       </div>
       {shows === 'new' && (
         <NewChat
-          {...{ models, accounts, more, last, off, hasTabs, onSignIn }}
+          {...{ models, accounts, more, last, isLoading, off, hasTabs, onSignIn }}
           isPending={starting.isSaving}
           refused={starting.refused}
           onStart={start}

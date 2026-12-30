@@ -140,7 +140,7 @@ impl Servers {
         account: &Account,
         stop: &AtomicBool,
     ) -> Result<Arc<Process>, TalkError> {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut running = super::while_running(&self.running, stop)?;
         if let Some(server) = running.get(&account.id).and_then(Weak::upgrade)
             && !server.ended()
         {
@@ -262,12 +262,12 @@ impl Servers {
         account: &Account,
         folder: &Path,
         run: &ChatToRun,
+        stop: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError> {
-        let stop = AtomicBool::new(false);
-        let server = self.server(places, account, &stop)?;
+        let server = self.server(places, account, stop)?;
         let link = &server.link;
-        plan(link, &stop)?;
-        let read = request(link, "config/read", json!({"cwd":folder}), &stop)?;
+        plan(link, stop)?;
+        let read = request(link, "config/read", json!({"cwd":folder}), stop)?;
         let config = &read["config"];
         if !config.is_object() || !config["model_instructions_file"].is_null() {
             return Err(TalkError::Says(
@@ -279,7 +279,7 @@ impl Servers {
         for name in OFF.split_ascii_whitespace() {
             off[name] = false.into();
         }
-        if let Some(servers) = config.get("mcp_servers") {
+        if let Some(servers) = config.get("mcp_servers").filter(|v| !v.is_null()) {
             for name in servers.as_object().ok_or_else(version)?.keys() {
                 off["mcp_servers"][name] = json!({"enabled":false});
             }
@@ -312,7 +312,7 @@ impl Servers {
             }
             "thread/start"
         };
-        let started = request(link, method, params, &stop).inspect_err(|error| {
+        let started = request(link, method, params, stop).inspect_err(|error| {
             if *error == TalkError::NoLength {
                 self.refused_length(account.id, run.model.clone());
             }
@@ -373,6 +373,7 @@ struct Chat {
 
 #[derive(Default)]
 struct Active {
+    said: i64,
     stop: AtomicBool,
     turn: Mutex<Option<String>>,
 }
@@ -395,6 +396,22 @@ impl Active {
 }
 
 impl Talk for Chat {
+    fn check_plan(&self) -> Option<super::PlanCheck> {
+        let link = self.server.link.clone();
+        Some(Box::new(move |stop, now| {
+            plan(&link, stop)?;
+            let unknown = || TalkError::Says(USAGE.into());
+            let usage = request(&link, "account/rateLimits/read", json!({}), stop)
+                .map_err(|_| unknown())?;
+            let limit = reading(&usage["rateLimits"], now);
+            match usage["ordinaryUsageAllowed"].as_bool() {
+                Some(false) => Ok(limit.filter(|one| one.used >= 100.).unwrap_or_else(full)),
+                Some(true) => limit.ok_or_else(unknown),
+                None => Err(unknown()),
+            }
+        }))
+    }
+
     fn say(&mut self, said: &Said) -> Result<(), TalkError> {
         let mut params = self.turn.clone();
         params["input"] = json!([{"type":"text","text":words(said,&self.run.instructions)?}]);
@@ -404,28 +421,20 @@ impl Talk for Chat {
         let servers = self.servers.clone();
         let account = self.account;
         let to = said.answer.clone();
-        let active = Arc::new(Active::default());
+        let events = link.listen(&id, to.said)?;
+        let active = Arc::new(Active {
+            said: to.said,
+            ..Active::default()
+        });
         self.active = active.clone();
         thread::Builder::new()
             .spawn(move || {
                 let result = (|| {
-                    plan(&link, &active.stop)?;
-                    let usage = request(&link, "account/rateLimits/read", json!({}), &active.stop)
-                        .map_err(|_| TalkError::Says(USAGE.into()))?;
-                    let mut limit = reading(&usage["rateLimits"])
-                        .ok_or_else(|| TalkError::Says(USAGE.into()))?;
-                    match usage["ordinaryUsageAllowed"].as_bool() {
-                        Some(true) => (),
-                        Some(false) => limit.used = 100.,
-                        None => return Err(TalkError::Says(USAGE.into())),
-                    }
-                    if limit.used >= 100. {
-                        return Ok(Heard::Limit(limit));
-                    }
-                    if !to.send(Heard::Limit(limit)) || active.stop.load(Ordering::SeqCst) {
+                    if active.stop.load(Ordering::SeqCst) {
                         return Err(TalkError::Failed);
                     }
-                    let events = link.listen(&id)?;
+                    // Even after Stop, collect the turn ID to interrupt a late start.
+                    // end() releases its listener immediately for the next press.
                     let result = (|| {
                         let answer = request(&link, "turn/start", params, &AtomicBool::new(false))?;
                         let turn = answer["turn"]["id"].as_str().ok_or_else(version)?;
@@ -453,7 +462,7 @@ impl Talk for Chat {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .take();
-                    link.leave(&id);
+                    link.leave(&id, to.said);
                     result
                 })();
                 if matches!(result, Err(TalkError::NoLength)) {
@@ -478,10 +487,11 @@ impl Talk for Chat {
     }
     fn end(self: Box<Self>) {
         let _ = self.active.interrupt(&self.server.link, &self.id);
+        self.server.link.leave(&self.id, self.active.said);
     }
 }
 
-fn reading(rates: &Value) -> Option<LimitView> {
+fn reading(rates: &Value, now: i64) -> Option<LimitView> {
     let mut tightest: Option<LimitView> = None;
     for key in ["primary", "secondary"] {
         let item = &rates[key];
@@ -489,6 +499,9 @@ fn reading(rates: &Value) -> Option<LimitView> {
             continue;
         }
         let row = allowances::codex_window("codex", rates, item)?;
+        if row.starts_anew.is_some_and(|at| at <= now) {
+            continue;
+        }
         let AllowanceLeft::Percent(left) = row.left else {
             return None;
         };
@@ -568,13 +581,11 @@ fn receive(
             }
             "account/updated" if p["authMode"] != "chatgpt" => return Ok(Heard::SignedOut),
             "account/rateLimits/updated" => {
-                let Some(limit) = reading(&p["rateLimits"]) else {
+                let app = to.app.upgrade().ok_or(TalkError::Failed)?;
+                let Some(limit) = reading(&p["rateLimits"], app.store.now()) else {
                     continue;
                 };
-                if limit.used >= 100. {
-                    return Ok(Heard::Limit(limit));
-                }
-                Heard::Limit(limit)
+                Heard::Reading(limit)
             }
             "item/started" | "item/completed" => {
                 if line["method"] != "item/completed" || item["type"] != "agentMessage" {
@@ -632,7 +643,7 @@ fn receive(
                 streamed.insert(p["itemId"].as_str().ok_or_else(version)?.to_owned());
                 Heard::Words(p["delta"].as_str().ok_or_else(version)?.into())
             }
-            name if name.starts_with("item/reasoning/") => Heard::Thinks,
+            name if name.starts_with("item/reasoning/") => continue,
             name if name.starts_with("item/") || p.get("item").is_some() => return Ok(tool()),
             _ => continue,
         };
@@ -664,14 +675,20 @@ fn failure(error: &Value) -> Heard {
         .or_else(|| code.as_object()?.keys().next().map(String::as_str));
     match kind {
         Some("unauthorized" | "apiKeySpendLimitExceeded") => Heard::SignedOut,
-        Some("usageLimitExceeded" | "rateLimitExceeded" | "sessionBudgetExceeded") => {
-            Heard::Limit(LimitView {
-                name: "Plan limit".into(),
-                used: 100.,
-                full_again: None,
-                runs_out: None,
-            })
+        Some("usageLimitExceeded") => Heard::Limit(full()),
+        Some("rateLimitExceeded") => Heard::Problem("Codex is busy. Try again in a moment.".into()),
+        Some("sessionBudgetExceeded") => {
+            Heard::Problem("This session reached its limit. Start a new chat.".into())
         }
         _ => Heard::Ended(None),
+    }
+}
+
+fn full() -> LimitView {
+    LimitView {
+        name: "Plan limit".into(),
+        used: 100.,
+        full_again: None,
+        runs_out: None,
     }
 }

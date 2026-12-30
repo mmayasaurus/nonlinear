@@ -199,6 +199,10 @@ pub struct ChatPage {
     pub more: bool,
     // The last reading from the program, if it gave one.
     pub limit: Option<crate::LimitView>,
+    // Compare with the time of the account's reading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub limit_at: Option<Ms>,
 }
 
 /// How a model is set: each setting by its name. Which ones a model has is its program's

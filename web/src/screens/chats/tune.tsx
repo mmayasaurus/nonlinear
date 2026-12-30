@@ -202,11 +202,12 @@ function Sheet({ page, tuner, model, accounts, more, saving, does, onOther, onFi
 }
 
 /** What is left of the plan, as the program said it last. */
-export function LeftOf({ page: { chat, limit }, accounts }: { page: ChatPage; accounts: readonly ChatAccount[] }) {
+export function LeftOf({ page: { chat, limit, limit_at: at }, accounts }: { page: ChatPage; accounts: readonly ChatAccount[] }) {
   const account = accountOf(chat.place, accounts)
   const reading = useClock((now) => {
-    const latest = limit ? { at: now, limits: [limit] } : account?.limits ?? null
-    const left = whatIsLeft(latest, now)[0]
+    const known = account?.limits ?? null
+    const latest = limit && (!known || (at !== undefined && at >= known.at)) ? whatIsLeft({ at: at ?? now, limits: [limit] }, now)[0] : undefined
+    const left = latest ?? whatIsLeft(known, now)[0]
     return left ? `${left.name} · ${String(left.left)}% left` : ''
   })
   return reading === '' ? null : <div><Words>{placeName(chat.place, accounts)}</Words> · <Words>{reading}</Words></div>

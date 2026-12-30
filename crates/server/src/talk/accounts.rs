@@ -30,29 +30,23 @@ impl std::fmt::Debug for Programs {
 }
 
 impl TalkWith for Programs {
-    fn models(&self, accounts: &[Account], stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
-        let mut all = Vec::new();
-        for account in accounts {
-            if stop.load(Ordering::Relaxed) {
-                return Err(TalkError::Failed);
-            }
-            if account.program == AiProgram::Antigravity
-                || account.own_key
-                || self.sign_in(account, stop) != SignedIn::Plan
-            {
-                continue;
-            }
-            // An account that doesn't answer mustn't hide the other accounts.
-            let offered = match account.program {
-                AiProgram::Codex => self.codex.models(&self.places, account, stop),
-                AiProgram::Claude => claude::models(&self.places, account, stop),
-                AiProgram::Antigravity => continue,
-            };
-            if let Ok(models) = offered {
-                all.extend(models);
-            }
+    fn models(&self, account: &Account, stop: &AtomicBool) -> Result<Vec<ModelView>, TalkError> {
+        if stop.load(Ordering::Relaxed) {
+            return Err(TalkError::Failed);
         }
-        Ok(all)
+        if account.program == AiProgram::Antigravity || account.own_key {
+            return Ok(vec![]);
+        }
+        match self.sign_in(account, stop) {
+            SignedIn::Plan => (),
+            SignedIn::Unknown(_) => return Err(TalkError::Failed),
+            SignedIn::No | SignedIn::PaidKey => return Ok(vec![]),
+        }
+        match account.program {
+            AiProgram::Codex => self.codex.models(&self.places, account, stop),
+            AiProgram::Claude => claude::models(&self.places, account, stop),
+            AiProgram::Antigravity => Ok(vec![]),
+        }
     }
 
     fn sign_in(&self, account: &Account, stop: &AtomicBool) -> SignedIn {
@@ -68,13 +62,14 @@ impl TalkWith for Programs {
         folder: &Path,
         run: &ChatToRun,
         account: Option<&Account>,
+        stop: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError> {
         let account = account
             .filter(|one| !one.own_key && place(one) == run.place)
             .ok_or(TalkError::SignIn)?;
         match account.program {
-            AiProgram::Codex => self.codex.start(&self.places, account, folder, run),
-            AiProgram::Claude => claude::start(&self.places, account, folder, run),
+            AiProgram::Codex => self.codex.start(&self.places, account, folder, run, stop),
+            AiProgram::Claude => claude::start(&self.places, account, folder, run, stop),
             AiProgram::Antigravity => Err(TalkError::NoProgram),
         }
     }

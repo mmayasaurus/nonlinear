@@ -48,7 +48,7 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
+function One({ page, models, isLoading, textOnly = false, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false }: ChatProps) {
   const { chat, said } = page
   const model = modelOf(chat, models)
   const about = model && more[model.id]
@@ -68,7 +68,6 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
   const begun = useRef('')
   const naming = useAfterMenu(() => { setNaming(true) }, (letters) => { writing.write(NAME, begun.current + letters) }, menu)
   const place = placeName(chat.place, accounts, about?.runs)
-  const textOnly = about?.textOnly === true
   const isAway = about?.runs?.is === 'on_computer' && about.runs.away !== undefined
   const words = textOf(writing, WORDS)
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
@@ -269,7 +268,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
-          {...{ models, accounts, more }}
+          {...{ models, accounts, more, isLoading }}
           off={off ?? whyNotNow}
           {...(opens === 'sees' && { along: goAlong(words, files) })}
           last={opens === 'goes_on' && chosen ? { place: chosen.place, model: chosen.name } : chat}

@@ -2144,7 +2144,7 @@ async fn a_limit_that_isnt_used_up_is_shown_and_the_answer_goes_on() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
     fake.prepare(vec![
-        Heard::Limit(LimitView {
+        Heard::Reading(LimitView {
             name: "week".into(),
             used: 12.,
             full_again: None,
@@ -2268,18 +2268,18 @@ impl Slow {
 impl TalkWith for Slow {
     fn models(
         &self,
-        accounts: &[nonlinear_core::Account],
+        account: &nonlinear_core::Account,
         stop: &AtomicBool,
     ) -> Result<Vec<nonlinear_wire::ModelView>, TalkError> {
         if self.models_only.load(Ordering::SeqCst) {
             self.pause(stop);
         }
-        let mut models = self.inner.models(accounts, stop)?;
+        let mut models = self.inner.models(account, stop)?;
         if self.reverse {
             models.reverse();
         }
         let id = self.account.load(Ordering::SeqCst);
-        if id > 0 {
+        if id > 0 && !models.is_empty() {
             models[0].place = ChatPlace::Account {
                 program: AiProgram::Claude,
                 account: Some(id),
@@ -2301,9 +2301,10 @@ impl TalkWith for Slow {
         folder: &std::path::Path,
         run: &nonlinear_core::ChatToRun,
         account: Option<&nonlinear_core::Account>,
+        stop: &AtomicBool,
     ) -> Result<Box<dyn Talk>, TalkError> {
         self.crash.here("start");
-        let talk = self.inner.start(chat, folder, run, account)?;
+        let talk = self.inner.start(chat, folder, run, account, stop)?;
         if self.inner.begun().len() - self.inner.ended().len() > 1 {
             self.overlap.store(true, Ordering::SeqCst);
         }

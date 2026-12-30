@@ -148,13 +148,13 @@ pub(super) fn start(
     account: &Account,
     folder: &Path,
     run: &ChatToRun,
+    stop: &AtomicBool,
 ) -> Result<Box<dyn Talk>, TalkError> {
-    let stop = AtomicBool::new(false);
-    let (process, _) = open(places, account, Some((folder, run)), &stop)?;
+    let (process, _) = open(places, account, Some((folder, run)), stop)?;
     let context = control(
         &process.link,
         json!({"subtype":"get_context_usage","detail":"summary"}),
-        &stop,
+        stop,
     )?;
     if ["memoryFiles", "mcpTools"]
         .iter()
@@ -179,30 +179,31 @@ struct Chat {
 }
 
 impl Talk for Chat {
+    fn check_plan(&self) -> Option<super::PlanCheck> {
+        let link = self.process.link.clone();
+        let model = self.run.model.clone();
+        Some(Box::new(move |stop, now| usage(&link, &model, stop, now)))
+    }
+
     fn say(&mut self, said: &Said) -> Result<(), TalkError> {
         let text = words(said, &self.run.instructions)?;
         let to = said.answer.clone();
         let expected = said.their_id.clone();
         let link = self.process.link.clone();
-        let model = self.run.model.clone();
         let stop = self.stop.clone();
         thread::Builder::new()
             .spawn(move || {
                 let result = (|| {
-                    let limit = usage(&link, &model, &stop)?;
-                    if limit.used >= 100. {
-                        return Ok(Heard::Limit(limit));
-                    }
-                    if !to.send(Heard::Limit(limit)) || stop.load(Ordering::SeqCst) {
+                    if stop.load(Ordering::SeqCst) {
                         return Err(TalkError::Failed);
                     }
-                    let events = link.listen("")?;
+                    let events = link.listen("", to.said)?;
                     link.send(json!({
                         "type":"user",
                         "message":{"role":"user","content":[{"type":"text","text":text}]}
                     }))?;
                     let result = receive(events, &to, expected.as_deref());
-                    link.leave("");
+                    link.leave("", to.said);
                     result
                 })();
                 to.send(result.unwrap_or_else(ended));
@@ -226,7 +227,7 @@ impl Talk for Chat {
     }
 }
 
-fn usage(link: &Link, model: &str, stop: &AtomicBool) -> Result<LimitView, TalkError> {
+fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitView, TalkError> {
     let unknown = || TalkError::Says(USAGE.into());
     let usage = control(
         link,
@@ -250,6 +251,9 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool) -> Result<LimitView, TalkE
             .as_str()
             .and_then(|s| s.parse::<jiff::Timestamp>().ok())
             .map(|t| t.as_millisecond());
+        if full_again.is_some_and(|at| at <= now) {
+            return Ok(());
+        }
         if tightest.as_ref().is_none_or(|old| used > old.used) {
             tightest = Some(LimitView {
                 name: name.into(),
@@ -360,9 +364,6 @@ fn receive(
                                 return Err(TalkError::Failed);
                             }
                         }
-                        Piece::Thinks => {
-                            to.send(Heard::Thinks);
-                        }
                         Piece::Tool(_) => return Ok(tool()),
                         Piece::End(End::Longest) => {
                             return Ok(Heard::Stopped("Claude reached the answer length limit."));
@@ -377,7 +378,16 @@ fn receive(
                     Some("authentication_failed" | "oauth_org_not_allowed") => {
                         return Err(TalkError::SignIn);
                     }
-                    Some("rate_limit" | "billing_error") => return Ok(full(None)),
+                    Some("rate_limit") => {
+                        return Ok(Heard::Problem(
+                            "Claude is busy. Try again in a moment.".into(),
+                        ));
+                    }
+                    Some("billing_error") => {
+                        return Ok(Heard::Problem(
+                            "Check your Claude billing settings, then try again.".into(),
+                        ));
+                    }
                     Some(_) => return Err(TalkError::Failed),
                     None => (),
                 }
@@ -424,7 +434,7 @@ fn receive(
                         Some("seven_day") => "This week",
                         _ => "Plan limit",
                     };
-                    if !to.send(Heard::Limit(LimitView {
+                    if !to.send(Heard::Reading(LimitView {
                         name: name.into(),
                         used: used * 100.,
                         full_again: reset,

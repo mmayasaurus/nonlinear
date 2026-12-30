@@ -31,7 +31,7 @@ pub(super) struct Link {
 struct Inbox {
     closed: bool,
     replies: BTreeMap<u64, SyncSender<Value>>,
-    turns: BTreeMap<String, SyncSender<Value>>,
+    turns: BTreeMap<String, (i64, SyncSender<Value>)>,
 }
 
 impl Process {
@@ -147,7 +147,7 @@ impl Link {
             if signed_out || method == Some("account/rateLimits/updated") {
                 inbox
                     .turns
-                    .retain(|_, to| to.try_send(line.clone()).is_ok());
+                    .retain(|_, (_, to)| to.try_send(line.clone()).is_ok());
                 return !signed_out;
             }
             if method == Some("mcpServer/startupStatus/updated") {
@@ -159,13 +159,20 @@ impl Link {
             };
             thread.to_owned()
         } else {
-            if line["type"] == "keep_alive" && inbox.turns.is_empty() {
+            if line["type"] == "keep_alive" {
                 return true;
             }
             String::new()
         };
         match inbox.turns.get(&key) {
-            Some(to) => {
+            Some((_, to)) if !codex => {
+                // Only this chat uses the pipe. Let the reader catch up without
+                // holding the lock that Stop needs to close the connection.
+                let to = to.clone();
+                drop(inbox);
+                to.send(line).is_ok()
+            }
+            Some((_, to)) => {
                 // A stalled chat must not break the other chats of this account.
                 if to.try_send(line).is_err() {
                     inbox.turns.remove(&key);
@@ -192,6 +199,9 @@ impl Link {
     }
 
     pub fn ask(&self, mut line: Value, stop: &AtomicBool) -> Result<Value, TalkError> {
+        if stop.load(Ordering::Relaxed) {
+            return Err(TalkError::Failed);
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         if line["type"] == "control_request" {
             line["request_id"] = id.to_string().into();
@@ -217,17 +227,27 @@ impl Link {
         result
     }
 
-    pub fn listen(&self, thread: &str) -> Result<Receiver<Value>, TalkError> {
-        let (to, events) = sync_channel(256);
+    pub fn listen(&self, thread: &str, said: i64) -> Result<Receiver<Value>, TalkError> {
+        // Codex shares its reader across chats. Allow a burst of deltas
+        // while one chat is saving, but keep a bound for a stalled reader.
+        let (to, events) = sync_channel(if thread.is_empty() { 256 } else { 8192 });
         let mut inbox = self.inbox();
         if inbox.closed || inbox.turns.contains_key(thread) {
             return Err(TalkError::Failed);
         }
-        inbox.turns.insert(thread.into(), to);
+        inbox.turns.insert(thread.into(), (said, to));
         Ok(events)
     }
 
-    pub fn leave(&self, thread: &str) {
-        self.inbox().turns.remove(thread);
+    pub fn leave(&self, thread: &str, said: i64) {
+        // A late reply to Stop must not unregister the next answer.
+        let mut inbox = self.inbox();
+        if inbox
+            .turns
+            .get(thread)
+            .is_some_and(|(current, _)| *current == said)
+        {
+            inbox.turns.remove(thread);
+        }
     }
 }
