@@ -49,9 +49,14 @@ pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
             at: one.at,
             is_there: one.is_there,
         });
+    // If the list can't be read, the rest is still known.
+    let (snapshots, cant_be_read) = match store.snapshots() {
+        Ok(all) => (all, None),
+        Err(why) => (Vec::new(), Some(why.to_string())),
+    };
     Ok(BackupsView {
-        // If the list can't be read, `failed` says why, and the rest is still known.
-        snapshots: store.snapshots().unwrap_or_default(),
+        snapshots,
+        cant_be_read,
         bytes: store.backups_take(),
         failed,
         second: second.map(|second| second_place(second, data, known)),
@@ -204,11 +209,16 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
              of backups.",
         ));
     };
+    let working = match store.agents_at_work() {
+        // Going back is the way out of that.
+        Err(why) if why.is_damage() => None,
+        other => Some(other?),
+    };
     Ok(BeforeGoingBack {
         to,
         since,
         kept_as: store.would_be_kept_as(),
-        working: store.agents_at_work()?,
+        working,
     })
 }
 

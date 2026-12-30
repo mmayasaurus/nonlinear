@@ -313,6 +313,9 @@ pub struct BackupsView {
     /// The last one didn't work: why and what to do, in words. `null` if it did, or if none
     /// was tried yet.
     pub failed: Option<String>,
+    /// The folder of the backups on this Mac can't be read: why, in words. Then nobody knows
+    /// which there are, and `snapshots` is empty.
+    pub cant_be_read: Option<String>,
     /// The folder that every backup is copied to as well, if one is chosen.
     pub second: Option<SecondPlace>,
     /// Whether iCloud Drive is there on this Mac, and where.
@@ -415,8 +418,8 @@ pub struct BeforeGoingBack {
     pub since: Since,
     /// What the folder with everything as it is now will be called.
     pub kept_as: String,
-    /// How many agents have an issue now.
-    pub working: u32,
+    /// How many agents have an issue now. `null` if a damaged database can't say it.
+    pub working: Option<u32>,
 }
 
 /// What happened after a backup was made.

@@ -1513,8 +1513,9 @@ pub struct NotInIt {
 impl Store {
     /// Counts what one of this data folder's backups doesn't have: what somebody did after its
     /// last entry in the history. Nothing if that can't be known, because the history of the
-    /// backup isn't the beginning of the one that is here. That is so after Nonlinear went
-    /// back to an earlier backup. Whoever shows this never takes "not known" for "nothing".
+    /// backup isn't the beginning of the one that is here, as after Nonlinear went back to an
+    /// earlier backup, or because the database here is damaged. That is when somebody needs to
+    /// go back most. Whoever shows this never takes "not known" for "nothing".
     pub fn not_in_backup(&self, snapshot: &Path) -> Result<Option<NotInIt>, CoreError> {
         let all = self.snapshots()?;
         let Some(found) = all.iter().find(|one| one.dir == snapshot) else {
@@ -1530,7 +1531,7 @@ impl Store {
         let Ok(last) = copy.last_event() else {
             return Ok(None);
         };
-        self.read(|conn| {
+        let counted = self.read(|conn| {
             let after = match &last {
                 None => 0,
                 Some(last) => {
@@ -1576,6 +1577,10 @@ impl Store {
                 },
             )?;
             Ok(Some(counted))
-        })
+        });
+        match counted {
+            Err(why) if why.is_damage() => Ok(None),
+            other => other,
+        }
     }
 }
