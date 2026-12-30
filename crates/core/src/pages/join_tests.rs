@@ -892,6 +892,50 @@ fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
     assert_eq!(joined.places.len(), 1);
 }
 
+#[test]
+fn a_moved_box_stays_before_the_new_box_beside_it() {
+    let base = "## Section number 0 of page\n\n- [ ] yes\n\n\
+                ## Section number 1 of page\n\n- [x] done\n- [ ] to do\n- [x] dropped\n- [ ] open\n\n\
+                ## Section number 2 of page\n\ndropped\n\nno\n\nyes\n\n\n\
+                ## Section number 3 of page\n\n- [ ] no\n\n\
+                ## Section number 4 of page\n\n- [ ] done\n- [ ] dropped\n\n";
+    let second = "## Section number 0 of page\n\n- [ ] yes\n\n\
+                  ## Section number 1 of page\n\n- [x] to do\n- [ ] to do\n- [x] dropped\n- [ ] open\n- [x] done\n\n\
+                  ## Section number 2 of page\n\ndropped\n\nno\n\nyes\n\n\n\
+                  ## Section number 3 of page\n\n\n\
+                  ## Section number 4 of page\n\n- [ ] no\n- [x] to do\n- [ ] done\n- [x] dropped\n\n";
+    let first = base.replace("\n\ndropped\n", "\n\nto do\n");
+    let right = second.replace("\n\ndropped\n", "\n\nto do\n");
+    let check = |base: &str, first: &str, second: &str, right: &str| {
+        joins(base, first, second, right);
+        joins(base, second, first, right);
+    };
+    check(base, &first, second, &right);
+
+    // The writer who moved the box also ticked it.
+    let tick = |page: &str| page.replace("[ ] no", "[x] no");
+    check(base, &first, &tick(second), &tick(&right));
+
+    // The other writer ticked a box in the list it moved into.
+    let done = |page: &str| page.replace("[ ] done", "[x] done");
+    check(base, &done(base), second, &done(second));
+
+    let numbered = |page: &str| {
+        page.replace("- [ ] no", "1. no")
+            .replace("- [ ] done\n- [ ] dropped", "1. done\n2. dropped")
+            .replace(
+                "- [x] to do\n- [ ] done\n- [x] dropped",
+                "2. to do\n3. done\n4. dropped",
+            )
+    };
+    check(
+        &numbered(base),
+        &numbered(&first),
+        &numbered(second),
+        &numbered(&right),
+    );
+}
+
 /// The second one moved a short line and wrote something else where it stood. Nobody else
 /// touched the list, so it is as the second one has it.
 #[test]

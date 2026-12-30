@@ -486,9 +486,10 @@ impl<'a, 't> Work<'a, 't> {
             }
             if matches!(kind, PieceKind::Heading(_)) {
                 let node = &chain.nodes[last];
-                // Only a heading shared with the first text can tell us
-                // that a neighbour crossed it.
+                // A heading moved after we marked the sections has no
+                // neighbours on that map. Let its points follow one another.
                 heading = (*origin != Origin::New
+                    && last < section.len()
                     && node.is_there
                     && matches!(node.kind, PieceKind::Heading(_)))
                 .then_some(last);
