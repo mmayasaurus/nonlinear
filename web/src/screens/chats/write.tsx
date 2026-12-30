@@ -33,7 +33,7 @@ interface WriteProps {
   /** Where the words go, what the model can do and what it costs. */
   foot: ReactNode
   /** Another chat with a model that sees pictures. */
-  onAskOther: () => void
+  onAskOther?: (() => void) | undefined
   does: Pick<ChatDoes, 'onSay' | 'onStop' | 'onAddFiles' | 'onLeaveOut'>
 }
 
@@ -90,7 +90,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
         <div className="chat-cannot">
           <strong><Words>{to}</Words> reads text only.</strong> {pictures.length === 1 ? 'The picture can’t go along.' : 'The pictures can’t go along.'}
           <div>
-            <Button size="snug" onPress={onAskOther}>Ask a model that sees pictures…</Button>
+            {onAskOther && <Button size="snug" onPress={onAskOther}>Ask a model that sees pictures…</Button>}
             <Button
               size="snug"
               onPress={() => {

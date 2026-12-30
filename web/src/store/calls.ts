@@ -530,7 +530,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
-  'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

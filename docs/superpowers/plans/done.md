@@ -146,9 +146,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/3 | finished | #109 | |
 | 12/5 | begun | #161 | The common engine layer, `mac_engines`, `own_tokens` and talking with Splash are built and tested with stand-ins. Starting each of the owner's real setups on a quiet Mac and comparing isn't done. |
 | 12/5a | begun | #76 | It is built and in use. Not sure: the one test with the real Keychain, which only the owner runs, isn't written down. |
-| 12/6 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
-| 12/7 | begun | #149 | Many chats side by side with tabs, floating and chat window minimum size are built. The pages show made-up chats in the gallery and aren't connected to the server. |
-| 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
+| 12/6 | begun | #143, #0 | Connected to the server in `/chats` (list, search, `/v1/words` streaming, drafts with file picks, send, stop, go on, ask again, rename, tune, usual, switch model, trash with undo, make issue, empty state linking to AI accounts, guide article, and `real-chats.spec.ts`). Missing: AI account talk providers in the server (`Settings.talk_with` is `None` in `running.rs` and `test_copy.rs`, so only Splash runs live), `ChatOp::AskToo`, `sha` on `ChatFile` for sent image previews, paid-switch `Desk::yes` confirmation on `ChatOp::Tune`, and Stage 12b tool-approval ("Allow?") prompts. |
+| 12/7 | finished | #149, #0 | |
+| 12/8 | begun | #143, #0 | Connected to the server for chat-side model tuning, switching, `mac_start`, and `MacModels`/`EngineView` state notes. Missing: the dedicated Mac models management page ("Your own models" settings, `BigStart` dialog wiring, and adding/changing/stopping engines from Preferences). |
 | 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
 | 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
 | tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |

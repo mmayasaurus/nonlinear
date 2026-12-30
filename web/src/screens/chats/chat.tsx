@@ -169,7 +169,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
             }}>
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>
-            <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>
+            {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>
             <MenuItem icon="folder" off="Comes later">Work in a project…</MenuItem>
             <MenuRule />
@@ -230,7 +230,7 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           isBusy={isBusy(chat)}
           notNow={whyNoSending(page, about)}
           noPictures={about?.pictures === false}
-          onAskOther={() => { setOpens('sees') }}
+          onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
           tune={
             <Tune
               {...{ page, tuner, model, accounts, writing, saving, does }}
@@ -274,8 +274,8 @@ function One({ page, models, accounts, more = {}, moreOfChat, writing, files = [
           onSignIn={does.onSignIn}
           onPick={(one) => {
             if (opens === 'goes_on') other.want(one)
-            else if (opens === 'too') does.onAskToo(one, null, () => undefined)
-            else does.onAskToo(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
+            else if (opens === 'too') does.onAskToo?.(one, null, () => undefined)
+            else does.onAskToo?.(one, { words, files: files.map(({ key }) => key) }, () => { writing.takeOut(WORDS, words) })
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}

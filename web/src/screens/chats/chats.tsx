@@ -36,6 +36,10 @@ export interface ChatsProps {
   onSignIn: (place: ChatPlace) => void
   /** The address of the trash. */
   trash: string
+  /** The address of AI accounts, linked from the empty state when no model is ready. */
+  accountsHref?: string | undefined
+  /** Models or accounts are still loading for the first time. */
+  isLoading?: boolean | undefined
   off?: string | undefined
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
@@ -49,7 +53,7 @@ export interface ChatsProps {
 
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
-  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, isOwn, children } = props
+  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, accountsHref, isLoading, off, tabs, arrange, isOwn, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
@@ -84,7 +88,7 @@ export function Chats(props: ChatsProps) {
         {children}
         {isNone && (
           <FirstChat
-            {...{ models, accounts, more, last, off }}
+            {...{ models, accounts, more, last, accountsHref, isLoading, off }}
             isPending={starting.isSaving}
             onStart={(model, then) => { start(model, null, false, then) }}
             onEvery={() => { setShows('new') }}

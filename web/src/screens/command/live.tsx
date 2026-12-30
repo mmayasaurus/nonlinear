@@ -6,6 +6,7 @@ import { hasWords, plain } from '../../parts/plain.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { chatCommandsNow } from '../chats/live.tsx'
 import { copyLater } from '../copying.ts'
 import { useLook } from '../find/look.ts'
 import { searchFor } from '../find/leads.ts'
@@ -50,9 +51,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const newIssues = useNewIssues()
 
   // What it is about is decided when it opens, by what has the focus then.
-  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined }>({ isOpen: false, about: undefined, quote: undefined })
-  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote })
-  const { about, quote } = opened
+  const [opened, setOpened] = useState<{ isOpen: boolean; about: About; quote: ActiveQuote | undefined; chat: CommandGroup | undefined }>({ isOpen: false, about: undefined, quote: undefined, chat: undefined })
+  if (opened.isOpen !== isOpen) setOpened({ isOpen, about: isOpen ? aboutNow(path) : opened.about, quote: isOpen ? quoteNow() : opened.quote, chat: isOpen ? chatCommandsNow() : opened.chat })
+  const { about, quote, chat } = opened
   const [doing, setDoing] = useState<Do>()
   const doNext = (next: Omit<Do, 'nth'>) => {
     setDoing((before) => ({ ...next, nth: (before?.nth ?? 0) + 1 }))
@@ -215,6 +216,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         groups={[
           ...latelyGroup,
           ...its,
+          ...(chat ? [chat] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
             else if (does.what === 'guide') openGuide()

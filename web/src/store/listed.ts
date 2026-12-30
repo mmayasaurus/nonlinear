@@ -1,6 +1,7 @@
 import type { Basics } from '../wire/Basics.ts'
 import type { Call } from '../wire/Call.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatNews } from '../wire/ChatNews.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -69,6 +70,12 @@ interface Stream {
   at: number
 }
 
+interface WordStream {
+  chats: readonly number[]
+  heard: (said: Reply | null) => void
+  end: (why?: Error) => void
+}
+
 export class Listed implements Carrier {
   /** Another one at each start of the server. */
   life = 'one'
@@ -96,6 +103,7 @@ export class Listed implements Carrier {
   /** By the number of the request: what was asked, and its first answer. */
   #first = new Map<string, { op: string; ok: JsonValue }>()
   #streams = new Set<Stream>()
+  #wordStreams = new Set<WordStream>()
 
   constructor(rows: readonly IssueRow[], basics: Partial<Basics> = {}) {
     this.rows = new Map(rows.map((one) => [one.id, one]))
@@ -122,9 +130,19 @@ export class Listed implements Carrier {
     this.#event({ issues: [], parts: ['drafts'], draft: key })
   }
 
+  /** Sends streamed chat words or state to any window watching that chat. */
+  sayNews(news: ChatNews) {
+    for (const stream of this.#wordStreams) {
+      if (stream.chats.includes(news.chat)) {
+        stream.heard({ ok: news as unknown as JsonValue, notice: null, life: this.life, newest: null })
+      }
+    }
+  }
+
   /** The stream breaks, and the server is still there. */
   cut() {
     for (const stream of [...this.#streams]) stream.end()
+    for (const stream of [...this.#wordStreams]) stream.end()
   }
 
   goAway() {
@@ -161,6 +179,11 @@ export class Listed implements Carrier {
 
   get streams(): number {
     return this.#streams.size
+  }
+
+  /** Which chats are being followed on `/v1/words` streams right now. */
+  get wordStreams(): readonly (readonly number[])[] {
+    return [...this.#wordStreams].map(({ chats }) => chats)
   }
 
   /** So many signs of life. */
@@ -239,6 +262,30 @@ export class Listed implements Carrier {
       this.#streams.add(stream)
       until.addEventListener('abort', () => { stream.end() })
       this.#tell(stream)
+    })
+
+  words = (chats: readonly number[], heard: (said: Reply | null) => void, until: AbortSignal): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (this.isGone) {
+        reject(new Lost('gone'))
+        return
+      }
+      if (this.isOver) {
+        reject(new Refused(401, { message: 'Nonlinear was started again.', detail: null, life: null }))
+        return
+      }
+      const stream: WordStream = {
+        chats: [...chats],
+        heard,
+        end: (why) => {
+          this.#wordStreams.delete(stream)
+          if (why) reject(why)
+          else resolve()
+        },
+      }
+      this.#wordStreams.add(stream)
+      until.addEventListener('abort', () => { stream.end() })
+      heard(null)
     })
 
   file: Carrier['file'] = {

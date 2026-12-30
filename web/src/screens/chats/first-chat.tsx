@@ -18,6 +18,10 @@ interface FirstChatProps {
   onStart: (model: ModelView, then?: () => void) => void
   onEvery: () => void
   isPending?: boolean
+  /** Address of the AI accounts page, shown when no model is ready yet. */
+  accountsHref?: string | undefined
+  /** Models or accounts are still loading for the first time. */
+  isLoading?: boolean | undefined
   off?: string | undefined
   /** Where the focus goes if this disappears by itself while it has it. */
   returnTo?: ReturnTo | undefined
@@ -30,22 +34,36 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off, returnTo, isOwn }: FirstChatProps) {
+export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, accountsHref, isLoading = false, off, returnTo, isOwn }: FirstChatProps) {
   const every = useRef<HTMLButtonElement>(null)
   const sent = useSentIt(isPending)
   const own = () => sent.isOwn() || (isOwn?.() ?? false)
   const box = useGoesAway<HTMLDivElement>(returnTo, own)
-  const { groups } = inPicker(models, accounts, more, '')
+  const { groups, off: offAccounts } = inPicker(models, accounts, more, '')
   const firsts = groups.flatMap((group) => group.models.slice(0, 1))
   // Nobody can talk with one whose account isn't signed in any more.
   const used = last && modelOf(last, groups.flatMap((group) => group.models))
   const where = (model: ModelView) => whereKey(model, accounts, more)
   const some = [...(used ? [used] : []), ...firsts].filter((one, i, all) => all.findIndex((other) => where(other) === where(one)) === i).slice(0, FEW)
+  const noModels = some.length === 0 && accountsHref !== undefined
   return (
-    <div ref={box} className="first-chat">
+    <div ref={box} className="first-chat" aria-busy={isLoading || undefined}>
       <div>
         <h2>Start a chat</h2>
-        <p>With any model you have.</p>
+        {isLoading && some.length === 0 ? (
+          <p role="status">Looking for your models…</p>
+        ) : noModels ? (
+          <>
+            <p>
+              {offAccounts.length > 0
+                ? 'Sign in to an AI account with a plan under AI accounts to start your first chat.'
+                : 'No AI account is signed in yet. Add an account and sign in under AI accounts to start your first chat.'}
+            </p>
+            <Button look="primary" href={accountsHref}>Open AI accounts</Button>
+          </>
+        ) : (
+          <p>{last ? 'With any model you have.' : 'Pick a model below or press New chat to start your first conversation.'}</p>
+        )}
         {some.map((model) => (
           <Offer
             key={model.id}

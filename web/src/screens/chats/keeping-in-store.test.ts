@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vitest'
 import { Listed, row } from '../../store/listed.ts'
 import { prefOf } from '../../store/ops.ts'
 import { Store } from '../../store/store.ts'
+import type { ChatNews } from '../../wire/ChatNews.ts'
 import { Keeper } from './keeping.ts'
 import { asTab, beside, bringUp, closeTab, readPage, saves, type Change } from './layout.ts'
 
@@ -66,4 +67,32 @@ test('two windows with the real store keep both changes after Nonlinear is away 
   await until('all to be saved', () => !one.store.hasUnsaved() && !other.store.hasUnsaved())
   await until('both to have both', () => [one, other].every(({ tabs }) => tabs().join() === '1,3'))
   expect(readPage(server.basics.prefs[PAGE]).page.tabs).toEqual([1, 3])
+})
+
+test('followWords shares one stream across open chats, routes pieces, and reconnects after going away', async () => {
+  const server = new Listed([row('TST-1')])
+  const { store } = await open(server)
+  const one: ChatNews[] = []
+  const two: ChatNews[] = []
+  const stopOne = store.followWords(1, (news) => { one.push(news) })
+  const stopTwo = store.followWords(2, (news) => { two.push(news) })
+  await until('one shared stream for both chats', () => server.wordStreams.length === 1 && server.wordStreams[0]?.join() === '1,2')
+  server.sayNews({ chat: 1, said: 10, words: 'Hel', piece: 1, whole: true })
+  server.sayNews({ chat: 2, state: 'writes' })
+  expect(one).toEqual([{ chat: 1, said: 10, words: 'Hel', piece: 1, whole: true }])
+  expect(two).toEqual([{ chat: 2, state: 'writes' }])
+
+  // Closing chat 2 restarts the stream with only chat 1; reconnect restores it after going away.
+  stopTwo()
+  await until('stream narrowed to chat 1', () => server.wordStreams.length === 1 && server.wordStreams[0]?.join() === '1')
+  server.goAway()
+  await until('away', () => store.standing().is === 'away')
+  server.comeBack()
+  store.tryNow()
+  await until('words stream restored', () => store.standing().is === 'here' && server.wordStreams.length === 1 && server.wordStreams[0]?.join() === '1')
+  server.sayNews({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
+  expect(one.at(-1)).toEqual({ chat: 1, said: 10, words: 'lo', piece: 2, whole: false })
+
+  stopOne()
+  await until('stream closed with last chat', () => server.wordStreams.length === 0)
 })

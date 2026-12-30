@@ -1,3 +1,4 @@
+import { ChatsScreen, OwnChatScreen } from './chats/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
@@ -39,6 +40,7 @@ export const screens: readonly Line[] = [
   { address: '/waiting', name: 'Waiting on you', place: 'news', icon: 'waiting', key: 'waiting', useCount: useHowManyWait, loud: true, screen: WaitingOnYou },
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
+  { address: '/chats', name: 'Chats', place: 'news', icon: 'comment', key: 'chats', screen: ChatsScreen },
 
   // The team that the window shows, and its projects.
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
@@ -91,6 +93,7 @@ export const screens: readonly Line[] = [
   // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
+  { address: '/chat/:chat', name: ({ words }) => (words['chat'] ? `Chat ${words['chat']}` : 'A chat'), alone: true, screen: OwnChatScreen },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },
 
   // Always there, over whatever screen is open.

@@ -53,7 +53,7 @@ interface TroubleProps {
   /** Where the focus goes when this is over. */
   returnTo: ReturnTo
   onOther: () => void
-  does: Pick<ChatDoes, 'onGoOn' | 'onAskAgain' | 'onSignIn' | 'onStop' | 'onModelSettings'>
+  does: Pick<ChatDoes, 'onGoOn' | 'onAskAgain' | 'onSignIn' | 'onStop' | 'onModelSettings' | 'onStartModel'>
 }
 
 /** Why the chat doesn't go on by itself, and what can be done. Nothing if it does. */
@@ -147,8 +147,14 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
       )
     }
     if ('start' in waits) {
+      const startIt = does.onStartModel && (
+        <Button size="snug" look="primary" isPending={saving.start_model?.isSaving ?? false} onPress={() => { does.onStartModel?.(waits.start.model) }}>
+          Start it
+        </Button>
+      )
+      const noStart = <Refused what="Not started.">{saving.start_model?.refused}</Refused>
       return (
-        <Halt key="start" returnTo={returnTo} icon="mac" color="prog" title={`${who} isn’t running`} actions={<>{its}{other}</>}>
+        <Halt key="start" returnTo={returnTo} no={noStart} icon="mac" color="prog" title={`${who} isn’t running`} actions={<>{startIt}{its}{other}</>}>
           It wasn’t started by itself, because this Mac could get slow or another model would have to stop. {kept}
         </Halt>
       )

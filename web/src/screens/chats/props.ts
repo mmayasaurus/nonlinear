@@ -40,7 +40,7 @@ export interface GoingAlong {
     `stop`, `go_on` and `ask_again`: their buttons come again with the next answer. */
 export type ChatPlaceOfNo =
   | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
-  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too'
+  | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
@@ -74,14 +74,16 @@ export interface ChatDoes {
   onOtherModel: (model: ModelView, then: () => void) => void
   /** Another chat begins with this one so far, with another model. `along`: what stands in the
       line here is sent there as its first message, and goes out of this one with `then`. The
-      files are told by their `key`. */
-  onAskToo: (model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void
+      files are told by their `key`. Omitted until the server can copy a chat into a new one. */
+  onAskToo?: ((model: ModelView, along: { words: string; files: readonly string[] } | null, then: () => void) => void) | undefined
   /** Opens a new issue with these words in it. It saves nothing. */
   onMakeIssue: (issue: { title: string; description: string }) => void
   onTrash: () => void
   onSignIn: (place: ChatPlace) => void
   /** Opens the settings of a model on this Mac. */
   onModelSettings?: (model: ModelView) => void
+  /** Starts a model on this Mac after it waited for confirmation, then resumes the chat. */
+  onStartModel?: (model: number) => void
 }
 
 export interface ChatProps {

@@ -71,13 +71,13 @@ const all = [
       { words: 'Inbox', does: [{ id: 'inbox', area: 'go', keys: ['I'] }] },
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
+      { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],
   },
   {
     title: 'In Chats',
     side: 'left',
-    waits: true,
     lines: [
       { words: 'Fill the page with a chat, or go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
     ],
