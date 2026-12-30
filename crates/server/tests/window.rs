@@ -1787,6 +1787,23 @@ fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
         "and the other one stays"
     );
 
+    // Whoever is still at the first questions hears nothing, also not later. After them, all of it.
+    let step = |step| {
+        s.store
+            .set_pref(&owner(), "welcome.step", json!(step))
+            .unwrap()
+    };
+    let before = told().len();
+    step("agent");
+    ok(ask("Too early?", &id));
+    let all = nonlinear_wire::InboxFilter::Everything;
+    let early = s.store.inbox(all, None, 1).unwrap().lines[0].id;
+    until("it counts as told", || {
+        s.store.told_on_the_mac().unwrap().0 == early
+    });
+    assert_eq!(told().len(), before);
+    step("over");
+
     // Nobody wanted to hear until now that an issue needs somebody. The next question shows that
     // the choice has arrived.
     let lets_go = |id: &str| ok(json!({ "unclaim": { "id": id, "reason": null } }));

@@ -224,7 +224,7 @@ test('each switch of Preferences sets what it says, and all of them are off whil
   await expect(finished).toBeChecked()
   await page.getByRole('switch', { name: 'An agent is stuck' }).press('Space')
   await page.getByRole('switch', { name: 'When you log in to this Mac' }).press('Space')
-  await button(page, 'Link non…').click()
+  await button(page, 'Link non').click()
   expect(await asked(page)).toEqual(['tell finished true', 'tell stuck false', 'at login true', 'link non'])
   // What the command is stands behind its "i".
   await expectNotSaid(page, 'Your agents talk to Nonlinear with it.')

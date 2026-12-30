@@ -331,6 +331,8 @@ export class NewIssues {
       somebody has written or picked something stays: they go on with it. `place` comes from the
       page of a project or from a parent that may no longer be among the current issues. */
   readonly opens = (parent: string | null = null, place?: ParentPlace) => {
+    // It began when there was no team yet, as at the first start, so nobody has written in it.
+    if (this.#now.begins.team === '') this.#set({ begins: this.#last() })
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft

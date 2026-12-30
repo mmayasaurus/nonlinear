@@ -33,8 +33,8 @@ your agents use the plans that you pay for already.
 2. **Answer four questions:** your name, your first team, a second folder for backups, your first
    agent. A team is a group of issues that belong together, and its letters begin their names,
    such as `ABC`. Everything but your name can wait.
-3. **Say yes to "Let your agents find Nonlinear".** It comes with the last question. Without it,
-   your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of
+3. **Leave the box "Let your agents find Nonlinear" ticked.** It comes with the last question.
+   Without it, your agents can't find the command `non`. Later it is in the menu "Nonlinear" at the top of
    the screen.
 4. **Look at "Crew and accounts",** at the bottom of the list on the left. Under "AI accounts",
    each one should say "Signed in with a plan". "Runs on a paid key" means that each request costs
