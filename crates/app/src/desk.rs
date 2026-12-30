@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use nonlinear_core::GoingBack;
 use nonlinear_server::{Desk, MacNotice, Opened, Told};
 use nonlinear_wire::{
-    AiProgram, MacShows, NO_PROFILES, SignInTo, before_the_folder, for_a_shell, is_readable_line,
+    AiProgram, MacShows, NO_PROFILES, NonLink, SignInTo, before_the_folder, for_a_shell,
+    is_readable_line,
 };
 use tempfile::TempDir;
 
+use crate::link;
 use crate::notices::Notices;
 use crate::outside::Outside;
 use crate::quit::{A_COPY, Answer, Question};
@@ -263,6 +265,26 @@ impl Desk for Mac {
             .map_err(|error| error.to_string())
             .and_then(|program| self.outside.run_in_terminal(&program))
             .map_err(|error| format!("Terminal couldn't be opened. Try again. Details: {error}"))
+    }
+
+    fn non_link(&self, make: bool) -> Result<NonLink, String> {
+        if !self.everyday {
+            return Err("Only the Nonlinear you use every day can check or make the link.".into());
+        }
+        let (Some(user), Some(non)) = (std::env::home_dir(), link::program()) else {
+            return Err(
+                "Nonlinear couldn't find your home folder or its command. Quit and open it again."
+                    .into(),
+            );
+        };
+        let now = link::status(&user, &non);
+        if !make || now.linked || now.problem.is_some() {
+            return Ok(now);
+        }
+        if self.front.asks(link::question()) == Some(Answer::First) {
+            link::make(&user, &non)?;
+        }
+        Ok(link::status(&user, &non))
     }
 
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {

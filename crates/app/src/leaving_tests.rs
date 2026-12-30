@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::{All, HeldUp, How, RIGHT_AFTER, Said, all, each_by_itself, said, script};
+use super::{All, HeldUp, How, Left, RIGHT_AFTER, Said, all, each_by_itself, said, script};
 
 #[test]
 fn a_page_says_one_of_three_things_and_a_page_without_anything_to_save_is_done() {
@@ -116,6 +116,15 @@ fn an_old_silence_does_not_close_a_window() {
     assert!(!twice("third", false, later));
     assert!(!twice("third", true, later));
     assert!(twice("second", true, later + RIGHT_AFTER));
+
+    let mut close = |answer: Left, at| answer.close_copy(&mut silent, "copy-1", at);
+    assert!(close(Left::Silent, now));
+    assert!(!close(Left::TooLong, now));
+    assert!(!close(Left::TooLong, later));
+    assert!(!close(Left::NeedsYou, later));
+    assert!(!close(Left::TooLong, later));
+    assert!(close(Left::TooLong, later + RIGHT_AFTER));
+    assert!(close(Left::Done, later));
 }
 
 /// One page takes as long as it may, and the others have answered. Their windows go at once, or

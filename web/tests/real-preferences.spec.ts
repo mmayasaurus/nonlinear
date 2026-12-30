@@ -155,11 +155,12 @@ test.describe('Preferences', () => {
     await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
     await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'AI accounts', 'Hooks'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
-    // No page has a line for these yet, so nothing leads there.
-    for (const words of ['command non']) {
-      await find.fill(words)
-      await expect(list.getByRole('status')).toHaveText('Nothing found')
-    }
+    await find.fill('xyznothinghere')
+    await expect(list.getByRole('status')).toHaveText('Nothing found')
+    await find.fill('command non')
+    await expect(list.getByRole('link', { name: /The command non/ })).toBeVisible()
+    await find.press('Enter')
+    await expect(page.getByRole('group', { name: 'The command non' })).toBeFocused()
     await find.fill('madder')
     await find.press('Enter')
     await expect(heading(page, 'Appearance')).toBeVisible()

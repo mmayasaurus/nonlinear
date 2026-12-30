@@ -78,7 +78,7 @@ interface SettingProps {
   name: string
   children: ReactNode
   /** What to know about it, below. */
-  hint?: string
+  hint?: string | undefined
   /** What a word of it means: an `About`. It stands behind the name. */
   about?: ReactNode
 }
