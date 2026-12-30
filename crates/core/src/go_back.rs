@@ -1308,7 +1308,7 @@ fn remember_from_before(tx: &crate::Tx, went: &WentBack, note: &Note) -> Result<
         name: name.to_owned(),
         states: note
             .original
-            .filter(|_| note.states_elsewhere)
+            .filter(|_| note.states_stayed)
             .map(|(_, ino)| ino),
         at: note.at,
         to: note.to,
@@ -1475,7 +1475,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     if note.states_elsewhere {
         states.push_str(" Too many saved files to list here. They stayed in the states folder in the folder from before. Keep that folder so Nonlinear can find them.");
     } else if note.states_stayed {
-        states.push_str(" Nonlinear couldn't bring the saved files along. Look in the states folder in the folder from before.");
+        states.push_str(" Nonlinear couldn't bring the saved files along. Keep the folder from before so Nonlinear can look for them there.");
     } else if !note.states.files.is_empty() {
         states.push_str(" The saved files came along too.");
     }

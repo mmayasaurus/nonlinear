@@ -733,10 +733,10 @@ fn the_folder_and_the_data_folder_cannot_contain_one_another() {
 #[test]
 fn states_that_cant_come_along_stay_in_the_named_folder() {
     let mut f = Folder::new();
-    f.write("one", "old");
-    let old = f.keep();
     let snapshot = f.store.back_up().unwrap();
     f.clock.advance(61_000);
+    f.write("one", "old");
+    let old = f.keep();
     let copy = f.store.state_path(&hash(b"old"), Some(3)).unwrap();
     let data = f.store.dir().to_owned();
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o000)).unwrap();
@@ -748,7 +748,8 @@ fn states_that_cant_come_along_stay_in_the_named_folder() {
     assert_eq!(fs::read(kept).unwrap(), b"old");
     f.store = Arc::new(Store::open(Home::open(&data).unwrap(), f.clock.clone()).unwrap());
     f.store.after_going_back().unwrap();
-    assert!(!f.store.file_state(old.state).unwrap().whole);
+    assert!(f.store.file_state(old.state).unwrap().whole);
+    assert_eq!(f.bytes(old.state, "one"), b"old");
     assert!(!data.join("states").exists());
     assert!(!data.join("states-not-whole").exists());
     let notices = f.store.open_asks().unwrap();
@@ -846,6 +847,13 @@ fn now_reads_the_file_even_if_all_the_marks_match() {
     // Only a fresh copy can mend damaged bytes of the very same length.
     states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
     assert_eq!(f.bytes(saved.state, "one"), b"bytes");
+    states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
+    let mut damaged = fs::read_dir(f.store.dir().join("states/files/damaged")).unwrap();
+    assert_eq!(
+        fs::read(damaged.next().unwrap().unwrap().path()).unwrap(),
+        b"other"
+    );
+    assert!(damaged.next().is_none());
 }
 
 #[test]
@@ -866,9 +874,11 @@ fn a_changed_time_alone_is_not_a_change_of_contents() {
 
 #[test]
 fn the_last_file_of_an_ignored_folder_counts_too() {
-    let f = Folder::new();
+    let mut f = Folder::new();
     f.git(&["init", "-q"]);
-    f.write(".gitignore", "/some/\n");
+    f.write(".gitignore", "/work/some/\n");
+    let root = f.path.clone();
+    f.path.push("work");
     fs::create_dir_all(f.path.join("some/inside")).unwrap();
     f.write("some/one", "contents");
     let options = Options {
@@ -878,13 +888,18 @@ fn the_last_file_of_an_ignored_folder_counts_too() {
     let keep =
         || states::keep_with(&f.store, &f.path, Why::First, Look::ByMarks, &options).unwrap();
     assert_eq!(f.bytes(keep().state, "some/one"), b"contents");
+    f.write("some/tracked", "keep");
+    f.git(&["add", "-f", "some/tracked"]);
+    assert_eq!(f.bytes(keep().state, "some/one"), b"contents");
     f.write("some/inside/two", "more");
-    fs::rename(f.path.join(".git"), f.path.join("moving")).unwrap();
-    fs::rename(f.path.join("moving"), f.path.join(".GIT")).unwrap();
-    if !f.path.join(".git").is_dir() {
-        fs::rename(f.path.join(".GIT"), f.path.join(".git")).unwrap();
+    fs::rename(root.join(".git"), root.join("moving")).unwrap();
+    fs::rename(root.join("moving"), root.join(".GIT")).unwrap();
+    if !root.join(".git").is_dir() {
+        fs::rename(root.join(".GIT"), root.join(".git")).unwrap();
     }
     let saved = keep();
+    assert!(!saved.git_unanswered);
+    assert_eq!(f.bytes(saved.state, "some/tracked"), b"keep");
     assert_eq!(
         f.entry(saved.state, "some"),
         Kept::LeftOut(StateLeftOut::ManyIgnored { files: 2 })
@@ -1010,14 +1025,11 @@ fn both_histories_survive(id: i64) {
     }
     assert!(ids[ids.len() - 2] > id);
     assert_eq!(f.keep().state, *ids.last().unwrap());
-    assert!(
-        f.store
-            .open_asks()
-            .unwrap()
-            .iter()
-            .any(|q| q.question.contains("new number")
-                && !q.question.contains("after the backup is only in there"))
-    );
+    assert!(f.store.open_asks().unwrap().iter().any(|q| {
+        q.question.contains("lists of saved work folders")
+            && q.question.contains("new number") == (id != 2)
+            && !q.question.contains("after the backup is only in there")
+    }));
 }
 
 #[test]

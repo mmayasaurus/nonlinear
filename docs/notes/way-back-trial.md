@@ -72,6 +72,8 @@ that found no changes.
 | After the merge, release | 331.861 | 2.325 | 0.552 | 536.975 |
 | After the review, release | 231.552 | 0.445 | 0.684 | 272.692 |
 | After the review, debug | 265.165 | 0.862 | 5.048 | 305.370 |
+| Pull request review, release | 1166.413 | 10.827 | 1.420 | 2017.533 |
+| Same release build again | 231.447 | 0.680 | 1.702 | 207.790 |
 
 The run after the merge missed the bound. For the two runs after the
 review, the test set the scan clock three seconds ahead after creating
@@ -96,6 +98,24 @@ Moving it back made the file available again.
 The plan starts the first save in the background when a chat gets its
 folder. A turn can still wait up to 20 seconds for its own save, then
 start with a message that there is no way back for that turn.
+
+## Changes during a scan
+
+The first run for the pull request missed the one-second bound. The
+same test passed on the next run. Neither run timed the individual steps.
+
+In a release run with 50,000 files, the longest time from reading a
+file's marks to reusing its saved copy was 231.5 ms without edits and
+502.9 ms with 50 edits. The latter included 43.4 ms of scanning left,
+6.0 ms for Git, 46.3 ms to finish checking the previous state and count
+the files, and 407.1 ms in the file loop, including 394.7 ms copying
+50 files. These are observations, not upper bounds. A file replaced
+during the Git question kept its old contents in that state. The next
+save picked up the replacement.
+
+Checking all 50,000 names again with each parent open took 186, 147
+and 145 ms with `fstatat`. Opening and checking each file took 1,085 ms.
+Both cost more than the 100 ms allowed for a second look.
 
 ## Still to try
 

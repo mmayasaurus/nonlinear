@@ -216,47 +216,96 @@ impl Found {
         let Some(limit) = options.ignored_files else {
             return Ok(());
         };
-        // On a case-insensitive disk Git can open .git under another spelling.
-        if fs::symlink_metadata(folder.join(".git")).is_err() {
+        // Git won't search above the worktree we give it. Use the nearest
+        // marker, even if it's broken, so an outer repository can't answer.
+        let Some(worktree) = folder
+            .ancestors()
+            .find(|p| fs::symlink_metadata(p.join(".git")).is_ok())
+        else {
             return Ok(());
-        }
-        let mut patience = options.watching.patience;
-        if let Some(end) = until {
-            patience = patience.min(end.saturating_duration_since(Instant::now()));
-        }
-        let git = Git {
-            program: &options.watching.git,
-            patience,
-            worktree: folder,
         };
-        // Only a folder can go over the limit. Asking by the rules lets git
-        // answer even for the worktrees of submodules.
-        let Ok(ignored) = git.ignored(By::Rules, &[], &self.folders) else {
+        let prefix = folder
+            .strip_prefix(worktree)
+            .map_err(|_| cant_read(folder))?;
+        let ask = |by, files: &[PathBuf], folders: &BTreeSet<PathBuf>| {
+            let mut patience = options.watching.patience;
+            if let Some(end) = until {
+                patience = patience.min(end.saturating_duration_since(Instant::now()));
+            }
+            Git {
+                program: &options.watching.git,
+                patience,
+                worktree,
+            }
+            .ignored(by, files, folders)
+        };
+        // Asking by the rules first lets git answer even for worktrees
+        // with submodules. Only a folder can go over the limit.
+        let folders = self.folders.iter().map(|p| prefix.join(p)).collect();
+        let Ok(ignored) = ask(By::Rules, &[], &folders) else {
             self.list.git_unanswered = true;
             return Ok(());
         };
         if ignored.folders.is_empty() {
             return Ok(());
         }
-        let mut count = HashMap::<&Path, u32>::new();
+        let mut large: HashMap<&Path, u32> = ignored
+            .folders
+            .iter()
+            .filter_map(|p| p.strip_prefix(prefix).ok().map(|dir| (dir, 0)))
+            .collect();
         for (path, _) in &self.files {
             for dir in path.ancestors().skip(1) {
-                if ignored.folders.contains(dir) {
-                    let files = count.entry(dir).or_default();
+                if let Some(files) = large.get_mut(dir) {
                     *files = files.saturating_add(1);
                 }
             }
         }
-        let large: HashMap<PathBuf, u32> = count
-            .into_iter()
-            .filter(|(_, n)| *n > limit)
-            .map(|(dir, n)| (dir.to_owned(), n))
-            .collect();
+        large.retain(|_, n| *n > limit);
+        if large.is_empty() {
+            return Ok(());
+        }
+        // Git can track a file despite a rule for its entire folder.
+        // Ask about just the names we'd otherwise leave out.
         let inside = |path: &Path| path.ancestors().skip(1).any(|p| large.contains_key(p));
-        self.files.retain(|(path, _)| !inside(path));
-        self.list.paths.retain(|path, _| !inside(Path::new(path)));
+        let links =
+            self.list.paths.iter().filter_map(|(p, entry)| {
+                matches!(entry.kept, Kept::Link(_)).then_some(Path::new(p))
+            });
+        let candidates: Vec<_> = self
+            .files
+            .iter()
+            .map(|(p, _)| p.as_path())
+            .chain(links)
+            .filter(|p| inside(p))
+            .map(|p| prefix.join(p))
+            .collect();
+        let Ok(answer) = ask(By::RulesAndIndex, &candidates, &BTreeSet::new()) else {
+            self.list.git_unanswered = true;
+            return Ok(());
+        };
+        let tracked: BTreeSet<_> = candidates
+            .iter()
+            .filter(|p| !answer.files.contains(*p))
+            .filter_map(|p| p.strip_prefix(prefix).ok())
+            .collect();
+        for path in &tracked {
+            if !self.list.paths.contains_key(name(path)?) {
+                for dir in path.ancestors().skip(1) {
+                    if let Some(files) = large.get_mut(dir) {
+                        *files -= 1;
+                    }
+                }
+            }
+        }
+        large.retain(|_, n| *n > limit);
+        let omit = |path: &Path| {
+            !tracked.contains(path) && path.ancestors().skip(1).any(|p| large.contains_key(p))
+        };
+        self.files.retain(|(path, _)| !omit(path));
+        self.list.paths.retain(|path, _| !omit(Path::new(path)));
         for (dir, &files) in &large {
-            if !inside(dir) {
+            if !omit(dir) {
                 put(
                     &mut self.list,
                     dir,

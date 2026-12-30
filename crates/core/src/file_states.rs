@@ -283,7 +283,7 @@ impl Store {
             check()?;
             make_folder(self.dir(), &dir)?;
             let (copy, sha, _) = files::unfinished(&dir, bytes.as_slice(), u64::MAX, check)?;
-            files::finish(&dir, copy, &sha, check)?;
+            files::finish_state(&dir, copy, &sha, check)?;
             check()?;
             sync_folder(self.dir()).map_err(|e| files::write_failed(self.dir(), e))?;
             sha
@@ -347,14 +347,17 @@ pub(crate) fn bring_lists(from: &Store, to: &Store) -> Result<(usize, usize), Co
                     if follows_collision || add.execute(params_from_iter(&values))? == 0 {
                         // Once a place is taken, append the rest in their original order.
                         shifted = Some(values[1].clone());
-                        values[2] = tx.conn.query_row(
+                        let number = tx.conn.query_row(
                             "SELECT max(number)+1 FROM file_states WHERE folder=?1",
                             [&values[1]], |r| r.get(0))?;
+                        if values[2] != number {
+                            renumbered += 1;
+                            values[2] = number;
+                        }
                         if add.execute(params_from_iter(&values))? != 1 {
                             return Err(CoreError::Internal("Couldn't give a saved folder a new number. Keep the folder from before.".into()));
                         }
                     }
-                    renumbered += 1;
                 }
                 added += 1;
             }

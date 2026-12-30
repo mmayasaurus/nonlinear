@@ -87,13 +87,6 @@ impl PutBackWhy {
         }
     }
 
-    fn from_io(error: &io::Error) -> PutBackWhy {
-        match error.kind() {
-            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => PutBackWhy::DiskFull,
-            _ => PutBackWhy::CantWrite,
-        }
-    }
-
     pub(crate) fn advice(self) -> &'static str {
         match self {
             PutBackWhy::Link => {
@@ -387,7 +380,7 @@ impl Store {
                 let actual = if known {
                     saved.sha.clone()
                 } else {
-                    let (actual, _) = saved.actual_sha(self.dir())?;
+                    let (actual, _) = saved.actual_sha(self.dir(), &|| Ok(()))?;
                     // Don't remember a check against a name that changed during the read.
                     if actual == saved.sha
                         && look(self.dir(), &saved.path)?.is_some_and(|now| stamp(&now) == seen)
@@ -511,13 +504,13 @@ struct Saved {
 }
 
 impl Saved {
-    fn actual_sha(&self, dir: &Path) -> Result<(String, u64), CoreError> {
+    fn actual_sha(&self, dir: &Path, check: BeforePause<'_>) -> Result<(String, u64), CoreError> {
         let file = File::open(&self.path).map_err(|_| cant_look(dir))?;
-        copy_and_hash(dir, file, &mut io::sink(), u64::MAX, &|| Ok(()))
+        copy_and_hash(dir, file, &mut io::sink(), u64::MAX, check)
     }
 
     fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
-        let (sha, size) = self.actual_sha(dir)?;
+        let (sha, size) = self.actual_sha(dir, &|| Ok(()))?;
         Ok((sha == self.sha).then_some(size))
     }
 
@@ -749,7 +742,6 @@ impl Store {
                 Ok(old) => old,
                 Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
             };
-            let mut set_aside = None;
             if let Some(found) = &old {
                 if found.is_symlink() {
                     return Ok(Err(PutBackWhy::Link));
@@ -757,33 +749,17 @@ impl Store {
                 if !found.is_file() {
                     return Ok(Err(PutBackWhy::NotAFile));
                 }
-                let aside = dir.join("files").join(DAMAGED_FOLDER);
-                if let Err(error) = make_folder(dir, &aside) {
+            }
+            if let Some(copy) = waiting.take() {
+                let check = &|| self.still_in_place();
+                let result = if old.is_some() {
+                    replace_damaged(dir, copy, sha, check)
+                } else {
+                    finish(dir, copy, sha, check)
+                };
+                if let Err(error) = result {
                     return Ok(Err(PutBackWhy::from_core_error(&error)));
                 }
-                let ending = match crate::backup_make::random_ending() {
-                    Ok(ending) => ending,
-                    Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
-                };
-                let dest = aside.join(format!("{sha}-{ending}"));
-                match set_aside_with(dir, &path, &aside, &dest, |from, to| {
-                    fs::hard_link(from, to)
-                }) {
-                    Ok(_) => set_aside = Some((aside, dest)),
-                    Err(why) => return Ok(Err(why)),
-                }
-            }
-            if let Some(copy) = waiting.take()
-                && let Err(error) = finish(dir, copy, sha, &|| self.still_in_place())
-            {
-                if let Some((aside, dest)) = set_aside
-                    && self.may_go_on()
-                {
-                    back_from_aside(&path, &dest);
-                    let _ = sync_folder(&folder);
-                    let _ = sync_folder(&aside);
-                }
-                return Ok(Err(PutBackWhy::from_core_error(&error)));
             }
             Ok(Ok(if old.is_some() {
                 PutBack::Replaced
@@ -800,6 +776,34 @@ impl Store {
             Err(error) => Err(PutBackWhy::from_core_error(&error)),
         }
     }
+}
+
+/// Keep the old bytes even if the replacement itself turns out to be damaged.
+fn replace_damaged(
+    dir: &Path,
+    mut copy: NamedTempFile,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    let (folder, path) = place(dir, sha);
+    let aside = dir.join("files").join(DAMAGED_FOLDER);
+    let dest = aside.join(format!("{sha}-{}", crate::backup_make::random_ending()?));
+    still_ours(&mut copy, check)?;
+    let made = make_folder(dir, &aside);
+    still_ours(&mut copy, check)?;
+    made?;
+    let saved = set_aside_with(dir, &path, &aside, &dest, |from, to| {
+        fs::hard_link(from, to)
+    });
+    still_ours(&mut copy, check)?;
+    saved?;
+    let result = finish(dir, copy, sha, check);
+    if result.is_err() && check().is_ok() {
+        back_from_aside(&path, &dest);
+        let _ = sync_folder(&folder);
+        let _ = sync_folder(&aside);
+    }
+    result
 }
 
 /// Takes back that a damaged file was set aside, because the good one didn't get its name.
@@ -828,16 +832,13 @@ fn set_aside_with(
     aside: &Path,
     dest: &Path,
     link: impl FnOnce(&Path, &Path) -> io::Result<()>,
-) -> Result<bool, PutBackWhy> {
-    let failed = |error: io::Error| PutBackWhy::from_io(&error);
+) -> Result<bool, CoreError> {
+    let failed = |error| write_failed(dir, error);
     let renamed = match link(path, dest) {
         Ok(()) => false,
         Err(error) if error.kind() == ErrorKind::Unsupported => {
-            if look(dir, dest)
-                .map_err(|error| PutBackWhy::from_core_error(&error))?
-                .is_some()
-            {
-                return Err(PutBackWhy::CantWrite);
+            if look(dir, dest)?.is_some() {
+                return Err(failed(ErrorKind::AlreadyExists.into()));
             }
             fs::rename(path, dest).map_err(failed)?;
             true
@@ -1163,7 +1164,7 @@ impl Store {
                 waited.map_err(failed)?;
                 let _naming = self.state_naming();
                 let copy = NamedTempFile::from_parts(file, clone.into_temp_path());
-                finish(&dir, copy, &sha, check)?;
+                finish_state(&dir, copy, &sha, check)?;
                 return Ok(Kept::File { mode, size, sha });
             }
         }
@@ -1265,7 +1266,7 @@ fn copy_still(
         }
         if again == checked {
             let _naming = store.state_naming();
-            finish(dir, copy, &sha, check)?;
+            finish_state(dir, copy, &sha, check)?;
             return Ok(Kept::File {
                 mode: before.mode() & 0o7777,
                 size,
@@ -1274,6 +1275,33 @@ fn copy_still(
         }
     }
     Ok(Kept::LeftOut(StateLeftOut::BeingWritten))
+}
+
+/// A state can share a file with every earlier state. Only a second
+/// copy of the same hash needs a look at the bytes already there.
+pub(crate) fn finish_state(
+    dir: &Path,
+    mut copy: NamedTempFile,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    still_ours(&mut copy, check)?;
+    let old = saved(dir, sha);
+    still_ours(&mut copy, check)?;
+    match old {
+        Ok(old) => {
+            let whole = old
+                .actual_sha(dir, check)
+                .is_ok_and(|(actual, _)| actual == sha);
+            still_ours(&mut copy, check)?;
+            if !whole {
+                return replace_damaged(dir, copy, sha, check);
+            }
+        }
+        Err(CoreError::NotFound(_)) => (),
+        Err(error) => return Err(error),
+    }
+    finish(dir, copy, sha, check)
 }
 
 /// Leave cleanup for the next backup or start. Dropping this one by name could
