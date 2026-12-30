@@ -1,4 +1,8 @@
-use super::{Entry, beside_the_icon, sign, waiting, working};
+use std::cell::{Cell, RefCell};
+
+use tauri::menu::HELP_SUBMENU_ID;
+
+use super::{Entry, GUIDE, HELP, beside_the_icon, open_guide, sign, waiting, working};
 use crate::quit::AtWork;
 
 #[test]
@@ -7,6 +11,88 @@ fn an_entry_is_known_by_its_name() {
         assert_eq!(Entry::of(entry.id()), Some(entry));
     }
     assert_eq!(Entry::of("something"), None);
+}
+
+#[test]
+fn help_menu_tells_the_window_in_front_or_opens_one_first() {
+    assert_eq!(HELP.id, HELP_SUBMENU_ID);
+    assert_eq!(HELP.title, "Help");
+    assert_eq!(
+        HELP.entries,
+        &[(Entry::Guide, "Open the guide", "CmdOrCtrl+Shift+/")]
+    );
+
+    // A window is already in front and takes the event: nothing else opens.
+    let mut told = Vec::new();
+    let opened = Cell::new(0);
+    let waited = Cell::new(0);
+    assert!(open_guide(
+        |event| {
+            told.push(event.to_owned());
+            true
+        },
+        || opened.set(opened.get() + 1),
+        || {
+            waited.set(waited.get() + 1);
+            true
+        },
+        5,
+    ));
+    assert_eq!(told, [GUIDE]);
+    assert_eq!(opened.get(), 0);
+    assert_eq!(waited.get(), 0);
+
+    // No window is in front yet: one opens once, and the event reaches its page when ready.
+    let steps = RefCell::new(Vec::new());
+    let opened = Cell::new(0);
+    let mut ready_at = 2;
+    assert!(open_guide(
+        |event| {
+            steps.borrow_mut().push(format!("tell:{event}"));
+            if opened.get() == 0 {
+                return false;
+            }
+            if ready_at > 0 {
+                ready_at -= 1;
+                return false;
+            }
+            true
+        },
+        || {
+            opened.set(opened.get() + 1);
+            steps.borrow_mut().push("open".into());
+        },
+        || {
+            steps.borrow_mut().push("wait".into());
+            true
+        },
+        5,
+    ));
+    assert_eq!(
+        steps.into_inner(),
+        [
+            "tell:nonlinear:guide",
+            "open",
+            "tell:nonlinear:guide",
+            "wait",
+            "tell:nonlinear:guide",
+            "wait",
+            "tell:nonlinear:guide",
+        ]
+    );
+
+    // Stops early when another press or a stopped server ends the wait.
+    let mut attempts = 0;
+    assert!(!open_guide(
+        |_| {
+            attempts += 1;
+            false
+        },
+        || {},
+        || false,
+        5,
+    ));
+    assert_eq!(attempts, 2);
 }
 
 #[test]

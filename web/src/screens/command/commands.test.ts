@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest'
+import { articles } from '../../guide/articles.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { anywhere, arrange, canDo, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
+import { findArticles } from '../guide/search.ts'
+import { anywhere, anywhereAmong, arrange, canDo, fromTheGuide, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
@@ -48,7 +50,7 @@ test('what changes something at once says so, and what only opens a choice doesn
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
   const away = all(undefined, claimed, 'Not now').flatMap(({ commands }) => commands)
   expect(away.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual([
-    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
+    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Open the guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
   ])
 })
 
@@ -176,4 +178,27 @@ test('for several selected issues it offers what their bar offers, and says who 
   const flagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did).commands.find(({ words }) => words === 'Put your flag on it')
   expect(flagged?.off).toBe('Your flag is there already')
   expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Select none'])
+})
+
+test('the guide is always in Anywhere, and “From the guide” stands last and opens its article', () => {
+  const did = vi.fn()
+  const [group] = anywhereAmong({ makes: [], places: [] }, did, null)
+  const open = group?.commands.find(({ id }) => id === 'guide')
+  expect(open).toMatchObject({ words: 'Open the guide for this screen', caps: ['⌘', '?'] })
+  expect(open?.off).toBeUndefined()
+  open?.onDo()
+  expect(did).toHaveBeenCalledWith({ what: 'guide' })
+
+  const openArticle = vi.fn()
+  const hits = findArticles(articles, 'claim')
+  const guide = fromTheGuide(hits, openArticle)
+  const more = [{ id: 'search-everything', words: 'Search everything for “claim”', icon: 'search' as const, onDo: () => undefined }]
+  const sections = arrange(all(), [], 'claim', more, guide)
+  expect(sections.at(-1)?.title).toBe('From the guide')
+  // Guide hits never jump ahead of the screen’s own commands, so a changing command stays unmarked.
+  expect(marksFirst(sections)).toBe(false)
+  sections.at(-1)?.lines[0]?.command?.onDo()
+  expect(openArticle).toHaveBeenCalledWith('claims')
+  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
+  expect(elsewhere?.note).toBe('Called “sprint” in other apps')
 })

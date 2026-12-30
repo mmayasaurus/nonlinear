@@ -23,6 +23,8 @@ test('each key does what the list says, in the place that it belongs to', () => 
   expect(does('/', at('page'))).toBe('search')
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
+  expect(does('⌘?', at('page'))).toBe('guide')
+  expect(does('⇧⌘?', at('page'))).toBe('guide')
   expect(does('Escape', at('page'))).toBe('back')
   for (const [key, what] of [['ArrowUp', 'up'], ['k', 'up'], ['ArrowDown', 'down'], ['j', 'down'], ['Enter', 'open'], ['x', 'select'], ['⌘a', 'select-all'], [' ', 'pick-up']] as const) {
     expect(does(key, at('list')), key).toBe(what)
@@ -46,18 +48,20 @@ test('while a card is picked up, the arrows move it and no letter changes anythi
 })
 
 test('behind an open dialog or menu no key does anything', () => {
-  for (const key of ['c', 's', 'g', '/', '?', 'Escape', '⌘k', '⌘z', '⌘Enter']) {
+  for (const key of ['c', 's', 'g', '/', '?', '⌘?', 'Escape', '⌘k', '⌘z', '⌘Enter']) {
     expect(readKey(press(key), at('dialog')), key).toEqual({})
   }
 })
 
-test('while somebody types, only ⌘K, ⌘Enter and Esc are ours', () => {
+test('while somebody types, only ⌘K, ⌘?, ⌘Enter and Esc are ours', () => {
   const typing = at('issue', { isTyping: true })
   const everyKey = ['a', 'c', 'g', 'i', 'j', 'k', 'l', 'm', 'p', 's', 'w', 'x', '/', '?', ' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '⌘z', '⌘a']
   for (const where of ['page', 'list', 'issue'] as const) {
     for (const key of everyKey) expect(readKey(press(key), { ...typing, where }), `${where} ${key}`).toEqual({})
   }
   expect(does('⌘k', typing)).toBe('command')
+  expect(does('⌘?', typing)).toBe('guide')
+  expect(does('⇧⌘?', typing)).toBe('guide')
   expect(does('⌘Enter', typing)).toBe('send')
   expect(does('Escape', typing)).toBe('back')
 })
@@ -200,6 +204,7 @@ test('the caps on the screen are those that the drawings have', () => {
   expect(shown('Send, or create')).toEqual([['⌘', 'Enter']])
   expect(capsFor('waiting')).toEqual(['G', 'W'])
   expect(capsFor('undo')).toEqual(['⌘', 'Z'])
+  expect(capsFor('guide')).toEqual(['⌘', '?'])
   expect(capsFor('status')).toEqual(['S'])
   expect(capsFor('fill-page')).toEqual(['⇧', '⌘', 'Enter'])
 })

@@ -1,5 +1,5 @@
 import { createPortal, flushSync } from 'react-dom'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NotSaved } from '../../not-saved.tsx'
 import { Button } from '../../parts/button.tsx'
 import { LinksProvider } from '../../parts/link.tsx'
@@ -11,7 +11,7 @@ import type { Does } from '../../keys.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
-import { useGuide } from '../guide/use-guide.ts'
+import { guidePress, useGuide } from '../guide/use-guide.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -173,13 +173,13 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
-  const { isOpen, toggle } = guide
+  const { isOpen, toggle, open: openGuide, turn: guideTurn } = guide
   const panel = isOpen && (
     <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
   )
   useLayoutEffect(() => {
     if (isOpen) document.querySelector<HTMLElement>('.guide h2')?.focus()
-  }, [isOpen])
+  }, [isOpen, guideTurn])
   const row = useRow(titled.to === 'screen' ? (titled.at.issue ?? '') : '')
   /** The ID of an issue that the server says there isn't. Only it knows. */
   const [gone, setGone] = useState<string>()
@@ -287,10 +287,37 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
+  const [mayToggle] = useState(() => guidePress())
+  const toggleGuide = (from: 'key' | 'menu') => {
+    if (!mayToggle(from, performance.now())) return
+    if (from === 'menu' && open !== undefined) {
+      setOpen(undefined)
+      openGuide()
+      return
+    }
+    toggle()
+  }
+  const onMenuGuide = useEffectEvent((event: Event) => {
+    event.preventDefault()
+    toggleGuide('menu')
+  })
+  useEffect(() => {
+    const onGuide = (event: Event) => {
+      onMenuGuide(event)
+    }
+    window.addEventListener('nonlinear:guide', onGuide)
+    return () => {
+      window.removeEventListener('nonlinear:guide', onGuide)
+    }
+  }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
+    if (does === 'guide') {
+      toggleGuide('key')
+      return true
+    }
     // The message may have gone, or the change may still be on its way.
     if (does === 'undo' && shown.to === 'screen' && !isOver && !isAlone) {
       return undoing.undoLast(shown.at.issue)
@@ -436,7 +463,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={openGuide} />
             </Broke>
           )
         })}

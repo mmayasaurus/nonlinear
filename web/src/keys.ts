@@ -30,6 +30,8 @@ interface Binding<Id extends string> {
   typing?: true
   /** It goes on while the key is held down. */
   held?: true
+  /** In the app the Mac’s menu has this key; in a plain browser the page hears it. */
+  menu?: true
 }
 
 interface Line<Id extends string> {
@@ -58,6 +60,7 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true, menu: true }] },
       { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
     ],
   },
@@ -132,7 +135,7 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
   '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘F', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.', '⌘?',
+  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘F', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */

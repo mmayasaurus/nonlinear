@@ -1385,6 +1385,13 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('Escape')
       await expect(list).toHaveCount(0)
     },
+    'Open the guide for this screen': async () => {
+      await page.keyboard.press('Meta+?')
+      const guide = page.getByRole('complementary', { name: 'Guide' })
+      await expect(guide).toBeVisible()
+      await page.keyboard.press('Meta+?')
+      await expect(guide).toHaveCount(0)
+    },
   }
   // Those of other screens come with them, and are tried there.
   const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Pick a card up, and put it down', 'Move the card you picked up', 'Status', 'Priority', 'Label', 'Owner']

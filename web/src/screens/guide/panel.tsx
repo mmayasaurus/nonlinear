@@ -30,6 +30,12 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [browse, setBrowse] = useState(false)
+  const [seen, setSeen] = useState(guide.turn)
+  if (seen !== guide.turn) {
+    setSeen(guide.turn)
+    setTyped('')
+    setBrowse(false)
+  }
   const searching = normalize(typed) !== ''
   const back = from?.title ?? 'This screen'
   const focusTitle = useRef(false)

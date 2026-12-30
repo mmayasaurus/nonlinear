@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::{Clock, CoreError, GoingBack, Remains, SystemClock, what_remains};
 use nonlinear_server::{Desk, Log, Opened, quiet_crashes};
-use serde_json::json;
+use serde_json::{Value, json};
 use tauri::{AppHandle, CloseRequestApi, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -26,7 +26,7 @@ use crate::link::{self, Link};
 use crate::mac;
 use crate::menu::{self, Bar, Entry};
 use crate::note::{self, Note};
-use crate::notices::{Center, Later, Notices};
+use crate::notices::{Center, Later, Notices, Page};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
@@ -99,6 +99,8 @@ pub struct Nonlinear {
     count: AtomicU64,
     /// How many clicks on notices there were.
     clicks: AtomicU64,
+    /// How many times the Help menu asked for the guide. Only the latest wait counts.
+    guide: AtomicU64,
     bar: OnceLock<Bar>,
     /// The labels of windows that leave the full screen and hide after that.
     about_to_hide: Mutex<BTreeSet<String>>,
@@ -335,6 +337,7 @@ impl Nonlinear {
             note: Note::in_the_settings(settings, note::HAD_ONE),
             count: AtomicU64::new(0),
             clicks: AtomicU64::new(0),
+            guide: AtomicU64::new(0),
             bar: OnceLock::new(),
             about_to_hide: Mutex::default(),
             copies: Mutex::default(),
@@ -1291,6 +1294,7 @@ impl Nonlinear {
             Entry::Open => self.show(),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
+            Entry::Guide => self.open_guide(),
             Entry::Licenses => {
                 let me = Arc::clone(self);
                 thread::spawn(move || {
@@ -1303,6 +1307,32 @@ impl Nonlinear {
                 thread::spawn(move || me.offer_the_link(true));
             }
         }
+    }
+
+    /// Tells the window in front to open or close the guide. If none is in front yet, opens the
+    /// first window and waits until its page hears the event.
+    fn open_guide(self: &Arc<Self>) {
+        let turn = self.guide.fetch_add(1, Ordering::SeqCst) + 1;
+        let me = Arc::clone(self);
+        thread::spawn(move || {
+            let tell = |event: &str| me.notices.page.tell_the_front(event, &Value::Null);
+            let open = || {
+                let (done, waited) = mpsc::channel();
+                me.on_main(move |me| {
+                    if let Err(error) = me.first_window("/", true) {
+                        me.log.line(format!("a window couldn't be opened: {error}"));
+                    }
+                    let _ = done.send(());
+                });
+                let _ = waited.recv_timeout(A_WINDOW);
+            };
+            let wait = || {
+                thread::sleep(Duration::from_millis(50));
+                me.guide.load(Ordering::SeqCst) == turn
+                    && matches!(me.life().now, Now::Starting { .. } | Now::Running(_))
+            };
+            menu::open_guide(tell, open, wait, 200);
+        });
     }
 
     /// Whether the page about this start's problem is the one that counts, and has such a button.

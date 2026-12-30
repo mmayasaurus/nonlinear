@@ -121,6 +121,59 @@ test('the guide is local, also in a backup after the server goes away', async ({
   expect(requests).toEqual([])
 })
 
+test('⌘? and the Help menu each toggle once, and ? opens Shortcuts with its way to the guide', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/trash' })
+  const guide = panel(page)
+  const menu = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:guide', { cancelable: true })))
+  await expect(sign(page)).toBeVisible()
+  await page.keyboard.press('?')
+  const list = page.getByRole('dialog', { name: 'Shortcuts' })
+  await expect(list).toBeVisible()
+  await expect(list.locator('.shortcuts-line', { hasText: 'Open the guide for this screen' }).locator('kbd')).toHaveText(['⌘', '?'])
+  await expect(list.getByText('Looking for how something works?')).toBeVisible()
+  await expect(list.getByText('Read in Docs')).toHaveCount(0)
+  await list.getByRole('button', { name: 'Open the guide' }).click()
+  await expect(list).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  // ⌘? works while typing, and repeated presses in a plain browser toggle each time.
+  await search(page).focus()
+  await page.keyboard.press('Meta+?')
+  await expect(guide).toHaveCount(0)
+  await page.keyboard.press('Meta+?')
+  await expect(guide).toBeVisible()
+  await page.keyboard.press('Meta+?')
+  await expect(guide).toHaveCount(0)
+  // One press heard by both the page and the Mac's Help menu changes it once.
+  const took = await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))
+    return !window.dispatchEvent(new CustomEvent('nonlinear:guide', { cancelable: true }))
+  })
+  expect(took).toBe(true)
+  await expect(guide).toBeVisible()
+  // And the Help menu alone toggles it too.
+  expect(await menu()).toBe(false)
+  await expect(guide).toHaveCount(0)
+})
+
+test('⌘K opens the guide for this screen and lists From the guide last', async ({ openWindow }) => {
+  const page = await openWindow({ path: '/trash' })
+  const guide = panel(page)
+  const menu = page.getByRole('dialog', { name: 'Command menu' })
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: /Open the guide for this screen/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  await page.keyboard.type('recover')
+  const lastGroup = menu.getByRole('group').last()
+  await expect(lastGroup.getByRole('presentation').first()).toHaveText('From the guide')
+  await lastGroup.getByRole('menuitem', { name: /Bring something back from the trash/ }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(guide.getByRole('heading', { name: 'Bring something back from the trash', exact: true })).toBeFocused()
+})
+
 for (const { name, ...look } of looks) {
   test(`the guide beside the page or over it, with less motion: ${name}`, async ({ openWindow }) => {
     const page = await openWindow({ path: '/trash', ...look })
