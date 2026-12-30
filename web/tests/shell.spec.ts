@@ -1737,7 +1737,7 @@ test('a copy says which kind it is, and the everyday one says nothing', async ({
   await expect(bar(page)).toHaveText('Test copy Nothing in here is real. Try anything you like.')
 
   const backup = await openWindow({ ...shell, path: '/waiting?copy=backup', size: 'least', font: 'lexend' })
-  await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can look at everything in it, and change nothing.')
+  await expect(bar(backup)).toHaveText('Backup from today, 1:10 PM You can look at everything in it, and change nothing.Go back to this backup…Close')
   await expectWellMade(backup)
   // Nothing can be made in it, so nothing offers to: no "New issue", and no key for it.
   await expect(entry(page, 'New issue')).toBeVisible()
