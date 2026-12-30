@@ -287,9 +287,13 @@ pub(crate) async fn answer(
         WindowOp::AddAccount(new) => {
             at_the_store(app, move |app| Ok(json!(accounts::add(app, &ctx, &new)?))).await
         }
-        WindowOp::RenameAccount { account, label } => {
+        WindowOp::RenameAccount {
+            account,
+            from,
+            label,
+        } => {
             at_the_store(app, move |app| {
-                value(app.store.rename_account(&ctx, account, &label))
+                value(app.store.rename_account(&ctx, account, &from, &label))
             })
             .await
         }

@@ -491,7 +491,7 @@ fn changes_name_each_part_once() {
     let backups = parts(&|| {
         let chosen = Some(elsewhere.path());
         b.store
-            .set_second_backup_folder(&owner_ctx(), chosen)
+            .set_second_backup_folder(&owner_ctx(), chosen, None)
             .unwrap();
     });
     assert_eq!(backups, part(&[Part::Backups]));
@@ -1340,7 +1340,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "crew.account", "", "Second")],
     );
     says(
-        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &|| {
+            done(
+                b.store
+                    .rename_account(&owner(), second, "Second", "Third")
+                    .unwrap(),
+            )
+        },
         &[("owner", "account.rename", "Second", "Third")],
     );
     let moves = [AccountMove {
@@ -1363,12 +1369,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| hooks(false).unwrap(),
         &[("owner", "hooks.take_away", "Claude", "")],
     );
-    let choose = |folder| b.store.set_second_backup_folder(&owner(), folder);
-    let chosen = each(&|| choose(Some(elsewhere.path())).unwrap());
+    let choose = |folder, from| b.store.set_second_backup_folder(&owner(), folder, from);
+    let chosen = each(&|| choose(Some(elsewhere.path()), None).unwrap());
+    let from = b.store.second_folder().unwrap().unwrap().chosen;
     let new = chosen[0].3.clone().unwrap();
     assert!(new.contains("/nonlinear-backup-"), "{new}");
     says(
-        &|| choose(None).unwrap(),
+        &|| choose(None, Some(&from)).unwrap(),
         &[("owner", "backup.second_folder", &new, "")],
     );
     says(

@@ -1231,6 +1231,17 @@ test.describe('AI accounts', () => {
     await rested(page)
     await menu(page, 'Codex', 'Go on renaming…')
     await expect(name).toHaveValue('For the weekend')
+    const account = { program: 'codex', id: null } as const
+    await nonlinear.call({ window: { rename_account: { account, from: 'Codex', label: 'For work' } } })
+    await expect(dialog(page)).toHaveAccessibleName('Rename “For work”')
+    await button(page, 'Rename').press('Enter')
+    await expect(dialog(page).getByRole('alert')).toHaveText('This account is called "For work" now.')
+    await expect(name).toHaveValue('For the weekend')
+    // Typing on takes the no away, and what it said is still known.
+    await name.fill('For Sundays')
+    await expect(dialog(page).getByRole('alert')).toHaveCount(0)
+    await button(page, 'Rename').press('Enter')
+    await expect(line(page, 'For Sundays')).toBeVisible()
   })
 
   test('the yes to one account closes no form about the next one', async ({ nonlinear, openWindow }) => {

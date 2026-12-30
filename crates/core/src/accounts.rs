@@ -388,18 +388,23 @@ impl Store {
     }
 
     /// Gives an account another name, and with it everybody who runs on it. Gives back the
-    /// events that can be taken back. Owner only.
+    /// events that can be taken back. `from` is the name the owner saw. Owner only.
     pub fn rename_account(
         &self,
         ctx: &Ctx,
         which: WhichAccount,
+        from: &str,
         label: &str,
     ) -> Result<Vec<i64>, CoreError> {
         owner(ctx, "rename an AI account")?;
-        self.write(ctx, "rename_account", &(which, label), |tx| {
+        self.write(ctx, "rename_account", &(which, from, label), |tx| {
+            let account = find(tx.conn, which)?;
+            // Even a change of capitals is a new name to whoever is writing.
+            if account.label != from {
+                return Err(CoreError::AccountRenamed(account.label));
+            }
             let label = readable_name(label)?;
             let since = newest_event(tx.conn)?;
-            let account = find(tx.conn, which)?;
             is_free(all(tx.conn)?, &label, Some(which))?;
             rename(tx, &account, &label)?;
             events_of_step(tx.conn, since)

@@ -64,14 +64,16 @@ export function WaitingOnYou() {
     const on = checks.find(({ done_means }) => done_means.some(({ attachment }) => attachment?.id === id))
     return on && isBuilt('/issue/:issue/file/:file') ? `${addressOf('/issue/:issue/file/:file', { issue: on.id, file: id })}?version=${String(version)}` : undefined
   }
-  const second = useChooseSecond()
-  const helpWith = ({ question }: AskView) => {
-    // A notice says in words what it is about, and in no other way.
-    if (!/\bbackups?\b/i.test(question)) return undefined
+  // A notice says in words what it is about, and in no other way.
+  const offersFolder = ({ question }: AskView) => /second backup folder/i.test(question)
+  const backups = useLook(asks.some(offersFolder) ? { window: 'backups' } : undefined, { parts: ['backups'] })
+  const second = useChooseSecond(backups?.answer?.second?.folder ?? null)
+  const helpWith = (ask: AskView) => {
+    if (!/\bbackups?\b/i.test(ask.question)) return undefined
     return {
       actions: (
         <>
-          {/second backup folder/i.test(question) && <Button look="primary" off={off} isPending={second.isChoosing} onPress={second.choose}>Choose a folder…</Button>}
+          {offersFolder(ask) && backups?.answer && <Button look="primary" off={off} isPending={second.isChoosing} onPress={second.choose}>Choose a folder…</Button>}
           {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
         </>
       ),
