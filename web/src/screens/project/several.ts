@@ -29,10 +29,10 @@ export function wrongWith(name: string): string | undefined {
 const isGoal = (line: string) => /[.!?]$/.test(line) || letters(line) > LONGEST
 
 /** Each part between two empty lines is a project: its name, and below it what it is for. Without
-    an empty line each line is a name, unless the ones below the first are no names. A name that
-    comes twice counts once. */
+    an empty line in between, each line is a name, unless the ones below the first are no names.
+    Empty lines at the end say nothing. A name that comes twice counts once. */
 export function projectsIn(text: string): Listed[] {
-  const lines = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((line) => line.trim())
+  const lines = text.replace(/\r\n?/g, '\n').trimEnd().split('\n').map((line) => line.trim())
   const parts: string[][] = [[]]
   for (const line of lines) {
     if (line !== '') parts.at(-1)?.push(line)
