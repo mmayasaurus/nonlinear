@@ -9,6 +9,7 @@ import { CrewScreens } from './crew.tsx'
 import { DocsScreens } from './docs.tsx'
 import { FolderScreens } from './folders.tsx'
 import { Gallery } from './gallery.tsx'
+import { GuideArticles } from './guide.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
@@ -45,6 +46,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   planning: { about: 'A project’s overview, a cycle and the roadmap', show: () => <Planning /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
+  guide: { about: 'Articles of the guide', show: () => <GuideArticles /> },
   walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
