@@ -1183,6 +1183,91 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
   expect(await width()).toBe(236)
 })
 
+test('the edge of the sidebar stays in the hand, also where words are marked', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const side = page.getByRole('navigation', { name: 'Main' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const words = heading(page, 'Waiting on you')
+  await expect(words).toBeVisible()
+  const width = () => side.evaluate((nav) => nav.getBoundingClientRect().width)
+  // What the browser begins to mark or to drag by itself meanwhile.
+  await page.evaluate(() => {
+    document.body.dataset['began'] = ''
+    for (const what of ['selectstart', 'dragstart']) window.addEventListener(what, () => { document.body.dataset['began'] = `${document.body.dataset['began'] ?? ''}${what} ` })
+  })
+  const line = await words.boundingBox()
+  if (!line) throw new Error('there are no words')
+  /** From the edge right over the words of the page, or back over those of the sidebar. */
+  const pull = async (by: number) => {
+    const box = await edge.boundingBox()
+    if (!box) throw new Error('the edge of the sidebar is not there')
+    const [x, y, was] = [box.x + box.width / 2, line.y + line.height / 2, await width()]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + by, y + 4, { steps: 6 })
+    expect(await width()).toBe(was + by)
+    await page.mouse.up()
+    expect(await width()).toBe(was + by)
+  }
+  // Twice in a row: what the first one marked, the second one would drag.
+  await pull(80)
+  await pull(-60)
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('')
+  await page.evaluate(() => { getSelection()?.selectAllChildren(document.body) })
+  expect(await page.evaluate(() => getSelection()?.toString().length)).toBeGreaterThan(20)
+  await pull(80)
+  await pull(-60)
+  await pull(40)
+  expect(await page.evaluate(() => document.body.dataset['began'])).toBe('')
+})
+
+// The window's own complaints are looked at when it closes, see `openWindow`.
+test('the sidebar is pulled beside a long list, and the browser has nothing to complain of', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  const box = await page.getByRole('separator', { name: 'Width of the sidebar' }).boundingBox()
+  if (!box) throw new Error('the edge of the sidebar is not there')
+  const x = box.x + box.width / 2
+  await page.mouse.move(x, 300)
+  await page.mouse.down()
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(x + 100, 320, { steps: 12 })
+    await page.mouse.move(x - 10, 320, { steps: 12 })
+  }
+  await page.mouse.up()
+  await pictures(page, 5)
+})
+
+test('the window is drawn while the browser tells sizes, and the place of the messages isn’t watched anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  await expect(edge).toHaveAttribute('aria-valuenow', '236')
+  // Something deep in the page gets another size, and whoever hears it makes the window draw at
+  // once, as React Aria's long lists do.
+  await edge.evaluate(async (line) => {
+    const deep = document.createElement('div')
+    deep.style.cssText = 'position: fixed; width: 10px; height: 10px'
+    line.parentElement?.querySelector('.side-entry')?.append(deep)
+    const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    let isReady = false
+    const drawn = new Promise<void>((done) => {
+      new ResizeObserver(() => {
+        // The first time it only says how big it is.
+        if (!isReady) return
+        line.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+        done()
+      }).observe(deep)
+    })
+    await picture()
+    await picture()
+    isReady = true
+    deep.style.width = '20px'
+    await drawn
+  })
+  await expect(edge).toHaveAttribute('aria-valuenow', '252')
+  await pictures(page, 5)
+})
+
 test('in the smallest window nothing is cut off, however wide the sidebar is', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/team/TST/issues', size: 'least', font: 'lexend' })
   const side = page.getByRole('navigation', { name: 'Main' })
