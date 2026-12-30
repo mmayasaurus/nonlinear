@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
+import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { issues, listed } from './words.tsx'
@@ -23,7 +24,7 @@ export function ViewSearch({ typed, opener, onType, onClose, onFirst }: {
 }) {
   const field = useRef<HTMLInputElement>(null)
   const open = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key.toLowerCase() !== 'f' || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return
+    if (!isKeyFor('search-here', event)) return
     // What lies over the screen has the keys.
     if (event.target instanceof Element && event.target.closest('[role=dialog], [role=alertdialog], [role=menu], .pop')) return
     event.preventDefault()

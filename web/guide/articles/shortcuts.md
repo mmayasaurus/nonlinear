@@ -17,7 +17,7 @@ Press `key:shortcuts` anywhere outside a text field—or press `button:All short
 
 - **Anywhere:** `key:command` opens the command menu, `key:new` opens `screen:/new`, `key:search` opens `screen:/search`, `key:undo` undoes your last change, `key:shortcuts` shows the shortcut list, `key:guide` toggles this guide, and `key:back` closes overlays or leaves settings.
 - **Go to:** type the letter `G` outside a text field, then within 1.5 seconds type the second letter to jump straight to `screen:/waiting` (`key:waiting`), `screen:/inbox` (`key:inbox`), `screen:/mine` (`key:mine`), `screen:/team/:team/issues` (`key:all`), or `screen:/crew/crew` (`key:crew`). `key:back` cancels a waiting `G`.
-- **Lists, boards, and issues:** move with `key:up` and `key:down`, open with `key:open`, select with `key:select` or `key:select-all`, move cards with `key:pick-up` and the arrow keys, and change an issue with `key:status`, `key:priority`, `key:label`, `key:owner`, or `key:send`.
+- **Lists, boards, and issues:** move with `key:up` and `key:down`, open with `key:open`, select with `key:select` or `key:select-all`, look at an issue without opening it with `key:look`, move a card by holding Option and pressing an arrow key, and change an issue with `key:status`, `key:priority`, `key:label`, `key:owner`, or `key:send`.
 
 ## Typing, Mac navigation, and safety
 

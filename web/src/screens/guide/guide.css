@@ -82,6 +82,11 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 2px 14px;
         font-size: 13px;
+
+        /* So many keys leave no room for the words beside them in half of it. */
+        li:has(kbd:nth-child(5)) {
+          grid-column: 1 / -1;
+        }
       }
     }
   }
