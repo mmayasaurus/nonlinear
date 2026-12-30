@@ -15,6 +15,7 @@ import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import { NoFile } from '../files/no-file.tsx'
+import { ShowTexts } from '../history/texts.tsx'
 import { PairHere } from '../rooms/pair-here.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
 import { Reactions } from '../yours/reactions.tsx'
@@ -24,7 +25,7 @@ import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
-interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder'> {
+interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder' | 'onShowTexts'> {
   onAttach: (files: File[]) => void
   days: readonly OneDay[]
   commentIsGoing: boolean
@@ -84,7 +85,7 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, reactions, talkHref, underComment, onEditComment, onTrashComment }: OneProps) {
+function One({ one, people, to, writing, reactions, talkHref, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
   const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
   if (one.is === 'talk') {
@@ -101,6 +102,7 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
         <span className="issue-change-says">
           <Words>{one.says}</Words>
           {one.outside && <FromOutside />}
+          {one.texts !== undefined && onShowTexts && <ShowTexts event={one.texts} words={one.says} show={onShowTexts} />}
         </span>
         <span className="issue-note">
           <When at={at} form="time" />

@@ -19,7 +19,7 @@ function made(newest: number) {
     arrives: (parts: readonly Part[]) => {
       for (const part of parts) {
         const { before, limit } = part.window.history
-        here.set(key(part), { ...nothing, answer: all.filter(({ event }) => event < (before ?? Infinity)).slice(0, limit) })
+        here.set(key(part), { ...nothing, data: 0, answer: all.filter(({ event }) => event < (before ?? Infinity)).slice(0, limit) })
       }
     },
     fails: (part: Part, problem: string) => here.set(key(part), { ...nothing, problem }),
@@ -62,6 +62,7 @@ test('after going back to a backup the history starts again even if the first re
   const read = reader((part) => server.answered(part))
   server.arrives(read(null, 'everyone', 1, 0).parts)
   expect(read(null, 'everyone', 1, 0).lines).toHaveLength(1)
+  expect(read(null, 'everyone', 1, 1).lines).toHaveLength(0)
   server = made(1)
   const waiting = read(null, 'everyone', 1, 1)
   expect(waiting).toMatchObject({ lines: [], isLoading: true, hasMore: false })

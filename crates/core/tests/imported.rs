@@ -3163,12 +3163,18 @@ fn only_the_same_history_lines_are_quiet_after_emptying() {
     let mut d = batch();
     d.history.push(PastIn {
         what: "description".into(),
+        after: Some("The description. ".repeat(30)),
         ..d.history[0].clone()
     });
     b.store.import(&owner_ctx(), d.clone()).unwrap();
     quiet_copy(&b, &d);
+    let history = b.store.history(Some(ID), None, 10).unwrap();
+    let event = history.iter().find(|line| line.more_text).unwrap().event;
+    let read = || b.store.history_texts(&owner_ctx(), event);
+    assert_eq!(read().unwrap().after, d.history[1].after);
     trash(&b, TrashKind::Issue, ID);
     empty(&b, &[(TrashKind::Issue, &ID)]);
+    assert!(matches!(read(), Err(CoreError::NotFound(_))));
     quiet_copy(&b, &d);
     d.history[1].after = Some("Changed".into());
     let r = b.store.import(&owner_ctx(), d).unwrap();

@@ -1,4 +1,5 @@
-import { inParts, type ReadInParts } from '../../store/in-parts.ts'
+import { useState } from 'react'
+import { answerIn, inParts, type ReadInParts } from '../../store/in-parts.ts'
 import type { Answered } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
@@ -19,5 +20,17 @@ export type Read = Omit<ReadInParts<Part, HistoryLine[], HistoryLine>, 'answers'
 export function reader(answered: (part: Part) => Answered<HistoryLine[]>) {
   const read = inParts(answered, (lines) => lines, ({ event }: HistoryLine) => event)
   return (issue: string | null, by: HistoryBy, count: number, data: number): Read =>
-    read(JSON.stringify([issue, by, data]), (before, limit) => ({ window: { history: { issue, before, limit, by } } }), count)
+    read(JSON.stringify([issue, by]), data, (before, limit) => ({ window: { history: { issue, before, limit, by } } }), count)
+}
+
+/** Activity and the window's Undo both ask for a longer page while keeping the last one. */
+export function useKeptHistory(read: Answered<HistoryLine[]>, limit: number, data: number) {
+  const answer = answerIn(read, data)
+  const [kept, setKept] = useState<{ lines: HistoryLine[]; isAll: boolean; data: number; at: number | undefined }>()
+  let page = kept?.data === data ? kept : undefined
+  if (answer && (answer !== page?.lines || read.at !== page.at)) {
+    page = { lines: answer, isAll: answer.length < limit, data, at: read.at }
+    setKept(page)
+  }
+  return { answer, page }
 }

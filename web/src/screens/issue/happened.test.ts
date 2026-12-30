@@ -95,8 +95,9 @@ describe('what happened', () => {
   })
 
   it('keeps the mark of what somebody outside wrote', () => {
-    const [one] = flat(nothing, [line('issue.title', { before: 'A', after: 'B', outside: true })])
-    expect(one).toMatchObject({ outside: true, byPerson: false })
+    const change = line('issue.title', { before: 'A…', after: 'B', outside: true, more_text: true })
+    const [one] = flat(nothing, [change])
+    expect(one).toMatchObject({ outside: true, byPerson: false, texts: change.event })
     expect(flat(nothing, [line('issue.title', { by_person: true, imported: true })])).toMatchObject([{ byPerson: true, outside: false }])
   })
 })
