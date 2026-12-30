@@ -315,6 +315,11 @@ fn a_repeat_in_the_list_names_lines_not_unsaved_numbers() {
         why.contains("1") && why.contains("2") && !why.contains("TST-"),
         "{why}"
     );
+    // None of it is filed yet, so it mustn't say so.
+    assert!(
+        why.starts_with("Some of these lines say the same, "),
+        "{why}"
+    );
     assert_eq!(make(Some(0)).unwrap(), ["TST-1", "TST-2"]);
 }
 
@@ -428,6 +433,10 @@ fn an_existing_duplicate_is_named_even_when_two_new_lines_match() {
         .unwrap_err()
         .to_string();
     assert!(why.contains(&existing), "{why}");
+    assert!(
+        why.starts_with("This looks like it is filed already, "),
+        "{why}"
+    );
 }
 
 #[test]

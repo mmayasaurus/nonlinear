@@ -258,8 +258,13 @@ fn refusal(likely: &[Likely], repeats: &[(usize, usize)]) -> CoreError {
     CoreError::StandDown {
         code: StandDownCode::LikelyDuplicate,
         message: format!(
-            "This looks like it is filed already, so nothing was saved:\n{}\n\
+            "{}, so nothing was saved:\n{}\n\
              If yours is different work, file it again and add anyway.",
+            if likely.is_empty() {
+                "Some of these lines say the same"
+            } else {
+                "This looks like it is filed already"
+            },
             named.join("\n")
         ),
         detail,
