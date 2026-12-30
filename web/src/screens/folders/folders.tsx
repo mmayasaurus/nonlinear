@@ -110,6 +110,11 @@ export function Folders(props: FoldersProps) {
   const [unfolded, setUnfolded] = useState<string | null>(null)
   /** Why a folder wasn't looked into, by its path. */
   const [refused, setRefused] = useState<Readonly<Record<string, string>>>({})
+  const isAway = folder.away !== null
+  const isAwayNow = useRef(isAway)
+  useLayoutEffect(() => {
+    isAwayNow.current = isAway
+  }, [isAway])
   const look = (path: string) => {
     const said = (why?: string) => {
       setRefused((before) => ({ ...Object.fromEntries(Object.entries(before).filter(([one]) => one !== path)), ...(why !== undefined && { [path]: why }) }))
@@ -117,6 +122,10 @@ export function Folders(props: FoldersProps) {
     send(`look ${path}`, () => {
       said()
       return props.onLook(path).catch((why: unknown) => {
+        // A no from while the disk was away, and it is back since then.
+        if (isAway && !isAwayNow.current) return props.onLook(path)
+        throw why
+      }).catch((why: unknown) => {
         said(why instanceof Error && why.message ? why.message : 'Try again in a moment.')
       })
     })
@@ -133,7 +142,6 @@ export function Folders(props: FoldersProps) {
   const lookOnceBack = useEffectEvent(() => {
     for (const path of Object.keys(refused)) look(path)
   })
-  const isAway = folder.away !== null
   useEffect(() => {
     if (!isAway) lookOnceBack()
   }, [isAway])
