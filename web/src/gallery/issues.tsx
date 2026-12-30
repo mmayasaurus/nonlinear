@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -140,8 +141,11 @@ export function Issues() {
 export function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
   const take = useEffectEvent(onEdits)
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const onEvent = (event: Event) => {
-      take((event as CustomEvent<Edit[]>).detail)
+      flushSync(() => {
+        take((event as CustomEvent<Edit[]>).detail)
+      })
     }
     window.addEventListener('gallery-edit', onEvent)
     return () => {
