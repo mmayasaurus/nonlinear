@@ -56,8 +56,9 @@ fn while_it_waits(store: &Store, other: impl FnOnce() + Send, first: impl FnOnce
 
 /// The folder that is made in the chosen one.
 fn choose(b: &Bench, place: &Path) -> PathBuf {
+    let from = b.store.second_folder().unwrap().map(|one| one.chosen);
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(place))
+        .set_second_backup_folder(&owner_ctx(), Some(place), from.as_deref())
         .unwrap();
     b.store.second_choice().unwrap().folder.unwrap()
 }

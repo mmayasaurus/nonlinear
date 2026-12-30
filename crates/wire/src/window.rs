@@ -153,10 +153,12 @@ pub enum WindowOp {
     /// Adds an account with a folder of its own. Answers its number. If the list has none for
     /// that program, its usual sign-in comes back instead, and the answer is `null`.
     AddAccount(NewAccount),
-    /// Gives an account another name. Everybody who runs on it stays on it. Answers the numbers
-    /// of the events that `OwnerOp::Undo` takes, none if it had that name already.
+    /// Gives an account another name. `from` is the name shown when writing began or in a refusal.
+    /// Everybody who runs on it stays on it. Answers the numbers of the events that
+    /// `OwnerOp::Undo` takes, none if it had that name already.
     RenameAccount {
         account: WhichAccount,
+        from: String,
         label: String,
     },
     /// Takes an account out of the list, once and for good. `moves` says for each of the crew who

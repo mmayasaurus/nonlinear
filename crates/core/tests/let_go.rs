@@ -358,7 +358,7 @@ fn the_first_backup_goes(b: &Bench, first: &Snapshot) -> Vec<LetGo> {
 fn second_folder(b: &Bench) -> (TempDir, PathBuf) {
     let place = TempDir::new().unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(place.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(place.path()), None)
         .unwrap();
     let own = fs::read_dir(place.path()).unwrap().next().unwrap().unwrap();
     (place, own.path())
@@ -1298,7 +1298,7 @@ fn on_a_real_other_disk_files_of_the_second_folder_go() {
     let place = PathBuf::from(std::env::var("LETGO_OTHER_DISK").unwrap());
     let b = Bench::quick();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(&place))
+        .set_second_backup_folder(&owner_ctx(), Some(&place), None)
         .unwrap();
     let own = fs::read_dir(&place).unwrap().flatten();
     let is_own = |path: &PathBuf| {
@@ -2342,8 +2342,9 @@ fn the_warning_goes_with_the_second_folder() {
         back_up(&b);
         assert_eq!(b.store.files_may_stay_longer().len(), 1);
         let other = TempDir::new().unwrap();
+        let from = b.store.second_folder().unwrap().unwrap().chosen;
         b.store
-            .set_second_backup_folder(&owner_ctx(), replace.then_some(other.path()))
+            .set_second_backup_folder(&owner_ctx(), replace.then_some(other.path()), Some(&from))
             .unwrap();
         assert!(b.store.files_may_stay_longer().is_empty());
     }
@@ -2417,13 +2418,14 @@ fn neither_a_backup_nor_a_restore_takes_a_file_through_a_link_to_set_aside() {
 fn a_late_look_at_the_old_folder_cannot_bring_its_warning_back() {
     let b = Bench::quick();
     let (_disk, top) = second_folder(&b);
+    let from = b.store.second_folder().unwrap().unwrap().chosen;
     plant(&kept(&top, &hash(b"unchanged")), b"changed");
     b.store
         .back_up_meddled(&Meddle {
             before: &|folder, step| {
                 if folder == BackupFolder::Second && step == LetGoStep::Known {
                     b.store
-                        .set_second_backup_folder(&owner_ctx(), None)
+                        .set_second_backup_folder(&owner_ctx(), None, Some(&from))
                         .unwrap();
                 }
             },

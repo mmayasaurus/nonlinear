@@ -80,7 +80,7 @@ function Real() {
   const { view, problem, look } = useBackups()
   const { answer: asks } = useAnswer('ask_list', { parts: ['asks'] })
   const { send, stateOf } = useSending()
-  const second = useChooseSecond()
+  const second = useChooseSecond(view?.second?.folder ?? null)
   const [opening, setOpening] = useState<Snapshot | null>(null)
   const [stoppedPlace, setStoppedPlace] = useState<string | null>(null)
   const closeUndo = useRef<(() => void) | null>(null)
@@ -97,12 +97,12 @@ function Real() {
     if (before === null) return
     const place = before.kind === 'cloud' ? before.name : `“${before.name}”`
     try {
-      await store.call({ owner: { set_second_backup_folder: { folder: null } } })
+      await store.call({ owner: { set_second_backup_folder: { folder: null, from: before.folder } } })
       setStoppedPlace(place)
       closeUndo.current?.()
       closeUndo.current = sayStopped(store, before, place, () => { setStoppedPlace(null) })
-    } catch (why) {
-      failed('Backups are still copied there.')(why)
+    } catch {
+      // The window says what is there now, and the store asks for the backups again.
     }
   }
   const backUp = async () => {

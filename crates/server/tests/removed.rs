@@ -187,7 +187,9 @@ fn a_repeated_add_never_makes_an_account_folder_again() {
 
 #[test]
 fn a_repeated_rename_gets_its_saved_reply_during_the_pause() {
-    repeat_during_pause(json!({"rename_account":{"account":CLAUDE,"label":"First"}}));
+    repeat_during_pause(
+        json!({"rename_account":{"account":CLAUDE,"from":"Claude","label":"First"}}),
+    );
 }
 
 #[test]
@@ -853,7 +855,8 @@ fn the_page_hears_who_is_at_work_on_an_account() {
     );
 
     // A new name goes along to whoever starts next.
-    let name = json!({ "rename_account": { "account": second, "label": "Long jobs" } });
+    let name =
+        json!({ "rename_account": { "account": second, "from": "Second", "label": "Long jobs" } });
     s.asks(&name).ok();
     let runs_on = s.call(&s.crew_key(), &json!("runs_on")).ok();
     let known = (&runs_on["label"], &runs_on["known"]);
@@ -873,7 +876,7 @@ fn only_the_window_changes_accounts() {
     signs_out(&s, WORKS);
     let (second, folder) = add_used(&s, "Second");
     for op in [
-        json!({ "rename_account": { "account": second, "label": "x" } }),
+        json!({ "rename_account": { "account": second, "from": "Second", "label": "x" } }),
         json!({ "move_crew": { "crew": [1], "account": second } }),
         remove(second, &[]),
     ] {

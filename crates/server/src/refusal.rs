@@ -132,10 +132,14 @@ impl From<CoreError> for Refusal {
                 detail: json!({ "what": what, "field": field, "now": now, "changed": asked }),
                 nothing_done: false,
             },
-            CoreError::Unsent { message, shown } => Refusal {
+            CoreError::SecondFolderChanged(shown) => Refusal {
+                detail: json!({ "shown": shown }),
+                ..Refusal::new(StatusCode::CONFLICT, words)
+            },
+            CoreError::AccountRenamed(shown) | CoreError::Unsent { shown, .. } => Refusal {
                 status: StatusCode::CONFLICT,
                 stand_down: None,
-                message,
+                message: words,
                 detail: json!({ "shown": shown }),
                 nothing_done: false,
             },

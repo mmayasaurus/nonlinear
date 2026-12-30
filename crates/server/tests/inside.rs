@@ -141,7 +141,7 @@ fn nothing_in_a_backup_that_is_looked_into_can_be_changed() {
         json!({ "claim": { "id": "TST-1", "anyway": false, "with": [] } }),
         json!({ "owner": { "add_team": { "prefix": "NEW", "name": "New" } } }),
         json!({ "owner": "back_up_now" }),
-        json!({ "owner": { "set_second_backup_folder": { "folder": null } } }),
+        json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": null } } }),
         json!({ "window": { "set_pref": { "key": "theme", "value": "dark" } } }),
         json!({ "window": "link_non" }),
         json!({ "window": { "at_login": { "on": true } } }),

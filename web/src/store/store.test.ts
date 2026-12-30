@@ -4520,7 +4520,7 @@ test('a new folder for the second backup counts as saved here only once the slow
   store.watch(op, { parts: ['backups'] })
   await until('the first answer', () => store.answered(op).answer !== undefined)
   server.byHand.add('backups')
-  await store.call({ owner: { set_second_backup_folder: { folder: '/a' } } })
+  await store.call({ owner: { set_second_backup_folder: { folder: '/a', from: null } } })
   await until('it to be asked again', () => server.held.length === 1)
   server.change('TST-1', { title: 'Another' })
   await until('the row', () => store.row('TST-1')?.title === 'Another')
@@ -4781,7 +4781,7 @@ const choices: [string, Op, Op][] = [
   ['rename_crew', { owner: { rename_crew: { id: 1, name: 'agent-a' } } }, { owner: { rename_crew: { id: 1, name: 'agent-b' } } }],
   ['call_owner', { owner: { call_owner: { name: 'A' } } }, { owner: { call_owner: { name: null } } }],
   ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, { owner: { set_waits_for_me: { limit: null } } }],
-  ['set_second_backup_folder', { owner: { set_second_backup_folder: { folder: 'one' } } }, { owner: { set_second_backup_folder: { folder: null } } }],
+  ['set_second_backup_folder', { owner: { set_second_backup_folder: { folder: 'one', from: null } } }, { owner: { set_second_backup_folder: { folder: null, from: 'one' } } }],
   ['change_hooks', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }, { window: { change_hooks: { place: 'one', does: 'take_away', seen: 'b' } } }],
 ]
 
@@ -4964,7 +4964,7 @@ test('a late refusal of a preference never comes back over the next setting', as
 })
 
 test.each([
-  ['backups', { owner: { set_second_backup_folder: { folder: null } } }],
+  ['backups', { owner: { set_second_backup_folder: { folder: null, from: 'one' } } }],
   ['crew', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }],
   ['brain', { learn: { kind: 'rule', text: 'Once', source: null, project: null } }],
   ['usage', { window: { count_tokens: { on: true } } }],

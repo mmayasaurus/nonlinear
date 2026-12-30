@@ -370,7 +370,7 @@ fn the_log_stays_the_same_file_as_long_as_the_store_is_open() {
     let second = place.path().join("second");
     fs::create_dir(&second).unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(&second))
+        .set_second_backup_folder(&owner_ctx(), Some(&second), None)
         .unwrap();
     let database = b.dir.path().join("nonlinear.db");
     let log = b.dir.path().join("nonlinear.db-wal");
@@ -627,7 +627,7 @@ fn ordinary_work_never_looks_like_a_swapped_database() {
     let second = place.path().join("second");
     fs::create_dir(&second).unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(&second))
+        .set_second_backup_folder(&owner_ctx(), Some(&second), None)
         .unwrap();
     let made = b.store.back_up().unwrap();
     in_place("backed up");
