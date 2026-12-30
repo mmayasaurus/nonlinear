@@ -14,8 +14,8 @@ use common::{DAY, MINUTE, create, new_issue, newest_event};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Change, ClaimView, CopyKind, CoreError, CrewView, Ctx, Edit, FactAsk, FactView, Field,
-    HistoryBy, Hit, NewProject, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn, Spent, TrashId,
-    TrashKind, What,
+    HistoryBy, Hit, NewLabel, NewProject, Part, QUIET, QUIET_UNSEEN, Rows, Sign, SignOn, Spent,
+    TrashId, TrashKind, What,
 };
 use nonlinear_wire::{OUTSIDE, Show};
 use serde_json::json;
@@ -443,10 +443,11 @@ fn what_is_alike_leaves_out_the_trash_and_is_told_when_it_changes() {
 
 /// Asked half a second after each letter, so it has to be quick, and small.
 #[test]
-fn what_is_alike_is_small_and_quick_among_a_thousand_issues() {
+fn what_is_alike_is_small_and_quick_among_many_issues() {
     let b = Bench::quick();
     // Half of them share words with what is typed, and some share all of them.
-    for n in 0..1000 {
+    let count = if cfg!(debug_assertions) { 100 } else { 1000 };
+    for n in 0..count {
         let title = match n % 10 {
             0 => format!("Fix the login page for case {n}"),
             1..5 => format!("Fix the page of report {n}"),
@@ -705,7 +706,7 @@ fn an_issue_as_text_marks_outside_text_and_leaves_out_the_trash() {
 #[test]
 fn an_issue_as_text_is_quick_for_an_everyday_issue() {
     let b = Bench::quick();
-    b.fill(1000);
+    b.fill(if cfg!(debug_assertions) { 50 } else { 1000 });
     let limit = Duration::from_millis(if cfg!(debug_assertions) { 500 } else { 50 });
     let took = (0..5).map(|_| {
         let since = Instant::now();
@@ -1129,7 +1130,7 @@ fn a_check_of_a_line_has_its_time_and_goes_back_with_it() {
 #[test]
 fn the_shared_brain_is_small_and_quick_with_five_thousand_lines() {
     let b = Bench::quick();
-    b.fill(1000);
+    b.fill(if cfg!(debug_assertions) { 50 } else { 1000 });
     // Lines as people write them: a sentence or two, and where it is from.
     let lines = "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999)
         INSERT INTO brain(team_id, project_id, kind, text, source, author, at, checked_by,
@@ -1512,21 +1513,22 @@ fn hits_that_match_as_well_are_in_the_order_of_the_time_they_show() {
     assert_eq!(order(), [first, second]);
 }
 
-/// Asked while somebody types, among a thousand issues and five thousand comments.
+/// Asked while somebody types. Measure the full board in a release build.
 #[test]
-fn a_search_is_small_and_quick_among_a_thousand_issues_and_five_thousand_comments() {
+fn a_search_is_small_and_quick_among_issues_comments_and_files() {
     let b = Bench::quick();
     let mut ids = Vec::new();
-    for n in 0..1000 {
+    let count = if cfg!(debug_assertions) { 50 } else { 1000 };
+    for n in 0..count {
         let mut new = new_issue(&format!("Issue number {n} about the marker"));
         new.description = "Some words that somebody wrote about this. ".repeat(10);
         new.done_means = vec![format!("Line {n} is met."), "The marker is kept.".into()];
         ids.push(create(&b, new));
     }
-    for n in 0..5000 {
+    for n in 0..5 * count {
         let body = format!("Comment {n}: I looked at the marker again, and it holds.");
         b.store
-            .comment(&owner_ctx(), &ids[n % 1000], &body)
+            .comment(&owner_ctx(), &ids[n % count], &body)
             .unwrap();
     }
     for (n, id) in ids.iter().enumerate().take(50) {
@@ -1703,4 +1705,96 @@ fn checking_a_line_again_moves_the_day() {
     let asked = undo(&b, first[0]).unwrap_err();
     assert!(matches!(asked, CoreError::ChangedSince { .. }), "{asked:?}");
     assert_eq!(fact(&b, id).checked_by.as_deref(), Some("owner"));
+}
+
+#[test]
+fn the_settings_of_a_team_know_how_many_issues_a_status_and_a_label_have() {
+    let b = Bench::new();
+    let store = &b.store;
+    store.add_team(&owner_ctx(), "WEB", "Website").unwrap();
+    let with = |team: &str, title: &str, labels: &[&str]| {
+        let mut new = new_issue(title);
+        new.team = Some(team.into());
+        new.labels = labels.iter().map(ToString::to_string).collect();
+        store.create_issue(&owner_ctx(), new, true).unwrap()
+    };
+    let shared = |name: &str| {
+        let new = NewLabel {
+            team: None,
+            group: None,
+            name: name.into(),
+            color: None,
+        };
+        store.add_label_to_team(&owner_ctx(), new).unwrap()
+    };
+    let everywhere = shared("Everywhere");
+    let nobody_has_it = shared("Unused");
+    with(
+        "TST",
+        "Dye the wool",
+        &["i want to see IT", "Everywhere", "Wool"],
+    );
+    let gone = with("TST", "Card the fleece", &["Wool"]);
+    with("WEB", "Another team", &["Everywhere", "Wool"]);
+    store.trash(&owner_ctx(), TrashKind::Issue, &gone).unwrap();
+
+    let found = store.in_settings("tst").unwrap();
+    let basics = store.basics(CopyKind::Test).unwrap();
+    let id = |name: &str| {
+        let of = |team: &Option<String>| team.as_deref() != Some("WEB");
+        let mut all = basics.labels.iter().filter(|one| of(&one.team));
+        all.find(|one| one.name == name).unwrap().id
+    };
+    let count = |id: i64| {
+        found
+            .labels
+            .iter()
+            .find(|one| one.id == id)
+            .map(|one| one.issues)
+    };
+    assert_eq!(count(everywhere), Some(2), "of every team");
+    assert_eq!(
+        count(id("Wool")),
+        Some(1),
+        "not in the trash, and not of another team"
+    );
+    assert_eq!(count(nobody_has_it), None);
+    assert_eq!(found.labels.len(), 3);
+    assert_eq!(found.owner_checks, [id("i want to see IT")]);
+    let all: u32 = found.statuses.iter().map(|one| one.issues).sum();
+    assert_eq!(all, 1);
+    assert!(matches!(
+        store.in_settings("NONE"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+/// Only its row is left then, and that is still marked as being in the trash.
+#[test]
+fn what_was_removed_for_good_is_in_no_number_and_its_project_shows_no_line() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Mine"))
+        .unwrap();
+    owner_learns(&b, "rule", "Be kind.", Some(project));
+    let everywhere = owner_learns(&b, "rule", "Be quick.", None);
+    let gone = b.issue("Card the fleece");
+    b.issue("Dye the wool");
+    let project = project.to_string();
+    for (kind, id) in [(TrashKind::Issue, &gone), (TrashKind::Project, &project)] {
+        b.store.trash(&owner_ctx(), kind, id).unwrap();
+        let one = TrashId {
+            kind,
+            id: id.clone(),
+        };
+        let shown = nonlinear_core::testing::shown(&b.store, slice::from_ref(&one));
+        assert!(b.store.empty_trash(&owner_ctx(), &shown).unwrap().finished);
+    }
+    let settings = b.store.in_settings("TST").unwrap();
+    let all: u32 = settings.statuses.iter().map(|one| one.issues).sum();
+    assert_eq!(all, 1);
+    let lines = b.store.brain(None, None, 10).unwrap().lines;
+    let lines: Vec<i64> = lines.iter().map(|line| line.id).collect();
+    assert_eq!(lines, [everywhere]);
 }

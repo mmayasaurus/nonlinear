@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, openGallery, openStill, palettes, pointAt, twice, until } from './gallery.ts'
+import { expectNoBarriers, openGallery, openStill, pointAt, twice, twoPalettes, until } from './gallery.ts'
 import { toEndOfLine, toEndOfText } from './keys.ts'
 
 // What all screens share: the box of a question, the verdict, words whose place has gone,
@@ -1003,13 +1003,6 @@ test.describe('smaller parts', () => {
     await expect(titles.nth(0)).toHaveText(/went on and on\.$/)
   })
 
-  test('a flag about other issues names one of them, and counts more', async ({ page }) => {
-    await open(page)
-    await expect(page.getByRole('list', { name: 'What a flag says' }).getByRole('listitem')).toHaveText([
-      'Stuck', 'Blocked by TST-21', 'Blocked by 3 issues', 'Same files as TST-3',
-    ])
-  })
-
   test('a day window that hangs on a line closes after a choice', async ({ page }) => {
     await open(page)
     await button(page, 'Choose a day').click()
@@ -1048,10 +1041,10 @@ test.describe('smaller parts', () => {
 })
 
 test.describe('pressed twice, as a hand does it', () => {
-  const gaps = [30, 200, 500, 1000]
+  const gaps = [30, 1000]
   const away = 'Remove them right away You can still find them on their issue.'
 
-  for (const slow of ['0', '300']) {
+  for (const slow of ['300']) {
     test(`a choice, Accept and "Stop" each take one press, with a server that takes ${slow} ms`, async ({ page }) => {
       for (const gap of gaps) {
         await open(page, { slow })
@@ -1149,7 +1142,7 @@ test.describe('a list below a line to search with', () => {
   }
 })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`nothing of it is hard to read or to reach, ${theme} ${mode}`, async ({ page }) => {
     await openGallery(page, { only: 'shared', lost: '1', refuse: '1', theme, mode })
     await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)

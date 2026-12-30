@@ -18,10 +18,11 @@ use crate::backup_notices::{
 };
 use crate::brief::shown_safely;
 use crate::files::{
-    PutBack, PutBackWhy, StoredFile, check_kept, checked_copy, copy_kept_while, damaged_copies,
-    file_of_chat, is_kept, is_whole, still_ours,
+    FILE_OF_A_DRAFT, Of, PutBack, PutBackWhy, StoredFile, check_kept, checked_copy,
+    copy_kept_while, damaged_copies, file_of_chat, is_kept, is_whole, still_ours,
 };
 use crate::issues::{quoted, quoted_from};
+use crate::prefs::files_in_drafts;
 use crate::views::file_is_outside;
 use crate::{CoreError, Ms, Store, Tx};
 
@@ -83,11 +84,15 @@ pub(crate) fn copy_files(
             (order.may_count)()?;
             if !(order.fetch)(&file.sha)? {
                 (order.forget)(&file.sha);
-                missing.insert(file.sha.clone());
+                // Nobody has lost what only looks like the hash of a file.
+                if file.of != Of::MaybeDraft {
+                    missing.insert(file.sha.clone());
+                }
                 return Ok(());
             }
         }
-        if bad {
+        // And nobody misses it here, even if a backup from before has such a file.
+        if bad && file.of != Of::MaybeDraft {
             mend.insert(file.sha.clone());
         }
         Ok(())
@@ -413,6 +418,11 @@ impl Lacking {
         let chats = found.query_map([serde_json::to_string(hashes)?], |r| r.get(0))?;
         for chat in chats {
             names.push((file_of_chat(chat?), false));
+        }
+        // The same goes for a file of a draft.
+        let drafts = files_in_drafts(conn, "prefs")?;
+        if hashes.iter().any(|sha| drafts.get(sha) == Some(&true)) {
+            names.push((FILE_OF_A_DRAFT.into(), false));
         }
         Ok(names)
     }

@@ -1,33 +1,10 @@
+import { renderWithHooks, resetHooks, runEffects } from '../../../scripts/hooks.tsx'
 import type { ComponentProps, ReactNode } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { crew, repeats as sampleRepeats, templates } from '../../gallery/planning-samples.ts'
 import type { Menu as RealMenu, MenuItem as RealMenuItem } from '../../parts/menu.tsx'
 import type { Switch as RealSwitch } from '../../parts/tick.tsx'
 import { Repeats } from './repeats.tsx'
-
-let slots: unknown[] = []
-let at = 0
-let effects: (() => void)[] = []
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState<T>(init: T | (() => T)): [T, (to: T | ((now: T) => T)) => void] {
-    const i = at++
-    if (i >= slots.length) slots.push(typeof init === 'function' ? (init as () => T)() : init)
-    return [
-      slots[i] as T,
-      (to) => { slots[i] = typeof to === 'function' ? (to as (now: T) => T)(slots[i] as T) : to },
-    ]
-  },
-  useRef<T>(init: T) {
-    const i = at++
-    if (i >= slots.length) slots.push({ current: init })
-    return slots[i] as { current: T }
-  },
-  useEffect(fn: () => void) {
-    effects.push(fn)
-  },
-}))
 
 let isOwn: ((key: string) => boolean) | undefined
 vi.mock('../../parts/lines.ts', async (original) => {
@@ -82,22 +59,16 @@ vi.mock('../../parts/button.tsx', async (original) => {
 })
 
 const draw = (element: ReactNode) => {
-  at = 0
-  effects = []
   menuActions.clear()
   switches.clear()
-  const html = renderToStaticMarkup(element)
-  for (const run of effects) run()
-  return html
+  return renderWithHooks(element, runEffects)
 }
 const flush = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve()
 }
 
 beforeEach(() => {
-  slots = []
-  at = 0
-  effects = []
+  resetHooks()
   isOwn = undefined
   menuActions.clear()
   switches.clear()

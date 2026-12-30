@@ -361,15 +361,17 @@ fn clear_what_was_left(home: &Home) {
     }
 }
 
-/// Only in before-start can an unfinished copy have such a name. In the second backup
-/// folder only the text can, and a folder with that name may be a backup kept by hand.
+/// Only in before-start can an unfinished folder have such a name. Elsewhere only
+/// files go: the text beside a second backup, or a copy begun before an upgrade.
+/// A folder with that name in the second backup folder may be a backup kept by hand.
 pub(crate) fn take_away_unfinished(
     folder: &Path,
     also_copies: bool,
     keep_going: &dyn Fn() -> bool,
-) {
+) -> bool {
+    let mut removed = false;
     if !keep_going() {
-        return;
+        return removed;
     }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         if !keep_going() {
@@ -380,12 +382,17 @@ pub(crate) fn take_away_unfinished(
         }
         // Says what the entry itself is, so no link is followed. There is nothing to do
         // about a failure but to leave it.
-        let _ = match entry.file_type() {
-            Ok(kind) if also_copies && kind.is_dir() => take_away_copy(&entry.path(), keep_going),
-            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()),
-            _ => Ok(()),
+        removed |= match entry.file_type() {
+            Ok(kind) if also_copies && kind.is_dir() => {
+                // A folder with anything else in it stays, even on success.
+                take_away_copy(&entry.path(), keep_going).is_ok()
+                    && matches!(entry.path().try_exists(), Ok(false))
+            }
+            Ok(kind) if kind.is_file() && keep_going() => fs::remove_file(entry.path()).is_ok(),
+            _ => false,
         };
     }
+    removed
 }
 
 /// Puts the text beside the copies, unless there is anything with that name: somebody may

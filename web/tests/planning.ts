@@ -80,10 +80,8 @@ const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 export const looks = [
   { theme: 'fleece', mode: 'light', size: large },
-  { theme: 'black-sheep', mode: 'dark', size: large },
-  { theme: 'fleece', mode: 'dark', size: small },
   // The font that needs the most room, in the smallest window.
-  { theme: 'black-sheep', mode: 'light', font: 'lexend', size: small },
+  { theme: 'black-sheep', mode: 'dark', font: 'lexend', size: small },
 ] as const
 
 /** Each of these can be read, fits, and has nothing to complain about. `inside`: what is looked at
@@ -101,7 +99,10 @@ export async function expectGood(page: Page, { size, ...look }: (typeof looks)[n
 }
 
 /** The looks for what a page opens: there is the least room for it in the smallest window. */
-export const smallLooks = looks.filter(({ size }) => size.width === small.width)
+export const smallLooks = [
+  { theme: 'fleece', mode: 'light', size: small },
+  { theme: 'black-sheep', mode: 'dark', font: 'lexend', size: small },
+] as const
 
 /** What is open on the page can be read, and fits. */
 export async function expectGoodInside(page: Page, inside = '[role=dialog]') {

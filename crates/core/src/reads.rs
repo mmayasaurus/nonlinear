@@ -6,12 +6,13 @@ use rusqlite::{Connection, OptionalExtension, named_params};
 use crate::claims::quiet_before;
 use crate::duplicates;
 use crate::issues::find_issue;
+use crate::label_names::own_look;
 use crate::proof::spent_on;
 use crate::rows::rows_in_order;
 use crate::search::one_line;
 use crate::sizes::{LINE, SHORTER, at_most, at_once};
 use crate::teams::team_id;
-use crate::{BrainPage, CoreError, FactAsk, FactView, IssueRow, Spent, Store};
+use crate::{BrainPage, CoreError, FactAsk, FactView, HowMany, InSettings, IssueRow, Spent, Store};
 
 /// About how many bytes a page of the shared brain has at most, as it is sent. One line that
 /// is longer than that is a page by itself.
@@ -156,6 +157,54 @@ impl Store {
         let text = Show::to_paste_at(self.now()).view(&issue);
         // As `non` prints it: nothing that could hide something gets through.
         Ok(text_shown(&text))
+    }
+
+    /// How many issues each status and each label of a team has, and which of the labels mean
+    /// that the owner accepts the work in person. The trash is left out.
+    pub fn in_settings(&self, team: &str) -> Result<InSettings, CoreError> {
+        self.read(|conn| {
+            let team = team_id(conn, team)?;
+            let count = |sql| -> Result<Vec<HowMany>, CoreError> {
+                let mut statement = conn.prepare(sql)?;
+                let found = statement.query_map([team], |r| {
+                    Ok(HowMany {
+                        id: r.get(0)?,
+                        issues: r.get(1)?,
+                    })
+                })?;
+                Ok(found.collect::<Result<_, _>>()?)
+            };
+            let statuses = count(
+                "SELECT status_id, count(*) FROM issues
+                 WHERE team_id = ?1 AND trashed_at IS NULL GROUP BY status_id ORDER BY status_id",
+            )?;
+            let labels = count(
+                "SELECT worn.label_id, count(*) FROM labels
+                 JOIN issue_labels worn ON worn.label_id = labels.id
+                 JOIN issues ON issues.id = worn.issue_id JOIN teams ON teams.id = issues.team_id
+                 WHERE (labels.team_id = ?1 OR labels.team_id IS NULL)
+                     AND labels.trashed_at IS NULL AND issues.trashed_at IS NULL
+                     AND teams.trashed_at IS NULL
+                 GROUP BY worn.label_id ORDER BY worn.label_id",
+            )?;
+            let mut statement = conn.prepare(
+                "SELECT id, grp, name FROM labels
+                 WHERE (team_id = ?1 OR team_id IS NULL) AND trashed_at IS NULL ORDER BY id",
+            )?;
+            let mut rows = statement.query([team])?;
+            let mut owner_checks = Vec::new();
+            while let Some(row) = rows.next()? {
+                let (group, name): (Option<String>, String) = (row.get(1)?, row.get(2)?);
+                if own_look(group.as_deref(), &name) {
+                    owner_checks.push(row.get(0)?);
+                }
+            }
+            Ok(InSettings {
+                statuses,
+                labels,
+                owner_checks,
+            })
+        })
     }
 
     /// How long agents have worked on an issue, and whether somebody does now. Both are

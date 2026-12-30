@@ -68,7 +68,7 @@ pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, Rep
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
-pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, StatusView, TeamView,
@@ -92,9 +92,12 @@ pub use trash::{
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    KnownAllowances, KnownLimits, LOOK_BACK as USAGE_LOOK_BACK, Lasted, Limit, LimitView, MayBegin,
+    ModelTokens, NoIssueTokens, NotKnownWhy, OLD as USAGE_OLD, OtherTokens, ProgramTokens,
+    ProjectStats, Reading, SessionFolder, StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+    may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
@@ -106,9 +109,9 @@ pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
-    AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
-    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou,
-    WindowOp,
+    AiProgram, BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE,
+    KeptCopies, Leftover, MacShows, PlaceKind, PlaceState, Point, SecondPlace, SignInTo, Since,
+    ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

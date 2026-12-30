@@ -10,7 +10,7 @@ for (const [next, instead, wanted] of [
   ['replacement', true, 'TST-2'],
 ] as const) {
   test(`the same screen reads the marked line of each visit: ${next}`, () => {
-    const around = { entry: 'board', instead: false, takeKeys: () => () => undefined, isBuilt: () => true }
+    const around = { entry: 'board', instead: false, takeKeys: () => () => undefined, isBuilt: () => true, team: undefined }
     placeOf('board').own.set('marked', 'TST-2')
     placeOf('list').own.set('marked', 'TST-3')
     function Screen() {

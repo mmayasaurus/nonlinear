@@ -1,4 +1,4 @@
-import { use, useRef, useState, type RefObject } from 'react'
+import { use, useRef, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock } from '../../parts/ago.tsx'
@@ -9,6 +9,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { Agent, Counts, NotCounting, Span, Tokens as Counted } from '../usage-and-files.ts'
 import { Goes } from '../goes.tsx'
+import { Refused } from '../said/refused.tsx'
 import { listed } from '../../parts/listed.ts'
 import { DayChart } from './day-chart.tsx'
 import { dayNames } from './days.ts'
@@ -25,11 +26,19 @@ export const spans: readonly { id: Span; name: string }[] = [
   { id: 'all', name: 'All' },
 ]
 
+/** How the numbers are put together. */
+export type Way = 'agent' | 'program' | 'account' | 'model' | 'issue'
+
 export interface TokensProps {
   /** What was counted, or that nothing is. Nothing at all while it comes. */
   tokens: Counted | NotCounting | null
   span: Span
   onSpan: (span: Span) => void
+  by: Way
+  onBy: (by: Way) => void
+  /** The days as a table, or else as a chart. */
+  asTable: boolean
+  onAsTable: (asTable: boolean) => void
   /** The owner turns counting on. */
   onCount: () => void
   /** It is being turned on. */
@@ -38,6 +47,8 @@ export interface TokensProps {
   onStopCounting: () => void
   /** It is being turned off. */
   isTurningOff?: boolean
+  /** Why the server didn't turn it on or off. */
+  refused?: string | undefined
   /** Leads to an issue. */
   issueHref: (id: string) => string
   /** The programs whose plans stand above with their limits. */
@@ -46,12 +57,9 @@ export interface TokensProps {
 }
 
 /** What the agents read and wrote. */
-export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, issueHref, shownAbove = [], off }: TokensProps) {
-  // The section stays whatever is in it, and has the focus when a button in it goes. How the
-  // numbers are put together is kept here, so that it holds while other numbers come.
+export function Tokens({ tokens, span, onSpan, by, onBy, asTable, onAsTable, onCount, isTurningOn = false, onStopCounting, isTurningOff = false, refused, issueHref, shownAbove = [], off }: TokensProps) {
+  // The section stays whatever is in it, and has the focus when a button in it goes.
   const section = useRef<HTMLElement>(null)
-  const [by, setBy] = useState<Way>('agent')
-  const [asTable, setAsTable] = useState(false)
   const notCounting = tokens !== null && 'folders' in tokens ? tokens : null
   // Numbers for another span than the one that is chosen would stand under the wrong name.
   const counted = tokens !== null && !('folders' in tokens) && tokens.span === span ? tokens : null
@@ -62,18 +70,28 @@ export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onS
         <Explained what="What these words mean">
           <p><strong>A token</strong> is a piece of a word. The programs count in them what an agent reads and writes.</p>
           <p><strong>Read again</strong> is text that a program kept from a moment before, so that it didn’t have to be read anew.</p>
+          <p><strong>Nobody in the crew</strong> is what you read and wrote with these programs yourself, and what can’t be told to be an agent’s.</p>
+          <p><strong>Not counted</strong> at an agent: nothing that was read can be told to be its own.</p>
+          <p>Claude Code also uses a small model for side jobs. That isn’t in these numbers.</p>
         </Explained>
         <p className="usage-sub">{counted ? inAll(counted) : notCounting && 'Read and written by your agents'}</p>
         {/* Quiet, beside what is read, and it costs no line. What was counted stays. */}
-        {counted && <Goes to={section}><Button look="text" off={off} isPending={isTurningOff} onPress={() => { onStopCounting() }}>Turn it off again</Button></Goes>}
+        {counted && <Goes to={section}><Button look="text" off={off} isPending={isTurningOff} onPress={() => { onStopCounting() }}>Stop counting</Button></Goes>}
         {!notCounting && <Segments label="How far back" choices={spans} value={span} onChange={onSpan} />}
       </div>
+      {refused !== undefined && <Refused>{refused}</Refused>}
       {notCounting ? <NotCounted {...notCounting} onCount={onCount} isTurningOn={isTurningOn} off={off} section={section} /> : !counted ? <NotYet off={off} /> : (
         <>
-          {counted.is_reading && <p className="muted" role="status">Older files are still being read, so these numbers will grow.</p>}
+          {counted.is_reading && (
+            <p className="muted">
+              {/* Only this is said aloud, and once. How far it is changes every two seconds. */}
+              <span role="status">Older files are still being read, so these numbers will grow.</span>
+              {counted.files && ` ${counted.files.read.toLocaleString('en-US')} of ${many(counted.files.of, 'file')} ${counted.files.of === 1 ? 'is' : 'are'} read.`}
+            </p>
+          )}
           <div className="tokens">
-            <ByDay days={counted.days} asTable={asTable} onAsTable={setAsTable} />
-            <ByWhat tokens={counted} by={by} onBy={setBy} issueHref={issueHref} shownAbove={shownAbove} />
+            <ByDay days={counted.days} asTable={asTable} onAsTable={onAsTable} />
+            <ByWhat tokens={counted} by={by} onBy={onBy} issueHref={issueHref} shownAbove={shownAbove} />
           </div>
           <p className="usage-foot">
             The days leave out what was read again.
@@ -87,8 +105,9 @@ export function Tokens({ tokens, span, onSpan, onCount, isTurningOn = false, onS
 
 /** "Read and written by your agents on Claude and Codex: 16.6 million in 30 days". A day that
     wasn't counted is no day with nothing, so the sum says how many days it is of. */
-function inAll({ days, counted_programs, span }: Counted): string {
-  const who = `Read and written by your agents${counted_programs.length === 0 ? '' : ` on ${listed(counted_programs)}`}`
+function inAll({ days, counted_programs, span, no_agent }: Counted): string {
+  // What the owner's own sessions took is in these numbers too.
+  const who = `Read and written${no_agent ? '' : ' by your agents'}${counted_programs.length === 0 ? '' : ` on ${listed(counted_programs)}`}`
   const all = sum(days.map((day) => day.tokens))
   if (all === null) return who
   const known = days.filter((day) => day.tokens !== null).length
@@ -158,7 +177,7 @@ function ByDay({ days, asTable, onAsTable }: { days: Counted['days']; asTable: b
 function DayTable({ label, bars, isWeeks }: { label: string; bars: DayRow[]; isWeeks: boolean }) {
   const names = useClock((now) => dayNames(bars, now).join('\n')).split('\n')
   return (
-    <Scroller label={label} className="by-day-table">
+    <Scroller label={label} className="by-day-table" place="usage-days">
       <Numbers label={label} heads={[{ name: isWeeks ? 'Week' : 'Day' }, { name: 'Read and written', width: 190, isNumber: true }]}>
         {bars.map(({ to, up, part }, i) => (
           <tr key={to}>
@@ -171,13 +190,13 @@ function DayTable({ label, bars, isWeeks }: { label: string; bars: DayRow[]; isW
   )
 }
 
-const ways = [
+export const ways: readonly { id: Way; name: string }[] = [
   { id: 'agent', name: 'By agent' },
   { id: 'program', name: 'By program' },
+  { id: 'account', name: 'By account' },
   { id: 'model', name: 'By model' },
   { id: 'issue', name: 'By issue' },
-] as const
-type Way = (typeof ways)[number]['id']
+]
 
 const counted = [
   { name: 'Read', width: 62, isNumber: true },
@@ -196,7 +215,7 @@ interface ByWhatProps extends Pick<TokensProps, 'issueHref'> {
 /** What the rows of a table add up to, to hold against the days. */
 function sumOf(tokens: Counted, by: Way): number {
   if (by === 'issue') return tokens.issues.reduce((all, issue) => all + issue.tokens, 0) + (tokens.other_issues?.tokens ?? 0) + (tokens.no_issue?.tokens ?? 0)
-  const rows = { agent: tokens.agents, program: tokens.programs, model: tokens.models }[by]
+  const rows: { counts: Counts | null }[] = { agent: [...tokens.agents, { counts: tokens.no_agent }], program: tokens.programs, account: tokens.accounts, model: tokens.models }[by]
   return rows.reduce((all, { counts }) => all + (counts ? counts.read + counts.written : 0), 0)
 }
 
@@ -210,9 +229,10 @@ function apart(tokens: Counted, by: Way): string {
 }
 
 function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
-  const rows = { agent: tokens.agents, program: tokens.programs, model: tokens.models, issue: [] }[by]
+  const rows: { key?: string; name: string; counts: Counts | null }[] = { agent: tokens.agents, program: tokens.programs, account: tokens.accounts, model: tokens.models, issue: [] }[by]
   const isLeftOut = by !== 'issue' && rows.some(({ counts }) => counts === null)
   const name = ways.find(({ id }) => id === by)?.name ?? ''
+  const head = { agent: 'Agent', program: 'Program', account: 'Account', model: 'Model', issue: 'Issue' }[by]
   // Only of a program whose limits really stand above. Of one that can't be asked nothing does.
   const above = tokens.programs.filter(({ name: program, counts }) => counts === null && shownAbove.includes(program)).map(({ name: program }) => program)
   const differs = apart(tokens, by)
@@ -222,28 +242,46 @@ function ByWhat({ tokens, by, onBy, issueHref, shownAbove }: ByWhatProps) {
         <Segments label="Put together" choices={ways} value={by} onChange={onBy} />
       </div>
       {by === 'issue' ? <ByIssue tokens={tokens} issueHref={issueHref} /> : (
-        <Numbers label={`Tokens, ${name.toLowerCase()}`} heads={[{ name: name.replace('By a', 'A').replace('By p', 'P').replace('By m', 'M') }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
+        <Numbers label={`Tokens, ${name.toLowerCase()}`} heads={[{ name: head }, ...(by === 'agent' ? [{ name: 'Model', width: 88 }] : []), ...counted]}>
           {by === 'agent'
-            ? tokens.agents.map((agent) => (
-              <tr key={agent.name}>
-                <th scope="row"><Person {...agent} /></th>
-                {agent.counts && <td>{agent.model === null ? <span className="muted">Not known</span> : <Words>{agent.model}</Words>}</td>}
-                <CountCells counts={agent.counts} wide={5} />
-              </tr>
-            ))
-            : rows.map(({ name: row, counts }) => (
-              <tr key={row}>
+            ? (
+              <>
+                {tokens.agents.map((agent) => (
+                  <tr key={agent.name}>
+                    <th scope="row"><Person {...agent} /></th>
+                    {agent.counts && <td>{agent.model === null ? <span className="muted">Not known</span> : <Words>{agent.model}</Words>}</td>}
+                    <CountCells counts={agent.counts} wide={5} />
+                  </tr>
+                ))}
+                {tokens.no_agent && (
+                  <tr>
+                    <th scope="row" colSpan={2}><span className="muted">Nobody in the crew</span></th>
+                    <CountCells counts={tokens.no_agent} wide={4} />
+                  </tr>
+                )}
+              </>
+            )
+            : rows.map(({ key, name: row, counts }) => (
+              <tr key={key ?? row}>
                 <th scope="row"><strong><Words>{row}</Words></strong></th>
-                <CountCells counts={counts} wide={4} />
+                {by === 'account' && counts?.sessions === 0
+                  ? <td colSpan={4} className="muted">Nothing {tokens.span === 'all' ? 'until now' : `in these ${tokens.span} days`}</td>
+                  : <CountCells counts={counts} wide={4} />}
               </tr>
             ))}
         </Numbers>
       )}
       <p className="usage-foot">
         {tokens.counted_programs.length === 0 ? 'No program’s files are read now.'
-          : `${isLeftOut ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
+          // An agent that isn't counted can run on one of these too: then this isn't why. What it
+          // means there is behind the "i". A longer line would push the last one out of sight.
+          : `${isLeftOut && by !== 'agent' ? 'Not counted: only' : 'Only'} the files of ${listed(tokens.counted_programs)} are read.`}
         {above.length > 0 && ` The ${above.length === 1 ? 'plan' : 'plans'} of ${listed(above)} ${above.length === 1 ? 'is' : 'are'} shown above.`}
         {differs !== '' && ` ${differs}`}
+        {tokens.missing.map(({ program, not_read, not_understood }) => {
+          const lacks = [not_read > 0 && many(not_read, 'file or folder', 'files or folders'), not_understood > 0 && many(not_understood, 'line')].filter((one) => one !== false)
+          return ` ${listed(lacks)} of ${program} couldn’t be read, so its numbers can be too low.`
+        })}
       </p>
     </div>
   )

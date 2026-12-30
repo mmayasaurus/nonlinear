@@ -14,7 +14,7 @@ use std::sync::Arc;
 use common::open::{Got, Open, Sender, open, until, until_it_answers};
 use nonlinear_core::Snapshot;
 use nonlinear_server::{Answers, AskedOfMac, Opened, StandIn};
-use nonlinear_wire::{CopyKind, ServerFile};
+use nonlinear_wire::{CopyKind, SERVER_FILE, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 
@@ -172,7 +172,7 @@ fn no_agent_and_no_program_gets_into_a_backup_that_is_looked_into() {
     let (copy, folder) = looked_into(&s);
     // Nothing in the folder says where it listens, and there is no key in a file.
     assert_eq!(ServerFile::read(&folder), None);
-    for name in ["server.json", "owner.key", "read.key", "keys.json"] {
+    for name in [SERVER_FILE, "owner.key", "read.key", "keys.json"] {
         assert!(!folder.join(name).exists(), "{name}");
     }
     assert!(!folder.starts_with(s.store.dir()));

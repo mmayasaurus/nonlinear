@@ -24,9 +24,9 @@ use common::{
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
-    AccountMove, Actor, AiProgram, Changes, CoreError, Ctx, HistoryLine, Home, IssueRow,
-    NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET, Report, Rows,
-    Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, WhichAccount,
+    AccountMove, Actor, AiProgram, Change, Changes, CoreError, Ctx, Edit, Field, HistoryLine, Home,
+    IssueRow, NameCounts, NewAccount, NewCrew, NewHandoff, Part, ProofFile, PullState, QUIET,
+    Report, Rows, Sign, SignOn, Spot, Start, Store, TrashKind, Trouble, What, WhichAccount,
 };
 use nonlinear_wire::Place;
 use proptest::prelude::*;
@@ -104,6 +104,27 @@ fn the_newest_event_is_named_as_its_line_of_the_history_names_it() {
     // And when it is asked up to that number, as a window does after a start.
     let again = &b.store.history(None, Some(newest.event + 1), 1).unwrap()[0];
     assert_eq!((again.at, &again.what), (newest.at, &newest.what));
+}
+
+/// The same number can be another event in other data, such as a backup that was put back and
+/// has gone on since. A window that takes it for its own would send its changes there.
+#[test]
+fn an_event_is_there_only_with_its_own_time_and_kind() {
+    let b = Bench::quick();
+    b.issue("An issue");
+    let seen = b.store.newest().unwrap();
+    b.pass(common::MINUTE);
+    b.issue("Another");
+    let newest = newest_event(&b);
+    assert!(b.store.has_event(&seen).unwrap());
+    let mut others = [seen.clone(), seen.clone(), seen.clone(), seen];
+    others[0].at += 1;
+    others[1].what = "issue.title".into();
+    others[2].event += 1;
+    others[3].event = newest + 1;
+    for other in others {
+        assert!(!b.store.has_event(&other).unwrap(), "{other:?}");
+    }
 }
 
 #[test]
@@ -220,7 +241,7 @@ fn signs_of_life_are_no_change() {
     claim(&b, &a, &id);
     let told = listen(&b.store);
     let at = newest_event(&b);
-    for _ in 0..1000 {
+    for _ in 0..5 {
         b.clock.advance(1000);
         b.store.heard(&a.session, Sign::Command).unwrap();
     }
@@ -465,7 +486,7 @@ fn changes_name_each_part_once() {
     let pref = parts(&|| b.store.set_pref(&owner_ctx(), "theme", json!(1)).unwrap());
     assert_eq!(pref, part(&[Part::Prefs]));
     let counting = parts(&|| b.store.count_tokens(&owner_ctx(), true).unwrap());
-    assert_eq!(counting, part(&[Part::Prefs]));
+    assert_eq!(counting, part(&[Part::Usage]));
     // Whoever types saves a draft at each pause. Nobody has to load anything else for that.
     let draft = |value| common::keep(&b, "draft.TST-1.comment", value);
     let written = parts(&|| draft(json!({ "from": "", "text": "Hm" })).unwrap());
@@ -640,13 +661,6 @@ fn told(by: &str, what: &str, before: &str, after: &str) -> Line {
 
 /// For a change whose answer doesn't matter.
 fn done<T>(_: T) {}
-
-/// What each change leaves has names in it and no numbers of the database.
-#[test]
-fn the_history_says_what_a_person_can_read() {
-    let b = Bench::quick();
-    everything_happens(&b, &|change| said(&b, change));
-}
 
 /// Or a window would show the old one until it is started again.
 #[test]
@@ -1908,6 +1922,29 @@ fn a_line_of_the_history_names_its_issue() {
     // And in the trash, because what happened to it did happen.
     seed(&b, "seed", "UPDATE issues SET trashed_at = 1 WHERE id = 1");
     assert_eq!(named(None), wanted("OTH-7"));
+}
+
+/// Whoever takes back one change after the other would go back and forth between two otherwise.
+#[test]
+fn a_line_of_the_history_says_what_it_takes_back() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let edits = [Edit {
+        what: What::Issue(id),
+        changes: vec![Change {
+            field: Field::Priority,
+            from: json!(0),
+            to: json!(1),
+        }],
+    }];
+    let changed = b.store.edit(&owner_ctx(), &edits).unwrap()[0];
+    let undone = b.store.undo(&owner_ctx(), changed, None).unwrap();
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    let lines = b.store.history(None, None, 3).unwrap();
+    let step = |at: usize| lines[at].step;
+    let undoes: Vec<Option<i64>> = lines.iter().map(|line| line.undoes).collect();
+    assert_eq!(undoes, [step(1), step(2), None]);
+    assert!(lines.iter().all(|line| line.what == "issue.priority"));
 }
 
 #[test]

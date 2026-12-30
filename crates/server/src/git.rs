@@ -1,4 +1,4 @@
-//! Asks git which files it ignores. A worktree is an agent's, and so is what is set up
+//! Asks git what it keeps and what it ignores. A worktree is an agent's, and so is what is set up
 //! in it. So nothing that git would start by itself is started, and nobody waits
 //! longer than a while.
 
@@ -66,6 +66,23 @@ impl Git<'_> {
         self.ask(By::RulesAndIndex, b"./a\0".to_vec()).is_ok()
     }
 
+    pub(crate) fn can_start(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.can_start_with(Path::new(FINDS_TOOLS))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            true
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn can_start_with(&self, finds_tools: &Path) -> bool {
+        let path = env::var_os("PATH").unwrap_or_default();
+        can_be_started(self.program, &path, finds_tools)
+    }
+
     /// Which of these files and folders git ignores. All are named from the top of the
     /// worktree. By its index, a folder isn't ignored if git keeps anything in it.
     pub(crate) fn ignored(
@@ -100,7 +117,7 @@ impl Git<'_> {
         Ok(ignored)
     }
 
-    fn command(&self, by: By) -> Command {
+    fn guarded(&self) -> Command {
         let mut command = Command::new(self.program);
         // They could lead git to another repository, or have it write somewhere.
         for (name, _) in env::vars_os() {
@@ -114,7 +131,6 @@ impl Git<'_> {
             // A repository can name a program here that git runs whenever it looks for
             // changes. Empty means none in every version of git.
             .args(["-c", "core.fsmonitor=", "-c", "core.hooksPath=/dev/null"])
-            .args(["check-ignore", "-z", "--stdin"])
             // Nor does it fetch anything, which would start a program too. Some versions
             // before 2.45 don't know the first of these. The second one names what git may
             // fetch by, and nothing is called that.
@@ -127,14 +143,31 @@ impl Git<'_> {
             .stdout(Stdio::piped())
             // What it says there has paths in it.
             .stderr(Stdio::null());
-        if by == By::Rules {
-            command.arg("--no-index");
-        }
         // If this one is broken, git would go by the repository around it.
         if let Some(above) = self.worktree.parent() {
             command.env("GIT_CEILING_DIRECTORIES", above);
         }
         command
+    }
+
+    fn command(&self, by: By) -> Command {
+        let mut command = self.guarded();
+        command.args(["check-ignore", "-z", "--stdin"]);
+        if by == By::Rules {
+            command.arg("--no-index");
+        }
+        command
+    }
+
+    /// Only built-in questions about a commit, with no filters or replacement objects.
+    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.guarded();
+        command
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .args(["--no-pager", "--no-replace-objects"])
+            .args(args);
+        self.run(command, None, limit, until).ok()
     }
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that
@@ -155,32 +188,57 @@ impl Git<'_> {
         #[cfg(target_os = "macos")] finds_tools: &Path,
     ) -> Result<Vec<u8>, NoAnswer> {
         #[cfg(target_os = "macos")]
-        {
-            let path = env::var_os("PATH").unwrap_or_default();
-            if !can_be_started(self.program, &path, finds_tools) {
-                return Err(NoAnswer::Silent);
-            }
+        if !self.can_start_with(finds_tools) {
+            return Err(NoAnswer::Silent);
         }
+        self.run(
+            self.command(by),
+            Some(question),
+            u64::MAX,
+            Instant::now() + self.patience,
+        )
+    }
+
+    fn run(
+        &self,
+        mut command: Command,
+        question: Option<Vec<u8>>,
+        limit: u64,
+        until: Instant,
+    ) -> Result<Vec<u8>, NoAnswer> {
         let silent = |_| NoAnswer::Silent;
-        let until = Instant::now() + self.patience;
-        let mut git = Running(self.command(by).spawn().map_err(silent)?);
-        let (Some(mut to), Some(mut from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
+        if Instant::now() >= until {
+            return Err(NoAnswer::Silent);
+        }
+        let mut git = Running(command.spawn().map_err(silent)?);
+        let (Some(mut to), Some(from)) = (git.0.stdin.take(), git.0.stdout.take()) else {
             return Err(NoAnswer::Silent);
         };
         // In threads of their own: git may answer before it has read everything, or
         // never. When it ends, so do they.
         let named = || thread::Builder::new().name("git".into());
-        let give = move || drop(to.write_all(&question));
-        named().spawn(give).map_err(silent)?;
+        let check_ignore = question.is_some();
+        if let Some(question) = question {
+            named()
+                .spawn(move || drop(to.write_all(&question)))
+                .map_err(silent)?;
+        } else {
+            drop(to);
+        }
         let (said, answer) = mpsc::channel();
         let take = move || {
             let mut all = Vec::new();
+            let mut from = from.take(limit.saturating_add(1));
             let _ = said.send(from.read_to_end(&mut all).map(|_| all));
         };
         named().spawn(take).map_err(silent)?;
-        let Ok(Ok(answer)) = answer.recv_timeout(self.patience) else {
+        let Ok(Ok(answer)) = answer.recv_timeout(until.saturating_duration_since(Instant::now()))
+        else {
             return Err(NoAnswer::Silent);
         };
+        if answer.len() as u64 > limit {
+            return Err(NoAnswer::Refused);
+        }
         // Real git ends together with its answer. Nothing tells of the end alone.
         let ended = loop {
             if let Some(ended) = git.0.try_wait().map_err(silent)? {
@@ -191,7 +249,7 @@ impl Git<'_> {
             }
             thread::sleep(PAUSE);
         };
-        if ended.success() || ended.code() == Some(NONE) {
+        if ended.success() || (check_ignore && ended.code() == Some(NONE)) {
             Ok(answer)
         } else {
             Err(NoAnswer::Refused)

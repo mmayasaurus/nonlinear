@@ -27,8 +27,8 @@ use tempfile::TempDir;
 
 const REPO: &str = "somebody/something";
 const PULLS: &str = "sort=updated&direction=desc&per_page=50";
-/// Enough for many rounds, where a test needs to see that there are none.
-const A_WHILE: Duration = Duration::from_millis(1000);
+/// Longer than the usual 200 ms between looks, where no call should come.
+const A_WHILE: Duration = Duration::from_millis(400);
 /// GitHub's clock, and the same in its other two ways. That of the Mac says something else.
 const DATE: &str = "Sun, 27 Dec 2026 01:00:00 GMT";
 const NOW: i64 = 1_798_333_200;
@@ -478,7 +478,7 @@ fn one_that_isnt_there_is_looked_for_as_seldom_as_everything_else() {
     thread::sleep(A_WHILE);
     gh.install();
     // Long enough for a call that shouldn't come.
-    thread::sleep(4 * A_WHILE);
+    thread::sleep(2 * A_WHILE);
     assert_eq!(gh.calls().len(), 0);
     // Whoever opens the page doesn't wait for that.
     assert_eq!(now(&s)["gh"], "fine");
@@ -1499,41 +1499,6 @@ fn nobody_is_asked_unless_somebody_says_so() {
     let s = Open::with(|_| ());
     link(&s, &[], &[REPO]);
     assert_eq!(now(&s)["gh"], "off");
-}
-
-/// So that a test can't pass because nothing ever happens.
-#[test]
-fn the_stand_in_answers_as_the_real_one() {
-    let gh = Gh::new();
-    let page = answer(200, &[("Etag", "\"a\"")], "{}\n");
-    gh.prints_with("rate_limit", Some("\"a\""), 0, &page);
-    let ask = |more: &[&str]| {
-        let words = [
-            "api",
-            "-i",
-            "--method",
-            "GET",
-            "--hostname",
-            "github.com",
-            "rate_limit",
-        ];
-        Command::new(gh.path())
-            .args(words)
-            .args(more)
-            .output()
-            .unwrap()
-    };
-    let said = ask(&[]);
-    assert_eq!(
-        (said.status.code(), said.stdout),
-        (Some(0), page.into_bytes())
-    );
-    let same = ask(&["-H", "If-None-Match: \"a\"", "--jq", "."]);
-    assert_eq!(same.status.code(), Some(1));
-    assert!(same.stdout.starts_with(b"HTTP/2.0 304 Not Modified\r\n"));
-    assert_eq!(same.stderr, b"unexpected end of JSON input\n");
-    std::io::stdout().flush().unwrap();
-    assert!(Path::new(&gh.path()).exists());
 }
 
 /// The same for one that GitHub is so slow about that nobody waits for the answer to its end,

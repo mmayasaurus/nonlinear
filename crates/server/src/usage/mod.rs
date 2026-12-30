@@ -2,8 +2,11 @@
 
 mod claude;
 mod codex;
+mod follow;
 mod tokens;
 
+pub(crate) use follow::{Counting, ask_again, folders, follow, limits, plan, plans, since, tokens};
+pub(crate) use tokens::LINE;
 pub use tokens::{Counted, Source, read_session_files};
 
 use sha2::{Digest, Sha256};

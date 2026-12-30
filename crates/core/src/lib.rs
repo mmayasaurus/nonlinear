@@ -152,11 +152,17 @@ pub use go_back::{
 pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
-pub use limits::{Reading, runs_out};
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use moved::Moved;
+pub use nonlinear_wire::{
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
+    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
+    TokenDay, Tokens, Took, WorkDay, WorkStats, may_begin, room_for_time_left, runs_out,
+};
 pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
     Attached, AttachedFile, AttachmentView, Basics, Became, BeforeTrash, Change, ChangedSince,
@@ -170,11 +176,6 @@ pub use nonlinear_wire::{
     Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId,
     TrashItem, TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
-pub use nonlinear_wire::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
-};
 // Chats with AI models.
 pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
@@ -185,7 +186,7 @@ pub use nonlinear_wire::{EngineKind, OwnTokens, OwnUse};
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens read beside the rows.
-pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};

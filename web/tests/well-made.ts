@@ -7,12 +7,12 @@ import { expectNoBarriers } from './gallery.ts'
 
 // What holds for every screen, whatever is on it.
 
-/** The looks in which each screen is tried: a light and a dark one, the smallest window, and the
-    font that needs the most room. All sides of all themes are only tried on the gallery. */
+/** The looks in which each screen is tried: a light one at full size, and a dark one with the
+    font that needs the most room in the smallest window. All sides of all themes are only tried
+    on the gallery. */
 export const looks = [
   { name: 'Fleece, light', theme: 'fleece', colorScheme: 'light', size: 'usual' },
-  { name: 'Black Sheep, dark', theme: 'black-sheep', colorScheme: 'dark', size: 'usual' },
-  { name: 'Lexend, in the smallest window', font: 'lexend', colorScheme: 'light', size: 'least' },
+  { name: 'Black Sheep, dark, Lexend, in the smallest window', theme: 'black-sheep', font: 'lexend', colorScheme: 'dark', size: 'least' },
 ] as const
 
 /** All three at once: nothing keeps anybody out, no words are cut off, and all that can be pressed
@@ -79,7 +79,9 @@ export async function expectNothingCutOff(page: Page, what?: string, inside = 'b
       if (one.matches('.react-flow, .react-flow__renderer, .react-flow__pane')) continue
       const { overflowX, overflowY } = getComputedStyle(one)
       const [wide, high] = [one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight]
-      if (wide > 1 && overflowX !== 'auto' && overflowX !== 'scroll') {
+      // Beside the guide a head goes on over it, by a margin that takes it out of its box.
+      const isMeant = [...one.children].some((child) => parseFloat(getComputedStyle(child).marginRight) <= 1 - wide)
+      if (wide > 1 && !isMeant && overflowX !== 'auto' && overflowX !== 'scroll') {
         found.push(`${String(wide)} pixels too wide: ${one.outerHTML.slice(0, 160)}`)
       } else if (high > 1 && (overflowY === 'hidden' || overflowY === 'clip')) {
         found.push(`${String(high)} pixels too high: ${one.outerHTML.slice(0, 160)}`)

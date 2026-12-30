@@ -1,3 +1,4 @@
+import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -22,11 +23,13 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
 import type { EngineView } from '../wire/EngineView.ts'
 import type { Filed } from '../wire/Filed.ts'
+import type { Fit } from '../wire/Fit.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -52,11 +55,14 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
+import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
+import type { WorkStats } from '../wire/WorkStats.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -103,8 +109,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create_many: string[]
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number
@@ -179,6 +185,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   read_list: ListPreview[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -206,9 +213,15 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  limits: AccountLimits[]
+  tokens: Tokens
+  session_folders: SessionFolder[]
+  count_tokens: null
+  work_stats: WorkStats
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
+  fit: Fit
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
@@ -251,7 +264,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
-  runs_as: 'changes',
+  runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
@@ -353,6 +366,7 @@ const windowKinds = {
   read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',
@@ -381,9 +395,15 @@ const windowKinds = {
   show_in_finder: 'once',
   new_window: 'once',
   sign_in: 'once',
+  limits: 'looks',
+  tokens: 'looks',
+  session_folders: 'looks',
+  count_tokens: 'changes',
+  work_stats: 'looks',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
+  fit: 'looks',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
@@ -403,6 +423,10 @@ const windowKinds = {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
 
+type Changing<Table> = { [K in keyof Table]: Table[K] extends 'changes' ? K : never }[keyof Table]
+/** Every call that changes something, by the name that `changeName` gives it. */
+export type ChangeName = Changing<typeof kinds> | Changing<typeof ownerKinds> | Changing<typeof windowKinds> | `chat ${Changing<typeof windowKinds.chats>}`
+
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
 export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
   | { window: Looks<WindowOp, typeof windowKinds> }
@@ -413,11 +437,14 @@ const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'pick_folder', 'save_as', 'mac_pick',
 ])
 
+/** Those that copy a whole backup before they answer. */
+const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back'])
+
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'mac_models', 'mac_engines', 'mac_before',
-  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
 function nameOf(op: object | string): string {
@@ -429,6 +456,12 @@ export function callName(op: Op): string {
   if (typeof op === 'object' && 'owner' in op) return nameOf(op.owner)
   if (typeof op === 'object' && 'window' in op) return nameOf(op.window)
   return nameOf(op)
+}
+
+/** The same, but one about a chat says which: "chat new". */
+export function changeName(op: Op): string {
+  const chat = chatOf(op)
+  return chat === undefined ? callName(op) : `chat ${nameOf(chat)}`
 }
 
 function chatOf(op: Op): ChatOp | undefined {
@@ -461,6 +494,9 @@ export function kindOf(op: Op): Kind {
 export function asksOthers(op: Op): boolean {
   return askOthers.has(chatName(op) ?? callName(op))
 }
+
+/** Its answer can take minutes, and the server is at work on it all that time. */
+export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)

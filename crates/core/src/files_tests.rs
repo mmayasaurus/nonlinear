@@ -282,7 +282,7 @@ fn if_two_send_the_same_file_the_note_is_about_the_one_that_is_there() {
         send(&|| {
             between.send(()).unwrap();
             // Long enough for the second one, if it doesn't have to wait.
-            let _ = second_is_done.recv_timeout(Duration::from_secs(1));
+            let _ = second_is_done.recv_timeout(Duration::from_millis(100));
             // Whoever takes files away can go on in any case.
             store.while_nobody_writes(|_| Ok(())).unwrap();
         })
@@ -711,11 +711,17 @@ fn a_start_clears_unfinished_state_files_without_following_links() {
     fs::write(&state, "other").unwrap();
     opened_after_clearing(other.path(), || Ok(())).unwrap();
     assert!(state.exists());
+    fs::write(&upload, "upload").unwrap();
+    let upgrade = crate::before_start::unfinished(dir.path(), b"upgrade").unwrap();
     let mut tries = 0;
     opened_after_clearing(dir.path(), || {
         tries += 1;
-        if state.exists() {
-            Err(CoreError::Internal("full".into()))
+        if state.exists() || upload.exists() || upgrade.path().exists() {
+            Err(crate::CantUse::UpgradeSpace {
+                needed: "1 MB".into(),
+                missing_log: false,
+            }
+            .because("full".into()))
         } else {
             Ok(())
         }

@@ -11,6 +11,7 @@ use std::time::{Instant, SystemTime};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
@@ -20,7 +21,8 @@ use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
 use crate::file_states::{Kept, StateLeftOut, in_time};
-use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::issues::{Found, find_issue, issue_name, one_line, touch};
+use crate::prefs::files_in_drafts;
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::{BeforePause, sync_folder};
@@ -182,18 +184,53 @@ impl Store {
         sha: &str,
         from: Option<&str>,
     ) -> Result<Attached, CoreError> {
+        let named = file_name(name);
+        self.attach_as(
+            ctx,
+            &(issue, name, sha, from),
+            (issue, sha, from),
+            |tx, on| under_name(tx, on.id, named?),
+        )
+    }
+
+    /// The same as the newest version of one file, by its number: another one on the issue can
+    /// have the same name. If that file is in the trash or gone, this is refused, and nothing
+    /// new comes of it.
+    pub fn attach_to(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        file: i64,
+        sha: &str,
+        from: Option<&str>,
+    ) -> Result<Attached, CoreError> {
+        self.attach_as(
+            ctx,
+            &(issue, file, sha, from),
+            (issue, sha, from),
+            |tx, on| by_number(tx, on, file),
+        )
+    }
+
+    /// `asked` is all that was asked for, by which a repeated request is known. `under` finds
+    /// where it goes.
+    fn attach_as(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        (issue, sha, from): (&str, &str, Option<&str>),
+        under: impl FnOnce(&Tx, &Found) -> Result<Under, CoreError>,
+    ) -> Result<Attached, CoreError> {
         may_attach(ctx)?;
         let fits = at_most_if_any(PATH, from, "The path of a file", "Move it somewhere else.");
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
-        let named = file_name(name);
-        let input = (issue, name, sha, from);
-        let attached = self.write_naming(ctx, "attach", &input, &[sha], |tx| {
+        let attached = self.write_naming(ctx, "attach", asked, &[sha], |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
-            let name = named?;
+            let under = under(tx, &issue)?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, self.dir(), issue.id, &name, &saved, from)
+            add_version(tx, self.dir(), issue.id, under, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again. It
         // is attached whatever comes of this. A note that stays goes a day later.
@@ -441,7 +478,8 @@ impl Brought {
         let name = self.name?;
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
-        add_version(tx, &self.dir, issue, &name, &saved, None).map(drop)
+        let under = under_name(tx, issue, name)?;
+        add_version(tx, &self.dir, issue, under, &saved, None).map(drop)
     }
 }
 
@@ -694,7 +732,10 @@ impl Store {
             if !self.may_go_on() || self.is_going_back() {
                 return Ok(Err(PutBackWhy::Stopped));
             }
-            if !crate::sent::is_named(conn, sha)? {
+            // A new issue that isn't filed yet has its files only in its draft.
+            if !crate::sent::is_named(conn, sha)?
+                && files_in_drafts(conn, "prefs")?.get(sha) != Some(&true)
+            {
                 return Ok(Ok(PutBack::Unneeded));
             }
             if whole {
@@ -922,9 +963,9 @@ pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
 }
 
 /// Whether the files in a folder have one with this hash, of the size it should
-/// be. Reading all of them each time would take too long.
-pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
-    kept_of_size(dir, sha, Some(size)).is_some()
+/// be, if that is known. Reading all of them each time would take too long.
+pub(crate) fn is_kept(dir: &Path, sha: &str, size: Option<u64>) -> bool {
+    kept_of_size(dir, sha, size).is_some()
 }
 
 pub(crate) fn kept_of_size(dir: &Path, sha: &str, size: Option<u64>) -> Option<PathBuf> {
@@ -1366,18 +1407,27 @@ pub(crate) fn opened_after_clearing<T>(
     dir: &Path,
     mut open: impl FnMut() -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
-    // Only the data folder has saved work folders. A backup may have an
-    // unrelated folder with that name.
     let clear = || {
         let mut removed = remove_unfinished(dir, &|| true);
+        // Only the data folder has saved work folders. A backup may have
+        // an unrelated folder with that name.
         let states = dir.join("states");
         if crate::backup_opened::is_real_folder(&states) {
             removed |= remove_unfinished(&states, &|| true);
         }
+        removed |= crate::before_start::take_away_unfinished(dir, false, &|| true);
         removed
     };
     let mut opened = open();
-    if matches!(opened, Err(CoreError::Internal(_))) && clear() {
+    if matches!(
+        opened,
+        Err(CoreError::Internal(_)
+            | CoreError::CantUse {
+                why: crate::CantUse::UpgradeSpace { .. },
+                ..
+            })
+    ) && clear()
+    {
         opened = open();
     }
     let opened = opened?;
@@ -1482,22 +1532,27 @@ pub(crate) fn take_away<'a>(
     done.and(paused)
 }
 
-/// What a kept file belongs to: an attachment, or a chat.
+/// What a kept file belongs to: an attachment, a chat, or a new issue that isn't filed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Draft,
+    /// Something in a draft that looks like the hash of a file. If there is no such file,
+    /// nothing is missing: it was something else.
+    MaybeDraft,
 }
 
-/// One version of an attachment, or one file that went along in a chat, as a database has
-/// it.
+/// One version of an attachment, one file that went along in a chat, or one that a draft
+/// names, as a database has it.
 pub(crate) struct StoredFile {
     pub of: Of,
-    /// An attachment's name. For a file of a chat it is only which chat: its name is the
-    /// owner's own, and this one goes into notices.
+    /// An attachment's name. For a file of a chat it is only which chat, and for one of a draft
+    /// only that: its name is the owner's own, and this one goes into notices.
     pub name: String,
     pub sha: String,
-    pub size: u64,
+    /// Nothing if the database doesn't say it, as with a draft.
+    pub size: Option<u64>,
 }
 
 /// Each place a database can name a file it keeps. Backups need the rows. To decide
@@ -1538,8 +1593,9 @@ pub(crate) fn file_tables(
     Ok(FILE_TABLES)
 }
 
-/// Every version of every attachment and every file of a chat, in the trash or not. A backup
-/// needs exactly these. For what may go there is `sent::needed`.
+/// Every version of every attachment and every file of a chat, in the trash or not, and every
+/// file that a draft names. A backup needs exactly these. For what may go there is
+/// `sent::needed`.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
     let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let mut files = Vec::new();
@@ -1569,12 +1625,23 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 name,
                 sha: row.get(1)?,
                 // No file has a size below nothing, so this fits none.
-                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX),
+                size: Some(u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX)),
             });
         }
     }
+    for (sha, is_file) in files_in_drafts(conn, "prefs")? {
+        files.push(StoredFile {
+            of: if is_file { Of::Draft } else { Of::MaybeDraft },
+            name: FILE_OF_A_DRAFT.into(),
+            sha,
+            size: None,
+        });
+    }
     Ok(files)
 }
+
+/// What a file that a draft names is called where others than the owner may read.
+pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
@@ -1601,6 +1668,41 @@ pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
         );
     }
     Ok(name)
+}
+
+/// Where a file goes that is attached.
+enum Under {
+    /// It becomes the newest version of this one, by its number and how it was first spelled.
+    File(i64, String),
+    /// It is the first one of this name.
+    New(String),
+}
+
+fn under_name(tx: &Tx, issue: i64, name: String) -> Result<Under, CoreError> {
+    let there = attachment_named(tx, issue, &name)?;
+    Ok(there.map_or(Under::New(name), |(id, first)| Under::File(id, first)))
+}
+
+fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
+    let found: Option<(String, bool, bool)> = tx
+        .conn
+        .query_row(
+            "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+             FROM attachments WHERE id = ?1 AND issue_id = ?2",
+            [file, issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Err(CoreError::NotFound(match found {
+        Some((name, false, false)) => return Ok(Under::File(file, name)),
+        Some((_, _, true)) => {
+            format!("File number {file} was removed for good, so it got no new version.")
+        }
+        Some(_) => format!(
+            "File number {file} is in the trash, so it got no new version. Put it back first."
+        ),
+        None => format!("There is no file number {file} on {}.", issue.name),
+    }))
 }
 
 /// The issue's attachment of this name, leaving out the trash: its number and
@@ -1639,18 +1741,18 @@ fn size_column(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
-/// Adds the file as the newest version under this name. If the newest version
+/// Adds the file as the newest version of what it goes under. If the newest version
 /// holds this already, nothing changes.
 fn add_version(
     tx: &Tx,
     dir: &Path,
     issue: i64,
-    name: &str,
+    under: Under,
     saved: &Saved,
     from: Option<&str>,
 ) -> Result<Attached, CoreError> {
-    let (id, name, version) = match attachment_named(tx, issue, name)? {
-        Some((id, first)) => {
+    let (id, name, version) = match under {
+        Under::File(id, first) => {
             let newest: Option<(u32, String)> = tx
                 .conn
                 .query_row(
@@ -1673,15 +1775,15 @@ fn add_version(
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
-        None => {
+        Under::New(name) => {
             tx.conn.execute(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
             let id = tx.conn.last_insert_rowid();
             // A file is found by its name, which stays as it was first spelled.
-            search::add_file(tx.conn, id, name)?;
-            (id, name.to_owned(), 1)
+            search::add_file(tx.conn, id, &name)?;
+            (id, name, 1)
         }
     };
     is_named_from_now(tx, dir, &saved.sha)?;

@@ -11,13 +11,16 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use common::bin::{attach, empty, open, trash};
-use nonlinear_core::testing::{Bench, chat_with_file, owner_ctx};
+use common::bin::{attach, empty, open, these, trash};
+use nonlinear_core::testing::{
+    Bench, FILE_DRAFT, chat_with_file, draft_with_file, owner_ctx, put_draft_away, shown,
+};
 use nonlinear_core::{
     BackupFolder, CopyOf, Doubt, LetGo, LetGoStep, Meddle, Ms, Snapshot, TrashKind, restore_into,
 };
 use proptest::prelude::*;
 use rusqlite::Connection;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -132,7 +135,7 @@ fn only_the_first_backup_needs(b: &Bench, content: &[u8]) -> (String, Snapshot) 
 
 #[test]
 fn a_chat_alone_can_need_a_file_in_the_backup_folder() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let content = b"only the open database names this";
     let (_, sha) = chat_with_file(&b.store, content);
     let top = backups(&b);
@@ -157,7 +160,7 @@ fn only_a_chat_in_the_first_backup(b: &Bench, content: &[u8]) -> (String, Snapsh
 
 #[test]
 fn a_chat_in_the_trash_keeps_its_file_until_its_last_backup_goes() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_a_chat_in_the_first_backup(&b, b"only a chat");
     let top = backups(&b);
     assert_eq!(place(&top, &sha), "kept");
@@ -170,8 +173,73 @@ fn a_chat_in_the_trash_keeps_its_file_until_its_last_backup_goes() {
 }
 
 #[test]
-fn cleanup_can_stop_between_files_and_continue_at_the_next_backup() {
+fn a_draft_alone_can_need_a_file_in_the_backup_folder() {
     let b = Bench::new();
+    let content = b"only a draft of the open database names this";
+    let sha = draft_with_file(&b.store, content);
+    let top = backups(&b);
+    plant(&kept(&top, &sha), content);
+    assert_eq!(doubt(&b.store.let_go_now(), BackupFolder::First), None);
+    assert_eq!(place(&top, &sha), "kept");
+    // Once nobody writes at it any more, no copy of the database needs it.
+    put_draft_away(&b.store);
+    b.store.let_go_now();
+    assert_eq!(place(&top, &sha), "aside");
+}
+
+/// Somebody puts a file on a new issue, and throws that away before it is filed.
+fn only_a_draft_in_the_first_backup(b: &Bench, content: &[u8]) -> (String, Snapshot) {
+    let sha = draft_with_file(&b.store, content);
+    let first = back_up(b);
+    b.clock.advance(MINUTE);
+    put_draft_away(&b.store);
+    back_up(b);
+    (sha, first)
+}
+
+#[test]
+fn a_file_in_a_draft_stays_until_the_last_backup_with_that_draft_goes() {
+    let b = Bench::new();
+    let (sha, first) = only_a_draft_in_the_first_backup(&b, b"only a draft");
+    let top = backups(&b);
+    assert_eq!(place(&top, &sha), "kept");
+    can_be_put_back_whole(&first.dir);
+    the_first_backup_goes(&b, &first);
+    assert_eq!(place(&top, &sha), "aside");
+    b.clock.advance(DAY);
+    back_up(&b);
+    assert_eq!(place(&top, &sha), "gone");
+}
+
+/// A draft can say anything. A checksum in capital letters that somebody has pasted is no reason
+/// to doubt the whole copy, or nothing would ever go any more.
+#[test]
+fn what_somebody_pastes_into_a_draft_is_no_doubt() {
+    let b = Bench::new();
+    let content = b"named in capital letters";
+    let text = format!(
+        "It should be {}, not {}.",
+        hash(content).to_uppercase(),
+        "AB".repeat(40)
+    );
+    let draft = json!({ "from": "", "text": text });
+    let key = "draft.TST-1.comment";
+    b.store
+        .set_draft(&owner_ctx(), key, None, draft, None)
+        .unwrap();
+    let top = backups(&b);
+    plant(&kept(&top, &hash(content)), content);
+    let nobodys = b"nobody names this";
+    plant(&kept(&top, &hash(nobodys)), nobodys);
+    let all = back_up_and_look(&b);
+    assert_eq!(doubt(&all, BackupFolder::First), None);
+    assert_eq!(place(&top, &hash(content)), "kept");
+    assert_eq!(place(&top, &hash(nobodys)), "aside");
+}
+
+#[test]
+fn cleanup_can_stop_between_files_and_continue_at_the_next_backup() {
+    let b = Bench::quick();
     let top = backups(&b);
     let files = [b"one", b"two"].map(|content| {
         let sha = hash(content);
@@ -200,7 +268,7 @@ fn cleanup_can_stop_between_files_and_continue_at_the_next_backup() {
 
 #[test]
 fn a_pause_while_reading_copies_never_uses_a_short_list_of_files() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, _) = only_the_first_backup_needs(&b, b"a file of the first backup");
     let top = backups(&b);
     let other = hash(b"a spare");
@@ -230,7 +298,7 @@ fn a_pause_while_reading_copies_never_uses_a_short_list_of_files() {
 
 #[test]
 fn stopping_while_listing_files_keeps_the_last_warning() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let top = backups(&b);
     plant(&kept(&top, &hash(b"unchanged")), b"changed");
     back_up(&b);
@@ -315,10 +383,12 @@ fn named_in(db: &Path) -> BTreeSet<String> {
     let mut all = conn
         .prepare(
             "SELECT sha FROM attachment_versions WHERE sha <> ''
-                  UNION SELECT sha FROM chat_files",
+                  UNION SELECT sha FROM chat_files
+                  UNION SELECT substr(value, instr(value, 'file ') + 5, 64) FROM prefs
+                      WHERE +key = ?1",
         )
         .unwrap();
-    all.query_map([], |row| row.get(0))
+    all.query_map([FILE_DRAFT], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
@@ -351,7 +421,7 @@ fn backups_in(top: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn what_no_backup_needs_is_set_aside_and_goes_a_day_later() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"only the first backup has this");
     let top = backups(&b);
 
@@ -390,7 +460,7 @@ fn what_no_backup_needs_is_set_aside_and_goes_a_day_later() {
 
 #[test]
 fn what_another_backup_or_the_trash_still_needs_stays() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"the first backup has this");
     // A file that every backup has, and one that is only in the trash.
     let (_, stays) = attached(&b, b"everybody needs this");
@@ -408,7 +478,7 @@ fn what_another_backup_or_the_trash_still_needs_stays() {
 
 #[test]
 fn each_backup_folder_goes_by_its_own_backups() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let (sha, first) = only_the_first_backup_needs(&b, b"in both folders");
     assert_eq!(place(&second, &sha), "kept");
@@ -445,7 +515,7 @@ fn each_backup_folder_goes_by_its_own_backups() {
 
 #[test]
 fn writing_the_steps_in_the_second_folder_never_clears_a_backup() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let (sha, first) = only_the_first_backup_needs(&b, b"kept by hand");
     // Only the text, never a folder, can be left unfinished under such a name here.
@@ -466,7 +536,7 @@ fn writing_the_steps_in_the_second_folder_never_clears_a_backup() {
 
 #[test]
 fn what_only_the_database_itself_needs_stays() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let content = b"attached again since the last backup";
     let (sha, first) = only_the_first_backup_needs(&b, content);
     the_first_backup_goes_without_a_look(&b, &first);
@@ -492,7 +562,7 @@ fn copies_of_the_database_from_before_an_upgrade_or_a_start_need_their_files() {
         "before-start/7/nonlinear.db",
         "before-start/.nonlinear-unfinished-abc/nonlinear.db",
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = only_the_first_backup_needs(&b, b"an older database has this");
         let copy = b.dir.path().join(name);
         fs::create_dir_all(copy.parent().unwrap()).unwrap();
@@ -560,7 +630,7 @@ fn named_in_as_it_is(db: &Path) -> BTreeSet<String> {
 
 #[test]
 fn a_copy_from_before_a_start_is_read_with_its_log_and_stays_as_it_was() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"only the log names this");
     let copy = copy_with_a_log(&b, &first, &sha);
     let before = all_in(&b.dir.path().join("before-start"));
@@ -589,7 +659,7 @@ fn a_copy_from_before_a_start_is_read_with_its_log_and_stays_as_it_was() {
 /// there. Whoever quits in that moment leaves the folder, with half a database in it.
 #[test]
 fn what_a_look_left_behind_is_no_copy_and_goes_at_the_next_start() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"a look was cut off before");
     let copies = b.dir.path().join("before-start");
     let left = copies.join(".nonlinear-unfinished-0123456789abcdefghijklmnopqrstuv");
@@ -834,7 +904,7 @@ fn obstacles() -> Vec<Obstacle> {
 #[test]
 fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
     for (what, why, put) in obstacles() {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = only_the_first_backup_needs(&b, b"it may be needed");
         // One that is set aside already, and whose day is over.
         let top = backups(&b);
@@ -868,28 +938,40 @@ fn in_doubt_nothing_goes_and_nothing_that_is_aside_is_touched() {
 /// table alone, the file that it really needs would go.
 #[test]
 fn a_copy_whose_table_and_index_name_other_files_is_no_witness() {
-    damaged_names(only_the_first_backup_needs);
+    damaged_names(only_the_first_backup_needs, None);
 }
 
 #[test]
 fn a_chat_file_must_agree_with_its_index_too() {
-    damaged_names(only_a_chat_in_the_first_backup);
+    damaged_names(only_a_chat_in_the_first_backup, None);
 }
 
-fn damaged_names(first_backup: fn(&Bench, &[u8]) -> (String, Snapshot)) {
+/// What a draft says stands in one place only. But whether there is such a draft stands in the
+/// table and in its index.
+#[test]
+fn a_draft_must_be_in_the_index_too() {
+    damaged_names(only_a_draft_in_the_first_backup, Some(FILE_DRAFT));
+}
+
+/// `named`: what the copy calls it, if that isn't the hash.
+fn damaged_names(
+    first_backup: fn(&Bench, &[u8]) -> (String, Snapshot),
+    named: Option<&'static str>,
+) {
     let mut doubts = 0;
     let mut at = 0;
     loop {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = first_backup(&b, b"named twice in each copy");
         // Somebody keeps the first backup under a name of their own, and it gets damaged.
         let theirs = backups(&b).join("kept by hand");
         fs::create_dir(&theirs).unwrap();
         let mut all = database_that_needs(&first);
+        let name = named.unwrap_or(&sha);
         let places: Vec<usize> = all
-            .windows(sha.len())
+            .windows(name.len())
             .enumerate()
-            .filter(|(_, window)| *window == sha.as_bytes())
+            .filter(|(_, window)| *window == name.as_bytes())
             .map(|(place, _)| place)
             .collect();
         assert!(places.len() >= 2, "{places:?}");
@@ -925,7 +1007,7 @@ fn damaged_names(first_backup: fn(&Bench, &[u8]) -> (String, Snapshot)) {
 /// A folder that is there only by name is never listed: that would fetch it.
 #[test]
 fn a_folder_that_is_there_only_by_name_is_never_looked_into() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"in a folder that is somewhere else");
     let other = one_more_that_goes_with_it(&b, b"this one is here, in another folder");
     assert_ne!(sha[..2], other[..2]);
@@ -974,7 +1056,7 @@ fn a_folder_that_is_there_only_by_name_is_never_looked_into() {
 /// all. It stands in nobody's way, whatever it is called.
 #[test]
 fn an_empty_folder_among_the_backups_is_no_doubt() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"beside an empty folder");
     fs::create_dir(backups(&b).join("old things")).unwrap();
     fs::create_dir(backups(&b).join("2999-01-01T00-00-00Z")).unwrap();
@@ -985,7 +1067,7 @@ fn an_empty_folder_among_the_backups_is_no_doubt() {
 
 #[test]
 fn a_file_that_is_there_only_by_name_is_never_read_and_never_goes() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"its content is somewhere else");
     let other = one_more_that_goes_with_it(&b, b"this one is here");
     the_first_backup_goes_without_a_look(&b, &first);
@@ -1048,7 +1130,7 @@ fn the_first_backup_goes_without_a_look(b: &Bench, first: &Snapshot) {
 
 #[test]
 fn only_a_plain_file_that_is_named_by_its_own_content_ever_moves() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"this one is in order");
     let top = backups(&b);
     let outside = TempDir::new().unwrap();
@@ -1127,7 +1209,7 @@ fn only_a_plain_file_that_is_named_by_its_own_content_ever_moves() {
 fn no_link_is_followed_on_the_way_to_a_file() {
     // The folder of the files, the folder for one beginning, and the one for what is set aside.
     for linked in ["files", "part", "set-aside", "set-aside/files"] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = only_the_first_backup_needs(&b, b"behind a link");
         let top = backups(&b);
         let outside = TempDir::new().unwrap();
@@ -1170,7 +1252,7 @@ const OTHER_DISK: Meddle = Meddle {
 
 #[test]
 fn on_a_disk_that_cant_promise_it_files_go_all_the_same_and_nothing_is_written_over() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"on a disk of another kind");
     let older = database_that_needs(&first);
     the_first_backup_goes_without_a_look(&b, &first);
@@ -1214,7 +1296,7 @@ fn on_a_disk_that_cant_promise_it_files_go_all_the_same_and_nothing_is_written_o
 #[ignore = "needs a folder on a disk with exFAT, see above the test"]
 fn on_a_real_other_disk_files_of_the_second_folder_go() {
     let place = PathBuf::from(std::env::var("LETGO_OTHER_DISK").unwrap());
-    let b = Bench::new();
+    let b = Bench::quick();
     b.store
         .set_second_backup_folder(&owner_ctx(), Some(&place))
         .unwrap();
@@ -1258,7 +1340,7 @@ fn place_of(top: &Path, sha: &str) -> &'static str {
 /// file itself. Its name begins with `._`. It is nobody's work, and goes with its file.
 #[test]
 fn what_the_mac_puts_beside_a_file_goes_with_it_and_counts_nowhere() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"with a file of the Mac's beside it");
     let top = backups(&b);
     let beside = |path: PathBuf| path.with_file_name(format!("._{sha}"));
@@ -1291,7 +1373,7 @@ fn what_the_mac_puts_beside_a_file_goes_with_it_and_counts_nowhere() {
 /// that is all that tells what is being moved.
 #[test]
 fn what_is_set_aside_and_damaged_does_not_come_back() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"damaged while it was set aside");
     let older = database_that_needs(&first);
     the_first_backup_goes(&b, &first);
@@ -1309,7 +1391,7 @@ fn what_is_set_aside_and_damaged_does_not_come_back() {
 
 #[test]
 fn what_somebody_needs_again_comes_back() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"needed again later");
     let older = database_that_needs(&first);
     the_first_backup_goes(&b, &first);
@@ -1327,7 +1409,7 @@ fn what_somebody_needs_again_comes_back() {
 
 #[test]
 fn nothing_is_ever_written_over_and_what_is_needed_begins_its_day_anew() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"in both places");
     let older = database_that_needs(&first);
     the_first_backup_goes(&b, &first);
@@ -1358,7 +1440,7 @@ fn nothing_is_ever_written_over_and_what_is_needed_begins_its_day_anew() {
 
 #[test]
 fn a_backup_takes_back_what_it_needs_and_can_get_nowhere_else() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let content = b"attached again, and lost in the data folder";
     let (sha, first) = only_the_first_backup_needs(&b, content);
     the_first_backup_goes(&b, &first);
@@ -1383,7 +1465,7 @@ fn a_backup_takes_back_what_it_needs_and_can_get_nowhere_else() {
 /// owner is told that the file couldn't be copied, as for any other that is missing.
 #[test]
 fn a_backup_does_not_take_back_what_is_damaged() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let content = b"attached again, lost in the data folder, damaged where it was set aside";
     let (sha, first) = only_the_first_backup_needs(&b, content);
     the_first_backup_goes(&b, &first);
@@ -1408,7 +1490,7 @@ fn a_backup_does_not_take_back_what_is_damaged() {
 /// at every look, for as long as anybody needs the content, and a day longer.
 #[test]
 fn what_is_attached_again_while_it_is_set_aside_is_kept_once() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let content = b"attached again while it was set aside";
     let (sha, first) = only_the_first_backup_needs(&b, content);
@@ -1428,7 +1510,7 @@ fn what_is_attached_again_while_it_is_set_aside_is_kept_once() {
 
 #[test]
 fn putting_a_backup_back_finds_what_is_set_aside() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"set aside, and then asked for");
     let kept_elsewhere = TempDir::new().unwrap();
     let older = database_that_needs(&first);
@@ -1445,7 +1527,7 @@ fn putting_a_backup_back_finds_what_is_set_aside() {
 
 #[test]
 fn a_clock_that_went_back_lets_nothing_go() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"set aside in the future");
     the_first_backup_goes(&b, &first);
     let top = backups(&b);
@@ -1469,7 +1551,7 @@ fn a_clock_that_went_back_lets_nothing_go() {
 /// was cut off can also leave one with a time and still in its place.
 #[test]
 fn the_day_counts_from_when_a_file_is_set_aside_and_not_from_how_old_it_is() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"copied there long ago");
     let top = backups(&b);
     set_time(&kept(&top, &sha), 0);
@@ -1488,7 +1570,7 @@ fn the_day_counts_from_when_a_file_is_set_aside_and_not_from_how_old_it_is() {
 
 #[test]
 fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let (sha, first) = only_the_first_backup_needs(&b, b"on a disk that comes and goes");
     let away = second.with_file_name("the disk is away");
@@ -1540,7 +1622,7 @@ fn a_disk_that_answers_after_the_store_let_go_loses_no_file() {
 #[test]
 fn a_folder_that_is_swapped_in_the_middle_stops_it() {
     for which in [BackupFolder::First, BackupFolder::Second] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (_keep, second) = second_folder(&b);
         let (one, first) = only_the_first_backup_needs(&b, b"one of two");
         let other = one_more_that_goes_with_it(&b, b"the other of two");
@@ -1600,7 +1682,7 @@ fn a_file_that_is_swapped_in_the_very_moment_stays() {
         (LetGoStep::Opening, true),
         (LetGoStep::Read, true),
     ] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = only_the_first_backup_needs(&b, b"another one in the very moment");
         let top = backups(&b);
         let path = if set_aside_already {
@@ -1650,7 +1732,7 @@ fn write_over(path: &Path) {
 #[test]
 fn a_file_that_is_written_in_the_very_moment_stays() {
     for set_aside_already in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (sha, first) = only_the_first_backup_needs(&b, b"written over in the very moment");
         let top = backups(&b);
         let path = if set_aside_already {
@@ -1684,7 +1766,7 @@ fn a_file_that_is_written_in_the_very_moment_stays() {
 /// And a copy of the database that is another one by the time it was read says nothing.
 #[test]
 fn a_copy_that_changes_while_it_is_read_is_no_witness() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"while a copy was read");
     the_first_backup_goes_without_a_look(&b, &first);
     let newest = backups_in(&backups(&b)).into_iter().max().unwrap();
@@ -1711,7 +1793,7 @@ fn a_copy_that_changes_while_it_is_read_is_no_witness() {
 
 #[test]
 fn nothing_goes_while_a_backup_is_being_made() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"while a backup is written");
     the_first_backup_goes_without_a_look(&b, &first);
     let top = backups(&b);
@@ -1736,7 +1818,7 @@ fn nothing_goes_while_a_backup_is_being_made() {
 /// wants a backup then may be told that one is running.
 #[test]
 fn the_copies_are_read_before_anybody_has_to_wait() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"read ahead");
     the_first_backup_goes_without_a_look(&b, &first);
     let asked = std::cell::Cell::new(false);
@@ -1765,7 +1847,7 @@ fn the_copies_are_read_before_anybody_has_to_wait() {
 /// its second copy there.
 #[test]
 fn the_second_folder_is_free_while_its_copies_are_read() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let (sha, first) = only_the_first_backup_needs(&b, b"read ahead in the second folder");
     the_first_backup_goes_without_a_look(&b, &first);
@@ -1797,7 +1879,7 @@ fn the_second_folder_is_free_while_its_copies_are_read() {
 /// read once to find that out, and not again each hour for as long as it is there.
 #[test]
 fn what_was_read_and_left_alone_is_not_read_again() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_, first) = only_the_first_backup_needs(&b, b"so that there is a look");
     let top = backups(&b);
     let wrong = hash(b"what its name says");
@@ -1841,7 +1923,7 @@ fn what_was_read_and_left_alone_is_not_read_again() {
 
 #[test]
 fn what_is_said_of_it_names_no_folder_and_no_file() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"told in the log");
     let all = the_first_backup_goes(&b, &first);
     let said = went(&all, BackupFolder::First).to_string();
@@ -1882,7 +1964,7 @@ fn what_is_said_of_it_names_no_folder_and_no_file() {
 /// with the name of the thing and what to do about it, and never with a path.
 #[test]
 fn the_trash_says_when_files_may_stay_longer_and_what_to_do() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_keep, second) = second_folder(&b);
     let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
     let (sha, first) = only_the_first_backup_needs(&b, b"stays while something is in the way");
@@ -1941,7 +2023,7 @@ fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
     let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
 
     // Only by name.
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"its content is somewhere else");
     let content = kept(&backups(&b), &sha);
     let by_name = |path: &Path| is_at(path, &content);
@@ -1970,7 +2052,7 @@ fn the_trash_says_when_files_stay_although_nothing_is_in_the_way() {
     assert_eq!(may_stay(&b), Vec::<String>::new());
 
     // Not what its name says.
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_, first) = only_the_first_backup_needs(&b, b"so that there is a look");
     let wrong = hash(b"what its name says");
     plant(&kept(&backups(&b), &wrong), b"something else");
@@ -2000,7 +2082,7 @@ fn one_that_is_locked_stays_and_that_is_said() {
         assert!(done.unwrap().success());
     };
     let may_stay = |b: &Bench| b.store.trashed().unwrap().files_may_stay_longer;
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"locked in the Finder");
     let locked = kept(&backups(&b), &sha);
     chflags("uchg", &locked);
@@ -2043,7 +2125,7 @@ fn each_copy_that_stands_in_the_way_is_named_with_what_to_do() {
         ),
     ];
     for (file, _, says) in cases {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (_, first) = only_the_first_backup_needs(&b, b"something is in the way");
         let _stays = garbage(b.dir.path().join(file));
         the_first_backup_goes(&b, &first);
@@ -2053,7 +2135,7 @@ fn each_copy_that_stands_in_the_way_is_named_with_what_to_do() {
 
 #[test]
 fn a_backup_that_was_changed_since_the_last_look_is_read_again() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (sha, first) = only_the_first_backup_needs(&b, b"needed by a backup that changed");
     let older = database_that_needs(&first);
     // A round that reads every backup.
@@ -2073,6 +2155,8 @@ fn a_backup_that_was_changed_since_the_last_look_is_read_again() {
 #[derive(Debug, Clone)]
 enum Step {
     Attach(u8),
+    /// A draft names it, or none does any more.
+    Draft(Option<u8>),
     Remove(usize),
     Trash(usize),
     BackUp,
@@ -2082,6 +2166,7 @@ enum Step {
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         3 => (0..6u8).prop_map(Step::Attach),
+        2 => prop::option::of(0..8u8).prop_map(Step::Draft),
         3 => (0..8usize).prop_map(Step::Remove),
         1 => (0..8usize).prop_map(Step::Trash),
         6 => Just(Step::BackUp),
@@ -2167,6 +2252,11 @@ proptest! {
                     }
                     ever.insert(hash(content.as_bytes()));
                 }
+                Step::Draft(Some(content)) => {
+                    let content = format!("content number {content}");
+                    ever.insert(draft_with_file(&b.store, content.as_bytes()));
+                }
+                Step::Draft(None) => put_draft_away(&b.store),
                 Step::Trash(which) if !files.is_empty() => {
                     let file = files[which % files.len()];
                     let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
@@ -2174,7 +2264,11 @@ proptest! {
                 Step::Remove(which) if !files.is_empty() => {
                     let file = files.remove(which % files.len());
                     let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
-                    empty(&b, &[(TrashKind::File, &file)]);
+                    // A draft can still name the same contents. Then they stay, and it isn't
+                    // finished before the draft is gone.
+                    let these = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+                    let emptied = b.store.empty_trash(&owner_ctx(), &these).unwrap();
+                    prop_assert_eq!(emptied.removed, 1);
                 }
                 Step::Trash(_) | Step::Remove(_) => {}
                 Step::BackUp => {
@@ -2191,6 +2285,7 @@ proptest! {
         }
         // In the end nothing is left of what nobody needs. Whatever no copy needs from now
         // on is gone two days later: one day set aside, and one more if it was in both places.
+        put_draft_away(&b.store);
         for file in files {
             let _ = b.store.trash(&owner_ctx(), TrashKind::File, &file.to_string());
             empty(&b, &[(TrashKind::File, &file)]);
@@ -2217,7 +2312,7 @@ proptest! {
 
 #[test]
 fn a_pause_reports_what_moved_and_keeps_the_warning() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let top = backups(&b);
     plant(&kept(&top, &hash(b"unchanged")), b"changed");
     back_up(&b);
@@ -2238,7 +2333,7 @@ fn a_pause_reports_what_moved_and_keeps_the_warning() {
 #[test]
 fn the_warning_goes_with_the_second_folder() {
     for replace in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let (_disk, top) = second_folder(&b);
         plant(&kept(&top, &hash(b"unchanged")), b"changed");
         back_up(&b);
@@ -2253,7 +2348,7 @@ fn the_warning_goes_with_the_second_folder() {
 
 #[test]
 fn a_folder_in_the_cloud_needs_downloading() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let top = backups(&b);
     for name in ["files", "set-aside", "set-aside/files"] {
         let folder = top.join(name);
@@ -2273,7 +2368,7 @@ fn a_folder_in_the_cloud_needs_downloading() {
 
 #[test]
 fn a_slow_second_copy_keeps_its_source_and_files() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_disk, second) = second_folder(&b);
     let (file, sha) = attached(&b, b"still being copied");
     let saw_second = std::cell::Cell::new(false);
@@ -2299,7 +2394,7 @@ fn a_slow_second_copy_keeps_its_source_and_files() {
 
 #[test]
 fn neither_a_backup_nor_a_restore_takes_a_file_through_a_link_to_set_aside() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_, sha) = attached(&b, b"somebody else's copy");
     let outside = TempDir::new().unwrap();
     let other = kept(outside.path(), &sha);
@@ -2317,7 +2412,7 @@ fn neither_a_backup_nor_a_restore_takes_a_file_through_a_link_to_set_aside() {
 
 #[test]
 fn a_late_look_at_the_old_folder_cannot_bring_its_warning_back() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let (_disk, top) = second_folder(&b);
     plant(&kept(&top, &hash(b"unchanged")), b"changed");
     b.store

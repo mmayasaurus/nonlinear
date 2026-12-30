@@ -113,7 +113,7 @@ fn cut_off() -> (TempDir, Home) {
     for name in [DATABASE, LOG] {
         copy(&b.dir.path().join(name), &dir.path().join(name));
     }
-    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    fs::write(dir.path().join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     let home = Home::open(dir.path()).unwrap();
     (dir, home)
 }

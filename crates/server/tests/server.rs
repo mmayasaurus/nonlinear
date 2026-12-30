@@ -21,8 +21,8 @@ use nonlinear_core::{Clock, Home, Ms, Store, given_back, restore_into, without_p
 use nonlinear_server::{AskedOfMac, Jobs, StandIn, Window, listen};
 use nonlinear_wire::{
     AiProgram, Change, ChatOp, CopyKind, Edit, Field, ListFilter, NewAsk, NewCrew, NewHandoff,
-    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, Report, ShownInTrash, Sign,
-    SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
+    NewIssue, NewLabel, NewProject, Notice, Op, OwnerOp, Process, Report, SERVER_FILE,
+    ShownInTrash, Sign, SignInTo, Start, TrashId, TrashKind, What, WindowOp, name_key,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -771,6 +771,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 issue: id(),
                 name: "a.txt".into(),
                 sha: "0".repeat(64),
+                file: None,
                 from: None,
             },
             false,
@@ -1498,7 +1499,7 @@ async fn a_restored_copy_gives_agents_new_keys() {
     let keys = [&a.key, &b.key, &s.owner().key, &s.reader().key];
     for file in fs::read_dir(&home).unwrap() {
         let name = file.unwrap().file_name().into_string().unwrap();
-        assert!(!name.contains("key") && name != "server.json", "{name}");
+        assert!(!name.contains("key") && name != SERVER_FILE, "{name}");
     }
     let database = fs::read(home.join("nonlinear.db")).unwrap();
     for key in keys {
@@ -1775,7 +1776,7 @@ async fn half_written_key_files_go_at_the_start_and_nothing_else_does() {
         ".owner.key-aB3xYz",
         ".read.key-000000",
         ".keys.json-ABCDEF",
-        ".server.json-zzzzzz",
+        &format!(".{SERVER_FILE}-zzzzzz"),
     ];
     let others = [
         ".keys.json-aB3xY",
@@ -3341,6 +3342,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::SignIn { .. }
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
+        | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. } => true,
@@ -3361,16 +3363,25 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NameFolders
         | WindowOp::Hooks
         | WindowOp::HookChange { .. }
-        | WindowOp::AtLogin { on: None }
         | WindowOp::Trash
         | WindowOp::BeforeTrash(_)
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::Fit { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
         | WindowOp::MacShows
         | WindowOp::OpenNoticeSettings
+        | WindowOp::Alike { .. }
+        | WindowOp::TimeSpent { .. }
+        | WindowOp::AsText { .. }
+        | WindowOp::Brain { .. }
+        | WindowOp::HasEvent(_)
+        | WindowOp::Limits
+        | WindowOp::Tokens { .. }
+        | WindowOp::SessionFolders
+        | WindowOp::WorkStats { .. }
         | WindowOp::KeptInCopies
         | WindowOp::CloseCopy
         | WindowOp::AskToGoBack
@@ -3379,12 +3390,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
-        | WindowOp::Alike { .. }
-        | WindowOp::ReadList { .. }
-        | WindowOp::TimeSpent { .. }
-        | WindowOp::AsText { .. }
-        | WindowOp::Brain { .. }
-        | WindowOp::HasEvent(_) => false,
+        | WindowOp::InSettings { .. }
+        | WindowOp::AtLogin { on: None }
+        | WindowOp::ReadList { .. } => false,
     }
 }
 

@@ -31,6 +31,7 @@ notify = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["net"] }
+saphyr-parser = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

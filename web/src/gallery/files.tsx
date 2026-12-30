@@ -255,7 +255,7 @@ export const fileStates: Record<string, ReactNode> = {
   FileSlowLines: slowText(slow('aअбم1', 2_000)),
   FileSlowOne: slowText('aअбم1'.repeat(200_000)),
   FileSlowShort: slowText('a\n'.repeat(500_000)),
-  FileGaps: slowText('\n\na\n\n\nअ\n'.repeat(40) + '\n\n' + 'b'.repeat(999) + '\n\nc\n\n'),
+  FileGaps: slowText('\n\na\n\n\nअ\n'.repeat(400) + '\n\n' + 'b'.repeat(999) + '\n\nc\n\n'),
   FileFetching: <OneFile of={file('two-agents.mov', ['agent-b', MINUTE, 120 * MB])} content={{ state: 'fetching', got: 31 * MB }} />,
   FileRefused: <OneFile of={picture} content={{ state: 'refused', why: 'Nonlinear isn’t running. Try again later.' }} />,
 }

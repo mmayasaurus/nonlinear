@@ -1,6 +1,7 @@
 import type { AskView } from '../../wire/AskView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 
 /** One thing under "Waiting on you". Its `key` stays the same when it is answered, so what is
     open stays open. */
@@ -39,7 +40,12 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
   return all
 }
 
-/** For the gallery, which has no server. The window gets its total from the core. */
+/** Zero pauses new work even when nothing waits. */
+export function onHold({ waiting, waits_for_me }: WaitingOnYou): boolean {
+  return waits_for_me !== null && waiting >= waits_for_me
+}
+
+/** What still waits in this list. The window gets its total from the core. */
 export function countWaiting(asks: readonly AskView[], checks: readonly IssueView[]): number {
   return asks.filter((ask) => ask.answered_at === null).length + checks.length
 }
@@ -83,6 +89,9 @@ export function nextWaiting(order: readonly WaitingThing[], after: string): stri
   const at = order.findIndex(({ key }) => key === after)
   return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()].find((one) => one.key !== after && waits(one))?.key
 }
+
+/** The owner's answer to a notice, which only closes it. */
+export const CLOSED = 'You closed it.'
 
 /** A notice in two parts: what happened, which is its first sentence, and what to do. */
 export function noticeOf(text: string): { what: string; advice: string } {

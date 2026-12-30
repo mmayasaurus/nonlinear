@@ -190,6 +190,19 @@
     font-weight: 500;
   }
 
+  .side-label-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 24px;
+
+    .side-more {
+      width: 24px;
+      height: 24px;
+      margin: -6px 6px 0 0;
+    }
+  }
+
   .side-entry {
     display: flex;
     align-items: center;
@@ -318,6 +331,24 @@
     min-height: 0;
     padding: 24px;
     overflow: auto;
+  }
+
+  /* With what somebody was writing for it below. */
+  .nowhere-issue {
+    flex-direction: column;
+    gap: 24px;
+
+    /* Never cut at the top if both are higher than the page. */
+    & > :first-child {
+      margin-top: auto;
+    }
+    & > :last-child {
+      margin-bottom: auto;
+    }
+    .were-writing {
+      width: 100%;
+      max-width: 560px;
+    }
   }
 
   /* Before the first issues are here, and when they never come. */
@@ -724,5 +755,67 @@
     .set-side-waiting {
       min-height: 26px;
     }
+  }
+}
+
+@layer screens {
+  .screen-frame {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    position: relative;
+
+    &[data-guide='beside'] {
+      --guide-space: 384px;
+    }
+  }
+  .screen-frame > .main {
+    position: relative;
+    --guide-edge: 18px;
+    --guide-corner: 12px;
+
+    @media (max-width: 1100px), (max-height: 700px) {
+      --guide-edge: 14px;
+    }
+
+    &:not(:has(> .start)),
+    .start-page {
+      padding-right: var(--guide-space, 0px);
+    }
+
+    /* The heads that have their own controls leave the last place to the window. */
+    :is(.page-head, .past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+      margin-right: calc(-1 * var(--guide-space, 0px));
+    }
+    :is(.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+      padding-right: calc(var(--guide-edge) + 42px);
+    }
+    > [data-guide-sign] {
+      position: absolute;
+      top: var(--guide-corner);
+      right: var(--guide-edge);
+      z-index: 2;
+    }
+    &:has(.page-head) > [data-guide-sign] {
+      display: none;
+    }
+    &:has(> .issue) {
+      --guide-corner: 8px;
+    }
+    &:has(> .start) {
+      --guide-corner: calc(9px + var(--guide-edge));
+
+      > [data-guide-sign] {
+        right: calc(9px + var(--guide-edge));
+
+        &:not([data-hovered], [data-pressed], [aria-expanded='true']) {
+          --ko: var(--panel);
+        }
+      }
+    }
+  }
+
+  .dialog:has(.dialog-close [data-guide-sign]) .new-issue-head {
+    padding-right: 86px;
   }
 }

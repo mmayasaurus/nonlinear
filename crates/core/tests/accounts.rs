@@ -792,41 +792,28 @@ fn a_hook_in_an_unknown_account_folder_holds_neither_sign_in() {
 }
 
 #[test]
-fn a_hook_in_a_personal_folder_with_an_accounts_name_holds_the_usual_sign_in() {
+fn hooks_outside_an_accounts_own_folder_hold_the_usual_sign_in() {
     let b = Bench::quick();
-    let [one, ..] = agents(&b);
-    b.store.sign_off(&one.ctx()).unwrap();
+    let agents = agents(&b);
     let (_, folder) = with_folder(&b, "Second");
-    let outside = b.dir.path().join(folder.file_name().unwrap());
-    hook_on(&b, &one, "run-1", SettingsOf::Folder(outside));
-    assert_eq!(open_on(&b), [(CLAUDE, true)]);
-}
-
-#[test]
-fn a_hook_in_a_nested_folder_with_an_unlisted_name_uses_the_usual_sign_in() {
-    let b = Bench::quick();
-    let [one, ..] = agents(&b);
-    b.store.sign_off(&one.ctx()).unwrap();
-    let folder = accounts_folder(&b)
-        .join("mine")
-        .join(format!("claude-{}", uuid::Uuid::new_v4().simple()));
-    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
-    assert_eq!(open_on(&b), [(CLAUDE, true)]);
-}
-
-#[test]
-fn a_program_without_its_own_folders_has_no_account_folder_names() {
-    let b = Bench::quick();
-    let [one, ..] = agents(&b);
-    b.store.sign_off(&one.ctx()).unwrap();
-    let name = format!(
-        "{}-{}",
-        GEMINI.program.word(),
-        uuid::Uuid::new_v4().simple()
-    );
-    let folder = accounts_folder(&b).join(name);
-    hook_on(&b, &one, "run-1", SettingsOf::Folder(folder));
-    assert_eq!(open_on(&b), [(CLAUDE, true)]);
+    let name = |account: WhichAccount| {
+        format!(
+            "{}-{}",
+            account.program.word(),
+            uuid::Uuid::new_v4().simple()
+        )
+    };
+    let folders = [
+        b.dir.path().join(folder.file_name().unwrap()),
+        accounts_folder(&b).join("mine").join(name(CLAUDE)),
+        // A program without its own folders has no account folder names.
+        accounts_folder(&b).join(name(GEMINI)),
+    ];
+    for (i, (agent, folder)) in agents.iter().zip(folders).enumerate() {
+        b.store.sign_off(&agent.ctx()).unwrap();
+        hook_on(&b, agent, &format!("run-{i}"), SettingsOf::Folder(folder));
+        assert_eq!(open_on(&b), vec![(CLAUDE, true); i + 1]);
+    }
 }
 
 #[test]

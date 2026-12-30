@@ -1,0 +1,306 @@
+@layer screens {
+  .guide,
+  .guide-shade {
+    position: absolute;
+    inset: var(--guide-top, 65px) 9px calc(max(8px, var(--stays-below, 0px)) + 1px) auto;
+    z-index: 20;
+    border-bottom-right-radius: 9px;
+
+    .screen-frame:has(.start-page) > & {
+      top: 76px;
+      bottom: calc(9px + var(--stays-below, 0px));
+    }
+  }
+  .guide-shade {
+    display: none;
+    left: 1px;
+    background: var(--veil);
+    opacity: 0.5;
+
+    [data-guide='over'] > & {
+      display: block;
+    }
+  }
+  .guide {
+    display: flex;
+    flex-direction: column;
+    width: 384px;
+    max-width: 100%;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    --ko: var(--panel);
+    --guide-pad: 16px;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    overflow: hidden;
+
+    &[data-react-aria-top-layer] {
+      position: fixed;
+      /* Keep both buttons of the dialog within reach, even in the smallest window. */
+      top: calc(13vh + 56px);
+      right: 8px;
+      bottom: max(8px, var(--stays-below, 0px));
+      z-index: 101;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    &[data-react-aria-top-layer],
+    [data-guide='over'] > & {
+      width: 372px;
+      background: var(--card);
+      --ko: var(--card);
+      box-shadow: var(--shadow-dialog);
+      --guide-pad: 13px;
+      font-size: 13.5px;
+      line-height: 1.4;
+
+      .guide-top {
+        padding: 8px 8px 8px 12px;
+      }
+      .guide-body {
+        padding-block: 8px;
+      }
+      .guide-body h2 {
+        font-size: 17.5px;
+      }
+      .guide-body h3 {
+        margin-block: 7px 4px;
+      }
+      .guide-keys {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2px 14px;
+        font-size: 13px;
+      }
+    }
+  }
+
+  .guide-top {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 9px 10px 9px 14px;
+    border-bottom: 1px solid var(--line);
+
+    .field {
+      flex: 1;
+      min-width: 0;
+    }
+    .field-box {
+      padding: 0 7px 0 10px;
+      gap: 7px;
+    }
+    input::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+  .guide-back,
+  .guide-count {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px var(--guide-pad);
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+
+    .button {
+      white-space: normal;
+      height: auto;
+      min-height: 26px;
+      text-align: left;
+    }
+  }
+  .guide-back .mark {
+    transform: rotate(180deg);
+  }
+  .guide-count {
+    color: var(--mut);
+
+    strong {
+      color: var(--ink);
+    }
+  }
+  .guide-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .guide-body {
+    padding: 13px var(--guide-pad) 12px;
+
+    .markdown {
+      font: inherit;
+    }
+    h2 {
+      margin: 2px 0 4px;
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.22;
+      outline: none;
+    }
+    h3,
+    .guide-here {
+      margin: 11px 0 6px;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .guide-here {
+      margin: 0;
+      font-weight: 400;
+    }
+    p {
+      text-wrap: pretty;
+    }
+    ol {
+      padding-left: 24px;
+
+      li {
+        padding-left: 4px;
+      }
+      li::marker {
+        color: var(--acc);
+        font-weight: 700;
+      }
+    }
+    h3[data-good],
+    h3[data-good] + ul {
+      margin: 0;
+      padding: 9px 13px 0;
+      background: var(--well);
+      --ko: var(--well);
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      border-radius: 9px 9px 0 0;
+      color: var(--ink);
+    }
+    h3[data-good] {
+      margin-top: 12px;
+      padding-bottom: 1px;
+    }
+    h3[data-good] + ul {
+      padding: 2px 13px 10px 30px;
+      border-top: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0 0 9px 9px;
+      font-size: 13.5px;
+      line-height: 1.42;
+    }
+  }
+
+  .guide .guide-options,
+  .guide .guide-keys,
+  .guide-related,
+  .guide-hits {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li + li {
+      margin: 0;
+    }
+    button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      height: auto;
+      min-height: 28px;
+      padding: 7px 11px 7px 13px;
+      text-align: left;
+      font-weight: 500;
+      white-space: normal;
+
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+      &[data-hovered] {
+        background: var(--sel);
+        --ko: var(--sel);
+      }
+      &[data-focus-visible],
+      &[data-press-held] {
+        outline-offset: -2px;
+      }
+    }
+  }
+  .guide-options {
+    background: var(--card);
+    --ko: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+
+    > .button {
+      justify-content: start;
+      border-radius: 0;
+    }
+    > * + * {
+      border-top: 1px solid var(--line);
+    }
+  }
+  .guide-related button {
+    padding: 3px 0;
+    color: var(--acc);
+
+    &[data-hovered] {
+      background: none;
+      text-decoration: underline;
+    }
+  }
+  .guide-keys li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 26px;
+  }
+  .guide-hits {
+    border-bottom: 1px solid var(--line);
+
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    button {
+      display: block;
+      font-weight: 400;
+      padding: 12px var(--guide-pad) 13px;
+      font-size: 13.5px;
+    }
+    strong {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 15px;
+    }
+    span {
+      display: block;
+      margin-top: 4px;
+    }
+    span:first-of-type,
+    span:last-child {
+      font-size: 13px;
+      color: var(--mut);
+    }
+    li:first-child button {
+      background: var(--soft);
+      --ko: var(--soft);
+      box-shadow: inset 3px 0 0 var(--acc);
+
+      > span:first-of-type {
+        color: var(--acc);
+        font-weight: 600;
+      }
+    }
+  }
+  .guide-nothing p {
+    margin: 5px 0 14px;
+    color: var(--mut);
+  }
+}
