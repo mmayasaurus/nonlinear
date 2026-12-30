@@ -157,6 +157,12 @@ CREATE TABLE attachment_versions(id INTEGER PRIMARY KEY,      -- the order they 
   sha TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(attachment_id, version)) STRICT;
 CREATE INDEX attachments_by_issue ON attachments(issue_id);   -- also looked up for every issue in a list
 CREATE INDEX versions_by_sha ON attachment_versions(sha);      -- every attach asks what size a hash has
+-- A backup keeps the list even when it doesn't have the files. A later chat
+-- or message may be absent when these rows come along with a restore.
+CREATE TABLE file_states(id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT NOT NULL, number INTEGER NOT NULL,
+  at INTEGER NOT NULL, why TEXT NOT NULL CHECK(why IN ('first','before','after','now')), chat INTEGER, said INTEGER,
+  list_sha TEXT NOT NULL, list BLOB NOT NULL, whole INTEGER NOT NULL CHECK(whole IN (0,1)), gone_at INTEGER,
+  UNIQUE(folder, number)) STRICT;
 -- For what the screens read. These lines stand apart from the tables that they are about, because several branches
 -- change those at the same time. Fold them into the tables before the first release.
 CREATE INDEX issues_by_filer ON issues(created_by);            -- whose rows say another name after a rename

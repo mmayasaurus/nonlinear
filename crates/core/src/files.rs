@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, DirBuilder, File, Metadata, Permissions};
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -19,6 +19,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
+use crate::file_states::{Kept, StateLeftOut, in_time};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
@@ -476,6 +477,46 @@ pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
     saved(dir, sha).is_ok_and(|saved| saved.size == size)
 }
 
+/// As in `is_kept`, but for a whole list. At 50,000 files, looking up
+/// both folders anew for every name took longer than the turn could spare.
+/// Hold one part open at a time and never follow a link on the way in.
+pub(crate) fn all_kept<'a>(dir: &Path, files: impl Iterator<Item = (&'a str, u64)>) -> bool {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let Ok(root) = open(dir, flags, Mode::empty()) else {
+        return false;
+    };
+    let Ok(top) = openat(root, "files", flags, Mode::empty()) else {
+        return false;
+    };
+    let mut parts = HashMap::new();
+    for (sha, size) in files {
+        if crate::backup_needs::hash_named(sha).is_none() {
+            return false;
+        }
+        parts
+            .entry(&sha[..2])
+            .or_insert_with(Vec::new)
+            .push((sha, size));
+    }
+    for (name, part) in parts {
+        let Ok(folder) = openat(&top, name, flags, Mode::empty()) else {
+            return false;
+        };
+        for (sha, size) in part {
+            let Ok(info) = statat(&folder, sha, AtFlags::SYMLINK_NOFOLLOW) else {
+                return false;
+            };
+            if FileType::from_raw_mode(info.st_mode) != FileType::RegularFile
+                || info.st_size as u64 != size
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 /// Whether the files in a folder have one with this hash, and what is in it still
 /// fits. Reads all of it.
 pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
@@ -501,18 +542,23 @@ impl<R: Read> Read for UntilTrouble<R> {
     }
 }
 
+fn temporary_folder(dir: &Path) -> Result<PathBuf, CoreError> {
+    let files = dir.join("files");
+    let tmp = files.join("tmp");
+    make_folder(dir, &files)?;
+    make_folder(dir, &tmp)?;
+    Ok(tmp)
+}
+
 /// Copies into a new file beside the others, with its hash and size. It removes
 /// itself on every way out, unless `finish` gives it its name.
-fn unfinished(
+pub(crate) fn unfinished(
     dir: &Path,
     from: impl Read,
     limit: u64,
 ) -> Result<(NamedTempFile, String, u64), CoreError> {
     let failed = |error| write_failed(dir, error);
-    let files = dir.join("files");
-    let tmp = files.join("tmp");
-    make_folder(dir, &files)?;
-    make_folder(dir, &tmp)?;
+    let tmp = temporary_folder(dir)?;
     let mut copy = Builder::new()
         .prefix(UNFINISHED)
         .tempfile_in(&tmp)
@@ -526,8 +572,117 @@ fn unfinished(
     Ok((copy, sha, size))
 }
 
+impl Store {
+    /// The server opens the source without following any link. Keep using
+    /// that handle even if somebody replaces the name during the copy.
+    pub fn keep_state_file(
+        &self,
+        source: &mut File,
+        limit: u64,
+        copies: Option<u32>,
+        until: Option<Instant>,
+    ) -> Result<Kept, CoreError> {
+        self.takes_changes()?;
+        let dir = self.dir().join("states");
+        make_folder(self.dir(), &dir)?;
+        #[cfg(target_os = "macos")]
+        {
+            use rustix::fs::{CWD, CloneFlags, fclonefileat};
+            let tmp = temporary_folder(&dir)?;
+            let mode = match source.metadata() {
+                Ok(m) => m.mode() & 0o7777,
+                Err(_) => return Ok(unreadable()),
+            };
+            // A clone needs a name that doesn't exist yet. If the two disks
+            // can't do this, compare the bytes of an ordinary copy below.
+            let cloned = Builder::new().prefix(UNFINISHED).make_in(tmp, |to| {
+                Ok(fclonefileat(&*source, CWD, to, CloneFlags::NOOWNERCOPY)?)
+            });
+            if let Ok(clone) = cloned {
+                let path = clone.into_temp_path();
+                let failed = |e| write_failed(&dir, e);
+                fs::set_permissions(&path, Permissions::from_mode(0o600)).map_err(failed)?;
+                let file = File::open(&path).map_err(failed)?;
+                let size = file.metadata().map_err(failed)?.len();
+                if size > limit {
+                    return Ok(Kept::LeftOut(StateLeftOut::TooBig { bytes: size }));
+                }
+                let (sha, size) = copy_and_hash(&dir, &file, &mut io::sink(), limit)?;
+                wait_for_the_disk(&file).map_err(failed)?;
+                finish(&dir, NamedTempFile::from_parts(file, path), &sha)?;
+                return Ok(Kept::File { mode, size, sha });
+            }
+        }
+        copy_still(&dir, source, limit, copies, until, || {})
+    }
+}
+
+fn unreadable() -> Kept {
+    Kept::LeftOut(StateLeftOut::CantBeRead(
+        "Check that you can read this file and try again.".into(),
+    ))
+}
+
+fn copy_still(
+    dir: &Path,
+    source: &mut File,
+    limit: u64,
+    copies: Option<u32>,
+    until: Option<Instant>,
+    mut copied: impl FnMut(),
+) -> Result<Kept, CoreError> {
+    let could_not_read = |source: &File| match source.metadata() {
+        Ok(now) if now.len() > limit => Kept::LeftOut(StateLeftOut::TooBig { bytes: now.len() }),
+        _ => unreadable(),
+    };
+    let mut tries = 0u32;
+    while copies.is_none_or(|max| tries < max) {
+        in_time(until)?;
+        tries = tries.saturating_add(1);
+        let Ok(before) = source.metadata() else {
+            return Ok(unreadable());
+        };
+        if before.len() > limit {
+            return Ok(Kept::LeftOut(StateLeftOut::TooBig {
+                bytes: before.len(),
+            }));
+        }
+        if source.rewind().is_err() {
+            return Ok(unreadable());
+        }
+        let (mut copy, sha, size) = match unfinished(dir, &mut *source, limit) {
+            Ok(done) => done,
+            Err(CoreError::Invalid(_)) => return Ok(could_not_read(source)),
+            Err(error) => return Err(error),
+        };
+        copied();
+        copy.rewind().map_err(|e| write_failed(dir, e))?;
+        let (checked, _) = copy_and_hash(dir, &mut copy, &mut io::sink(), limit)?;
+        if checked != sha {
+            return Err(CoreError::Internal(
+                "The copy changed. Check the disk and try again.".into(),
+            ));
+        }
+        if source.rewind().is_err() {
+            return Ok(unreadable());
+        }
+        let Ok((again, _)) = copy_and_hash(dir, &mut *source, &mut io::sink(), limit) else {
+            return Ok(could_not_read(source));
+        };
+        if again == checked {
+            finish(dir, copy, &sha)?;
+            return Ok(Kept::File {
+                mode: before.mode() & 0o7777,
+                size,
+                sha,
+            });
+        }
+    }
+    Ok(Kept::LeftOut(StateLeftOut::BeingWritten))
+}
+
 /// Gives a copy the name that its hash makes.
-fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
+pub(crate) fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let (folder, path) = place(dir, sha);

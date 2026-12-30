@@ -6,6 +6,8 @@
 //! copy may need everything. Nothing here ever turns a failure into "it needs nothing".
 //!
 //! The same tables feed backups and this check. See `files::file_tables`.
+//! A file_states list travels inside the database. Its hashes name files only
+//! under states/, never attachments that the backup folder may let go.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;

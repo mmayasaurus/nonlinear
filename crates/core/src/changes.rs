@@ -259,7 +259,9 @@ const SINCE: &str = "
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
         iif(kind = 'issue.team', before ->> 'issue', NULL),
         iif(kind = 'draft.set', after ->> 'pref', NULL)
-    FROM events WHERE id > ?1";
+    FROM events WHERE id > ?1
+    -- Keeping a work folder changes nothing shown in the window.
+    AND NOT (kind = 'note' AND op IS 'keep_state')";
 
 pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
     let sql = "SELECT id, at, kind FROM events WHERE id = (SELECT max(id) FROM events)";

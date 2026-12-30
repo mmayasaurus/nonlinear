@@ -25,10 +25,11 @@ pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 10] = [
+const ONCE_THERE_IS_ONE: [&str; 11] = [
     // In a data folder that a backup was just put into, until the owner is told.
     crate::go_back::NOTE,
     FILES,
+    "states",
     FOR_OTHERS,
     CHATS,
     BACKUPS,

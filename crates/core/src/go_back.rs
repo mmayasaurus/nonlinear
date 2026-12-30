@@ -7,7 +7,8 @@
 //! 1. A backup of how it is now, on this Mac. Only the new server asks the second disk.
 //! 2. The chosen backup is copied into a new folder beside the data folder, whose name begins
 //!    with `.restoring-`, and checked. Its note is published in one step before the database
-//!    is copied. Each file gets a line in that note as it is made. The data folder is as it was.
+//!    is copied. Each file gets a line in that note as it is made. Saved work folders
+//!    come along with their lists, even newer ones. The data folder is as it was.
 //! 3. The numbers in that copy go on above those that were given out until now. If those can't
 //!    be read any more, the note says so, and then the owner's notice. Every claim and
 //!    every session in it is ended, each claim with a handoff that says why. Unfinished answers
@@ -49,7 +50,9 @@ use crate::backup_notices::{self as notices, About, no_longer_applies, raise};
 use crate::backup_opened::{
     LONGEST, Made, is_plain_file, is_real_folder, take_file, take_what_nonlinear_put,
 };
-use crate::backups_along::{bring_backups, take_brought_backups};
+use crate::backups_along::{
+    bring_backups, bring_states, take_brought_backups, take_brought_states,
+};
 use crate::cut_off::from_when;
 use crate::error::about_path;
 use crate::home::is_same;
@@ -168,6 +171,10 @@ struct Note {
     made: Made,
     #[serde(default)]
     brought: Made,
+    #[serde(default)]
+    states: Made,
+    #[serde(default)]
+    states_stayed: bool,
 }
 
 /// Where the data folder keeps the names of the folders from before. It is a setting,
@@ -484,6 +491,8 @@ impl Store {
             upgrades: Vec::new(),
             made: Made::default(),
             brought: Made::default(),
+            states: Made::default(),
+            states_stayed: false,
             earlier: self.read(kept_from_before).unwrap_or_default(),
         };
         let first = Extra {
@@ -503,7 +512,13 @@ impl Store {
             Ok(unchecked) => note.unchecked_backups = unchecked,
             Err(_) => take_brought_backups(&copy, &note.brought),
         }
-        note.brought.writing = None;
+        note.states.writing = note.brought.writing.take();
+        note.states_stayed = bring_states(self.dir(), &copy, &mut note.states).is_err();
+        note.states.writing = None;
+        if note.states_stayed {
+            take_brought_states(&copy, &note.states);
+            note.states = Made::default();
+        }
         at(Step::FilesCopied);
         let unsaved = |error| CoreError::Internal(disk_words_for(&copy, &error));
         let given_up = |why: CoreError, known: &Note| {
@@ -514,8 +529,9 @@ impl Store {
         save(&copy, &note).map_err(|e| given_up(unsaved(e), &note))?;
         at(Step::Copied);
         let (ended, untold, again, check_accounts, left_folders) = self
-            .end_claims_in(&copy, found.at, &current)
+            .end_claims_in(&copy, found.at, &current, &mut note.states_stayed)
             .map_err(|why| given_up(why, &note))?;
+        let states_stayed = note.states_stayed;
         // Opening the copy may have made an upgrade backup and added it to the note.
         note = own_note(&copy)
             .filter(|current| current.ending == ending)
@@ -537,6 +553,7 @@ impl Store {
         note.check_accounts = check_accounts;
         note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
+        note.states_stayed = states_stayed;
         let more = restored.missing.len().saturating_sub(NAMED);
         note.more_missing = u32::try_from(more).unwrap_or(u32::MAX);
         note.missing = restored.missing.iter().take(NAMED).cloned().collect();
@@ -604,6 +621,7 @@ impl Store {
         copy: &Path,
         to: Ms,
         current: &AsItIs,
+        states_stayed: &mut bool,
     ) -> Result<(usize, Vec<Untold>, Again, bool, bool), CoreError> {
         let home = Home::open(copy)?.only_what_is_there();
         let opened = Store::open_with_limits(home, self.clock(), self.limits())?;
@@ -665,6 +683,11 @@ impl Store {
             && choice.folder.as_ref() == Some(&second.own)
         {
             opened.note_second_copy(&choice, at, false)?;
+        }
+        // A damaged database mustn't prevent going back. The original
+        // folder still holds every list and all of its files.
+        if !*states_stayed && crate::file_states::bring_lists(self, &opened).is_err() {
+            *states_stayed = true;
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -1105,6 +1128,10 @@ fn note_in(folder: &Path) -> Option<Note> {
             // A hard stop can leave the last line unfinished.
             break;
         };
+        if !brought && let Ok(file) = name.strip_prefix("states") {
+            note.states.files.insert(file.to_owned(), mark);
+            continue;
+        }
         let made = if brought {
             &mut note.brought
         } else {
@@ -1162,7 +1189,8 @@ fn take_away_in_steps(
         is_same_folder && own_note(folder).is_some_and(|now| now.ending == note.ending)
     };
     // The note goes last. Until then the folder is known for what it is.
-    let parts: [&dyn Fn(); 2] = [
+    let parts: [&dyn Fn(); 3] = [
+        &|| take_brought_states(folder, &note.states),
         &|| take_what_nonlinear_put(folder, &note.made, &note.upgrades),
         &|| {
             take_brought_backups(folder, &note.brought);
@@ -1363,6 +1391,13 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             )
         }
     };
+    let states = if note.states_stayed {
+        " Nonlinear couldn't bring the saved files along. Look in the states folder in the folder from before."
+    } else if !note.states.files.is_empty() {
+        " The saved files from before each turn came along too."
+    } else {
+        ""
+    };
     let unchecked = match note.unchecked_backups {
         0 => String::new(),
         n => {
@@ -1380,7 +1415,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
     );
     if !is_original(&went.kept_as, note) {
         return format!(
-            "{}{answers}{again}{accounts}{folders}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
+            "{}{answers}{again}{accounts}{folders}{states}{unchecked} {MISSING_BEFORE} Its name just after the change was \"{BUILD}{}\". \
              The Finder hides names that begin with a dot.{}",
             WENT_BACK.what,
             note.ending,
@@ -1447,7 +1482,7 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
         "{}{answers} It is as it was {} now. Everything as it was before that is in the folder \"{name}\", \
          beside Nonlinear's data folder, and nothing in it was changed.{hidden} What was done \
          after the backup is only in there. Every claim that was open in the backup was ended, \
-         with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{unchecked} {} The folder is here:",
+         with a note for whoever had it.{}{again}{accounts}{folders}{missing} {undo}{missing_now}{states}{unchecked} {} The folder is here:",
         WENT_BACK.what,
         on_when(went.to, now),
         words_for_the_owner(&note.untold, note.more),

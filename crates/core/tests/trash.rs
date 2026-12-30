@@ -1908,6 +1908,8 @@ fn every_column_with_a_text_is_thought_of() {
              worktree",
         ),
         ("name_folders", "folder name name_key repo"),
+        // The owner keeps a folder's states even after a chat is gone.
+        ("file_states", "folder why list_sha"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),

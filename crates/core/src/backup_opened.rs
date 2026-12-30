@@ -71,6 +71,15 @@ impl Made {
             // One write per file, through the handle that made the note. A stop
             // can cut off the last line without spoiling any earlier one.
             let brought = folder.ends_with(crate::backups_along::NOT_WHOLE);
+            // A file in a saved state can have the very same hash as an
+            // attachment. Keep their marks apart even in a half-written note.
+            let state;
+            let name = if folder.ends_with(crate::backups_along::STATES_COMING) {
+                state = Path::new("states").join(name);
+                &state
+            } else {
+                name
+            };
             let line = serde_json::to_string(&(brought, name, mark))?;
             file.as_ref().write_all(format!("\n{line}").as_bytes())?;
         }

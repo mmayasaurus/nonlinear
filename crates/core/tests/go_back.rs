@@ -2431,6 +2431,17 @@ fn a_folder_to_go_back_in() -> (TempDir, Snapshot) {
     let store = open_with(top.path(), Arc::new(SystemClock));
     store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     let snapshot = worked(&store, top.path());
+    // The backup knows nothing of this list. Whichever folder wins,
+    // the list and its file must still be there after a hard stop.
+    store
+        .remember_state(
+            "work",
+            nonlinear_core::file_states::Why::First,
+            None,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
     // A cleanup is due, whichever step the process is stopped at.
     spare(&store.dir().join("backups"));
     fs::create_dir(top.path().join("steps")).unwrap();
@@ -2581,6 +2592,11 @@ fn stopped_hard_at_any_step_there_is_one_whole_data_folder_and_the_next_start_sa
             .unwrap();
         stop_at(top.path(), &to, &name);
         let store = open_with(top.path(), Arc::new(SystemClock));
+        let state = store.file_state(1).unwrap();
+        assert!(
+            state.whole && store.state_path(&state.list_sha).is_ok(),
+            "{name}"
+        );
         assert_eq!(store.word_for_names().unwrap(), word);
         let now = store
             .snapshots()
@@ -3348,6 +3364,7 @@ fn a_stop_before_the_note_is_rewritten_keeps_the_file_records() {
     let store = open_with(top.path(), Arc::new(SystemClock));
     let left = store.left_by_going_back().remove(0).folder;
     assert!(left.join("nonlinear.db").exists());
+    assert!(left.join("states").is_dir());
     assert!(left.join("backups").is_dir());
     assert!(take_away_leftover(&left).unwrap());
     assert!(!left.exists());

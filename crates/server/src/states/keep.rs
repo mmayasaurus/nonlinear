@@ -1,0 +1,391 @@
+use std::collections::{BTreeSet, HashMap};
+use std::fs::{self, File};
+use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use nonlinear_core::{
+    Store,
+    file_states::{Entry, List, Marks, in_time},
+};
+use rustix::fd::OwnedFd;
+use rustix::fs::{
+    AtFlags, Dir, FileType, Mode, OFlags, Stat, fstat, open, openat, readlinkat, statat,
+};
+
+use super::{CantKeep, Kept, Look, Options, StateKept, StateLeftOut, Why, name};
+use crate::git::{By, Git};
+
+pub fn keep(store: &Store, folder: &Path, why: Why, look: Look) -> Result<StateKept, CantKeep> {
+    keep_with(store, folder, why, look, &Options::default())
+}
+
+fn read_flags() -> OFlags {
+    // Never wait on a pipe that took a file's place.
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    #[cfg(target_os = "linux")]
+    let flags = flags | OFlags::NOATIME;
+    flags
+}
+
+// Only names read from an open directory reach here. Reopen each component
+// separately so a link that appeared after the first look can't lead us out.
+fn below(root: &OwnedFd, path: &Path) -> rustix::io::Result<OwnedFd> {
+    let flags = read_flags() | OFlags::DIRECTORY;
+    let mut current = openat(root, ".", flags, Mode::empty())?;
+    for part in path {
+        current = openat(current, part, flags, Mode::empty())?;
+    }
+    Ok(current)
+}
+
+fn unreadable() -> Kept {
+    Kept::LeftOut(StateLeftOut::CantBeRead(
+        "Check that you can read it and try again.".into(),
+    ))
+}
+
+fn cache(dir: &OwnedFd) -> bool {
+    const TAG: &[u8; 43] = b"Signature: 8a477f597d28d172789f06886806bc55";
+    let Ok(info) = statat(dir, "CACHEDIR.TAG", AtFlags::SYMLINK_NOFOLLOW) else {
+        return false;
+    };
+    if FileType::from_raw_mode(info.st_mode) != FileType::RegularFile {
+        return false;
+    }
+    let Ok(file) = openat(dir, "CACHEDIR.TAG", read_flags(), Mode::empty()) else {
+        return false;
+    };
+    let mut start = [0; TAG.len()];
+    File::from(file).read_exact(&mut start).is_ok() && &start == TAG
+}
+
+fn marks(info: &Stat) -> Marks {
+    Marks {
+        device: info.st_dev as u64,
+        number: info.st_ino,
+        modified: (info.st_mtime, info.st_mtime_nsec as u32),
+        changed: (info.st_ctime, info.st_ctime_nsec as u32),
+    }
+}
+
+fn put(list: &mut List, path: &Path, kept: Kept) -> Result<(), CantKeep> {
+    list.paths
+        .insert(name(path)?.to_owned(), Entry { kept, marks: None });
+    Ok(())
+}
+
+fn cant_read(path: &Path) -> CantKeep {
+    CantKeep::Invalid(format!(
+        "Couldn't read “{}”. Check the folder and try again.",
+        path.display()
+    ))
+}
+
+// Look first. A large folder needs a question before we save any of it.
+#[derive(Default)]
+struct Found {
+    list: List,
+    files: Vec<(PathBuf, Stat)>,
+    folders: BTreeSet<PathBuf>,
+}
+
+impl Found {
+    fn scan(
+        &mut self,
+        root: &OwnedFd,
+        folder: &Path,
+        until: Option<Instant>,
+    ) -> Result<(), CantKeep> {
+        let mut todo = vec![PathBuf::new()];
+        while let Some(parent) = todo.pop() {
+            in_time(until)?;
+            let Ok(dir) = below(root, &parent) else {
+                if parent.as_os_str().is_empty() {
+                    return Err(cant_read(folder));
+                }
+                put(&mut self.list, &parent, unreadable())?;
+                continue;
+            };
+            if !parent.as_os_str().is_empty() && cache(&dir) {
+                put(
+                    &mut self.list,
+                    &parent,
+                    Kept::LeftOut(StateLeftOut::MadeAgain),
+                )?;
+                continue;
+            }
+            let mut empty = true;
+            let names = Dir::read_from(&dir).map_err(|_| cant_read(&folder.join(&parent)))?;
+            for child in names {
+                in_time(until)?;
+                let child = child.map_err(|_| cant_read(&folder.join(&parent)))?;
+                let file = child.file_name();
+                if matches!(file.to_bytes(), b"." | b"..") {
+                    continue;
+                }
+                empty = false;
+                let path = parent.join(std::ffi::OsStr::from_bytes(file.to_bytes()));
+                let base = name(&path)?;
+                let Ok(info) = statat(&dir, file, AtFlags::SYMLINK_NOFOLLOW) else {
+                    put(&mut self.list, &path, unreadable())?;
+                    continue;
+                };
+                let kind = FileType::from_raw_mode(info.st_mode);
+                let kept = if file.to_bytes().eq_ignore_ascii_case(b".git") {
+                    Kept::LeftOut(StateLeftOut::GitsOwn)
+                } else if file.to_bytes() == b".DS_Store"
+                    || (kind == FileType::Directory && file.to_bytes() == b"node_modules")
+                {
+                    Kept::LeftOut(StateLeftOut::MadeAgain)
+                } else {
+                    #[cfg(target_os = "macos")]
+                    if info.st_flags & 0x4000_0000 != 0 {
+                        // Opening a placeholder would fetch it into the owner's folder.
+                        put(
+                            &mut self.list,
+                            &path,
+                            Kept::LeftOut(StateLeftOut::CantBeRead(
+                                "Download this file first, then try again.".into(),
+                            )),
+                        )?;
+                        continue;
+                    }
+                    match kind {
+                        FileType::Directory => {
+                            self.folders.insert(path.clone());
+                            todo.push(path);
+                            continue;
+                        }
+                        FileType::RegularFile => {
+                            self.files.push((path, info));
+                            continue;
+                        }
+                        FileType::Symlink => readlinkat(&dir, file, Vec::new())
+                            .ok()
+                            .and_then(|to| to.into_string().ok())
+                            .map(Kept::Link)
+                            .unwrap_or_else(unreadable),
+                        _ => Kept::LeftOut(StateLeftOut::CantBeRead(
+                            "This isn't a regular file. Keep a copy of its contents separately."
+                                .into(),
+                        )),
+                    }
+                };
+                self.list
+                    .paths
+                    .insert(base.to_owned(), Entry { kept, marks: None });
+            }
+            if empty && !parent.as_os_str().is_empty() {
+                put(&mut self.list, &parent, Kept::EmptyFolder)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn ignored(
+        &mut self,
+        folder: &Path,
+        options: &Options,
+        until: Option<Instant>,
+    ) -> Result<(), CantKeep> {
+        let Some(limit) = options.ignored_files else {
+            return Ok(());
+        };
+        if !self.list.paths.contains_key(".git") {
+            return Ok(());
+        }
+        let mut patience = options.watching.patience;
+        if let Some(end) = until {
+            patience = patience.min(end.saturating_duration_since(Instant::now()));
+        }
+        let git = Git {
+            program: &options.watching.git,
+            patience,
+            worktree: folder,
+        };
+        // Only a folder can go over the limit. Asking by the rules lets git
+        // answer even for the worktrees of submodules.
+        let Ok(ignored) = git.ignored(By::Rules, &[], &self.folders) else {
+            self.list.git_unanswered = true;
+            return Ok(());
+        };
+        if ignored.folders.is_empty() {
+            return Ok(());
+        }
+        let mut count = HashMap::<&Path, u32>::new();
+        for (path, _) in &self.files {
+            for dir in path.ancestors().skip(1) {
+                if ignored.folders.contains(dir) {
+                    let files = count.entry(dir).or_default();
+                    *files = files.saturating_add(1);
+                }
+            }
+        }
+        let large: HashMap<PathBuf, u32> = count
+            .into_iter()
+            .filter(|(_, n)| *n > limit)
+            .map(|(dir, n)| (dir.to_owned(), n))
+            .collect();
+        let inside = |path: &Path| path.ancestors().skip(1).any(|p| large.contains_key(p));
+        self.files.retain(|(path, _)| !inside(path));
+        self.list.paths.retain(|path, _| !inside(Path::new(path)));
+        for (dir, &files) in &large {
+            if !inside(dir) {
+                put(
+                    &mut self.list,
+                    dir,
+                    Kept::LeftOut(StateLeftOut::ManyIgnored { files }),
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn keep_with(
+    store: &Store,
+    folder: &Path,
+    why: Why,
+    look: Look,
+    options: &Options,
+) -> Result<StateKept, CantKeep> {
+    let start = Instant::now();
+    let until = if why == Why::Before {
+        options.wait.and_then(|wait| start.checked_add(wait))
+    } else {
+        None
+    };
+    in_time(until)?;
+    store.takes_changes()?;
+    let folder = folder.canonicalize().map_err(|_| cant_read(folder))?;
+    let user = options
+        .watching
+        .user
+        .as_ref()
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()));
+    let data = store.dir();
+    let root = open(&folder, read_flags() | OFlags::DIRECTORY, Mode::empty())
+        .map_err(|_| cant_read(&folder))?;
+    let number = fstat(&root).map_err(|_| cant_read(&folder))?;
+    let disk = folder
+        .parent()
+        .is_none_or(|above| !fs::metadata(above).is_ok_and(|m| m.dev() == number.st_dev as u64));
+    if !options.confirmed && (disk || user.is_some_and(|home| home.starts_with(&folder))) {
+        return Err(CantKeep::Invalid("Ask first before keeping a home folder or a whole disk. Choose a smaller folder or confirm this one.".into()));
+    }
+    if data.starts_with(&folder) || folder.starts_with(data) {
+        return Err(CantKeep::Invalid(
+            "Choose a work folder separate from Nonlinear’s data folder.".into(),
+        ));
+    }
+    let mut found = Found::default();
+    // The work folder and the saved copies can each take most of a
+    // second to check. Neither needs to wait for the other.
+    let last = store.state_numbers(name(&folder)?)?.last().copied();
+    let previous = std::thread::scope(|scope| {
+        let reading = last.and_then(|id| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || store.file_state(id))
+                .ok()
+        });
+        found.scan(&root, &folder, until)?;
+        found.ignored(&folder, options, until)?;
+        match reading.and_then(|thread| thread.join().ok()) {
+            Some(result) => result.map(Some),
+            None => last.map(|id| store.file_state(id)).transpose(),
+        }
+    })?;
+    in_time(until)?;
+    let total = found
+        .files
+        .iter()
+        .fold(0u64, |n, (_, s)| n.saturating_add(s.st_size as u64));
+    if !options.confirmed
+        && (options.files.is_some_and(|n| found.files.len() as u64 > n)
+            || options.bytes.is_some_and(|n| total > n))
+    {
+        return Err(CantKeep::Invalid(format!(
+            "Ask first before keeping these {} files ({total} bytes). Choose a smaller folder or confirm this one.",
+            found.files.len()
+        )));
+    }
+    let folder = name(&folder)?;
+    let last = previous
+        .as_ref()
+        .filter(|s| s.whole && look == Look::ByMarks && why != Why::Now);
+    let mut list = found.list;
+    for (path, info) in found.files {
+        in_time(until)?;
+        let key = name(&path)?;
+        let size = info.st_size as u64;
+        let mode = u32::from(info.st_mode) & 0o7777;
+        let before = marks(&info);
+        let same = last.and_then(|s| s.list.paths.get(key)).filter(|entry| {
+            matches!(entry.kept,Kept::File {size:n,mode:m,..} if n==size && m==mode)
+                && entry.marks.as_ref() == Some(&before)
+        });
+        let limit = options.file_bytes.unwrap_or(u64::MAX);
+        let kept = if size > limit {
+            Kept::LeftOut(StateLeftOut::TooBig { bytes: size })
+        } else if let Some(entry) = same {
+            entry.kept.clone()
+        } else {
+            let opened = below(&root, path.parent().unwrap_or(Path::new(""))).and_then(|parent| {
+                openat(
+                    parent,
+                    path.file_name().unwrap_or_default(),
+                    read_flags(),
+                    Mode::empty(),
+                )
+            });
+            match opened {
+                Ok(fd)
+                    if fstat(&fd).is_ok_and(|s| {
+                        FileType::from_raw_mode(s.st_mode) == FileType::RegularFile
+                            && s.st_dev == info.st_dev
+                            && s.st_ino == info.st_ino
+                    }) =>
+                {
+                    store.keep_state_file(&mut File::from(fd), limit, options.copies, until)?
+                }
+                _ => unreadable(),
+            }
+        };
+        // Reading marks again after copying could bless a later edit as already kept.
+        let marks = matches!(kept, Kept::File { .. }).then_some(before);
+        list.paths.insert(key.to_owned(), Entry { kept, marks });
+    }
+    in_time(until)?;
+    // Times and file numbers tell us when to read again. Only a change
+    // of contents, rights, names or omissions needs another state.
+    let same = |before: &List| {
+        before.git_unanswered == list.git_unanswered
+            && before
+                .paths
+                .iter()
+                .map(|(p, e)| (p, &e.kept))
+                .eq(list.paths.iter().map(|(p, e)| (p, &e.kept)))
+    };
+    let (state, new) = match previous {
+        Some(last) if last.whole && same(&last.list) => (last.id, false),
+        _ => store.remember_state(folder, why, options.turn, &list, until)?,
+    };
+    let left_out = list
+        .paths
+        .into_iter()
+        .filter_map(|(path, entry)| match entry.kept {
+            Kept::LeftOut(reason) => Some((path, reason)),
+            _ => None,
+        })
+        .collect();
+    Ok(StateKept {
+        state,
+        new,
+        left_out,
+        git_unanswered: list.git_unanswered,
+        took_ms: u32::try_from(start.elapsed().as_millis()).unwrap_or(u32::MAX),
+    })
+}

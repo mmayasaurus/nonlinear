@@ -2,7 +2,7 @@
 //! real one, and failures that can't be brought about from outside.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fs::{self, Permissions};
+use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -14,7 +14,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use super::{
-    UntilTrouble, each_read_once, opened_after_clearing, plain_size, save, write_failed, written_at,
+    UntilTrouble, copy_still, each_read_once, kept_at, opened_after_clearing, plain_size, save,
+    write_failed, written_at,
 };
 use crate::testing::{Bench, owner_ctx};
 use crate::{CoreError, NewFile};
@@ -333,4 +334,92 @@ fn a_pause_still_syncs_the_folder_of_a_file_already_taken_away() {
             assert!(matches!(result, Err(CoreError::GoingBack)), "{result:?}");
         }
     }
+}
+
+#[test]
+fn a_file_that_changed_while_it_was_copied_is_saved_again() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("source");
+    fs::write(&file, b"old").unwrap();
+    let mut times = 0;
+    let kept = copy_still(
+        dir.path(),
+        &mut File::open(&file).unwrap(),
+        3,
+        Some(3),
+        None,
+        || {
+            times += 1;
+            if times == 1 {
+                fs::write(&file, b"new").unwrap();
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(times, 2);
+    let crate::file_states::Kept::File { sha, .. } = kept else {
+        panic!()
+    };
+    assert_eq!(
+        fs::read(kept_at(dir.path(), &sha).unwrap()).unwrap(),
+        b"new"
+    );
+}
+
+#[test]
+fn a_file_that_never_holds_still_is_named_after_three_copies_and_the_rest_is_kept() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("source");
+    fs::write(&file, [0]).unwrap();
+    let mut times = 0;
+    let kept = copy_still(
+        dir.path(),
+        &mut File::open(&file).unwrap(),
+        1,
+        Some(3),
+        None,
+        || {
+            times += 1;
+            fs::write(&file, [times]).unwrap();
+        },
+    )
+    .unwrap();
+    assert_eq!(times, 3);
+    assert_eq!(
+        kept,
+        crate::file_states::Kept::LeftOut(crate::file_states::StateLeftOut::BeingWritten)
+    );
+    let rest = copy_still(
+        dir.path(),
+        &mut File::open(&file).unwrap(),
+        1,
+        Some(3),
+        None,
+        || {},
+    )
+    .unwrap();
+    assert!(matches!(
+        rest,
+        crate::file_states::Kept::File { size: 1, .. }
+    ));
+}
+
+#[test]
+fn a_file_that_grows_over_the_limit_during_the_last_copy_is_named_by_size() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("source");
+    fs::write(&file, b"a").unwrap();
+    let kept = copy_still(
+        dir.path(),
+        &mut File::open(&file).unwrap(),
+        1,
+        Some(1),
+        None,
+        || fs::write(&file, b"ab").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        kept,
+        crate::file_states::Kept::LeftOut(crate::file_states::StateLeftOut::TooBig { bytes: 2 })
+    );
 }

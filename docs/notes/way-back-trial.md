@@ -1,0 +1,82 @@
+# Keeping a work folder
+
+29 December 2026. All folders were made for the tests. No chat ran. No
+file was put back over another.
+
+## What was tried
+
+- In a local Git repository a tracked file grew from five bytes to
+  52,428,801 bytes. Its next entry said how big it was and had no old
+  hash. The previous state still had the five bytes. A replacement with
+  the old modification time was read too.
+- A folder became a file. A name changed only in capitals. Both lists
+  kept the names as they stood at the time. Neither of the two disks
+  here distinguished names by case.
+- A private `.env` and a file open to others were both kept privately.
+  Two files with the same six bytes and different permissions counted
+  as six bytes. Each kept its own permissions in the list.
+- A real submodule, a filter, Git LFS, CRLF, both index marks, a local
+  fetch with pruning and Git's cleanup were tried. LFS had a pointer in
+  Git. The copy had the working file. The test programs set up to report
+  a filter, a file watcher or a hook running during a save reported none.
+- Git ignored a folder with 1,001 files. It was named once with the
+  count. With a broken Git file the list reported no answer and the
+  files were kept. One file at a limit of one was kept too.
+- A writer changed a file between the ordinary copy and the second
+  read. It took two copies. A writer that changed it every time got
+  three tries and an entry saying it was being written.
+- Two keepers started together with the same clock reading. The same
+  list got one number. A change at that same time got the next number.
+- With the source and the data folder on different disks, keeping one
+  six-byte file took 128 ms and, on a second run, 535 ms. This used the
+  ordinary copy path.
+- A full SQLite database and an obstruction where a copy should go
+  left the earlier state readable. An older backup brought both lists
+  and files along. An unreadable copy left the files in the folder
+  named in the notice. A link replacing a copy was refused. Cancelling
+  left the originals in place.
+- The backup restore tests ran with `GO_BACK_STOPS=300` and at each
+  named step. The test folder included a list newer than the backup.
+  At each named step the list and its file survived the stop.
+
+## What the numbers mean
+
+The defaults ask before more than 20,000 files or 2 GiB. Each file over
+50 MiB is named separately. The wait before a turn is 20 seconds. The
+test for a missed deadline used a wait of zero. No turn was started.
+The ordinary tests skip waiting for the disk to finish writes. Run the
+timing test by itself so that it waits for the disk.
+
+### a_turn_with_nothing_changed_adds_under_a_second
+
+The bound is under one second with 50,000 unchanged files on a quiet
+Mac. The release test used a local repository on the test volume, with
+100 folders of 500 small files. It allowed the large folder and set no
+deadline. The Mac was shared. These timings include waiting for writes.
+
+All times below are in seconds. The first two runs missed the bound.
+The last run checked the saved copies while reading the work folder.
+
+| Run | First save | Unchanged | 50 edits | Read every file |
+| --- | ---: | ---: | ---: | ---: |
+| Check the path of each copy | 358.421 | 1.534 | 1.053 | 281.536 |
+| Open each folder of copies once | 480.042 | 3.202 | 2.774 | 469.223 |
+| Check both folders at once | 148.792 | 0.234 | 0.476 | 169.718 |
+
+The last run met the bound. The first saves varied too much to say how
+much of the difference came from the code. Repeat on a quiet Mac with
+`cargo test --release --locked -p nonlinear-server -j 4 --test states_keep -- --ignored --nocapture --test-threads=1 a_turn_with_nothing_changed_adds_under_a_second`.
+
+## Still to try
+
+Use throwaway disk images for a case-sensitive disk, a disk without
+cloning, and a genuinely full disk. Run out of space while writing a
+file, giving it its name, saving the list, committing the database and
+bringing the files along with an older backup. Check that no unfinished
+state appears, that every earlier copy is readable, and that the notice
+names the folder left behind. A database size limit tests only the
+database part of this.
+
+The two keepers were direct calls. Two actual chats, message hooks and
+the turn that starts after a timeout need their callers. Putting files
+back and undoing that step are separate work.
