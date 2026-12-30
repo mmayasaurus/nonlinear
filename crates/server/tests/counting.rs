@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use common::open::{Open, files_in, holds, until_it_answers};
 use jiff::Timestamp;
-use nonlinear_core::testing::owner_ctx;
-use nonlinear_core::{AiProgram, Limit, Ms, NewAccount};
+use nonlinear_core::testing::{owner_ctx, stand_in};
+use nonlinear_core::{AiProgram, AllowanceLeft, Limit, Ms, NewAccount};
 use nonlinear_server::Places;
 use nonlinear_wire::{AccountLimits, CopyKind, SessionFolder, Tokens, WindowOp, WorkStats};
 use serde_json::{Value, json};
@@ -216,6 +216,173 @@ fn a_backup_that_is_looked_into_is_never_added_to() {
 }
 
 #[test]
+fn asking_for_the_plan_keeps_each_window_and_stops_if_it_takes_a_turn() {
+    let w = world(NEVER);
+    let bin = w.home.path().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    stand_in(
+        &bin.join("claude"),
+        r#"
+case "$*" in
+  "auth status") echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
+  *"/usage"*"--no-session-persistence"*)
+    echo asked >> "$HOME/asked"
+    cat "$HOME/answer"
+    if grep -q '"num_turns":1' "$HOME/answer"; then exec sleep 20; fi
+    ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    let say = |turns, result: &str| {
+        let answer = json!({"type":"result","num_turns":turns,"result":result,
+            "email":"xylophone@example.org","name":SECRET,"account_id":"123456789012"});
+        fs::write(w.home.path().join("answer"), answer.to_string()).unwrap();
+    };
+    say(
+        0,
+        "Current session: 104% used · resets Nov 14, 11pm (UTC)\n\
+         Current week (all models): 20% used · resets Nov 17, 4:30pm (America/New_York)\n\
+         Current week (Opus): 65% used\nPaid credits: $1.23 left",
+    );
+    let read = || {
+        let plans = w.asks(WindowOp::Limits);
+        assert!(!plans.to_string().contains(SECRET));
+        plans[0]["known"]["allowances"].clone()
+    };
+    until_it_answers("an answer", || read().is_array());
+    let windows = read();
+    assert_eq!(windows[0]["left"], json!({"percent": 0.0}));
+    assert_eq!(windows[0]["starts_anew"], 1_700_002_800_000_i64);
+    assert_eq!(windows[1]["models"]["named"], json!(["Opus"]));
+    assert_eq!(windows[2]["left"], json!({"percent": 80.0}));
+    assert_eq!(windows[3]["left"]["money"]["left"], 1_230_000);
+    assert_eq!(
+        w.asks(WindowOp::Accounts)["accounts"][0]["allowances"]["allowances"],
+        windows
+    );
+    let asked = || {
+        fs::read_to_string(w.home.path().join("asked"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    assert_eq!(asked(), 1);
+    say(0, "Current session: 30% used\nCurrent week: 80% available");
+    w.s.clock.advance(600_000);
+    until_it_answers("no partial answer", || {
+        read()[0]["left"]["not_known"]["no_answer"].is_string()
+    });
+    say(1, "Current session: 30% used");
+    w.s.clock.advance(600_000);
+    until_it_answers("asking to stop", || {
+        read()[0]["left"]["not_known"] == "used_model"
+    });
+    w.s.clock.advance(600_000);
+    assert_eq!(read()[0]["left"]["not_known"], "used_model");
+    std::thread::sleep(SOON * 5);
+    assert_eq!(asked(), 3);
+    assert!(
+        w.s.store
+            .stopped_asking(AiProgram::Claude)
+            .unwrap()
+            .is_some()
+    );
+    let other = NewAccount {
+        label: "For work".into(),
+        program: AiProgram::Claude,
+        own_key: false,
+        usual: false,
+    };
+    let id = w.s.store.add_account(&owner_ctx(), &other, "f").unwrap();
+    let plans = w.asks(WindowOp::Limits);
+    let other = plans
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["account"] == json!(id))
+        .unwrap();
+    assert_eq!(other["can_ask"], false);
+    assert_eq!(
+        other["known"]["allowances"][0]["left"]["not_known"],
+        "used_model"
+    );
+    for private in [SECRET, "123456789012", "xylophone@example.org"] {
+        assert!(!w.s.lines.all().iter().any(|line| line.contains(private)));
+        for (_, bytes) in files_in(w.s.store.dir()) {
+            assert!(!holds(&bytes, private));
+        }
+    }
+}
+
+#[test]
+fn a_week_a_model_and_paid_credit_are_not_one_limit() {
+    let w = world(NEVER);
+    let bin = w.home.path().join(".local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    stand_in(
+        &bin.join("codex"),
+        r#"
+[ "$1" = app-server ] || exit 1
+read -r first
+echo '{"id":1,"result":{}}'
+read -r next
+read -r question
+case "$question" in *account/rateLimits/read*) ;; *) exit 1 ;; esac
+echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80},"credits":{"balance":"12.50","hasCredits":true,"unlimited":false}},'\
+'"rateLimitsByLimitId":{'\
+'"codex":{"primary":{"usedPercent":80,"windowDurationMins":300,"resetsAt":1700000600},"secondary":{"usedPercent":5,"windowDurationMins":10080}},'\
+'"other":{"limitName":"New limit","primary":{"usedPercent":99}},'\
+'"model":{"model":"model-a","primary":{"usedPercent":40,"windowDurationMins":10080}}}}}'
+read -r end"#,
+    );
+    stand_in(
+        &bin.join("agy"),
+        r#"
+[ "$*" = "usage --json" ] || exit 1
+if [ -f "$HOME/turn" ]; then
+  echo '{
+    "num_turns": 1,
+    "groups": []
+  }'
+  exit 0
+fi
+echo '{"email":"xylophone@example.org","groups":[
+    {"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0,"reset_time":"2023-11-14T23:00:00Z"},{"window":"weekly","remaining_fraction":0.7}]},
+    {"name":"Claude and GPT models","buckets":[{"window":"5h","remaining_fraction":0.9},{"window":"weekly","remaining_fraction":0.5}]},
+    {"name":"New group","buckets":[{"name":"Long tasks","window":"monthly","remaining_fraction":0.8}]}]}'"#,
+    );
+    let read = || w.asks(WindowOp::Limits);
+    until_it_answers("both programs", || read()[2]["known"].is_object());
+    let plans = read();
+    let codex = &plans[1]["known"]["allowances"];
+    assert_eq!(codex.as_array().unwrap().len(), 5);
+    assert_eq!(codex[0]["name"], "New limit");
+    assert_eq!(codex[1]["starts_anew"], 1_700_000_600_000_i64);
+    assert_eq!(codex[2]["models"]["named"], json!(["model-a"]));
+    assert_eq!(codex[4]["left"]["credits"], 12.5);
+    assert_eq!(codex[4]["holds"], "after");
+    let groups = &plans[2]["known"]["allowances"];
+    assert_eq!(groups.as_array().unwrap().len(), 5);
+    assert!(groups[3]["name"].as_str().unwrap().contains("Long tasks"));
+    assert_eq!(groups[0]["left"]["percent"], 0.0);
+    assert_eq!(groups[0]["models"]["families"], json!(["Gemini"]));
+    assert_eq!(
+        groups[1]["models"]["families"],
+        json!(["Anthropic", "OpenAI"])
+    );
+    assert!(!plans.to_string().contains(SECRET));
+
+    // A whole answer can span several lines, even the one that tells us to stop.
+    fs::write(w.home.path().join("turn"), "").unwrap();
+    w.s.clock.advance(600_000);
+    let next = || read()[2]["known"].clone();
+    until_it_answers("the next reading", || {
+        next()["at"] != plans[2]["known"]["at"]
+    });
+    assert_eq!(next()["allowances"][0]["left"]["not_known"], "used_model");
+}
+
+#[test]
 fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
     let w = world(NEVER);
     let work = NewAccount {
@@ -225,14 +392,23 @@ fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
         usual: false,
     };
     let id = w.s.store.add_account(&owner_ctx(), &work, "f").unwrap();
+    let other = NewAccount {
+        label: "Own key".into(),
+        own_key: true,
+        ..work
+    };
+    let key_id = w.s.store.add_account(&owner_ctx(), &other, "g").unwrap();
     let limits = [Limit {
         name: "5 hours".into(),
         used: 35.0,
         window: Some(300),
         full_again: Some(w.s.store.now() + DAY),
-    }];
+    }
+    .into()];
     let store = &w.s.store;
-    store.save_limits(AiProgram::Claude, id, &limits).unwrap();
+    store
+        .save_allowances(AiProgram::Claude, id, &limits)
+        .unwrap();
     let plans: Vec<AccountLimits> = serde_json::from_value(w.asks(WindowOp::Limits)).unwrap();
     let said: Vec<_> = plans
         .iter()
@@ -241,13 +417,20 @@ fn the_plans_say_what_was_heard_last_and_never_a_zero_for_nothing() {
             (
                 one.account,
                 &*one.family,
-                known.map(|one| one.limits[0].used),
+                known.map(|one| one.allowances[0].left.clone()),
             )
         })
         .collect();
     let expected = [
         (None, "Claude", None),
-        (id, "Claude", Some(35.0)),
+        (id, "Claude", Some(AllowanceLeft::Percent(65.0))),
+        (
+            key_id,
+            "GLM",
+            Some(AllowanceLeft::NotKnown(
+                nonlinear_core::NotKnownWhy::NotTold,
+            )),
+        ),
         (None, "Codex", None),
         (None, "Gemini", None),
     ];

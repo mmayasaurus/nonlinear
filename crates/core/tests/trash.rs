@@ -1923,7 +1923,10 @@ fn every_column_with_a_text_is_thought_of() {
         ("mac_models", "folder helper hub name start usual"),
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.
-        ("limit_readings", "account name"),
+        (
+            "limit_readings",
+            "account name models left_kind left_note holds",
+        ),
         ("session_runs", "began run session_id"),
         ("token_days", "account day model program run"),
         ("token_files", "file skipped state"),

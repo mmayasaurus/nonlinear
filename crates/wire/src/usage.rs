@@ -55,6 +55,316 @@ pub struct KnownLimits {
     pub limits: Vec<LimitView>,
 }
 
+/// Each limit counts by itself, even when several cover the same model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Allowance {
+    pub name: String,
+    pub models: ForModels,
+    pub left: AllowanceLeft,
+    /// Length in minutes, if the program says.
+    pub window: Option<u32>,
+    pub starts_anew: Option<Ms>,
+    pub holds: AllowanceHolds,
+    pub costs_money: bool,
+    pub runs_out: Option<Ms>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum AllowanceHolds {
+    Together,
+    After,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ForModels {
+    All,
+    Families(Vec<String>),
+    Named(Vec<String>),
+    Free,
+}
+
+impl ForModels {
+    pub fn covers(&self, model: &str, family: &str, free: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Families(names) => names.iter().any(|name| name.eq_ignore_ascii_case(family)),
+            Self::Named(names) => names.iter().any(|name| name.eq_ignore_ascii_case(model)),
+            Self::Free => free,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum AllowanceLeft {
+    Percent(f64),
+    /// Millionths of a dollar.
+    Money {
+        left: u64,
+        of: Option<u64>,
+    },
+    /// Some programs count credits without saying how many make a dollar.
+    Credits(f64),
+    Requests {
+        left: u32,
+        of: u32,
+    },
+    NotKnown(NotKnownWhy),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum NotKnownWhy {
+    NotTold,
+    NoAnswer(String),
+    UsedModel,
+    PaidKey,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct KnownAllowances {
+    pub at: Ms,
+    pub allowances: Vec<Allowance>,
+}
+
+impl From<Limit> for Allowance {
+    fn from(limit: Limit) -> Self {
+        Self {
+            name: limit.name,
+            models: ForModels::All,
+            left: AllowanceLeft::Percent(if limit.used > 100.0 && limit.used.is_finite() {
+                0.0
+            } else {
+                100.0 - limit.used
+            }),
+            window: limit.window,
+            starts_anew: limit.full_again,
+            holds: AllowanceHolds::Together,
+            costs_money: false,
+            runs_out: None,
+        }
+    }
+}
+
+impl AllowanceLeft {
+    /// No ratio for a balance whose original size isn't known.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn fraction(&self) -> Option<f64> {
+        match *self {
+            Self::Percent(left) => Some(left / 100.0),
+            Self::Money { left, of: Some(of) } if of > 0 => Some(left as f64 / of as f64),
+            Self::Requests { left, of } if of > 0 => Some(f64::from(left) / f64::from(of)),
+            Self::Money { left: 0, .. } | Self::Credits(0.0) | Self::Requests { left: 0, .. } => {
+                Some(0.0)
+            }
+            _ => None,
+        }
+    }
+
+    fn passes(&self, share: u8) -> bool {
+        match *self {
+            Self::Credits(left) => left > 0.0,
+            Self::Money { left, of: None } => left > 0,
+            _ => self
+                .fraction()
+                .is_some_and(|left| left > f64::from(100_u8.saturating_sub(share)) / 100.0),
+        }
+    }
+}
+
+/// Compare windows only after checking the owner's share of each one.
+#[allow(clippy::cast_precision_loss)]
+pub fn room_for_time_left(one: &Allowance, now: Ms) -> Option<f64> {
+    let left = one.starts_anew?.checked_sub(now)?;
+    let window = one.window?;
+    if left <= 0 || window == 0 {
+        return None;
+    }
+    Some(one.left.fraction()? * f64::from(window) * 60_000.0 / left as f64)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MayBegin {
+    Yes {
+        tightest: Allowance,
+        score: Option<f64>,
+        costs_money: bool,
+    },
+    NoRoom {
+        allowance: String,
+        left: AllowanceLeft,
+        starts_anew: Option<Ms>,
+    },
+    WouldCost {
+        allowance: String,
+        starts_anew: Option<Ms>,
+    },
+    NotTold,
+    NoAnswer(String),
+}
+
+/// A full window blocks only the models it covers. Credit is a way to go on, never
+/// another limit on work included in the plan.
+pub fn may_begin(
+    allowances: &[Allowance],
+    model: &str,
+    family: &str,
+    free: bool,
+    share: u8,
+    paid_on: bool,
+    now: Ms,
+) -> MayBegin {
+    let covers = |one: &&Allowance| one.models.covers(model, family, free);
+    let together = allowances
+        .iter()
+        .filter(covers)
+        .filter(|one| one.holds == AllowanceHolds::Together);
+    let paid = !together.clone().any(|one| !one.costs_money);
+    let mut tightest = None;
+    let mut score = None;
+    let mut not_told = false;
+    let mut failed = None;
+    for one in together.filter(|one| one.costs_money == paid) {
+        if one.starts_anew.is_some_and(|at| at <= now) {
+            return MayBegin::NoAnswer("The allowance began again. Ask again.".into());
+        }
+        if let AllowanceLeft::NotKnown(why) = &one.left {
+            match why {
+                NotKnownWhy::NotTold => {
+                    not_told = true;
+                    continue;
+                }
+                NotKnownWhy::NoAnswer(why) => return MayBegin::NoAnswer(why.clone()),
+                NotKnownWhy::UsedModel => {
+                    return MayBegin::NoAnswer(
+                        "Asking used a model, so Nonlinear stopped asking.".into(),
+                    );
+                }
+                NotKnownWhy::PaidKey => {
+                    return MayBegin::NoAnswer("This account runs on a paid key.".into());
+                }
+            }
+        }
+        if !one.left.passes(share) {
+            failed.get_or_insert(one);
+        }
+        let room = room_for_time_left(one, now);
+        if tightest.is_none() || room.is_some_and(|r| r < score.unwrap_or(f64::INFINITY)) {
+            tightest = Some(one);
+            score = room;
+        }
+    }
+    let would_cost = |one: &Allowance| MayBegin::WouldCost {
+        allowance: one.name.clone(),
+        starts_anew: one.starts_anew,
+    };
+    if let Some(one) = failed {
+        let after = allowances.iter().filter(covers).find(|other| {
+            other.holds == AllowanceHolds::After
+                && other.costs_money
+                && other.starts_anew.is_none_or(|at| at > now)
+                && other.left.passes(share)
+        });
+        if !paid && let Some(after) = after {
+            if !paid_on {
+                return would_cost(one);
+            }
+            return MayBegin::Yes {
+                tightest: after.clone(),
+                score: room_for_time_left(after, now),
+                costs_money: true,
+            };
+        }
+        return MayBegin::NoRoom {
+            allowance: one.name.clone(),
+            left: one.left.clone(),
+            starts_anew: one.starts_anew,
+        };
+    }
+    match tightest {
+        Some(one) if paid && !paid_on => would_cost(one),
+        Some(one) => MayBegin::Yes {
+            tightest: one.clone(),
+            score,
+            costs_money: paid,
+        },
+        None if not_told => MayBegin::NotTold,
+        None => MayBegin::NoAnswer("No allowance is known for this model.".into()),
+    }
+}
+
+const MINUTE: Ms = 60_000;
+const HOUR: Ms = 60 * MINUTE;
+/// How far back the speed is taken from: the last hours, and nothing else. A whole day has long
+/// pauses in it. Whatever is too slow to be seen in these few hours hardly runs out within a
+/// week.
+pub const LOOK_BACK: Ms = 3 * HOUR;
+/// With less than this nobody can tell a speed: readings, the time between them, and how much
+/// was used meanwhile, in percent. The programs say whole percents, so one more can be next to
+/// nothing.
+const READINGS: usize = 3;
+const APART: Ms = 30 * MINUTE;
+const GREW: f64 = 2.0;
+/// A newest reading that is older than this says nothing about now.
+pub const OLD: Ms = HOUR;
+/// So much less used than before isn't a number that was rounded. The limit has begun again.
+const FELL: f64 = 1.0;
+
+/// What a program said once about one limit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reading {
+    /// In percent.
+    pub used: f64,
+    /// When it begins again, if the program said so.
+    pub full_again: Option<Ms>,
+    pub at: Ms,
+}
+
+/// When a limit is used up, if it goes on being used as fast as in the last three hours. Nothing
+/// if it begins again before that, if hardly anything of it was used in these hours, if it is
+/// used up already, and whenever there is too little to tell. The readings are those of one
+/// limit, in any order.
+pub fn runs_out(readings: &[Reading], now: Ms) -> Option<Ms> {
+    let known = |one: &&Reading| one.used.is_finite() && one.at <= now;
+    let mut readings: Vec<&Reading> = readings.iter().filter(known).collect();
+    readings.sort_by_key(|one| one.at);
+    let last = *readings.last()?;
+    let is_over = last.full_again.is_some_and(|again| again <= now);
+    if now - last.at > OLD || last.used >= 100.0 || is_over {
+        return None;
+    }
+    // Only since it began the last time.
+    let began = readings
+        .windows(2)
+        .rposition(|two| began_again(two[0], two[1]))
+        .map_or(0, |before| before + 1);
+    let since = &readings[began..];
+    let from = since.partition_point(|one| one.at < last.at - LOOK_BACK);
+    let seen = &since[from..];
+    let first = *seen.first()?;
+    let (grew, took) = (last.used - first.used, last.at - first.at);
+    if seen.len() < READINGS || took < APART || grew < GREW {
+        return None;
+    }
+    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+    let left = ((100.0 - last.used) / grew * took as f64) as Ms;
+    // By the last reading it can be over already. Nobody has said so yet.
+    let at = last.at.saturating_add(left).max(now + MINUTE);
+    last.full_again.is_none_or(|again| at < again).then_some(at)
+}
+
+fn began_again(before: &Reading, after: &Reading) -> bool {
+    after.used < before.used - FELL || before.full_again.is_some_and(|again| again <= after.at)
+}
+
 /// How full the plan of an account is, as far as Nonlinear knows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -67,7 +377,9 @@ pub struct AccountLimits {
     /// The model family of whoever runs on it, such as "Claude".
     pub family: String,
     /// `null`: its program has never said anything about its limits.
-    pub known: Option<KnownLimits>,
+    pub known: Option<KnownAllowances>,
+    // The program is here and this copy can ask it.
+    pub can_ask: bool,
 }
 
 // ---- Tokens ----

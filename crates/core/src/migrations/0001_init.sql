@@ -252,9 +252,13 @@ CREATE INDEX commits_of_pull ON pull_commits(pull_id);
 --
 -- Readings: nobody decides them, so none of these has an event. No word of a conversation, no path and no account's
 -- name is ever in here.
-CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, and behind a slash the number of its account,
-  name TEXT NOT NULL, used REAL NOT NULL,                     -- if that isn't the usual one. used: in percent
-  window_minutes INTEGER, full_again INTEGER, at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
+CREATE TABLE limit_readings(account TEXT NOT NULL,             -- the program, and the number here if not the usual sign-in
+  name TEXT NOT NULL, models TEXT NOT NULL, left_kind TEXT NOT NULL,
+  left_value ANY, left_of INTEGER, left_note TEXT,           -- a percentage or credits, whole requests or millionths of a dollar
+  window_minutes INTEGER, starts_anew INTEGER, holds TEXT NOT NULL, costs_money INTEGER NOT NULL,
+  at INTEGER NOT NULL, PRIMARY KEY(account, name, at)) STRICT, WITHOUT ROWID;
+CREATE INDEX latest_limits ON limit_readings(account, at);
+CREATE INDEX unanswered_limits ON limit_readings(left_note, account) WHERE left_note IS NOT NULL;
 -- Who checked something, and which issues were stuck. Whoever asks for it has to name the same three kinds.
 CREATE INDEX work_events ON events(kind) WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck');
 -- Whose an answer was is asked for each one, also long after the claim has ended.

@@ -14,15 +14,15 @@ const crew = (name: string, account: string | null): CrewView => ({
 const row = (id: string, more: Partial<IssueRow> = {}) => ({ id, flags: [], claim: null, ...more }) as unknown as IssueRow
 const has = (who: string) => ({ claim: { crew: who } }) as Partial<IssueRow>
 const limits: AccountLimits[] = [
-  { account: null, name: 'Claude', program: 'claude', family: 'Claude', known: null },
-  { account: 7, name: 'For work', program: 'claude', family: 'Claude', known: { at: 5, limits: [{ name: '5 hours', used: 35, full_again: 9, runs_out: null }] } },
-  { account: null, name: 'Gemini', program: 'antigravity', family: 'Gemini', known: null },
+  { can_ask: false, account: null, name: 'Claude', program: 'claude', family: 'Claude', known: null },
+  { can_ask: true, account: 7, name: 'For work', program: 'claude', family: 'Claude', known: { at: 5, allowances: [{ name: '5 hours', left: { percent: 65 }, models: 'all', window: 300, starts_anew: 9, holds: 'together', costs_money: false, runs_out: null }] } },
+  { can_ask: false, account: null, name: 'Gemini', program: 'antigravity', family: 'Gemini', known: null },
 ]
 
 test('an account that never said how full it is has no number, and no zero', () => {
   const [claude, work] = plansOf(limits, [crew('agent-a', 'For work'), crew('agent-b', null)], [row('TST-1', has('agent-a')), row('TST-2', has('agent-b')), row('TST-3')])
   expect(claude).toMatchObject({ agents: [], answer: { kind: 'cannot_ask' } })
-  expect(work?.answer).toEqual({ kind: 'limits', at: 5, limits: [{ name: '5 hours', used: 35, full_again: 9, runs_out: null, stops_all: null }] })
+  expect(work?.answer).toMatchObject({ kind: 'limits', at: 5, limits: [{ name: '5 hours', used: 35, full_again: 9, runs_out: null }] })
   expect(work?.agents).toEqual([{ name: 'agent-a', portrait: 'sheep-white' }])
   expect(work?.working).toEqual({ agents: ['agent-a'], issues: ['TST-1'] })
 })

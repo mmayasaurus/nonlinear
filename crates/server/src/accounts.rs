@@ -109,11 +109,11 @@ impl Asked {
         true
     }
 
-    /// Nobody asks any of them for as long as this is held, because an account goes. What they
-    /// said last is forgotten.
+    /// Nobody else asks while a plan is being read or an account goes. Only when an
+    /// account goes is the last answer forgotten.
     pub(crate) fn alone(
         &self,
-        which: WhichAccount,
+        which: impl Into<Option<WhichAccount>>,
         interrupted: impl Fn() -> bool,
     ) -> Option<Alone<'_>> {
         let until = Instant::now() + crate::chats::WAIT_FOR_PROGRAM;
@@ -132,7 +132,9 @@ impl Asked {
         if self.is_over() || interrupted() {
             return None;
         }
-        *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
+        if let Some(which) = which.into() {
+            *locked(&self.going) = Some((which, last.take().map(|(_, answer)| answer)));
+        }
         Some(Alone {
             of: self,
             _last: last,
@@ -164,7 +166,7 @@ impl Drop for Checking<'_> {
     }
 }
 
-/// An account goes, and nobody else is asked anything.
+/// An account goes or its plan is being read. Nobody else may move its folder.
 pub(crate) struct Alone<'a> {
     of: &'a Asked,
     _folders: RwLockWriteGuard<'a, ()>,
@@ -224,7 +226,14 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
     let runs = app.store.at_work_on()?;
     let all = accounts.into_iter().zip(programs);
     let answer = Accounts {
-        accounts: all.map(|one| view(one, &runs)).collect(),
+        accounts: all
+            .map(|one| {
+                let (allowances, _) = crate::usage::plan(app, &one.0)?;
+                let mut account = view(one, &runs);
+                account.allowances = allowances;
+                Ok::<_, CoreError>(account)
+            })
+            .collect::<Result<_, _>>()?,
         asked_at,
         usual: app.store.usual_sign_ins()?,
         going,
@@ -239,6 +248,7 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
     let its = runs.iter().filter(|(on, _)| *on == account.which());
     let its: Vec<AtWorkOn> = its.map(|(_, who)| who.clone()).collect();
     AccountView {
+        allowances: None,
         held: held_words(&its),
         sign_out_warning: crate::removed::sign_out_warning(account.which()),
         at_work: its,

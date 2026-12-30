@@ -146,15 +146,15 @@ pub use go_back::{
 pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
-pub use limits::{Reading, runs_out};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use moved::Moved;
 pub use nonlinear_wire::{
-    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
-    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
-    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
-    Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
+    AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
+    KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
+    NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
+    TokenDay, Tokens, Took, WorkDay, WorkStats, may_begin, room_for_time_left, runs_out,
 };
 pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,

@@ -133,7 +133,7 @@ fn what_nobody_asks_for_yet(place: &Place) {
         full_again: None,
     };
     store
-        .save_limits(AiProgram::Claude, None, &[limit])
+        .save_allowances(AiProgram::Claude, None, &[limit.into()])
         .unwrap();
 
     let owner = Ctx {

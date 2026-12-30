@@ -2,20 +2,21 @@
 //! and again for as long as the owner wants tokens counted.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use nonlinear_core::{
-    AccountLimits, CoreError, FilesRead, KnownLimits, Ms, Part, SessionFolder, Store, Tokens,
+    Account, AccountLimits, AiProgram, AllowanceLeft, CoreError, FilesRead, KnownAllowances, Ms,
+    NotKnownWhy, Part, SessionFolder, Store, Tokens,
 };
 use tokio::sync::Notify;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::door::{App, without_folder};
-use crate::programs::name_of;
+use crate::programs::{allowances, name_of};
 
 use super::tokens::{Counted, Source, how_many, read_session_files};
 
@@ -34,6 +35,9 @@ pub(crate) struct Counting {
     /// How many files there are, while they are read for the first time. 0: nobody knows.
     files: AtomicI64,
     wake: Notify,
+    plans: Notify,
+    // Even if the disk is full when a model answers, don't ask that program again.
+    stopped: Mutex<Vec<(AiProgram, Ms)>>,
 }
 
 impl Counting {
@@ -48,6 +52,7 @@ impl Counting {
     /// Ends a look, and there is no other one.
     pub(crate) fn stop(&self) {
         self.is_over.store(true, Ordering::SeqCst);
+        self.plans.notify_one();
         self.wake.notify_one();
     }
 
@@ -184,12 +189,48 @@ pub(crate) fn tokens(app: &App, days: Option<u32>) -> Result<Tokens, CoreError> 
     Ok(tokens)
 }
 
+/// Both pages show the same reason for every account of a program we stopped asking.
+pub(crate) fn plan(
+    app: &App,
+    account: &Account,
+) -> Result<(Option<KnownAllowances>, bool), CoreError> {
+    let unknown = |at, why| {
+        Some(KnownAllowances {
+            at,
+            allowances: allowances::unknown(why),
+        })
+    };
+    if account.own_key {
+        return Ok((unknown(app.store.now(), NotKnownWhy::NotTold), false));
+    }
+    let program = account.program;
+    let stopped = app
+        .counting
+        .stopped
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(p, _)| *p == program)
+        .map(|(_, at)| *at);
+    if let Some(at) = stopped.or(app.store.stopped_asking(program)?) {
+        return Ok((unknown(at, NotKnownWhy::UsedModel), false));
+    }
+    let known = app.store.known_allowances(program, account.id)?;
+    let can_ask =
+        !app.is_only_looked_at() && app.settings.places.as_ref().is_some_and(|p| p.has(program));
+    Ok((known, can_ask))
+}
+
 /// What the program of each account said last about its limits.
 pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
     let accounts = app.store.accounts()?.into_iter();
-    let one = |account: nonlinear_core::Account| {
-        let known: Option<KnownLimits> = app.store.known_limits(account.program, account.id)?;
+    if app.settings.places.is_some() && !app.is_only_looked_at() {
+        app.counting.plans.notify_one();
+    }
+    let one = |account: Account| {
+        let (known, can_ask) = plan(app, &account)?;
         Ok(AccountLimits {
+            can_ask,
             account: account.id,
             family: account.family().into(),
             name: account.label,
@@ -198,6 +239,84 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
         })
     };
     accounts.map(one).collect()
+}
+
+/// One reader for all windows. A request wakes it, but never waits for a program.
+pub(crate) async fn plans(app: Arc<App>) {
+    if app.settings.places.is_none() || app.is_only_looked_at() {
+        return;
+    }
+    while !app.counting.is_over() {
+        let page = timeout(Duration::from_secs(60), app.counting.plans.notified())
+            .await
+            .is_ok();
+        if app.counting.is_over() {
+            return;
+        }
+        let next = Arc::clone(&app);
+        if !matches!(
+            task::spawn_blocking(move || ask_plans(&next, page)).await,
+            Ok(Ok(()))
+        ) {
+            app.settings
+                .log
+                .line("Nonlinear couldn't check the AI plans. Look again in a few minutes.");
+        }
+    }
+}
+
+fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
+    let Some(places) = &app.settings.places else {
+        return Ok(());
+    };
+    let store = &app.store;
+    let on = if page {
+        Vec::new()
+    } else {
+        store.at_work_on()?
+    };
+    let check = store.before_pause();
+    for account in store.accounts()? {
+        if !page
+            && !on
+                .iter()
+                .any(|(which, who)| who.on_shift && *which == account.which())
+        {
+            continue;
+        }
+        if check().is_err() || app.asked.is_over() || !store.is_in_place() {
+            break;
+        }
+        let program = account.program;
+        let (known, can_ask) = plan(app, &account)?;
+        if !can_ask || known.is_some_and(|old| store.now() - old.at < 600_000) {
+            continue;
+        }
+        let Some(_alone) = app.asked.alone(None, || check().is_err()) else {
+            break;
+        };
+        if !store.accounts()?.contains(&account) {
+            continue;
+        }
+        let answer = allowances::ask(places, &account, store.now(), &app.asked.stop);
+        if answer
+            .iter()
+            .any(|a| a.left == AllowanceLeft::NotKnown(NotKnownWhy::UsedModel))
+        {
+            app.counting
+                .stopped
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((program, store.now()));
+            app.live.name(Part::Usage);
+        }
+        if check().is_err() {
+            break;
+        }
+        store.save_allowances(program, account.id, &answer)?;
+        app.live.name(Part::Usage);
+    }
+    Ok(())
 }
 
 /// The folders that are read once the owner wants tokens counted, each once, and only those that

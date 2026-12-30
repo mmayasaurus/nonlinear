@@ -117,7 +117,7 @@ test('what isn’t known says so: a limit over 100, one that began again, a pric
   await open(page, 'UsageLong')
   const [over, again] = [page.locator('.plan').nth(1).locator('.limit').first(), page.locator('.plan').nth(1).locator('.limit').nth(1)]
   await expect(over).toContainText('A limit that nobody knew before')
-  await expect(over).toContainText('104% used')
+  await expect(over).toContainText('Used up')
   await expect(over).toContainText('It didn’t say when it is full again')
   await expect(again).toContainText('Not known')
   await expect(again.locator('rect')).toHaveCount(0)

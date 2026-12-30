@@ -5,7 +5,7 @@ mod codex;
 mod follow;
 mod tokens;
 
-pub(crate) use follow::{Counting, folders, follow, limits, since, tokens};
+pub(crate) use follow::{Counting, folders, follow, limits, plan, plans, since, tokens};
 pub use tokens::{Counted, Source, read_session_files};
 
 use sha2::{Digest, Sha256};

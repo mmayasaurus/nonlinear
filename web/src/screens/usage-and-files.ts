@@ -1,3 +1,4 @@
+import type { Allowance } from '../wire/Allowance.ts'
 import type { Behind } from '../wire/Behind.ts'
 import type { Counts } from '../wire/Counts.ts'
 import type { FilesRead } from '../wire/FilesRead.ts'
@@ -7,8 +8,7 @@ import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { WorkDay } from '../wire/WorkDay.ts'
 
 // What "Usage and stats" and the files of an issue show. ./usage/from-server.ts makes it of what
-// the server says. Some of it no server says yet: how a program answers when it is asked about
-// its limits, and what the tokens would have cost.
+// the server says. The prices of tokens are not known yet.
 
 export type { Behind, Counts, WorkDay }
 
@@ -28,7 +28,8 @@ export interface Limit {
   /** As the program calls it, if Nonlinear has no words of its own for it. */
   name: string
   /** In percent. Can be more than 100. What is no number from 0 on is shown as "Not known". */
-  used: number
+  used: number | null
+  allowance?: Allowance
   /** When it begins again. Nothing if the program didn't say. */
   full_again: Ms | null
   /** When it is used up if it goes on like this. Only if that can be told. */
@@ -49,7 +50,7 @@ export interface LastKnown {
     every 10 minutes, so each answer has its own time. */
 export type PlanAnswer =
   | { kind: 'limits'; at: Ms; limits: Limit[] }
-  | { kind: 'no_answer'; at: Ms; last: LastKnown | null }
+  | { kind: 'no_answer'; at: Ms; last: LastKnown | null; reason?: string }
   /** It did answer, but in a form that Nonlinear doesn't know. `shows`: what a person types
       in the program itself to see it, such as `/usage`. */
   | { kind: 'odd'; at: Ms; shows: string | null; last: LastKnown | null }
@@ -59,7 +60,7 @@ export type PlanAnswer =
   | { kind: 'used_model'; at: Ms; shows: string | null; last: LastKnown | null }
   | { kind: 'paid_key' }
   /** There is no way to ask this program. */
-  | { kind: 'cannot_ask' }
+  | { kind: 'cannot_ask'; notTold?: boolean }
   /** It is asked for the first time just now. */
   | { kind: 'asking' }
 
@@ -79,6 +80,7 @@ export interface PlanAccount {
   /** From when it can be asked again, whatever it answered, also with a model. Before that a
       press would ask nothing, so the button says so. `null`: now. */
   ask_again_at: Ms | null
+  canAsk?: boolean
   answer: PlanAnswer
 }
 

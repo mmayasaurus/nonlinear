@@ -570,7 +570,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "is_there program_is_closed report report_after_retirement",
         ),
         // How much of a plan is used, and tokens by day.
-        ("limits.rs", "save_limits_in"),
+        ("limits.rs", "save_allowances_in"),
         (
             "tokens.rs",
             "save_tokens tokens_are_away tokens_are_only_in tokens_are_read",

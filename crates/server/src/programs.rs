@@ -4,6 +4,9 @@
 //! What they print can have an e-mail address or a part of a key in it. So nothing of that
 //! leaves this file: an answer is one of a few, and every word about it is Nonlinear's own.
 
+#[path = "usage/allowances.rs"]
+pub(crate) mod allowances;
+
 use std::collections::HashSet;
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -626,17 +629,39 @@ pub(crate) fn ask(
     patience: Duration,
     stop: &AtomicBool,
 ) -> Result<Said, NoAnswer> {
+    ask_until(command, patience, stop, Stdio::null(), |_, _| Ok(false))
+}
+
+/// A program that stays open for questions can be stopped as soon as it has answered.
+fn ask_until(
+    command: Command,
+    patience: Duration,
+    stop: &AtomicBool,
+    input: Stdio,
+    mut answered: impl FnMut(&mut Child, &[u8]) -> Result<bool, NoAnswer>,
+) -> Result<Said, NoAnswer> {
     let over = |until: Instant| Instant::now() >= until || stop.load(Ordering::SeqCst);
     let until = Instant::now() + patience;
     if over(until) {
         return Err(NoAnswer::Silent);
     }
-    let mut asked = Asked::start(command, Stdio::null())?;
+    let mut asked = Asked::start(command, input)?;
     let mut out = Heard::from(asked.program.stdout.take());
     let mut err = Heard::from(asked.program.stderr.take());
+    let mut heard = None;
     while !asked.has_ended() {
         out.hear();
         err.hear();
+        if heard != Some(out.text.len()) {
+            heard = Some(out.text.len());
+            if answered(&mut asked.program, &out.text)? {
+                return Ok(Said {
+                    code: Some(0),
+                    out: out.text(),
+                    err: String::new(),
+                });
+            }
+        }
         if over(until) {
             return Err(NoAnswer::Silent);
         }
