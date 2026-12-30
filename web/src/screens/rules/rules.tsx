@@ -1,15 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Icon } from '../../icons/icon.tsx'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
+import { useDragList } from '../../parts/drag.ts'
 import { Field } from '../../parts/field.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
@@ -124,6 +124,18 @@ export function Rules(props: RulesProps) {
   const [order, setOrder] = useState<readonly number[] | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const rules = order === null ? given : given.toSorted((a, b) => place(order, a.id) - place(order, b.id))
+  const named = rules.map(({ id }) => String(id)).join('\n')
+  const shownLines = useMemo(() => [{ id: 'rules', keys: named === '' ? [] : named.split('\n') }], [named])
+  /** Rules moved in this window, until `useLines` has seen the new order. */
+  const ownMove = useRef(new Set<string>())
+  const ownSave = useRef(new Set<string>())
+  useLines({ around: box, shown: shownLines, isOwn: (its) => ownMove.current.has(its) || ownSave.current.has(its) })
+  useLayoutEffect(() => {
+    ownMove.current.clear()
+  })
+  useLayoutEffect(() => {
+    ownSave.current.clear()
+  }, [named])
   const ruleOf = (its: string) => given.find(({ id }) => String(id) === its)
   const rule = ruleOf(key)
   const isGone = key !== NEW && rule === undefined
@@ -142,14 +154,14 @@ export function Rules(props: RulesProps) {
       setSaid(`The rule “${had.name.trim()}” is on.`)
     }
   }
-  /** Which dialog is open when an answer comes. */
+  /** Which dialog is open (and still showing the form) when an answer comes. */
   const openNow = useRef<string | null>(null)
   useLayoutEffect(() => {
-    openNow.current = isOpen ? key : null
+    openNow.current = isOpen && !isGone ? key : null
     return () => {
       openNow.current = null
     }
-  }, [isOpen, key])
+  }, [isOpen, key, isGone])
 
   const isOfRule = (name: string) => name === NEW || /^\d+$/.test(name) || name.startsWith(OTHER)
   const kept = useKept({
@@ -203,6 +215,9 @@ export function Rules(props: RulesProps) {
     const turnKey = madeIdNow === undefined ? its : String(madeIdNow)
     const toSave = madeIdNow === undefined ? now : { ...now, id: madeIdNow }
     let saved: number | undefined
+    const at = toSave.id === null ? -1 : rules.findIndex((one) => one.id === toSave.id)
+    const moves = toSave.id !== null && toSave.before !== null && rules[at + 1]?.id !== toSave.before
+    if (moves && toSave.id !== null) ownSave.current.add(String(toSave.id))
     // Until the server has it, also if nothing in it was changed.
     writing.writeOver(name, text, what.from ? textOf(what.from) : '')
     send(`save ${its}`, {
@@ -210,7 +225,12 @@ export function Rules(props: RulesProps) {
       // In a dialog that is closed nobody reads it.
       isSeen: () => openNow.current === its,
     }, async () => {
-      saved = await saveInTurn(about, turnKey, toSave, onSave)
+      try {
+        saved = await saveInTurn(about, turnKey, toSave, onSave)
+      } catch (why) {
+        if (moves && toSave.id !== null) ownSave.current.delete(String(toSave.id))
+        throw why
+      }
     }, () => {
       setSaid(`The rule “${now.name}” is on.`)
       if (name === NEW && saved !== undefined) {
@@ -238,12 +258,16 @@ export function Rules(props: RulesProps) {
   const turn = ({ id, name }: RuleView, on: boolean) => {
     if (off !== undefined) return
     setTurned((all) => ({ ...all, [id]: on }))
-    send(`turn ${String(id)}`, { no: `“${name}” wasn’t turned ${on ? 'on' : 'off'}.` }, () => onTurn(id, on), undefined, true)
+    send(`turn ${String(id)}`, {
+      no: `“${name}” wasn’t turned ${on ? 'on' : 'off'}.`,
+      isSeen: () => dragNow.current.rules.some((one) => one.id === id),
+    }, () => onTurn(id, on), undefined, true)
   }
   const move = (id: number, before: number | null) => {
     const others = rules.map((rule) => rule.id).filter((one) => one !== id)
     const at = before === null ? others.length : others.indexOf(before)
     const next = [...others.slice(0, at), id, ...others.slice(at)]
+    ownMove.current.add(String(id))
     setOrder(next)
     send('move', { no: `“${ruleOf(String(id))?.name ?? ''}” wasn’t moved.`, isOfItsOwn: true }, async () => {
       try {
@@ -254,11 +278,37 @@ export function Rules(props: RulesProps) {
       }
     }, undefined, true)
   }
-  const { dragAndDropHooks } = useDragAndDrop({
+  /** The rule currently held by a drag, with its name and neighbors right before it might vanish. */
+  const held = useRef<{ id: number; name: string; next: readonly number[] } | null>(null)
+  /** Latest list and connection state for a drag that ends during unmount cleanup. */
+  const dragNow = useRef({ rules, off })
+  /** A keyboard move that ended because the held rule went away (or dragging was turned off). */
+  const [stopped, setStopped] = useState<{ id: number; name: string; next: readonly number[] } | null>(null)
+  useLayoutEffect(() => {
+    dragNow.current = { rules, off }
+    const current = held.current && rules.find((one) => one.id === held.current?.id)
+    if (current) held.current = { id: current.id, name: current.name, next: neighborsOf(rules, current.id) }
+  })
+  useEffect(() => {
+    if (!stopped) return
+    const { rules: current } = dragNow.current
+    const still = current.some((one) => one.id === stopped.id)
+    const targetId = still ? stopped.id : (stopped.next.find((id) => current.some((one) => one.id === id)) ?? current[0]?.id)
+    const row = targetId === undefined ? null : box.current?.querySelector<HTMLElement>(`[data-rule="${String(targetId)}"]`)?.closest<HTMLElement>('[role="row"]')
+    ;(row ?? box.current?.querySelector<HTMLElement>('.rules-add'))?.focus()
+  }, [stopped])
+  const { dragAndDropHooks } = useDragList({
     // The hooks stay, or the list would forget where it is.
     isDisabled: off !== undefined,
     pointerDragSource: 'handle',
     getItems: (keys) => [...keys].map((id) => ({ 'nonlinear-rule': String(id) })),
+    onDragStart: ({ keys }) => {
+      const [id] = keys
+      const one = id === undefined ? undefined : rules.find((rule) => rule.id === Number(id))
+      if (!one) return
+      setSaid('')
+      held.current = { id: one.id, name: one.name, next: neighborsOf(rules, one.id) }
+    },
     onReorder: ({ keys, target }) => {
       const [id] = keys
       if (id === undefined || off !== undefined) return
@@ -266,6 +316,16 @@ export function Rules(props: RulesProps) {
       const at = others.findIndex((rule) => rule.id === target.key)
       const before = target.dropPosition === 'before' ? target.key : (others[at + 1]?.id ?? null)
       move(Number(id), before === null ? null : Number(before))
+    },
+    onDragEnd: (_event, wasCutShort) => {
+      const was = held.current
+      held.current = null
+      if (!was || !wasCutShort) return
+      const { rules: current, off: whyOff } = dragNow.current
+      const still = current.some((one) => one.id === was.id)
+      if (!still) setSaid(`The rule “${was.name}” isn’t there any more, so nothing was moved.`)
+      else if (whyOff !== undefined) setSaid(`${whyOff}, so nothing was moved.`)
+      setStopped(was)
     },
   })
   const { problem } = stateOf('move')
@@ -351,6 +411,13 @@ export function Rules(props: RulesProps) {
 
 /** Rules that came meanwhile stand at the end. */
 const place = (order: readonly number[], id: number) => (order.includes(id) ? order.indexOf(id) : order.length)
+
+/** Which rules come after this one if it goes: those below it, then those above it. */
+function neighborsOf(rules: readonly RuleView[], id: number): number[] {
+  const ids = rules.map((one) => one.id)
+  const i = ids.indexOf(id)
+  return i < 0 ? [] : [...ids.slice(i + 1), ...ids.slice(0, i).reverse()]
+}
 
 /** A change that was begun and isn't saved. */
 interface Begun {
@@ -449,13 +516,20 @@ function HandOns({ handOns, onHandOns, off, writing, onDrop }: Pick<RulesProps, 
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(HAND_ON)
   const box = useRef<HTMLDivElement>(null)
+  const hasDraft = useRef(false)
   const { draft, shown, write, save } = useWritten({
     name: HAND_ON, text: String(handOns), writing, isSending, off, isWhole: isCount,
     clean: (text) => text.trim(),
     onSave: (from, to, then) => {
-      send(HAND_ON, { no: 'How often an issue may be handed on wasn’t changed.' }, () => onHandOns(Number(to), Number(from)), then, true)
+      send(HAND_ON, {
+        no: 'How often an issue may be handed on wasn’t changed.',
+        isSeen: () => hasDraft.current,
+      }, () => onHandOns(Number(to), Number(from)), then, true)
     },
   })
+  useLayoutEffect(() => {
+    hasDraft.current = draft !== undefined
+  }, [draft])
   return (
     <div
       ref={box}

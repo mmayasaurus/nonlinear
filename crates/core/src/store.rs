@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,6 @@ use rusqlite::config::DbConfig;
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
-use rusqlite_migration::{M, Migrations};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -26,10 +25,11 @@ use crate::disk::{is_waited_for, wait_for_the_disk};
 use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
+use crate::table_files::{TableFile, bring_up_to_date};
 use crate::undo_rules::GONE;
 use crate::{
     Actor, CantUse, Clock, CoreError, Ctx, Found, Home, Limits, Moved, Ms, before_start, claims,
-    crew, files, guarded,
+    crew, files, guarded, put_back, shape,
 };
 
 pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(5000);
@@ -50,9 +50,9 @@ const LONG_LOG: i64 = 1000;
 const TEMPORARY: &str = "MEMORY";
 
 /// The upgrades, in order. The database's version is how many it has had.
-const MIGRATIONS: &[M] = &[
-    M::up(include_str!("migrations/0001_init.sql")),
-    M::up(include_str!("migrations/0002_chats.sql")),
+pub(crate) const MIGRATIONS: &[TableFile] = &[
+    TableFile::new(include_str!("migrations/0001_init.sql")),
+    TableFile::new(include_str!("migrations/0002_chats.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -98,6 +98,11 @@ pub struct Store {
     pub(crate) read: crate::brief::Read,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
+    /// A database with its own log can be put back by hand too. Ask the other
+    /// copies once, when the first chat starts, without writing at startup.
+    pub(crate) last_chat_in_copies: OnceLock<i64>,
+    /// Taken before reading which chat folders still have to go, never under the writer.
+    pub(crate) clearing_chats: Mutex<()>,
     /// Held by whoever saves such words, from before they are taken until they are saved or
     /// back. Always taken before the writer, and let go before anybody is told of a change.
     pub(crate) chat_saving: Mutex<()>,
@@ -208,22 +213,25 @@ impl Store {
         Store::open_with(home, clock, limits, MIGRATIONS)
     }
 
-    fn open_with(
+    pub(crate) fn open_with(
         mut home: Home,
         clock: Arc<dyn Clock>,
         limits: Limits,
-        migrations: &[M],
+        migrations: &[TableFile],
     ) -> Result<Store, CoreError> {
         let may_commit = Arc::new(AtomicBool::new(false));
         // Looked for only once, even if the rest is tried again. By then the first try
         // may have added to the log, and it would no longer be as it was found.
         let mut found = None;
         let unchanged = crate::backup_opened::before_opening(&home.dir);
+        let last_chat_in_copies = OnceLock::new();
         let open = || {
-            if found.is_none() {
-                found = Some(before_start::look(&home, migrations.len(), clock.now())?);
-            }
-            let mut writer = open_database(&home, migrations)?;
+            let found = match &mut found {
+                Some(found) => found,
+                None => found.insert(before_start::look(&home, migrations, clock.now())?),
+            };
+            let mut writer =
+                open_database(&home, migrations, clock.now(), &last_chat_in_copies, found)?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
@@ -254,6 +262,8 @@ impl Store {
             news: News::since(newest),
             read: crate::brief::Read::default(),
             chat_words: Mutex::default(),
+            last_chat_in_copies,
+            clearing_chats: Mutex::default(),
             chat_saving: Mutex::default(),
             found: found.unwrap_or_default(),
             told: AtomicBool::new(false),
@@ -721,6 +731,27 @@ impl Store {
         Ok(value)
     }
 
+    /// Runs `f` inside one `BEGIN IMMEDIATE` transaction without running `housekeeping`
+    /// first. Only for `go_back`, which must advance the restored database's numbers before
+    /// `claims::catch_up` can write a `clock.gap` event.
+    pub(crate) fn before_housekeeping<T>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let run = || {
+            let mut conn = self.to_save()?;
+            let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let shifts = RefCell::default();
+            let tx = Tx::new(&transaction, &SYSTEM, self.now(), self.limits, &shifts);
+            let value = f(&tx)?;
+            let news = self.commit(transaction, shifts.into_inner())?;
+            Ok((value, news))
+        };
+        let (value, news) = run().map_err(|e| name_folder(e, &self.home.dir))?;
+        self.news.tell(news);
+        Ok(value)
+    }
+
     /// The same as `without_history`, but for the telling, as `write_untold` is to `write`.
     pub(crate) fn without_history_untold<T>(
         &self,
@@ -813,6 +844,9 @@ impl Store {
                 *news = self.commit(outer, shifts.into_inner())?;
                 Ok(value)
             }
+            // Until the notice is saved, even the housekeeping would fill
+            // the empty log that is the only sign of a loss.
+            Err(error) if asked.op == "cut_off" && self.found.not_noted.is_some() => Err(error),
             Err(error) => {
                 // Drop what this request did and keep what came before it. After
                 // some errors SQLite has already dropped both. A failure here
@@ -901,10 +935,16 @@ fn lock(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
 }
 
 /// What has to happen before any change. Time asleep is made up for first, so
-/// that it can't end a claim.
+/// that it can't end a claim. While a freshly opened backup hasn't been settled yet,
+/// claims from that day aren't ended as "quiet": the restore ends them with its note.
+/// Claims taken on after the start still expire normally.
 fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
     claims::catch_up(tx)?;
-    claims::end_quiet(tx)
+    match put_back::skip_claims_through(tx.conn)? {
+        Some(None) => Ok(()),
+        Some(Some(through)) => claims::end_quiet_after(tx, through),
+        None => claims::end_quiet(tx),
+    }
 }
 
 fn earlier_reply(
@@ -930,7 +970,7 @@ fn earlier_reply(
             "That was done on {}. The answer is no longer kept. Look at what is there now.",
             crate::from_when(at, now)
         ))),
-        Some((true, Some(reply), _)) if reply == GONE.as_bytes() => Err(CoreError::Invalid(
+        Some((true, Some(reply), _)) if reply == GONE.as_bytes() => Err(CoreError::AlreadyDone(
             "That was done already, and it isn't done again. What was said about it then was \
              removed when the trash was emptied, so look at what is there now."
                 .into(),
@@ -1012,7 +1052,13 @@ pub(crate) fn newest_event(conn: &Connection) -> rusqlite::Result<i64> {
 /// takes it away then. If the start is refused, that may be a newer version's database,
 /// or not even the one that the log belongs to, and then the newest work would be gone
 /// for good.
-fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError> {
+fn open_database(
+    home: &Home,
+    migrations: &[TableFile],
+    now: Ms,
+    chats: &OnceLock<i64>,
+    found: &mut Found,
+) -> Result<Connection, CoreError> {
     let database = home.database()?;
     let mut how = OpenFlags::default();
     if let Err(why) = home.may_begin() {
@@ -1026,8 +1072,9 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     conn.busy_timeout(BUSY_TIMEOUT)?;
     fold_in_by_itself(&conn, false)?;
 
-    // Look before writing anything: a newer database is left exactly as it is.
-    let version = known_version(&conn, home, migrations.len())?;
+    // Look before writing anything: a newer database, or one of another shape, is left exactly
+    // as it is.
+    let version = known_version(&conn, home, migrations)?;
     if version == 0 {
         // Nonlinear gives it a number together with its first table.
         home.may_begin()?;
@@ -1039,7 +1086,12 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
     if version > 0 && version < migrations.len() {
         copy_aside(&conn, home, version)?;
     }
-    Migrations::from_slice(migrations).to_latest(&mut conn)?;
+    bring_up_to_date(&mut conn, migrations)?;
+    // One from before there was such a mark. Every other one has it by now.
+    shape::note(&conn, &shape::mark_after(migrations)?)?;
+    if version > 0 {
+        put_back::note(&mut conn, &home.dir, now, chats, found)?;
+    }
 
     let journal: String =
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
@@ -1063,20 +1115,37 @@ fn open_database(home: &Home, migrations: &[M]) -> Result<Connection, CoreError>
 }
 
 /// The version of the database, which is refused if it is newer than the newest that is
-/// known here.
+/// known here, or if there is something else in it than the steps up to there have made.
 pub(crate) fn known_version(
     conn: &Connection,
     home: &Home,
-    newest: usize,
+    steps: &[TableFile],
 ) -> Result<usize, CoreError> {
+    let other_shape = || {
+        CantUse::OtherShape.because(about_path(
+            "The database in the folder below isn't built the way this version of Nonlinear \
+             builds it, so Nonlinear doesn't start, and nothing was changed. A version from \
+             before the first release made it, or another program changed it. Start the \
+             Nonlinear that used it last, or put back a backup from before the change.",
+            &home.dir,
+        ))
+    };
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    let version = usize::try_from(version).unwrap_or(0);
-    if version > newest {
+    let Ok(version) = usize::try_from(version) else {
+        return Err(other_shape());
+    };
+    if version > steps.len() {
         return Err(CantUse::Newer.because(about_path(
             "The data in the folder below was saved by a newer version of Nonlinear. \
              Update Nonlinear to open it.",
             &home.dir,
         )));
+    }
+    if !shape::is_as_made(conn, version, steps)? {
+        if version == 0 {
+            home.may_begin()?;
+        }
+        return Err(other_shape());
     }
     Ok(version)
 }
@@ -1109,7 +1178,8 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
 }
 
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
-/// never written over.
+/// never written over. If one of them has the same in it, that one is enough: an upgrade that
+/// fails is tried again at every start, and would fill the disk.
 fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
     let mut copy = home.dir.join(format!("{BEFORE_UPGRADE}-{version}.db"));
@@ -1123,6 +1193,9 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     // A file left under the old temporary name may belong to somebody else.
     let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
     copy_database(conn, partial.path(), &home.dir)?;
+    if has_the_same(home, version, partial.path()).map_err(failed)? {
+        return Ok(());
+    }
     partial
         .persist_noclobber(&copy)
         .map_err(|error| failed(error.error))?;
@@ -1131,6 +1204,24 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
         crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }
     Ok(())
+}
+
+/// Whether one of the copies from before an upgrade from this version is the same as this new
+/// one, to the last byte.
+fn has_the_same(home: &Home, version: usize, new: &Path) -> io::Result<bool> {
+    let first = format!("{BEFORE_UPGRADE}-{version}.db");
+    let more = format!("{BEFORE_UPGRADE}-{version}-");
+    for entry in fs::read_dir(&home.dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let is_one = name
+            .to_str()
+            .is_some_and(|name| name == first || name.starts_with(&more) && name.ends_with(".db"));
+        if is_one && entry.file_type()?.is_file() && before_start::is_the_same(&entry.path(), new) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// How many such copies there are in a data folder. One that the owner made of a copy counts

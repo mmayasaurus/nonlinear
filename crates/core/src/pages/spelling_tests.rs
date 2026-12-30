@@ -131,6 +131,14 @@ fn the_letter_in_a_box_stays() {
 }
 
 #[test]
+fn a_changed_sign_inside_brackets_stays() {
+    let old = "- [/] one\n";
+    let changed = "- [!] one\n";
+    keeps(old, changed, changed);
+    keeps(old, "* [!] one\n", changed);
+}
+
+#[test]
 fn blanks_at_the_end_of_a_line_stay() {
     for old in ["---\n", "~~~\nwords\n~~~\n", "# Heading\n", "[a]: /here\n"] {
         let new = old.replacen('\n', "  \n", 1);
@@ -454,6 +462,12 @@ fn a_point_in_a_quote_keeps_the_quote() {
         "* a\n* b\n\n> * new\n> * c\n> * d\n",
         "- a\n- b\n\n> - new\n> - c\n> - d\n",
     );
+}
+
+#[test]
+fn a_new_point_doesnt_leave_two_kinds_of_number_in_one_list() {
+    let new = "1. a\n2. new\n3. b\n";
+    keeps("1) a\n2) b\n", new, new);
 }
 
 #[test]

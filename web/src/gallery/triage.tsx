@@ -153,6 +153,14 @@ function TriageNow({ from, isAsking: first = false, open: opened = null, teams =
     'labels-change': () => {
       change('TST-53', () => ({ labels: [3] }))
     },
+    'grouped-suggestion': () => {
+      change('TST-53', ({ suggestions }) => ({
+        suggestions: suggestions.map((one) => (one.id === 'label-4' ? { ...one, id: 'label-1', to: 1 } : one)),
+      }))
+    },
+    'grouped-label-comes': () => {
+      change('TST-53', () => ({ labels: [2] }))
+    },
     'open-away': () => {
       change('TST-53', () => ({ away: { until: later(today, { days: 5 }) } }))
     },

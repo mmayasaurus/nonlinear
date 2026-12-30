@@ -82,6 +82,16 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
     'rule-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== 2))
     },
+    'rule-moved': () => {
+      const its = latest.current.find(({ id }) => id === 3)
+      if (its) put(its, 2)
+    },
+    'last-rule-gone': () => {
+      setNow((all) => all.filter(({ id }) => id !== 4))
+    },
+    'all-rules-gone': () => {
+      setNow([])
+    },
     'rule-off': () => {
       setNow((all) => all.map((one) => (one.id === 2 ? { ...one, on: false } : one)))
     },
@@ -141,6 +151,8 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       }}
       onTurn={(id, on) =>
         store.ask(JSON.stringify({ turn: { id, on } }), () => {
+          const its = latest.current.find((one) => one.id === id)
+          if (!its) return 'This rule isn’t there any more.'
           setNow((all) => all.map((one) => (one.id === id ? { ...one, on, switched_off: null } : one)))
           return undefined
         })
@@ -282,22 +294,41 @@ function FormNow({ answers }: { answers: Answers }) {
   const [isCreating, setCreating] = useState(false)
   const [refused, setRefused] = useState<string>()
   const { store, isElsewhere, off } = useMade(() => undefined)
-  /** A question that somebody takes out of the form. */
-  const [without, setWithout] = useState<string>()
+  /** How somebody else changed the open form meanwhile. */
+  const [altered, setAltered] = useState<'question-gone' | 'some-of-gone' | 'some-of-fewer' | 'some-of-to-one' | 'one-of-fewer'>()
   useAgent({
     'question-gone': () => {
-      setWithout('What did you do just before?')
+      setAltered('question-gone')
     },
     'some-of-gone': () => {
-      setWithout('Who is it for?')
+      setAltered('some-of-gone')
+    },
+    'some-of-fewer': () => {
+      setAltered('some-of-fewer')
+    },
+    'some-of-to-one': () => {
+      setAltered('some-of-to-one')
+    },
+    'one-of-fewer': () => {
+      setAltered('one-of-fewer')
     },
     'some-of-back': () => {
-      setWithout(undefined)
+      setAltered(undefined)
     },
   })
   if (isElsewhere) return elsewhere
   const found = forms.find(({ id }) => id === draft.template)
-  const form = found && { ...found, asks: found.asks.filter(({ name }) => name !== without) }
+  const form = found && {
+    ...found,
+    asks: found.asks.flatMap((one): Ask[] => {
+      if (altered === 'question-gone' && one.name === 'What did you do just before?') return []
+      if (altered === 'some-of-gone' && one.name === 'Who is it for?') return []
+      if (altered === 'some-of-fewer' && one.name === 'Who is it for?') return [{ ...one, kind: { some_of: ['Me', 'My agents'] } }]
+      if (altered === 'some-of-to-one' && one.name === 'Who is it for?') return [{ ...one, kind: { one_of: ['Me', 'My agents'] } }]
+      if (altered === 'one-of-fewer' && one.name === 'Where was it?') return [{ ...one, kind: { one_of: ['List', 'An issue', 'Somewhere else'] } }]
+      return [one]
+    }),
+  }
   return (
     <div className="one-screen-alone">
       <Button onPress={() => { setOpen(true) }}>Open the form</Button>

@@ -2,10 +2,9 @@ import { useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { useDragAndDrop, type DragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Grip, StatusMark } from '../../icons/marks.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
-import '../../parts/after-drag.ts'
+import { useDragList } from '../../parts/drag.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
@@ -36,7 +35,7 @@ export interface Dragging {
 /** For each list of the calendar: its issues can be dragged. */
 export function useDragging(rows: readonly IssueRow[], { onTake, onEnd, countOf, off }: Dragging, idOf: (key: string) => string = (key) => key) {
   const idsOf = (keys: Iterable<string | number>) => [...keys].map((key) => idOf(String(key)))
-  const { dragAndDropHooks }: DragAndDrop = useDragAndDrop({
+  const { dragAndDropHooks } = useDragList({
     isDisabled: off,
     getItems: (keys) => idsOf(keys).map((id) => ({ [KIND]: id, 'text/plain': id })),
     getAllowedDropOperations: () => ['move'],
@@ -55,11 +54,7 @@ export function useDragging(rows: readonly IssueRow[], { onTake, onEnd, countOf,
       onTake(idsOf(keys))
     },
     onDragEnd: () => {
-      // The line that the keyboard holds went away. React Aria tells of an end then, but goes on by
-      // itself: it takes every key, and most of the page is locked, until somebody presses Esc. It
-      // has no other way to end it. Its real end comes here at once, and that one counts.
-      if (dragAndDropHooks.isVirtualDragging?.()) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-      else onEnd()
+      onEnd()
     },
   })
   return dragAndDropHooks

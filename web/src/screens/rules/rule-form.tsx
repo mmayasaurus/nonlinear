@@ -277,20 +277,27 @@ function effectMenu({ given, draft, set, kind }: OneProps & { kind: EffectKind }
   const at = draft.then.findIndex((effect) => kindOf(effect)?.kind === kind)
   const now = draft.then[at]
   const choices = effectChoices(kind, given)
-  const children = (
-    <MenuSection
-      label={effects[kind].name}
-      value={(now && kindOf(now)?.id) ?? null}
-      onChange={(id) => {
-        const choice = choices.find((one) => one.id === id)
-        if (!choice) return
-        const effect: Effect = effectOf(kind, choice)
-        set({ then: at < 0 ? [...draft.then, effect] : draft.then.map((one, i) => (i === at ? effect : one)) })
-      }}
-    >
-      {choices.map(({ id, name, icon }) => <MenuItem key={id} id={id} text={name} icon={icon}>{name}</MenuItem>)}
-    </MenuSection>
-  )
+  const value = (now && kindOf(now)?.id) ?? null
+  const groups = [...new Set(choices.map(({ group }) => group))]
+  const pick = (id: string) => {
+    const choice = choices.find((one) => one.id === id)
+    if (!choice) return
+    const effect: Effect = effectOf(kind, choice)
+    set({ then: at < 0 ? [...draft.then, effect] : draft.then.map((one, i) => (i === at ? effect : one)) })
+  }
+  const children = groups.map((group) => {
+    const its = choices.filter((choice) => choice.group === group)
+    return (
+      <MenuSection
+        key={group === undefined ? '' : `group ${group}`}
+        {...(group === undefined ? { label: effects[kind].name } : { title: group })}
+        value={its.some((choice) => choice.id === value) ? value : null}
+        onChange={pick}
+      >
+        {its.map(({ id, name, icon }) => <MenuItem key={id} id={id} text={name} icon={icon}>{name}</MenuItem>)}
+      </MenuSection>
+    )
+  })
   return { width: 246, ...(choices.length >= MANY && { search: `Find: ${effects[kind].name.toLowerCase()}` }), children }
 }
 

@@ -96,6 +96,30 @@ test('an answer whose question is gone, or has other answers now, is found', () 
   expect(outOfPlace({ ...draft, template: 8 }, asks)).toEqual([])
 })
 
+test('a choice that isn’t offered any more stays out of place even when other chosen options still fit', () => {
+  const who = ask('Who is it for?', false, { some_of: ['Me', 'My agents'] })
+  const draft = form(7, { template: 7, answers: { 'Who is it for?': ['Me', 'People outside'] } })
+  expect(outOfPlace(draft, [who])).toEqual([{ name: 'Who is it for?', text: 'People outside' }])
+  expect(answersTo([who], draft.answers[0]?.answers ?? {})).toEqual({ 'Who is it for?': ['Me'] })
+  // Submitting only removes what went out, leaving the unoffered choice in the draft.
+  expect(draftLeft(draft, { answers: { 'Who is it for?': ['Me'] }, files: [] })).toEqual(
+    form(7, { template: 7, answers: { 'Who is it for?': ['People outside'] } }),
+  )
+})
+
+test('a question that had several choices and has only one now keeps what doesn’t fit', () => {
+  const who = ask('Who is it for?', true, { one_of: ['Me', 'My agents'] })
+  // One fits and one isn't offered any more: the fitting one stays chosen, the other stays out of place.
+  const partial = form(7, { template: 7, answers: { 'Who is it for?': ['Me', 'People outside'] } })
+  expect(answersTo([who], partial.answers[0]?.answers ?? {})).toEqual({ 'Who is it for?': 'Me' })
+  expect(outOfPlace(partial, [who])).toEqual([{ name: 'Who is it for?', text: 'People outside' }])
+  // Two fit, so neither can be silently chosen over the other: both stay out of place.
+  const both = form(7, { template: 7, answers: { 'Who is it for?': ['Me', 'My agents'] } })
+  expect(answersTo([who], both.answers[0]?.answers ?? {})).toEqual({})
+  expect(missingIn([who], both.answers[0]?.answers ?? {})).toEqual([who])
+  expect(outOfPlace(both, [who])).toEqual([{ name: 'Who is it for?', text: 'Me\nMy agents' }])
+})
+
 test('beside its name stands who gets it, or how much is in it', () => {
   const template = (body: TemplateView['body'], default_for: TemplateView['default_for'] = 'nobody'): TemplateView => ({ id: 1, name: 'One', body, default_for, used: 0 })
   expect(besideName(template({ issue: emptyShape }, 'agents'))).toBe('Your agents')

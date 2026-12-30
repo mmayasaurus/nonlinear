@@ -14,7 +14,11 @@ title: string,
 /**
  * Who put it there, as in `HistoryLine::by`, and when.
  */
-by: string, at: number, holds: Holds, 
+by: string, at: number, 
+/**
+ * The number of the line in the history that says so, for `ShownInTrash`.
+ */
+event: number, holds: Holds, 
 /**
  * The ID of the issue that a comment or a file is on.
  */

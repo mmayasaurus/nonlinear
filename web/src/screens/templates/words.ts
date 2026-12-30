@@ -1,4 +1,3 @@
-import type { LabelView } from '../../wire/LabelView.ts'
 import type { Answers, Ask, DefaultFor, FormDraft, IssueShape, TemplateView } from './made-of.ts'
 
 /** A piece of a text. `isHole`: it stands in square brackets, and is filled in each time. */
@@ -47,9 +46,6 @@ export function partsOf(titles: readonly string[], before: readonly IssueShape[]
   return { parts, gone: left }
 }
 
-/** A label as a template keeps it. */
-export const labelName = ({ name, group }: Pick<LabelView, 'name' | 'group'>) => (group === null ? name : `${group} › ${name}`)
-
 const count = (many: number, one: string) => `${String(many)} ${many === 1 ? one : `${one}s`}`
 
 const whose: Record<DefaultFor, string> = { nobody: '', owner: 'You', agents: 'Your agents', both: 'You and your agents' }
@@ -75,17 +71,68 @@ export const usedSays = (used: number) => (used === 0 ? 'Not used yet' : used ==
 
 export const questionsOf = (asks: readonly Ask[]) => asks.filter(({ kind }) => kind !== 'only_text')
 
+type AnswerValue = string | readonly string[]
+type FormEntry = FormDraft['answers'][number]
+
+const asList = (value: AnswerValue | undefined): readonly string[] =>
+  value === undefined ? [] : typeof value === 'string' ? (value.trim() === '' ? [] : [value]) : value.filter((one) => one.trim() !== '')
+
+const isAnswer = (answer: AnswerValue) => (typeof answer === 'string' ? answer.trim() !== '' : answer.length > 0)
+const keptKey = (answer: AnswerValue) => JSON.stringify(typeof answer === 'string' ? answer.trim() : answer)
+
+function mergeValues(first: AnswerValue | undefined, second: AnswerValue | undefined): AnswerValue | undefined {
+  if (first === undefined) return second
+  if (second === undefined) return first
+  const all = [...new Set([...asList(first), ...asList(second)])]
+  if (all.length === 0) return undefined
+  if (typeof first === 'string' && typeof second === 'string' && all.length === 1) return all[0]
+  return all
+}
+
+/** What of an answer has no place in `ask` (or all of it if `ask` is gone). */
+function lostIn(ask: Pick<Ask, 'name' | 'kind'> | undefined, answer: AnswerValue | undefined): AnswerValue | undefined {
+  if (answer === undefined) return undefined
+  if (typeof answer === 'string') {
+    if (answer.trim() === '') return undefined
+    if (!ask) return answer
+    return answerTo(ask, { [ask.name]: answer }) === undefined ? answer : undefined
+  }
+  const items = answer.filter((one) => one.trim() !== '')
+  if (items.length === 0) return undefined
+  if (!ask) return items
+  const valid = answerTo(ask, { [ask.name]: items })
+  if (valid === undefined) return items
+  const shown = typeof valid === 'string' ? [valid] : valid
+  const rest = items.filter((one) => !shown.includes(one))
+  return rest.length > 0 ? rest : undefined
+}
+
+function entryWith(draft: FormDraft, template: number, update: (entry: FormEntry) => FormEntry): FormDraft {
+  const before = draft.answers.find((one) => one.template === template) ?? { template, answers: {} }
+  const next = update(before)
+  const keptEntries = Object.entries(next.kept ?? {}).filter(([, value]) => isAnswer(value))
+  const cleaned: FormEntry = keptEntries.length > 0
+    ? { template, answers: next.answers, kept: Object.fromEntries(keptEntries) }
+    : { template, answers: next.answers }
+  return { ...draft, answers: [...draft.answers.filter((one) => one.template !== template), cleaned] }
+}
+
 /** What was answered to a question, as far as it is one of its answers. A draft can have one of
     another form that asks the same with other choices. It stays there, and isn't one here. */
-export function answerTo({ name, kind }: Pick<Ask, 'name' | 'kind'>, answers: Answers): string | readonly string[] | undefined {
+export function answerTo({ name, kind }: Pick<Ask, 'name' | 'kind'>, answers: Answers): AnswerValue | undefined {
   const answer = answers[name]
   if (answer === undefined || kind === 'only_text') return undefined
   if (typeof kind === 'object' && 'some_of' in kind) {
     const some = typeof answer === 'string' ? [] : answer.filter((one) => kind.some_of.includes(one))
     return some.length > 0 ? some : undefined
   }
+  if (typeof kind === 'object') {
+    if (typeof answer === 'string') return kind.one_of.includes(answer) ? answer : undefined
+    // From a question that had several choices and has only one now: if only one fits, it stays chosen.
+    const fits = answer.filter((one) => kind.one_of.includes(one))
+    return fits.length === 1 ? fits[0] : undefined
+  }
   if (typeof answer !== 'string' || answer.trim() === '') return undefined
-  if (typeof kind === 'object' && !kind.one_of.includes(answer)) return undefined
   if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(answer)) return undefined
   return answer
 }
@@ -114,35 +161,127 @@ export function answersIn({ template, answers: all }: Pick<FormDraft, 'template'
 }
 
 /** The draft with this answer in the named form (by default the one that is open), and nowhere else. */
-export function withAnswer(draft: FormDraft, name: string, answer: string | readonly string[], template = draft.template): FormDraft {
-  const own = draft.answers.find((one) => one.template === template)?.answers ?? {}
-  return { ...draft, answers: [...draft.answers.filter((one) => one.template !== template), { template, answers: { ...own, [name]: answer } }] }
+export function withAnswer(draft: FormDraft, name: string, answer: AnswerValue, template = draft.template): FormDraft {
+  return entryWith(draft, template, (one) => ({ ...one, answers: { ...one.answers, [name]: answer } }))
+}
+
+/** Sets an answer to `ask` in the open form without dropping choices that aren't offered any more. */
+export function setAnswer(draft: FormDraft, ask: Pick<Ask, 'name' | 'kind'>, answer: AnswerValue): FormDraft {
+  return entryWith(draft, draft.template, (one) => {
+    const { [ask.name]: before } = one.answers
+    if (typeof ask.kind === 'object' && 'some_of' in ask.kind && typeof answer !== 'string' && before !== undefined && typeof before !== 'string') {
+      const offered = ask.kind.some_of
+      const merged = [
+        ...before.filter((item) => !offered.includes(item) || answer.includes(item)),
+        ...answer.filter((item) => !before.includes(item)),
+      ]
+      return { ...one, answers: { ...one.answers, [ask.name]: merged } }
+    }
+    const displaced = lostIn(ask, before)
+    const keptValue = mergeValues(one.kept?.[ask.name], displaced)
+    return {
+      ...one,
+      answers: { ...one.answers, [ask.name]: answer },
+      ...(keptValue !== undefined && { kept: { ...one.kept, [ask.name]: keptValue } }),
+    }
+  })
+}
+
+/** What was answered in this form and has no place in it any more, with its original shape. */
+export function lostAnswers({ template, answers: all }: Pick<FormDraft, 'template' | 'answers'>, asks: readonly Ask[]): { name: string; value: AnswerValue }[] {
+  const entry = all.find((one) => one.template === template)
+  if (!entry) return []
+  const own = entry.answers
+  const saved = entry.kept ?? {}
+  const names = new Set([...Object.keys(own), ...Object.keys(saved)])
+  return [...names].flatMap((name) => {
+    const ask = asks.find((one) => one.name === name)
+    const shown = asList(ask ? answerTo(ask, own) : undefined)
+    const fromOwn = lostIn(ask, own[name])
+    const earlier = saved[name]
+    const fromKept = earlier === undefined
+      ? undefined
+      : typeof earlier === 'string'
+        ? (earlier.trim() === '' || shown.includes(earlier) ? undefined : earlier)
+        : (() => {
+            const rest = earlier.filter((one) => one.trim() !== '' && !shown.includes(one))
+            return rest.length > 0 ? rest : undefined
+          })()
+    const value = mergeValues(fromKept, fromOwn)
+    return value === undefined ? [] : [{ name, value }]
+  })
 }
 
 /** What was answered in this form and has no place in it any more: somebody took the question out
     of it, or it has other answers now. */
-export function outOfPlace({ template, answers: all }: Pick<FormDraft, 'template' | 'answers'>, asks: readonly Ask[]): { name: string; text: string }[] {
-  const own = all.find((one) => one.template === template)?.answers ?? {}
-  return Object.entries(own).flatMap(([name, answer]) => {
-    const ask = asks.find((one) => one.name === name)
-    const text = typeof answer === 'string' ? answer : answer.join('\n')
-    return text.trim() === '' || (ask && answerTo(ask, own) !== undefined) ? [] : [{ name, text }]
+export function outOfPlace(draft: Pick<FormDraft, 'template' | 'answers'>, asks: readonly Ask[]): { name: string; text: string }[] {
+  return lostAnswers(draft, asks).map(({ name, value }) => ({ name, text: typeof value === 'string' ? value : value.join('\n') }))
+}
+
+/** Drops only the out-of-place part of one answer, keeping any choices that still fit. */
+export function withoutOutOfPlace(draft: FormDraft, asks: readonly Ask[], name: string, template = draft.template): FormDraft {
+  return entryWith(draft, template, (one) => {
+    const ask = template === draft.template ? asks.find((each) => each.name === name) : undefined
+    const { [name]: current } = one.answers
+    const valid = ask ? answerTo(ask, one.answers) : undefined
+    const nextAnswer: AnswerValue = valid === undefined
+      ? ''
+      : current !== undefined && typeof current !== 'string'
+        ? current.filter((item) => (typeof valid === 'string' ? item === valid : valid.includes(item)))
+        : valid
+    const restKept = Object.fromEntries(Object.entries(one.kept ?? {}).filter(([key]) => key !== name))
+    return { ...one, answers: { ...one.answers, [name]: nextAnswer }, kept: restKept }
   })
 }
 
-const isAnswer = (answer: string | readonly string[]) => (typeof answer === 'string' ? answer.trim() !== '' : answer.length > 0)
-const kept = (answer: string | readonly string[]) => JSON.stringify(typeof answer === 'string' ? answer.trim() : answer)
+/** Restores a thrown-away answer into `template` without discarding what was chosen since. */
+export function restoreOutOfPlace(draft: FormDraft, template: number, name: string, value: AnswerValue, asks: readonly Ask[] = []): FormDraft {
+  return entryWith(draft, template, (one) => {
+    const { [name]: current } = one.answers
+    const ask = template === draft.template ? asks.find((each) => each.name === name) : undefined
+    // If all of `current` was already out of place on the open form, `useThrowAway` merged it into `value`.
+    if (current === undefined || !isAnswer(current) || (template === draft.template && (!ask || answerTo(ask, one.answers) === undefined) && one.kept?.[name] === undefined)) {
+      return { ...one, answers: { ...one.answers, [name]: value } }
+    }
+    if (typeof current !== 'string' && typeof value !== 'string') {
+      return { ...one, answers: { ...one.answers, [name]: [...new Set([...value, ...current])] } }
+    }
+    const keptValue = mergeValues(value, one.kept?.[name])
+    return { ...one, ...(keptValue !== undefined && { kept: { ...one.kept, [name]: keptValue } }) }
+  })
+}
+
+/** What stays of one answer after `went` was filed. */
+function answerLeft(answer: AnswerValue, went: AnswerValue | undefined): AnswerValue | undefined {
+  if (!isAnswer(answer)) return undefined
+  if (went === undefined) return answer
+  if (typeof answer !== 'string') {
+    const sentItems = typeof went === 'string' ? [went] : went
+    const rest = answer.filter((one) => !sentItems.includes(one))
+    return rest.length > 0 ? rest : undefined
+  }
+  return keptKey(went) === keptKey(answer) ? undefined : answer
+}
 
 /** What a draft is once an issue was made with it: `putAway` for a form. What went out goes, and
     all else stays, such as the words of another form and what was written on. `null`: nothing is
     left. Do it to the draft as it is when the server has answered. */
 export function draftLeft(now: FormDraft, sent: { answers: Answers; files: FormDraft['files'] }): FormDraft | null {
-  const answers = now.answers.flatMap(({ template, answers: its }) => {
-    const left = Object.entries(its).filter(([name, answer]) => {
-      const { [name]: went } = sent.answers
-      return isAnswer(answer) && (went === undefined || kept(went) !== kept(answer))
-    })
-    return left.length === 0 ? [] : [{ template, answers: Object.fromEntries(left) }]
+  const answers = now.answers.flatMap(({ template, answers: its, kept: saved }) => {
+    const promoted: Record<string, AnswerValue> = {}
+    for (const [name, answer] of Object.entries(its)) {
+      const rest = answerLeft(answer, sent.answers[name])
+      if (rest !== undefined) promoted[name] = rest
+    }
+    const remainingKept: [string, AnswerValue][] = []
+    for (const [name, answer] of Object.entries(saved ?? {})) {
+      const rest = answerLeft(answer, sent.answers[name])
+      if (rest === undefined) continue
+      if (promoted[name] === undefined) promoted[name] = rest
+      else remainingKept.push([name, rest])
+    }
+    if (Object.keys(promoted).length === 0 && remainingKept.length === 0) return []
+    return [{ template, answers: promoted, ...(remainingKept.length > 0 && { kept: Object.fromEntries(remainingKept) }) }]
   })
   const files = now.files.filter(({ sha, name }) => !sent.files.some((one) => one.sha === sha && one.name === name))
   const last = answers.at(-1)
