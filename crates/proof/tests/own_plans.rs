@@ -806,10 +806,10 @@ fn all_of_the_plans() {
     let board = Board::new();
     let listed = board.runs(&["--projects"]);
     assert_eq!(listed.code, Some(0), "{listed:?}");
-    // Each has its name, its goal and how many issues it has, with an empty line behind.
+    // Each has its name and its goal, with an empty line behind.
     let mut projects = 0;
     for one in listed.out.trim().split("\n\n") {
-        let [name, goal, _] = one.lines().collect::<Vec<_>>()[..] else {
+        let [name, goal] = one.lines().collect::<Vec<_>>()[..] else {
             panic!("a project in another form: {one}");
         };
         board.adds_project(name, goal);
