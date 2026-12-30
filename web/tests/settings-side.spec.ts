@@ -93,7 +93,7 @@ test('split areas render three groups and the cross-area link from data', async 
   await page.setViewportSize({ width: 1440, height: 900 })
   await openGallery(page, { view: 'prefs' })
   const prefs = nav(page, 'Preferences')
-  await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people'])
+  await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people', /^On shift now/])
   const toCrew = prefs.getByRole('link', { name: 'Crew and accounts', exact: true })
   await expect(toCrew).toBeVisible()
   await toCrew.click()
