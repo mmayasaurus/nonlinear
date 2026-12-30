@@ -476,26 +476,19 @@ impl Keeper {
         }
     }
 
-    /// Whether it is there. Not yet is no error: that is only another program in its place.
-    /// Asking needs no key, so none goes along.
+    /// Whether it is there. A program that is still loading is asked again.
     /// `unknown`: since when somebody answers and nobody can say who.
     fn answers(&self, unknown: &mut Option<Instant>) -> Result<bool, String> {
         let ready = self.engine.ours().map_or("/", Started::ready);
-        let anybody = Reach {
-            key: None,
-            only: None,
-            ..self.run.reach.clone()
-        };
-        if !matches!(reach::look(&anybody, ready, PATIENCE), Some((200, _))) {
-            return Ok(false);
-        }
         let port = match &self.run.reach.door {
             Door::Here(at) => at.port().to_string(),
             Door::Socket(_) => String::new(),
         };
         // In between, what the program prints is read.
-        match reach::proves(&self.run.reach, SAYS_WHO / 6, || self.is_to_end()) {
-            Ok(()) => Ok(true),
+        match reach::ready(&self.run.reach, ready, SAYS_WHO / 6, PATIENCE, || {
+            self.is_to_end()
+        }) {
+            Ok(is_ready) => Ok(is_ready),
             Err(NoReach::NotSaid) => {
                 let since = unknown.get_or_insert_with(Instant::now);
                 if since.elapsed() < SAYS_WHO {

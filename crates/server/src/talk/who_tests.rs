@@ -112,14 +112,18 @@ fn linux_has_a_table_and_the_open_files_of_each_process() {
         fs::write(at(&format!("{pid}/stat")), about).unwrap();
         symlink(link, at(&format!("{pid}/fd/3"))).unwrap();
     }
-    let table = |theirs_has: u32| {
-        let rows = row(ours, theirs, 11) + &row(theirs, ours, theirs_has);
+    let table = |theirs_has: &str| {
+        let rows = row(ours, theirs, 11) + theirs_has;
         fs::write(at("net/tcp"), format!("  sl  local_address\n{rows}")).unwrap();
         in_proc(proc.path(), ours, theirs)
     };
-    assert_eq!(table(12), Some(vec![Has { pid: 8, parent: 6 }]));
+    let open = row(theirs, ours, 12);
+    let old = row(theirs, ours, 0).replace(" 01 ", " 06 ");
+    for rows in [format!("{old}{open}"), format!("{open}{old}"), open] {
+        assert_eq!(table(&rows), Some(vec![Has { pid: 8, parent: 6 }]));
+    }
     // Nobody has taken it yet.
-    assert_eq!(table(0), Some(vec![]));
+    assert_eq!(table(&row(theirs, ours, 0)), Some(vec![]));
     assert_eq!(in_proc(&at("nowhere"), ours, theirs), None);
     if cfg!(target_endian = "little") {
         assert_eq!(in_hex(theirs), "0100007F:1F90");

@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { callName, takesItsTime } from './calls.ts'
+import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
 import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
@@ -179,8 +179,8 @@ const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state =
 /** Since when it waits for Nonlinear: since it was sent, or since it could have been. */
 const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ? sentAt : since)
 
-// A dialog can wait for the owner for as long as it takes.
-const waitsForOwner = (one: Waiting) => one.state === 'sending' && takesItsTime(one.op)
+// A slow answer may just mean the Mac is waiting for the owner.
+const waitsForOwner = (one: Waiting) => one.state === 'sending' && dialogFor(one.op) !== undefined
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'

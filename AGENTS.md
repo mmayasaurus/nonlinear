@@ -334,9 +334,9 @@ what is different.
 - What a page may name is a number, a setting of the server's own list, and the owner's words. A
   file or folder is chosen in the Mac's own window (`MacPick`), for the program whose number goes
   along, and its path stays in the server.
-- **Nothing goes to a port before it is known who has the other end.** `reach.rs` opens the
-  connection, asks `who.rs`, and only then sends the key and the words. A socket file in a folder of
-  our own is better, wherever an engine has one.
+- **Before sending a request to a model at a port on this Mac, check who took the connection.**
+  `reach.rs` asks `who.rs` on each connection, even before asking whether the model is ready.
+  A socket file in a folder of our own is better, wherever an engine has one.
 - **No test listens at an address that other computers can reach,** only at 127.0.0.1 or ::1. The
   Mac's firewall asks the owner otherwise, and the test waits for that.
 - What opens something (the internet, a port, a page, a file by its path) and any option that nobody

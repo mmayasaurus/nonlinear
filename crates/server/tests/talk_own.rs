@@ -20,8 +20,8 @@ use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{MacEngine, MacModel, ModelAt, NewMacModel};
 use nonlinear_server::talk::Splash;
 use nonlinear_server::talk::engine::{
-    Doing, Door, Engine, EngineCan, EngineError, EngineLook, EngineModel, Opens, Reach, Script,
-    StartLine, Started, where_line,
+    Begun, Doing, Door, Engine, EngineCan, EngineError, EngineLook, EngineModel, Opens, Reach,
+    Script, StartLine, Started, where_line,
 };
 use nonlinear_server::talk::forms::Form;
 use nonlinear_server::{Answers, Places};
@@ -86,7 +86,7 @@ impl Engine for Another {
         Ok(Reach {
             door: Door::at([127, 0, 0, 1].into(), port),
             key: None,
-            only: None,
+            only: Some(Arc::new(Begun::here())),
         })
     }
     fn runs(&self, _: &MacModel) -> RunsWhere {

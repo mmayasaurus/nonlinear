@@ -4,6 +4,7 @@
 //! `hyper` comes with axum. Its page about `client::conn::http1` says that whoever drops the
 //! connection ends what was asked, which is how an answer is stopped.
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -60,14 +61,19 @@ pub async fn send(
             over(stream, "localhost".into(), reach, method, path, body).await
         }
         Door::Here(to) => {
-            let stream = TcpStream::connect(to).await;
-            let stream = stream.map_err(|_| NoReach::NotThere)?;
-            if let Some(program) = &reach.only {
-                is_at_the_other_end(&stream, program, SAYS_WHO).await?;
-            }
+            let stream = at_port(reach, to, SAYS_WHO).await?;
             over(stream, to.to_string(), reach, method, path, body).await
         }
     }
+}
+
+async fn at_port(reach: &Reach, to: &SocketAddr, patience: Duration) -> Result<TcpStream, NoReach> {
+    let program = reach.only.as_ref().ok_or(NoReach::NotSaid)?;
+    let stream = TcpStream::connect(to)
+        .await
+        .map_err(|_| NoReach::NotThere)?;
+    is_at_the_other_end(&stream, program, patience).await?;
+    Ok(stream)
 }
 
 /// Waits until somebody has taken this connection, and only comes back well if that is this
@@ -107,18 +113,30 @@ async fn is_at_the_other_end(
     }
 }
 
-/// Whether the right program is behind a door, without a word to it. A door that is a socket
-/// file says so by itself.
-pub fn proves(reach: &Reach, patience: Duration, stop: impl Fn() -> bool) -> Result<(), NoReach> {
-    let (Door::Here(to), Some(program)) = (&reach.door, &reach.only) else {
-        return Ok(());
+/// Ask on the very connection that was checked. The readiness check needs no key.
+pub fn ready(
+    reach: &Reach,
+    path: &str,
+    proof: Duration,
+    patience: Duration,
+    stop: impl Fn() -> bool,
+) -> Result<bool, NoReach> {
+    let check = Reach {
+        key: None,
+        ..reach.clone()
+    };
+    let Door::Here(to) = &check.door else {
+        return Ok(matches!(look(&check, path, patience), Some((200, _))));
     };
     let runtime = runtime().map_err(|_| NoReach::BrokeOff)?;
     let is = runtime.block_on(async {
-        let proof = async {
-            let stream = TcpStream::connect(to).await;
-            let stream = stream.map_err(|_| NoReach::NotThere)?;
-            is_at_the_other_end(&stream, program, patience).await
+        let ask = async {
+            let stream = at_port(&check, to, proof).await?;
+            let answer = over(stream, to.to_string(), &check, Method::GET, path, None);
+            let answer = tokio::time::timeout(patience, answer)
+                .await
+                .map_err(|_| NoReach::BrokeOff)??;
+            Ok(answer.status() == 200)
         };
         let stopped = async {
             while !stop() {
@@ -126,7 +144,7 @@ pub fn proves(reach: &Reach, patience: Duration, stop: impl Fn() -> bool) -> Res
             }
         };
         tokio::select! {
-            is = proof => is,
+            is = ask => is,
             () = stopped => Err(NoReach::BrokeOff),
         }
     });

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use jiff::tz::TimeZone;
+use nonlinear_wire::ChatOp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -111,8 +112,33 @@ impl Store {
         self.read(|conn| one(conn, id))
     }
 
+    /// A pick is forgotten when the server ends. Check a repeat against what the
+    /// window sent, before looking for the files or the engine that it meant.
+    pub fn mac_model_reply(&self, ctx: &Ctx, op: &ChatOp) -> Result<Value, CoreError> {
+        owner_only(ctx)?;
+        let kind = match op {
+            ChatOp::MacAdd { .. } if self.has_answered_as(ctx, "mac_engine_at")? => "mac_engine_at",
+            ChatOp::MacAdd { .. } => "mac_model_add",
+            _ => "mac_model_change",
+        };
+        self.write(ctx, kind, op, |_| {
+            Err(CoreError::Invalid(
+                "There is no saved answer. Try again.".into(),
+            ))
+        })
+    }
+
     /// Adds a model, and gives back its number. Owner only, as every change here.
     pub fn mac_model_add(&self, ctx: &Ctx, new: &NewMacModel) -> Result<i64, CoreError> {
+        self.mac_model_add_as(ctx, new, new)
+    }
+
+    pub fn mac_model_add_as(
+        &self,
+        ctx: &Ctx,
+        input: &impl Serialize,
+        new: &NewMacModel,
+    ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
         let checked = (|| {
             Ok::<_, CoreError>((
@@ -122,7 +148,7 @@ impl Store {
                 as_text(&new.start)?,
             ))
         })();
-        self.write(ctx, "mac_model_add", new, |tx| {
+        self.write(ctx, "mac_model_add", input, |tx| {
             let (name, [folder, file, hub, their_name], helper, start) = checked?;
             engine_there(tx.conn, new.engine)?;
             tx.conn.execute(
@@ -146,9 +172,19 @@ impl Store {
         id: i64,
         change: &MacModelChange,
     ) -> Result<bool, CoreError> {
+        self.mac_model_change_as(ctx, &(id, change), id, change)
+    }
+
+    pub fn mac_model_change_as(
+        &self,
+        ctx: &Ctx,
+        input: &impl Serialize,
+        id: i64,
+        change: &MacModelChange,
+    ) -> Result<bool, CoreError> {
         owner_only(ctx)?;
         let mut changed = false;
-        self.write(ctx, "mac_model_change", &(id, change), |tx| {
+        self.write(ctx, "mac_model_change", input, |tx| {
             let was = one(tx.conn, id)?;
             let mut set = |column: &str, value: &dyn rusqlite::ToSql| {
                 let sql = format!("UPDATE mac_models SET {column} = ?1 WHERE id = ?2");
@@ -203,10 +239,20 @@ impl Store {
         engine: i64,
         at: Option<&Path>,
     ) -> Result<bool, CoreError> {
+        self.mac_engine_at_as(ctx, &(engine, at), engine, at)
+    }
+
+    pub fn mac_engine_at_as(
+        &self,
+        ctx: &Ctx,
+        input: &impl Serialize,
+        engine: i64,
+        at: Option<&Path>,
+    ) -> Result<bool, CoreError> {
         owner_only(ctx)?;
         let checked = at.map(path_text).transpose();
         let mut changed = false;
-        self.write(ctx, "mac_engine_at", &(engine, at), |tx| {
+        self.write(ctx, "mac_engine_at", input, |tx| {
             let at = checked?;
             let was = engine_there(tx.conn, engine)?;
             if was.address == at {

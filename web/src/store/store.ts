@@ -17,7 +17,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, kindOf, takesItsTime, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, dialogFor, kindOf, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKey, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -872,7 +872,9 @@ export class Store {
     const isSlow = asksOthers(op)
     const watched = isSlow && ends !== undefined
     // A one-time call counts the wait too. A watched question gets its whole turn.
-    let timer = takesItsTime(op) || watched ? undefined : setTimeout(giveUp, this.#patience.answer)
+    const dialog = dialogFor(op)
+    const wait = dialog === 'maybe' ? this.#patience.others : this.#patience.answer
+    let timer = dialog === 'always' || watched ? undefined : setTimeout(giveUp, wait)
     // `ends`: whoever asked doesn't want the answer after that.
     if (ends?.aborted === true) giveUp()
     ends?.addEventListener('abort', giveUp, { once: true })

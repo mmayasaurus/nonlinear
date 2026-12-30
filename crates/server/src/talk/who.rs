@@ -127,7 +127,10 @@ fn in_proc(proc: &Path, ours: SocketAddr, theirs: SocketAddr) -> Option<Vec<Has>
     let (from, to) = (in_hex(theirs), in_hex(ours));
     let number = table.lines().find_map(|line| {
         let words: Vec<&str> = line.split_whitespace().collect();
-        let is_it = words.get(1) == Some(&&*from) && words.get(2) == Some(&&*to);
+        // An older connection at the same addresses may still be in TIME_WAIT.
+        let is_it = words.get(1) == Some(&&*from)
+            && words.get(2) == Some(&&*to)
+            && words.get(3) == Some(&"01");
         // Until a program has taken it this is 0, which none has.
         let number = words.get(9).filter(|_| is_it);
         number.map(|number| format!("socket:[{number}]"))

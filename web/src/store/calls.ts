@@ -397,7 +397,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'pick_folder', 'save_as', 'mac_pick', 'mac_add', 'mac_change',
+  'pick_folder', 'save_as', 'mac_pick',
 ])
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
@@ -418,11 +418,16 @@ export function callName(op: Op): string {
   return nameOf(op)
 }
 
-function chatName(op: Op): Name<ChatOp> | undefined {
+function chatOf(op: Op): ChatOp | undefined {
   if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
-    return nameOf(op.window.chats) as Name<ChatOp>
+    return op.window.chats
   }
   return undefined
+}
+
+function chatName(op: Op): Name<ChatOp> | undefined {
+  const chat = chatOf(op)
+  return chat === undefined ? undefined : nameOf(chat) as Name<ChatOp>
 }
 
 export function kindOf(op: Op): Kind {
@@ -444,6 +449,16 @@ export function asksOthers(op: Op): boolean {
   return askOthers.has(chatName(op) ?? callName(op))
 }
 
-export function takesItsTime(op: Op): boolean {
-  return dialogs.has(chatName(op) ?? callName(op))
+export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
+  const chats = chatOf(op)
+  if (dialogs.has(chats === undefined ? callName(op) : nameOf(chats))) return 'always'
+  if (typeof chats !== 'object') return undefined
+  // Only the server knows what a pick stands for and what a new start would open
+  // that wasn't already allowed. Give it longer, but a lost reply must still time out.
+  if ('mac_add' in chats) return 'maybe'
+  if ('mac_change' in chats) {
+    const { change } = chats.mac_change
+    if ('start' in change && Object.keys(change.start).length > 0) return 'maybe'
+  }
+  return undefined
 }

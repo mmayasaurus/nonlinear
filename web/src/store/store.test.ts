@@ -3701,6 +3701,37 @@ test('what changes without a word is asked again when somebody wants that', asyn
   await until('it is asked again', () => store.answered(op).answer === 3)
 })
 
+for (const [chats, mayAsk] of [
+  [{ mac_change: { model: 1, change: { name: 'model-b' } } }, false],
+  [{ mac_change: { model: 1, change: { away: true } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: 2 } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: null } } }, false],
+  [{ mac_change: { model: 1, change: { start: {} } } }, false],
+  [{ mac_change: { model: 1, change: { start: { internet: true } } } }, true],
+  [{ mac_add: { picked: 1 } }, true],
+] as const) {
+  test(`a missing answer to ${JSON.stringify(chats)} is asked for again while the stream stands`, async () => {
+    const server = one()
+    const store = await open(server, { slow: 10, answer: 20, others: 50 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const saved = outcome(store.call({ window: { chats } }))
+    const first = held(server)
+    await vi.advanceTimersByTimeAsync(15)
+    expect(store.unshown()).toMatchObject([{ state: mayAsk ? 'saving' : 'only_here' }])
+    await vi.advanceTimersByTimeAsync(10)
+    if (mayAsk) {
+      expect(held(server)).toBe(first)
+      await vi.advanceTimersByTimeAsync(30)
+    }
+    expect(held(server)).not.toBe(first)
+    expect(held(server).call).toEqual(first.call)
+    expect(store.standing().is).toBe('here')
+    held(server).answer(null)
+    expect(await saved).toBe('kept')
+  })
+}
+
 for (const chats of [
   { mac_pick: { engine: 1, what: 'folder' } },
   { mac_add: { picked: 1 } },
@@ -3747,11 +3778,13 @@ test('a change waiting for the Mac is spoken of if Nonlinear goes away', async (
   server.byHand.add('chats')
   const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
   await until('the dialog', () => server.held.length === 1)
+  const first = held(server).call
   server.goAway()
   await until('the window to notice', () => store.standing().is === 'away')
   expect(store.unshown()).toMatchObject([{ state: 'only_here', mayBeDone: true }])
   server.comeBack()
   await until('the retry', () => server.held.length === 1)
+  expect(held(server).call).toEqual(first)
   held(server).answer(1)
   expect(await saved).toBe('kept')
 })

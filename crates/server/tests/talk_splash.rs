@@ -1036,6 +1036,65 @@ fn the_page_never_gets_a_path_and_never_sends_one() {
 }
 
 #[test]
+fn a_saved_model_addition_needs_no_pick_after_a_restart() {
+    let b = bench();
+    b.mac(Some(b.home.path().join("models/model-a")), None, false);
+    let pick = b.ask(json!({"mac_pick":{"engine":1,"what":"folder"}}));
+    let op = json!({"mac_add":{"picked":pick["picked"]}});
+    let s = repeat_after_restart(b.s, op, json!(1));
+    assert_eq!(s.store.mac_models().unwrap().len(), 1);
+}
+
+#[test]
+fn a_saved_program_location_needs_no_pick_after_a_restart() {
+    let b = bench();
+    b.mac(None, Some(b.home.path().join(".local/bin/splash")), false);
+    let pick = b.ask(json!({"mac_pick":{"engine":1,"what":"engine"}}));
+    let op = json!({"mac_add":{"picked":pick["picked"]}});
+    repeat_after_restart(b.s, op, Value::Null);
+}
+
+#[test]
+fn a_saved_second_model_needs_no_pick_after_a_restart() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.mac(Some(b.home.path().join("models/model-b")), None, false);
+    let pick = b.ask(json!({"mac_pick":{"engine":1,"what":"folder"}}));
+    let change = json!({"quicker_by":pick["picked"]});
+    let op = json!({"mac_change":{"model":model,"change":change}});
+    repeat_after_restart(b.s, op, Value::Null);
+}
+
+#[test]
+fn saved_start_settings_need_no_engine_after_a_restart() {
+    let b = bench();
+    let model = b.add("model-a");
+    b.mac(None, None, true);
+    let op = json!({"mac_change":{"model":model,"change":{"start":{"internet":true}}}});
+    repeat_after_restart(b.s, op, Value::Null);
+}
+
+fn repeat_after_restart(s: Open, op: Value, expected: Value) -> Open {
+    let body = s.call_as_json(&json!({"window":chats(op)}));
+    assert_eq!(s.page_sends("POST /v1/call", &body).ok(), expected);
+    // Nothing remains of the picks or the list of programs.
+    let s = Open::on(s.leave(), CopyKind::Test, |_| ());
+    assert_eq!(s.page_sends("POST /v1/call", &body).ok(), expected);
+    assert!(s.desk.asked().is_empty());
+    let mut different: Value = serde_json::from_slice(&body).unwrap();
+    let chats = &mut different["op"]["window"]["chats"];
+    if let Some(add) = chats.get_mut("mac_add") {
+        add["picked"] = json!(99);
+    } else {
+        chats["mac_change"]["model"] = json!(99);
+    }
+    let other = serde_json::to_vec(&different).unwrap();
+    let why = s.page_sends("POST /v1/call", &other).refused(400);
+    assert!(why.contains("different request"), "{why}");
+    s
+}
+
+#[test]
 fn the_same_request_to_pick_a_folder_opens_only_one_window() {
     let b = bench();
     b.mac(Some(b.home.path().join("model-a")), None, false);
@@ -1212,11 +1271,7 @@ fn whoever_takes_the_port_while_it_starts_gets_nothing() {
             .is_some_and(|says| says.contains(&format!("Another program took port {port}")))
     });
     until("its end", || !is_running(&b.played.pid()));
-    let (env, got) = (b.played.read("env"), stranger.got());
-    let key = env.lines().find_map(|l| l.strip_prefix("SPLASH_API_KEY="));
-    assert!(got.contains("GET /ready"), "{got}");
-    assert!(!got.contains(key.unwrap()) && !got.contains("Bearer"));
-    assert!(!got.contains("MY WORDS"));
+    assert!(stranger.got().is_empty());
     until(
         "the chat to say so",
         || matches!(b.last(chat).1, SaidState::Failed(why) if why.contains("took port")),

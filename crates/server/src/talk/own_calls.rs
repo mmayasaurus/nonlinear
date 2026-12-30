@@ -491,6 +491,11 @@ pub(crate) fn remember(app: &App, ctx: &Ctx, reply: Value) -> Value {
 
 pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Refusal> {
     let store = &app.store;
+    // The setting lock covers this look and the write. A repeat needs neither
+    // the original pick nor the program that knew what the settings opened.
+    if matches!(op, ChatOp::MacAdd { .. } | ChatOp::MacChange { .. }) && store.has_answered(ctx)? {
+        return Ok(store.mac_model_reply(ctx, &op)?);
+    }
     match op {
         ChatOp::MacEngines => {
             app.own.look_again();
@@ -515,7 +520,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::MacAdd { picked } => {
             let added = match app.picks.get(picked) {
                 Ok(Picked::Engine { engine, at }) => {
-                    if !store.mac_engine_at(ctx, engine, Some(&at))? {
+                    if !store.mac_engine_at_as(ctx, &op, engine, Some(&at))? {
                         return Ok(Value::Null);
                     }
                     Value::Null
@@ -529,11 +534,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                 }) => {
                     let model = new_one(app, engine, name, at, helper, start)?;
                     let (opens, _) = opened_by(app, &model, &Tuning::default())?;
-                    // The setting lock covers both the look and the write. The store
-                    // still checks the contents of a repeated request.
-                    let repeat = store.has_answered(ctx)?;
-                    let added = json!(store.mac_model_add(
+                    json!(store.mac_model_add_as(
                         ctx,
+                        &op,
                         &NewMacModel {
                             engine: model.engine.id,
                             name: model.name,
@@ -542,11 +545,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                             start: model.start,
                             opens: in_words(opens.iter()),
                         }
-                    )?);
-                    if repeat {
-                        return Ok(added);
-                    }
-                    added
+                    )?)
                 }
                 Err(why) => return Err(why),
             };
@@ -554,8 +553,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             app.talks.look_again();
             Ok(added)
         }
-        ChatOp::MacChange { model, change } => {
-            let change = match change {
+        ChatOp::MacChange { model, ref change } => {
+            let change = match change.clone() {
                 MacChange::Name(name) => MacModelChange::Name(name),
                 MacChange::Away(away) => MacModelChange::Away(away),
                 MacChange::QuickerBy(None) => MacModelChange::Helper(None),
@@ -583,7 +582,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
                     }
                 }
             };
-            if !store.mac_model_change(ctx, model, &change)? {
+            if !store.mac_model_change_as(ctx, &op, model, &change)? {
                 return Ok(Value::Null);
             }
             if matches!(change, MacModelChange::Away(true)) {

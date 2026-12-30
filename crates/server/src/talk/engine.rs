@@ -44,6 +44,11 @@ impl Door {
 pub struct Begun(AtomicI32);
 
 impl Begun {
+    /// An engine listening in this very process, as in the server's tests.
+    pub fn here() -> Self {
+        Self(AtomicI32::new(std::process::id().cast_signed()))
+    }
+
     pub(super) fn set(&self, pid: i32) {
         self.0.store(pid, Ordering::SeqCst);
     }
