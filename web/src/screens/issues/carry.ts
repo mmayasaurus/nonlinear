@@ -34,6 +34,7 @@ const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
   created: 'The newest ones come first, so cards keep their places.',
   due: 'What is due soonest comes first, so cards keep their places.',
   title: 'Cards are in order by title, so they keep their places.',
+  in_status: 'What has been in its status longest comes first, so cards keep their places.',
 }
 
 /** Why cards can't be reordered inside a column. Nothing when the order is by hand. */

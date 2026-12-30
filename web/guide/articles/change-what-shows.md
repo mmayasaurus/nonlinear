@@ -1,7 +1,7 @@
 ---
 title: Change what shows on a board or list
 chapter: Issues and the board
-words: [display, group, sort, order, finished, cards, rows]
+words: [display, group, sort, order, finished, cards, rows, waiting]
 files: [web/src/screens/issues/display.tsx, web/src/screens/issues/view.ts, web/src/screens/issues/kept-view.ts]
 gallery: [issues, issues?layout=board]
 checked: 2026-12-30 2d388c0f10
@@ -15,8 +15,8 @@ You can choose how issues are grouped and ordered, whether finished work appears
 2. To switch between columns of cards and compact rows, press `button:Board` or `button:List` at the top left.
 3. To open the display menu, press `button:Display` at the top right.
 4. Choose **Group by** (**Status**, **Who has it**, **Priority**, **Project** on a team view, **Label** or a label group, **Area**, **The issue it is a part of**, or **Nothing**).
-5. Choose **Sort by** (**By hand**, **Priority**, **Last changed**, **Newest**, **Due**, or **Title**) and **Finished issues** (**None**, **Last 2 weeks**, or **All**).
-6. Turn on or off what shows under **Show on each card** (or **Show on each row**): **Number**, **Priority**, **Who has it**, **Labels**, **Due**, **Done means**, **Files**, and **Comments**.
+5. Choose **Sort by** (**By hand**, **Priority**, **Last changed**, **Newest**, **Due**, **Title**, or **Longest in status**) and **Finished issues** (**None**, **Last 2 weeks**, or **All**).
+6. Turn on or off what shows under **Show on each card** (or **Show on each row**): **Number**, **Priority**, **Who has it**, **Labels**, **Due**, **Done means**, **Files**, **Comments**, and **How long it has waited**.
 7. To reset grouping, sorting, finished issues, and card fields while keeping your layout and filters, press `button:Back to the usual`.
 
 ## Good to know

@@ -1,7 +1,7 @@
 ---
 title: Filter a list or a board
 chapter: Issues and the board
-words: [narrow, hide, condition, query, status, priority, label]
+words: [narrow, hide, condition, query, status, priority, label, waiting]
 files: [web/src/screens/issues/filter.tsx, web/src/screens/issues/choices.tsx, web/src/screens/issues/view.ts]
 gallery: [issues]
 checked: 2026-12-30 2d388c0f10
@@ -14,7 +14,7 @@ Filters narrow `screen:/team/:team/issues`, a project’s issues, or `screen:/mi
 1. To open the filter menu, press `button:Filter` in the top bar.
 2. Pick what to filter by: **Flag**, **Status**, **Who has it**, **Priority**, **Label**, **Due**, **Owner**, **Type**, **Area**, or (where several projects appear together) **Project**.
 3. To hide matching issues instead of showing them, switch `button:is` to `button:is not` at the top of the submenu.
-4. Tick one or more values. The list updates at once and shows a count beside each choice.
+4. Tick one or more values. The list updates at once and shows a count beside each choice. **In this status for more than … days** asks for a number instead, and helps to find what has been waiting.
 5. To combine conditions, add another filter, or press any filter pill below the bar to change it.
 6. To remove one filter, press the cross on its pill. To clear every filter at once, press `button:Show all`.
 
