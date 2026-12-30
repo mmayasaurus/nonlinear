@@ -15,9 +15,10 @@ const surfaces: readonly Color[] = ['side', 'panel', 'card', 'well', 'sel', 'sof
     nothing can be done for it the rest needn't be tried. */
 const movable: readonly Color[] = ['mut', 'acc', 'ask', 'prog', 'rev', 'check', 'done', 'stuck', 'ink']
 
-/** The rules that a color has to see to. Of a background and what is on it, it is what is on it. */
+/** The rules that a color has to see to. Of a background and what is on it, it is what is on it. Of two
+    that are mixed for one line it is the second, which is looked at last. */
 const rulesOf = (color: Color) =>
-  rules.filter(({ text, on }) => (surfaces.includes(text) ? on : text) === color)
+  rules.filter(({ text, on, textOver = surfaces.includes(text) ? on : text }) => textOver === color)
 const seesTo = new Map(movable.map((color) => [color, rulesOf(color)]))
 
 const isKept = (rule: Rule, all: Colors) => has(rule, all) >= rule.needs

@@ -75,8 +75,9 @@ impl Log {
         })
     }
 
-    /// Writes something as it is.
+    /// Writes text without a time, also for errors at startup.
     pub(crate) fn write(&self, text: String) {
+        let text = nonlinear_wire::text_shown(&text);
         match &self.0 {
             Way::Direct(write) => write(&text),
             Way::Queued(queue) => queue.add(text),

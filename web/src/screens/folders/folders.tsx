@@ -138,13 +138,13 @@ export function Folders(props: FoldersProps) {
     if (off === undefined) for (const path of JSON.parse(needed) as string[]) lookInto(path)
   }, [needed, off])
   // As long as its disk is away, the answer is what was seen last, or a no if nobody had looked
-  // there. Once the disk is back it can be another one.
+  // there. Once the disk is back, and Nonlinear answers, it can be another one.
   const lookOnceBack = useEffectEvent(() => {
     for (const path of Object.keys(refused)) look(path)
   })
   useEffect(() => {
-    if (!isAway) lookOnceBack()
-  }, [isAway])
+    if (!isAway && off === undefined) lookOnceBack()
+  }, [isAway, off])
   // With what was open, or with the list in a small window, whatever had the focus there is gone.
   const at = isAtChanges ? null : open
   const wasAt = useRef(at)

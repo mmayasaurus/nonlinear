@@ -104,6 +104,25 @@ test('the pointer can go onto the words that say why, and they stay as long as i
   }
 })
 
+test('words that the keyboard shows stay until the focus goes, also after the pointer was on them', async ({ page }) => {
+  await openGallery(page)
+  const icon = all(page)['an icon']
+  if (!icon) throw new Error('No icon')
+  await all(page)['a button of words']?.focus()
+  await keys(page, 'Tab')
+  await expect(icon).toBeFocused()
+  await expect(tip(page)).toHaveText(words)
+  await tip(page).hover()
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(300)
+  await expect(tip(page)).toHaveText(words)
+  await expect(icon).toBeFocused()
+  await keys(page, 'Shift+Tab')
+  await expect(icon).not.toBeFocused()
+  await keys(page, 'Escape')
+  await expect(tip(page)).toHaveCount(0)
+})
+
 test('nothing that is off does anything', async ({ page }) => {
   await openGallery(page)
   /** All that a press could change. */
