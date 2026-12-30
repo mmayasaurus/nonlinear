@@ -12,6 +12,7 @@ import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { useWords } from '../shell/router.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
+import { addEach, useAdding } from './adding.ts'
 import { ProjectNew } from './new.tsx'
 import { ProjectPlace, TrashingProject } from './place.tsx'
 import { ProjectSettings } from './settings.tsx'
@@ -49,12 +50,11 @@ export function SettingsOfProject({ project }: ScreenProps) {
   )
 }
 
-let isAddingEach = false
-
 /** Over whatever screen was there. */
 export function NewProject({ close }: ScreenProps) {
   const store = useStore()
   const { crew, teams, projects } = useBasics()
+  const adding = useAdding()
   const off = useNotNow()
   const [asked] = useWords('team')
   const shown = useTeamShown()
@@ -87,15 +87,8 @@ export function NewProject({ close }: ScreenProps) {
   const isThere = async (id: number) => (await store.call({ window: 'basics' })).projects.some((one) => one.id === id)
   const has = projects.filter((one) => one.team === team).map(({ name }) => name)
   const onAddEach = async (all: readonly NewProjectOf[]) => {
-    // One list at a time, also if this small window was closed meanwhile and opened again.
-    if (isAddingEach) return
-    isAddingEach = true
-    try {
-      for (const project of all) await store.call({ owner: { add_project: project } })
-    } finally {
-      isAddingEach = false
-    }
-    toast({ text: all.length === 0 ? 'All of them are there.' : `${String(all.length)} ${all.length === 1 ? 'project was' : 'projects were'} added.` })
+    const added = await addEach(store, team, all)
+    toast({ text: added === 0 ? 'All of them were there already.' : `${String(added)} ${added === 1 ? 'project was' : 'projects were'} added.` })
   }
-  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} has={has} onAddEach={onAddEach} />
+  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} has={has} onAddEach={onAddEach} adding={adding} />
 }

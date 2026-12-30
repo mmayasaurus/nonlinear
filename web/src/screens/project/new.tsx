@@ -4,6 +4,7 @@ import type { PickedColor } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf, type Drafting } from '../../parts/drafts.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
@@ -16,8 +17,9 @@ import type { Op } from '../../wire/Op.ts'
 import { notesOfThisWindow } from '../new/notes.ts'
 import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
+import type { Adding } from './adding.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
-import { asNew, projectsIn, type Listed } from './several.ts'
+import { asNew, nameKey, projectsIn, wrongWith, type Listed } from './several.ts'
 
 export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts'> {
   /** The prefix of the team that gets it. */
@@ -31,6 +33,8 @@ export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved
   has?: readonly string[]
   /** Adds them one after the other, and stops at the first no. Without it no list can be pasted. */
   onAddEach?: ((projects: readonly NewProject[]) => Promise<void>) | undefined
+  /** The list that is being added now, for whichever team. */
+  adding?: Adding | null
   off?: string | undefined
 }
 
@@ -53,8 +57,9 @@ export function ProjectNew(props: ProjectNewProps) {
   return props.isOpen ? <Making key={props.team} {...props} /> : null
 }
 
-function Making({ team, crew, onClose, isThere, has = [], onAddEach, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
+function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = null, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
   const writing = useDrafts(aboutOf({ team }))
+  const throwAway = useThrowAway(writing)
   const sending = useSend()
   const allOff = use(AllOff)
   const all = [NAME, GOAL, MARK, LEAD].map((one) => textOf(writing, one)) as [string, string, string, string]
@@ -139,15 +144,19 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, off, useSen
   if (onAddEach !== undefined && name.includes('\n')) {
     return (
       <Several
+        team={team}
         listed={projectsIn(name)}
         has={has}
+        adding={adding}
         off={off ?? allOff}
         onAdd={(listed) => onAddEach(asNew(team, listed)).then(() => {
+          // Whoever has gone somewhere else meanwhile stays there.
+          const isHere = isStill()
           writing.putAway(NAME, name)
-          onClose()
+          if (isHere) onClose()
         })}
         onLetGo={() => {
-          write(NAME, '')
+          throwAway(NAME)
         }}
         onClose={onClose}
       />
@@ -176,10 +185,10 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, off, useSen
             make()
           }}
           onPaste={(event) => {
-            const pasted = event.clipboardData.getData('text/plain').trim()
+            const pasted = event.clipboardData.getData('text/plain').replace(/^\s+/, '')
             const { value, selectionStart, selectionEnd } = event.target as HTMLInputElement
             // Into words that stay, a list goes as any other text does.
-            if (onAddEach === undefined || !/[\r\n]/.test(pasted) || selectionStart !== 0 || selectionEnd !== value.length) return
+            if (onAddEach === undefined || !/[\r\n]/.test(pasted.trim()) || selectionStart !== 0 || selectionEnd !== value.length) return
             event.preventDefault()
             write(NAME, pasted.replace(/\r\n?/g, '\n'))
           }}
@@ -242,8 +251,10 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, off, useSen
 }
 
 interface SeveralProps {
+  team: string
   listed: readonly Listed[]
   has: readonly string[]
+  adding: Adding | null
   off: string | undefined
   onAdd: (listed: readonly Listed[]) => Promise<void>
   onLetGo: () => void
@@ -252,36 +263,45 @@ interface SeveralProps {
 
 /** What was pasted, whole, before anything is made. What the team has already is never added again,
     so whoever was stopped in the middle goes on with the rest. */
-function Several({ listed, has, off, onAdd, onLetGo, onClose }: SeveralProps) {
-  const [isAdding, setAdding] = useState(false)
+function Several({ team, listed, has, adding, off, onAdd, onLetGo, onClose }: SeveralProps) {
   const [refused, setRefused] = useState<string>()
-  const left = listed.filter(({ name }) => !has.includes(name))
+  const keys = new Set(has.map(nameKey))
+  const left = listed.filter(({ name }) => !keys.has(nameKey(name)))
+  const wrong = left.filter(({ name }) => wrongWith(name) !== undefined)
+  const isAdding = adding?.team === team
   const many = (count: number) => (count === 1 ? '1 project' : `${String(count)} projects`)
+  const note = isAdding
+    ? `${String(adding.done)} of ${String(adding.of)} are done. This closes by itself.`
+    : adding
+      ? 'Another team’s list is being added. Wait until that is done.'
+      : wrong.length > 0
+        ? `Nothing can be added yet: ${wrong.length === 1 ? 'one name doesn’t' : `${String(wrong.length)} names don’t`} fit.`
+        : left.length < listed.length
+          ? `${String(listed.length - left.length)} of ${String(listed.length)} are there.`
+          : 'Nothing is added until you press the button.'
   return (
     <Dialog
       title={`Add ${many(listed.length)}`}
       isOpen
-      onClose={onClose}
+      // It can't be left in the middle, or nobody would see what became of the rest. Esc comes here.
+      onClose={() => { if (!isAdding) onClose() }}
+      stays={isAdding}
       width={560}
-      note={left.length < listed.length ? `${String(listed.length - left.length)} of ${String(listed.length)} are there.` : 'Nothing is added until you press the button.'}
+      note={<span role="status">{note}</span>}
       actions={
         <>
-          <Button onPress={onLetGo} isDisabled={isAdding}>Write one instead</Button>
+          <Button onPress={onLetGo} isDisabled={isAdding}>{wrong.length > 0 ? 'Paste another list' : 'Write one instead'}</Button>
           <Button
             look="primary"
             isPending={isAdding}
+            isDisabled={wrong.length > 0 || (adding !== null && !isAdding)}
             off={off}
             onPress={() => {
-              if (off !== undefined || isAdding) return
-              setAdding(true)
+              if (off !== undefined || adding !== null) return
               setRefused(undefined)
-              onAdd(left)
-                .catch((why: unknown) => {
-                  setRefused(why instanceof Error ? why.message : String(why))
-                })
-                .finally(() => {
-                  setAdding(false)
-                })
+              onAdd(left).catch((why: unknown) => {
+                setRefused(why instanceof Error ? why.message : String(why))
+              })
             }}
           >
             {left.length === 0 ? 'Done' : `Add ${many(left.length)}`}
@@ -290,13 +310,19 @@ function Several({ listed, has, off, onAdd, onLetGo, onClose }: SeveralProps) {
       }
     >
       <ul className="project-several">
-        {listed.map(({ name, goal }) => (
-          <li key={name}>
-            <strong><Words>{name}</Words></strong>
-            {has.includes(name) && <span className="project-several-there">Is there</span>}
-            {goal !== '' && <p><Words>{goal}</Words></p>}
-          </li>
-        ))}
+        {/* What is wrong stands first, or it could be far down. */}
+        {[...wrong, ...listed.filter((one) => !wrong.includes(one))].map(({ name, goal }) => {
+          const isThere = keys.has(nameKey(name))
+          const why = isThere ? undefined : wrongWith(name)
+          return (
+            <li key={name}>
+              <strong><Words>{name}</Words></strong>
+              {isThere && <> <span className="project-several-there">Is there</span></>}
+              {why !== undefined && <p className="project-several-wrong">{why}</p>}
+              {goal !== '' && <p><Words>{goal}</Words></p>}
+            </li>
+          )
+        })}
       </ul>
       <Refused what="Not all were added." isKept>{refused}</Refused>
     </Dialog>
