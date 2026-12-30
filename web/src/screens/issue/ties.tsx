@@ -189,7 +189,7 @@ function MentionRows({ links, count, named, ...props }: TiesProps & { links: (Li
             <Button look="quiet" size="small" off={away} onPress={more.again}>Try again</Button>
           </Goes>
         ) : more?.loading ? (
-          <span className="issue-note">Loading…</span>
+          <span role="status" className="issue-note">Loading…</span>
         ) : links.length < count && (
           <span className="issue-note">{`${String(count - links.length)} more`}</span>
         ))}
