@@ -132,6 +132,18 @@ impl Spot {
         })
     }
 
+    /// A run by its name alone, for what is known of it without anybody asking from there.
+    pub(crate) fn in_run(run: &str) -> Spot {
+        Spot {
+            folder: String::new(),
+            worktree: None,
+            run: Some(run.into()),
+            program_run: None,
+            settings: None,
+            names_its_run: false,
+        }
+    }
+
     /// The same without a look at the disk, for whoever says where it really is.
     pub(crate) fn as_said(from: &Place) -> Spot {
         let text = |path: &Path| path.to_string_lossy().into_owned();

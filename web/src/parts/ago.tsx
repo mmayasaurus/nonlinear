@@ -55,6 +55,8 @@ const dates = {
   weekday: inUtc({ weekday: 'long' }),
   briefWeekday: inUtc({ weekday: 'short' }),
   day: inUtc({ month: 'long', day: 'numeric' }),
+  short: inUtc({ month: 'short', day: 'numeric' }),
+  shortAndYear: inUtc({ dateStyle: 'medium' }),
   dayAndYear: inUtc({ dateStyle: 'long' }),
   full: inUtc({ dateStyle: 'long', timeStyle: 'short' }),
 }
@@ -76,10 +78,11 @@ function here(at: number): number {
     - `line`: at the start of a line: "Today, 2:22 PM"
     - `date`: "Wednesday, December 23"
     - `brief`: "Wed, December 23"
-    - `plain`: "December 23", even if that is today */
+    - `plain`: "December 23", even if that is today
+    - `short`: "Dec 23", where there is little room, and "Dec 23, 2027" if that is far away */
 export type Form = 'near' | 'time' | 'at' | 'line' | DayForm
 /** Those that need no time. */
-export type DayForm = 'day' | 'on' | 'date' | 'brief' | 'plain'
+export type DayForm = 'day' | 'on' | 'date' | 'brief' | 'plain' | 'short'
 
 /** When something was, or will be, as one says it. */
 export function when(at: number, now: number, form: Form): string {
@@ -101,6 +104,7 @@ function say(then: number, now: number, form: Form): string {
 
   // In December everybody knows which January is meant.
   const isFar = new Date(then).getUTCFullYear() !== new Date(now).getUTCFullYear() && Math.abs(days) > 183
+  if (form === 'short') return (isFar ? dates.shortAndYear : dates.short).format(then)
   const date = (isFar ? dates.dayAndYear : dates.day).format(then)
   if (form === 'plain') return date
   if (form === 'date') return `${dates.weekday.format(then)}, ${date}`
