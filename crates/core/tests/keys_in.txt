@@ -1,0 +1,292 @@
+1password-secret-key	|A3-{U6}-{U11}-{U5}-{U5}-{U5}|
+1password-service-account-token	|ops_eyJ{A260}|
+adafruit-api-key	adafruit = |{A32}|
+adobe-client-id	adobe = |{h32}|
+adobe-client-secret	|p8e-{A32}|
+age-secret-key	|AGE-SECRET-KEY-1{B58}|
+airtable-api-key	airtable = |{A17}|
+airtable-personnal-access-token	|pat{A14}.{h64}|
+algolia-api-key	algolia = |{A32}|
+alibaba-access-key-id	|LTAI{A20}|
+alibaba-secret-key	alibaba = |{A30}|
+anthropic-admin-api-key	|sk-ant-admin01-{A93}AA|
+anthropic-api-key	|sk-ant-api03-{A93}AA|
+artifactory-api-key	|AKCp{A69}|
+artifactory-reference-token	|cmVmd{A59}|
+asana-client-id	asana = |{d16}|
+asana-client-secret	asana = |{A32}|
+atlassian-api-token	atlassian = |{A20}{h4}|
+authress-service-client-access-key	|sc_{A12}.{A5}.acc_{A18}.{A48}|
+aws-access-token	|AKIA{W16}|
+aws-amazon-bedrock-api-key-long-lived	|ABSK{A160}|
+aws-amazon-bedrock-api-key-short-lived	|bedrock-api-key-{A64}|
+azure-ad-client-secret	|{A3}5Q~{A33}|
+beamer-api-token	beamer = |b_{A44}|
+bitbucket-client-id	bitbucket = |{A32}|
+bitbucket-client-secret	bitbucket = |{A64}|
+bittrex-access-key	bittrex = |{A32}|
+bittrex-secret-key	bittrex = |{A32}|
+cisco-meraki-api-key	meraki = |{h40}|
+clickhouse-cloud-api-secret-key	|4b1d{A38}|
+clojars-api-token	|CLOJARS_{A60}|
+cloudflare-api-key	cloudflare = |{A40}|
+cloudflare-global-api-key	cloudflare = |{h37}|
+cloudflare-origin-ca-key	|v1.0-{h24}-{h146}|
+codecov-access-token	codecov = |{A32}|
+cohere-api-token	cohere = |{A40}|
+coinbase-access-token	coinbase = |{A64}|
+confluent-access-token	confluent = |{A16}|
+confluent-secret-key	confluent = |{A64}|
+contentful-delivery-api-token	contentful = |{A43}|
+curl-auth-header	curl -H "Authorization: Bearer |{A32}|"
+databricks-api-token	|dapi{h32}|
+datadog-access-token	datadog = |{A40}|
+defined-networking-api-token	dnkey = |dnkey-{A26}-{A52}|
+digitalocean-access-token	|doo_v1_{h64}|
+digitalocean-pat	|dop_v1_{h64}|
+digitalocean-refresh-token	|dor_v1_{h64}|
+discord-api-token	discord = |{h64}|
+discord-client-id	discord = |{d18}|
+discord-client-secret	discord = |{A32}|
+doppler-api-token	|dp.pt.{A43}|
+droneci-access-token	droneci = |{A32}|
+dropbox-api-token	dropbox = |{A15}|
+dropbox-long-lived-api-token	dropbox = |{A11}AAAAAAAAAA{A43}|
+dropbox-short-lived-api-token	dropbox = |sl.{A135}|
+duffel-api-token	|duffel_live_{A43}|
+dynatrace-api-token	|dt0c01.{A24}.{A64}|
+easypost-api-token	|EZAK{A54}|
+easypost-test-api-token	|EZTK{A54}|
+etsy-access-token	etsy = |{A24}|
+facebook-access-token	|{d16}%{A32}|
+facebook-page-access-token	|EAAM{A102}|
+facebook-secret	facebook = |{h32}|
+fastly-api-token	fastly = |{A32}|
+finicity-api-token	finicity = |{h32}|
+finicity-client-secret	finicity = |{A20}|
+finnhub-access-token	finnhub = |{A20}|
+flickr-access-token	flickr = |{A32}|
+flutterwave-encryption-key	|FLWSECK_TEST-{h12}|
+flutterwave-public-key	|FLWPUBK_TEST-{h32}-X|
+flutterwave-secret-key	|FLWSECK_TEST-{h32}-X|
+flyio-access-token	|fo1_{A43}|
+frameio-api-token	|fio-u-{A64}|
+freshbooks-access-token	freshbooks = |{A64}|
+gcp-api-key	|AIza{A35}|
+github-app-token	|ghs_{A36}|
+github-fine-grained-pat	|github_pat_{A82}|
+github-oauth	|gho_{A36}|
+github-pat	|ghp_{A36}|
+github-refresh-token	|ghr_{A36}|
+gitlab-cicd-job-token	|glcbt-{A4}_{A20}|
+gitlab-deploy-token	|gldt-{A20}|
+gitlab-feature-flag-client-token	|glffct-{A20}|
+gitlab-feed-token	|glft-{A20}|
+gitlab-incoming-mail-token	|glimt-{A25}|
+gitlab-kubernetes-agent-token	|glagent-{A50}|
+gitlab-oauth-app-secret	|gloas-{A64}|
+gitlab-pat	|glpat-{A20}|
+gitlab-pat-routable	|glpat-{A64}.{l9}|
+gitlab-ptt	|glptt-{h40}|
+gitlab-rrt	|GR1348941{A20}|
+gitlab-runner-authentication-token	|glrt-{A20}|
+gitlab-runner-authentication-token-routable	|glrt-t5_{A64}.{l9}|
+gitlab-scim-token	|glsoat-{A20}|
+gitlab-session-cookie	|_gitlab_session={l32}|
+gitter-access-token	gitter = |{A40}|
+gocardless-api-token	gocardless = |live_{A40}|
+grafana-api-key	|eyJrIjoi{A80}|
+grafana-cloud-api-token	|glc_{A48}|
+grafana-service-account-token	|glsa_{A32}_{h8}|
+harness-api-key	|pat.{A22}.{A24}.{A20}|
+hashicorp-tf-api-token	|{A14}.atlasv1.{A64}|
+heroku-api-key	heroku = |{h8}-{h4}-{h4}-{h4}-{h12}|
+heroku-api-key-v2	|HRKU-AA{A58}|
+hubspot-api-key	hubspot = |{h8}-{h4}-{h4}-{h4}-{h12}|
+huggingface-access-token	|hf_{L34}|
+huggingface-organization-api-token	|api_org_{L34}|
+infracost-api-token	|ico-{A32}|
+intercom-api-key	intercom = |{A60}|
+intra42-client-secret	|s-s4t2ud-{h64}|
+jfrog-api-key	jfrog = |{A73}|
+jfrog-identity-token	jfrog = |{A64}|
+jwt	|ey{A24}.ey{A38}.{A18}|
+jwt-base64	|ZXlKaGJHY2lPaU{A64}|
+kraken-access-token	kraken = |{A80}|
+kucoin-access-token	kucoin = |{h24}|
+kucoin-secret-key	kucoin = |{h8}-{h4}-{h4}-{h4}-{h12}|
+launchdarkly-access-token	launchdarkly = |{A40}|
+linear-api-key	|lin_api_{A40}|
+linear-client-secret	linear = |{h32}|
+linkedin-client-id	linkedin = |{A14}|
+linkedin-client-secret	linkedin = |{A16}|
+lob-api-key	lob = |live_{h35}|
+lob-pub-api-key	lob = |test_pub_{h31}|
+looker-client-id	looker = |{A20}|
+looker-client-secret	looker = |{A24}|
+mailchimp-api-key	mailchimp = |{h32}-us{d2}|
+mailgun-private-api-token	mailgun = |key-{h32}|
+mailgun-pub-key	mailgun = |pubkey-{h32}|
+mailgun-signing-key	mailgun = |{h32}-{h8}-{h8}|
+mapbox-api-token	mapbox = |pk.{A60}.{A22}|
+mattermost-access-token	mattermost = |{A26}|
+maxmind-license-key	|{A6}_{A29}_mmk|
+messagebird-api-token	messagebird = |{A25}|
+messagebird-client-id	messagebird = |{h8}-{h4}-{h4}-{h4}-{h12}|
+microsoft-teams-webhook	|https://{l5}.webhook.office.com/webhookb2/{h8}-{h4}-{h4}-{h4}-{h12}@{h8}-{h4}-{h4}-{h4}-{h12}/IncomingWebhook/{l32}/{h8}-{h4}-{h4}-{h4}-{h12}|
+netlify-access-token	netlify = |{A40}|
+new-relic-browser-api-token	newrelic = |NRJS-{h19}|
+new-relic-insert-key	newrelic = |NRII-{A32}|
+new-relic-user-api-id	newrelic = |{A64}|
+new-relic-user-api-key	newrelic = |NRAK-{A27}|
+notion-api-token	|ntn_{d11}{A35}|
+npm-access-token	|npm_{A36}|
+nytimes-access-token	nytimes = |{A32}|
+octopus-deploy-api-key	|API-{U26}|
+okta-access-token	okta = |00{A40}|
+openai-api-key	|sk-proj-{A58}T3BlbkFJ{A58}|
+openshift-user-token	|sha256~{A43}|
+perplexity-api-key	|pplx-{A48}|
+plaid-api-token	plaid = |access-sandbox-{h8}-{h4}-{h4}-{h4}-{h12}|
+plaid-client-id	plaid = |{A24}|
+plaid-secret-key	plaid = |{A30}|
+planetscale-api-token	|pscale_tkn_{A32}|
+planetscale-oauth-token	|pscale_oauth_{A32}|
+planetscale-password	|pscale_pw_{A32}|
+postman-api-token	|PMAK-{h24}-{h34}|
+prefect-api-token	|pnu_{A36}|
+privateai-api-token	privateai = |{l32}|
+pulumi-api-token	|pul-{h40}|
+pypi-upload-token	|pypi-AgEIcHlwaS5vcmc{A80}|
+rapidapi-access-token	rapidapi = |{A50}|
+readme-api-token	|rdme_{l70}|
+rubygems-api-token	|rubygems_{h48}|
+scalingo-api-token	|tk-us-{A48}|
+sendbird-access-id	sendbird = |{h8}-{h4}-{h4}-{h4}-{h12}|
+sendbird-access-token	sendbird = |{h40}|
+sendgrid-api-token	|SG.{A66}|
+sendinblue-api-token	|xkeysib-{h64}-{A16}|
+sentry-access-token	sentry = |{h64}|
+sentry-org-token	|sntrys_eyJpYXQiO{A32}LCJyZWdpb25fdXJs{A32}_{A43}|
+sentry-user-token	|sntryu_{h64}|
+settlemint-application-access-token	|sm_aat_{A16}|
+settlemint-personal-access-token	|sm_pat_{A16}|
+settlemint-service-access-token	|sm_sat_{A16}|
+shippo-api-token	|shippo_live_{h40}|
+shopify-access-token	|shpat_{h32}|
+shopify-custom-access-token	|shpca_{h32}|
+shopify-private-app-access-token	|shppa_{h32}|
+shopify-shared-secret	|shpss_{h32}|
+sidekiq-secret	bundle_enterprise__contribsys__com = |{h8}:{h8}|
+sidekiq-sensitive-url	https://|{h8}:{h8}|@gems.contribsys.com
+slack-app-token	|xapp-1-{U12}-{d12}-{A24}|
+slack-bot-token	|xoxb-{d12}-{d12}-{A24}|
+slack-config-access-token	|xoxe.xoxb-1-{A165}|
+slack-config-refresh-token	|xoxe-1-{A146}|
+slack-legacy-bot-token	|xoxb-{d10}-{A24}|
+slack-legacy-token	|xoxo-{d10}-{d10}-{d10}-{h20}|
+slack-legacy-workspace-token	|xoxa-{A36}|
+slack-user-token	|xoxp-{d11}-{d11}-{d11}-{A30}|
+slack-webhook-url	|https://hooks.slack.com/services/{A12}/{A12}/{A22}|
+snyk-api-token	snyk_api_key = |{h8}-{h4}-{h4}-{h4}-{h12}|
+sonar-api-token	sonar_token = |squ_{A40}|
+sourcegraph-access-token	|sgp_{h40}|
+square-access-token	|sq0atp-{A32}|
+squarespace-access-token	squarespace = |{h8}-{h4}-{h4}-{h4}-{h12}|
+stripe-access-token	|sk_live_{A40}|
+sumologic-access-id	sumo = |su{A12}|
+sumologic-access-token	sumo = |{A64}|
+telegram-bot-api-token	telegr = |{d5}:A{A34}|
+travisci-access-token	travis = |{A22}|
+twilio-api-key	|SK{h32}|
+twitch-api-token	twitch = |{A30}|
+twitter-access-secret	twitter = |{A45}|
+twitter-access-token	twitter = |{d15}-{A20}|
+twitter-api-key	twitter = |{A25}|
+twitter-api-secret	twitter = |{A50}|
+twitter-bearer-token	twitter = |{x22}{A80}|
+typeform-api-token	typeform = |tfp_{A59}|
+vault-batch-token	|hvb.{A160}|
+yandex-access-token	yandex = |t1.{A22}.{A86}|
+yandex-api-key	yandex = |AQVN{A35}|
+yandex-aws-access-token	yandex = |YC{A38}|
+zendesk-secret-key	zendesk = |{A40}|
+openrouter	|sk-or-v1-{h64}|
+supabase	|sb_secret_{A31}|
+supabase-management	|sbp_{l40}|
+vercel	|vcp_{A56}|
+anthropic-oauth	|sk-ant-oat01-{A84}|
+discord-webhook	https://discord.com/api/webhooks/{d18}/|{A68}|
+npm-capitals	|NPM_{U36}|
+password	password = |{L12}|
+password	password: |{A12}|
+password	{"password":"|{A12}|"}
+password	export DB_PASSWORD='|{A12}|'
+password	passwd="|{A8}#?$!|"
+password	pwd = "|{A8} {A8}|"
+key	secret: |{A12}|
+key	token = '|{A12}|'
+key	API_KEY=|{A24}|
+key	"api key": "|{A16}|"
+key	export APP_ACCESS_TOKEN=|{A20}|
+key	token |{h40}|
+key	secret |{h8}-{h4}-{h4}-{h4}-{h12}|
+key	token |{A100}==|
+key	secret=|{A16}|, token = next_token()
+key	token = |ghp_{A36}|
+password	https://|person-a:{A16}|@example.com/
+key	https://example.com/?token=|{A24}|&more=1
+key	https://example.com/?one=two&api_key=|{A24}|#next
+key	|-----BEGIN RSA PRIVATE KEY-----\n{A64}\n{A64}\n-----END RSA PRIVATE KEY-----| after
+key	|-----BEGIN OPENSSH PRIVATE KEY-----\n{A64}\n{A64}\n{A64}\n{A64}|
+no	commit {h40}
+no	{h8}-{h4}-{h4}-{h4}-{h12}
+no	sha256: {h64}
+no	data:image/png;base64,{A250}==
+no	YOUR_API_KEY
+no	api_key = YOUR_API_KEY
+no	token=sk-...
+no	secret=xxxx
+no	The password is on the sticky note
+no	password: string
+no	token = next_token()
+no	token = process.env.MY_ACCESS_TOKEN
+no	API_KEY=$OTHER_API_KEY
+no	secret: $OTHER_SECRET
+no	token: ACCESS_TOKEN
+no	token: authentication
+no	secret = ordinary
+no	secret = 'change_me'
+no	a name of a variable like OPENAI_API_KEY
+no	https://example.com/?q={A40}
+no	https://example.com/?token=YOUR_API_KEY
+no	ghp_{z36}
+key	above\n|npm_{A14}\n{A22}|\nbelow
+key	|sk_live_{A30}|\nnormal words
+key	secret key = |{A16}|
+key	token |{A24}|.
+key	https://|{A32}|@example.com/
+key	secret: |{A5}\n{A24}|
+no	token = MY_SECRET_2
+no	password = Config.password
+no	https://$USER:$PASSWORD@example.com/
+key	token |data:image/png;base64,{A150}==|
+key	token=|{A20}|\nordinary text
+key	secret=|{A20}|\npassword: string
+key	|ghp_{A30}\nabcdef|
+key	|ghp_{A30}\n{L6}|
+key	password: |ghp_{A36}|
+no	token = nextToken()
+no	password = "YOUR_PASSWORD_HERE"
+key	secret token: |{A24}|
+key	secret access key = |{A40}|
+password	password: |{l12}|
+key	token: |{h40}|
+password	password: |{a22}|
+no	const token = import.meta.env.API_KEY
+no	token: NextToken
+no	password: Optional
+no	password = "xxxx"
+no	secret = "sk-..."
+no	token = "example-token"
+no	https://person-a:YOUR_PASSWORD@example.com
