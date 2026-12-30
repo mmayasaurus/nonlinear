@@ -3720,6 +3720,27 @@ for (const chats of [
   })
 }
 
+test('a change kept here while the stream was broken stops saying so when the Mac asks', async () => {
+  const server = one()
+  const way = wayOf(server)
+  const store = await open(way.carrier)
+  server.byHand.add('chats')
+  way.deaf()
+  server.cut()
+  await until('the new stream', () => server.streams === 1)
+  vi.useFakeTimers()
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(server.held).toHaveLength(0)
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
+  way.hears()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(held(server).name).toBe('chats')
+  expect(store.unshown()).toMatchObject([{ state: 'saving' }])
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
+
 test('a change waiting for the Mac is spoken of if Nonlinear goes away', async () => {
   const server = one()
   const store = await open(server)

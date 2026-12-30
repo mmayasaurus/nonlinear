@@ -49,11 +49,14 @@ fn group_has_note_in(proc: &Path, group: Pid, path: &Path) -> bool {
         return false;
     };
     all.flatten().any(|one| {
-        let pid = one
+        let Some(pid) = one
             .file_name()
             .to_str()
             .and_then(|name| name.parse().ok())
-            .and_then(Pid::from_raw);
+            .and_then(Pid::from_raw)
+        else {
+            return false;
+        };
         // A child can keep the note on another descriptor and replace its input.
         let Ok(open) = fs::read_dir(one.path().join("fd")) else {
             return false;
@@ -66,7 +69,7 @@ fn group_has_note_in(proc: &Path, group: Pid, path: &Path) -> bool {
         });
         // Only now: the kernel's own threads stand there too, in group 0, and `getpgid` has
         // no answer for that.
-        has_note && pid.is_some() && getpgid(pid) == Ok(group)
+        has_note && getpgid(Some(pid)) == Ok(group)
     })
 }
 

@@ -308,12 +308,17 @@ export class Line {
     this.#lookLater()
     if (!this.#around.canSend()) return
     const busy = new Set<string>()
+    let sent = false
     for (const one of this.#all) {
       if (!isOnItsWay(one)) continue
       const isFree = one.state === 'waiting' && !one.things.some((what) => busy.has(what))
       for (const what of one.things) busy.add(what)
-      if (isFree) this.#sendOne(one)
+      if (isFree) {
+        this.#sendOne(one)
+        sent = true
+      }
     }
+    if (sent) this.#around.draw()
   }
 
   /** At closing the window can go before the older choice gets its reply. */

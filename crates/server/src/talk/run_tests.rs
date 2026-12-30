@@ -116,6 +116,37 @@ fn a_model_waits_for_one_already_stopping() {
 }
 
 #[test]
+fn a_waiting_model_can_stop_before_the_other_one_ends() {
+    let (_dir, app, model) = with_model();
+    let runs = &app.own.runs;
+    let old = running(model + 1, app.store.now());
+    old.ask_to_end();
+    runs.all().insert(old.model, Arc::clone(&old));
+    let model = app.store.mac_model(model).unwrap();
+    // A second start still has to wait for the same one.
+    for shutdown in [false, true] {
+        app.own.launch(&app, &model).unwrap();
+        let next = runs.of(model.id).unwrap();
+        assert_eq!(next.is(), Is::Waiting);
+        if shutdown {
+            runs.begin_the_end();
+        } else {
+            next.ask_to_end();
+        }
+        let until = Instant::now() + GRACE;
+        while next.is() == Is::Waiting && Instant::now() < until {
+            thread::sleep(PAUSE);
+        }
+        let state = next.is();
+        if state != Is::Ended || shutdown {
+            set(&Arc::downgrade(&app), &old, Is::Ended);
+        }
+        assert_eq!(state, Is::Ended);
+    }
+    runs.wait_for_the_end();
+}
+
+#[test]
 fn a_new_setting_counts_only_from_the_next_start() {
     let (_dir, app, model) = with_model();
     let store = &app.store;

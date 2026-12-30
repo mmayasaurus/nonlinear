@@ -13,6 +13,25 @@ fn our_own_open_note_never_counts() {
 }
 
 #[test]
+fn on_linux_a_name_without_a_process_number_is_skipped() {
+    let proc = tempfile::TempDir::new().unwrap();
+    let note = proc.path().join("note");
+    fs::write(&note, "").unwrap();
+    let files = proc.path().join("self/fd");
+    fs::create_dir_all(&files).unwrap();
+    symlink(&note, files.join("0")).unwrap();
+    // Even a look that finds the note and discards it would read this folder.
+    let folder = fs::File::open(&files).unwrap();
+    folder
+        .set_times(fs::FileTimes::new().set_accessed(std::time::UNIX_EPOCH))
+        .unwrap();
+    let before = folder.metadata().unwrap().accessed().unwrap();
+    let group = getpgid(None).unwrap();
+    assert!(!group_has_note_in(proc.path(), group, &note));
+    assert_eq!(folder.metadata().unwrap().accessed().unwrap(), before);
+}
+
+#[test]
 fn on_linux_a_child_can_move_the_note_off_standard_input() {
     use std::os::unix::process::CommandExt;
     let proc = tempfile::TempDir::new().unwrap();

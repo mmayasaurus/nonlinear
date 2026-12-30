@@ -211,20 +211,13 @@ impl Runs {
             app: Arc::downgrade(app),
             engine: Arc::clone(engine),
             run: Arc::clone(&run),
+            before,
             line,
             dir: app.store.dir().join(ENGINES),
             folder,
         };
         thread::Builder::new()
-            .spawn(move || {
-                for other in before {
-                    other.wait();
-                }
-                if waiting {
-                    set(&keeper.app, &keeper.run, Is::Starting);
-                }
-                keeper.keep();
-            })
+            .spawn(move || keeper.keep())
             .map_err(|_| "This Mac is too busy to start another program. Try again.")?;
         all.insert(model.id, run);
         drop(all);
@@ -299,13 +292,14 @@ struct Keeper {
     app: Weak<App>,
     engine: Arc<dyn Engine>,
     run: Arc<Run>,
+    before: Vec<Arc<Run>>,
     line: StartLine,
     dir: PathBuf,
     folder: TempDir,
 }
 
 impl Keeper {
-    fn keep(self) {
+    fn keep(mut self) {
         let how = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run_it()));
         let is = how.unwrap_or_else(|_| {
             Is::failed("It stopped because of a mistake in Nonlinear. Start it again.")
@@ -330,9 +324,21 @@ impl Keeper {
         self.run.stop.load(Ordering::SeqCst) || self.app.strong_count() == 0
     }
 
-    fn run_it(&self) -> Is {
+    fn run_it(&mut self) -> Is {
+        // We can be stopped too, long before the other program lets go.
+        for other in std::mem::take(&mut self.before) {
+            while !other.is().is_over() {
+                if self.is_to_end() {
+                    return Is::Ended;
+                }
+                thread::sleep(PAUSE);
+            }
+        }
         if self.is_to_end() {
             return Is::Ended;
+        }
+        if self.run.is() == Is::Waiting {
+            set(&self.app, &self.run, Is::Starting);
         }
         let (note, input) = match Note::begin(&self.dir, self.run.model, self.folder.path()) {
             Ok(both) => both,
