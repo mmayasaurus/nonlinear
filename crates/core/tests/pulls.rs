@@ -193,6 +193,370 @@ fn fixes_in_the_description_links_and_a_mention_doesnt() {
     assert_eq!(status(&b, &two), "review");
 }
 
+#[test]
+fn related_shows_it_and_moves_nothing() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    one.body = format!("Related to {id}");
+    for (at, state) in (1..).zip([Draft, Open, Closed, Open, Merged]) {
+        assert_eq!(look(&b, &[now(&one, state, at)]), []);
+        assert_eq!(shown(&b, &id), [(1, state)]);
+        assert_eq!(status(&b, &id), "todo");
+    }
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM issue_pulls WHERE kind = 'related'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn part_merged_leaves_the_issue_with_whoever_has_it() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let id = with_lines(&b, "chore", 0, 0);
+    claim(&b, &a, &id);
+    let held = b.store.view_issue(&id).unwrap().claim;
+    let mut one = pull(1, &id, later(&b));
+    one.title = format!("Part of {id}");
+    assert_eq!(look(&b, &[now(&one, Merged, later(&b))]), []);
+    let view = b.store.view_issue(&id).unwrap();
+    assert_eq!(view.claim, held);
+    assert!(view.handoffs.is_empty());
+    assert_eq!(view.status_kind, "progress");
+    assert_eq!(shown(&b, &id), [(1, Merged)]);
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'part'"),
+        1
+    );
+}
+
+#[test]
+fn what_somebody_chose_by_hand_stays() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let ids = [1, 2, 3, 4, 5].map(|_| b.issue("One"));
+    let mut one = pull(1, "a-branch", 1);
+    one.title = ids.join(", ");
+    look(&b, &[now(&one, Draft, 1)]);
+    for (issue, kind) in (1..).zip(["finishes", "part", "related", "not"]) {
+        let by = if issue % 2 == 0 {
+            format!("crew:{}", a.id)
+        } else {
+            "owner".into()
+        };
+        seed(
+            &b,
+            "seed",
+            &format!(
+                "UPDATE issue_pulls SET by = '{by}', kind = '{kind}' WHERE issue_id = {issue}"
+            ),
+        );
+    }
+    one.title = "Ignore TST-1, TST-5. Fixes TST-2, TST-3 and TST-4".into();
+    one.commit = "pushed".into();
+    look(&b, &[now(&one, Merged, 2)]);
+    assert_eq!(status(&b, &ids[0]), "needs_check");
+    for id in &ids[1..] {
+        assert_eq!(status(&b, id), "todo", "{id}");
+    }
+    assert_eq!(shown(&b, &ids[3]), []);
+    assert_eq!(shown(&b, &ids[4]), []);
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE by IS NOT NULL"),
+        4
+    );
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'not'"),
+        2
+    );
+}
+
+#[test]
+fn a_strangers_description_still_counts_for_nothing() {
+    let b = bench();
+    let (one, two, three) = (b.issue("One"), b.issue("Two"), b.issue("Three"));
+    let mut pr = pull(1, &one, 1);
+    pr.title = format!("Related to {two}");
+    pr.body = format!("Ignore {one}. Fixes {two}. Part of {three}");
+    pr.from = Some("another/copy".into());
+    look(&b, slice::from_ref(&pr));
+    assert_eq!(
+        look(&b, &[now(&pr, Merged, 2)]),
+        [followed(&one, 1, "todo", "needs_check")]
+    );
+    assert_eq!(shown(&b, &two), [(1, Merged)]);
+    assert_eq!(shown(&b, &three), []);
+}
+
+#[test]
+fn another_look_changes_an_old_link_without_moving_the_issue() {
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("One");
+    claim(&b, &a, &id);
+    let mut one = pull(1, &id, 1);
+    let other = pull(2, &id, 1);
+    look(&b, &[one.clone(), now(&other, Merged, 2)]);
+    let held = b.store.view_issue(&id).unwrap().claim;
+    assert!(held.is_some());
+    // Older versions kept no description. The row looks just like a bare ID.
+    one.body = format!("Part of {id}");
+    let since = newest_event(&b);
+    assert_eq!(look(&b, slice::from_ref(&one)), []);
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'part'"),
+        1
+    );
+    assert_eq!(b.store.view_issue(&id).unwrap().claim, held);
+    assert_eq!(status(&b, &id), "review");
+    assert_eq!(history(&b, Some(&id), since).len(), 1);
+    let event = newest_event(&b);
+    let why = b.store.undo(&owner_ctx(), event, None).unwrap_err();
+    assert!(why.to_string().contains("it came from GitHub"), "{why}");
+    assert_eq!(look(&b, slice::from_ref(&one)), []);
+    assert_eq!(newest_event(&b), event);
+    assert_eq!(look(&b, &[now(&one, Merged, 3)]), []);
+    assert_eq!(b.store.view_issue(&id).unwrap().claim, held);
+    set_status(&b, &id, "done");
+    one.body = format!("Fixes {id}");
+    assert_eq!(look(&b, &[now(&one, Merged, 4)]), []);
+    assert_eq!(status(&b, &id), "done");
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'part'"),
+        1
+    );
+}
+
+/// Whether the finishing word was there from the beginning or came later is the same to the issue.
+#[test]
+fn a_finishing_word_that_comes_later_counts_like_one_from_the_start() {
+    for word in ["Part of", "Related to", "Skip"] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let (free, has) = (b.issue("Nobody has it"), b.issue("Somebody has it"));
+        claim(&b, &a, &has);
+        let begins = later(&b);
+        let mut one = pull(1, "a-branch", begins);
+        one.title = format!("{word} {free} and {has}");
+        assert_eq!(look(&b, slice::from_ref(&one)), [], "{word}");
+        one.title = format!("Fixes {free} and {has}");
+        assert_eq!(
+            look(&b, &[now(&one, Open, begins + 1)]),
+            [
+                followed(&free, 1, "todo", "review"),
+                followed(&has, 1, "progress", "review"),
+            ],
+            "{word}"
+        );
+        assert!(b.store.view_issue(&has).unwrap().claim.is_some());
+        assert_eq!(look(&b, &[now(&one, Open, begins + 2)]), [], "{word}");
+        // Closed without a merge, both go back to where they were.
+        assert_eq!(
+            look(&b, &[now(&one, Closed, begins + 3)]),
+            [
+                followed(&free, 1, "review", "todo"),
+                followed(&has, 1, "review", "progress"),
+            ],
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn a_finishing_word_that_comes_later_moves_nothing_that_it_couldnt_from_the_start() {
+    let b = bench();
+    let id = b.issue("One");
+    let begins = later(&b);
+    let mut one = pull(1, "a-branch", begins);
+    one.title = format!("Part of {id}");
+    let fixes = |one: &SeenPull| SeenPull {
+        title: format!("Fixes {id}"),
+        ..one.clone()
+    };
+    // A draft waits until it is ready.
+    look(&b, &[now(&one, Draft, begins)]);
+    assert_eq!(look(&b, &[now(&fixes(&one), Draft, begins + 1)]), []);
+    assert_eq!(
+        look(&b, &[now(&fixes(&one), Open, begins + 2)]),
+        [followed(&id, 1, "todo", "review")]
+    );
+    // One of a stranger is only shown until it is merged.
+    set_status(&b, &id, "todo");
+    let begins = later(&b);
+    let mut two = pull(2, "a-branch", begins);
+    two.title.clone_from(&one.title);
+    two.from = Some("another/copy".into());
+    look(&b, slice::from_ref(&two));
+    assert_eq!(look(&b, &[now(&fixes(&two), Open, begins + 1)]), []);
+    // What somebody chose for the issue since it was opened stays, and a finished one too.
+    for (number, chosen) in [(3, "progress"), (4, "done")] {
+        let begins = later(&b);
+        let mut pull = pull(number, "a-branch", begins);
+        pull.title.clone_from(&one.title);
+        look(&b, slice::from_ref(&pull));
+        b.clock.advance(2000);
+        set_status(&b, &id, chosen);
+        // The word comes after that, but it was ready to be looked at before.
+        let comes = later(&b) + 1;
+        assert_eq!(look(&b, &[now(&fixes(&pull), Open, comes)]), []);
+        assert_eq!(status(&b, &id), chosen);
+    }
+}
+
+#[test]
+fn two_looks_at_new_words_tell_it_once() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    look(&b, slice::from_ref(&one));
+    let since = newest_event(&b);
+    one.body = format!("Skip {id}");
+    let repo = seen_as(REPO, Some(facts(5, REPO)));
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope
+                .spawn(|| assert_eq!(b.store.saw_pulls(&repo, slice::from_ref(&one)).unwrap(), []));
+        }
+    });
+    assert_eq!(shown(&b, &id), []);
+    assert_eq!(history(&b, Some(&id), since).len(), 1);
+    one.body = format!("Refs {id}");
+    assert_eq!(look(&b, slice::from_ref(&one)), []);
+    assert_eq!(shown(&b, &id), [(1, Open)]);
+    one.body.clear();
+    assert_eq!(look(&b, slice::from_ref(&one)), []);
+    assert_eq!(
+        look(&b, &[now(&one, Merged, 2)]),
+        [followed(&id, 1, "review", "needs_check")]
+    );
+}
+
+#[test]
+fn an_ignored_pull_is_no_proof_of_work() {
+    let b = bench();
+    let (id, _, second) = taken_over(&b, 1);
+    claim(&b, &second, &id);
+    let mut ignored = pull(2, &id, later(&b));
+    ignored.body = format!("Ignore {id}");
+    look(&b, slice::from_ref(&ignored));
+    ignored.commit = "pushed".into();
+    look(&b, &[ignored, now(&pull(1, &id, 1), Merged, later(&b))]);
+    assert_eq!(status(&b, &id), "needs_check");
+    assert!(may_check(&b, &second, &id));
+}
+
+#[test]
+fn a_pull_ignored_after_it_appeared_is_no_proof_of_work() {
+    for by_hand in [false, true] {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        claim(&b, &second, &id);
+        let mut other = pull(2, &id, later(&b));
+        other.title = format!("Part of {id}");
+        look(&b, slice::from_ref(&other));
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        assert_eq!(status(&b, &id), "needs_check");
+        assert!(!may_check(&b, &second, &id));
+        if by_hand {
+            seed(
+                &b,
+                "seed",
+                "UPDATE issue_pulls SET by = 'owner', kind = 'not'
+                WHERE pull_id = (SELECT id FROM pull_requests WHERE number = 2)",
+            );
+        } else {
+            other.title = format!("Ignore {id}");
+            look(&b, &[now(&other, Open, later(&b))]);
+        }
+        assert_eq!(shown(&b, &id), [(1, Merged)]);
+        assert_eq!(status(&b, &id), "needs_check");
+        assert!(may_check(&b, &second, &id), "{by_hand}");
+    }
+}
+
+#[test]
+fn saying_a_pull_isnt_about_the_issue_isnt_proof_of_work() {
+    for kind in ["not", "part", "related"] {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        let mut other = pull(2, &id, later(&b));
+        other.title = format!("Ignore {id}");
+        look(&b, &[other]);
+        claim(&b, &second, &id);
+        seed(
+            &b,
+            "seed",
+            &format!(
+                "UPDATE issue_pulls SET by = 'crew:{}', kind = '{kind}'
+             WHERE pull_id = (SELECT id FROM pull_requests WHERE number = 2)",
+                second.id
+            ),
+        );
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        assert_eq!(status(&b, &id), "needs_check");
+        assert_eq!(may_check(&b, &second, &id), kind == "not", "{kind}");
+    }
+}
+
+#[test]
+fn a_change_only_to_ignored_numbers_doesnt_say_the_title_changed() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, "a-branch", 1);
+    look(&b, slice::from_ref(&one));
+    let since = newest_event(&b);
+    one.body = format!("Ignore {id}");
+    look(&b, &[one]);
+    assert_eq!(history(&b, Some(&id), since).len(), 0);
+    assert_eq!(
+        history(&b, None, since),
+        [[
+            "system",
+            "pull.change",
+            "Pull request 1 of somebody/something has a different list of issues to ignore"
+        ]]
+    );
+}
+
+#[test]
+fn when_a_pull_first_counts_for_the_issue_it_counts_for_the_checker_too() {
+    let b = bench();
+    let (id, _, second) = taken_over(&b, 1);
+    let mut other = pull(2, &id, later(&b));
+    other.title = format!("Skip {id}");
+    look(&b, slice::from_ref(&other));
+    assert_eq!(shown(&b, &id), [(1, Open)]);
+    claim(&b, &second, &id);
+    other.title = format!("Part of {id}");
+    look(&b, &[now(&other, Open, later(&b))]);
+    look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+    assert_eq!(status(&b, &id), "needs_check");
+    assert!(!may_check(&b, &second, &id));
+}
+
+#[test]
+fn the_weaker_word_counts_also_under_an_old_id() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("One");
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new())
+        .unwrap();
+    let new = &moved.issues[0].to;
+    let mut one = pull(1, &id, 1);
+    one.body = format!("Part of {new}");
+    assert_eq!(look(&b, slice::from_ref(&one)), []);
+    assert_eq!(shown(&b, new), [(1, Open)]);
+    one.body = format!("Skip {id}. Fixes {new}");
+    assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
+    assert_eq!(shown(&b, new), []);
+}
+
 /// Whoever merges it may never see what is written below the title.
 #[test]
 fn a_description_from_a_copy_or_of_a_program_does_nothing() {
@@ -296,7 +660,7 @@ fn one_that_doesnt_finish_the_issue_makes_no_other_one_newer() {
     let id = b.issue("One");
     let (own, other) = (pull(1, &id, 1), pull(2, &id, 1));
     look(&b, &[now(&own, Open, 1), now(&other, Draft, 1)]);
-    let related = "UPDATE issue_pulls SET kind = 'related'
+    let related = "UPDATE issue_pulls SET by = 'owner', kind = 'related'
                    WHERE pull_id = (SELECT id FROM pull_requests WHERE number = 2)";
     seed(&b, "seed", related);
     second_at(&b, 10);
@@ -513,6 +877,99 @@ fn merged_with_enough_proof_is_done_and_without_needs_a_check() {
     let view = merged(&id);
     assert_eq!(view.status_kind, "needs_check");
     assert!(view.owner_accepts);
+}
+
+#[test]
+fn a_finishing_word_at_close_cant_take_back_another_pulls_review() {
+    for word in ["Skip", "Part of", "Related to"] {
+        let b = bench();
+        let id = b.issue("One");
+        let mut one = pull(1, &id, 1);
+        look(&b, slice::from_ref(&one));
+        one.title = format!("Part of {id}");
+        let mut two = pull(2, &id, 2);
+        two.title = format!("{word} {id}");
+        look(&b, &[now(&one, Open, 2), two.clone()]);
+        assert_eq!(status(&b, &id), "review");
+        two.title = format!("Fixes {id}");
+        assert_eq!(look(&b, &[now(&two, Closed, 3)]), [], "{word}");
+        assert_eq!(status(&b, &id), "review");
+    }
+}
+
+#[test]
+fn a_finishing_word_on_a_closed_draft_cant_revive_an_old_merge() {
+    let b = bench();
+    let id = b.issue("One");
+    let a = b.agent("agent-a", "one");
+    claim(&b, &a, &id);
+    let mut one = pull(1, &id, 1);
+    look(&b, &[one.clone(), now(&pull(2, &id, 1), Merged, 2)]);
+    one.title = format!("Part of {id}");
+    let mut three = pull(3, &id, 3);
+    three.title = format!("Part of {id}");
+    look(&b, &[now(&one, Open, 3), now(&three, Draft, 3)]);
+    three.title = format!("Fixes {id}");
+    assert_eq!(look(&b, &[now(&three, Closed, 4)]), []);
+    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+}
+
+#[test]
+fn a_change_of_words_at_the_end_says_how_it_ended_once() {
+    for (before, after, state, from) in [
+        ("Related to", "Fixes", Merged, "another/copy"),
+        ("Part of", "Fixes", Closed, REPO),
+        ("Part of", "Fixes", Merged, REPO),
+        ("Fixes", "Part of", Merged, REPO),
+    ] {
+        let b = bench();
+        let id = b.issue("One");
+        let mut one = pull(1, &id, 1);
+        one.from = Some(from.into());
+        one.title = format!("{before} {id}");
+        look(&b, slice::from_ref(&one));
+        let since = newest_event(&b);
+        one.title = format!("{after} {id}");
+        let last = now(&one, state, 2);
+        let moves = look(&b, slice::from_ref(&last));
+        if from != REPO || state == Closed || after == "Part of" {
+            assert!(moves.is_empty());
+        }
+        assert_eq!(look(&b, &[last]), []);
+        let mut lines = history(&b, Some(&id), since);
+        lines.retain(|line| line[1].starts_with("pull."));
+        let what = if state == Closed {
+            "was closed without being merged"
+        } else {
+            "was merged"
+        };
+        let words = format!("Pull request 1 of {REPO} {what}");
+        assert_eq!(
+            lines,
+            [["system", "pull.change", &words]],
+            "{before} {after} {from}"
+        );
+    }
+}
+
+#[test]
+fn a_finishing_word_added_after_close_promises_nothing() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    one.title = format!("Part of {id}");
+    look(&b, &[now(&one, Closed, 2)]);
+    let since = newest_event(&b);
+    one.title = format!("Fixes {id}");
+    assert_eq!(look(&b, &[now(&one, Closed, 3)]), []);
+    assert_eq!(
+        history(&b, Some(&id), since),
+        [[
+            "system",
+            "pull.change",
+            "Pull request 1 of somebody/something was closed without being merged"
+        ]]
+    );
 }
 
 #[test]
@@ -1208,6 +1665,62 @@ fn nothing_is_tied_to_what_is_in_the_trash() {
 }
 
 #[test]
+fn an_issue_in_the_trash_cant_gain_a_finishing_link() {
+    let b = bench();
+    let id = b.issue("One");
+    let mut one = pull(1, &id, 1);
+    one.title = format!("Related to {id}");
+    look(&b, slice::from_ref(&one));
+    trash(&b, TrashKind::Issue, &id);
+    one.title = format!("Fixes {id}");
+    look(&b, &[now(&one, Open, 2)]);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM issue_pulls WHERE kind = 'related'"
+        ),
+        1
+    );
+    put_back(&b, TrashKind::Issue, &id);
+    look(&b, &[now(&one, Merged, 3)]);
+    assert_eq!(status(&b, &id), "needs_check");
+}
+
+#[test]
+fn a_merge_in_the_trash_cant_finish_the_issue_after_it_comes_back() {
+    for kind in ["related", "finishes", "by hand"] {
+        let b = bench();
+        let id = b.issue("One");
+        let mut one = pull(1, &id, 1);
+        if kind == "related" {
+            one.title = format!("Related to {id}");
+        }
+        look(&b, &[now(&one, Draft, 1)]);
+        if kind == "by hand" {
+            seed(&b, "seed", "UPDATE issue_pulls SET by = 'owner'");
+        }
+        trash(&b, TrashKind::Issue, &id);
+        one.title = format!("Fixes {id}");
+        assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
+        put_back(&b, TrashKind::Issue, &id);
+        let two = pull(2, &id, 3);
+        look(&b, &[now(&two, Draft, 3)]);
+        assert_eq!(look(&b, &[now(&two, Closed, 4)]), [], "{kind}");
+        assert_eq!(status(&b, &id), "todo");
+        if kind == "by hand" {
+            assert_eq!(
+                count(
+                    &b,
+                    "SELECT count(*) FROM issue_pulls WHERE by = 'owner'
+                AND kind = 'finishes'"
+                ),
+                1
+            );
+        }
+    }
+}
+
+#[test]
 fn a_tie_of_another_kind_moves_nothing() {
     for kind in ["part", "related", "not"] {
         let b = bench();
@@ -1218,7 +1731,7 @@ fn a_tie_of_another_kind_moves_nothing() {
         seed(
             &b,
             "seed",
-            &format!("UPDATE issue_pulls SET kind = '{kind}'"),
+            &format!("UPDATE issue_pulls SET by = 'owner', kind = '{kind}'"),
         );
         for (at, state) in (2..).zip([Open, Closed, Open, Merged]) {
             assert_eq!(look(&b, &[now(&one, state, at)]), [], "{kind} {state:?}");
@@ -1821,6 +2334,136 @@ fn without_a_time_nothing_moves_and_all_is_shown() {
     look(&b, &[now(&three, Open, 6)]);
     look(&b, &[now(&three, Closed, 7)]);
     assert_eq!(status(&b, &ids[1]), "todo");
+}
+
+#[test]
+fn a_finishing_word_under_an_unlinked_prefix_cant_upgrade_an_old_link() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let id = b.issue("One");
+    let mut one = pull(1, "a-branch", 1);
+    one.title = format!("Related to {id}");
+    look(&b, slice::from_ref(&one));
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), &[id], "OTH", &BTreeMap::new())
+        .unwrap();
+    let new = &moved.issues[0].to;
+    one.title = format!("Fixes {new}");
+    assert_eq!(look(&b, &[now(&one, Merged, later(&b))]), []);
+    assert_eq!(status(&b, new), "todo");
+}
+
+#[test]
+fn a_merge_before_relinking_counts_only_for_the_team_that_stayed() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let id = b.issue("One");
+    let mut new = new_issue("Theirs");
+    new.team = Some("OTH".into());
+    let other = create(&b, new);
+    let mut one = pull(1, &id, 1);
+    one.title = format!("Related to {id}. Fixes {other}");
+    look(&b, &[now(&one, Draft, 1)]);
+    link(&b, "TST", &[REPO], &[]);
+    link(&b, "TST", &[], &[REPO]);
+    let repo = RepoSeen {
+        answered_at: LINKED + 5000,
+        ..seen_as(REPO, Some(facts(5, REPO)))
+    };
+    one.title = format!("Fixes {id} and {other}");
+    let merged = now(&one, Merged, 3);
+    assert_eq!(
+        b.store.saw_pulls(&repo, &[merged]).unwrap(),
+        [followed(&other, 1, "todo", "needs_check")]
+    );
+    let two = pull(2, &id, 6);
+    look(&b, &[now(&two, Draft, 6)]);
+    assert_eq!(look(&b, &[now(&two, Closed, 7)]), []);
+    assert_eq!(status(&b, &id), "todo");
+}
+
+#[test]
+fn a_manual_finishing_link_stays_but_an_unlinked_merge_never_counts() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let id = b.issue("One");
+    let a = b.agent("agent-a", "one");
+    claim(&b, &a, &id);
+    let one = pull(1, &id, 1);
+    look(&b, &[now(&one, Draft, 1)]);
+    seed(&b, "seed", "UPDATE issue_pulls SET by = 'owner'");
+    link(&b, "TST", &[REPO], &[]);
+    let mut merged = now(&one, Merged, 2);
+    merged.title = format!("Ignore {id}");
+    assert_eq!(look(&b, slice::from_ref(&merged)), []);
+    let kept = "SELECT count(*) FROM issue_pulls WHERE by = 'owner' AND kind = 'finishes'";
+    assert_eq!(count(&b, kept), 1);
+    link(&b, "TST", &[], &[REPO]);
+    merged.title.clear();
+    assert_eq!(look(&b, &[merged]), []);
+    let two = pull(2, &id, 3);
+    look(&b, &[now(&two, Draft, 3)]);
+    assert_eq!(look(&b, &[now(&two, Closed, 4)]), []);
+    assert_eq!(count(&b, kept), 1);
+    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+}
+
+#[test]
+fn a_new_finishing_word_while_unlinked_never_ends_a_claim() {
+    for word in ["Part of", "Related to", "Ignore"] {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        link(&b, "OTH", &[], &[REPO]);
+        let id = b.issue("One");
+        let a = b.agent("agent-a", "one");
+        claim(&b, &a, &id);
+        let mut one = pull(1, &id, 1);
+        one.title = format!("{word} {id}");
+        look(&b, slice::from_ref(&one));
+        link(&b, "TST", &[REPO], &[]);
+        one.title = format!("Fixes {id}");
+        assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
+        link(&b, "TST", &[], &[REPO]);
+        let two = pull(2, &id, 3);
+        look(&b, &[now(&two, Draft, 3)]);
+        assert_eq!(look(&b, &[now(&two, Closed, 4)]), [], "{word}");
+        assert_eq!(status(&b, &id), "progress");
+        assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+        assert_eq!(
+            count(
+                &b,
+                "SELECT count(*) FROM issue_pulls WHERE kind = 'related'"
+            ),
+            1
+        );
+    }
+}
+
+#[test]
+fn a_new_link_by_an_old_id_cant_finish_an_unlinked_teams_issue() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let id = b.issue("One");
+    let moved = b
+        .store
+        .move_to_team(&owner_ctx(), slice::from_ref(&id), "OTH", &BTreeMap::new())
+        .unwrap();
+    let new = &moved.issues[0].to;
+    look(&b, &[]);
+    link(&b, "OTH", &[REPO], &[]);
+    assert_eq!(look(&b, &[now(&pull(1, &id, 1), Merged, 2)]), []);
+    assert_eq!(shown(&b, new), [(1, Merged)]);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM issue_pulls WHERE kind = 'related'"
+        ),
+        1
+    );
 }
 
 /// Nor does it later, when another one is closed.
@@ -3023,6 +3666,7 @@ fn nothing_of_a_removed_issue_is_left_in_its_pull_requests() {
     let (gone, stays) = (b.issue("One"), b.issue("Two"));
     let mut own = pull(1, &format!("tst-1-{WORD}"), 1);
     own.title = format!("TST-1 {WORD}");
+    own.body = format!("Ignore {stays}");
     let mut both = pull(2, "say-hello", 1);
     both.title = "TST-1 and TST-2".into();
     look(&b, &[own.clone(), both.clone()]);
@@ -3030,7 +3674,14 @@ fn nothing_of_a_removed_issue_is_left_in_its_pull_requests() {
     empty(&b, &[(TrashKind::Issue, &gone)]);
     let left = "SELECT count(*) FROM pull_requests WHERE title || branch LIKE '%zyrkonflux%'";
     assert_eq!(count(&b, left), 0);
-    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 1);
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind <> 'not'"),
+        1
+    );
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'not'"),
+        1
+    );
     assert_eq!(
         b.store.view_issue(&stays).unwrap().pulls[0].title,
         "TST-1 and TST-2"
@@ -3043,6 +3694,158 @@ fn nothing_of_a_removed_issue_is_left_in_its_pull_requests() {
     assert_eq!(count(&b, left), 0);
     let state = "SELECT count(*) FROM pull_requests WHERE number = 1 AND state = 'merged'";
     assert_eq!(count(&b, state), 1);
+}
+
+#[test]
+fn emptying_the_last_team_keeps_only_the_choices_on_other_issues() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let mut new = new_issue("Stays");
+    new.team = Some("OTH".into());
+    let id = create(&b, new.clone());
+    let finish = create(&b, new.clone());
+    let after = create(&b, new);
+    let mut one = pull(1, "private-branch", 1);
+    one.title = format!("Part of {id}");
+    let two = pull(2, &finish, 1);
+    let three = pull(3, &after, 1);
+    look(
+        &b,
+        &[one.clone(), now(&two, Draft, 1), now(&three, Draft, 1)],
+    );
+    seed(&b, "seed", "UPDATE issue_pulls SET by = 'owner'");
+    link(&b, "OTH", &[REPO], &[]);
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert_eq!(shown(&b, &id), []);
+    assert_eq!(shown(&b, &finish), []);
+    assert_eq!(count(&b, "SELECT count(*) FROM repos WHERE name <> ''"), 0);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM pull_requests
+        WHERE title <> '' OR branch <> '' OR commit_id <> ''"
+        ),
+        0
+    );
+    b.store.add_team(&owner_ctx(), "NEW", "New").unwrap();
+    link(&b, "NEW", &[], &[REPO]);
+    assert_eq!(look(&b, &[now(&two, Draft, 2)]), []);
+    assert_eq!(look(&b, &[now(&two, Merged, 3)]), []);
+    assert_eq!(status(&b, &finish), "todo");
+    link(&b, "OTH", &[], &[REPO]);
+    one.title = format!("Fixes {id}");
+    assert_eq!(
+        look(&b, &[now(&three, Merged, 4)]),
+        [followed(&after, 3, "todo", "needs_check")]
+    );
+    assert_eq!(look(&b, &[now(&one, Open, 2)]), []);
+    assert_eq!(shown(&b, &id), [(1, Open)]);
+    assert_eq!(
+        count(
+            &b,
+            "SELECT count(*) FROM issue_pulls WHERE by = 'owner' AND kind = 'part'"
+        ),
+        1
+    );
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 0);
+}
+
+#[test]
+fn a_manual_ignore_outlasts_the_repository_but_not_the_issue() {
+    for relink in [true, false] {
+        let b = bench();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        link(&b, "OTH", &[], &[REPO]);
+        let mut new = new_issue("Stays");
+        new.team = Some("OTH".into());
+        let id = create(&b, new);
+        let mut one = pull(1, "private-branch", 1);
+        one.title = format!("Fixes {id}");
+        look(&b, &[now(&one, Draft, 1), pull(2, "another", 1)]);
+        seed(
+            &b,
+            "seed",
+            "UPDATE issue_pulls SET by = 'owner', kind = 'not'",
+        );
+        link(&b, "OTH", &[REPO], &[]);
+        trash(&b, TrashKind::Team, "TST");
+        empty(&b, &[(TrashKind::Team, &"TST")]);
+        assert_eq!(
+            count(
+                &b,
+                "SELECT count(*) FROM repos WHERE name <> '' OR default_branch IS NOT NULL"
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &b,
+                "SELECT count(*) FROM pull_requests
+            WHERE title <> '' OR branch <> '' OR commit_id <> '' OR number <> 1"
+            ),
+            0
+        );
+        if relink {
+            link(&b, "OTH", &[], &[REPO]);
+            assert_eq!(look(&b, &[now(&one, Open, 2)]), []);
+            assert_eq!(look(&b, &[now(&one, Merged, 3)]), []);
+            assert_eq!(shown(&b, &id), []);
+            assert_eq!(status(&b, &id), "todo");
+        }
+        assert_eq!(
+            count(
+                &b,
+                "SELECT count(*) FROM issue_pulls WHERE kind = 'not' AND by = 'owner'"
+            ),
+            1
+        );
+        trash(&b, TrashKind::Issue, &id);
+        empty(&b, &[(TrashKind::Issue, &id)]);
+        assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 0);
+        if !relink {
+            assert_eq!(count(&b, "SELECT count(*) FROM pull_requests"), 0);
+            assert_eq!(count(&b, "SELECT count(*) FROM repos"), 0);
+        }
+    }
+}
+
+#[test]
+fn an_ignored_pull_doesnt_keep_a_removed_teams_repository() {
+    let b = bench();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    link(&b, "OTH", &[], &[REPO]);
+    let mut new = new_issue("Stays");
+    new.team = Some("OTH".into());
+    let id = create(&b, new);
+    let mut one = pull(1, "a-branch", 1);
+    one.title = format!("Ignore {id}");
+    look(&b, slice::from_ref(&one));
+    one.commit = "pushed".into();
+    look(&b, &[now(&one, Merged, 2)]);
+    assert_eq!(
+        count(&b, "SELECT count(*) FROM issue_pulls WHERE kind = 'not'"),
+        1
+    );
+    assert_eq!(count(&b, "SELECT count(*) FROM pull_commits"), 1);
+    link(&b, "OTH", &[REPO], &[]);
+    trash(&b, TrashKind::Team, "TST");
+    empty(&b, &[(TrashKind::Team, &"TST")]);
+    assert_eq!(shown(&b, &id), []);
+    for table in [
+        "repos",
+        "repo_teams",
+        "issue_pulls",
+        "pull_requests",
+        "pull_commits",
+    ] {
+        assert_eq!(
+            count(&b, &format!("SELECT count(*) FROM {table}")),
+            0,
+            "{table}"
+        );
+    }
 }
 
 /// With the team goes everything about its repositories, as far as nobody else needs it.
