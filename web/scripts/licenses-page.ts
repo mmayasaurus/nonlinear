@@ -109,6 +109,9 @@ export function make(lists: Lists): { page: string; problems: string[] } {
         if (!inside.has(name)) continue
         const isNew = !known.has(name)
         known.add(name)
+        if (isNew && crate.name === 'nonlinear-core') {
+          add(read(join(dirname(crate.manifest_path), 'key-forms/LICENSE.txt')), 'Gitleaks key forms')
+        }
         if (crate.source === null) continue // ours
         if (source_path === null) {
           if (!used.has(name)) addKept(name, text, crate.authors)
