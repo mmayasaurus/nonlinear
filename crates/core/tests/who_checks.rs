@@ -535,6 +535,12 @@ fn a_row_goes_by_the_same_line_as_its_issue() {
             ids.push((id, owner(among)));
         }
         let rows = b.store.rows(Rows::Current { team: None }).unwrap();
+        let waiting = ids.iter().filter(|(_, owner)| *owner).count();
+        assert_eq!(
+            b.store.numbers().unwrap().waiting as usize,
+            waiting,
+            "{with:04b}"
+        );
         for (id, owner) in ids {
             let view = b.store.view_issue(&id).unwrap();
             let row = rows.rows.iter().find(|row| row.id == id).unwrap();

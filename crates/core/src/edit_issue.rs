@@ -10,8 +10,8 @@ use crate::edit_events::Said;
 use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, status_seen, texts};
 use crate::edit_rules::Rule;
 use crate::issues::{
-    clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
-    issue_name, not_filed_around, proof_level, same_issue, touch,
+    chosen_level, clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description,
+    is_there, issue_name, not_filed_around, same_issue, touch,
 };
 use crate::label_names::own_look;
 use crate::labels::{
@@ -252,6 +252,9 @@ pub(crate) fn set(
     };
     if issue.set_column(tx, rule.event, field, column, value)? {
         touch(tx, issue.id)?;
+        if matches!(field, Field::Type | Field::Project) {
+            crate::inbox::rules_changed(tx, None, Some(issue.id))?;
+        }
         if matches!(field, Field::Title | Field::Description) {
             search::refresh_issue(tx.conn, issue.id)?;
         }
@@ -259,7 +262,7 @@ pub(crate) fn set(
     Ok(())
 }
 
-/// The history says which level counted before and which does now. Without one of its own
+/// History records the choice even when a verdict waits. Without one of its own
 /// that is what the team's rules say. It also says whether a label for the owner's own look was
 /// there to see, for whoever takes this back.
 pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), CoreError> {
@@ -267,13 +270,10 @@ pub(crate) fn set_proof_level(tx: &Tx, issue: i64, to: &Value) -> Result<(), Cor
     if own == *to {
         return Ok(());
     }
-    let before = proof_level(tx.conn, issue)?;
-    tx.conn.execute(
-        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
-        params![to.as_str(), issue],
-    )?;
+    let before = chosen_level(tx.conn, issue)?;
+    crate::issues::write_level(tx, issue, to.as_str())?;
     touch(tx, issue)?;
-    let after = proof_level(tx.conn, issue)?;
+    let after = chosen_level(tx.conn, issue)?;
     let looks = own_looks(tx.conn, issue)?;
     let was_there = one_was_there(tx, issue, &looks)?;
     Said::of_issue(issue)
@@ -375,7 +375,7 @@ fn set_status(
     let way = Way {
         order,
         finished_at: then.finished_at,
-        back: matches!(purpose, Purpose::TakeBack { .. }),
+        by_hand: matches!(purpose, Purpose::Change),
         ..Way::default()
     };
     by_hand(tx, issue.id, &status, way)
@@ -447,7 +447,7 @@ fn hidden_parent(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError
 }
 
 /// Refuses a parent that is the issue itself or somewhere below it.
-fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
+pub(crate) fn not_below(tx: &Tx, issue: &Thing, parent: i64) -> Result<(), CoreError> {
     if parent == issue.id {
         return Err(CoreError::Invalid(format!(
             "{} can't be its own parent.",

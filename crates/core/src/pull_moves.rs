@@ -8,12 +8,13 @@ use nonlinear_wire::PullState;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
-use crate::issues::{is_there, issue_name, known_issue};
-use crate::proof::nobody_has_to_look;
+use crate::inbox::{self, About};
+use crate::issues::{is_there, issue_name, known_issue, proof_level};
+use crate::proof::{nobody_has_to_look, only_the_owner_checks};
 use crate::pull_ids::begins_with;
 use crate::pulls::When;
 use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
-use crate::{CoreError, Followed, Ms, Tx};
+use crate::{CoreError, Followed, InboxKind, Ms, Tx};
 
 /// How a pull request counts for its issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,5 +273,9 @@ fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
         unstick: true,
         ..way
     };
-    move_issue(tx, issue, to, way)
+    move_issue(tx, issue, to, way)?;
+    if !is_done && only_the_owner_checks(tx, issue, &proof_level(tx.conn, issue)?)? {
+        inbox::tell(tx, InboxKind::NeedsYourCheck, About::issue(issue))?;
+    }
+    Ok(())
 }

@@ -484,7 +484,7 @@ fn what_the_owner_has_just_filed_goes_back_as_a_whole_and_comes_again() {
 #[test]
 fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
     type Happens = fn(&Bench, &Agent, &str);
-    let cases: [(&str, Happens); 9] = [
+    let cases: [(&str, Happens); 10] = [
         ("a claim", |b, a, id| {
             b.store.claim(&a.ctx(), id, false, &[]).unwrap();
         }),
@@ -497,6 +497,11 @@ fn once_something_has_happened_to_it_a_filing_isnt_taken_back() {
         }),
         ("a file", |b, a, id| {
             attach(b, &a.ctx(), id, "notes.txt", b"Notes.");
+        }),
+        ("a web link", |b, _, id| {
+            b.store
+                .add_link(&owner_ctx(), id, "https://example.org", "More")
+                .unwrap();
         }),
         ("a tie", |b, _, id| {
             let other = create(b, new_issue("Another one"));

@@ -14,7 +14,7 @@ use rusqlite::types::FromSql;
 use rusqlite::{Connection, Params, Row, named_params};
 
 use crate::claims::{NEEDS_CHECK, ON_SHIFT, awake_until, quiet_before};
-use crate::issues::{find_issue, level_of};
+use crate::issues::{WAITING_PASS, find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
@@ -194,12 +194,14 @@ fn numbered_where(
              (SELECT count(*) {child}),
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
-             coalesce(filer.name, i.created_by)
+             coalesce(filer.name, i.created_by), person.name,
+             {WAITING_PASS} IS NOT NULL
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          LEFT JOIN issues p ON p.id = i.parent_id AND p.trashed_at IS NULL
          LEFT JOIN teams pt ON pt.id = p.team_id AND pt.trashed_at IS NULL
+         LEFT JOIN people person ON substr(i.created_by,1,7)='person:' AND person.id=substr(i.created_by,8)
          LEFT JOIN crew filer ON filer.id = {FILER}
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {condition}
          ORDER BY t.prefix, i.number"
@@ -231,33 +233,8 @@ fn numbered_where(
     Ok(finished.collect())
 }
 
-/// Only the columns that decide NeedsYourCheck. Don't load comments, files or
-/// the rest of each card while somebody else waits to make a claim.
-pub(crate) fn checks_for_owner(conn: &Connection) -> Result<u32, CoreError> {
-    let who_checks = who_checks_each();
-    let mut statement = conn.prepare(&format!(
-        "SELECT i.proof_level, t.proof_rules, i.type, {who_checks}
-         FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
-         WHERE s.kind = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
-           AND NOT EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id AND ended_at IS NULL)"
-    ))?;
-    let mut rows = statement.query([NEEDS_CHECK])?;
-    let mut count = 0;
-    while let Some(r) = rows.next()? {
-        let level = level_of(
-            r.get(0)?,
-            &r.get::<_, String>(1)?,
-            r.get::<_, Option<String>>(2)?.as_deref(),
-        )?;
-        if owner_accepts(&level, chosen(r.get(3)?), NEEDS_CHECK) {
-            count += 1;
-        }
-    }
-    Ok(count)
-}
-
 /// The choice that `who_checks_each` gives for a row. The table takes no other word.
-fn chosen(word: String) -> WhoChecks {
+pub(crate) fn chosen(word: String) -> WhoChecks {
     WhoChecks::of(&word).unwrap_or(WhoChecks::OtherKind)
 }
 
@@ -268,7 +245,12 @@ fn made(r: &Row) -> Result<Made, CoreError> {
     let kind: Option<String> = r.get(7)?;
     // It takes reading the team's rules, and only matters there.
     let owner_accepts = status_kind == NEEDS_CHECK && {
-        let level = level_of(r.get(19)?, &r.get::<_, String>(20)?, kind.as_deref())?;
+        let level = level_of(
+            r.get(19)?,
+            &r.get::<_, String>(20)?,
+            kind.as_deref(),
+            r.get(31)?,
+        )?;
         owner_accepts(&level, chosen(r.get(21)?), &status_kind)
     };
     let row = IssueRow {
@@ -295,7 +277,10 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         due_on: r.get(11)?,
         order: r.get(12)?,
         outside: r.get(13)?,
-        created_by: r.get(29)?,
+        created_by: match r.get::<_, Option<String>>(30)? {
+            Some(name) => crate::views::outside_name(&name),
+            None => r.get(29)?,
+        },
         created_at: r.get(14)?,
         updated_at: r.get(15)?,
         finished_at: r.get(16)?,
@@ -361,8 +346,11 @@ fn gather<T: FromSql>(
 fn labels_of(conn: &Connection, these: &str) -> Result<Hangs<i64>, CoreError> {
     let sql = "SELECT il.issue_id, il.label_id FROM json_each(?1) these
                CROSS JOIN issue_labels il ON il.issue_id = these.value
+               JOIN issues i ON i.id = il.issue_id
                JOIN labels l ON l.id = il.label_id
-               WHERE l.trashed_at IS NULL
+               LEFT JOIN teams t ON t.id = l.team_id
+               WHERE l.trashed_at IS NULL AND t.trashed_at IS NULL
+                 AND (l.team_id IS NULL OR l.team_id = i.team_id)
                ORDER BY il.label_id";
     gather(conn, sql, [these])
 }
@@ -455,8 +443,12 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
 /// By team, then by name.
 pub(crate) fn projects(conn: &Connection) -> Result<Vec<ProjectView>, CoreError> {
     let sql = "SELECT project_id, label_id FROM project_labels
+               JOIN projects ON projects.id = project_id
                JOIN labels ON labels.id = label_id
-               WHERE trashed_at IS NULL ORDER BY label_id";
+               LEFT JOIN teams ON teams.id = labels.team_id
+               WHERE labels.trashed_at IS NULL AND teams.trashed_at IS NULL
+                 AND (labels.team_id IS NULL OR labels.team_id = projects.team_id)
+               ORDER BY label_id";
     let mut labels: Hangs<i64> = gather(conn, sql, [])?;
     let mut statement = conn.prepare(
         "SELECT projects.id, teams.prefix, projects.name, goal, color, lead.name, starts_on, due_on,

@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    ChatFind, CopyKind, Ctx, Edit, Field, Flag, GAP, NewAsk, NewIssue, Part, PullState, RepoFacts,
-    RepoSeen, SeenPull, What, WhoChecks,
+    ChatFind, CopyKind, Ctx, Edit, Field, Flag, GAP, InboxFilter, NewAsk, NewIssue, Part,
+    PullState, RepoFacts, RepoSeen, SeenPull, What, WhoChecks,
 };
 use proptest::prelude::*;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -192,8 +192,11 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Backups => {
                 rows("SELECT value FROM settings WHERE key LIKE 'backup.%' ORDER BY key")
             }
-            // Nothing is ever in it yet.
-            Part::Inbox => String::new(),
+            // Every line, and the numbers that are shown beside it.
+            Part::Inbox => {
+                let all = b.store.inbox(InboxFilter::Everything, None, 1000).unwrap();
+                format!("{:?} {:?}", all.lines, all.numbers)
+            }
             // Until when backups have it goes by files too.
             Part::Trash => {
                 let trash = b.store.trashed().unwrap();
@@ -651,7 +654,7 @@ impl World {
 }
 
 /// How many different edits there are below.
-pub const EDITS: usize = 15;
+pub const EDITS: usize = 16;
 
 /// An edit that the owner could make: of an issue, or of what issues go by. It finds what
 /// is there. Nothing if the issue is in the trash.
@@ -731,6 +734,12 @@ pub fn an_edit(b: &Bench, id: &str, which: usize, to: usize, other: &str) -> Opt
             let team_is = What::Team(team.prefix.clone());
             (team_is, Field::ProofRules, json!(team.proof_rules), rules)
         }
+        14 => (
+            What::Team(team.prefix.clone()),
+            Field::WhoChecks,
+            who(team.who_checks[0].issues.word()),
+            who("any_other"),
+        ),
         _ => {
             let (label, is) = (What::Label(group?.id), group?.pick_one);
             (label, Field::PickOne, json!(is), json!(!is))

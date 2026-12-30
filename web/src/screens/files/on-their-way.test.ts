@@ -59,6 +59,7 @@ function aStore({ versions = [] as string[], ...has }: { versions?: string[]; tr
     keepsBeside: () => ({ key: -1, is: () => undefined }),
     unsaved: () => unsaved,
     notNow: () => undefined,
+    drafts: () => ({ drafts: {}, states: {} }),
     subscribe: (tell: () => void) => {
       listeners.add(tell)
       return () => { listeners.delete(tell) }
@@ -370,7 +371,7 @@ test('a window that stays says why once, also if that turns out only while it is
   expect(closes).toHaveBeenCalledOnce()
 })
 
-const there = (id: number, name: string, ...versions: number[]): FileView => ({ id, name, outside: false, versions: versions.map((version) => ({ version, sha: '', size: 1, author: 'owner', at: 0 })) })
+const there = (id: number, name: string, ...versions: number[]): FileView => ({ id, name, outside: false, versions: versions.map((version) => ({ version, sha: '', size: 1, author: 'owner', author_is_person: false, at: 0 })) })
 
 test('one that waits says which version it becomes: of its file, or of the first one that has its name', () => {
   const next = (name: string, file?: number) => ({ key: name, name, size: 1, state: 'next' as const, version: null, ...(file !== undefined && { file }) })

@@ -14,7 +14,7 @@ use crate::time::Times;
 use crate::{
     AskView, AttachmentView, BRANCH_NAME, ClaimView, CommentView, FILES, FileView, GoneFile,
     Handoff, Hit, IssueView, LET_GO, Ms, NextItem, NextKind, ProjectLine, by_an_agent,
-    lines_by_agents, name_key, number_of, quoted, quoted_by, quoted_from,
+    lines_by_agents, name_key, number_of, quoted_by, quoted_choice, quoted_from,
 };
 
 /// How many comments and answers `view` shows.
@@ -148,6 +148,14 @@ impl Show {
         format!("{label}:\n{}", quoted_by(text, outside, self.another(by)))
     }
 
+    fn author(&self, name: &str, person: bool, at: i64) -> String {
+        if person {
+            format!("by {name}, {}", self.at(at))
+        } else {
+            self.by(name, at)
+        }
+    }
+
     fn by(&self, name: &str, at: i64) -> String {
         format!("by {}, {}", self.who(name), self.at(at))
     }
@@ -217,7 +225,7 @@ impl Show {
                 project.state,
                 counted(open, "open issue")
             );
-            field(&label, &project.name, false)
+            field(&label, &project.name, project.outside)
         };
         apart(projects.iter().map(one).collect())
     }
@@ -231,7 +239,12 @@ impl Show {
             4 => " Low priority.",
             _ => "",
         };
-        let mut line = format!("{}: {}.{priority}", issue.id, issue.status);
+        let status = if issue.status_outside {
+            crate::status_word(&issue.status_kind)
+        } else {
+            &issue.status
+        };
+        let mut line = format!("{}: {status}.{priority}", issue.id);
         let finished = issue.finished_at.is_some();
         match &issue.claim {
             Some(claim) => line.push_str(&format!(" {}", self.claim(claim))),
@@ -255,6 +268,10 @@ impl Show {
         }
         if issue.needs_owner {
             line.push_str(" It is in review and needs somebody to look after it.");
+        }
+        if issue.status_outside {
+            line.push('\n');
+            line.push_str(&field("Status", &issue.status, true));
         }
         line
     }
@@ -326,6 +343,18 @@ impl Show {
                         "duplicated_by" => "A duplicate of it is",
                         _ => "It is related to",
                     };
+                    if link.status_outside {
+                        let label = format!(
+                            "{tie} {}, whose status is {}",
+                            link.issue,
+                            crate::status_word(&link.status_kind)
+                        );
+                        return format!(
+                            "{}\n{}",
+                            field(&label, &link.title, link.outside),
+                            field("Status", &link.status, true)
+                        );
+                    }
                     let label = format!("{tie} {}, whose status is {}", link.issue, link.status);
                     field(&label, &link.title, link.outside)
                 })
@@ -355,7 +384,7 @@ impl Show {
             quoted_from(&issue.title, outside),
             format!(
                 "Filed {}. Last changed {}.",
-                self.by(&issue.created_by, issue.created_at),
+                self.author(&issue.created_by, issue.creator_is_person, issue.created_at),
                 self.at(issue.updated_at)
             ),
         ];
@@ -387,8 +416,11 @@ impl Show {
             }
         }
         if !issue.labels.is_empty() {
-            // Even on an outside issue the labels are the team's own.
-            lines.push(field("Labels", &issue.labels.join("\n"), false));
+            lines.push(field(
+                "Labels",
+                &issue.labels.join("\n"),
+                issue.labels_outside.contains(&true),
+            ));
         }
         if let Some(project) = issue.project {
             lines.push(format!("It belongs to project {project}."));
@@ -474,7 +506,7 @@ impl Show {
                 ", {}, version {}, added {}",
                 size(newest.size),
                 newest.version,
-                self.by(&newest.author, newest.at)
+                self.author(&newest.author, newest.author_is_person, newest.at)
             )
         });
         let older = match file.versions.len() {
@@ -542,7 +574,7 @@ impl Show {
         // Once for all that belongs to the question.
         let mut lines = vec![self.said(&label, &ask.question, false, asker)];
         for choice in &ask.choices {
-            lines.push(quoted("- ", choice));
+            lines.push(quoted_choice(choice));
         }
         for (label, text) in [
             (format!("What {} would choose", self.who(asker)), &ask.pick),
@@ -628,13 +660,16 @@ impl Show {
     }
 
     fn comment(&self, comment: &CommentView) -> String {
-        let by = self.by(&comment.author, comment.at);
+        let by = self.author(&comment.author, comment.author_is_person, comment.at);
         let what = match comment.kind.as_str() {
             "resolution" => "How it was resolved",
             "proof" => "Proof",
             _ => "Comment",
         };
-        let label = format!("{what} {by}");
+        let label = match &comment.check_mark {
+            Some(mark) => format!("{what} {by}, {mark}"),
+            None => format!("{what} {by}"),
+        };
         let mut lines = Vec::new();
         if comment.body.trim().is_empty() {
             lines.push(format!("{label}."));
@@ -656,7 +691,14 @@ impl Show {
     }
 
     fn hit(&self, hit: &Hit) -> String {
-        let (id, by) = (&hit.id, self.who(&hit.by));
+        let (id, by) = (
+            &hit.id,
+            if hit.by_person {
+                hit.by.clone()
+            } else {
+                self.who(&hit.by)
+            },
+        );
         let label = match hit.kind.as_str() {
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use nonlinear_core::testing::{built, stand_in};
-use nonlinear_wire::{EVERYDAY_FOLDER, FolderId, ServerFile};
+use nonlinear_wire::{EVERYDAY_FOLDER, FolderId, SERVER_FILE, ServerFile};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -76,7 +76,7 @@ impl Place {
     }
 
     fn server_file(&self) -> PathBuf {
-        self.data.join("server.json")
+        self.data.join(SERVER_FILE)
     }
 }
 

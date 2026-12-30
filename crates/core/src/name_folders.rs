@@ -24,9 +24,12 @@ use crate::asks::close_notice;
 use crate::claims::awake_until;
 use crate::crew::is_on_shift_at;
 use crate::error::about_path;
+use crate::inbox::{self, About};
 use crate::sizes::{PATH, SHORTER, at_most};
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Ms, NameCounts, NameFolder, NameFolders, Spot, Store, Tx};
+use crate::{
+    Actor, CoreError, Ctx, InboxKind, Ms, NameCounts, NameFolder, NameFolders, Spot, Store, Tx,
+};
 
 /// The setting that says whether the owner is asked. Off until they turn it on.
 const ASKING: &str = "ask_about_folders";
@@ -179,6 +182,7 @@ impl Store {
                  WHERE id = ?3",
                 params![if counts { YES } else { NO }, tx.now, row.ask],
             )?;
+            inbox::question_is_over(tx, row.ask)?;
             let side = |counts: Option<bool>| {
                 json!({
                     "ask": row.ask,
@@ -389,7 +393,9 @@ fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
 
 fn is_asked(tx: &Tx, ask: i64, text: &str) -> Result<(), CoreError> {
     let after = json!({ "ask": ask, "question": text });
-    tx.event("ask.new", None, Value::Null, after)
+    tx.event("ask.new", None, Value::Null, after)?;
+    // Somebody waits in that folder, and no agent is known yet who asks.
+    inbox::tell_anyway(tx, InboxKind::Asked, About::notice(ask))
 }
 
 /// The rows that fit a condition, the one that was asked about last at the top.

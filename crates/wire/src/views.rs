@@ -23,6 +23,11 @@ pub struct ChecksIt {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct IssueView {
+    pub status_outside: bool,
+    pub project_outside: bool,
+    /// In the order of labels.
+    pub labels_outside: Vec<bool>,
+    pub creator_is_person: bool,
     /// Such as `ABC-12`.
     pub id: String,
     /// The team's prefix.
@@ -65,6 +70,8 @@ pub struct IssueView {
     pub owner_accepts: bool,
     /// Who checks an agent's work on this issue, and which line of its team's setting says so.
     pub who_checks: ChecksIt,
+    /// Who passed the work in the same run, while that check waits for the owner.
+    pub waiting_check_by: Option<String>,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the
@@ -90,10 +97,25 @@ pub struct IssueView {
     pub finished_at: Option<Ms>,
 }
 
+/// A web address on an issue, separate from ties between issues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WebLink {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub at: Ms,
+    pub outside: bool,
+}
+
 /// Another issue that this one is tied to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Link {
+    pub status_outside: bool,
+    pub status_kind: String,
     /// `parent`, `child`, `blocked_by`, `blocks`, `related`, `duplicate_of` or
     /// `duplicated_by`.
     pub kind: String,
@@ -206,7 +228,10 @@ pub struct DoneMeans {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CommentView {
+    pub author_is_person: bool,
     pub id: i64,
+    /// Where a verdict came from, if the agent, run or folder was the same as for the work.
+    pub check_mark: Option<String>,
     pub author: String,
     pub kind: String,
     pub body: String,
@@ -267,6 +292,7 @@ pub struct FileView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct VersionView {
+    pub author_is_person: bool,
     pub version: u32,
     /// What `blob_path` takes.
     pub sha: String,
@@ -304,20 +330,46 @@ pub struct AskView {
     /// one of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<NameFolder>,
+    /// Nonlinear closed it itself, because what it was about is over. Then `answer` is
+    /// what Nonlinear says to that, and nothing that the owner said.
+    #[serde(default)]
+    pub closed_itself: bool,
 }
 
-/// What an agent hasn't heard: what became of its questions, and which of its issues have
-/// another ID now.
+/// What an agent hasn't heard: what became of its questions, which of its issues have
+/// another ID now, and what the owner did about an issue that it has or had.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
-    /// One line for the agent.
+    /// One line for the agent. Empty if the answer that it comes with says all of it
+    /// already: then it is only there to be marked as heard.
     pub line: String,
     /// The questions the line is about.
     pub asks: Vec<NoticeAsk>,
     /// The issues that it is about because they went to another team.
     #[serde(default)]
     pub moves: Vec<NoticeMove>,
+    /// What else it is about: an issue that the agent was given, a comment of the owner's
+    /// on one that it has, and a claim that it lost.
+    #[serde(default)]
+    pub news: Vec<NoticeNews>,
+}
+
+/// One thing in a notice that is about a claim of the agent's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NoticeNews {
+    /// The claim's number.
+    pub claim: i64,
+    /// The owner gave the agent this issue.
+    #[serde(default)]
+    pub given: bool,
+    /// The newest comment of the owner's that is told about.
+    #[serde(default)]
+    pub comment: Option<i64>,
+    /// The claim ended, and not by the agent's own doing.
+    #[serde(default)]
+    pub ended: bool,
 }
 
 /// An issue that an agent has and that went to another team.
@@ -360,6 +412,11 @@ pub struct ClaimReply {
     /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    // Left out unless a pass from this run will still need the owner's check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_waits: bool,
+    #[serde(default)]
+    pub paused_project_outside: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -393,6 +450,7 @@ pub struct NextItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ProjectLine {
+    pub outside: bool,
     /// The number that `NewIssue` and an edit take.
     pub id: i64,
     /// The prefix of its team.
@@ -453,6 +511,7 @@ fn unmarked_name() -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Hit {
+    pub by_person: bool,
     /// `issue`, `comment`, `file`, `decision`, `learned` or `rule`.
     pub kind: String,
     /// The issue's ID, also for a comment and for a file. The row's number for the others.
@@ -548,4 +607,25 @@ pub struct Shift {
     pub folder: PathBuf,
     pub worktree: Option<PathBuf>,
     pub since: Ms,
+}
+
+/// A new team's statuses, in order: name, kind, hidden. Rules go by the kind,
+/// never the name.
+pub const STATUSES: [(&str, &str, bool); 9] = [
+    ("Triage", "triage", true),
+    ("Backlog", "backlog", false),
+    ("To do", "todo", false),
+    ("In progress", "progress", false),
+    ("In review", "review", false),
+    ("Needs a check", "needs_check", false),
+    ("Done", "done", false),
+    ("Canceled", "canceled", false),
+    ("Duplicate", "duplicate", false),
+];
+
+pub fn status_word(kind: &str) -> &'static str {
+    STATUSES
+        .iter()
+        .find(|(_, k, _)| *k == kind)
+        .map_or("Unknown", |(name, _, _)| *name)
 }

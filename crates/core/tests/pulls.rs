@@ -13,8 +13,9 @@ use common::edits::{basics, change_it, set};
 use common::{create, new_issue, newest_event, row_id, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CoreError, Field, Followed, HistoryLine, Ms, NewHandoff, PullMark, PullState, RepoFacts,
-    RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind, What, is_repo_name,
+    CoreError, Field, Followed, HistoryLine, InboxFilter, InboxKind, Ms, NewHandoff, PullMark,
+    PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind, What,
+    is_repo_name,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
@@ -834,6 +835,44 @@ fn with_lines(b: &Bench, kind: &str, lines: usize, proven: u32) -> String {
 }
 
 #[test]
+fn a_merge_tells_the_owner_which_pull_and_whether_to_check() {
+    let b = bench();
+    let done = with_lines(&b, "docs", 0, 0);
+    let check = b.issue("Check this");
+    b.store
+        .add_label(&owner_ctx(), &check, "I want to see it")
+        .unwrap();
+    let one = pull(17, &done, later(&b));
+    let two = pull(23, &check, later(&b));
+    look(&b, slice::from_ref(&one));
+    assert_eq!(b.store.numbers().unwrap().unread, 0);
+    let seen = [now(&one, Merged, later(&b)), now(&two, Merged, later(&b))];
+    look(&b, &seen);
+    look(&b, &seen);
+    let page = b.store.inbox(InboxFilter::Everything, None, 10).unwrap();
+    let lines = |id: &str| {
+        page.lines
+            .iter()
+            .filter(|line| line.issue.as_deref() == Some(id))
+            .map(|line| (line.kind, line.pull, line.count))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(&done), [(InboxKind::PullMerged, Some(17), 1)]);
+    assert_eq!(
+        lines(&check),
+        [
+            (InboxKind::NeedsYourCheck, None, 1),
+            (InboxKind::PullMerged, Some(23), 1)
+        ]
+    );
+    let counts = b.store.numbers().unwrap();
+    assert_eq!((counts.waiting, counts.unread), (1, 2));
+    let notices = b.store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].kind, InboxKind::NeedsYourCheck);
+}
+
+#[test]
 fn merged_with_enough_proof_is_done_and_without_needs_a_check() {
     let b = bench();
     let a = b.agent("agent-a", "one");
@@ -967,7 +1006,7 @@ fn a_finishing_word_on_a_closed_draft_cant_revive_an_old_merge() {
     look(&b, &[now(&one, Open, 3), now(&three, Draft, 3)]);
     three.title = format!("Fixes {id}");
     assert_eq!(look(&b, &[now(&three, Closed, 4)]), []);
-    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
 }
 
 #[test]
@@ -1176,12 +1215,58 @@ fn what_goes_back_goes_by_who_has_it_by_then() {
 }
 
 #[test]
+fn two_merges_on_one_issue_each_keep_their_number() {
+    for together in [false, true] {
+        let b = bench();
+        let id = b.issue("One");
+        let (one, two) = (pull(17, &id, 1), pull(23, &id, 1));
+        look(&b, &[one.clone(), two.clone()]);
+        let both = [now(&one, Merged, 2), now(&two, Merged, 3)];
+        if !together {
+            look(&b, &both[..1]);
+        }
+        look(&b, &both);
+        let page = b.store.inbox(InboxFilter::Happened, None, 10).unwrap();
+        let mut pulls: Vec<_> = page
+            .lines
+            .iter()
+            .map(|line| (line.pull, line.count))
+            .collect();
+        pulls.sort();
+        assert_eq!(pulls, [(Some(17), 1), (Some(23), 1)]);
+        assert_eq!(page.numbers.unread, 2);
+    }
+}
+
+#[test]
+fn a_merge_followed_by_trash_tells_the_agent_where_the_issue_is() {
+    for kind in ["chore", "feature"] {
+        let b = bench();
+        let a = b.agent("agent-a", "one");
+        let id = with_lines(&b, kind, 0, 0);
+        claim(&b, &a, &id);
+        look(&b, &[now(&pull(7, &id, 1), Merged, later(&b))]);
+        trash(&b, TrashKind::Issue, &id);
+        let notice = b.store.notice_for(a.id).unwrap().unwrap();
+        assert!(notice.line.contains("in the trash"), "{}", notice.line);
+        assert!(!notice.line.contains("say so on the issue"));
+        b.store.told(a.id, &notice).unwrap();
+        assert_eq!(b.store.notice_for(a.id).unwrap(), None);
+    }
+}
+
+#[test]
 fn two_pull_requests_must_both_merge() {
     let b = bench();
     let id = b.issue("One");
     let (one, two) = (pull(1, &id, 1), pull(2, &id, 1));
     look(&b, &[one.clone(), now(&two, Draft, 1)]);
+    let at = newest_event(&b);
     assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
+    // The first merge changes the inbox even while the issue stays in review.
+    let changes = b.store.changes_since(at).unwrap();
+    assert!(changes.parts.contains(&nonlinear_core::Part::Inbox));
+    assert_eq!(b.store.numbers().unwrap().unread, 1);
     assert_eq!(status(&b, &id), "review");
     look(&b, &[now(&two, Open, 3)]);
     assert_eq!(
@@ -1214,6 +1299,7 @@ fn merged_into_another_branch_isnt_merged() {
     let since = newest_event(&b);
     assert_eq!(look(&b, &[now(&one, Merged, 2)]), []);
     assert_eq!(status(&b, &id), "review");
+    assert_eq!(b.store.numbers().unwrap().unread, 0);
     let line = "Pull request 1 of somebody/something was merged, but not into the main branch";
     assert_eq!(
         history(&b, Some(&id), since),
@@ -2464,7 +2550,7 @@ fn a_manual_finishing_link_stays_but_an_unlinked_merge_never_counts() {
     look(&b, &[now(&two, Draft, 3)]);
     assert_eq!(look(&b, &[now(&two, Closed, 4)]), []);
     assert_eq!(count(&b, kept), 1);
-    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+    assert!(b.store.view_issue(&id).unwrap().claim.is_some());
 }
 
 #[test]
@@ -2487,7 +2573,7 @@ fn a_new_finishing_word_while_unlinked_never_ends_a_claim() {
         look(&b, &[now(&two, Draft, 3)]);
         assert_eq!(look(&b, &[now(&two, Closed, 4)]), [], "{word}");
         assert_eq!(status(&b, &id), "progress");
-        assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+        assert!(b.store.view_issue(&id).unwrap().claim.is_some());
         assert_eq!(
             count(
                 &b,
@@ -2571,8 +2657,10 @@ fn several_in_one_look_each_have_their_time() {
 fn hears(b: &Bench, agent: &Agent, id: &str, says: &str) {
     let comment = b.store.comment(&agent.ctx(), id, "One thing is missing.");
     comment.unwrap();
-    let with_a_comment = b.store.lost_claim(&agent.ctx(), id).unwrap();
-    assert_eq!(with_a_comment.as_deref(), Some(says));
+    let with_a_comment = b.store.notice_for(agent.id).unwrap().unwrap();
+    assert_eq!(with_a_comment.line, says);
+    b.store.told(agent.id, &with_a_comment).unwrap();
+    assert_eq!(b.store.notice_for(agent.id).unwrap(), None);
     for (call, refused) in [
         (
             "done",
@@ -2672,7 +2760,7 @@ fn an_agent_hears_which_pull_request_was_merged() {
     assert!(b.store.view_issue(&id).unwrap().claim.is_some());
     let moved = [followed(&id, 2, "review", "needs_check")];
     assert_eq!(look(&b, &[now(&two, Closed, 3)]), moved);
-    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    let says = b.store.notice_for(a.id).unwrap().unwrap().line;
     assert!(says.starts_with("Pull request 1 was merged, so"), "{says}");
     let handoffs = b.store.view_issue(&id).unwrap().handoffs;
     let reason = handoffs[0].reason.as_deref().unwrap();
@@ -2690,17 +2778,17 @@ fn what_an_agent_hears_of_a_merge_goes_by_how_the_issue_is_by_then() {
     b.clock.advance(3 * 60_000);
     let ended = format!("Your claim on {id} ended 3 minutes ago: pull request 7 was merged.");
     b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
-    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    let says = b.store.notice_for(a.id).unwrap().unwrap().line;
     let theirs = format!("{ended} \"agent-c\" has it now, claimed ");
     assert!(says.starts_with(&theirs), "{says}");
     // The check failed, or the owner sent it back.
     b.store.check(&c.ctx(), &id, false, "It fails.").unwrap();
-    let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+    let says = b.store.notice_for(a.id).unwrap().unwrap().line;
     let again = "Nobody has it now. If you're still working on it, claim it again.";
     assert_eq!(says, format!("{ended} {again}"));
     // It worked on it, so it may do that, and never hears of the old claim again.
     claim(&b, &a, &id);
-    assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+    assert_eq!(b.store.notice_for(a.id).unwrap(), None);
 }
 
 /// The check failed, and somebody else did it in another way since. That it needs a check now has
@@ -2718,12 +2806,16 @@ fn what_an_agent_hears_of_a_merge_ends_with_the_next_move() {
         claim(&b, &c, &id);
         b.store.done(&c.ctx(), &id, "In another way.").unwrap();
         assert_eq!(status(&b, &id), now_is);
-        let says = b.store.lost_claim(&a.ctx(), &id).unwrap().unwrap();
+        let notice = b.store.notice_for(a.id).unwrap().unwrap();
+        let now = match now_is {
+            "done" => "Stop working on it.",
+            _ => "Nobody has it now. It needs a check.",
+        };
         let ended = format!(
-            "Your claim on {id} ended less than a minute ago: pull request 7 was merged. Nobody \
-             has it now."
+            "Your claim on {id} ended less than a minute ago: pull request 7 was merged. {now}"
         );
-        assert!(says.starts_with(&ended), "{says}");
+        assert_eq!(notice.line, ended);
+        b.store.told(a.id, &notice).unwrap();
         let refused = b.store.done(&a.ctx(), &id, "It works.").unwrap_err();
         let usual = match now_is {
             "done" => format!("{id} is already done."),
@@ -2767,6 +2859,14 @@ fn may_check(b: &Bench, agent: &Agent, id: &str) -> bool {
 fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     let b = bench();
     let (id, first, second) = taken_over(&b, 1);
+    seed(
+        &b,
+        "seed",
+        &format!(
+            "UPDATE sessions SET external_id = 'other' WHERE crew_id = {}",
+            second.id
+        ),
+    );
     claim(&b, &second, &id);
     b.store
         .comment(&second.ctx(), &id, "I look at it.")
@@ -2774,12 +2874,17 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
     assert_eq!(status(&b, &id), "needs_check");
     // It hears that it has to stop all the same, and it still gets a handoff.
-    let says = b.store.lost_claim(&second.ctx(), &id).unwrap().unwrap();
+    let says = b.store.notice_for(second.id).unwrap().unwrap().line;
     assert!(says.contains("Your claim ended. Stop working"), "{says}");
     let view = b.store.view_issue(&id).unwrap();
     assert!(view.handoffs.iter().any(|one| one.automatic));
     assert!(!may_check(&b, &first, &id));
-    assert!(may_check(&b, &second, &id));
+    let check = b.store.claim(&second.ctx(), &id, false, &[]).unwrap();
+    assert!(!check.pass_waits);
+    assert_eq!(
+        b.store.check(&second.ctx(), &id, true, "Seen.").unwrap(),
+        nonlinear_core::Outcome::Done
+    );
 }
 
 #[test]
@@ -2916,6 +3021,8 @@ fn new_commits_count_for_an_issue_that_is_named_later() {
     let (id, _, second) = taken_over(&b, 1);
     let mut two = pull(2, "a-branch", later(&b));
     look(&b, slice::from_ref(&two));
+    let helper = b.agent("agent-c", "three");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
     claim(&b, &second, &id);
     let at = later(&b);
     two.commit = "new".into();
@@ -2925,6 +3032,10 @@ fn new_commits_count_for_an_issue_that_is_named_later() {
     look(&b, &[now(&two, Open, later(&b))]);
     assert_eq!(status(&b, &id), "needs_check");
     assert!(!may_check(&b, &second, &id));
+    let check = b.store.claim(&helper.ctx(), &id, false, &[]).unwrap();
+    assert!(check.pass_waits);
+    b.store.check(&helper.ctx(), &id, true, "Seen.").unwrap();
+    assert!(b.store.view_issue(&id).unwrap().owner_accepts);
 }
 
 /// What it wrote by hand is the worker's then, and stays in sight however much a checker writes.
@@ -3297,7 +3408,7 @@ fn what_a_team_took_off_its_list_moves_its_issues_no_more() {
             // It is no secret what became of it.
             assert_eq!(shown(&b, id), [(1, ends)]);
         }
-        assert_eq!(b.store.lost_claim(&a.ctx(), &id).unwrap(), None);
+        assert_eq!(b.store.notice_for(a.id).unwrap(), None);
         assert_ne!(status(&b, &theirs), "review", "{ends:?}");
 
         // It has it again. What was merged meanwhile doesn't lie in wait, and the next one counts.
@@ -4057,4 +4168,110 @@ fn an_edit_of_the_links_is_still_an_edit() {
     assert_eq!(count(&b, "SELECT count(linked_at) FROM repo_teams"), 0);
     set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap();
     let _: Value = json!(null);
+}
+
+#[test]
+fn a_checkers_proof_does_not_make_a_merged_claim_work() {
+    for line in [Some(1), None] {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        seed(&b, "seed", "UPDATE sessions SET external_id = 'second'");
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        b.store
+            .prove(&second.ctx(), &id, line, "Seen.", None)
+            .unwrap();
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Good.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+        b.store
+            .set_status(&owner_ctx(), &id, "needs_check")
+            .unwrap();
+        let check = b.store.claim(&second.ctx(), &id, false, &[]).unwrap();
+        assert!(!check.pass_waits);
+    }
+}
+
+#[test]
+fn a_checkers_handoff_does_not_make_a_merged_claim_work() {
+    for sent_back in [false, true] {
+        let b = bench();
+        let (id, first, second) = taken_over(&b, 1);
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        if sent_back {
+            b.store
+                .check(&second.ctx(), &id, false, "Try again.")
+                .unwrap();
+            claim(&b, &first, &id);
+            b.store.done(&first.ctx(), &id, "Fixed.").unwrap();
+            claim(&b, &second, &id);
+        } else {
+            let note = NewHandoff {
+                tried: "Checked.".into(),
+                ..NewHandoff::default()
+            };
+            b.store.handoff(&second.ctx(), &id, note).unwrap();
+        }
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Seen.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+    }
+}
+
+#[test]
+fn an_imported_address_is_only_a_link_until_the_repository_names_the_issue() {
+    use nonlinear_core::{Batch, By, IssueIn, LinkIn, StatusIn, TeamIn};
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = Batch {
+        source: "test".into(),
+        teams: vec![TeamIn {
+            theirs: "t".into(),
+            prefix: "TST".into(),
+            name: "Test".into(),
+            highest: 1,
+        }],
+        statuses: vec![StatusIn {
+            theirs: "s".into(),
+            team: "t".into(),
+            name: "Todo".into(),
+            kind: "todo".into(),
+            position: 1,
+        }],
+        issues: vec![IssueIn {
+            theirs: "i".into(),
+            team: "t".into(),
+            status: "s".into(),
+            number: 1,
+            title: "An issue".into(),
+            ..Default::default()
+        }],
+        links: vec![LinkIn {
+            theirs: "l".into(),
+            issue: "i".into(),
+            by: By::System,
+            url: format!("https://github.com/{REPO}/pull/1"),
+            title: "A link".into(),
+            subtitle: None,
+            at: 1,
+            outside: true,
+        }],
+        ..Default::default()
+    };
+    let copy = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(copy.warnings.is_empty(), "{copy:?}");
+    assert_eq!(s.links("TST-1").unwrap().len(), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 0);
+    link(&b, "TST", &[], &[REPO]);
+    look(&b, &[pull(1, "tst-1-a-change", 1)]);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    d.links[0].title = "Another title".into();
+    assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
+    assert_eq!(shown(&b, "TST-1"), [(1, Open)]);
+    assert_eq!(count(&b, "SELECT count(*) FROM issue_pulls"), 1);
 }

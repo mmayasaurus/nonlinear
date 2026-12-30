@@ -177,6 +177,9 @@ pub(crate) fn set_team(
         return Ok(());
     }
     team.store(tx, column, &after)?;
+    if *field == Field::ProofRules {
+        crate::inbox::rules_changed(tx, Some(team.id), None)?;
+    }
     if *field == Field::Repos {
         forget_unlinked(tx.conn, team.id, &after)?;
     }
@@ -305,7 +308,9 @@ fn set_who_checks(tx: &Tx, team: &Thing, rule: &Rule, change: &Change) -> Result
     if let Some(project) = line.project {
         // One in the trash is refused here, in the words of every other change to it.
         let project = Thing::find(tx.conn, &What::Project(project))?;
-        if project.team != Some(team.id) {
+        // After an import takes a team off a shared project, its old lines can still go.
+        if line.issues.is_some() && !crate::projects::belongs_to(tx.conn, &project, Some(team.id))?
+        {
             return Err(CoreError::Invalid(format!(
                 "{} isn't a project of {}, so {} can't say who checks its work.",
                 begin(&project.name),
@@ -368,6 +373,7 @@ fn set_who_checks(tx: &Tx, team: &Thing, rule: &Rule, change: &Change) -> Result
             )?;
         }
     }
+    crate::inbox::rules_changed(tx, Some(team.id), None)?;
     let said = team
         .said()
         .field(Field::WhoChecks, before, change.to.clone());
@@ -516,6 +522,12 @@ fn free_name(conn: &Connection, team: i64, name: &str, own: Option<i64>) -> Resu
     let key = name_key(name);
     for status in statuses(conn, team)? {
         if Some(status.id) != own && name_key(&status.name) == key {
+            if crate::imported::from_outside(conn, "status", status.id)? {
+                return Err(CoreError::Invalid(format!(
+                    "Status number {} already has that name. Choose another.",
+                    status.id
+                )));
+            }
             return Err(CoreError::Invalid(format!(
                 "This team has a status called \"{}\" already.",
                 status.name
@@ -605,6 +617,13 @@ fn can_be_hidden(conn: &Connection, team: i64, status: &Thing) -> Result<(), Cor
     let another = |one: &Status| one.id != own.id && one.kind == own.kind && !one.hidden;
     if !NEEDED.contains(&own.kind.as_str()) || all.iter().any(another) {
         return Ok(());
+    }
+    if crate::imported::from_outside(conn, "status", own.id)? {
+        return Err(CoreError::Invalid(format!(
+            "Status number {} has to show, because no other one of its kind does. Without it an \
+             issue would have nowhere to go.",
+            own.id
+        )));
     }
     Err(CoreError::Invalid(format!(
         "The status \"{}\" has to show, because no other one of its kind does. Without it an \

@@ -616,18 +616,19 @@ export class World {
     const other = this.data.issueOf.get(row.id) === 1 ? 2 : this.data.issueOf.get(row.id) === 2 ? 1 : 0
     const link = this.data.rows.get(this.data.idOf.get(other) ?? '')
     return {
+      status_outside: false, project_outside: false, labels_outside: [], creator_is_person: false,
       id: row.id, team: row.team, title: row.title, description: this.data.descriptions.get(row.id) ?? '', priority: row.priority,
       type: row.type, pulls: [], stuck: null, stuck_at: null, stuck_by: null, estimate: null, due_on: row.due_on,
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
-      proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, outside: row.outside, handoffs: [], asks: [],
+      proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, waiting_check_by: null, outside: row.outside, handoffs: [], asks: [],
       who_checks: { who: 'other_kind', from: 'team', set_for: `the team ${row.team}` },
       waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
       done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],
       comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({
-        id: number, body, author: 'owner', kind: 'comment', at: number, outside: false, attachment: null, gone_file: null,
+        id: number, body, author: 'owner', author_is_person: false, kind: 'comment', check_mark: null, at: number, outside: false, attachment: null, gone_file: null,
       })),
-      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
+      links: link ? [{ kind: 'related', issue: link.id, title: link.title, status_outside: false, status_kind: statusOf(link.status)?.kind ?? '', status: statusOf(link.status)?.name ?? '', open: link.status !== 4, outside: false }] : [],
       finished_at: null,
     }
   }

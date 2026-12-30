@@ -17,6 +17,7 @@ use nonlinear_core::{
     AskView, Clock, CoreError, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, Tx,
     restore_into,
 };
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::{Value, json};
@@ -48,7 +49,7 @@ fn cut_off() -> (TempDir, PathBuf) {
     for name in [DATABASE, LOG] {
         fs::copy(b.dir.path().join(name), folder.join(name)).unwrap();
     }
-    fs::write(folder.join("server.json"), "{}").unwrap();
+    fs::write(folder.join(SERVER_FILE), "{}").unwrap();
     (dir, folder)
 }
 
@@ -103,7 +104,7 @@ fn a_first_start_that_was_cut_off_lacks_no_log() {
     }
     drop(conn);
     assert!(fs::metadata(dir.path().join(DATABASE)).unwrap().len() > 100_000);
-    fs::write(dir.path().join("server.json"), "{}").unwrap();
+    fs::write(dir.path().join(SERVER_FILE), "{}").unwrap();
 
     let store = open(dir.path()).unwrap();
     assert_eq!(*store.found(), Found::default());
@@ -548,7 +549,7 @@ fn a_copy_that_cant_be_made_doesnt_stop_the_start() {
     {
         let (_dir, folder) = cut_off();
         if !was_cut_off {
-            fs::remove_file(folder.join("server.json")).unwrap();
+            fs::remove_file(folder.join(SERVER_FILE)).unwrap();
         }
         let copies = folder.join("before-start");
         in_the_way(&copies);
@@ -714,7 +715,7 @@ fn a_copy_from_before_another_run_isnt_used_again() {
         assert_eq!(copy(), "before-start/1");
         without_its_log(&folder);
     }
-    fs::write(folder.join("server.json"), "{ }").unwrap();
+    fs::write(folder.join(SERVER_FILE), "{ }").unwrap();
     for _ in 0..3 {
         assert_eq!(copy(), "before-start/2");
         without_its_log(&folder);
@@ -722,7 +723,7 @@ fn a_copy_from_before_another_run_isnt_used_again() {
     // One from tomorrow says that a clock was wrong, so nobody knows.
     let address = fs::File::options()
         .write(true)
-        .open(folder.join("server.json"));
+        .open(folder.join(SERVER_FILE));
     let tomorrow = SystemTime::now() + Duration::from_secs(24 * 60 * 60);
     address.unwrap().set_modified(tomorrow).unwrap();
     assert_eq!(copy(), "before-start/3");
@@ -745,7 +746,7 @@ fn a_link_to_the_same_is_no_copy() {
 #[test]
 fn without_a_cut_off_run_a_log_is_kept_and_nothing_is_said() {
     let (dir, folder) = cut_off();
-    fs::rename(folder.join("server.json"), dir.path().join("server.json")).unwrap();
+    fs::rename(folder.join(SERVER_FILE), dir.path().join(SERVER_FILE)).unwrap();
     let was = both(&folder);
     let store = open(&folder).unwrap();
     let expected = Found {
@@ -838,7 +839,7 @@ fn stopped_hard(folder: &Path) -> (TempDir, PathBuf) {
     let mut copying = Command::new("/bin/cp");
     let copied = copying.arg("-R").args([folder, &copy]).status().unwrap();
     assert!(copied.success());
-    fs::write(copy.join("server.json"), "{}").unwrap();
+    fs::write(copy.join(SERVER_FILE), "{}").unwrap();
     (dir, copy)
 }
 
@@ -1164,7 +1165,7 @@ fn what_a_start_couldnt_tell_is_told_by_the_next_one() {
             store.start_worked().unwrap();
             store.write(&owner_ctx(), "note", &(), add_note).unwrap();
             drop(store);
-            fs::remove_file(folder.join("server.json")).unwrap();
+            fs::remove_file(folder.join(SERVER_FILE)).unwrap();
         }),
         ("the database is gone", false, |folder, store| {
             drop(store);
@@ -1362,7 +1363,7 @@ fn without_a_copy_a_notice_still_says_what_helps_with_an_earlier_loss() {
         let (store, _) = told(folder);
         drop(store);
         without_its_log(folder);
-        fs::write(folder.join("server.json"), "{}").unwrap();
+        fs::write(folder.join(SERVER_FILE), "{}").unwrap();
         no_number_is_left(&folder.join("before-start"));
     });
     let said = &asks[0].question;
@@ -1607,7 +1608,7 @@ fn a_start_after_a_hard_stop_keeps_no_more_files_open() {
                     .unwrap();
                 drop(conn);
                 assert!(!folder.join(LOG).exists());
-                fs::remove_file(folder.join("server.json")).unwrap();
+                fs::remove_file(folder.join(SERVER_FILE)).unwrap();
             }
             Some(true) => {}
             None => without_its_log(&folder),
@@ -1697,7 +1698,7 @@ fn what_was_written_down_and_cant_be_read_is_told_too() {
         fs::create_dir(folder.join("before-start")).unwrap();
         fs::write(folder.join(TO_TELL), what).unwrap();
         fs::set_permissions(folder.join(TO_TELL), Permissions::from_mode(mode)).unwrap();
-        fs::remove_file(folder.join("server.json")).unwrap();
+        fs::remove_file(folder.join(SERVER_FILE)).unwrap();
         // With nothing else to look at, there is no new copy either.
         let has_a_log = mode != 0o000 && !what.is_empty();
         if !has_a_log {
@@ -1759,7 +1760,7 @@ fn answer(store: &Store, ask: i64) -> String {
 #[test]
 fn nobody_is_told_of_an_orderly_stop() {
     let (dir, folder) = cut_off();
-    fs::rename(folder.join("server.json"), dir.path().join("server.json")).unwrap();
+    fs::rename(folder.join(SERVER_FILE), dir.path().join(SERVER_FILE)).unwrap();
     let store = open(&folder).unwrap();
     store.start_worked().unwrap();
     let written = || store.with_writer(|conn| Ok(conn.total_changes())).unwrap();

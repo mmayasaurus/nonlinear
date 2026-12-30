@@ -341,6 +341,9 @@ test.describe('projects', () => {
     await expect(heading(page, 'Look and feel')).toBeVisible()
     await expect(page.locator(`[data-issue="${own}"]`)).toBeVisible()
     await expect(page.locator('[data-issue]')).toHaveCount(1)
+    await page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'New issue' }).getByRole('button', { name: /Project/ })).toContainText('Look and feel')
+    await page.keyboard.press('Escape')
     // What an agent files in it comes by itself, and what goes somewhere else goes from here.
     const agent = await nonlinear.asAgent('agent-a')
     await file(agent.call, 'Card the fleece', { project: id })
@@ -1128,6 +1131,9 @@ test.describe('teams', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('.team-group').filter({ hasText: 'Area' })).toBeVisible()
     expect((await basics(nonlinear)).labels.find(({ name }) => name === 'Screens')).toMatchObject({ group: 'Area', pick_one: true })
+    const shared = await nonlinear.call({ owner: { add_label_to_team: { team: null, group: 'Area', name: 'Tools', color: null } } })
+    await page.locator('.team-group', { hasText: 'For every team' }).locator('.switch').click()
+    await expect.poll(async () => (await labelNow(nonlinear, shared))?.pick_one).toBe(false)
   })
 
   test('two labels are joined, and one goes into the trash, and both come back', async ({ nonlinear, openWindow }) => {
@@ -1231,7 +1237,15 @@ test.describe('teams', () => {
   })
 
   test('who checks an agent’s work: a project gets another choice, an agent reads it, a second window follows, and ⌘Z takes it back', async ({ nonlinear, openWindow }) => {
-    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Website', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    // A project brought in from outside can belong to this team while another leads it.
+    await nonlinear.call({ owner: { add_team: { prefix: 'TST2', name: 'Second' } } })
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST2', name: 'Website', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    try {
+      database.prepare('INSERT INTO project_teams(project_id, team_id) SELECT ?, id FROM teams WHERE prefix = ?').run(project, 'TST')
+    } finally {
+      database.close()
+    }
     const issue = await file(nonlinear.call, 'Dye the wool', { project, kind: 'docs' })
     const agent = await nonlinear.asAgent('agent-a')
     const reads = async () => (await agent.call({ view: { id: issue } })).who_checks

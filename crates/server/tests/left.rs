@@ -12,6 +12,7 @@ use std::path::Path;
 
 use common::open::{open, until};
 use nonlinear_core::what_remains;
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::Connection;
 use serde_json::json;
 use tempfile::TempDir;
@@ -61,13 +62,13 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     until("a backup", || has_a_backup(&data.join("backups")));
     // Copied once nothing in there changes any more. Only these two go when a server stops in
     // good order. Without that they are still there, and so they are put back here.
-    let runs = window.file("server.json");
+    let runs = window.file(SERVER_FILE);
     let copies = TempDir::new().unwrap();
     copy_folder(&data.join("copies"), &copies.path().join("copies"));
     let left = window.leave();
     copy_folder(&data, &place.data);
     drop(left);
-    fs::write(place.data.join("server.json"), runs).unwrap();
+    fs::write(place.data.join(SERVER_FILE), runs).unwrap();
     // As from the version before this one, so that the next start keeps a copy before the upgrade.
     // Whether the upgrade itself can be done again is of no matter here. As long as there is only
     // one version, `upgrade_tests.rs` in the core holds this.
@@ -107,7 +108,7 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         "keys.json",
         "owner.key",
         "read.key",
-        "server.json",
+        SERVER_FILE,
     ] {
         assert!(all.contains(expected), "{expected}: {all:?}");
     }

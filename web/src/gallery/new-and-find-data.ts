@@ -85,7 +85,7 @@ export const made: readonly KeptDraft[] = [
 ]
 
 const hit = (kind: string, id: string, title: string, snippet: string, by: string, ago: number, more: Partial<SearchHit> = {}): SearchHit => ({
-  kind, id, title, snippet, by, authors: [by], at: opened - ago * MINUTE, outside: false, reported: false,
+  kind, id, title, snippet, by, by_person: false, authors: [by], at: opened - ago * MINUTE, outside: false, reported: false,
   place: 'title', project: null, comment: null, file: null, versions: null,
   row: kind === 'issue' ? rows.find((one) => one.id === id) : undefined, ...more,
 })

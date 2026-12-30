@@ -96,7 +96,12 @@ function ProofPage({ team }: { team: TeamView }) {
   const rows = useRows({ team: team.prefix })
   // A type that an issue has can get a choice of its own, also if no rule names it yet.
   const types = useMemo(() => [...new Set(rows.flatMap(({ type }) => type ?? []))].sort(), [rows])
-  const ofTeam = useMemo(() => projects.filter((project) => project.team === team.prefix), [projects, team.prefix])
+  // The basics name only the lead team. A shared project is listed once for each team.
+  const { answer: listed } = useAnswer('projects', { parts: ['projects', 'teams'] })
+  const ofTeam = useMemo(() => {
+    const shared = new Set(listed?.filter((line) => line.team === team.prefix).map((line) => line.id))
+    return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
+  }, [listed, projects, team.prefix])
   return <Proof team={team} projects={ofTeam} types={types} off={off} edit={edit} />
 }
 

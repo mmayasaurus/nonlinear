@@ -3,7 +3,7 @@ import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import { decide, type Made } from './last-change.ts'
 
 const line = (event: number, more: Partial<HistoryLine> = {}): HistoryLine => ({
-  event, step: event, at: 1, by: 'owner', issue: 'TST-1', what: 'issue.priority', before: 'None', after: 'High', together: 0,
+  event, step: event, at: 1, by: 'owner', by_person: false, imported: false, issue: 'TST-1', what: 'issue.priority', before: 'None', after: 'High', together: 0,
   can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, ...more,
 })
 const undone = { can_undo: false, undone: true, undone_by: 'owner' }

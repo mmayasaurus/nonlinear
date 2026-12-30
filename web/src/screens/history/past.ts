@@ -94,9 +94,9 @@ export function inDays<L extends { at: number }>(lines: readonly L[]): { key: st
 /** Whose lines are shown. */
 export type Whose = 'everyone' | 'agents' | 'you'
 
-export function isOf(whose: Whose, { by }: HistoryLine): boolean {
+export function isOf(whose: Whose, { by, by_person }: HistoryLine): boolean {
   if (whose === 'everyone') return true
-  return whose === 'you' ? by === 'owner' : by !== 'owner' && by !== 'system'
+  return whose === 'you' ? by === 'owner' : !by_person && by !== 'owner' && by !== 'system'
 }
 
 /** Who did it, at the start of a sentence. */
@@ -122,7 +122,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat',
 }
 
 const deeds: Record<string, string> = {
@@ -135,6 +135,7 @@ const deeds: Record<string, string> = {
   'claim.override': 'claimed it although it is blocked',
   'comment.add': 'wrote a comment',
   'check.pass': 'checked it, and it works',
+  'check.wait': 'changed whether the check waits for you',
   'check.fail': 'sent it back',
   'proof.add': 'showed that this works',
   'handoff.add': 'handed it off',
@@ -144,6 +145,9 @@ const deeds: Record<string, string> = {
   'ask.reopen': 'opened the question again',
   'ask.over': 'closed the question',
   'attachment.add': 'added a file',
+  'link.add': 'added a link',
+  'import.page': 'saved a page from the source',
+  'import.batch': 'imported a batch of records',
   'brain.add': 'added to the shared brain',
   'project.add': 'made a project',
   'status.add': 'made a status',
@@ -161,6 +165,7 @@ const deeds: Record<string, string> = {
   'crew.key': 'gave an agent a new key',
   'crew.retire': 'retired an agent',
   'crew.bring_back': 'brought an agent back',
+  'inbox.read': 'marked Inbox lines as read',
   'pref.set': 'changed a setting',
   'owner.name': 'changed what the agents call you',
   'owner.waits_for_me': 'changed the limit on new work',
@@ -204,14 +209,23 @@ const deeds: Record<string, string> = {
 }
 
 /** What happened, as a sentence without its end: "You changed the priority". */
-export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string {
+export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string {
   // A newer server may know more. It is better to say little than something wrong.
   return knownInWords(line) ?? `${whoDid(line.by)} changed something`
 }
 
 /** The same, and nothing for a kind of change that nobody here has words for. */
-export function knownInWords({ what, by, before, after }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'>): string | undefined {
+export function knownInWords({ what, by, before, after, imported }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string | undefined {
   const who = whoDid(by)
+  if (imported) {
+    if (what.startsWith('check.')) return `The import records a check by ${by === 'owner' ? 'you' : who}`
+    if (what === 'assigned') return by === 'system' ? 'Assigned before the import' : `${who} assigned it`
+    if (!what.includes('.')) {
+      const knownField = plain.includes(what) ? what : others[what]
+      if (knownField !== undefined) return `${who} changed the ${knownField}`
+      if (what.trim() !== '') return by === 'system' ? what : `${who}: ${what}`
+    }
+  }
   const [thing = '', deed = ''] = what.split('.')
   if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
   const known = deeds[what]
@@ -253,25 +267,27 @@ export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'befo
 }
 
 /** Texts of several sentences. They stand below their line, and not in it. */
-export function isLong({ what, after }: PastLine): boolean {
-  const deed = what.split('.')[1] ?? ''
+export function isLong({ what, after, imported }: PastLine): boolean {
+  const deed = what.split('.')[1] ?? (imported ? what : '')
   return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
 }
 
-const wentOn = 'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.'
+const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
 const isNew = 'What is new can’t be undone. Put it in the trash instead.'
 const settings = 'Settings can’t be undone here. Set them back in Preferences.'
 const gone = 'What was emptied out of the trash for good can’t be undone.'
+const fromImport = 'An import can’t be undone. Check the original and make another copy.'
 const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
 const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
 const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
 const folder = 'What you said about a folder can’t be undone. Give the folder the other answer instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
-  [/^(?:issue|label)\.create$|^(?:comment|attachment|brain|project|team)\.add$/, isNew],
+  [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
   [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
+  [/^import\./, fromImport],
   [/^account\.add$/, account],
   [/^account\.remove$/, removed],
   [/^hooks\./, hooks],
@@ -281,6 +297,14 @@ const reasons: [RegExp, string][] = [
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap(({ what }) => reasons.find(([kind]) => kind.test(what))?.[1] ?? [])
+    .flatMap(({ what, why_not, imported }) => {
+      if (imported) return fromImport
+      if (why_not?.startsWith('This only came with another change.')) return []
+      if (why_not?.endsWith('removed for good.')) return gone
+      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
+        return why_not
+      }
+      return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
+    })
   return [...new Set(said)]
 }

@@ -394,7 +394,7 @@ impl Ready {
         }
     }
 
-    pub(crate) fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
+    fn call(&mut self, command: &Command, op: Op) -> Result<Reply, Failed> {
         let reply = self.client.call(&self.place, op, WAIT);
         reply.map_err(|error| {
             let lost = not_saved(&error, command);
@@ -405,6 +405,16 @@ impl Ready {
         })
     }
 
+    /// Only the command that follows this lookup shows its notice.
+    pub(crate) fn before<T: DeserializeOwned>(
+        &mut self,
+        command: &Command,
+        op: Op,
+    ) -> Result<T, Failed> {
+        let reply = self.client.call_with_notice(&self.place, op, WAIT, false);
+        found(&reply.map_err(|error| failed(error, command))?.ok, None)
+    }
+
     /// Asks for something that changes nothing, and shows what came.
     fn look<T: DeserializeOwned>(
         &mut self,
@@ -413,7 +423,7 @@ impl Ready {
         words: impl FnOnce(&Show, T) -> String,
     ) -> Result<Done, Failed> {
         let Reply { ok, notice, .. } = self.call(command, op)?;
-        let mut text = words(&self.show, found(&ok)?);
+        let mut text = words(&self.show, found(&ok, notice.as_ref())?);
         if let Err(why) = &self.name
             && matches!(command, Command::View { .. } | Command::Brief { .. })
         {
@@ -468,7 +478,7 @@ impl Ready {
             list.pop();
             more = Some(all);
         }
-        let mut text = words(&self.show, found(&ok)?, held.as_ref());
+        let mut text = words(&self.show, found(&ok, notice.as_ref())?, held.as_ref());
         if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"
@@ -842,7 +852,7 @@ impl Ready {
                     format!(
                         "Question {number} waits for the owner. Don't wait for it: go on with \
                          what you can do. If you have {id} and claim something else meanwhile, \
-                         you let go of {id}. Once there is an answer, the last line of whatever \
+                         you let go of {id}. Once there is an answer, the end of whatever \
                          `non` says will tell you.\nIf the owner answers you in chat: non ask \
                          answered {number} ANSWER"
                     )
@@ -1020,7 +1030,7 @@ impl Ready {
     /// is, and not where this was typed: whoever goes to another folder for one command still
     /// works in the first.
     fn works_in(&mut self) -> Result<(PathBuf, bool), Failed> {
-        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let me: Me = self.before(&Command::Whoami, Op::Whoami)?;
         let on_shift = me.session.is_some();
         let (folder, worktree) = match me.session {
             Some(shift) => (shift.folder, shift.worktree),
@@ -1059,7 +1069,7 @@ impl Ready {
         };
         let sent = self.client.send_file(&self.place, &file, WAIT);
         let sent = sent.map_err(|error| failed(error, command))?;
-        let Saved { sha, .. } = found(&sent.ok)?;
+        let Saved { sha, .. } = found(&sent.ok, None)?;
         let op = Op::Attach {
             issue: id.into(),
             name,
@@ -1091,10 +1101,14 @@ impl Ready {
         to: &Path,
     ) -> Result<Done, Failed> {
         let Reply { ok, notice, .. } = self.call(command, Op::File { id, version })?;
-        let file: AttachedFile = found(&ok)?;
+        let file: AttachedFile = found(&ok, notice.as_ref())?;
         let keep = |from: &mut dyn Read| save::save(from, &file.sha, to);
         let saved = self.client.fetch(&self.place, &file.sha, WAIT, keep);
-        saved.map_err(|error| failed(error, command))?;
+        if let Err(error) = saved {
+            let mut failed = failed(error, command);
+            failed.notice = failed.notice.or_else(|| notice.map(Box::new));
+            return Err(failed);
+        }
         let newer = if file.newest > file.version {
             format!(" Version {} is newer.", file.newest)
         } else {
@@ -1148,7 +1162,10 @@ impl Ready {
                 anyway,
                 with: ids.iter().filter(|other| *other != id).cloned().collect(),
             };
-            let reply = self.client.call(&self.place, op, WAIT);
+            // Each reply says what is still news. Only the last one's notice is shown.
+            let reply = self
+                .client
+                .call_with_notice(&self.place, op, WAIT, left.len() == 0);
             // Whoever refuses is there, so the next one is worth a try.
             let gone = match &reply {
                 Ok(_) | Err(ClientError::Refused(_)) => false,
@@ -1169,7 +1186,7 @@ impl Ready {
                     say(To::Output, &text);
                     results.push(json!({ "id": id, "ok": reply.ok }));
                     taken.push(id);
-                    notice = reply.notice.or(notice);
+                    notice = reply.notice;
                 }
                 Err(error) => {
                     let mut failed = failed(error, &command);
@@ -1179,7 +1196,10 @@ impl Ready {
                     stand_down |= failed.stand_down.is_some();
                     kept_out |= failed.is_kept_out();
                     failures = true;
-                    notice = failed.notice.take().map(|notice| *notice).or(notice);
+                    // If there was no answer, the previous one is still the last.
+                    if !gone {
+                        notice = failed.notice.map(|notice| *notice);
+                    }
                 }
             }
             if gone {
@@ -1210,10 +1230,10 @@ impl Ready {
 }
 
 /// What an answer to a look holds.
-pub(crate) fn found<T: DeserializeOwned>(ok: &Value) -> Result<T, Failed> {
-    // Without the notice, which comes again then.
-    shaped(ok).ok_or_else(|| {
-        Failed::new(
+fn found<T: DeserializeOwned>(ok: &Value, notice: Option<&Notice>) -> Result<T, Failed> {
+    shaped(ok).ok_or_else(|| Failed {
+        notice: notice.cloned().map(Box::new),
+        ..Failed::new(
             "Nonlinear is newer than this `non`, which can't read what came. Ask the owner to \
              bring both to the same version.",
         )

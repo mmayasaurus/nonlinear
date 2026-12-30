@@ -1,6 +1,7 @@
 //! The store saves each page and its marker together.
 
 use crate::Error;
+use nonlinear_core::LINEAR;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -35,6 +36,40 @@ pub enum Kind {
     View,
     Customer,
     CustomerNeed,
+}
+
+impl Kind {
+    const ALL: &[Kind] = &[
+        Kind::TeamMembership,
+        Kind::Emoji,
+        Kind::Team,
+        Kind::State,
+        Kind::Label,
+        Kind::User,
+        Kind::ExternalUser,
+        Kind::Project,
+        Kind::ProjectLink,
+        Kind::ProjectRelation,
+        Kind::InitiativeUpdate,
+        Kind::ProjectStatus,
+        Kind::ProjectLabel,
+        Kind::Milestone,
+        Kind::Cycle,
+        Kind::Issue,
+        Kind::Relation,
+        Kind::Comment,
+        Kind::Link,
+        Kind::History,
+        Kind::Document,
+        Kind::ProjectUpdate,
+        Kind::Initiative,
+        Kind::InitiativeLabel,
+        Kind::InitiativeProject,
+        Kind::Template,
+        Kind::View,
+        Kind::Customer,
+        Kind::CustomerNeed,
+    ];
 }
 
 impl std::fmt::Display for Kind {
@@ -102,4 +137,63 @@ pub trait RawRead {
     /// In number order, then by ID for ties and records without a number.
     fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error>;
     fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error>;
+}
+
+/// The copy's own store and the owner who asked for the copy.
+pub struct Pages<'a> {
+    pub store: &'a nonlinear_core::Store,
+    pub ctx: &'a nonlinear_core::Ctx,
+}
+
+impl Raw for Pages<'_> {
+    fn keep(&self, page: &Page) -> Result<(), Error> {
+        let raw = nonlinear_core::RawPage {
+            source: LINEAR.into(),
+            kind: page.kind.to_string(),
+            of: page.of.clone(),
+            cursor: page.cursor.clone(),
+            done: page.done,
+            records: page.records.clone(),
+        };
+        // The request starts a fetch. Each page is a separate change.
+        let ctx = nonlinear_core::Ctx {
+            request_id: None,
+            ..self.ctx.clone()
+        };
+        self.store
+            .keep_raw(&ctx, &raw)
+            .map(|_| ())
+            .map_err(|_| Error::Save)
+    }
+
+    fn marks(&self) -> Result<BTreeMap<(Kind, String), Mark>, Error> {
+        let mut marks = BTreeMap::new();
+        for saved in self.store.raw_marks(LINEAR).map_err(|_| Error::Save)? {
+            let kind = Kind::ALL
+                .iter()
+                .find(|kind| kind.to_string() == saved.kind)
+                .ok_or(Error::Save)?;
+            marks.insert(
+                (*kind, saved.of),
+                Mark {
+                    cursor: saved.cursor,
+                    done: saved.done,
+                },
+            );
+        }
+        Ok(marks)
+    }
+}
+
+impl RawRead for Pages<'_> {
+    fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error> {
+        self.store
+            .raw_record(LINEAR, &kind.to_string(), id)
+            .map_err(|_| Error::Save)
+    }
+    fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error> {
+        self.store
+            .raw(LINEAR, &kind.to_string())
+            .map_err(|_| Error::Save)
+    }
 }
