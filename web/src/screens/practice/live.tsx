@@ -45,6 +45,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   const [pending, setPending] = useState(false)
   const busy = useRef(false)
   const turn = useRef(0)
+  const reading = useRef(0)
   // Progress lives beside the database. It sends no event to this or another window.
   // Looking at the whole copy counts every file, so only do that on entry or a change.
   const read = async (full: boolean) => {
@@ -76,9 +77,13 @@ function Everyday({ general = false }: { general?: boolean }) {
       if (mine === turn.current) throw why
     }
   }
-  const lookNow = (full: boolean) => { read(full).catch((why: unknown) => { setProblem(failure(why)) }) }
+  const lookNow = (full: boolean) => {
+    reading.current++
+    read(full).catch((why: unknown) => { setProblem(failure(why)) }).finally(() => { reading.current-- })
+  }
   const refresh = useEffectEvent((full: boolean) => {
-    if (!busy.current) lookNow(full)
+    // A big copy can take longer than until the next look, which would replace each one before it ends.
+    if (!busy.current && (full || reading.current === 0)) lookNow(full)
   })
   const tick = useClock((now) => now)
   useEffect(() => {
