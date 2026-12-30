@@ -170,6 +170,7 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
   }
   /** Scrolls to it, or near it. It may take a few times until it is drawn. */
   const bring = (key: string) => {
+    ;(window as unknown as { trace?: string[] }).trace?.push(`${performance.now().toFixed(1)} bring ${new Error().stack?.split('\n').slice(1, 4).join(' < ') ?? ''}`)
     const its = find(key)
     if (its) takes(its).scrollIntoView({ block: 'nearest', inline: 'nearest' })
     else scrollNear(key, listOf(now.current, key)?.keys ?? [], drawn())

@@ -119,13 +119,25 @@ for (const [name, { open, list, line, above }] of Object.entries(kinds)) {
     test(`${name}: whoever scrolls away right after the focus came to a line stays there`, async ({ page }) => {
       const { its } = await start(page)
       const there = await its.evaluate(async (one, sel) => {
+        const w = window as unknown as { trace?: string[] }
+        w.trace = []
+        const say = (what: string) => w.trace?.push(`${performance.now().toFixed(1)} ${what} top ${String(one.scrollTop)}`)
+        const real = Element.prototype.scrollIntoView
+        Element.prototype.scrollIntoView = function (...all) { say(`scrollIntoView before ${String(this.className).slice(0, 30)}`); real.apply(this, all); say('after') }
+        one.addEventListener('scroll', () => { say('scroll event') })
+        let n = 0
+        const each = () => { say(`picture ${String(n)}`); if (++n < 12) requestAnimationFrame(each) }
+        requestAnimationFrame(each)
         one.querySelectorAll<HTMLElement>(sel)[2]?.focus()
+        say('focused')
         await new Promise(requestAnimationFrame)
+        say('scrolls')
         one.scrollTop = one.scrollHeight
         return Math.round(one.scrollTop)
       }, line)
       expect(there).toBeGreaterThan(50)
       await pictures(page)
+      process.stdout.write(`TRACE ${name}\n${(await page.evaluate(() => (window as unknown as { trace?: string[] }).trace ?? [])).join('\n')}\n`)
       // Its end can still move until the list has measured the lines there.
       expect(await top(its)).toBeGreaterThan(there / 2)
       expect(await shows(its)).toBeLessThanOrEqual(0)

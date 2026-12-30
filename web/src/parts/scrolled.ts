@@ -55,6 +55,7 @@ const isOut = (all: readonly Stands[]) => all.some(isOutOf)
     can come before that. So this notes how far it was scrolled when the page looked last. If it is
     another number now, and the page didn't do it, it was somebody's hand: the wheel, a finger, the
     scrollbar, a key, or a drag along the edge. */
+const say = (what: string, more: unknown = '') => { const it = (window as unknown as { trace?: string[] }).trace; it?.push(`${performance.now().toFixed(1)} ${what} ${JSON.stringify(more)}`) }
 export function watchScrolling() {
   /** The element of the line, and which line that was: a list uses it again for another one. */
   let line: { one: Element; key: string | null } | undefined
@@ -122,6 +123,7 @@ export function watchScrolling() {
     const moved = stood.filter(({ box, x, y }) => box.isConnected && (box.scrollLeft !== x || box.scrollTop !== y))
     if (moved.length === 0) return false
     note()
+    say('look', { moved: moved.map((one) => [one.y, one.box.scrollTop, isOutOf(one)]), now: stood.map((one) => [one.y, one.top, isOutOf(one)]), changing, leading, isMoving: isMoving(), byItself: moved.map(isByItself), has: measure() !== null })
     if (moved.every(isByItself)) return false
     isAway = isOut(stood)
     return true
@@ -134,6 +136,7 @@ export function watchScrolling() {
     note,
     /** The lines have changed. */
     changed: () => {
+      say('changed', changing)
       // Agents can go on changing it for as long as somebody scrolls.
       if (changing === 0) hasGoneUp = false
       changing = CHANGES
@@ -151,6 +154,7 @@ export function watchScrolling() {
     },
     /** The focus went to another line, or somebody asked for this one. */
     begin: () => {
+      say('begin')
       isAway = false
       scrolled = -Infinity
       leading = LEADS
