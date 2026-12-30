@@ -59,8 +59,9 @@ const none: ReadonlySet<number> = new Set()
     history doesn't know yet, and the next ⌘Z can come before it does. */
 export function decide(mine: readonly Made[], { lines: all, lookedTo }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
   const newest = all[0]?.event ?? 0
-  // All of a call goes back together.
-  const steps = new Set(all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : [])))
+  // All of a call goes back together. A step has the number of its first event, and that one can be
+  // further back than these lines go.
+  const steps = new Set([...going, ...all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : []))])
   const lines = all.filter(({ event, step }) => !going.has(event) && (step === null || !steps.has(step)))
   for (const { event, issues, text } of mine.toReversed()) {
     if (going.has(event)) continue
