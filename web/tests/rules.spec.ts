@@ -1244,7 +1244,8 @@ test('opposite “is” and “is not” conditions do not trigger a false clash
   await expect(dialog(page)).not.toContainText('says where it goes, too')
   await dialog(page).getByRole('button', { name: 'Type is not docs' }).press('Enter')
   await answered(page)
-  await page.getByRole('menuitemcheckbox', { name: 'bug', exact: true }).press('Enter')
+  // Space ticks one and the menu stays. Enter would close it.
+  await page.getByRole('menuitemcheckbox', { name: 'bug', exact: true }).press('Space')
   await page.getByRole('menuitemcheckbox', { name: 'docs', exact: true }).press('Enter')
   await answered(page)
   await closeMenus()
