@@ -666,6 +666,19 @@ fn with_a_page_and(place: &Place, set: &[(&str, &Path)]) -> (Running, Receiver<S
     (running, lines)
 }
 
+/// What the Mac was asked for next, of this kind. In between it is told how many wait on the owner,
+/// and that there is no second folder for backups yet.
+fn asked(printed: &Receiver<String>, kind: &str) -> Value {
+    loop {
+        let one: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
+        if let Some(what) = one.get(kind) {
+            return what.clone();
+        }
+        let is_said = one.get("badge").is_some() || one.get("tell").is_some();
+        assert!(is_said, "{one}");
+    }
+}
+
 /// The page of a running program, and what it may do with its key.
 struct Page {
     here: String,
@@ -750,8 +763,10 @@ fn a_page_for_tests_has_its_key_where_no_server_sees_it() {
     assert_eq!(page.does(&json!({ "window": "basics" }))["copy"], "test");
     let pick = json!({ "window": { "pick_folder": { "why": "Where to?" } } });
     assert_eq!(page.does(&pick), json!(picks));
-    let asked: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
-    assert_eq!(asked, json!({ "pick_folder": { "why": "Where to?" } }));
+    assert_eq!(
+        asked(&printed, "pick_folder"),
+        json!({ "why": "Where to?" })
+    );
     assert_eq!(page.ask("nlw_wrong", &pick).0, 401);
 
     server.signal("-TERM");
@@ -792,8 +807,7 @@ fn a_hard_end_loses_nothing_that_the_owner_did_with_a_copy() {
     let shown = |name: &str, bytes: &[u8]| {
         let id = page.attach(issue, name, bytes);
         page.does(&json!({ "window": { "show_in_finder": { "id": id } } }));
-        let asked: Value = serde_json::from_str(&printed.recv_timeout(LONG).unwrap()).unwrap();
-        PathBuf::from(asked["show_in_finder"]["path"].as_str().unwrap())
+        PathBuf::from(asked(&printed, "show_in_finder")["path"].as_str().unwrap())
     };
     let untouched = shown("diary.txt", b"Words of an agent.\n");
     // A real archive, unpacked where it is shown.

@@ -60,17 +60,21 @@ function useVisit(newest: number | undefined, isOff: boolean): { since: number |
     // A window that nobody looks at shows nothing to anybody.
     if (!isOff && document.hasFocus()) setLast(Date.now())
   })
+  const isThere = newest !== undefined
   useEffect(() => {
-    if (newest === undefined) return
+    if (!isThere) return
     if (since === undefined) setSince(first)
     if (keptBegan === undefined) setBegan(now)
+  }, [isThere, since, setSince, first, keptBegan, setBegan, now])
+  useEffect(() => {
+    if (newest === undefined) return
     isHere()
     const again = new AbortController()
     window.addEventListener('focus', () => { isHere() }, again)
     return () => {
       again.abort()
     }
-  }, [newest, since, setSince, first, keptBegan, setBegan, now])
+  }, [newest])
   return { since: since === undefined ? first : since, began: keptBegan ?? now }
 }
 
