@@ -152,6 +152,7 @@ class FakeNode extends EventTarget {
   hasAttribute() { return false }
   getAttribute() { return null }
   scrollIntoView() { /* noop */ }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 } }
   focus() {
     const prev = fakeDoc.activeElement
     fakeDoc.activeElement = this
@@ -211,6 +212,10 @@ function setupGlobals() {
   vi.stubGlobal('document', fakeDoc)
   vi.stubGlobal('Element', FakeNode)
   vi.stubGlobal('HTMLElement', FakeNode)
+  // The rows of this table are never drawn in the element of another one.
+  vi.stubGlobal('MutationObserver', class { observe() { /* noop */ } disconnect() { /* noop */ } })
+  // Nothing here scrolls.
+  vi.stubGlobal('getComputedStyle', () => ({ overflowX: 'visible', overflowY: 'visible' }))
   vi.stubGlobal('HTMLInputElement', FakeInput)
   vi.stubGlobal('HTMLTextAreaElement', class extends FakeNode {})
   vi.stubGlobal('requestAnimationFrame', () => 0)
