@@ -476,6 +476,26 @@ test('when the crew changes, the vote keeps the focus from a name and from Someb
   await expect(ask).toBeFocused()
 })
 
+test('whoever leaves the crew while the question is open isn’t asked, and isn’t counted', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await enter(page, /^Estimate:/)
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.getByRole('dialog', { name: 'Let agents vote on it' })
+  await expect(ask).toContainText('3 agents read 1 issue.')
+  await others(page, { crew: crew.filter(({ name }) => name !== 'agent-a') })
+  await expect(ask).toContainText('2 agents read 1 issue.')
+  await ask.getByRole('checkbox', { name: 'agent-c votes' }).focus()
+  await page.keyboard.press('Space')
+  await others(page, { crew: crew.filter(({ name }) => name !== 'agent-a' && name !== 'agent-b') })
+  await expect(ask).toContainText('0 agents read 1 issue.')
+  await expect(button(page, 'Ask them')).toBeDisabled()
+  await others(page, { crew })
+  await expect(ask).toContainText('2 agents read 1 issue.')
+  await others(page, { crew: crew.slice(1) })
+  await enter(page, 'Ask them')
+  expect(await called(page)).toEqual(['onAsk {"who":["agent-b"],"until":{"day":"2026-12-16"},"shows_at_once":false}'])
+})
+
 test('asking: some are proposed, somebody else can be added, and it says how much is read', async ({ page }) => {
   await open(page, 'IssueSize')
   await estimate(page).focus()

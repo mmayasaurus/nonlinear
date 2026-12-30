@@ -36,7 +36,7 @@ type Until = 'hour' | 'today' | 'day' | 'other' | 'none'
 /** Asks some of the crew how big an issue is, each apart from the others. */
 export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: AskVoteProps) {
   const [listed, setListed] = useState(suggested)
-  const [who, setWho] = useState(suggested)
+  const [ticked, setTicked] = useState(suggested)
   const [until, setUntil] = useState<Exclude<Until, 'other'>>('today')
   const [day, setDay] = useState(later(today, { days: 1 }))
   const [isPicking, setPicking] = useState(false)
@@ -48,13 +48,15 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   // It takes the place of what was pressed to open it.
   useEffect(() => { box.current?.focus() }, [])
   const rest = crew.filter(({ name }) => !listed.includes(name))
+  // Whoever has left the crew since isn't in the list any more, so nobody could take the tick off.
+  const who = ticked.filter((one) => crew.some(({ name }) => name === one))
   const of: Record<Exclude<Until, 'other'>, VoteUntil> = { hour: { hours: 1 }, today: { day: today }, day: { day }, none: null }
   const ask = () => {
     if (isGoing || who.length === 0) return
     setRefused(undefined)
     setGoing(true)
     Promise.resolve()
-      .then(() => onAsk({ who: [...who], until: of[until], shows_at_once: shows === 'at_once' }))
+      .then(() => onAsk({ who, until: of[until], shows_at_once: shows === 'at_once' }))
       .then(onDone, (wrong: unknown) => {
         setRefused(wrong instanceof Error && wrong.message ? wrong.message : 'This couldn’t be sent.')
         setGoing(false)
@@ -66,7 +68,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
       <ul ref={useNextLine()}>
         {crew.filter(({ name }) => listed.includes(name)).map(({ name, portrait, family }) => (
           <li key={name} data-key={name}>
-            <Tick label={`${name} votes`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setWho(on ? [...who, name] : who.filter((one) => one !== name)) }} />
+            <Tick label={`${name} votes`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setTicked(on ? [...ticked, name] : ticked.filter((one) => one !== name)) }} />
             <Portrait name={name} face={portrait} size={22} silent />
             <strong><Words>{name}</Words></strong>
             <span className="plan-quiet"><Words>{family}</Words></span>
@@ -77,7 +79,7 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
         <WhileHere returnTo={() => box.current}>{(back) => (
           <Menu label="Somebody else" returnTo={back} width={230} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
             {rest.map(({ name, portrait, family }) => (
-              <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setWho([...who, name]) }}>
+              <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setTicked([...ticked, name]) }}>
                 <Words>{name}</Words>
               </MenuItem>
             ))}
