@@ -41,6 +41,8 @@ pub struct Window {
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
     pub linear_port: Option<u16>,
+    #[cfg(debug_assertions)]
+    pub company_port: Option<u16>,
 }
 
 impl Window {
@@ -52,6 +54,8 @@ impl Window {
             copy,
             server: Default::default(),
             linear_port: None,
+            #[cfg(debug_assertions)]
+            company_port: None,
         })
     }
 }
@@ -565,6 +569,16 @@ pub(crate) async fn answer(
                 desk.new_window(&address).map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::CompanyKeys
+        | WindowOp::SaveCompanyKey { .. }
+        | WindowOp::AskCompanyKey { .. }
+        | WindowOp::ForgetCompanyKey { .. }
+        | WindowOp::AllKeysLimit { .. }
+        | WindowOp::KeyModels { .. }
+        | WindowOp::PickKeyModel { .. } => {
+            takes_its_time(link);
+            blocking(move || crate::keys::answer(&app, &ctx, op)).await?
         }
         WindowOp::AskLinearKey | WindowOp::LinearKey | WindowOp::ForgetLinearKey => {
             takes_its_time(link);

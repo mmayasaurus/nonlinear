@@ -207,6 +207,9 @@ docs/notes/programs/openrouter.md       the trial
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: sign in to OpenRouter"`
 
 ### Task 3: One list of models
+
+**Chat implementation, 2026-12-30.** The window calls `KeyModels` for one key, with `refresh: false` for its last list and `true` when the owner opens or refreshes it. The result includes prices when known and a problem if the refresh failed. `PickKeyModel` accepts a typed name too. See `WIRE-READY.md`. Stars and the page are separate work.
+
 **Files:** Create: `crates/server/src/models/`, `web/src/screens/models/`, `NNNN_model_stars.sql`. Test: `crates/server/tests/models.rs`, `web/tests/models.spec.ts`
 
 **Interfaces. Produces:** `ModelLine { of: AccountOrKey, name, by, reads: Option<u32>, price: Option<ModelPrice>, is_from: bool, by_host: Vec<(String, ModelPrice)>, free: Option<bool>, tools: Option<bool>, pictures: Option<bool>, forms: Vec<Form>, until: Option<Date>, starred, own_cost: Option<Micros> }`; `models::all() -> Vec<ModelLine>`, for every account, key, service and model of one's own; `in_words(&ModelPrice) -> String`, pure.
@@ -215,6 +218,9 @@ docs/notes/programs/openrouter.md       the trial
 - [ ] **Step 2: Run, implement as drawn, run. Commit.** `git commit -m "server, web: one list of all models, with what they cost in words"`
 
 ### Task 4: Talk, and "Make an agent of it"
+
+**Chat implementation, 2026-12-30.** The shared engine is `talk/keyed.rs`. `keys/hosts.rs` applies the choice for a private chat. The crew fields and agent workflow below remain separate.
+
 **Files:** Modify: `crates/core/src/crew.rs`, the form for an agent, 12a's picker and its part for models by address. Create: `NNNN_crew_model.sql`. Test: `crates/core/tests/crew_model.rs`, `web/tests/model-to-agent.spec.ts`
 **Needs:** 12a, its Tasks 3 to 6. A chat that just talks needs no program and no meter: the server asks OpenRouter itself. It uses the same `Store::hold` and `settle` as the meter, so the limits and the numbers hold for chats, too, and `usage.cost` is the number.
 
@@ -231,6 +237,9 @@ docs/notes/programs/openrouter.md       the trial
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: let agents work on OpenRouter's models"`
 
 ### Task 6: Another service, and another program
+
+**Chat implementation, 2026-12-30.** Use `KeySettings.service` on the window's `SaveCompanyKey` for one base address, one form, optional key and optional prices. A new destination needs a new row. Adding a program remains separate.
+
 **Files:** Modify: stage 12's `talk/address.rs`, the form for an account. Create: `crates/server/src/programs/own.rs`, `NNNN_own_services.sql`, the walks `other-service` and `other-program`. Modify: `Connection`. Test: `crates/server/tests/{another_service,another_program}.rs`
 **Needs:** stage 12's Task 5d for the service, its Task 13 (ACP) for the program.
 

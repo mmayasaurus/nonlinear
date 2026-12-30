@@ -63,9 +63,9 @@
 
 **The app draws the field, and the page never has the key.** The page only says for which row a key is wanted. The app then opens a small window with the Mac's own field for passwords, which says the company and the name, and hands what is typed or pasted straight to the server in the same program. No call takes a key: whatever a page can call, it can't bring one, and a script in the page finds nothing to copy. What was pasted leaves the clipboard afterwards, if nothing else was copied since. Nothing of it is in a log, a table or the history.
 
-Then two steps, in this order. First the server writes the row without a key: name, company, limits, "waiting for its key", and a random word that is the name of its item in the Keychain. Never the row's number: after a backup was put back numbers come again, and a new row would find the key of one that is gone. Then the key goes into the Keychain, and only then is the row good. If the Keychain takes it and the row can't be saved, or the app ends between the two, nothing is left lying about that nobody knows: the next try and each start look at every row that waits. If its item is in the Keychain, one question to the company decides ("What shows that a key is good"), and the row is good without typing it again. An item that belongs to no row is taken out. Only if there is no item does the page say "The key wasn't kept. Put it in again." Taking a key away: its runs end, then the Keychain notes that something was taken back ("What an old backup can't give back"), then the row says "taken away", then the item leaves the Keychain. If that fails, the page says so and tries again at the next start. The row stays, because the numbers need it.
+Then two steps, in this order. First the server writes the row without a key: name, company, limits, "waiting for its key", and a random word that is the name of its item in the Keychain. Never the row's number: after a backup was put back numbers come again, and a new row would find the key of one that is gone. Then the key goes into the Keychain, and only then is the row good. For direct chats, if the Keychain takes it just before the app stops, the next request to enter it checks that item first. A start sends no company request. Forget stops its chats and removes the item before marking the row removed. A failure leaves the row available for another try. The row stays for its spending history.
 
-**What an old backup can't give back.** A backup from last week knows nothing of a key that was taken away since, of a limit that was set lower, or of a right that was taken back. So the Keychain has one number, `taken_back`, in the way in which stage 2 notes the last mail of a phone there. Whatever takes something back raises it there **first,** and then in the database, in a row of `settings`. If the database has a smaller one at a start, it is an old state, however it came there, also by a file that somebody copied by hand. Then **every setting of four kinds is at its first choice again:** what costs money, what gives a right, what puts an account at risk, and what lets private things go out. That is by kind and not by a list that somebody has to remember: each setting says its kind where it is made (`Why` of stage 13's settings, with "goes out" added), and one that doesn't say it doesn't compile. Of the four plans these are:
+**What an old backup can't give back.** For chats, restoring a backup pauses the keys, and removing the item also protects a database put back by hand. For the wider permissions below, the meter will need a counter as well. A backup from last week knows nothing of a key that was taken away since, of a limit that was set lower, or of a right that was taken back. So the Keychain has one number, `taken_back`, in the way in which stage 2 notes the last mail of a phone there. Whatever takes something back raises it there **first,** and then in the database, in a row of `settings`. If the database has a smaller one at a start, it is an old state, however it came there, also by a file that somebody copied by hand. Then **every setting of four kinds is at its first choice again:** what costs money, what gives a right, what puts an account at risk, and what lets private things go out. That is by kind and not by a list that somebody has to remember: each setting says its kind where it is made (`Why` of stage 13's settings, with "goes out" added), and one that doesn't say it doesn't compile. Of the four plans these are:
 
 - *Money:* all keys are paused, also those without a limit, because a limit may have been set since; an address that you let through uncounted is kept out again; saved Anthropic profiles are hidden again; "plan first, then API" and "only on API" are "plan only"; keys for tests are off; so are "Paid fast modes", "Paid credits of this account" and "small questions".
 - *Rights:* "Agents may use this key by themselves", "Agents may add services and programs", "Also my account there", "Hand it to …", "Also without a fence", signing in for you, moving to another account by itself, and work by itself.
@@ -74,7 +74,7 @@ Then two steps, in this order. First the server writes the row without a key: na
 
 One line says so, with "Look through them": a list of what was on in the old state, where each is turned on again with one press. If the app ends between the two, that happens once without a reason, and nothing is lost by it.
 
-**The last four characters** aren't in the database either. The server reads them from the Keychain once, when somebody looks at the page, and keeps those four in memory. So a backup or an export has a key's name and its dollars, and nothing of the key.
+**Even the last four characters stay private.** The page distinguishes keys by the names you give them. A backup or an export has a key's name and spending history.
 
 ### The meter
 
@@ -366,7 +366,7 @@ crates/wire/walks/, crates/server/src/walks/keys.rs   the walks, once stage 2's 
 web/src/screens/keys/  web/pane/    the pages; what starts something is in the pane
 ```
 
-`crates/core/src/keys.rs` is there already and is about the keys of agents. It becomes `agent_keys.rs` in a pull request of its own, before Task 4.
+`crates/core/src/keys.rs` stays with agent keys. The chat rows and wire types live in their own `company_keys.rs` files.
 
 ## What can run side by side
 
@@ -431,6 +431,9 @@ Real answers of the companies are looked at only in Task 10, one company after t
 - [ ] **Step 1: Write the table "The attacks first" as a threat model:** for each line the test that shows it. Add what Task 2 found, what a debugger of the same user can do, and what is in a crash report. **Step 2:** An agent of another model family reads only this file and names what is missing. **Step 3 (owner):** the first page. **Step 4: `AGENTS.md`, "Costs nothing", before any code touches a key or a switch for paid use.** Whichever is built first brings it: this task, or the switches of stage 12 (its Task 8). Until then that rule holds as it is. It gets the owner's two exceptions in these words: "Two exceptions, both the owner's own press: a key that the owner put in for work they chose, and a switch for paid use beyond a plan. A key is kept in the Mac's Keychain, no agent gets it unless the owner chose that, and Nonlinear counts what it costs and keeps the limit that the owner set, if there is one." "No secrets" there names the Keychain too. The project itself still uses no paid service. **Commit:** `git commit -m "docs: say who could get at a key and what stops them"`
 
 ### Task 4: Core: keys, months and what is held
+
+**Chat implementation, 2026-12-30.** For direct chats the migration is `0003_company_keys.sql`. Use `Store::hold` and `Store::settle` with the exact key, model and answer. A key has a day and renewal month, and all keys share a calendar month. Unpriced answers stay unknown, with their reservation counted against the limit. The other fields below belong to the later meter.
+
 **Files:** Create: `crates/wire/src/keys.rs`, `crates/core/src/keys/{rows,month,holds,stats}.rs`, `NNNN_api_keys.sql`. Test: `crates/core/tests/{api_keys,holds}.rs`
 
 **Interfaces. Produces:**
@@ -466,6 +469,9 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats       Store::chat_cost(chat: i64)
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "core: hold dollars before they are spent"`
 
 ### Task 5: A key goes in and never comes out
+
+**Chat implementation, 2026-12-30.** Use `SaveCompanyKey`, `AskCompanyKey` and `ForgetCompanyKey` in the window. The existing password dialog returns a Secret only to the server. No last four, no endpoint for showing keys. Forget removes the random item before it changes the row. Going back pauses all remaining keys. Recovery from an interrupted save happens on the next explicit request. The wider settings counter below is for the later meter.
+
 **Files:** Create: `crates/server/src/keys/intake.rs`, `crates/server/src/taken_back.rs`, `crates/app/src/ask_secret.rs`. Modify: `safe.rs` (`Secret` learns what is needed here, no second type), `desk.rs` (`Desk`, `StandIn`), `window.rs`, `log.rs`. Test: `crates/server/tests/keys.rs`
 
 **Interfaces. Consumes:** `Safe { get, put, take_away }`, `InMemory`, `Secret`, all in `safe.rs`. **Produces** (1c's Task 5 needs the first one before this plan and makes it so; then it is only used here)**:** `Desk::ask_secret(for_what: &AskFor) -> Result<Secret, NotTyped>`, the app's own window with the Mac's field for passwords (`AskFor { company, name }`; the stand-in types for the tests); `Secret::{from_field(..) -> Result<Secret, Wrong>, last_four(&self) -> String, on(&self, request)}`; `enum Wrong { Empty, OtherCompany(Company), APlansSignIn, Broken }`; `WindowOp::AskForKey { id }`, which opens that window and answers `{ "last_four": … }` and never anything of what was typed; `taken_back::{take_back(&dyn Safe, &Store, change), is_old(..) -> bool}`; `GET /v1/keys/shown`, for the window's key only too, answers number and last four of each. The name of an item has two parts: the random word of this data folder, as in stage 2, so that a test copy never finds the everyday ones; and the random word that the key's own row keeps (`item`), so that a new row never finds the key of one that is gone.
@@ -474,6 +480,9 @@ Store::key_stats(from: Ms, to: Ms) -> KeyStats       Store::chat_cost(chat: i64)
 - [ ] **Step 2: Run, implement, run. Commit.** `git commit -m "server: take a key in and never hand it out"`
 
 ### Task 6: The meter
+
+**Chat implementation, 2026-12-30.** Use the service table in `crates/server/src/keys/companies.rs` for current paths, checks and dated sources. `keys/count.rs` uses the reported charge first, then a documented rate or the owner's rate. The meter itself still belongs to this task.
+
 **Files:** Create: `crates/server/src/keys/{meter,count,refuse,prices}.rs`. Modify: `usage/tokens.rs` (1b). Test: `crates/server/tests/meter.rs` with the stand-ins
 
 **Interfaces. Produces:**

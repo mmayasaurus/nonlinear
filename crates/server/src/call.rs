@@ -219,6 +219,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::CompanyKeys) => ("company keys", Shows),
+        Op::Window(WindowOp::SaveCompanyKey { .. }) => ("save company key", Sets),
+        Op::Window(WindowOp::AskCompanyKey { .. }) => ("ask company key", Sets),
+        Op::Window(WindowOp::ForgetCompanyKey { .. }) => ("forget company key", Sets),
+        Op::Window(WindowOp::AllKeysLimit { .. }) => ("all keys limit", Sets),
+        Op::Window(WindowOp::KeyModels { .. }) => ("key models", Shows),
+        Op::Window(WindowOp::PickKeyModel { .. }) => ("pick key model", Sets),
         Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
         Op::Window(WindowOp::LinearKey) => ("linear key", Shows),
         Op::Window(WindowOp::PracticeDiscard) => ("practice discard", Sets),
@@ -343,6 +350,17 @@ impl Arrived {
             ));
         }
         let op = Op::deserialize(&call.op);
+        if op.is_err()
+            && call
+                .op
+                .get("window")
+                .and_then(Value::as_object)
+                .is_some_and(|fields| fields.keys().any(|name| name.contains("key")))
+        {
+            return Err(Refusal::invalid(
+                "Check the settings. Paste keys only in the Mac's password field.",
+            ));
+        }
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {
             name,

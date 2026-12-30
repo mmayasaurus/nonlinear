@@ -21,6 +21,7 @@ mod hooks;
 mod inside;
 mod jobs;
 mod keyring;
+mod keys;
 mod kinds;
 mod lately;
 mod linear_key;

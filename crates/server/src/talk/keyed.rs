@@ -1,0 +1,394 @@
+//! A turn has its own HTTP agent. Shutting it down closes even a silent
+//! response, without stopping other turns on the same key.
+use std::io::Read;
+use std::sync::{Arc, Mutex, PoisonError, Weak, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use nonlinear_core::{ChatToRun, company_keys::Hold};
+use nonlinear_wire::{ChatState, ChatWait, KeyState, Part};
+use serde_json::{Value, json};
+use ureq::{Agent, Body, http::Response};
+
+use super::{
+    Heard, Said, Talk, TalkError, again,
+    forms::{End, Form, Piece, Question},
+    own,
+};
+use crate::keys::{
+    self,
+    companies::Effort,
+    count::{self, Count},
+    http::{self, Service},
+};
+
+pub(crate) struct Turn {
+    id: i64,
+    agent: Agent,
+    stop: mpsc::Sender<()>,
+}
+
+impl Turn {
+    fn stop(&self) {
+        let _ = self.stop.send(());
+        self.agent.clone().shutdown();
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Active(Mutex<Vec<Weak<Turn>>>);
+impl Active {
+    pub fn stop(&self, id: i64) {
+        let turns = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for turn in turns
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|t| t.id == id)
+        {
+            turn.stop();
+        }
+    }
+}
+
+struct Conversation {
+    id: i64,
+    run: ChatToRun,
+    turn: Option<Arc<Turn>>,
+}
+
+pub(crate) fn talk(id: i64, run: &ChatToRun) -> Result<Box<dyn Talk>, TalkError> {
+    Ok(Box::new(Conversation {
+        id,
+        run: run.clone(),
+        turn: None,
+    }))
+}
+
+impl Talk for Conversation {
+    fn say(&mut self, said: &Said) -> Result<(), TalkError> {
+        let app = said.answer.app.upgrade().ok_or(TalkError::Failed)?;
+        let (stop, stopped) = mpsc::channel();
+        let turn = Arc::new(Turn {
+            id: self.id,
+            agent: http::agent(app.here.port),
+            stop,
+        });
+        let mut active = app
+            .key_turns
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        active.retain(|t| t.strong_count() != 0);
+        active.push(Arc::downgrade(&turn));
+        drop(active);
+        let request = Request {
+            turn: turn.clone(),
+            run: self.run.clone(),
+            said: said.clone(),
+            stopped,
+        };
+        thread::Builder::new()
+            .spawn(move || {
+                let result = request.answer();
+                let end = if request.stopped.try_recv().is_ok() {
+                    Heard::TurnEnded
+                } else {
+                    result.unwrap_or_else(Heard::Problem)
+                };
+                request.said.answer.send(end);
+            })
+            .map_err(|_| TalkError::Failed)?;
+        self.turn = Some(turn);
+        Ok(())
+    }
+
+    fn stop_turn(&mut self) -> Result<(), TalkError> {
+        if let Some(turn) = self.turn.take() {
+            turn.stop();
+        }
+        Ok(())
+    }
+
+    fn end(mut self: Box<Self>) {
+        let _ = self.stop_turn();
+    }
+}
+
+struct Request {
+    turn: Arc<Turn>,
+    run: ChatToRun,
+    said: Said,
+    stopped: mpsc::Receiver<()>,
+}
+
+impl Request {
+    fn answer(&self) -> Result<Heard, String> {
+        let id = self.turn.id;
+        let to = &self.said.answer;
+        let app = to.app.upgrade().ok_or(http::AWAY)?;
+        let key = app.store.company_key(id).map_err(|e| e.to_string())?;
+        let settings = &key.row.settings;
+        let seen = key.row.changed_at;
+        let service = keys::service(&app, &key)?;
+        let row = service.row;
+        let (form, path) = row.chat(settings);
+        let name = &self.run.model;
+        let turns =
+            own::turns_for(&app.store, &self.said, &mut Vec::new()).map_err(|e| match e {
+                own::Ended::Says(why) => why,
+                _ => "Couldn't read this chat. Open it and try again.".into(),
+            })?;
+        let question = Question {
+            model: Some(name.clone()),
+            instructions: self.run.instructions.clone(),
+            turns,
+            fields: Default::default(),
+        };
+        let mut body = form.body(&question);
+        if let Some(effort) = self
+            .run
+            .tuning
+            .0
+            .get("effort")
+            .and_then(Value::as_str)
+            .filter(|s| row.levels.contains(s))
+        {
+            match row.effort {
+                Effort::Reasoning => body["reasoning"] = json!({"effort":effort}),
+                Effort::Top => body["reasoning_effort"] = json!(effort),
+                Effort::Output => body["output_config"] = json!({"effort":effort}),
+                Effort::None => {}
+            }
+        }
+        let rates = count::rates(&app.store, id, row, settings, name)?;
+        let input_guess = (body.to_string().len() as u64).div_ceil(4);
+        let hold = app
+            .store
+            .hold(&Hold {
+                key: id,
+                seen,
+                said: to.said,
+                model: name,
+                likely: rates.likely(row, name, input_guess),
+            })
+            .map_err(|e| e.to_string())?;
+        app.live.name(Part::Chats);
+        drop(app);
+        let mut count = Count::default();
+        let mut sent = false;
+        let result = (|| {
+            let mut attempt = 0;
+            let mut waited = Duration::ZERO;
+            loop {
+                let app = to.app.upgrade().ok_or(http::AWAY)?;
+                let current = app.store.company_key(id).map_err(|e| e.to_string())?.row;
+                if current.state != KeyState::Saved || current.changed_at != seen {
+                    return Err("The key settings changed. Review them and try again.".into());
+                }
+                if row.strict_hosts.is_some() {
+                    body["provider"] = app.hosts.provider(
+                        &service,
+                        &self.turn.agent,
+                        settings.hosts.as_ref(),
+                        name,
+                    )?;
+                }
+                drop(app);
+                if self.stopped.try_recv().is_ok() || !to.send(Heard::Now(ChatState::Writes)) {
+                    return Ok(Heard::TurnEnded);
+                }
+                let bytes = serde_json::to_vec(&body).map_err(|_| http::BROKEN)?;
+                sent = true;
+                let mut response = service.request(&self.turn.agent, path, Some(&bytes), false)?;
+                if response.status().is_success() {
+                    return self.listen(&service, form, response, &mut count);
+                }
+                sent = false;
+                let status = response.status().as_u16();
+                if status == 400
+                    && settings.service.is_some()
+                    && body.get("stream_options").is_some()
+                {
+                    if let Some(fields) = body.as_object_mut() {
+                        fields.remove("stream_options");
+                    }
+                    continue;
+                }
+                let busy = status == 429
+                    || (matches!(status, 402 | 403)
+                        && row.strict_hosts.is_some()
+                        && http::read_json(&mut response).is_ok_and(|v| {
+                            v["error"]["metadata"]["limit_source"] == keys::companies::BUSY_BUDGET
+                        }));
+                let delay = busy
+                    .then(|| {
+                        again::after(response.headers(), attempt, waited, settings.retry_seconds)
+                    })
+                    .flatten();
+                let Some(delay) = delay else {
+                    return Err(http::refused(if busy { 429 } else { status }).into());
+                };
+                drop(response);
+                let why = format!(
+                    "The service is busy. Retrying in {} seconds.",
+                    delay.as_secs()
+                );
+                if !to.send(Heard::Now(ChatState::Waits(ChatWait::Problem(why)))) {
+                    return Ok(Heard::TurnEnded);
+                }
+                let start = Instant::now();
+                if self.stopped.recv_timeout(delay).is_ok() {
+                    return Ok(Heard::TurnEnded);
+                }
+                waited = waited.saturating_add(start.elapsed());
+                attempt += 1;
+            }
+        })();
+        if let Some(app) = to.app.upgrade() {
+            let bill = sent.then(|| count.cost(id, row, name, &rates, input_guess));
+            app.store
+                .settle(hold, bill)
+                .map_err(|_| "Couldn't save the cost. The estimate still counts.")?;
+            app.live.name(Part::Chats);
+        }
+        result
+    }
+
+    fn listen(
+        &self,
+        service: &Service,
+        form: Form,
+        mut reply: Response<Body>,
+        count: &mut Count,
+    ) -> Result<Heard, String> {
+        let mut reader = form.reader();
+        let mut end = None;
+        let mut pending = String::new();
+        let key = service
+            .key
+            .as_ref()
+            .and_then(|k| std::str::from_utf8(k.open()).ok())
+            .unwrap_or_default();
+        let mut hear = |pieces: Vec<Piece>, count: &mut Count| -> Result<(), String> {
+            for piece in pieces {
+                match piece {
+                    Piece::Words(words) if end.is_none() => {
+                        pending.push_str(&words);
+                        if !key.is_empty() {
+                            pending = pending.replace(key, "[redacted]");
+                        }
+                        // Don't send a partial key even when it spans two events.
+                        let mut take = pending.len();
+                        while take > 0
+                            && pending.len() - take < key.len().saturating_sub(1)
+                            && pending.as_bytes()[take - 1].is_ascii()
+                        {
+                            take -= 1;
+                        }
+                        while take < pending.len() && !key.starts_with(&pending[take..]) {
+                            take += 1;
+                        }
+                        if take > 0 {
+                            count.bytes += take;
+                            let words = pending.drain(..take).collect();
+                            if !self.said.answer.send(Heard::Words(words)) {
+                                return Err(http::BROKEN.into());
+                            }
+                        }
+                    }
+                    Piece::Tool(_) => {
+                        return Err("This model requested a tool. Choose a chat model.".into());
+                    }
+                    Piece::End(e) => end = Some(e),
+                    _ => {}
+                }
+            }
+            Ok(())
+        };
+        if reply
+            .headers()
+            .get("content-type")
+            .and_then(|s| s.to_str().ok())
+            .is_some_and(|s| s.starts_with("application/json"))
+        {
+            let value = http::read_json(&mut reply)?;
+            count.hear(form, &value["usage"]);
+            hear(whole(form, &value), count)?;
+        } else {
+            let mut input = reply.body_mut().as_reader();
+            let mut buffer = [0; 8192];
+            while !reader.is_over() {
+                let Ok(n) = input.read(&mut buffer) else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                let pieces = reader.read_with_usage(&buffer[..n], |usage| count.hear(form, usage));
+                hear(pieces, count)?;
+            }
+        }
+        if !pending.is_empty() {
+            self.said.answer.send(Heard::Words(pending));
+        }
+        match end {
+            Some(End::Whole) => Ok(Heard::TurnEnded),
+            Some(End::Longest) => Ok(Heard::Stopped(
+                "The answer reached its length limit. Click Go on to continue.",
+            )),
+            _ => Err(http::BROKEN.into()),
+        }
+    }
+}
+
+// Some compatible services ignore stream:true and return a single JSON answer.
+fn whole(form: Form, value: &Value) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut text = |part: &Value| {
+        if let Some(s) = part.as_str() {
+            pieces.push(Piece::Words(s.into()))
+        }
+    };
+    let termination = match form {
+        Form::Chat => {
+            let choice = &value["choices"][0];
+            text(&choice["message"]["content"]);
+            &choice["finish_reason"]
+        }
+        Form::Messages => {
+            for part in value["content"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["type"] == "text")
+            {
+                text(&part["text"]);
+            }
+            &value["stop_reason"]
+        }
+        Form::Responses => {
+            for item in value["output"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["type"] == "message")
+            {
+                for part in item["content"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p["type"] == "output_text")
+                {
+                    text(&part["text"]);
+                }
+            }
+            &value["status"]
+        }
+    };
+    pieces.push(Piece::End(match termination.as_str() {
+        Some("stop" | "end_turn" | "stop_sequence" | "completed") => End::Whole,
+        Some("max_tokens" | "length") => End::Longest,
+        _ => End::Broken(None),
+    }));
+    pieces
+}

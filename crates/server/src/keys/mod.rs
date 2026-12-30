@@ -1,0 +1,345 @@
+//! Only the window asks for a row. The Mac collects the key itself.
+pub(crate) mod companies;
+pub(crate) mod count;
+pub(crate) mod hosts;
+pub(crate) mod http;
+mod models;
+
+use crate::{App, AskFor, NotTyped, Secret, refusal::Refusal};
+use companies::{ALL, Check, company};
+use http::{Service, WRONG};
+use nonlinear_core::{CoreError, Ctx, Store, company_keys::CompanyKey};
+use nonlinear_wire::{
+    ChatPlace, ChatSetting, ChatStep, CopyKind, KeyLimit, KeyState, ModelView, WindowOp,
+};
+use serde_json::{Value, json};
+use std::sync::Arc;
+const MISSING: &str = "The key isn't available. Open Settings and enter it again.";
+const FIRST: &str = "Saved. The first answer will show whether this key works.";
+
+pub(crate) fn offered(store: &Store) -> Result<Vec<ModelView>, CoreError> {
+    let mut all = Vec::new();
+    for (id, name, settings) in store.key_picks()? {
+        let Ok(row) = company(&settings) else {
+            continue;
+        };
+        let mut can = Vec::new();
+        if !row.levels.is_empty() {
+            let steps = std::iter::once(ChatStep {
+                value: "default".into(),
+                label: "Default".into(),
+            })
+            .chain(row.levels.iter().map(|s| {
+                ChatStep {
+                    value: (*s).into(),
+                    label: match *s {
+                        "low" => "Low",
+                        "medium" => "Medium",
+                        "high" => "High",
+                        "max" => "Maximum",
+                        other => other,
+                    }
+                    .into(),
+                }
+            }))
+            .collect();
+            can.push(ChatSetting::Steps {
+                name: "effort".into(),
+                label: "Effort".into(),
+                steps,
+                usual: "default".into(),
+            });
+        }
+        all.push(ModelView {
+            id: 0,
+            place: ChatPlace::Key { id },
+            name,
+            can,
+            usual: Default::default(),
+            note: Some(settings.name),
+        });
+    }
+    Ok(all)
+}
+
+fn seen_key(app: &App, id: i64, seen: i64) -> Result<CompanyKey, Refusal> {
+    let key = app.store.company_key(id)?;
+    if key.row.changed_at != seen || key.row.state == KeyState::Removed {
+        return Err(Refusal::invalid(
+            "These settings changed. Review them and try again.",
+        ));
+    }
+    Ok(key)
+}
+
+fn keyless(key: &CompanyKey) -> bool {
+    key.row
+        .settings
+        .service
+        .as_ref()
+        .is_some_and(|s| !s.needs_key)
+}
+
+pub(crate) fn service(app: &App, key: &CompanyKey) -> Result<Service, String> {
+    if key.row.state != KeyState::Saved {
+        return Err(MISSING.into());
+    }
+    let saved = app
+        .safe
+        .get(&key.item)
+        .map_err(|e| e.to_string())?
+        .ok_or(MISSING)?;
+    Service::new(app, &key.row.settings, (!keyless(key)).then_some(saved)).map_err(String::from)
+}
+
+fn check(app: &App, service: &Service) -> Result<(Option<i64>, &'static str), Refusal> {
+    let test = service.row.check;
+    let path = match test {
+        Check::None => return Ok((None, FIRST)),
+        Check::List => service
+            .row
+            .list
+            .ok_or_else(|| Refusal::invalid(http::BROKEN))?,
+        Check::Rights(path) | Check::Balance(path, _) | Check::Dollars(path) => path,
+    };
+    let agent = http::agent(app.here.port);
+    let mut reply = service
+        .request(&agent, path, None, false)
+        .map_err(Refusal::invalid)?;
+    let status = reply.status().as_u16();
+    if status == 401 || (matches!(test, Check::Rights(_)) && status == 400) {
+        return Err(Refusal::invalid(WRONG));
+    }
+    if status == 403 && matches!(test, Check::List) {
+        return Ok((None, FIRST));
+    }
+    if !reply.status().is_success() {
+        return Err(Refusal::invalid(http::refused(status)));
+    }
+    if matches!(test, Check::List) {
+        return Ok((None, FIRST));
+    }
+    let value = http::read_json(&mut reply).map_err(Refusal::invalid)?;
+    let balance = match test {
+        Check::Rights(_) if value["team_blocked"] == true || value["api_key_blocked"] == true => {
+            return Err(Refusal::invalid(
+                "Access is blocked. Check your account with the service.",
+            ));
+        }
+        Check::Balance(_, field) => value["data"][field].as_f64(),
+        Check::Dollars(_) => value["balance_infos"]
+            .as_array()
+            .and_then(|list| list.iter().find(|e| e["currency"] == "USD"))
+            .and_then(|d| d["total_balance"].as_str()?.parse::<f64>().ok()),
+        _ => None,
+    };
+    Ok((
+        balance
+            .filter(|n| n.is_finite() && n.abs() <= 9e9)
+            .map(|n| (n * 1e6).round() as i64),
+        FIRST,
+    ))
+}
+
+fn amount(limit: KeyLimit) -> String {
+    match limit {
+        KeyLimit::No => "No limit".into(),
+        KeyLimit::Cents(c) => format!("${}.{:02}", c / 100, c % 100),
+    }
+}
+
+fn larger(old: KeyLimit, new: KeyLimit) -> bool {
+    matches!((old, new), (KeyLimit::Cents(_), KeyLimit::No))
+        || matches!((old,new),(KeyLimit::Cents(a),KeyLimit::Cents(b)) if b>a)
+}
+
+pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, Refusal> {
+    let window = app
+        .settings
+        .window
+        .as_ref()
+        .filter(|w| matches!(w.copy, CopyKind::Everyday | CopyKind::Test))
+        .ok_or_else(|| Refusal::forbidden("Manage keys in your everyday window."))?;
+    let store = &app.store;
+    match op {
+        WindowOp::CompanyKeys => {
+            let mut all = store.company_keys()?;
+            all.companies = ALL.iter().map(|c| c.view()).collect();
+            return Ok(json!(all));
+        }
+        WindowOp::KeyModels { id, refresh } => return models::list(app, id, refresh),
+        WindowOp::PickKeyModel { id, ref name } => {
+            let name = store.pick_key_model(ctx, id, name)?;
+            return Ok(json!(app.talks.picked(app, id, &name)?));
+        }
+        _ => {}
+    }
+    let _turn = app.busy.with_dialog("company keys")?;
+    let desk = &window.desk;
+    let cancelled = || Refusal::invalid("No settings changed.");
+    let answer = match op {
+        WindowOp::SaveCompanyKey { id, settings, seen } => {
+            let row = company(&settings).map_err(Refusal::invalid)?;
+            if let Some(s) = &settings.service {
+                http::validate(&s.address).map_err(Refusal::invalid)?;
+            }
+            let old = match (id, seen) {
+                (Some(id), Some(seen)) => Some(seen_key(app, id, seen)?.row),
+                (None, None) => None,
+                _ => return Err(Refusal::invalid("Review the key settings and try again.")),
+            };
+            let limits = settings.limits;
+            let changes_access = old.as_ref().is_some_and(|old| {
+                let was = old.settings.limits;
+                larger(was.day, limits.day)
+                    || larger(was.month, limits.month)
+                    || was.month_day != limits.month_day
+                    || old.settings.hosts != settings.hosts
+                    || old.settings.service != settings.service
+            });
+            let no_key = settings.service.as_ref().is_some_and(|s| !s.needs_key);
+            if changes_access || no_key {
+                let destination = settings
+                    .service
+                    .as_ref()
+                    .map_or(row.name, |s| s.address.as_str());
+                if !desk.yes(
+                    &format!(
+                        "Use these settings for {destination}?\nDay: {}\nMonth: {}",
+                        amount(limits.day),
+                        amount(limits.month)
+                    ),
+                    "Save settings",
+                ) {
+                    return Err(cancelled());
+                }
+            }
+            app.in_place()?;
+            let id = store.save_company_key(ctx, id, &settings, seen)?;
+            if no_key {
+                let key = store.company_key(id)?;
+                // A removable grant for a service with no password. Restoring a database
+                // alone must never bring that permission back.
+                app.safe
+                    .put(&key.item, &Secret::new(vec![1]))
+                    .map_err(crate::linear_key::keychain)?;
+                store.company_key_state(
+                    &Ctx {
+                        request_id: None,
+                        ..ctx.clone()
+                    },
+                    id,
+                    key.row.changed_at,
+                    false,
+                    None,
+                )?;
+            }
+            json!(id)
+        }
+        WindowOp::AskCompanyKey { id, seen } => {
+            let key = seen_key(app, id, seen)?;
+            if keyless(&key) {
+                return Err(Refusal::invalid("This service doesn't need a key."));
+            }
+            let settings = &key.row.settings;
+            let row = company(settings).map_err(Refusal::invalid)?;
+            let destination = settings
+                .service
+                .as_ref()
+                .map_or(row.host, |s| s.address.as_str());
+            // A previous attempt may have saved the item just before the app stopped.
+            let saved = if key.row.state == KeyState::Waiting {
+                app.safe
+                    .get(&key.item)
+                    .map_err(crate::linear_key::keychain)?
+            } else {
+                None
+            };
+            let secret = if let Some(secret) = saved {
+                secret
+            } else {
+                let typed = desk.ask_secret(&AskFor {
+                    title: format!("Enter the key for {}", row.name),
+                    why: format!(
+                        "{}\nSend this key only to {destination}.\nDay: {}\nMonth: {}",
+                        settings.name, amount(settings.limits.day), amount(settings.limits.month)
+                    ),
+                    below:
+                        "Your key stays in the Keychain. Chats can spend money when you select it."
+                            .into(),
+                    button: "Save key",
+                })
+                .and_then(Secret::trimmed);
+                match typed {
+                    Ok(s) if s.open().iter().all(u8::is_ascii_graphic) => s,
+                    Err(NotTyped::Cancelled) => return Ok(Value::Null),
+                    Err(NotTyped::NotShown(why)) => return Err(Refusal::invalid(why)),
+                    _ => {
+                        return Err(Refusal::invalid(
+                            "Paste the entire key without spaces or line breaks.",
+                        ));
+                    }
+                }
+            };
+            let service = Service::new(app, settings, Some(secret)).map_err(Refusal::invalid)?;
+            let (balance, words) = check(app, &service)?;
+            app.in_place()?;
+            store.takes_changes()?;
+            if app.live.is_over() {
+                return Err(CoreError::Stopping.into());
+            }
+            app.safe
+                .put(
+                    &key.item,
+                    service
+                        .key
+                        .as_ref()
+                        .ok_or_else(|| Refusal::invalid(MISSING))?,
+                )
+                .map_err(crate::linear_key::keychain)?;
+            store.company_key_state(ctx, id, seen, false, balance)?;
+            json!(words)
+        }
+        WindowOp::ForgetCompanyKey { id, seen } => {
+            let key = seen_key(app, id, seen)?;
+            // Remove access first. Even a crash before the commit leaves no usable key.
+            app.key_turns.stop(id);
+            app.safe
+                .take_away(&key.item)
+                .map_err(crate::linear_key::keychain)?;
+            store.company_key_state(ctx, id, seen, true, None)?;
+            // A turn may have read the item while the Mac was removing it.
+            app.key_turns.stop(id);
+            Value::Null
+        }
+        WindowOp::AllKeysLimit { month, seen } => {
+            if larger(store.company_keys()?.month, month)
+                && !desk.yes(
+                    "Raise or remove the monthly spending limit for all keys?",
+                    "Change limit",
+                )
+            {
+                return Err(cancelled());
+            }
+            store.limit_all_keys(ctx, month, seen)?;
+            Value::Null
+        }
+        _ => unreachable!(),
+    };
+    app.talks.look_again();
+    Ok(answer)
+}
+
+pub(crate) fn price(
+    settings: &nonlinear_wire::KeySettings,
+    name: &str,
+) -> Option<nonlinear_wire::ModelPrice> {
+    if let Some(other) = &settings.service {
+        return other.price;
+    }
+    let row = company(settings).ok()?;
+    if row.auth == companies::Auth::Versioned {
+        return nonlinear_core::message_price(name);
+    }
+    Some(row.price(name, 0)?.rate)
+}
