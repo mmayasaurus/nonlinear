@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } fr
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -157,11 +158,11 @@ export function useFocusInCrew(list: RefObject<HTMLElement | null>, chosen: numb
 /** "Add an agent". What was begun and not saved is kept, and the button says so. */
 export function AddAgent({ writing, onAdd, off }: Pick<CrewPageProps, 'writing' | 'onAdd' | 'off'>) {
   return isWritingAbout(writing.drafts, undefined) ? (
-    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new agent">
       Go on writing
     </Button>
   ) : (
-    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={off}>
+    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={offToWrite(off)}>
       Add an agent
     </Button>
   )
