@@ -11,7 +11,9 @@ import type { Built } from './screen.ts'
     anew, because React Aria is told how. */
 export function Router({ children }: { children: ReactNode }) {
   return (
-    <BrowserRouter>
+    // Otherwise React draws a new page whenever it finds the time, and the letters typed right
+    // behind "/" or C are gone: their field isn't there yet.
+    <BrowserRouter useTransitions={false}>
       <ForLinks>{children}</ForLinks>
     </BrowserRouter>
   )

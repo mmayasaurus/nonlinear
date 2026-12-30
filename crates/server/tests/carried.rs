@@ -126,6 +126,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::Fit { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders
@@ -2013,6 +2014,13 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
 #[tokio::test]
 async fn what_the_window_shows() {
     let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
+    let fit = WindowOp::Fit {
+        folder: s.folder("no repository"),
+    };
+    let report: Value = ask(&s, &window, Op::Window(fit)).await;
+    assert_eq!(report["at"], s.store.now());
+    assert_eq!(report["commit"], "");
+    assert_eq!(report["points"].as_array().unwrap().len(), 8);
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),

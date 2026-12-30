@@ -58,6 +58,7 @@ function Written({ label, writing, isOpen, onOpen, isSaving, off, returnTo }: Om
     <div
       ref={box}
       className="in-place"
+      data-keeps-escape=""
       onKeyDown={(event) => {
         // The list around it has keys of its own, and none of them is meant here.
         event.stopPropagation()

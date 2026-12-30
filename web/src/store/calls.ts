@@ -23,6 +23,7 @@ import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
 import type { EngineView } from '../wire/EngineView.ts'
 import type { Filed } from '../wire/Filed.ts'
+import type { Fit } from '../wire/Fit.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
@@ -220,6 +221,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
+  fit: Fit
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
@@ -401,6 +403,7 @@ const windowKinds = {
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
+  fit: 'looks',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
@@ -438,7 +441,7 @@ const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'mac_models', 'mac_engines', 'mac_before',
-  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
+  'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
 function nameOf(op: object | string): string {

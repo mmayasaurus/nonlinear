@@ -211,6 +211,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Fit {
+            folder: format!("/{word}").into(),
+        },
         WindowOp::Chats(ChatOp::MacEngines),
         WindowOp::Chats(ChatOp::MacModels),
         WindowOp::Chats(ChatOp::MacPick {
