@@ -14,7 +14,8 @@ export default defineConfig({
   // Each test stands on its own. GitHub runs one half of them on each of two Macs, and without
   // this only whole files could go to one or the other.
   fullyParallel: true,
-  // One after the other on GitHub, as Playwright recommends it, so that each has the whole Mac.
+  // One after the other on GitHub. Its Linux computers take three where no test looks at the
+  // clock: `scripts/browser-part.sh`.
   ...(isCI && { workers: 1 }),
   // The Macs of GitHub are slower. Less than the job there may take, so that it ends with a list.
   globalTimeout: (isCI ? 30 : 10) * 60_000,
