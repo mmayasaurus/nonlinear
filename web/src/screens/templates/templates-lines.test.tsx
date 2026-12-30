@@ -53,7 +53,8 @@ const items: TemplateView[] = [
 function findClosest(start: FakeElement | null, selector: string): FakeElement | null {
   let cur = start
   while (cur) {
-    if (selector === '[data-key]' && cur.dataset['key'] !== undefined) return cur
+    // Also as `[data-key]:not(…)`, which leaves out the cells of a table. There are none here.
+    if (selector.startsWith('[data-key]') && cur.dataset['key'] !== undefined) return cur
     cur = cur.parent
   }
   return null

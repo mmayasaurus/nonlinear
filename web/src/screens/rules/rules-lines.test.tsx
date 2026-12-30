@@ -64,7 +64,8 @@ const [rule1, rule2, rule3, rule4] = sampleRules
 function findClosest(start: FakeElement | null, selector: string): FakeElement | null {
   let cur = start
   while (cur) {
-    if (selector === '[data-key]' && cur.dataset['key'] !== undefined) return cur
+    // Also as `[data-key]:not(…)`, which leaves out the cells of a table. There are none here.
+    if (selector.startsWith('[data-key]') && cur.dataset['key'] !== undefined) return cur
     if (selector.includes('[role=grid]') && cur.role === 'grid') return cur
     cur = cur.parent
   }
