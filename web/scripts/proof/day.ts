@@ -150,7 +150,9 @@ async function owns() {
   const steps = ['All issues', 'Inbox', 'My issues', 'Usage and stats', 'Waiting on you']
   for (let round = 0; !isOver(); round++) {
     await wait(Math.min(60_000, long / 160))
-    for (const ask of await copy.call('ask_list')) {
+    // One call that goes wrong is written down, and doesn't end a day of eight hours.
+    const open = await copy.call('ask_list').catch((why: unknown) => { problems.push(`the list of questions: ${String(why)}`); return [] })
+    for (const ask of open) {
       if (ask.issue === null || ask.answered_at !== null) continue
       await copy.call({ owner: { answer: { ask: ask.id, answer: 'Blue' } } }).then(() => { counts.answers++ }, (why: unknown) => { problems.push(`the owner's answer: ${String(why)}`) })
     }
@@ -163,7 +165,21 @@ try {
   say(`${String(minutes)} minutes with ${String(changes)} changes by ${String(AGENTS)} agents and three windows, from ${new Date().toLocaleTimeString('en-US')}. Load ${load()}. The numbers go into ${into}`)
   const agents = await Promise.all(Array.from({ length: AGENTS }, (_, i) => copy.agent(`worker-${String(i + 1)}`)))
   for (const agent of agents) await copy.non(agent, ['sign-on'])
-  const notes = (async () => { while (!isOver()) { await note(); await wait(every) } })()
+  if (copy instanceof App) say(`The Mac calls its first window ${String(await copy.js(copy.first, 'document.visibilityState'))}.`)
+  const notes = (async () => {
+    // Asking the Mac can fail once. Twice in a row the server or a page is gone.
+    let failed = 0
+    while (!isOver()) {
+      try {
+        await note()
+        failed = 0
+      } catch (why) {
+        if (++failed > 1) throw why
+        problems.push(`the numbers at ${new Date().toLocaleTimeString('en-US')}: ${String(why)}`)
+      }
+      await wait(every)
+    }
+  })()
   await Promise.all([...agents.map(works), owns(), notes])
   await note()
 
@@ -179,7 +195,7 @@ try {
   const [server] = await usesOf([copy.pid])
   if (server && first) say(`The server had a processor for ${(server.seconds - first.seconds).toFixed(1)} seconds and wrote ${mb(server.written - first.written)} MB. Its data is ${mb(sizeOf(copy.data))} MB now.`)
   say(`${String(counts.done)} changes by non, ${String(counts.answers)} answers by the owner, ${String(counts.refused)} refused. The slowest command took ${String(counts.slowest)} ms. Load ${load()}`)
-  for (const one of new Set(problems.slice(0, 10))) say(`  refused: ${one}`)
+  for (const one of new Set(problems.slice(0, 10))) say(`  went wrong: ${one}`)
   if (isBrowser) say(said.length === 0 ? 'No window wrote anything into its console.' : `The windows complained ${String(said.length)} times: ${said.slice(0, 5).join(' | ')}`)
 } finally {
   await opened.own?.close()

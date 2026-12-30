@@ -46,8 +46,12 @@ export class App extends Copy {
     const child = spawn(program, [], { env: { HOME: home, TMPDIR: place.top, NONLINEAR_HOME: place.data, NONLINEAR_PORT: '0' }, stdio: ['pipe', 'pipe', 'pipe'] })
     const waiting = new Map<number, (answer: unknown) => void>()
     createInterface(child.stdout).on('line', (line) => {
-      const { to, answer } = JSON.parse(line) as { to?: number; answer?: unknown }
-      if (to !== undefined) waiting.get(to)?.(answer)
+      try {
+        const { to, answer } = JSON.parse(line) as { to?: number; answer?: unknown }
+        if (to !== undefined) waiting.get(to)?.(answer)
+      } catch {
+        // Half a line. Whoever waits for it hears that there was no answer.
+      }
     })
     let count = 0
     const send: Orders = (order) => new Promise((resolve, reject) => {

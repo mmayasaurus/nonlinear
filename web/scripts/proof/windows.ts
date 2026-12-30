@@ -7,6 +7,7 @@
 
 import { loadavg } from 'node:os'
 import { App, wait } from './app.ts'
+import { diskAlone } from './copy.ts'
 
 const CHANGES = 200
 /** Between two changes, in milliseconds. */
@@ -70,7 +71,7 @@ try {
     say(`Out of sight for ${String(minutes)} minutes from ${new Date().toLocaleTimeString('en-US')}. Load ${load()}`)
     await wait(minutes * 60_000)
   }
-  say(`Load before: ${load()}`)
+  say(`Load before: ${load()}. ${diskAlone(app.top)}`)
   for (let n = 1; n <= CHANGES; n++) {
     await change(n)
     // Long enough for each title to be there before the next one takes its place.
@@ -80,8 +81,10 @@ try {
   let worst = 0
   let missed = 0
   const slow = new Set<number>()
+  const cameTo: Record<string, number>[] = []
   for (const [i, one] of all.entries()) {
     const came = JSON.parse(String(await app.js(one, 'JSON.stringify(window.came)'))) as Record<string, number>
+    cameTo.push(came)
     // A window that was still busy with one change may go on to the next at once, and never show
     // the one between. Then it counts until it showed a newer one.
     const late = [...sent].map(([n, when]) => {
@@ -97,9 +100,14 @@ try {
     missed += never.length
     say(`${one.padEnd(8)} ${(how.get(one) ?? '').padEnd(27)} ${String(seen[i]).padEnd(8)} half within ${String(there[Math.floor(there.length / 2)]?.[1])} ms, slowest ${String(ms)} ms (change ${String(slowest)}), over 1 second: ${String(there.filter(([, late]) => late > 1_000).length)}, went on to a newer one: ${String(skipped)}, never: ${String(never.length)}`)
   }
+  const after = all.flatMap((_, i) => [...answered].flatMap(([n, ms]) => {
+    const at = cameTo[i]?.[String(n)]
+    return at === undefined ? [] : [Math.max(0, at - (sent.get(n) ?? 0) - ms)]
+  })).toSorted((one, other) => one - other)
+  say(`The windows alone, from when the change was answered: half within ${String(after[Math.floor(after.length / 2)])} ms, slowest ${String(after.at(-1))} ms, over 1 second: ${String(after.filter((ms) => ms > 1_000).length)} of ${String(after.length)}`)
   // Whether the windows were late, or whoever asked had to wait for the server as well.
   for (const n of [...slow].toSorted((a, b) => a - b)) say(`  change ${String(n)}, ${n % 2 === 0 ? 'by non' : 'by hand'}: later than a second somewhere. Its own answer took ${String(answered.get(n))} ms`)
-  say(`${String(CHANGES)} changes, half of them by the real non. The slowest in any window: ${String(worst)} ms. Never there: ${String(missed)}. Load after: ${load()}`)
+  say(`${String(CHANGES)} changes, half of them by the real non. The slowest in any window: ${String(worst)} ms. Never there: ${String(missed)}. Load after: ${load()}. ${diskAlone(app.top)}`)
 } finally {
   await app.end()
 }

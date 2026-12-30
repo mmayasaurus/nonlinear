@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -131,6 +131,20 @@ export class Copy {
   }
 
   readonly file = (name: string) => readFileSync(join(this.data, name))
+}
+
+/** How long the disk takes to keep one byte, without anything of Nonlinear, 100 times. A change is only
+    answered once the disk has it, so nothing here can be faster than that. */
+export function diskAlone(folder: string): string {
+  const file = openSync(join(folder, 'disk-alone'), 'w')
+  const all = Array.from({ length: 100 }, () => {
+    const since = performance.now()
+    writeSync(file, 'x')
+    fsyncSync(file)
+    return performance.now() - since
+  }).toSorted((one, other) => one - other)
+  closeSync(file)
+  return `The disk alone, one byte 100 times: half within ${String(Math.round(all[50] ?? 0))} ms, the slowest ${String(Math.round(all.at(-1) ?? 0))} ms, ${String(all.filter((ms) => ms > 400).length)} over 400 ms`
 }
 
 /** The web view that the window is, without a picture on the screen. */

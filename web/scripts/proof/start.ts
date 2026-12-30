@@ -6,7 +6,7 @@
 
 import { loadavg } from 'node:os'
 import { App } from './app.ts'
-import { folder } from './copy.ts'
+import { diskAlone, folder } from './copy.ts'
 
 const issues = Number(process.argv[2] ?? 5_000)
 const TIMES = 10
@@ -15,7 +15,7 @@ const load = () => loadavg().map((one) => one.toFixed(1)).join(' ')
 const whole = (all: readonly number[]) => `${all.map((ms) => String(Math.round(ms))).join(', ')} ms. Slowest ${String(Math.round(Math.max(...all)))}`
 
 const there = await folder(issues)
-say(`${String(issues)} issues. Load before: ${load()}`)
+say(`${String(issues)} issues. Load before: ${load()}. ${diskAlone(there.top)}`)
 const started: number[] = []
 let app: App | undefined
 // Once before, so that the Mac has looked at the program.
@@ -28,6 +28,7 @@ for (let i = 0; i <= TIMES; i++) {
 }
 say(`From the start of the program to its first screen, "Waiting on you": ${whole(started)}`)
 if (app) {
+  say(`The Mac calls its window ${String(await app.js(app.first, 'document.visibilityState'))}.`)
   const opened: number[] = []
   for (let i = 0; i < TIMES; i++) {
     const since = Date.now()
