@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import type { IconName } from '../../icons/icons.ts'
+import { anId } from '../../parts/pieces.ts'
 import type { Does } from '../../keys.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -118,8 +119,6 @@ export const isAlways = (line: Line): line is Always => 'always' in line
     crates/server/src/pages.rs. A sign in percent form is left out here, because no address of
     ours needs one. */
 const plainPart = /^[A-Za-z0-9_-]+$/
-/** A team's prefix, which is a letter and up to six more letters or digits, and a number. */
-const anId = /^[A-Za-z][A-Za-z0-9]{0,6}-[1-9]\d{0,15}$/
 const partOfAnAddress = /^(?:[a-z][a-z0-9-]*|:[a-z]+\??)$/
 
 /** What is wrong with a list of screens, in sentences. Nothing if it is fine. A test asks this
@@ -237,6 +236,10 @@ export function addressOf(address: string, parts: Readonly<Record<string, string
       return [String(value)]
     })
   return `/${made.join('/')}`
+}
+
+export function agentPage(id: number, crew = addressOf('/crew/:page?')) {
+  return `${crew}${crew.includes('?') ? '&' : '?'}agent=${String(id)}`
 }
 
 /** Looks up what the parts of an address stand for. `parts` is what the address `asked` has for

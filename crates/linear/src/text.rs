@@ -16,6 +16,7 @@ pub(crate) struct Links {
     /// Only accepted source IDs have a local number. Several spellings can lead to one ID.
     pub issues: BTreeMap<String, String>,
     pub targets: BTreeMap<String, String>,
+    pub titles: BTreeMap<String, String>,
     pub workspaces: BTreeSet<String>,
     pub profiles: BTreeMap<String, (String, bool)>,
     pub files: BTreeMap<String, BTreeMap<String, i64>>,
@@ -35,7 +36,7 @@ struct Link {
     address: Option<Range<usize>>,
     whole: Range<usize>,
     bare: bool,
-    mention: bool,
+    label: Option<String>,
 }
 
 impl Text {
@@ -69,30 +70,21 @@ fn matches_url(source: &str, url: &str) -> bool {
         .any(|n| matches!(&n.data().value, NodeValue::Link(link) if link.url == url))
 }
 
-// Start just after the matching label bracket. A title can itself contain
-// "](", and an image inside the label has an address of its own.
-fn destination(source: &str, url: &str, definition: bool) -> Option<Range<usize>> {
-    let label = source
-        .strip_prefix('!')
-        .unwrap_or(source)
-        .strip_prefix('[')?;
-    let mut depth = 0;
-    let mut chars = label.char_indices();
-    let rest = loop {
-        let (at, ch) = chars.next()?;
-        match ch {
-            '\\' => {
-                chars.next()?;
+// Comrak gives the last child of the label its own span, including the
+// backticks of a code span. Only read the address immediately after that child.
+fn destination(source: &str, url: &str, label_end: Option<usize>) -> Option<Range<usize>> {
+    let rest = match label_end {
+        Some(end) => source.get(end..)?.strip_prefix("](")?,
+        None => {
+            // A reference definition has no child nodes. Leave ambiguous labels alone.
+            let (label, rest) = source.strip_prefix('[')?.split_once("]:")?;
+            if label.contains(['\\', '[', ']']) {
+                return None;
             }
-            '[' => depth += 1,
-            ']' if depth == 0 => break &label[at + 1..],
-            ']' => depth -= 1,
-            _ => {}
+            rest
         }
-    };
-    let rest = rest
-        .strip_prefix(if definition { ':' } else { '(' })?
-        .trim_start_matches([' ', '\t', '\r', '\n']);
+    }
+    .trim_start_matches([' ', '\t', '\r', '\n']);
     let (start, raw) = if let Some(inside) = rest.strip_prefix('<') {
         let mut chars = inside.char_indices();
         let end = loop {
@@ -154,7 +146,6 @@ impl Links {
                     .or_insert(data.sourcepos);
             }
         }
-        let mut used = BTreeSet::new();
         for node in page.descendants() {
             let data = node.data();
             let (NodeValue::Link(link) | NodeValue::Image(link)) = &data.value else {
@@ -165,9 +156,6 @@ impl Links {
                 continue;
             }
             let pos = if let Some(key) = &link.reference {
-                if !used.insert(key.clone()) {
-                    continue;
-                }
                 definitions.get(key).copied().unwrap_or_default()
             } else {
                 data.sourcepos
@@ -178,15 +166,26 @@ impl Links {
             let address = if bare {
                 Some(span.clone())
             } else {
-                destination(source, url, link.reference.is_some())
+                let end = node
+                    .last_child()
+                    .and_then(|child| range(&lines, child.data().sourcepos))
+                    .and_then(|r| r.end.checked_sub(span.start))
+                    .unwrap_or_else(|| if source.starts_with("![") { 2 } else { 1 });
+                destination(source, url, link.reference.is_none().then_some(end))
                     .map(|r| span.start + r.start..span.start + r.end)
             };
-            let mention = bare
-                || (link.title.is_empty()
-                    && link.reference.is_none()
-                    && source.starts_with('[')
-                    && !source.contains("![")
-                    && source.ends_with(')'));
+            let label = if link.title.is_empty()
+                && link.reference.is_none()
+                && source.starts_with('[')
+                && source.ends_with(')')
+                && let Some(child) = node.first_child()
+                && child.next_sibling().is_none()
+                && let NodeValue::Text(value) = &child.data().value
+            {
+                Some(value.to_string())
+            } else {
+                None
+            };
             if let Some((_, outside)) = self.profiles.get(plain(url)) {
                 found.outside |= *outside;
             }
@@ -199,7 +198,7 @@ impl Links {
                 address,
                 whole,
                 bare,
-                mention,
+                label,
             });
         }
         found
@@ -243,7 +242,12 @@ impl Links {
                 if let Some(number) = self.files.get(issue).and_then(|m| m.get(url))
                     && let Some(name) = self.issues.get(issue)
                 {
-                    format!("/issue/{name}/file/{number}")
+                    let path = format!("/issue/{name}/file/{number}");
+                    if link.bare {
+                        format!("[File]({path})")
+                    } else {
+                        path
+                    }
                 } else {
                     report.note(
                         kind,
@@ -264,8 +268,10 @@ impl Links {
                 let target = parts.next().unwrap_or_default();
                 match section {
                     "profiles" | "profile" | "user" => {
-                        let Some((person, _)) =
-                            self.profiles.get(plain(url)).filter(|_| link.mention)
+                        let Some((person, _)) = self
+                            .profiles
+                            .get(plain(url))
+                            .filter(|_| link.bare || link.label.is_some())
                         else {
                             report.note(
                                 kind,
@@ -281,10 +287,12 @@ impl Links {
                     "issue" => {
                         let here =
                             self.workspaces.is_empty() || self.workspaces.contains(workspace);
-                        let name = self.issues.get(target).or_else(|| {
-                            self.targets.get(target).and_then(|id| self.issues.get(id))
+                        let issue = self.issues.get_key_value(target).or_else(|| {
+                            self.targets
+                                .get(target)
+                                .and_then(|id| self.issues.get_key_value(id))
                         });
-                        let Some(name) = name.filter(|_| here) else {
+                        let Some((id, name)) = issue.filter(|_| here) else {
                             // A path in somebody's text can hold more than an issue ID.
                             let issue = nonlinear_core::import_alias(target).map_or_else(
                                 || "A linked issue".into(),
@@ -298,7 +306,15 @@ impl Links {
                             );
                             continue;
                         };
-                        if link.bare {
+                        if link.bare
+                            || link.label.as_ref().is_some_and(|words| {
+                                words == name
+                                    || words == target
+                                    || words == url
+                                    || Some(words) == self.titles.get(id)
+                            })
+                        {
+                            at = link.whole.clone();
                             name.clone()
                         } else {
                             format!("/issue/{name}")
@@ -318,6 +334,8 @@ impl Links {
             edits.push((at, replacement));
         }
         edits.sort_by_key(|(at, _)| at.start);
+        // Each reference needs its own missing-file notice, but shares the address edit.
+        edits.dedup();
         let mut result = String::new();
         let mut start = 0;
         for (at, replacement) in edits {
@@ -364,7 +382,7 @@ mod tests {
     proptest! {
         #[test]
         fn no_text_is_changed_but_links_and_mentions(
-            left: String, right: String, label in "[a-zA-Z0-9 日本語]{1,16}", form in 0..6u8
+            left: String, right: String, label in "[a-zA-Z0-9 日本語]{1,16}", form in 0..8u8
         ) {
             let mut links = Links::default();
             links.issues.insert("i".into(), "TST-1".into());
@@ -389,6 +407,8 @@ mod tests {
                 2 => (format!("![{label}]( <{spaced}> )"), format!("![{label}]( <{picture}> )")),
                 3 => (format!("![{label}][p]\n\n[p]: {upload}"), format!("![{label}][p]\n\n[p]: {picture}")),
                 4 => (format!("[{label}]({url}?a=1&amp;b=2)"), format!("[{label}]({here})")),
+                5 => (format!("[{label} `]({url})`]({url})"), format!("[{label} `]({url})`]({here})")),
+                6 => (format!(" {upload} "), format!(" [File]({picture}) ")),
                 _ => (format!("![{label}]({})", upload.replace('_', "\\_").replace('.', "\\.")), format!("![{label}]({picture})")),
             };
             let surround = |part: &str| format!("🌊{left:?}\r\n\n日本語{part}\r\n\n{right}");

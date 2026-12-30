@@ -2,6 +2,7 @@ import { useCallback, useMemo, type KeyboardEvent } from 'react'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import type { IconName } from '../../icons/icons.ts'
 import { isArchive, opensOnMac, pieces, playsFor, textParts, typed } from './kinds.ts'
 
@@ -77,7 +78,7 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
       else player.pause()
     },
   } as const
-  return <div className="play" data-kind={kind}>{kind === 'film' ? <video {...all} playsInline /> : <audio {...all} />}</div>
+  return <div ref={useGoesAway<HTMLDivElement>()} className="play" data-kind={kind}>{kind === 'film' ? <video {...all} playsInline /> : <audio {...all} />}</div>
 }
 
 /** A text as it is, with the number of each line. Nothing in it is ever run or followed. */
@@ -119,8 +120,7 @@ export function FetchingView({ got, size }: { got: number | null; size: number }
   )
 }
 
-/** `later`: a kind that will be shown here, and isn't yet. */
-export type Why = 'kind' | 'big' | 'odd' | 'refused' | 'later'
+export type Why = 'kind' | 'big' | 'odd' | 'refused' | 'locked' | 'empty' | 'damaged'
 
 interface InsteadViewProps {
   why: Why
@@ -147,7 +147,9 @@ export function InsteadView({ why, name, kind, size, said, onSave, onOpen, onSho
     big: [`This ${thing} is too big to play here`, `It has ${size}, and here a ${thing} can have 200 MB at most. ${canOpen ? `${mac} can show it.` : 'Save it, and open it with a program that knows it.'}`],
     odd: [`This ${thing} can’t be ${does} here`, `It is made in a way that this window doesn’t know. ${canOpen ? `${mac} may show it.` : 'Save it, and open it with a program that knows it.'}`],
     kind: ['This kind of file can’t be shown', `Nonlinear shows pictures, films, PDF and text, and plays sound. ${isArchive(name) ? 'This one is an archive, and nobody' : 'Nobody'} can see from here what is in ${isArchive(name) ? 'it' : 'this one'}. Save it, or look at it in the Finder.`],
-    later: [`This ${thing} can’t be shown here yet`, `${mac} can show it.`],
+    locked: ['This PDF needs a password', 'Open a copy and enter the password there.'],
+    empty: ['This PDF has no pages', 'Ask for another copy and add it as a new version.'],
+    damaged: ['This PDF looks damaged', 'Try opening a copy on your Mac, or ask for another one.'],
     refused: ['This file didn’t come', said ?? ''],
   }[why]
   return (

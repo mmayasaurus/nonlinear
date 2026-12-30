@@ -1,5 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { paper } from '../src/gallery/samples.ts'
 import { expectNoBarriers, heldIn, paste, pointAt, press, until } from './gallery.ts'
+import { expect, test } from './nonlinear.ts'
+import { attach, file } from './real-parts.ts'
 import { AWAY, button, called, goOn, openScreen as open, pressAll, said } from './usage-and-files.ts'
 
 // The files of an issue, with the made-up ones of the gallery. The picture, the sound and the
@@ -19,6 +22,7 @@ for (const [theme, mode, size] of [
     await page.setViewportSize(size)
     for (const show of states) {
       const complaints = await open(page, show, { theme, mode })
+      if (show === 'FilePdf') await expect(page.getByText('What a claim is', { exact: true })).toBeVisible()
       // The controls of a film or a sound are WebKit's own.
       await expectNoBarriers(page)
       expect(complaints, show).toEqual([])
@@ -304,6 +308,88 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
   // All of it can be reached.
   const view = page.locator('.picture')
   expect(await view.evaluate((box) => box.scrollWidth)).toBeGreaterThanOrEqual(1122)
+})
+
+test('a PDF has pages, words to copy and a link that only opens by asking the Mac', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Dye the wool')
+  const url = 'https://example.com/notes'
+  const action = `/A << /S /URI /URI (${url}) >>`
+  // The second link has no place on the paper. Tab must skip it.
+  const link = `<< /Type /Annot /Subtype /Link /Rect [52 510 184 540] ${action} >> << /Type /Annot /Subtype /Link ${action} >>`
+  await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
+  await attach(nonlinear, id, 'guide.pdf', paper(['Fleece', 'Wool'], link))
+  const page = await openWindow({ path: `/issue/${id}` })
+  const asks: unknown[] = []
+  const outside: string[] = []
+  page.on('request', (request) => {
+    const address = new URL(request.url())
+    if (address.origin !== new URL(page.url()).origin) outside.push(address.origin)
+    if (address.pathname === '/v1/call' && request.postData()?.includes('open_link')) asks.push((request.postDataJSON() as { op: unknown }).op)
+  })
+  await page.locator('.file-chip').filter({ hasText: 'guide.pdf' }).click()
+  await expect(about(page)).toContainText('Page 1 of 2')
+  const head = await page.locator('.file-top').boundingBox()
+  const sign = await page.getByRole('button', { name: 'Open guide for this screen' }).boundingBox()
+  expect(sign && sign.y + sign.height / 2).toBe(head && head.y + head.height / 2)
+  const notes = page.getByRole('link', { name: url })
+  await expect(notes).toBeVisible()
+  await expect(notes).not.toHaveAttribute('href')
+  const word = page.getByText('Fleece', { exact: true })
+  // Catch the copy before it changes the computer's clipboard.
+  await page.evaluate(() => {
+    document.addEventListener('copy', (event) => {
+      event.preventDefault()
+      document.body.dataset['copied'] = getSelection()?.toString().trim()
+    }, { once: true })
+  })
+  await word.selectText()
+  await page.keyboard.press('ControlOrMeta+c')
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'Fleece')
+  expect(asks).toEqual([])
+  const pages = page.locator('.pdf-pages')
+  await pages.press('Tab')
+  await expect(notes).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveText(url)
+  await notes.press('Enter')
+  await expect.poll(() => asks).toEqual([{ window: { open_link: { url } } }])
+  expect(outside).toEqual([])
+
+  const first = page.locator('.pdf-page').first()
+  const width = await first.evaluate((at) => at.clientWidth)
+  await button(page, 'Bigger').click()
+  await expect.poll(() => first.evaluate((at) => at.clientWidth)).toBeGreaterThan(width)
+  await button(page, 'Smaller').click()
+  await expect(about(page).getByRole('status').filter({ hasText: '100%' })).toBeVisible()
+  const end = () => pages.evaluate((at) => { at.scrollTop = at.scrollHeight })
+  await end()
+  await expect(about(page)).toContainText('Page 2 of 2')
+  await expect(page.getByText('Wool', { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: /^Version 1/ }).click()
+  await expect(page.getByText('Sheet 1', { exact: true })).toBeVisible()
+  const canvas = await first.locator('canvas').elementHandle()
+  await notes.focus()
+  await end()
+  await expect(pages).toBeFocused()
+  await page.keyboard.press('PageUp')
+  await expect(page.getByText('Sheet 1000', { exact: true })).toBeVisible()
+  await expect.poll(() => pages.evaluate((at) => at.scrollTop + at.clientHeight < at.scrollHeight)).toBe(true)
+  expect(await page.locator('.pdf-page').count()).toBeLessThan(5)
+  expect(await canvas.evaluate((one) => (one as HTMLCanvasElement).width)).toBe(0)
+})
+
+test('a damaged, locked or empty PDF says which, with the usual ways to open a copy', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Dye the wool')
+  const lock = '/Encrypt << /Filter /Standard /V 1 /R 2 /O (oooooooooooooooooooooooooooooooo) /U (uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu) /P -4 >> /ID [(test)(test)]'
+  const { id: number } = await attach(nonlinear, id, 'guide.pdf', paper([]))
+  await attach(nonlinear, id, 'guide.pdf', paper(['Hidden'], '', lock))
+  await attach(nonlinear, id, 'guide.pdf', '%PDF-1.7\nbroken')
+  const page = await openWindow({ path: `/issue/${id}/file/${String(number)}` })
+  for (const [version, message] of [[3, 'looks damaged'], [2, 'needs a password'], [1, 'has no pages']] as const) {
+    if (version !== 3) await page.getByRole('link', { name: new RegExp(`^Version ${String(version)}`) }).click()
+    await expect(page.getByRole('heading', { name: `This PDF ${message}` })).toBeVisible()
+    await expect(button(page, 'Open it')).toBeVisible()
+  }
 })
 
 test('an older version says so, and leads to the newest', async ({ page }) => {

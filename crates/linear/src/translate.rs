@@ -192,6 +192,8 @@ struct Copy<'a> {
     trash: BTreeSet<String>,
     archived: BTreeSet<String>,
     file_names: BTreeMap<String, BTreeSet<String>>,
+    previous_files: BTreeMap<i64, String>,
+    partial: BTreeMap<(Kind, String), BTreeSet<String>>,
     edited: BTreeSet<String>,
     since: BTreeMap<String, (i64, String)>,
 }
@@ -209,17 +211,17 @@ impl Copy<'_> {
                 people: chunk.to_vec(),
                 ..Default::default()
             };
-            self.write(Kind::User, batch, &[])?;
+            self.write(Kind::User, batch)?;
         }
         Ok(())
     }
 
     fn save(&mut self, kind: Kind, batch: &mut Batch) -> Result<(), Error> {
         self.people()?;
-        self.write(kind, std::mem::take(batch), &[])
+        self.write(kind, std::mem::take(batch))
     }
 
-    fn write(&mut self, kind: Kind, mut batch: Batch, deferred: &[String]) -> Result<(), Error> {
+    fn write(&mut self, kind: Kind, mut batch: Batch) -> Result<(), Error> {
         let n = batch.records();
         if n == 0 {
             return Ok(());
@@ -227,8 +229,13 @@ impl Copy<'_> {
         batch.source = LINEAR.into();
         let saved = self.store.import(&OWNER, batch).map_err(|_| Error::Save)?;
         for note in saved.notes {
-            // Count a partial omission once, when the final text goes in.
-            if !note.left_out && deferred.contains(&note.theirs) {
+            // Both passes can report the same omission. Either pass can be
+            // the only one to notice it, especially when the text stays as it was.
+            if !note.left_out && matches!(note.kind.as_str(), "issue" | "project") {
+                self.partial
+                    .entry((kind, note.why))
+                    .or_default()
+                    .insert(note.theirs);
                 continue;
             }
             let mut id = note.theirs.as_str();
@@ -313,6 +320,8 @@ pub fn translate_with_files(
         trash: BTreeSet::new(),
         archived: BTreeSet::new(),
         file_names: BTreeMap::new(),
+        previous_files: BTreeMap::new(),
+        partial: BTreeMap::new(),
         edited: BTreeSet::new(),
         since: BTreeMap::new(),
     };
@@ -385,6 +394,9 @@ pub fn translate_with_files(
                 for label in ids(&i, "labelIds") {
                     used.entry(label.into()).or_default().insert(team.into());
                 }
+                copy.links
+                    .titles
+                    .insert(id.clone(), word(&i, "title").into());
                 order.push((number.unwrap_or(0), id, team.to_owned()));
             }
             Ok(())
@@ -515,7 +527,9 @@ pub fn translate_with_files(
     counts.insert(Kind::Comment, copy.comments(raw)?);
     copy.links.files.clear();
     copy.file_names.clear();
+    copy.previous_files.clear();
     copy.links.targets.clear();
+    copy.links.titles.clear();
     copy.links.profiles.clear();
     counts.insert(
         Kind::Link,
@@ -544,6 +558,22 @@ pub fn translate_with_files(
                 "records",
                 "There is no place for these yet. See the original records.",
             );
+        }
+    }
+    for ((kind, why), ids) in copy.partial {
+        if let Some(id) = ids.first() {
+            copy.report.odd.push(Odd {
+                kind,
+                id: id.clone(),
+                what: if kind == Kind::Issue {
+                    "issue"
+                } else {
+                    "project"
+                }
+                .into(),
+                why,
+                count: u32::try_from(ids.len()).unwrap_or(u32::MAX),
+            });
         }
     }
     for &(kind, _) in copy.report.refused.keys() {
@@ -1020,7 +1050,6 @@ impl Copy<'_> {
                 );
                 continue;
             }
-            self.links.targets.insert(alias.clone(), id.into());
             aliases.push(alias);
         }
         Some(IssueIn {
@@ -1053,6 +1082,21 @@ impl Copy<'_> {
         })
     }
 
+    fn save_issues(
+        &mut self,
+        batch: &mut Batch,
+        pending: &mut BTreeMap<String, String>,
+    ) -> Result<(), Error> {
+        self.save(Kind::Issue, batch)?;
+        // Only issues that made it into the copy can claim old numbers.
+        self.links.targets.extend(
+            std::mem::take(pending)
+                .into_iter()
+                .filter(|(_, id)| self.links.issues.contains_key(id)),
+        );
+        Ok(())
+    }
+
     fn issues(
         &mut self,
         raw: &dyn RawRead,
@@ -1063,12 +1107,22 @@ impl Copy<'_> {
         let mut later = Vec::new();
         let mut batch = Batch::default();
         for page in order.chunks(ISSUES) {
-            let start = later.len();
-            let ids: Vec<_> = page.iter().map(|(_, id, _)| id.as_str()).collect();
-            for (id, row) in raw.by_id(Kind::Issue, &ids)? {
+            let mut pending = BTreeMap::new();
+            let keys: Vec<_> = page.iter().map(|(_, id, _)| id.as_str()).collect();
+            for (id, row) in raw.by_id(Kind::Issue, &keys)? {
+                if !pending.is_empty()
+                    && ids(&row, "previousIdentifiers")
+                        .filter_map(nonlinear_core::import_alias)
+                        .any(|old| pending.contains_key(&old))
+                {
+                    self.save_issues(&mut batch, &mut pending)?;
+                }
                 let Some(issue) = self.issue(&id, &row, choices) else {
                     continue;
                 };
+                for alias in &issue.aliases {
+                    pending.insert(alias.clone(), id.clone());
+                }
                 if let Some(parent) = reference(&row, "parent") {
                     parents.push(ParentIn {
                         child: id.clone(),
@@ -1085,8 +1139,7 @@ impl Copy<'_> {
                     batch.issues.push(issue);
                 }
             }
-            self.people()?;
-            self.write(Kind::Issue, std::mem::take(&mut batch), &later[start..])?;
+            self.save_issues(&mut batch, &mut pending)?;
         }
         drop(order);
         for page in later.chunks(ISSUES) {
@@ -1156,27 +1209,41 @@ impl Copy<'_> {
                 // Different uploads can have identical bytes. The ID survives emptying the trash.
                 let theirs = format!("{issue}:{}", hex(&Sha256::digest(url)));
                 let sha = (self.saved)(url)?;
-                let known = if sha.is_none() {
-                    self.ours("file", &theirs)?
-                } else {
-                    None
-                };
+                let known = self.ours("file", &theirs)?;
                 let original = url
                     .split(['?', '#'])
                     .next()
-                    .and_then(|s| s.rsplit('/').next())
+                    .and_then(|s| s.rsplit(['/', '\\']).next())
                     .unwrap_or_default();
                 self.report.uploads.insert(theirs.clone(), original.into());
                 if sha.is_none() && known.is_none() {
                     continue;
                 }
-                let names = self.file_names.entry(issue.into()).or_default();
-                let mut number = 1;
-                let mut name = FileIn::numbered_name(original, number);
-                while !names.insert(name_key(&name)) {
-                    number += 1;
-                    name = FileIn::numbered_name(original, number);
+                // A later fetch can supply a missing picture before one already attached.
+                if !self.file_names.contains_key(issue) {
+                    let mut names = BTreeSet::new();
+                    for (id, name) in self
+                        .store
+                        .import_file_names(LINEAR, issue)
+                        .map_err(|_| Error::Save)?
+                    {
+                        names.insert(name_key(&name));
+                        self.previous_files.insert(id, name);
+                    }
+                    self.file_names.insert(issue.into(), names);
                 }
+                let name = if let Some(name) = known.and_then(|id| self.previous_files.remove(&id))
+                {
+                    name
+                } else {
+                    let names = self.file_names.entry(issue.into()).or_default();
+                    // A long extension may stop fitting as the number grows. Within
+                    // either spelling every numbered candidate is distinct.
+                    (1..=2 * names.len() + 2)
+                        .map(|n| FileIn::numbered_name(original, n))
+                        .find(|name| names.insert(name_key(name)))
+                        .ok_or(Error::Save)?
+                };
                 if name != original {
                     self.report.note(
                         Kind::File,

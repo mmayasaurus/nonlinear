@@ -1,3 +1,4 @@
+import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { FileView } from '../../wire/FileView.ts'
 
 /** How a file can be shown here. `page`: a web page or an SVG. It could bring a program along,
@@ -55,6 +56,11 @@ const turning = /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g
 /** The last part of the name, as in the core's file_name, compared as in name_key. */
 const alike = (name: string) => (name.split(/[/\\]/).at(-1) ?? '').normalize('NFC').toLowerCase().toUpperCase()
   .replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\p{White_Space}+/gu, ' ').trim().normalize('NFC')
+
+/** A proof still shows the version that was seen, even after another was added. */
+export function proofVersion(files: readonly FileView[], { id, version }: AttachmentView) {
+  return files.find((file) => file.id === id)?.versions.find((one) => one.version === version)
+}
 
 /** A file goes to the first attachment of its name, unless it was given a number. */
 export function fileKey(files: readonly FileView[], name: string, file?: number): number | string {

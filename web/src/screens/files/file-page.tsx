@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -12,8 +12,10 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { FileContent, Proves } from '../usage-and-files.ts'
 import { fileKind, MOST_TO_PLAY, opensOnMac, plainSize } from './kinds.ts'
 import { Face, Since, whoIs, type FaceOf } from './said.tsx'
-import { FetchingView, InsteadView, PictureView, PlayView, TextView } from './views.tsx'
+import { FetchingView, InsteadView, PictureView, PlayView, TextView, type Why } from './views.tsx'
 import './files.css'
+
+const Pdf = lazy(() => import('./pdf.tsx'))
 
 export interface FilePageProps {
   issue: { id: string; href: string }
@@ -39,8 +41,6 @@ export interface FilePageProps {
   going?: ReactNode
   /** The lines of the menu behind the three dots, as `MenuItem`s. */
   more?: ReactNode
-  /** What shows a PDF, once there is something. Gets the whole place. */
-  pdf?: ReactNode
   /** Why nothing can be asked of the server now. */
   off?: string | undefined
 }
@@ -76,10 +76,10 @@ export function FilePage(props: FilePageProps) {
   )
 }
 
-function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, pdf, off }: FilePageProps) {
+function Version({ file, version, versionHref, content, onSave, onOpen, onShowInFinder, off }: FilePageProps) {
   const { name, versions } = file
   const [known, setKnown] = useState('')
-  const [isOdd, setOdd] = useState(false)
+  const [failure, setFailure] = useState<Why>()
   const [size, setSize] = useState<'fit' | 'real'>('fit')
   const kind = fileKind(name)
   const bytes = versions.find((one) => one.version === version)?.size
@@ -89,18 +89,17 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
   const lines = isText && content.lines !== null ? `${content.lines.toLocaleString('en-US')} ${content.lines === 1 ? 'line' : 'lines'}` : ''
   const about = [known, lines, kind === 'picture' && known !== '' ? '' : inWords].filter(Boolean).join(', ')
   const instead = { name, size: inWords, kind: kind === 'page' || kind === 'text' ? 'other' : kind, onSave, onOpen, onShowInFinder, off } as const
-  const shown = { name, onKnown: setKnown, onOdd: () => { setOdd(true) } }
+  const shown = { name, onKnown: setKnown, onOdd: () => { setFailure('odd') } }
 
   const view = () => {
     if (content.state === 'fetching') return <FetchingView got={content.got} size={bytes ?? 0} />
     if (content.state === 'refused') return <InsteadView {...instead} why="refused" said={content.why} />
     if (isText) return <TextView text={content.text} name={name} />
-    if (kind === 'pdf' && pdf !== undefined) return pdf
     if ((kind === 'film' || kind === 'sound') && (bytes ?? 0) > MOST_TO_PLAY) return <InsteadView {...instead} why="big" />
-    if (isOdd) return <InsteadView {...instead} why="odd" />
+    if (failure) return <InsteadView {...instead} why={failure} />
     if (content.state === 'here' && kind === 'picture') return <PictureView {...shown} blob={content.blob} isReal={size === 'real'} />
     if (content.state === 'here' && (kind === 'film' || kind === 'sound')) return <PlayView {...shown} blob={content.blob} kind={kind} />
-    return <InsteadView {...instead} why={kind === 'pdf' ? 'later' : kind === 'other' ? 'kind' : 'odd'} />
+    return <InsteadView {...instead} why={kind === 'other' ? 'kind' : 'odd'} />
   }
 
   return (
@@ -125,13 +124,21 @@ function Version({ file, version, versionHref, content, onSave, onOpen, onShowIn
           <strong>This is only the first part.</strong> The whole file has {inWords}. To read all of it, {opensOnMac(name) ? 'open it or save it' : 'save it'}.
         </Note>
       )}
-      <div className="file-about">
-        <span role="status">{about}</span>
-        {kind === 'picture' && known !== '' && !isOdd && (
-          <Segments label="How big" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Real size' }]} value={size} onChange={setSize} />
-        )}
-      </div>
-      <div className="file-view">{view()}</div>
+      {kind === 'pdf' && content.state === 'here' && !failure ? (
+        <Suspense fallback={<p role="status">Opening the PDF…</p>}>
+          <Pdf blob={content.blob} name={name} onFailure={setFailure} />
+        </Suspense>
+      ) : (
+        <>
+          <div className="file-about">
+            <span role="status">{about}</span>
+            {kind === 'picture' && known !== '' && !failure && (
+              <Segments label="How big" choices={[{ id: 'fit', name: 'Fit' }, { id: 'real', name: 'Real size' }]} value={size} onChange={setSize} />
+            )}
+          </div>
+          <div className="file-view">{view()}</div>
+        </>
+      )}
     </div>
   )
 }

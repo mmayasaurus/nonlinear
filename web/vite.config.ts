@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
@@ -32,6 +32,24 @@ const writeParts = (): Plugin => ({
   generateBundle: {
     order: 'post',
     handler() {
+      // PDF.js looks up these files by name, beside its worker. The phone and builds
+      // without a PDF reader need none of them.
+      const pdf = 'node_modules/pdfjs-dist'
+      if (parts.has(`${pdf}/legacy/build/pdf.mjs`)) {
+        for (const folder of ['wasm', 'cmaps', 'iccs', 'standard_fonts']) {
+          const path = `${pdf}/${folder}`
+          for (const name of readdirSync(resolve(this.environment.config.root, path))) {
+            if (/quickjs/i.test(name)) continue
+            // With system fonts, only Symbol and ZapfDingbats still ask for a file.
+            if (folder === 'standard_fonts' && !['FoxitSymbol.pfb', 'FoxitDingbats.pfb', 'LICENSE_FOXIT'].includes(name)) continue
+            const part = `${path}/${name}`
+            parts.add(part)
+            // Their texts go into the app's Licenses page.
+            if (name.startsWith('LICENSE')) continue
+            this.emitFile({ type: 'asset', fileName: `assets/pdf/${folder}/${name}`, source: readFileSync(resolve(this.environment.config.root, part)) })
+          }
+        }
+      }
       const source = JSON.stringify([...parts].sort(), null, 2)
       this.emitFile({ type: 'asset', fileName: '.vite/parts.json', source })
     },

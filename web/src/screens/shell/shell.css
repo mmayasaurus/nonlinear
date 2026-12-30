@@ -87,10 +87,20 @@
     flex-direction: column;
     gap: 20px;
     min-width: 0;
-    padding: 14px 10px;
-    overflow: hidden auto;
+    padding: 14px 0;
     font-family: var(--font-side);
     --ko: var(--side);
+  }
+  .side-scroll {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: inherit;
+    min-height: 0;
+    /* Room for the ring around what has the focus. */
+    margin: -4px 0;
+    padding: 4px 10px;
+    overflow: hidden auto;
   }
 
   .side-head {
@@ -98,7 +108,7 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    padding: 0 4px 0 10px;
+    padding: 0 14px 0 20px;
   }
   .side-team {
     display: flex;
@@ -180,7 +190,7 @@
     gap: 2px;
   }
   .side-foot {
-    margin-top: auto;
+    padding: 0 10px;
   }
   .side-label {
     padding: 0 10px 6px;
@@ -203,12 +213,15 @@
     }
   }
 
+  .side-entry,
+  .side .set-side-agent {
+    gap: 10px;
+    padding: 0 10px;
+  }
   .side-entry {
     display: flex;
     align-items: center;
-    gap: 10px;
     height: 32px;
-    padding: 0 10px;
     border-radius: 7px;
     font-weight: 500;
     cursor: default;
@@ -835,8 +848,12 @@
     &:has(.page-head) > [data-guide-sign] {
       display: none;
     }
-    &:has(.issue-head) {
+    /* Lower heads than the others: the sign stands in line with what is in them. */
+    &:has(:is(.issue-head, .file-top)) {
       --guide-corner: 8px;
+    }
+    &:has(.chats-head) {
+      --guide-corner: 10px;
     }
     &:has(> .start) {
       --guide-corner: calc(9px + var(--guide-edge));

@@ -188,8 +188,8 @@ async function run(scratch: string, words: string[]): Promise<{ process: ChildPr
   if (!existsSync(program)) {
     throw new Error('The server for these tests isn’t built. Run `npm run test-copy` in web/ first.')
   }
-  // What it says for its log is only shown when it fails.
-  const process = spawn(program, words, { env: { ...globalThis.process.env, TMPDIR: scratch }, stdio: ['pipe', 'pipe', 'pipe'] })
+  // The server looks for iCloud Drive under HOME. Keep it in the same test home as the programs.
+  const process = spawn(program, words, { env: { ...globalThis.process.env, HOME: join(scratch, 'home'), TMPDIR: scratch }, stdio: ['pipe', 'pipe', 'pipe'] })
   let log = ''
   process.stderr.on('data', (piece: Buffer) => (log = (log + piece.toString()).slice(-4_000)))
   const line = await new Promise<string>((resolve, reject) => {

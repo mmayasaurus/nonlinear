@@ -91,7 +91,8 @@ function OneField({ field, filled, fields, people, writing }: OneProps) {
           {inside(kind, typed)}
           {filled && filled.by !== 'owner' && (
             <span className="own-by">
-              <Face of={filled.by} people={people} size={18} />
+              {/* A name alone doesn't say whether it came from outside. */}
+              <Face of={filled.by} people={people} size={18} plain />
               <span>by {called(filled.by)}</span>
             </span>
           )}

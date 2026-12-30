@@ -132,6 +132,15 @@
     color: var(--mut);
     font-size: 13px;
   }
+  /* Mostly it is there at once, and then nothing has to be read. */
+  .work-soon {
+    animation: work-soon 0s 0.6s both;
+  }
+  @keyframes work-soon {
+    from {
+      visibility: hidden;
+    }
+  }
 
   .work-proof {
     display: flex;

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 fn shown<'a>(row: &'a Value, other: &str) -> Option<&'a str> {
     ["name", other]
         .into_iter()
-        .find_map(|key| row[key].as_str().filter(|s| !s.trim().is_empty()))
+        .find_map(|key| row[key].as_str().filter(|s| !name_key(s).is_empty()))
 }
 
 #[derive(Default)]
@@ -75,7 +75,10 @@ impl People {
             );
             "Unknown person"
         });
-        let name = report.line(kind, id, "name", name);
+        let mut name = report.line(kind, id, "name", name);
+        if name_key(&name).is_empty() {
+            name = "Unknown person".into();
+        }
         if kind == Kind::User {
             if let Some(url) = row["url"].as_str() {
                 links.profiles.insert(
@@ -124,7 +127,15 @@ impl People {
                 Some(id) => format!("bot:{id}"),
                 None => format!("bot:{}:{name}", bot["type"].as_str().unwrap_or_default()),
             };
-            return self.add(key, &report.line(kind, id, "bot name", name));
+            let name = report.line(kind, id, "bot name", name);
+            return self.add(
+                key,
+                if name_key(&name).is_empty() {
+                    "Unknown program"
+                } else {
+                    &name
+                },
+            );
         }
         if let Some(id) = row["externalUserCreator"]["id"]
             .as_str()

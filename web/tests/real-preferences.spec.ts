@@ -747,6 +747,46 @@ test.describe('the history', () => {
   const lines = (page: Page) => page.locator('.past-line')
   const line = (page: Page, words: string) => lines(page).filter({ hasText: words })
 
+  test('compare a description beyond the preview, copy either version and take it back', async ({ nonlinear, openWindow }) => {
+    const start = 'Keep this sentence. '.repeat(20)
+    const end = ' Further down.'.repeat(4_000)
+    const before = `${start}Use the old one.${end}`
+    const after = `${start}Use the new one.${end}`
+    const id = await file(nonlinear.call, 'Dye the wool', { description: before, outside: true })
+    const page = await openWindow({ path: '/history' })
+    const texts = await hold(page, 'history_texts')
+    await page.evaluate(() => {
+      const kept: string[] = []
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => Promise.resolve(void kept.push(text)) } })
+      Object.assign(window, { kept })
+    })
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'description', from: before, to: after }] }] })
+    const show = line(page, 'changed the description').getByRole('button', { name: 'Show both texts' })
+    await expect(show).toBeVisible()
+    expect(texts.asked()).toBe(0)
+    await show.press('Enter')
+    const both = page.getByRole('dialog', { name: /changed the description/ })
+    await expect(both.getByRole('status')).toContainText('Loading both texts')
+    texts.letGo()
+    await expect(both).toContainText(`${id} Dye the wool`)
+    await expect(both.locator('mark')).toHaveText(['Use the old one.', 'Use the new one.'])
+    await expect(both.getByText('From outside')).toHaveCount(2)
+    for (const name of ['Before', 'After']) {
+      const side = both.getByRole('region', { name })
+      await expect(side.getByText(/This is only the beginning/)).toBeVisible()
+      await side.getByRole('button', { name: `Copy the text ${name.toLowerCase()} the change` }).press('Enter')
+    }
+    expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual([before, after])
+    await page.keyboard.press('Escape')
+    await expect(show).toBeFocused()
+    await show.press('Enter')
+    await both.getByRole('button', { name: 'Close' }).press('Enter')
+    await expect(show).toBeFocused()
+    await show.press('Enter')
+    await both.getByRole('button', { name: 'Undo' }).press('Enter')
+    await expect.poll(async () => (await there(nonlinear, id)).description).toBe(before)
+  })
+
   test('an open history sees that tokens are counted, and no longer, when that was changed elsewhere', async ({ nonlinear, openWindow }) => {
     await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ path: '/history' })
@@ -2010,10 +2050,11 @@ test.describe('the first start', () => {
   const teams = async (nonlinear: Nonlinear) => (await basics(nonlinear)).teams.map(({ prefix, name }) => `${prefix} ${name}`)
   const at = (nonlinear: Nonlinear, step: string) => nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
 
-  test('without a team the window begins with it, and all four steps do what they say', async ({ nonlinear, openWindow }, testInfo) => {
+  test('without a team the window begins with it, and all four steps do what they say', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     const page = await openWindow()
-    await macSays(page, 'pick_folder', () => testInfo.outputDir)
+    const copies = join(nonlinear.home, 'copies')
+    await macSays(page, 'pick_folder', () => copies)
     await expect(heading(page, 'Welcome to Nonlinear')).toBeVisible()
     expect(path(page)).toBe('/welcome')
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
@@ -2029,14 +2070,16 @@ test.describe('the first start', () => {
     await expect(heading(page, 'A second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
     // The Mac's window for a folder comes first, and only then is it used.
-    await expect(page.getByRole('radio', { name: /iCloud/ })).toHaveCount(0)
-    mkdirSync(testInfo.outputDir, { recursive: true })
+    await expect(page.getByRole('radio', { name: /iCloud/ })).toBeDisabled()
+    await expect(page.getByRole('radio', { name: /^Another folder/ })).toBeChecked()
+    mkdirSync(copies, { recursive: true })
     await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
-    await expect(page.locator('.choices')).toContainText(testInfo.outputDir)
+    await expect(page.locator('.choices')).toContainText(copies)
+    await expect(page.getByText(/This folder is on the same disk/)).toBeVisible()
     await page.mouse.move(5, 5)
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await expect(heading(page, 'Your first agent')).toBeVisible()
-    expect(readdirSync(testInfo.outputDir).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
+    expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
     await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
     await field(page, agent).fill('agent-c')
     await page.getByRole('button', { name: 'Add agent-c' }).click()
@@ -2050,6 +2093,19 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+  })
+
+  test('when iCloud Drive is on, the first start offers it and uses its folder only after a yes', async ({ nonlinear, openWindow }) => {
+    await fresh(nonlinear)
+    await at(nonlinear, 'backup')
+    const cloud = join(nonlinear.home, 'Library/Mobile Documents/com~apple~CloudDocs')
+    mkdirSync(cloud, { recursive: true })
+    const page = await openWindow()
+    await expect(page.getByRole('radio', { name: /^iCloud Drive/ })).toBeChecked()
+    expect((await nonlinear.call({ window: 'backups' })).second).toBeNull()
+    await page.getByRole('button', { name: 'Use iCloud Drive' }).press('Enter')
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    expect((await nonlinear.call({ window: 'backups' })).second?.folder).toBe(cloud)
   })
 
   test('going on while the Mac still looks for accounts is no fault', async ({ nonlinear, openWindow }) => {
@@ -2226,6 +2282,7 @@ test.describe('the first start', () => {
     await macSays(page, 'pick_folder', () => testInfo.outputDir)
     await page.getByRole('button', { name: 'Choose a folder…', exact: true }).press('Enter')
     const use = page.getByRole('button', { name: 'Use this folder' })
+    await expect(use).toBeFocused()
     await use.press('Enter')
     await expect(page.getByRole('alert')).toContainText('Nonlinear ran into a fault.')
     // The same folder, picked once more.

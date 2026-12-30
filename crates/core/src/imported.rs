@@ -20,7 +20,11 @@ pub fn import_alias(id: &str) -> Option<String> {
     let alias = issues::shown_id(id)?;
     let (prefix, number) = alias.rsplit_once('-')?;
     teams::clean_prefix(prefix).ok()?;
-    next(number.parse().ok()?).ok()?;
+    let number = number.parse().ok()?;
+    if number < 1 {
+        return None;
+    }
+    next(number).ok()?;
     Some(alias)
 }
 
@@ -390,6 +394,23 @@ impl Store {
         })
     }
 
+    /// Include files attached here as well as imports. All their names are taken.
+    pub fn import_file_names(
+        &self,
+        source: &str,
+        issue: &str,
+    ) -> Result<Vec<(i64, String)>, CoreError> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT a.id,a.name FROM imported_ids m JOIN attachments a ON a.issue_id=m.ours
+                 WHERE m.source=?1 AND m.kind='issue' AND m.theirs=?2 AND a.trashed_at IS NULL",
+            )?;
+            Ok(stmt
+                .query_map((source, issue), |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?)
+        })
+    }
+
     /// Only statuses and labels can have one source ID in several teams.
     pub fn ours(
         &self,
@@ -420,6 +441,17 @@ fn record_reason(error: CoreError) -> CoreError {
         }
         other => other,
     }
+}
+
+fn left_behind(kind: &str, theirs: &str) -> String {
+    let id = crate::given_back(&search::one_line(theirs));
+    format!(
+        "The {kind} {id:?} wasn't taken in. It or what it belongs to was removed here for good."
+    )
+}
+
+fn in_trash(kind: &str, id: i64) -> String {
+    format!("The {kind} number {id} is in the trash. Try again after it comes back.")
 }
 
 fn missing_area(id: &str) -> String {
@@ -652,10 +684,7 @@ impl Copying<'_> {
 
     /// Nothing is left out without a line. The ID is quoted, as in a refusal.
     fn stays_away(&self, kind: &str, theirs: &str) {
-        let id = crate::given_back(&search::one_line(theirs));
-        self.stays.borrow_mut().push(format!(
-            "The {kind} {id:?} wasn't taken in. It or what it belongs to was removed here for good."
-        ));
+        self.stays.borrow_mut().push(left_behind(kind, theirs));
     }
 
     // A temporary absence must not be recorded as a permanent removal.
@@ -679,9 +708,7 @@ impl Copying<'_> {
             .prepare_cached(&sql)?
             .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         if !gone && trashed {
-            return Err(invalid(&format!(
-                "The {kind} number {id} is in the trash. Try again after it comes back."
-            )));
+            return Err(invalid(&in_trash(kind, id)));
         }
         Ok(gone)
     }
@@ -1272,8 +1299,29 @@ impl Copying<'_> {
         kind: &str,
         theirs: &str,
         area: Option<&str>,
+        project: Option<&str>,
+        labels: &[String],
     ) -> Result<Option<i64>, CoreError> {
         use crate::labels::{Labels, On, put_on, those_that_show};
+        // An unchanged record still needs its report, without another warning or write.
+        let note = |why| {
+            self.notes.borrow_mut().push(ImportNote {
+                kind: kind.into(),
+                theirs: theirs.into(),
+                why,
+                left_out: false,
+            })
+        };
+        // Permanent removals never wait for a restore.
+        for (what, id) in project
+            .into_iter()
+            .map(|p| ("project", p))
+            .chain(labels.iter().map(|l| ("label", l.as_str())))
+        {
+            if self.was_removed(what, id)? {
+                note(left_behind(what, id));
+            }
+        }
         let conn = self.tx.conn;
         let waiting = conn
             .prepare_cached(
@@ -1324,14 +1372,6 @@ impl Copying<'_> {
             conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
             missing.area = false;
             changed = true;
-        } else if missing.area {
-            // Keep it in the report on replay without warning the owner twice.
-            self.notes.borrow_mut().push(ImportNote {
-                kind: kind.into(),
-                theirs: theirs.into(),
-                why: missing_area(theirs),
-                left_out: false,
-            });
         }
         // Only the trash gives a missing link another try. A project may
         // have left the team, or the owner may have filled the group.
@@ -1409,6 +1449,15 @@ impl Copying<'_> {
                 changed = true;
             }
         }
+        if missing.area {
+            note(missing_area(theirs));
+        }
+        if let Some(id) = missing.project {
+            note(in_trash("project", id));
+        }
+        for &id in &missing.labels {
+            note(in_trash("label", id));
+        }
         if changed || settled {
             self.remembered.set(true);
             self.remember_missing(kind, theirs, &missing)?;
@@ -1471,9 +1520,7 @@ impl Copying<'_> {
                     .query_row((self.source, kind, theirs, id), |r| r.get::<_, bool>(0))?
                 {
                     missing.labels.push(id);
-                    self.stays.borrow_mut().push(format!(
-                        "The label number {id} is in the trash. Try again after it comes back."
-                    ));
+                    self.stays.borrow_mut().push(in_trash("label", id));
                     continue;
                 }
                 let key = crate::label_names::label_key(group.as_deref(), &name);
@@ -1530,7 +1577,9 @@ impl Copying<'_> {
         let mut seen = BTreeSet::new();
         p.teams.retain(|team| seen.insert(team.clone()));
         if self.unchanged("project", &p.theirs, &p)? {
-            return Ok(self.fill_missing("project", &p.theirs, None)?.is_some());
+            return Ok(self
+                .fill_missing("project", &p.theirs, None, None, &p.labels)?
+                .is_some());
         }
         if self.was_removed("project", &p.theirs)? {
             self.stays_away("project", &p.theirs);
@@ -1604,7 +1653,13 @@ impl Copying<'_> {
 
     fn issue(&self, i: IssueIn) -> Result<Option<i64>, CoreError> {
         if self.unchanged("issue", &i.theirs, &i)? {
-            return self.fill_missing("issue", &i.theirs, i.area.as_deref());
+            return self.fill_missing(
+                "issue",
+                &i.theirs,
+                i.area.as_deref(),
+                i.project.as_deref(),
+                &i.labels,
+            );
         }
         if self.was_removed("issue", &i.theirs)? {
             self.stays_away("issue", &i.theirs);

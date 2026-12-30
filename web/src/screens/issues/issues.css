@@ -208,6 +208,8 @@
 
   /* A portrait to press. It is small, but as easy to press as the others. */
   .issue-face {
+    display: inline-flex;
+    height: fit-content;
     flex: none;
     margin: -3px;
     padding: 3px;
@@ -538,6 +540,11 @@
     flex: 0 0 320px;
     border-left: 1px solid var(--line);
     overflow: auto;
+
+    &:has(> .work-strip) {
+      display: flex;
+      flex: none;
+    }
   }
 
   /* ---------- Searching inside the view ---------- */
