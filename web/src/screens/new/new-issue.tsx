@@ -306,8 +306,9 @@ function Writing({
     draft.list === undefined &&
     draft.id === pendingPaste.id &&
     draft.team === pendingPaste.team &&
-    draft.title === '' &&
-    draft.description === ''
+    // The browser can put it in piece by piece.
+    pendingPaste.expectedTitle.startsWith(draft.title) &&
+    pendingPaste.expectedDesc.startsWith(draft.description)
   if (pendingPaste !== null && !isPasteMatching && !isWaitingForPasteInput) {
     setPendingPaste(null)
   }
