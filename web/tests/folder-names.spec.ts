@@ -153,12 +153,15 @@ test('one press answers, and then the question stands under “Over”, where it
   await answer(page, YES).click()
   await expect(sent(page)).toHaveText([answered(62, YES)])
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
+  // The next one that waits opens. What the answer did is said, and it is one press away.
+  await says(page, 'Your answer is sent. The agent goes on under this name by itself. Next: agent-b, Should answered questions stay')
+  await expect(opened(page)).toContainText('Should answered questions stay')
+  await page.getByRole('option', { name: /agent-d.*new-front-page.*You: “Yes, that is them”/ }).click()
   await expect(opened(page)).toContainText('Nonlinear asked you this')
   await expect(opened(page)).toContainText('The agent there goes on under this name by itself.')
   await expect(opened(page)).toContainText(/You answered (today|yesterday) at/)
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
-  await expect(page.getByRole('option', { name: /agent-d.*new-front-page.*You: “Yes, that is them”/ })).toBeVisible()
   // It came from here, so nothing is said about another window.
   await expect(fromElsewhere(page)).toBeEmpty()
   await expect(page.getByRole('link', { name: 'All folders' })).toHaveAttribute('href', '#folders')
@@ -403,6 +406,7 @@ test('a question that another window turned off while an answer was on its way',
   await meanwhile(page, 'other-window-off')
   await expect(opened(page)).toContainText('You didn’t answer')
   await meanwhile(page, 'answers')
+  // Only here it says what became of both, so the next one doesn't open.
   await says(page, 'In another window you had just turned this question off. This answer came after that, and it counts.')
   await expect(opened(page).getByText(`“${YES}”`, { exact: true })).toBeVisible()
 })
@@ -432,11 +436,15 @@ test('all of it goes by keyboard, and the focus is never lost', async ({ page })
   await page.keyboard.press('Shift+Tab')
   await expect(answer(page, YES)).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
-  // The next one that waits has it, and isn't opened by that.
+  // The next one that waits has the focus, and is open.
   await expect(page.locator('.pane-item').filter({ hasText: 'The import failed' })).toBeFocused()
-  await expect(opened(page).getByRole('definition').first()).toHaveText('agent-c')
+  await expect(opened(page)).toContainText('The import failed')
 
+  await page.getByRole('option', { name: /agent-c.*label-printer/ }).focus()
+  // The list has just changed, so Enter rests there for a moment.
+  await page.waitForTimeout(500)
+  await page.keyboard.press('Enter')
+  await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   await button(page, 'Answer it again').focus()
   await page.keyboard.press('Enter')
   await expect(button(page, 'Leave it as it is')).toBeFocused()
