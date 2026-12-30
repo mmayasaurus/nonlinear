@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Notice, Process, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -119,6 +119,12 @@ pub enum Op {
         wrapped: bool,
         #[serde(default)]
         take_over: bool,
+    },
+    /// Only from the companion of `non run`: which process its program is, or that nobody can
+    /// say. If the end of the program is never said, the server finds it out by that. Answers
+    /// whether it is noted.
+    RunsAs {
+        process: Option<Process>,
     },
     /// Which account the agent that asks runs on. Answers `RunsOn`.
     RunsOn,

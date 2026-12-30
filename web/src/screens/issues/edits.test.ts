@@ -3,7 +3,8 @@ import { known, madeUp } from '../../gallery/made-up.ts'
 import { flagKind, flagKinds, type FlagKind } from '../../icons/marks.tsx'
 import type { Flag } from '../../wire/Flag.ts'
 import { confirmed, endings, endsClaim } from './ends.ts'
-import { isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { isAllAsSent, isAsSent, isOnlyAsSent, toFlagged, toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
+import { ownEdit, type OwnValues } from '../table/own.ts'
 
 function row(id: string) {
   const found = madeUp.find((one) => one.id === id)
@@ -264,4 +265,70 @@ test('reopening can reveal a blocker or a question, but finishing cleared Stuck'
   const open = { ...done, status: 3, status_kind: 'todo', finished_at: null }
   expect(isOnlyAsSent(done, { ...open, flags: ['waiting_on_you', flags.blocked] }, sent)).toBe(true)
   expect(isOnlyAsSent(done, { ...open, flags: ['stuck'] }, sent)).toBe(false)
+})
+
+const withFields = (base: typeof free, fields: OwnValues) => ({ ...base, fields })
+
+test('a change by an agent to another field of one’s own counts as a change by others', () => {
+  const before = withFields(free, { 1: 10, 2: 6 })
+  const editTwo = [ownEdit(before, { id: 2 }, 6, 9)]
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 9 }), editTwo)).toBe(true)
+  // An agent changed field 1, added field 3, or cleared field 1 in the same step.
+  expect(isOnlyAsSent(before, withFields(free, { 1: 11, 2: 9 }), editTwo)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 9, 3: true }), editTwo)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 2: 9 }), editTwo)).toBe(false)
+  // Clearing an edited field removes it from `fields`.
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10 }), [ownEdit(before, { id: 2 }, 6, null)])).toBe(true)
+  // The same holds for a built-in edit, as on lists, the board and the table alike.
+  const low = toPriority([before], 4)
+  expect(isOnlyAsSent(before, withFields({ ...free, priority: 4 }, { 1: 10, 2: 6 }), low)).toBe(true)
+  expect(isOnlyAsSent(before, withFields({ ...free, priority: 4 }, { 1: 11, 2: 6 }), low)).toBe(false)
+  expect(isOnlyAsSent(before, withFields({ ...free, priority: 4 }, { 1: 10, 2: 6, 3: true }), low)).toBe(false)
+  expect(isOnlyAsSent(before, withFields({ ...free, priority: 4 }, { 2: 6 }), low)).toBe(false)
+  expect(isOnlyAsSent(free, withFields({ ...free, priority: 4 }, { 1: 10 }), toPriority([free], 4))).toBe(false)
+})
+
+test('a multi-choice field of one’s own is compared by what was added and taken out', () => {
+  const before = withFields(free, { 1: 10, 7: [70] })
+  const add71 = [ownEdit(before, { id: 7 }, { add: [70], remove: [] }, { add: [71], remove: [] })]
+  // Order doesn't matter, but an extra addition or a removal by an agent does.
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 7: [71, 70] }), add71)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 7: [70, 71, 72] }), add71)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 7: [71] }), add71)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 11, 7: [70, 71] }), add71)).toBe(false)
+  // Taking off the last choice leaves the field out of `fields`.
+  const drop70 = [ownEdit(before, { id: 7 }, { add: [70], remove: [] }, { add: [], remove: [70] })]
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10 }), drop70)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 7: [72] }), drop70)).toBe(false)
+})
+
+test('several edits to fields of one’s own combine per field', () => {
+  const before = withFields(free, { 1: 10, 2: 6, 7: [70] })
+  // Two different fields of one's own: both must have landed.
+  const twoFields = [ownEdit(before, { id: 1 }, 10, 11), ownEdit(before, { id: 2 }, 6, 9)]
+  expect(isAllAsSent(withFields(free, { 1: 11, 2: 9, 7: [70] }), twoFields)).toBe(true)
+  expect(isAllAsSent(withFields(free, { 1: 10, 2: 9, 7: [70] }), twoFields)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 11, 2: 9, 7: [70] }), twoFields)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 9, 7: [70] }), twoFields)).toBe(false)
+  // Same scalar field twice: only the last value counts.
+  const sameField = [ownEdit(before, { id: 2 }, 6, 7), ownEdit(before, { id: 2 }, 7, 9)]
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 9, 7: [70] }), sameField)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 7, 7: [70] }), sameField)).toBe(false)
+  // Same multi-choice field twice: additions and removals combine in order.
+  const choices = [
+    ownEdit(before, { id: 7 }, { add: [70], remove: [] }, { add: [71], remove: [] }),
+    ownEdit(before, { id: 7 }, { add: [70, 71], remove: [] }, { add: [72], remove: [70] }),
+  ]
+  expect(isAllAsSent(withFields(free, { 1: 10, 2: 6, 7: [71, 72] }), choices)).toBe(true)
+  expect(isAllAsSent(withFields(free, { 1: 10, 2: 6, 7: [72] }), choices)).toBe(false)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 6, 7: [71, 72] }), choices)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 6, 7: [70, 71, 72] }), choices)).toBe(false)
+  // Adding and then taking back the same choice.
+  const back = [
+    ownEdit(before, { id: 7 }, { add: [70], remove: [] }, { add: [71], remove: [] }),
+    ownEdit(before, { id: 7 }, { add: [70, 71], remove: [] }, { add: [], remove: [71] }),
+  ]
+  expect(isAllAsSent(withFields(free, { 1: 10, 2: 6, 7: [70] }), back)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 6, 7: [70] }), back)).toBe(true)
+  expect(isOnlyAsSent(before, withFields(free, { 1: 10, 2: 6, 7: [70, 72] }), back)).toBe(false)
 })
