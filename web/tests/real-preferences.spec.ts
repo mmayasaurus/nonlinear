@@ -151,11 +151,12 @@ test.describe('Preferences', () => {
     const page = await openWindow({ path: '/history' })
     await page.getByRole('link', { name: 'Preferences' }).click()
     const list = page.getByRole('navigation', { name: 'Settings' })
-    await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences'])
+    await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences', 'Crew and accounts'])
     await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
+    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'AI accounts', 'Hooks'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     // No page has a line for these yet, so nothing leads there.
-    for (const words of ['command non', 'add an account', 'hooks']) {
+    for (const words of ['command non']) {
       await find.fill(words)
       await expect(list.getByRole('status')).toHaveText('Nothing found')
     }
@@ -756,7 +757,7 @@ test.describe('the history', () => {
     }
   })
 
-  test('of an issue: what an agent changes comes by itself, and one press takes it back', async ({ nonlinear, openWindow }) => {
+  test('of an issue: what an agent changes comes by itself, and goes back after a question', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const other = await file(nonlinear.call, 'Card the fleece')
     const page = await openWindow({ path: `/issue/${id}/history` })
@@ -766,6 +767,7 @@ test.describe('the history', () => {
     await priority(nonlinear, [other], 0, 1)
     await expect(line(page, 'You changed the priority')).toHaveCount(1)
     await line(page, 'You changed the priority').getByRole('button', { name: /^Undo/ }).click()
+    await page.getByRole('alertdialog', { name: 'Undo this action?' }).getByRole('button', { name: 'Undo all' }).click()
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(0)
     await expect(line(page, 'Taken back by you')).toHaveCount(1)
     // The message takes that back again, and the history says so.
@@ -805,6 +807,32 @@ test.describe('the history', () => {
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(page.getByText('You took these changes back already.')).toBeVisible()
     await expect(page.locator('.past-line:focus')).toContainText('Taken back')
+  })
+
+  test('of an issue: an undo asks first, also if the same call changed something that is no issue', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const agent = async () => (await basics(nonlinear)).crew.find(({ name }) => name === 'agent-a')
+    const { id: crew = 0, strengths = '' } = (await agent()) ?? {}
+    await nonlinear.call({
+      edit: [
+        { what: { issue: id }, changes: [{ field: 'priority', from: 0, to: 2 }] },
+        { what: { crew }, changes: [{ field: 'strengths', from: strengths, to: 'Knots' }] },
+      ],
+    })
+    const page = await openWindow({ path: `/issue/${id}/history` })
+    // The server counts issues only, so the line can't say that there is more.
+    const undo = line(page, 'You changed the priority').getByRole('button', { name: /^Undo/ })
+    await expect(undo).toHaveText('Undo…')
+    await undo.press('Enter')
+    const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })
+    await expect(ask).toContainText('Undo takes back everything it changed.')
+    await page.keyboard.press('Escape')
+    await expect(ask).toHaveCount(0)
+    expect((await agent())?.strengths).toBe('Knots')
+    await undo.press('Enter')
+    await ask.getByRole('button', { name: 'Undo all' }).click()
+    await expect.poll(async () => (await agent())?.strengths).toBe(strengths)
+    expect((await there(nonlinear, id)).priority).toBe(0)
   })
 
   test('the question about several changes stays as it was opened, also when its line goes out of the page', async ({ nonlinear, openWindow }) => {
@@ -892,12 +920,17 @@ test.describe('the history', () => {
     await agent.call({ claim: { id, anyway: false, with: [] } })
     await priority(agent, [id], 1, 3)
     await expect(line(page, 'agent-a changed the priority')).toHaveCount(1)
-    await line(page, 'You changed the priority').getByRole('button', { name: /^Undo/ }).click()
+    // The page asks first, as it always does for one issue. What came since is another question.
+    const undo = async () => {
+      await line(page, 'You changed the priority').getByRole('button', { name: /^Undo/ }).click()
+      await page.getByRole('alertdialog', { name: 'Undo this action?' }).getByRole('button', { name: 'Undo all' }).click()
+    }
+    await undo()
     const ask = page.getByRole('alertdialog', { name: `The priority of ${id} has changed since then` })
     await expect(ask).toContainText('agent-a set it to Medium')
     await ask.getByRole('button', { name: /Keep Medium/ }).click()
     expect((await there(nonlinear, id)).priority).toBe(3)
-    await line(page, 'You changed the priority').getByRole('button', { name: /^Undo/ }).click()
+    await undo()
     await ask.getByRole('button', { name: /Put back No priority/ }).click()
     await expect.poll(async () => (await there(nonlinear, id)).priority).toBe(0)
   })
@@ -2246,6 +2279,7 @@ test.describe('the first start', () => {
     await at(nonlinear, 'agent')
     const page = await openWindow({ path: '/preferences', mayComplain: true })
     let count = 0
+    const why = 'Nonlinear can’t check the key of your plan.'
     await page.route('**/v1/call', async (route) => {
       if (inside(route).name !== 'accounts') return route.fallback()
       const response = await route.fetch()
@@ -2253,7 +2287,7 @@ test.describe('the first start', () => {
       // Two more accounts of the first program, and its usual one is gone.
       const [first] = said.ok.accounts
       if (!first) throw new Error('There is no program at all.')
-      const accounts = [{ ...first, id: 7, label: 'work' }, { ...first, id: 8, label: 'home' }, ...said.ok.accounts.slice(1)]
+      const accounts = [{ ...first, id: 7, label: 'work', installed: true, own_key: true, signed_in: { unknown: why } }, { ...first, id: 8, label: 'home' }, ...said.ok.accounts.slice(1)]
       count = said.ok.accounts.length
       await route.fulfill({ response, json: { ...said, ok: { ...said.ok, accounts } } })
     })
@@ -2266,6 +2300,9 @@ test.describe('the first start', () => {
     await program.locator('.picker-button').press('Enter')
     // Each program once, also the one with two accounts.
     await expect(page.getByRole('option')).toHaveCount(count)
+    await page.getByRole('option', { name: 'work' }).click()
+    await expect(program).toContainText(why)
+    await expect(program).not.toContainText('signed in with a plan')
   })
 
   test('a slow answer doesn’t bring it back after it was over', async ({ nonlinear, openWindow }) => {

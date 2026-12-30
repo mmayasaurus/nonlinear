@@ -1,3 +1,4 @@
+import { offToWrite } from '../../parts/away.ts'
 import { IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
@@ -29,7 +30,7 @@ export function AgentMenu({ name, onChange, onShowSignOn, onPause, onTakeBack, o
       button={<IconButton icon="more" label={`More about ${name}`} iconSize={18} />}
       {...(returnTo && { returnTo })}
     >
-      <MenuItem icon="write" off={off} onAction={onChange}>
+      <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
         {isWriting ? 'Go on writing' : 'Change it'}
       </MenuItem>
       <MenuItem icon="send" onAction={onShowSignOn}>

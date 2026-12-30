@@ -1217,6 +1217,13 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
   store.watch({ window: 'accounts' }, { parts: ['crew'] })
   await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+  // Each time that would start the owner's AI programs. So the clock alone never does it.
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
 })
 
 test('without a crew nothing is asked each minute', async () => {
@@ -3390,6 +3397,68 @@ test('two windows begin the same draft while Nonlinear is away: both texts are i
   expect(server.names().slice(before).filter((name) => name === 'set_draft')).toHaveLength(1)
 })
 
+test('of two choices for one thing the newer one stays, whichever window comes first, and they are never joined', async () => {
+  for (const isFirstNewer of [true, false]) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const server = one()
+    const ways = [wayOf(server), wayOf(server)] as const
+    const [a, b] = [await open(ways[0].carrier), await open(ways[1].carrier)]
+    for (const way of ways) way.away()
+    await until('both to be away', () => a.standing().is === 'away' && b.standing().is === 'away')
+    // The newer one can be the shorter one, and stand whole in the other.
+    vi.setSystemTime(Date.now() + (isFirstNewer ? 2_000 : 1_000))
+    a.write('crew', 'agent 3 account', 'Codex', 'Gemini', 'choice')
+    vi.setSystemTime(Date.now() + (isFirstNewer ? -1_000 : 1_000))
+    b.write('crew', 'agent 3 account', 'Codex, account 2', 'Claude', 'choice')
+    vi.useRealTimers()
+    const newer = isFirstNewer ? { from: 'Gemini', text: 'Codex' } : { from: 'Claude', text: 'Codex, account 2' }
+    ways[0].back()
+    a.tryNow()
+    await until('the first one', () => draftOn(server, 'draft.crew.agent 3 account') === 'Codex')
+    ways[1].back()
+    b.tryNow()
+    for (const store of [a, b]) {
+      await until('the newer one', () => store.unsaved().length === 0 && store.drafts('crew').drafts['agent 3 account']?.text === newer.text)
+      // With what stood there when that one was chosen.
+      expect(store.drafts('crew').drafts['agent 3 account']).toMatchObject(newer)
+    }
+    expect(draftOn(server, 'draft.crew.agent 3 account')).toBe(newer.text)
+  }
+})
+
+test('a choice that comes along to another ID gives way to a newer one there, and takes the place of an older one', async () => {
+  for (const isLateNewer of [true, false]) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const server = one()
+    const store = await open(server, { typing: 60_000 })
+    const other = await open(server)
+    vi.setSystemTime(Date.now() + (isLateNewer ? 2_000 : 1_000))
+    store.write('TST-1', 'pick', 'Late', '', 'choice')
+    store.saveDrafts()
+    await until('the late one', () => server.drafts.has('draft.TST-1.pick'))
+    vi.setSystemTime(Date.now() + (isLateNewer ? -1_000 : 1_000))
+    other.write('OTH-1', 'pick', 'There', '', 'choice')
+    vi.useRealTimers()
+    await until('the other one', () => store.drafts('OTH-1').drafts['pick'] !== undefined)
+    await learnsTheNewId(server, store)
+    await until('the old one to be gone', () => !server.drafts.has('draft.TST-1.pick'))
+    expect(draftOn(server, 'draft.OTH-1.pick')).toBe(isLateNewer ? 'Late' : 'There')
+  }
+})
+
+test('what was written on after sending goes on from what was saved, also in the line and in the list of all drafts', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('crew', 'agent 3 strengths', 'Mine', 'Before')
+  store.write('crew', 'agent 3 strengths', ' Mine and more')
+  // The server keeps it without the space at its end.
+  store.putAway('crew', 'agent 3 strengths', 'Mine ', 'Mine')
+  expect(store.drafts('crew').drafts['agent 3 strengths']).toEqual({ from: 'Mine', text: ' Mine and more' })
+  await until('the server to have it', () => same(server.drafts.get('draft.crew.agent 3 strengths')?.value, { from: 'Mine', text: ' Mine and more' }))
+  store.putAway('crew', 'agent 3 strengths', ' Mine and more', 'Mine and more')
+  await until('it to be gone', () => !server.drafts.has('draft.crew.agent 3 strengths'))
+})
+
 test('a draft that one window puts away after its send stays if another window has written on in it', async () => {
   const server = one()
   const [wayA, wayB] = [wayOf(server), wayOf(server)]
@@ -4154,7 +4223,7 @@ for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] 
   })
 }
 
-test('what has to ask other programs holds nothing else up', async () => {
+test('what has to ask other programs holds nothing else up, and its last answer counts', async () => {
   const server = one()
   const store = await open(server)
   const op = { window: 'accounts' } as const
@@ -4167,8 +4236,31 @@ test('what has to ask other programs holds nothing else up', async () => {
   server.change('TST-1', { title: 'Another' })
   await until('the row is there all the same', () => store.row('TST-1')?.title === 'Another')
   expect(store.basics()?.owner_name).toBe('A new name')
+  server.changePart('crew', { owner_name: 'Another name' })
+  await until('the second change', () => store.basics()?.owner_name === 'Another name')
+  expect(server.held).toHaveLength(1)
   held(server).answer(2)
   await until('the next answer', () => store.answered(op).answer === 2)
+  await until('it is asked once more', () => server.held.length === 1)
+  held(server).answer(3)
+  await until('the newer answer', () => store.answered(op).answer === 3)
+})
+
+test('when two checks of the hooks overlap, an older answer never replaces the newer one', async () => {
+  const server = one()
+  const store = await open(server)
+  const op = { window: 'hooks' } as const
+  server.byHand.add('hooks')
+  store.watch(op, { parts: ['crew'] })
+  const older = held(server)
+  const again = store.askAgain(op)
+  expect(server.held).toHaveLength(2)
+  server.held[1]?.answer(3)
+  await again
+  expect(store.answered(op).answer).toBe(3)
+  older.answer(2)
+  await settled()
+  expect(store.answered(op).answer).toBe(3)
 })
 
 /** The streams that a window has opened since. */

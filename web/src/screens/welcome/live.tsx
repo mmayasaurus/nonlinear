@@ -6,6 +6,9 @@ import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { stateOf } from '../crew/account-state.tsx'
+import { toSend } from '../crew/agent-draft.ts'
+import { ACCOUNTS, byCrew } from '../crew/live-asks.ts'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
 import { goOn, leaveForLater, useHowFar, useLeft, type HowFar } from './how-far.ts'
@@ -261,21 +264,23 @@ function Backup({ onNext, ...shared }: Shared) {
     only before those that aren't there. */
 const order: readonly FoundProgram['state'][] = ['plan', 'unknown', 'signed_out', 'paid_key', 'missing']
 
-/** How a program is, by its usual sign-in. What nobody can tell is never called a plan.
+/** What this step calls the states that an account has under "AI accounts". */
+const called = { plan: 'plan', own: 'unknown', unknown: 'unknown', out: 'signed_out', paid: 'paid_key', missing: 'missing' } as const satisfies Record<ReturnType<typeof stateOf>['is'], FoundProgram['state']>
+
+/** How a program is, by the account offered here. What nobody can tell is never called a plan.
     `looks`: this Nonlinear looks for the programs on this Mac. A test copy doesn't, and what it
     didn't find may be there all the same. Then the server's own sentence says so. */
-function found({ program, label, installed, signed_in: signedIn }: AccountView, looks: boolean): FoundProgram {
-  const as = (state: FoundProgram['state'], why?: string): FoundProgram => ({ id: program, name: label, state, ...(why !== undefined && { why }) })
-  if (!installed && looks) return as('missing')
-  if (typeof signedIn === 'object') return as('unknown', signedIn.unknown)
-  return as(signedIn === 'no' ? 'signed_out' : signedIn)
+function found(account: AccountView, looks: boolean): FoundProgram {
+  const { program, label, signed_in: signedIn } = account
+  const state = called[stateOf(looks ? account : { ...account, installed: true }).is]
+  return { id: program, name: label, state, ...(state === 'unknown' && typeof signedIn === 'object' && { why: signedIn.unknown }) }
 }
 
 function Agent({ onNext, ...shared }: Shared) {
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   // That asks the programs themselves, so it can take a few seconds.
-  const { answer, problem } = useAnswer({ window: 'accounts' }, { parts: ['crew'] })
+  const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
   // The usual sign-in of each program, or the first other one if that was taken out of the list.
   const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
@@ -302,7 +307,7 @@ function Agent({ onNext, ...shared }: Shared) {
       onGo={({ name, face, program }) => {
         const account = accounts.find((one) => one.program === program)
         if (!account) return
-        const agent = { name, family: account.family, portrait: face, strengths: '', account_label: account.label, teams: [] }
+        const { agent } = toSend({ name, strengths: '', face, account: account.label, isLimited: false, only: [] }, undefined, accounts)
         const isThere: IsThere = ({ crew }) => crew.some((one) => one.name === agent.name && one.family === agent.family)
         make({ owner: { add_crew: agent } }, isThere, () => {
           if (text !== undefined) putAway('agent', text)

@@ -889,6 +889,9 @@ test('only who is really named stands out', () => {
 test('a text that is too long to read in time fails closed for names', () => {
   expect(namesNobody('run `@agent-a` for @agent-b')).toEqual([[4, 14]])
   expect(namesNobody('@agent-a')).toEqual([])
+  // An address without brackets is a link too, also behind a sign that only a later step of the parser goes past.
+  expect(namesNobody('https://b.example/(@agent-a)')).toEqual([[0, 28]])
+  expect(namesNobody('see "WWW.b.example/(@agent-a)"')).toEqual([[5, 29]])
   // Oversized text fails closed even without code or link markers.
   expect(namesNobody(`${'a'.repeat(50_001)} @agent-a`)).toBeNull()
   expect(namesNobody(`\`@agent-a\` ${'a'.repeat(50_000)}`)).toBeNull()

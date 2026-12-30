@@ -1,4 +1,5 @@
 import { LiveCommandMenu } from './command/live.tsx'
+import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
@@ -74,6 +75,7 @@ export const screens: readonly Line[] = [
     key: 'crew',
     settings: true,
     pages: crewPages,
+    screen: CrewAndAccounts,
   },
   { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: TrashScreen },
   {

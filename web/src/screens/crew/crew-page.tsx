@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } fr
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -10,6 +11,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Leads } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { bringIntoSight } from '../../parts/scrolled.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
@@ -37,19 +39,22 @@ export interface CrewPageProps {
   beside?: ReactNode
   /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
   writing: Drafting
+  /** What the page's `useThrowAway` gave, if a form over it throws words away too. */
+  drop?: ((name: string) => void) | undefined
   onAdd: () => void
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
   onRetire: (crew: CrewView) => void
   onBringBack: (gone: RetiredView) => void
   /** How far that has come, for each agent by its number. `isSaving` is set in the same moment
-      as `onBringBack` is called. A no stands on the line of that agent until it is sent again. */
+      as `onBringBack` is called. A no stands on the line of that agent until it is sent again.
+      Drop it when the agent isn't retired any more: else it stands there the next time. */
   bringingBack?: Readonly<Record<number, Sending>>
   off?: string | undefined
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -59,9 +64,9 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
     <CrewScreen page="crew" action={<AddAgent writing={writing} onAdd={onAdd} off={off} />}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
-        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew">
           <div className="crew-inside">
-          <YouWereWriting {...writing} gone={(name) => whoseWords(name, members, retired)} />
+          <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="Nobody is in the crew yet">
@@ -149,11 +154,11 @@ export function useFocusInCrew(list: RefObject<HTMLElement | null>, chosen: numb
 /** "Add an agent". What was begun and not saved is kept, and the button says so. */
 export function AddAgent({ writing, onAdd, off }: Pick<CrewPageProps, 'writing' | 'onAdd' | 'off'>) {
   return isWritingAbout(writing.drafts, undefined) ? (
-    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new agent">
       Go on writing
     </Button>
   ) : (
-    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={off}>
+    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={offToWrite(off)}>
       Add an agent
     </Button>
   )
@@ -278,8 +283,13 @@ interface RetiredProps {
 function Retired({ one: { id, name, portrait, since, finished }, sending, onBringBack, off }: RetiredProps) {
   const { isSaving = false, refused } = sending ?? {}
   const isNew = useClock((now) => now - since < 60_000)
+  // The line gets higher with a no, and the last one can stand at the edge.
+  const line = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (refused !== undefined && line.current) bringIntoSight(line.current)
+  }, [refused])
   return (
-    <li className="crew-gone" data-key={`retired ${String(id)}`}>
+    <li className="crew-gone" data-key={`retired ${String(id)}`} ref={line}>
       <span className="crew-gone-face">
         <Portrait name={name} face={portrait} size={38} silent />
       </span>

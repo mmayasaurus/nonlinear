@@ -899,6 +899,8 @@ What the window does for a screen, and what the screen does itself:
   names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
   any control whose label can change, and mark a page that loads late with `aria-busy="true"`
   (or `isLoading` on `CrewScreen`) until its content or an error is shown.
+  Who is on shift goes by the clock alone. The left list asks for the crew each minute, for
+  itself and for the page beside it.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.

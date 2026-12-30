@@ -15,9 +15,10 @@ const canGoBack = [...read('../../../../crates/core/src/undo_rules.rs').matchAll
 /** What a screen may send by itself, because it tells ⌘Z right there or belongs to what does. */
 const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts', 'issue/sent.ts']
 
-/** Lines that tell nobody of a change, in the source of one file. */
+/** Lines that tell nobody of a change, in the source of one file. What follows the name of a field
+    is what the call is about: "place" in there is a place, and not the call of that name. */
 function silentIn(source: string): string[] {
-  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
+  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
   // A form that gives `sent` to `useSend` tells of all that it sends.
   const doesItsForm = /\buseSend\(undoing\.sent\)/.test(source)
   const lines = source.split('\n')

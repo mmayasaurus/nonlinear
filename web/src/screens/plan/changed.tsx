@@ -129,7 +129,7 @@ export function Changed({ did: { issue: id, at, lines }, all, titleOf, issue, wh
           isWhole={!isCut}
           isOfOne={false}
           line={asked}
-          goes={{ others: Math.max(goAlong.length - 1, 0), issues: about.filter((one) => one !== asked.issue).length, isCut }}
+          goes={{ others: Math.max(goAlong.length - 1, 0), issues: about.filter((one) => one !== asked.issue).length, isAll: !isCut, isCut }}
           issues={about.map((one) => ({ id: one, title: titleOf(one) }))}
           onClose={close}
           onUndo={() => {
