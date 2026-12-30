@@ -219,6 +219,15 @@ fn imported_work_doesnt_fill_the_inbox() {
             .is_empty()
     );
     assert!(b.store.worth_a_notice(0, 20).unwrap().is_empty());
+    // The status alone can come again as another kind. Its work goes along.
+    for (kind, is_done) in [("todo", false), ("done", true)] {
+        let mut data = batch();
+        data.issues.clear();
+        data.statuses[0].kind = kind.into();
+        b.store.import(&owner_ctx(), data).unwrap();
+        let issue = b.store.view_issue("TST-20").unwrap();
+        assert_eq!(issue.finished_at.is_some(), is_done, "{kind}");
+    }
 }
 
 #[test]
@@ -1222,6 +1231,31 @@ fn a_claim_stops_an_import_from_finishing_work() {
     let v = b.store.view_issue(ID).unwrap();
     assert!(
         v.finished_at.is_none() && v.claim.is_some() && r.warnings.iter().any(|w| w.contains(ID)),
+        "{r:?}"
+    );
+    // The same when only the status that it stands in is a finished one there.
+    let doing = |kind: &str| {
+        let mut d = batch();
+        d.statuses.push(StatusIn {
+            theirs: "doing".into(),
+            team: "t".into(),
+            kind: kind.into(),
+            name: "Doing there".into(),
+            position: 5,
+        });
+        d
+    };
+    let b = Bench::empty();
+    b.store.import(&owner_ctx(), doing("progress")).unwrap();
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
+    assert_eq!(b.store.view_issue(ID).unwrap().status, "Doing there");
+    let r = b.store.import(&owner_ctx(), doing("done")).unwrap();
+    let v = b.store.view_issue(ID).unwrap();
+    assert!(
+        v.finished_at.is_none()
+            && v.status_kind == "progress"
+            && r.warnings.iter().any(|w| w.contains(ID)),
         "{r:?}"
     );
 }

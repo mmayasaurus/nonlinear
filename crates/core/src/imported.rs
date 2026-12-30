@@ -480,6 +480,18 @@ impl Copying<'_> {
             if kind == "issue" && self.claimed(*id)? {
                 return Ok(None);
             }
+            // Its kind decides whether the work in it is finished, so it waits for that work too.
+            if kind == "status" {
+                let held = self.tx.conn.query_row(
+                    "SELECT i.id FROM issues i JOIN claims c ON c.issue_id=i.id AND c.ended_at IS NULL
+                     WHERE i.status_id=?1 LIMIT 1",
+                    [id], |r| r.get(0)).optional()?;
+                if let Some(issue) = held
+                    && self.claimed(issue)?
+                {
+                    return Ok(None);
+                }
+            }
             if self.changed_here(kind, *id, *since)? {
                 let what = match kind {
                     "issue" => issues::issue_name(self.tx.conn, *id)?,
@@ -879,11 +891,18 @@ impl Copying<'_> {
                     "The local status stays as it is. The imported status {id:?} has its own place. Check the team's statuses."
                 ));
             }
-            Ok(self.tx.conn
+            let id = self.tx.conn
                 .query_row("INSERT INTO statuses(id,team_id,name,kind,position) VALUES(?1,?2,?3,?4,?5)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,position=excluded.position,hidden=0 RETURNING id", params![old, team, chosen, s.kind, s.position], |r| {
                     r.get(0)
-                })?)
+                })?;
+            // The lists go by when an issue was finished. The issues themselves needn't come again.
+            self.tx.conn.execute(
+                "UPDATE issues SET finished_at=iif(?2,updated_at,NULL)
+                 WHERE status_id=?1 AND (finished_at IS NULL)=?2",
+                (id, teams::finishes(&s.kind)),
+            )?;
+            Ok(id)
         })?;
         Ok(id.map(|_| team))
     }
