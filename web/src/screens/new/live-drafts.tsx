@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useAllDrafts, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Store } from '../../store/store.ts'
 import { copyLater } from '../copying.ts'
-import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
-import { useAddress, useGo } from '../shell/router.tsx'
+import { useIsBuilt } from '../shell/around.ts'
+import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useHowFar, useIsStarting } from '../welcome/how-far.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
@@ -18,7 +18,6 @@ export function LiveDrafts() {
   const its = useNewIssues()
   const now = useSyncExternalStore(its.subscribe, its.now)
   const go = useGo()
-  const { step } = useAddress()
   const isBuilt = useIsBuilt()
   const store = useStore()
   const isStarting = useIsStarting()
@@ -26,12 +25,6 @@ export function LiveDrafts() {
   const welcome = isStarting ? howFar : 'over'
   // In a backup copy that is only looked into, no screen lets anybody go on writing.
   const isStill = typeof basics.copy === 'object' && 'backup' in basics.copy
-  useScreenKeys(() => 'page', (does) => {
-    if (does !== 'back') return false
-    if (step === 0) go.to('/')
-    else go.back()
-    return true
-  })
 
   const things = keptThings(all).filter((thing) => !isLeftOut(thing, now.creating, now.unsure))
   const gone = useGone(things.flatMap(({ about }) => (isIssue(about) ? [about] : [])))

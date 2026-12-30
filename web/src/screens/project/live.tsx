@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import type { NewProject as NewProjectOf } from '../../wire/NewProject.ts'
 import { ProjectBrain } from '../brain/live.tsx'
 import { useToday } from '../brain/today.ts'
 import { ProjectIssues } from '../issues/screen.tsx'
@@ -10,6 +12,7 @@ import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
 import { useWords } from '../shell/router.tsx'
 import type { ScreenProps } from '../shell/screen.ts'
+import { addEach, useAdding } from './adding.ts'
 import { ProjectNew } from './new.tsx'
 import { ProjectPlace, TrashingProject } from './place.tsx'
 import { ProjectSettings } from './settings.tsx'
@@ -49,8 +52,16 @@ export function SettingsOfProject({ project }: ScreenProps) {
 
 /** Over whatever screen was there. */
 export function NewProject({ close }: ScreenProps) {
+  const isGone = useRef(false)
+  useEffect(() => {
+    isGone.current = false
+    return () => {
+      isGone.current = true
+    }
+  }, [])
   const store = useStore()
-  const { crew, teams } = useBasics()
+  const { crew, teams, projects } = useBasics()
+  const adding = useAdding()
   const off = useNotNow()
   const [asked] = useWords('team')
   const shown = useTeamShown()
@@ -81,5 +92,18 @@ export function NewProject({ close }: ScreenProps) {
   }
   // Not what the window has: that can be from before the answer.
   const isThere = async (id: number) => (await store.call({ window: 'basics' })).projects.some((one) => one.id === id)
-  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} />
+  const has = projects.filter((one) => one.team === team).map(({ name }) => name)
+  const onAddEach = async (all: readonly NewProjectOf[]) => {
+    let added: number
+    try {
+      added = await addEach(store, team, all)
+    } catch (why) {
+      // The small window says it, if it is still there. The list stays among the drafts, because
+      // this goes on being a no.
+      if (isGone.current) toast({ text: 'Not all projects were added.', note: `${why instanceof Error ? why.message : String(why)} The list is still in “Add a project”.`, wrong: true, stays: true })
+      throw why
+    }
+    toast({ text: added === 0 ? 'All of them were there already.' : `${String(added)} ${added === 1 ? 'project was' : 'projects were'} added.` })
+  }
+  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} has={has} onAddEach={onAddEach} adding={adding} />
 }

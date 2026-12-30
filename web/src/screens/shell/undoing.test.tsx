@@ -20,10 +20,10 @@ vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
   useWhichData: () => data,
-  useAnswer: () => past,
   useUnsaved: () => [],
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-b', portrait: 'sheep-brown' }] }),
 }))
+vi.mock('../find/look.ts', () => ({ useLook: () => past }))
 interface Message { text: string; note?: string; action?: { name: string; onPress: () => void } }
 const said: Message[] = []
 vi.mock('../../parts/toast.tsx', () => ({ toast: (one: Message) => {
@@ -239,7 +239,7 @@ test('“Do it again” that is asked about first is the last change of this win
     for (const { yes } of waiting.splice(0)) yes({ events: [event], message, needs_account: [] })
   }
   // Nothing of an undo is in it yet.
-  past = { data: 0, answer: [72, 71].map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null })) }
+  past = { data: 0, answer: { lines: [72, 71].map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null })), looked_to: null } }
   let last: LastOne | undefined
   function Screen() {
     const [step, setStep] = useState(0)

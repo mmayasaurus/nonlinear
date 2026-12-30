@@ -24,10 +24,11 @@ export interface Last extends LastChange {
   text?: string | undefined
 }
 
-/** What of the owner's history is here, the newest first. `isAll`: there is no more. */
+/** What of the owner's history is here, the newest first. `lookedTo`: nothing older than this event
+    was looked at. `null`: there is nothing older. */
 export interface Here {
   lines: readonly HistoryLine[]
-  isAll: boolean
+  lookedTo: number | null
 }
 
 // What was taken back, and the taking back itself, are over: else there would only ever be a way
@@ -56,10 +57,11 @@ const none: ReadonlySet<number> = new Set()
     one of the owner's in the history. `mine`: the last one last. `needsMore`: the lines don't go
     back far enough to be sure. `going`: events that are being taken back, or were just now. The
     history doesn't know yet, and the next ⌘Z can come before it does. */
-export function decide(mine: readonly Made[], { lines: all, isAll }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
-  const [newest, oldest] = [all[0]?.event ?? 0, all.at(-1)?.event ?? 0]
-  // All of a call goes back together.
-  const steps = new Set(all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : [])))
+export function decide(mine: readonly Made[], { lines: all, lookedTo }: Here, going: ReadonlySet<number> = none): { last: Last | null; needsMore: boolean } {
+  const newest = all[0]?.event ?? 0
+  // All of a call goes back together. A step has the number of its first event, and that one can be
+  // further back than these lines go.
+  const steps = new Set([...going, ...all.flatMap(({ event, step }) => (going.has(event) && step !== null ? [step] : []))])
   const lines = all.filter(({ event, step }) => !going.has(event) && (step === null || !steps.has(step)))
   for (const { event, issues, text } of mine.toReversed()) {
     if (going.has(event)) continue
@@ -68,10 +70,10 @@ export function decide(mine: readonly Made[], { lines: all, isAll }: Here, going
     const line = its && lines.find((one) => (one === its || (one.step !== null && one.step === its.step)) && canGoFromHere(one))
     if (line) return { last: { ...inWords(line), event, ...of }, needsMore: false }
     // It is on its way into the history, or further back than what is here.
-    const isFurther = !isAll && event < oldest
+    const isFurther = lookedTo !== null && event < lookedTo
     if (event > newest || isFurther) return { last: { event, words: `${issues.length > 0 ? few(issues) : (text?.replace(/\.$/, '') ?? 'A change')}${isFurther ? '' : ', just now'}`, ...of }, needsMore: isFurther }
   }
   const line = lines.find(canGo)
-  if (!line) return { last: null, needsMore: !isAll }
+  if (!line) return { last: null, needsMore: lookedTo !== null }
   return { last: { ...inWords(line), others: line.together, issues: line.issue === null ? [] : [line.issue], isMine: false }, needsMore: false }
 }

@@ -152,6 +152,33 @@ Read these before you change anything. The project owner is "the owner".
   `0002_chats.sql` itself. Nobody has a database yet that was made with an older
   one. From the first release on, each change is a new file.
 
+## Finding your work
+
+From the day that the owner opens the finished app for the first time, the work on Nonlinear is in
+Nonlinear. The commands are in [the guide for agents](docs/guide/for-agents.md). What is different here:
+
+- If the owner asks whether Nonlinear is ready for the first real use, look at two things: the finished
+  app is in Applications, and `FROZEN` in `crates/core/src/shape.rs` has a line for each table file.
+  Without the second, a later version refuses their work. Then the answer is no.
+- Sign on in the worktree that you work in, then `non next`. Somebody's work that needs a check
+  stands first there. Take that before anything new.
+- **The issue says how far a task is, and the plan that it names says how it is done.** Put the
+  ID of the issue into the name of the branch.
+- If the brief says "The owner decides first", don't begin without an answer. If nobody has asked
+  yet, `NONLINEAR_AGENT=NAME scripts/bring-plans.py --do --in-turn` does. Run that too when an issue is
+  done, or a plan changed: it asks what is next, and brings new tasks along.
+- Only the owner adds projects. `scripts/bring-plans.py --projects | pbcopy` puts the list of them on
+  the clipboard, and the owner pastes it into "Add a project".
+- **A line under "Done means" that begins with "The owner has" is for the owner alone.** Ask with
+  `non ask`, and prove the line with their answer. Never pass a check over it without one.
+  About new drawings the owner has answered for all of them: they count as approved. Show them, say
+  that in the proof, and go on.
+- Prove each line before you say `non done`. That goes through without, and the next one has to guess.
+- Helpers that your session starts count as the same run as you. If one of them checks your work, it
+  waits for the owner. So the check comes from a session that somebody opened by itself.
+- **The everyday data folder is touched by the app and by `non` alone.** Never open, copy or read it
+  in another way, and point no server and no test at it.
+
 ## Checks to run
 
 ```sh
@@ -193,7 +220,8 @@ everything else in the Linux part `rest`.
 
 Linux has seven Rust parts (`scripts/rust-part.sh`) and eight browser shards. Three jobs run on Macs.
 `mac` builds once for the Rust tests that go by the Mac and the tries in real windows. Either can run
-alone. `app` checks the finished app, if a pull request changes how it is put together or what only a
+alone, and most changes of the page need neither: the tries are for the app, the server and how a page
+gets its key. `app` checks the finished app, if a pull request changes how it is put together or what only a
 release build does; else that waits for the round on `main`. `texts` measures how long the Mac's own
 letters hold a page up.
 GitHub gives five Macs at a time for all pull requests together.
@@ -274,6 +302,33 @@ minutes for each hundred, by how busy the Mac is:
 ```sh
 PROPTEST_CASES=500 cargo test -p nonlinear-core --test walk nothing_said
 ```
+
+**The proof of the window** measures with the finished programs what no test can hold: how soon a
+big board is there, how late a change shows in ten windows, and what a long day and doing nothing
+cost. Run what your change could make worse, on a quiet Mac, and outside a command sandbox. It needs
+a build folder with these four in it:
+
+```sh
+(cd web && npm ci && npm run e2e:build)
+cargo build --release --locked -p nonlinear-server --features pages
+cargo build --release --locked -p non
+CARGO_TARGET_DIR=target/tries cargo test --release --locked -p nonlinear-app --features trial,pages --test tries --no-run
+```
+
+```sh
+cd web
+node scripts/proof/board.ts 5000               # a minute: the board, and carrying a card
+node scripts/proof/start.ts 5000               # a quarter of a minute: the start of the app
+node scripts/proof/windows.ts                  # two minutes: ten windows, with --hidden 20 after 20 minutes
+node scripts/proof/idle.ts                     # ten minutes: what doing nothing costs
+node scripts/proof/screens.ts                  # half a minute: all pages in the widest font and with Tab
+node scripts/proof/day.ts --minutes 20         # a day of ten agents, squeezed. Eight hours without --minutes
+```
+
+`board.ts` and `screens.ts` show nothing. The others open windows of the app on the screen, with a home and data of their own. With
+`--browser` the long day takes the browser of the tests instead. Its own processes grew to 2 GB in a
+squeezed day, and those of the app didn't, so that says nothing about our memory.
+`docs/notes/stage-1b-results.md` has the numbers to compare with.
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.

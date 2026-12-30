@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { tone } from '../src/gallery/samples.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { attach } from './real-parts.ts'
+import { attach, hold } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -201,6 +201,27 @@ const button = (page: Page, name: string | RegExp) => page.getByRole('button', {
 const inMenu = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 
 test.describe('projects', () => {
+  test('a list of projects that is refused after its window was left says so, and the list is still there', async ({ nonlinear, openWindow }) => {
+    const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
+    const add = page.getByRole('link', { name: 'Add a project' })
+    await add.click()
+    await page.getByRole('textbox', { name: 'Name', exact: true }).evaluate((field) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'Alpha\nBeta\nGamma')
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    const second = await hold(page, '"name":"Beta"')
+    await page.getByRole('button', { name: 'Add 3 projects' }).click()
+    await second.isHeld()
+    await page.keyboard.press('Meta+[')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    second.go('no')
+    await expect(page.getByText('Not all projects were added.')).toBeVisible()
+    await add.click()
+    await page.getByRole('button', { name: 'Add 2 projects' }).click()
+    await expect.poll(async () => (await basics(nonlinear)).projects.map(({ name }) => name).sort()).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
   test('the first one is made by keys, a second at the plus, and closing keeps what was begun', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/mine', mayComplain: true })
     await page.getByRole('link', { name: 'Add a project' }).click()

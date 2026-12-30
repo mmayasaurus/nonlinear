@@ -11,6 +11,7 @@ use crate::edit_forms::{Side, fits};
 use crate::issues::{self, one_line};
 use crate::sizes::{self, SHORTER, at_most};
 use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What, projects, search, teams};
+use ImportEffect::{KeptHere, Notice, Omitted};
 
 pub const LINEAR: &str = "linear";
 pub const IMPORT_LINE: usize = sizes::LINE;
@@ -212,6 +213,17 @@ pub struct ImportNote {
     pub why: String,
     /// The record failed, as opposed to just a field being left out.
     pub left_out: bool,
+    #[serde(default)]
+    pub effect: ImportEffect,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImportEffect {
+    #[default]
+    Notice,
+    Omitted,
+    /// A local change or claim kept the incoming change from being applied.
+    KeptHere,
 }
 
 #[derive(Serialize)]
@@ -481,11 +493,15 @@ struct Copying<'a> {
     remembered: std::cell::Cell<bool>,
     affected: std::cell::RefCell<BTreeSet<i64>>,
     /// What stays as it is here, in words.
-    stays: std::cell::RefCell<Vec<String>>,
+    stays: std::cell::RefCell<Vec<(ImportEffect, String)>>,
     notes: std::cell::RefCell<Vec<ImportNote>>,
 }
 
 impl Copying<'_> {
+    fn warn(&self, effect: ImportEffect, why: String) {
+        self.stays.borrow_mut().push((effect, why));
+    }
+
     // Some checks need the new row in place. Roll back just this record on
     // bad input, including its search entries, old ties and source mapping.
     fn record<T: Default>(
@@ -506,20 +522,21 @@ impl Copying<'_> {
             Err(CoreError::Invalid(why)) => {
                 let mut lines = self.stays.borrow_mut();
                 lines.truncate(warnings);
-                lines.push(format!(
-                    "The {kind} was left out. {}",
-                    at_record(kind, id, &why)
+                lines.push((
+                    Omitted,
+                    format!("The {kind} was left out. {}", at_record(kind, id, &why)),
                 ));
                 (T::default(), Some(why))
             }
             Err(e) => return Err(e),
         };
-        for why in &self.stays.borrow()[warnings..] {
+        for (effect, why) in &self.stays.borrow()[warnings..] {
             self.notes.borrow_mut().push(ImportNote {
                 kind: kind.into(),
                 theirs: id.into(),
                 why: refusal.as_ref().unwrap_or(why).clone(),
                 left_out: refusal.is_some(),
+                effect: *effect,
             });
         }
         Ok(value)
@@ -634,7 +651,7 @@ impl Copying<'_> {
                     "issue" => issues::issue_name(self.tx.conn, *id)?,
                     _ => format!("The {kind} number {id}"),
                 };
-                self.stays.borrow_mut().push(format!(
+                self.warn(KeptHere, format!(
                     "{what} was changed here since it was copied, and there too. It stays as it is here."
                 ));
                 return Ok(None);
@@ -671,20 +688,27 @@ impl Copying<'_> {
         saved.is_some()
     }
 
-    fn claimed(&self, id: i64) -> Result<bool, CoreError> {
+    fn claim_warning(&self, id: i64) -> Result<Option<String>, CoreError> {
         if crate::claims::holder(self.tx.conn, id)?.is_none() {
-            return Ok(false);
+            return Ok(None);
         }
-        self.stays.borrow_mut().push(format!(
+        Ok(Some(format!(
             "{} has a claim. Try again when the work is done.",
             issues::issue_name(self.tx.conn, id)?
-        ));
+        )))
+    }
+
+    fn claimed(&self, id: i64) -> Result<bool, CoreError> {
+        let Some(why) = self.claim_warning(id)? else {
+            return Ok(false);
+        };
+        self.warn(KeptHere, why);
         Ok(true)
     }
 
     /// Nothing is left out without a line. The ID is quoted, as in a refusal.
     fn stays_away(&self, kind: &str, theirs: &str) {
-        self.stays.borrow_mut().push(left_behind(kind, theirs));
+        self.warn(KeptHere, left_behind(kind, theirs));
     }
 
     // A temporary absence must not be recorded as a permanent removal.
@@ -914,7 +938,7 @@ impl Store {
                         copy.file(self.dir(), file, checked)
                     })?);
                 }
-                result.warnings = copy.stays.into_inner();
+                result.warnings = copy.stays.into_inner().into_iter().map(|(_, why)| why).collect();
                 result.notes = copy.notes.into_inner();
                 if result.changed > 0 || copy.remembered.get() {
                     let issues = copy.affected.into_inner();
@@ -1021,7 +1045,7 @@ impl Copying<'_> {
             let chosen = self.free_name(team, &name, old)?;
             if protected || chosen != name {
                 let id = crate::given_back(&search::one_line(&s.theirs));
-                self.stays.borrow_mut().push(format!(
+                self.warn(Notice, format!(
                     "The local status stays as it is. The imported status {id:?} has its own place. Check the team's statuses."
                 ));
             }
@@ -1123,7 +1147,7 @@ impl Copying<'_> {
                             pick_one = false;
                         }
                         let id = crate::given_back(&search::one_line(&l.theirs));
-                        self.stays.borrow_mut().push(format!(
+                        self.warn(Omitted, format!(
                             "Label {id:?} was kept without limiting its group to one label. Something here already has more than one label of that group."
                         ));
                     }
@@ -1131,7 +1155,7 @@ impl Copying<'_> {
                 let chosen = self.free_label_name(team, final_group.as_deref(), name, old)?;
                 if chosen != name {
                     let id = crate::given_back(&search::one_line(&l.theirs));
-                    self.stays.borrow_mut().push(format!(
+                    self.warn(Notice, format!(
                         "Another label already has that name. The imported label {id:?} got its own name. Check the team's labels."
                     ));
                 }
@@ -1304,12 +1328,13 @@ impl Copying<'_> {
     ) -> Result<Option<i64>, CoreError> {
         use crate::labels::{Labels, On, put_on, those_that_show};
         // An unchanged record still needs its report, without another warning or write.
-        let note = |why| {
+        let note = |effect, why| {
             self.notes.borrow_mut().push(ImportNote {
                 kind: kind.into(),
                 theirs: theirs.into(),
                 why,
                 left_out: false,
+                effect,
             })
         };
         // Permanent removals never wait for a restore.
@@ -1319,7 +1344,7 @@ impl Copying<'_> {
             .chain(labels.iter().map(|l| ("label", l.as_str())))
         {
             if self.was_removed(what, id)? {
-                note(left_behind(what, id));
+                note(KeptHere, left_behind(what, id));
             }
         }
         let conn = self.tx.conn;
@@ -1344,34 +1369,49 @@ impl Copying<'_> {
             }
         }
         // An agent has it. Everything goes on waiting until the issue is free.
-        if kind == "issue" && crate::claims::holder(conn, id)?.is_some() {
+        if kind == "issue"
+            && let Some(why) = self.claim_warning(id)?
+        {
+            note(KeptHere, why);
             return Ok(None);
         }
         // An issue that somebody edited here is left as it is. An area then waits on, at the
         // price of a few reads on each repeat.
         const CHANGED: &str = "that was changed here since it was copied";
         let is_decided = |this: &str| self.decided_here(kind, id, event, this);
-        let left_out = |what: String, why: &str| -> Result<(), CoreError> {
-            let there = match kind {
-                "issue" => issues::issue_name(conn, id)?,
-                _ => format!("{kind} number {id}"),
-            };
-            self.stays.borrow_mut().push(format!(
+        let left_out =
+            |effect, what: String, why: &str| -> Result<(), CoreError> {
+                let there = match kind {
+                    "issue" => issues::issue_name(conn, id)?,
+                    _ => format!("{kind} number {id}"),
+                };
+                self.warn(effect, format!(
                 "{what} is back from the trash, but it wasn't added to {there}, because {why}. \
                  Add it by hand if it belongs there."
             ));
-            Ok(())
-        };
+                Ok(())
+            };
         let mut missing: Missing = serde_json::from_str(&parts)?;
         let mut changed = false;
         if missing.area
             && let Some(area) = area
             && let Some(spelling) = issues::inside_spelling(conn, team, area)?
-            && !is_decided("issue.area")?
         {
-            conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
-            missing.area = false;
-            changed = true;
+            if is_decided("issue.area")? {
+                note(
+                    KeptHere,
+                    format!(
+                        "{} was changed here. Its area stays as it is.",
+                        issues::issue_name(conn, id)?
+                    ),
+                );
+            } else {
+                conn.execute("UPDATE issues SET area=?1 WHERE id=?2", (&spelling, id))?;
+                missing.area = false;
+                changed = true;
+            }
+        } else if missing.area {
+            note(Omitted, missing_area(theirs));
         }
         // Only the trash gives a missing link another try. A project may
         // have left the team, or the owner may have filled the group.
@@ -1395,7 +1435,7 @@ impl Copying<'_> {
             if is_in_it {
                 // The owner has put it there meanwhile.
             } else if is_decided("issue.project")? {
-                left_out(what, CHANGED)?;
+                left_out(KeptHere, what, CHANGED)?;
             } else {
                 match projects::in_this_team(conn, project, Some(team), "this issue") {
                     Ok(()) => {
@@ -1403,7 +1443,7 @@ impl Copying<'_> {
                         changed = true;
                     }
                     Err(CoreError::NotFound(_)) => {
-                        left_out(what, "it isn't a project of that team any more")?;
+                        left_out(Omitted, what, "it isn't a project of that team any more")?;
                     }
                     Err(e) => return Err(e),
                 }
@@ -1429,7 +1469,7 @@ impl Copying<'_> {
                     continue;
                 }
                 if is_decided {
-                    left_out(format!("Label number {label}"), CHANGED)?;
+                    left_out(KeptHere, format!("Label number {label}"), CHANGED)?;
                     continue;
                 }
                 let group = labels.group_of(label).map(nonlinear_wire::name_key);
@@ -1440,6 +1480,7 @@ impl Copying<'_> {
                     .any(|l| l.key.0 == group && labels.one_at_most(&l.key));
                 if is_taken || !fits.contains(&label) {
                     left_out(
+                        Omitted,
                         format!("Label number {label}"),
                         "another label of its group has the place",
                     )?;
@@ -1449,14 +1490,11 @@ impl Copying<'_> {
                 changed = true;
             }
         }
-        if missing.area {
-            note(missing_area(theirs));
-        }
         if let Some(id) = missing.project {
-            note(in_trash("project", id));
+            note(Omitted, in_trash("project", id));
         }
         for &id in &missing.labels {
-            note(in_trash("label", id));
+            note(Omitted, in_trash("label", id));
         }
         if changed || settled {
             self.remembered.set(true);
@@ -1520,7 +1558,7 @@ impl Copying<'_> {
                     .query_row((self.source, kind, theirs, id), |r| r.get::<_, bool>(0))?
                 {
                     missing.labels.push(id);
-                    self.stays.borrow_mut().push(in_trash("label", id));
+                    self.warn(Omitted, in_trash("label", id));
                     continue;
                 }
                 let key = crate::label_names::label_key(group.as_deref(), &name);
@@ -1537,7 +1575,7 @@ impl Copying<'_> {
             ids.retain(|&id| {
                 let group = rules.group_of(id).map(nonlinear_wire::name_key);
                 if group.is_some_and(|key| reserved.contains(&key)) {
-                    self.stays.borrow_mut().push(format!(
+                    self.warn(Omitted, format!(
                         "Label number {id} was left out. Another label in this group is in the trash and still has its place."
                     ));
                     return false;
@@ -1556,9 +1594,10 @@ impl Copying<'_> {
     fn remember_removal(&self, kind: &str, theirs: &str) -> Result<(), CoreError> {
         if crate::emptying::has_copy(self.tx.conn, self.source, kind, theirs)? {
             let id = crate::given_back(&search::one_line(theirs));
-            self.stays.borrow_mut().push(format!(
-                "The {kind} {id:?} stays here. Its new team was removed for good."
-            ));
+            self.warn(
+                KeptHere,
+                format!("The {kind} {id:?} stays here. Its new team was removed for good."),
+            );
             return Ok(());
         }
         crate::emptying::forget_raw(
@@ -1642,7 +1681,7 @@ impl Copying<'_> {
                 |r| r.get(0),
             )?;
             if left > 0 {
-                self.stays.borrow_mut().push(format!(
+                self.warn(Notice, format!(
                     "Project {id} still has {left} issues from teams that left. Check their projects."
                 ));
             }
@@ -1689,7 +1728,7 @@ impl Copying<'_> {
                 spelling = issues::inside_spelling(self.tx.conn, team, area)?;
                 if spelling.is_none() {
                     missing.area = true;
-                    self.stays.borrow_mut().push(missing_area(&i.theirs));
+                    self.warn(Omitted, missing_area(&i.theirs));
                 }
                 spelling.as_deref()
             } else {
@@ -1716,7 +1755,7 @@ impl Copying<'_> {
                                 project = Some(id);
                             } else {
                                 missing.project = Some(id);
-                                self.stays.borrow_mut().push(why);
+                                self.warn(Omitted, why);
                             }
                         }
                         Err(e) => return Err(e),
@@ -1935,10 +1974,13 @@ impl Copying<'_> {
         };
         // The first parent pass can come after somebody set a parent here.
         if self.changed_here("parent", id, 0)? {
-            self.stays.borrow_mut().push(format!(
-                "{} was changed here. Its parent stays as it is.",
-                issues::issue_name(self.tx.conn, id)?
-            ));
+            self.warn(
+                KeptHere,
+                format!(
+                    "{} was changed here. Its parent stays as it is.",
+                    issues::issue_name(self.tx.conn, id)?
+                ),
+            );
             return Ok(false);
         }
         let saved = self.save("parent", &pair.child, Some(team), pair, |_| {
@@ -2098,9 +2140,10 @@ impl Copying<'_> {
         let after = h.after.as_deref().map(&mut cut);
         if shortened {
             let id = crate::given_back(&search::one_line(&h.theirs));
-            self.stays.borrow_mut().push(format!(
-                "History entry {id:?} was shortened. See the original for the rest."
-            ));
+            self.warn(
+                Notice,
+                format!("History entry {id:?} was shortened. See the original for the rest."),
+            );
         }
         let saved = self.save("history", &key, Some(team), h, |_| {
             Ok(self.tx.conn.prepare_cached(

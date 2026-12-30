@@ -17,9 +17,9 @@ use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
-use crate::undo_rules::{Verdict, why_not_in_history};
+use crate::undo_rules::{Verdict, goes_back, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{Actor, CoreError, Ctx, Field, HistoryBy, HistoryLine, Ms, Store};
+use crate::{Actor, CanGoBack, CoreError, Ctx, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -84,7 +84,8 @@ impl Store {
         })
     }
 
-    /// The history of one issue or all of it, newest first, leaving out draft saves.
+    /// The history of one issue or all of it, newest first. It leaves out draft saves, and that
+    /// somebody looked at the Inbox: a window notes that by itself, and nobody chose it.
     /// `before` is the number of an event. Only earlier lines are given.
     pub fn history(
         &self,
@@ -105,6 +106,16 @@ impl Store {
     ) -> Result<Vec<HistoryLine>, CoreError> {
         self.history_at(issue, before, limit, by)
             .map(|(lines, _)| lines)
+    }
+
+    /// What of the owner's changes can still be taken back, and the newest event in the same
+    /// snapshot.
+    pub fn can_go_back(&self, limit: u32) -> Result<(CanGoBack, crate::Newest), CoreError> {
+        at_once(limit as usize, "lines of the history")?;
+        self.read(|conn| {
+            let found = can_go_back(conn, limit as usize)?;
+            Ok((found, crate::changes::newest(conn)?))
+        })
     }
 
     /// The newest event in the same snapshot, even for the history of just one issue.
@@ -230,6 +241,74 @@ impl Store {
     }
 }
 
+/// The local events that have a line. Nobody chose the others: a window saves them by itself.
+const SHOWN: &str = "events.kind <> 'draft.set'
+    AND NOT (events.kind='note' AND events.op IS 'keep_state')
+    AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0))
+    AND NOT (kind='issue.outside' AND before=after
+        AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))";
+
+/// Who, what, from what and to what, and whether it can have words from outside, of a local event.
+/// Even after undo clears the warning, later lines can quote the old words. The first text of the
+/// edit can precede its warning in the same step.
+const LOCAL: &str = "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
+    SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+    AND m.kind='issue.outside' AND m.step <= events.id)";
+
+/// So many lines of the owner's are looked at to find what goes back.
+const LOOKED_AT: usize = 1000;
+
+/// Whoever only answers and claims has many lines, and none of them goes back: they are left out by
+/// their call, before anything else is looked up.
+fn can_go_back(conn: &Connection, limit: usize) -> Result<CanGoBack, CoreError> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT id, step, op FROM events
+         WHERE actor <> 'system' AND (actor = 'owner') = 1 AND {SHOWN} ORDER BY id DESC"
+    ))?;
+    let mut rows = statement.query([])?;
+    let (mut looked_at, mut last) = (0, None);
+    let mut looked_to = None;
+    // All of a call goes back together, so its lines stay together too.
+    let mut steps: HashMap<i64, bool> = HashMap::new();
+    let mut shown: Vec<i64> = Vec::new();
+    while let Some(row) = rows.next()? {
+        if shown.len() >= limit || looked_at == LOOKED_AT {
+            looked_to = last;
+            break;
+        }
+        let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(1)?);
+        looked_at += 1;
+        last = Some(event);
+        let op = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+        let goes = match step
+            .filter(|_| goes_back(&op))
+            .map(|step| (step, steps.entry(step)))
+        {
+            None => false,
+            Some((_, Entry::Occupied(known))) => *known.get(),
+            Some((step, Entry::Vacant(new))) => {
+                let verdict = Verdict::of(conn, step)?;
+                let is_offered =
+                    |(event, _): &(i64, _)| why_not_in_history(Some(&verdict), *event).is_none();
+                // The window that filed an issue can take that back, though no line offers it.
+                let is_filing = matches!(op.as_str(), "create_issue" | "create_many");
+                *new.insert(
+                    is_filing && verdict.undone_by.is_none() || verdict.ways.iter().any(is_offered),
+                )
+            }
+        };
+        if goes || shown.is_empty() {
+            shown.push(event);
+        }
+    }
+    let sql = format!(
+        "{} AND events.id IN (SELECT value FROM json_each(?1)) ORDER BY events.id DESC",
+        history_select("events", "events.id")
+    );
+    let lines = lines(conn, &sql, [json!(shown).to_string()], false)?;
+    Ok(CanGoBack { lines, looked_to })
+}
+
 // Both ways of reading a line leave out the same private and removed words.
 fn history_select(table: &str, event: &str) -> String {
     let past = table == "imported_history";
@@ -238,8 +317,6 @@ fn history_select(table: &str, event: &str) -> String {
     } else {
         table
     };
-    // Even after undo clears the warning, later lines can quote the old words.
-    // The first text of the edit can precede its warning in the same step.
     let (columns, step, undoes, visible) = if past {
         (
             "who,what,before,after,imported_history.outside",
@@ -248,17 +325,7 @@ fn history_select(table: &str, event: &str) -> String {
             "imported_history.emptied_at IS NULL",
         )
     } else {
-        (
-            "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
-                SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
-                AND m.kind='issue.outside' AND m.step <= events.id)",
-            "step",
-            "undoes",
-            "events.kind <> 'draft.set'
-             AND NOT (events.kind='note' AND events.op IS 'keep_state')
-             AND NOT (kind='issue.outside' AND before=after
-                AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
-        )
+        (LOCAL, "step", "undoes", SHOWN)
     };
     format!(
         "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}

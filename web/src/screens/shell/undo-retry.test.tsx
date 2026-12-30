@@ -34,12 +34,12 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.close()
   vi.unstubAllGlobals()
 })
-const history = { window: { history: { issue: null, before: null, limit: 20, by: 'owner' } } } as const
+const history = { window: { can_go_back: { limit: 20 } } } as const
 
 /** A window in which one change was made and saved: `older`. No test may lose that one. */
 async function opened(older: number) {
   const server = new Listed(['TST-1', 'TST-2'].map((id) => row(id, { title: `The issue ${id}` })))
-  server.answers['history'] = () => [{ event: older, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null }]
+  server.answers['can_go_back'] = () => ({ lines: [{ event: older, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null }], looked_to: null })
   server.answers['undo'] = () => ({ events: [], message: 'Taken back.', needs_account: [] })
   const store = new Store(server, { first: 5, longest: 10 })
   stores.push(store)

@@ -199,7 +199,8 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           <Lead icon={first?.icon ?? icon} size={15} />
           {/* What VoiceOver reads out as the value. Our own words, not those of the lines. */}
           <SelectValue className="picker-words">
-            {() => <AnyWords>{words()}</AnyWords>}
+            {/* As long as nothing is chosen, some say their own name. VoiceOver has read that already. */}
+            {() => (words() === label ? <span aria-hidden="true"><AnyWords>{label}</AnyWords></span> : <AnyWords>{words()}</AnyWords>)}
           </SelectValue>
           {(props.caret ?? look === 'field') && (
             <span className="picker-caret">

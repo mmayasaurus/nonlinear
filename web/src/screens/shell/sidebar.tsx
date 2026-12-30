@@ -1,11 +1,11 @@
-import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { createElement, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
 import { Logo, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { Button } from '../../parts/button.tsx'
-import { restKeys } from '../../parts/hanging.ts'
+import { Button, MayBeOff } from '../../parts/button.tsx'
+import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -40,6 +40,35 @@ export function useSmallWindow(): boolean {
   return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
 }
 
+export type SideFold = [folded: boolean, setFolded: (folded: boolean) => void]
+
+function SideHeading({ id, name, count, fold: [folded, setFolded], returnTo }: {
+  id?: string
+  name: string
+  count: number
+  fold: SideFold
+  returnTo?: ReturnTo | undefined
+}) {
+  const heading = useGoesAway<HTMLHeadingElement>(returnTo)
+  const number = useId()
+  return (
+    <h2 ref={heading} id={id} className="side-label">
+      <MayBeOff
+        className="side-fold"
+        again
+        aria-expanded={!folded}
+        aria-describedby={number}
+        onPress={() => { setFolded(!folded) }}
+      >
+        {name}
+        <Icon name="chevron" size={13} />
+        {folded && <span className="side-count" aria-hidden="true">{count}</span>}
+      </MayBeOff>
+      <span id={number} hidden>{count} {folded ? 'hidden' : 'shown'}</span>
+    </h2>
+  )
+}
+
 export interface SidebarProps {
   /** The screens that are built. */
   built: readonly Built[]
@@ -49,6 +78,7 @@ export interface SidebarProps {
   onTeam: (prefix: string) => void
   /** The projects of that team. */
   projects: readonly ProjectView[]
+  projectFold: SideFold
   /** Every issue that the window has, for the numbers beside a team. */
   rows: readonly IssueRow[]
   /** The line of the screen that is shown, and its project if it is about one. */
@@ -66,9 +96,11 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, projectFold, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
+  const [folded] = projectFold
+  const shown = folded ? projects.filter(({ id }) => id === here?.project) : projects
   // Where the projects will be, as long as the team has none.
   const firstProject = team !== undefined && projects.length === 0 ? built.find(({ is }) => is === 'new-project') : undefined
   const makesProject = team !== undefined ? built.find(({ is }) => is === 'new-project') : undefined
@@ -116,14 +148,14 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
           {((ofProject && projects.length > 0) || firstProject) && (
             <section className="side-group" aria-labelledby="side-projects">
               <div className="side-label-line">
-                <h2 id="side-projects" className="side-label">Projects</h2>
-                {makesProject && !firstProject && (
+                <SideHeading id="side-projects" name="Projects" fold={projectFold} count={folded ? projects.length - shown.length : projects.length} />
+                {makesProject && (!firstProject || folded) && (
                   <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                     <Icon name="plus" size={15} />
                   </Link>
                 )}
               </div>
-              <ul className="side-group">
+              {(!folded || shown.length > 0) && <ul className="side-group">
                 {firstProject && (
                   <li>
                     <Link className="side-entry" href={addressOf(firstProject.address)}>
@@ -132,7 +164,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
                     </Link>
                   </li>
                 )}
-                {ofProject && projects.map(({ id, name, color }) => (
+                {ofProject && shown.map(({ id, name, color }) => (
                   <li key={id}>
                     <Link
                       className="side-entry side-project"
@@ -144,7 +176,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
                     </Link>
                   </li>
                 ))}
-              </ul>
+              </ul>}
             </section>
           )}
           {onShift}
@@ -345,6 +377,21 @@ export function nextAgentAfter(
   const at = was.findIndex(({ id }) => id === focusedId)
   if (at < 0) return undefined
   return now[Math.min(at, now.length - 1)]?.id
+}
+
+export function ShiftGroup({ agents, fold, isRow, returnTo }: {
+  agents: readonly OnShiftAgent[]
+  fold: SideFold
+  isRow: boolean
+  returnTo: ReturnTo
+}) {
+  return (
+    <>
+      {agents.length > 0 && <SideHeading name="On shift now" fold={fold} count={agents.length} returnTo={returnTo} />}
+      {/* Keep the list mounted when the last agent leaves so it can hand the focus back. */}
+      {!fold[0] && <AgentsOnShift agents={agents} isRow={isRow} returnTo={returnTo} />}
+    </>
+  )
 }
 
 /** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,

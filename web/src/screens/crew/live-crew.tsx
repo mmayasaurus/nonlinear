@@ -44,7 +44,7 @@ type Open =
   | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
 /** Of somebody who is new, until their work is asked for as well. */
-const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }
+const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] }
 
 function useMembers() {
   const { crew } = useBasics()
@@ -175,7 +175,7 @@ export function LiveCrew() {
   )
 }
 
-/** The work of one agent, all of it: the list has only the first twenty lines of each. Who that is,
+/** The work of one agent, all of it: the list has only what each of them does now. Who that is,
     and when they were last heard from, is as the list has it, so the two never disagree. */
 function Beside({ member, onClose }: { member: CrewMember; onClose: () => void }) {
   const { teams } = useBasics()
@@ -301,7 +301,7 @@ interface RetiringProps {
   onClose: () => void
 }
 
-/** Asks for all that the agent has first: the list has only the first twenty lines. */
+/** Asks for all that the agent has first: the list has only what it does now. */
 function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
   const undoing = useUndoing()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: crew.id } } }, byWork)

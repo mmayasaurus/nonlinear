@@ -25,13 +25,14 @@ import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
 import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
+import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
-import { addressOf, agentPage, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { AgentsOnShift, NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
+import { NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
 import './shell.css'
 
@@ -61,7 +62,17 @@ export function Shell(props: ShellProps) {
 }
 
 /** Under these names the window keeps what the owner chose about itself. */
-const prefs = { width: 'shell.sidebar', team: 'shell.team' } as const
+const prefs = { width: 'shell.sidebar', team: 'shell.team', projects: 'shell.projects.folded', shift: 'shell.shift.folded' } as const
+
+function useSideFold(key: string, notNow: string | undefined): SideFold {
+  const [kept, keep] = usePref<boolean>(key, false)
+  // Another window may fold its list while somebody is using this one.
+  const [folded, setFolded] = useState(kept)
+  return [folded, (next) => {
+    setFolded(next)
+    if (notNow === undefined) keep(next)
+  }]
+}
 
 /** Name under which the place before settings is kept on the history entry. */
 const BEFORE_SETTINGS = 'beforeSettings'
@@ -265,8 +276,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (!fromLink) go.to(hit.href)
   }
 
-  // ---- Its width ----
+  // ---- The sidebar ----
 
+  const projectFold = useSideFold(prefs.projects, notNow)
+  const shiftFold = useSideFold(prefs.shift, notNow)
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [keptWidth, keepWidth] = usePref<number>(prefs.width, 0)
@@ -289,6 +302,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
+  /** The last Esc was for something on the page: it closed that, or was pressed in a field. What
+      it closed is gone before the window hears of the key. */
+  const isEscTaken = useRef(false)
   const [open, setOpen] = useState<string>()
   const beforeAlways = useRef<FocusBack>(undefined)
   const isMenuOrList = open !== undefined && always.some(({ name, key }) => name === open && (key === 'command' || key === 'shortcuts'))
@@ -332,6 +348,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       onMenuGuide(event)
     }
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        isEscTaken.current = event.repeat || isInGuide() || document.querySelector('.veil, .pop') !== null ||
+          [event.target, document.activeElement].some((at) => at instanceof Element && at.closest(WRITING) !== null)
+      }
       onGuideKey(event)
     }
     window.addEventListener('nonlinear:guide', onGuide)
@@ -343,6 +363,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
   useOwnKeys({ ...go, newWindow })
+  useListKeys(main)
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
     if (does === 'guide') {
@@ -359,6 +380,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         return false
       }
       leaveSettings()
+      return true
+    }
+    if (does === 'back' && shown.to === 'screen' && !isOver && !isAlone) {
+      const list = isEscTaken.current ? undefined : listOf(shown.screen, shown.at, home)
+      if (list === undefined) return false
+      // As ⌘[ does. In a window that began here there is nothing before it.
+      if ((address.step ?? 0) > 0) go.back()
+      else go.to(list, { instead: true })
       return true
     }
     const piece = always.find(({ key }) => key === does)
@@ -440,6 +469,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             {!isAlone &&
               (isSettings ? (
                 <LiveSettingsSide
+                  shiftFold={shiftFold}
                   offered={offered}
                   team={team}
                   current={shownPath}
@@ -456,8 +486,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   team={team}
                   onTeam={onTeam}
                   projects={basics.projects.filter((one) => one.team === team)}
+                  projectFold={projectFold}
                   rows={rows}
-                  onShift={<LiveOnShift offered={offered} team={team} isSmall={isSmall} returnTo={() => main.current} />}
+                  onShift={<LiveOnShift offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
                   isUsual={chosen === undefined}
@@ -617,6 +648,7 @@ function ForAnIssue({ id, now, gone, onGone, children }: ForAnIssueProps) {
 }
 
 interface LiveSettingsSideProps {
+  shiftFold: SideFold
   offered: readonly Built[]
   team: string | undefined
   current: string
@@ -634,18 +666,17 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
   return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
 }
 
-function LiveOnShift({ offered, team, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team'> & { isSmall: boolean; returnTo: () => HTMLElement | null }) {
+function LiveOnShift({ offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
   return (
     <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
-      <h2 className="side-label">On shift now</h2>
-      <AgentsOnShift agents={agents} isRow={isSmall} returnTo={returnTo} />
+      <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} />
     </section>
   )
 }
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
-function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
@@ -657,7 +688,7 @@ function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isU
       onBack={onBack}
       onChoose={onChoose}
       waiting={waitingHref !== undefined ? { href: waitingHref, useCount: waitingLine?.useCount } : undefined}
-      agents={agents}
+      onShift={{ agents, fold: shiftFold }}
       width={width}
       isUsual={isUsual}
       onWidth={onWidth}

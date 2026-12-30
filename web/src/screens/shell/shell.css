@@ -193,11 +193,40 @@
     padding: 0 10px;
   }
   .side-label {
+    display: flex;
     padding: 0 10px 6px;
     color: var(--mut);
     font-family: var(--font-side);
     font-size: 13px;
     font-weight: 500;
+  }
+
+  .side-fold {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 4px;
+    min-height: 24px;
+    /* The space around the words takes a press too. */
+    margin: 0 -10px -6px;
+    padding: 0 10px 6px;
+    border-radius: 7px;
+    cursor: default;
+
+    &[data-focus-visible],
+    &[data-press-held] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[aria-expanded='true'] .mark {
+      transform: rotate(90deg);
+    }
+    &[aria-expanded='true']:not([data-hovered], [data-focus-visible]) .mark {
+      opacity: 0;
+    }
+    .side-count {
+      margin-left: auto;
+    }
   }
 
   .side-label-line {
@@ -206,6 +235,9 @@
     justify-content: space-between;
     min-height: 24px;
 
+    .side-label {
+      flex: 1;
+    }
     .side-more {
       width: 24px;
       height: 24px;

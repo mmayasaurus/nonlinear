@@ -196,17 +196,24 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     assert_eq!(disk["name"], json!("A disk that isn't there"));
     assert_eq!(disk["state"], json!("away"));
 
-    // Chosen: nothing is copied there yet.
+    // Chosen: the first copy goes there at once.
     let choose =
         json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": second } } });
     assert_eq!(s.window(&choose).status, 200);
+    until("the first copy there", || {
+        !backups(&s)["second"]["last_copy"].is_null()
+    });
     let chosen = backups(&s)["second"].clone();
     assert_eq!(chosen["folder"], json!(second));
     assert_eq!(chosen["state"], json!("same_disk"));
-    assert_eq!(chosen["last_copy"], Value::Null);
     assert_eq!(chosen["why"], Value::Null);
     s.clock.advance(61_000);
-    let made = s.store.back_up().unwrap();
+    // That one may still look at its files, and two at once are refused.
+    let made = std::cell::OnceCell::new();
+    until("the next backup", || {
+        made.get().is_some() || s.store.back_up().is_ok_and(|one| made.set(one).is_ok())
+    });
+    let made = made.get().unwrap();
     assert_eq!(backups(&s)["second"]["last_copy"], json!(made.at));
 
     // Its disk is taken out. When the newest copy there was made is still known.

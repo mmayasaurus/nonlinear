@@ -405,8 +405,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash", "usage", "chats"
+            "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
+            "prefs", "drafts", "trash", "usage", "chats"
         ])
     );
 }
@@ -418,7 +418,7 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
         "has": [], "checks": [], "owns": [], "lately": [],
         "pulls": [{ "repo": "somebody/something", "number": 7, "state": "open", "from_outside": false }],
         "pulls_in_all": 1, "waiting_on_you": 2,
-        "held_by": [["TST-1", "a session"]], "all": 30,
+        "held_by": [["TST-1", "a session"]],
     });
     let crew = json!({ "id": 1, "name": "agent-a", "family": "one", "portrait": null,
                        "strengths": "", "account": "Claude", "teams": ["TST"], "teams_in_trash": [],

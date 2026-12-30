@@ -33,7 +33,7 @@ export type GroupBy =
       first one that it has. */
   | { labels: string | null }
 
-export const sorts = ['hand', 'priority', 'updated', 'created', 'due', 'title', 'in_status'] as const
+export const sorts = ['hand', 'priority', 'updated', 'created', 'oldest', 'due', 'title', 'in_status'] as const
 export type SortBy = (typeof sorts)[number]
 
 /** What a row or a card says beside its title. Flags always show. */

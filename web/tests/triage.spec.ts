@@ -175,7 +175,7 @@ test('it says what was found, by whom and where, and what came from outside stan
   await option(page, /Let me sort the list by age/).click()
   await expect(page.getByText('visitor-a sent this')).toBeVisible()
   await expect(page.locator('.opened-main .outside-mark')).toBeVisible()
-  await expect(button(page, 'Priority Priority')).toBeVisible()
+  await expect(button(page, 'Priority')).toBeVisible()
 })
 
 test('1 takes it, the next one is open at once with the focus on its line, and that is said', async ({ page }) => {

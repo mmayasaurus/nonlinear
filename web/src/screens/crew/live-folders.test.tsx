@@ -257,7 +257,7 @@ test('without the folders page, another answer is offered while the question is 
   if (!closed) throw new Error('The question isn’t there.')
   for (const one of [ask(open), closed]) {
     const html = renderToStaticMarkup(
-      <FolderAsk ask={one} face={null} useSend={() => send} useUnsaved={() => []} returnTo={() => null} isAgain={false} setAgain={vi.fn()} off={undefined} />,
+      <FolderAsk ask={one} face={null} useSend={() => send} useUnsaved={() => []} returnTo={() => null} onTaken={() => undefined} isAgain={false} setAgain={vi.fn()} off={undefined} />,
     )
     expect(html).not.toContain('at any time')
     expect(html).not.toContain('Crew and accounts')

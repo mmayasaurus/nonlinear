@@ -33,6 +33,7 @@ const orderLead: Record<Exclude<SortBy, 'hand'>, string> = {
   priority: 'The most urgent ones come first, so cards keep their places.',
   updated: 'The last changed ones come first, so cards keep their places.',
   created: 'The newest ones come first, so cards keep their places.',
+  oldest: 'The oldest ones come first, so cards keep their places.',
   due: 'What is due soonest comes first, so cards keep their places.',
   title: 'Cards are in order by title, so they keep their places.',
   in_status: 'What has been in its status longest comes first, so cards keep their places.',

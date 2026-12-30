@@ -216,6 +216,17 @@ impl Links {
         let mut edits = Vec::new();
         for link in &parsed.links {
             let url = &link.url;
+            let upload = url.starts_with(UPLOAD);
+            let file = self.files.get(issue).and_then(|m| m.get(url));
+            if upload && file.is_none() {
+                report.record_note(
+                    kind,
+                    id,
+                    "file",
+                    "The file is missing. Check its link in the original text.",
+                    true,
+                );
+            }
             let Some(mut at) = link.address.clone() else {
                 // An autolink in angle brackets needs an absolute address.
                 if text
@@ -238,8 +249,8 @@ impl Links {
                 );
                 continue;
             };
-            let replacement = if url.starts_with(UPLOAD) {
-                if let Some(number) = self.files.get(issue).and_then(|m| m.get(url))
+            let replacement = if upload {
+                if let Some(number) = file
                     && let Some(name) = self.issues.get(issue)
                 {
                     let path = format!("/issue/{name}/file/{number}");
@@ -249,13 +260,6 @@ impl Links {
                         path
                     }
                 } else {
-                    report.record_note(
-                        kind,
-                        id,
-                        "file",
-                        "The file is missing. Check its link in the original text.",
-                        true,
-                    );
                     if link.whole.is_empty() {
                         continue;
                     }

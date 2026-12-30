@@ -3383,6 +3383,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::WaitingOnYou
         | WindowOp::NamedIn { .. }
         | WindowOp::History { .. }
+        | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }

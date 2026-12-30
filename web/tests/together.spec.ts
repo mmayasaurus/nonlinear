@@ -39,7 +39,7 @@ async function closesNew(page: Page, what?: string) {
   await expect(page.getByRole('dialog'), what).toHaveCount(0)
 }
 
-/** The keys that got past everything in the page, where the shortcut "Close, or go back" listens. */
+/** The keys that got past everything in the page, where the shortcut for Esc listens. */
 const hears = (page: Page) =>
   page.evaluate(() => {
     const heard: string[] = []

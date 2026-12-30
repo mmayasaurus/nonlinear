@@ -341,7 +341,10 @@ async fn work(app: Arc<App>, every: Duration) {
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut jobs = Jobs::new(Arc::clone(&app));
     loop {
-        every.tick().await;
+        tokio::select! {
+            _ = every.tick() => {}
+            () = app.live.jobs_wanted.notified() => {}
+        }
         let round = task::spawn_blocking(move || {
             let folder = jobs.round();
             (jobs, folder)

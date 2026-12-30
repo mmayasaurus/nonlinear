@@ -171,6 +171,7 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 crew.iter_mut().for_each(|one| one.on_shift = false);
                 format!("{crew:?} {:?} {:?}", basics.retired, basics.owner_name)
             }
+            Part::Names => rows("SELECT id, name FROM crew ORDER BY id"),
             Part::Prefs => format!("{:?} {}", basics.prefs, b.store.name_folders().unwrap().ask),
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => {

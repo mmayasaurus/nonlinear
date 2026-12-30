@@ -4,6 +4,7 @@ use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -124,6 +125,11 @@ impl Store {
         });
         if used && set.is_ok() {
             self.running.forget_second_look();
+            // Taken out, it says nothing: another window may have chosen one since. One backup too
+            // many does no harm.
+            if folder.is_some() {
+                self.running.wants_second.store(true, Ordering::SeqCst);
+            }
         }
         // Refused, or a repeat of an earlier request: the folder made for it is
         // nobody's. This only takes one that is empty.
@@ -131,6 +137,22 @@ impl Store {
             let _ = fs::remove_dir(own);
         }
         set
+    }
+
+    /// Whether a second folder waits for its first copy. Only a backup that begins ends this, so it
+    /// holds however another one stood when the folder was chosen.
+    pub fn wants_second_copy(&self) -> bool {
+        self.running.wants_second.load(Ordering::SeqCst)
+    }
+
+    /// After a start: the same for a folder that was chosen before it and has no copy yet.
+    pub fn look_for_a_first_copy(&self) -> Result<(), CoreError> {
+        let now = self.now();
+        let copied = self.read(|conn| crate::backup_known::last_second_copy(conn, now))?;
+        if copied.is_none() && self.second_choice()?.folder.is_some() {
+            self.running.wants_second.store(true, Ordering::SeqCst);
+        }
+        Ok(())
     }
 
     /// What is chosen for second copies. The disk of that folder isn't asked

@@ -214,7 +214,7 @@ function Facts({ stats, issueHref, onShowIssues }: { stats: WorkStats; issueHref
         <Fact name="Stuck">
           {stuck.times.count === 0 ? <p>Nobody was stuck in this time.</p> : (
             <p>
-              <Count behind={stuck.times} what="times stuck" onShowIssues={onShowIssues}><strong>{many(stuck.times.count, 'time')}</strong></Count>.
+              <Count behind={stuck.times} what={stuck.times.count === 1 ? 'time stuck' : 'times stuck'} onShowIssues={onShowIssues}><strong>{many(stuck.times.count, 'time')}</strong></Count>.
               {stuck.longest && <> The longest was {issue(stuck.longest.id)}, for {took(stuck.longest.lasted)}.</>}
             </p>
           )}

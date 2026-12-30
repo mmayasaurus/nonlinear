@@ -7,7 +7,7 @@ related: [project, project-settings, shared-brain]
 words: [new project, create project, group, lead, mark, goal]
 files: [web/src/screens/project/live.tsx, web/src/screens/project/new.tsx, web/src/screens/project/pieces.tsx]
 gallery: [ProjectNew]
-checked: 2026-12-30 2bca44ef07
+checked: 2026-12-30 6e01e3f69f
 tried: not yet
 ---
 This dialog adds a new project inside the team currently shown in the sidebar. A project groups related issues together with its own working rules, decisions, and settings.

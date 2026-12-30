@@ -27,7 +27,7 @@ while IFS= read -r -d '' file; do
   case "$file" in
     docs/superpowers/*|docs/notes/*|docs/linear-parity.md) ;;
     docs/mockups/*) needs linux ;;
-    web/guide/articles/*.md) needs linux browser windows ;;
+    web/guide/articles/*.md) needs linux browser ;;
     web/guide/WRITING.md) needs linux ;;
     # The guards try both of the plans' scripts, and only the night runs the other one.
     scripts/bring-plans.py|scripts/test-bring-plans.py|scripts/night.sh) needs linux ;;
@@ -35,16 +35,20 @@ while IFS= read -r -d '' file; do
     *.md) needs linux rust ;;
 
     # What lays out a long text, and the tests of that.
-    web/src/parts/markdown.*|web/src/parts/*-words.tsx|web/src/parts/share.ts|web/src/parts/in-parts.ts|web/src/parts/page/page-text.tsx|web/src/gallery/any-texts.tsx) needs linux browser windows texts ;;
+    web/src/parts/markdown.*|web/src/parts/*-words.tsx|web/src/parts/share.ts|web/src/parts/in-parts.ts|web/src/parts/page/page-text.tsx|web/src/gallery/any-texts.tsx) needs linux browser texts ;;
     web/tests/texts*|web/tests/gallery.ts|web/playwright.config.ts) needs linux browser texts ;;
     web/fonts/*|web/unicode/*) needs linux browser app windows texts ;;
     web/tests/*) needs linux browser ;;
-    # The random walks run at night, and their own tests with the other unit tests.
-    web/scripts/random/*|web/scripts/*.test.ts|web/src/*.test.ts|web/src/*.test.tsx) needs linux ;;
+    # The random walks run at night, and their own tests with the other unit tests. Somebody starts
+    # those in `proof` by hand.
+    web/scripts/random/*|web/scripts/proof/*|web/scripts/*.test.ts|web/src/*.test.ts|web/src/*.test.tsx) needs linux ;;
     # The crates have the same names and addresses.
     web/src/theme/fonts.css) needs linux rust browser windows texts ;;
-    web/src/theme/*|web/src/wire/*|web/src/*.txt) needs linux rust browser windows ;;
-    web/src/*) needs linux browser windows ;;
+    web/src/theme/*|web/src/wire/*|web/src/*.txt) needs linux rust browser ;;
+    # What a page can reach goes by the app and the server around it. Of the page itself only this
+    # part has to do with it: how it gets its key and asks with it.
+    web/src/given.ts|web/src/main.tsx|web/src/App.tsx|web/src/store/carrier*) needs linux browser windows ;;
+    web/src/*) needs linux browser ;;
 
     # These change what a build for the everyday data folder does.
     crates/core/src/home.rs|crates/core/tests/home.rs|crates/non/src/client.rs|crates/non/tests/everyday.rs) needs linux rust browser mac_rust app windows ;;
@@ -56,7 +60,8 @@ while IFS= read -r -d '' file; do
     # The browser job runs it, with the page that it builds.
     crates/server/tests/pages.rs) needs linux rust browser mac_rust ;;
     crates/*/tests/*) needs linux rust mac_rust ;;
-    crates/core/*|crates/non/*|crates/server/*|crates/wire/*) needs linux rust browser mac_rust windows ;;
+    crates/server/*) needs linux rust browser mac_rust windows ;;
+    crates/core/*|crates/non/*|crates/wire/*) needs linux rust browser mac_rust ;;
     crates/*) needs linux rust mac_rust ;;
 
     *) needs "${all[@]}" ;;

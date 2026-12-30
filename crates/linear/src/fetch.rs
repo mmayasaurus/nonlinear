@@ -204,17 +204,15 @@ impl Linear {
         let mut run = Run {
             hidden: Vec::new(),
             team_keys: account.teams.into_iter().map(|t| (t.id, t.key)).collect(),
-            labels: raw
-                .records(Kind::Label)?
-                .into_iter()
-                .map(|(id, _)| id)
-                .collect(),
+            labels: BTreeSet::new(),
+            groups: BTreeSet::new(),
             linear: self,
             raw,
             tell,
             stop,
             marks: raw.marks()?,
         };
+        run.remember_labels(&raw.records(Kind::Label)?);
         // Keep the whole selection in one change, even if stopped after the first team.
         let ids: Vec<_> = selected.keys().cloned().collect();
         let selection = json!(ids).to_string();
@@ -259,6 +257,11 @@ impl Linear {
                         other => other,
                     })?;
             }
+        }
+        // A group can belong to a team outside the selection. On a resume
+        // the label may already be saved while its group is still missing.
+        while let Some(id) = run.groups.pop_first() {
+            run.label(id)?;
         }
         for &(kind, query, _, name) in WORKSPACE {
             run.pages(kind, query, name, None, workspace_vars(query, teams))?;
@@ -377,6 +380,7 @@ struct Run<'a> {
     hidden: Vec<Hidden>,
     team_keys: BTreeMap<String, String>,
     labels: BTreeSet<String>,
+    groups: BTreeSet<String>,
     linear: &'a Linear,
     raw: &'a dyn Raw,
     tell: &'a dyn Fn(Progress),
@@ -428,8 +432,7 @@ impl Run<'_> {
         };
         self.raw.keep(&page)?;
         if kind == Kind::Label {
-            self.labels
-                .extend(page.records.iter().map(|(id, _)| id.clone()));
+            self.remember_labels(&page.records);
         }
         self.marks
             .insert((kind, of.unwrap_or_default().into()), mark);
@@ -582,7 +585,9 @@ impl Run<'_> {
     fn follow(&mut self, query: Query, id: &str, node: &mut Value) -> Result<(), Error> {
         match query {
             Query::Issues => {
-                self.labels_of(node)?;
+                for label in node["labelIds"].as_array().ok_or(Error::Answer)? {
+                    self.label(text(label)?)?;
+                }
                 self.complete(id, node, Query::IssueReleases)?;
                 self.complete(id, node, Query::IssueSubscribers)?;
                 self.children(id, node, "relations", Query::Relations, Kind::Relation)?;
@@ -703,52 +708,57 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn labels_of(&mut self, issue: &Value) -> Result<(), Error> {
-        for label in issue["labelIds"].as_array().ok_or(Error::Answer)? {
-            let id = text(label)?;
-            let owner = format!("label:{id}");
-            if self.labels.contains(&id)
-                || self
-                    .hidden
-                    .iter()
-                    .any(|h| h.kind == Kind::Label && h.id.as_ref() == Some(&id))
-            {
-                continue;
+    fn remember_labels(&mut self, rows: &[(String, Value)]) {
+        for (id, row) in rows {
+            self.labels.insert(id.clone());
+            if let Some(group) = row["parent"]["id"].as_str() {
+                self.groups.insert(group.into());
             }
-            let answer = self
-                .ask(Kind::Label, Query::Label, json!({"id":id}), &mut 0, false)
-                .and_then(|mut data| {
-                    let row = data["issueLabel"].take();
-                    if row["id"] == id {
-                        Ok(row)
-                    } else {
-                        Err(Error::Answer)
-                    }
-                });
-            let row = match answer {
-                Err(reason) if reason.unreadable() => {
-                    self.hidden.push(Hidden {
-                        kind: Kind::Label,
-                        team: None,
-                        team_key: None,
-                        id: Some(id),
-                        reason,
-                    });
-                    continue;
-                }
-                other => other?,
-            };
-            self.keep(
-                Kind::Label,
-                Some(&owner),
-                vec![(id, row)],
-                Mark {
-                    done: true,
-                    cursor: None,
-                },
-            )?;
         }
-        Ok(())
+    }
+
+    fn label(&mut self, id: String) -> Result<(), Error> {
+        let owner = format!("label:{id}");
+        if self.labels.contains(&id)
+            || self
+                .hidden
+                .iter()
+                .any(|h| h.kind == Kind::Label && h.id.as_ref() == Some(&id))
+        {
+            return Ok(());
+        }
+        let answer = self
+            .ask(Kind::Label, Query::Label, json!({"id":id}), &mut 0, false)
+            .and_then(|mut data| {
+                let row = data["issueLabel"].take();
+                if row["id"] == id {
+                    Ok(row)
+                } else {
+                    Err(Error::Answer)
+                }
+            });
+        let row = match answer {
+            Err(reason) if reason.unreadable() => {
+                self.hidden.push(Hidden {
+                    kind: Kind::Label,
+                    team: None,
+                    team_key: None,
+                    id: Some(id),
+                    reason,
+                });
+                return Ok(());
+            }
+            other => other?,
+        };
+        self.keep(
+            Kind::Label,
+            Some(&owner),
+            vec![(id, row)],
+            Mark {
+                done: true,
+                cursor: None,
+            },
+        )
     }
 
     // These lists stay inside the parent. Save it only after their last page.

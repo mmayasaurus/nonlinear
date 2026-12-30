@@ -14,12 +14,6 @@ use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Stor
 /// How long it is told what became of an issue.
 const LATELY: Ms = 24 * 60 * 60_000;
 
-/// How many lines of work come with each agent if all of them are asked for. What an agent has
-/// now comes in any case.
-const FEW: usize = 20;
-/// How many of those are about what it did lately, at most.
-const FEW_LATELY: usize = 5;
-
 /// Something that an agent has to do with an issue.
 struct Tie {
     crew: i64,
@@ -39,7 +33,9 @@ enum How {
 }
 
 impl Store {
-    /// Everybody in the crew by name, with what each does, as it all was at one moment.
+    /// Everybody in the crew by name, with what each does now, as it all was at one moment. Every
+    /// window reads that again after each change. So what they own and did isn't looked up here,
+    /// nor their pull requests: that takes the longer, the more was ever done.
     pub fn crew_at_work(&self) -> Result<Vec<CrewMember>, CoreError> {
         self.at_work_where(None)
     }
@@ -64,12 +60,16 @@ impl Store {
             let now = self.now();
             let awake = awake_until(conn, now, self.limits())?;
             let quiet = quiet_before(conn, now, self.limits())?;
-            let ties = ties(conn, only, now - LATELY)?;
+            let mut ties = has_now(conn, only)?;
+            let mut pulls = HashMap::new();
+            if only.is_some() {
+                ties.extend(did_and_owns(conn, only, now - LATELY)?);
+                pulls = pulls_by_crew(conn, only)?;
+            }
             let issues: Vec<i64> = ties.iter().map(|tie| tie.issue).collect();
             let rows = rows_of(conn, &issues, quiet)?;
-            let mut works = works(ties, &rows, only.is_none());
+            let mut works = works(ties, &rows);
             let mut signs = signs(conn, only, awake)?;
-            let mut pulls = pulls_by_crew(conn, only)?;
             // By the same time as the signs below, so that nobody works who isn't on shift.
             let there = crew(conn, awake)?.into_iter();
             let members = there
@@ -138,9 +138,8 @@ fn signs(conn: &Connection, only: Option<i64>, now: Ms) -> Result<HashMap<i64, S
     Ok(signs)
 }
 
-/// What each has to do with which issue: first what it has, then what became of others, the
-/// newest first, and then what it owns.
-fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, CoreError> {
+/// Which issue each has, to work on it or to check it.
+fn has_now(conn: &Connection, only: Option<i64>) -> Result<Vec<Tie>, CoreError> {
     let mut ties = Vec::new();
     let mut statement = conn.prepare(
         "SELECT crew_id, issue_id, kind = 'check', session_id FROM claims
@@ -157,6 +156,12 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
             },
         });
     }
+    Ok(ties)
+}
+
+/// What became of others that it had, the newest first, and then what it owns.
+fn did_and_owns(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, CoreError> {
+    let mut ties = Vec::new();
     // The owner's verdict ends a check that an agent has just as its own does. Whose it was
     // is only in the history, where the events of one issue are found by an index. So is who
     // finished one without a claim. That is only looked for where it could still be said: among
@@ -218,7 +223,7 @@ fn ties(conn: &Connection, only: Option<i64>, since: Ms) -> Result<Vec<Tie>, Cor
 
 /// Puts it together for each of the crew. Of an issue in the trash there is no row, so it
 /// is nowhere in here.
-fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, few: bool) -> HashMap<i64, AgentWork> {
+fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>) -> HashMap<i64, AgentWork> {
     let mut lines: HashMap<i64, Vec<(How, &IssueRow)>> = HashMap::new();
     // Of what it has done with an issue only the last thing counts, also if there is nothing to
     // say about that.
@@ -245,40 +250,24 @@ fn works(ties: Vec<Tie>, rows: &HashMap<i64, IssueRow>, few: bool) -> HashMap<i6
         }
     }
     let lines = lines.into_iter();
-    lines.map(|(crew, all)| (crew, work(all, few))).collect()
+    lines.map(|(crew, all)| (crew, work(all))).collect()
 }
 
-/// The lines of one of them, all or a few.
-fn work(lines: Vec<(How, &IssueRow)>, few: bool) -> AgentWork {
-    let mut work = AgentWork {
-        all: u32::try_from(lines.len()).unwrap_or(u32::MAX),
-        ..AgentWork::default()
-    };
-    let count = |is: fn(&How) -> bool| lines.iter().filter(|(how, _)| is(how)).count();
-    let has = count(|how| matches!(how, How::Has { .. }));
-    let did = count(|how| matches!(how, How::Was(..)));
-    let (most_lately, most_owned) = if few {
-        let room = FEW.saturating_sub(has);
-        let lately = did.min(FEW_LATELY).min(room);
-        (lately, room - lately)
-    } else {
-        (usize::MAX, usize::MAX)
-    };
+/// The lines of one of them.
+fn work(lines: Vec<(How, &IssueRow)>) -> AgentWork {
+    let mut work = AgentWork::default();
     for (how, row) in lines {
+        let row = row.clone();
         match how {
             How::Has { check, session } => {
                 work.held_by.push((row.id.clone(), session));
                 match check {
-                    true => work.checks.push(row.clone()),
-                    false => work.has.push(row.clone()),
+                    true => work.checks.push(row),
+                    false => work.has.push(row),
                 }
             }
-            How::Owns if work.owns.len() < most_owned => work.owns.push(row.clone()),
-            How::Was(what, at) if work.lately.len() < most_lately => {
-                let row = row.clone();
-                work.lately.push(Lately { row, what, at });
-            }
-            How::Owns | How::Was(..) => {}
+            How::Owns => work.owns.push(row),
+            How::Was(what, at) => work.lately.push(Lately { row, what, at }),
         }
     }
     work

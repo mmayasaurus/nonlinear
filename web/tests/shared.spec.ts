@@ -36,7 +36,7 @@ test.describe('an open question', () => {
     await expect(question(page).getByRole('heading', { level: 2 })).toHaveText('What should happen to finished issues?')
     // What comes after the first line is text, with its list as a list.
     await expect(question(page).getByRole('listitem')).toHaveText(['They stay for a day.', 'They go at once.'])
-    const pick = button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick')
+    const pick = button(page, 'Keep them for a day Greyed out at the bottom, then gone. agent-a’s pick')
     await expect(pick).toBeVisible()
     await button(page, 'Remove them right away You can still find them on their issue.').click()
     await expect(sent(page)).toHaveText(['answer 12: Remove them right away'])
@@ -88,7 +88,7 @@ test.describe('an open question', () => {
   test('words written beside a choice are not sent with it, and show when the question is over', async ({ page }) => {
     await open(page)
     await answerField(page).fill('Only for an hour')
-    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick').click()
+    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. agent-a’s pick').click()
     await expect(sent(page)).toHaveText(['answer 12: Keep them for a day'])
     await expect(answerField(page)).toHaveValue('Only for an hour')
     await expect(wereWriting(page)).toHaveCount(0)
@@ -215,7 +215,7 @@ test.describe('an open question', () => {
     await agent(page, 'ask-again')
     await expect(question(page).getByText(', open again')).toBeVisible()
     await page.mouse.move(5, 5)
-    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. Agent-a’s pick').click()
+    await button(page, 'Keep them for a day Greyed out at the bottom, then gone. agent-a’s pick').click()
     await expect(sent(page)).toHaveText(['answer 12: Remove them right away', 'answer 12: Keep them for a day'])
   })
 

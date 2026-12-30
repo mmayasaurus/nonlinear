@@ -1,0 +1,26 @@
+import { When } from '../../parts/ago.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import { Markdown } from '../../parts/markdown.tsx'
+import type { Hit } from '../../wire/Hit.ts'
+import { saidBy } from './hits.ts'
+import { useLook } from './look.ts'
+
+/** A line of the shared brain that is for no project stands on no page yet. So Search shows all of
+    it in a small window. */
+export function FactInFull({ hit, onClose }: { hit: Hit; onClose: () => void }) {
+  const page = useLook({ window: { brain: { project: null, before: Number(hit.id) + 1, limit: 1 } } }, { parts: ['brain'] })
+  const line = page?.answer?.lines[0]
+  const isIt = String(line?.id) === hit.id
+  return (
+    <Dialog isOpen onClose={onClose} title={saidBy(hit) ?? 'From the shared brain'} sub={<When at={hit.at} form="at" />} close="Close">
+      {isIt && line ? (
+        <>
+          <Markdown text={line.text} />
+          {line.reported && <p>An agent passed this on, and you haven’t confirmed it.</p>}
+        </>
+      ) : (
+        <p role="status">{page?.problem ?? (page?.answer ? 'It isn’t in the shared brain any more.' : 'It is being looked up…')}</p>
+      )}
+    </Dialog>
+  )
+}

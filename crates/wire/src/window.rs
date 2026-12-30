@@ -47,6 +47,9 @@ pub enum WindowOp {
         #[serde(default)]
         by: HistoryBy,
     },
+    /// Answers a `CanGoBack`, with `limit` lines at most: what of the owner's changes can still be
+    /// taken back.
+    CanGoBack { limit: u32 },
     /// One `HistoryLine` with its texts whole. Ask only when somebody wants to compare them.
     HistoryTexts { event: i64 },
     /// Whether the event the window saw before a restart still has the same time and kind.
@@ -145,7 +148,7 @@ pub enum WindowOp {
     /// the answer is no more. 1,000 at most.
     DraftsNamed { keys: Vec<String> },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
-    /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
+    /// `CrewMember`, by name, each with what it has and checks now.
     Crew,
     /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
     WorkOf { crew: i64 },

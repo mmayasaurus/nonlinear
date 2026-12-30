@@ -93,13 +93,13 @@ test('split areas render three groups and the cross-area link from data', async 
   await page.setViewportSize({ width: 1440, height: 900 })
   await openGallery(page, { view: 'prefs' })
   const prefs = nav(page, 'Preferences')
-  await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people'])
+  await expect(prefs.getByRole('heading', { level: 2 })).toHaveText(['You', 'This Mac', 'Phones and people', /^On shift now/])
   const toCrew = prefs.getByRole('link', { name: 'Crew and accounts', exact: true })
   await expect(toCrew).toBeVisible()
   await toCrew.click()
 
   const crew = nav(page, 'Crew and accounts')
-  await expect(crew.getByRole('heading', { level: 2 })).toHaveText(['Crew', 'Accounts', 'Tools'])
+  await expect(crew.getByRole('heading', { level: 2 })).toHaveText(['Crew', 'Accounts', 'Tools', /^On shift now/])
   await expect(crew.getByRole('link', { name: 'Preferences', exact: true })).toBeVisible()
 })
 
@@ -168,7 +168,7 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
   expect(said).toEqual([])
 })
 
-test('with foot and edge: arrows walk list and agents, Tab takes four stops to the page, and VoiceOver hears one landmark', async ({ page }) => {
+test('with foot and edge: arrows walk list and agents, Tab takes five stops to the page, and VoiceOver hears one landmark', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openGallery(page)
   const side = nav(page, 'Settings')
@@ -199,6 +199,8 @@ test('with foot and edge: arrows walk list and agents, Tab takes four stops to t
             - link "Hooks"
       - group "Waiting on you and agents on shift":
         - link "Waiting on you 4"
+        - heading "On shift now" [level=2]:
+          - button "On shift now" [expanded]
         - list "Agents on shift":
           - listitem:
             - link /agent-a/
@@ -230,9 +232,11 @@ test('with foot and edge: arrows walk list and agents, Tab takes four stops to t
   await page.keyboard.press('Home')
   await expect(general).toBeFocused()
 
-  // Tab from the list takes exactly four stops: Waiting on you -> Agents (1 stop) -> Edge -> page.
+  // Tab from the list stops at the heading and once among the agents.
   await page.keyboard.press('Tab')
   await expect(side.getByRole('link', { name: 'Waiting on you 4', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(side.getByRole('button', { name: 'On shift now' })).toBeFocused()
 
   await page.keyboard.press('Tab')
   await expect(side.getByRole('link', { name: /agent-a/ })).toBeFocused()

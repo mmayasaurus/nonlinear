@@ -51,11 +51,11 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
 | 1b/14 | finished | #58, #86, #116, #117, #215 | |
 | 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
-| 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204 | Crew, AI accounts with allowances and hooks work with real data. The agent work strip opens only from the crew list and not from the sidebar or every portrait, and Step 5 (hooks for one real program on this Mac) is the owner's. |
-| 1b/17 | begun | #89, #107, #111, #192, #204 | First start, Preferences and Backups work with real data. First start doesn't detect iCloud Drive, same-disk folders or where `non` is linked; linking `non` in Preferences and asking before closing a backup window wait on pull request 209, which is open. |
+| 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204, #213 | Everything is built and works with real data. Step 5 (hooks for one real program on this Mac) is the owner's. |
+| 1b/17 | finished | #89, #107, #111, #192, #204, #209, #213 | |
 | 1b/18 | finished | #66, #86, #116, #131, #163 | |
 | 1b/18b | begun | #68, #86, #117, #191, #204 | Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
-| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, `AGENTS.md` doesn't say how agents find work with `non`, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
+| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
 
 ## Practice, the phone, GitHub, and make it yours
 
@@ -64,7 +64,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/1 | begun | #40 | The plan was read against the code. The trial with a real key isn't done. |
 | 1c/2 | finished | #73 | |
 | 1c/3 | finished | #193 | |
+| 1c/4 | finished | #219 | |
 | 1c/5 | begun | #0 | The Mac asks for the key and the window can check, show its details and forget it. The practice copy still needs its own place, the calls to fill and open it, and `non --practice`. |
+| 1c/6 | finished | #219 | |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |

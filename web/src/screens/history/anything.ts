@@ -7,6 +7,7 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   projects: true,
   labels: true,
   crew: true,
+  names: true,
   brain: true,
   asks: true,
   inbox: true,
