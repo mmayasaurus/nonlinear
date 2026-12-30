@@ -64,6 +64,31 @@ http://www.apple.com/DTDs/PropertyList-1.0.dtd | only text, never called (plist 
 
 https://github.com/clap-rs/clap/issues* | only text, never called (clap crate inside non: bug-report URL in internal panic messages; * covers adjacent binary bytes)
 
+# Libraries: PDF.js (only text, never called)
+
+core-js.io | only text, never called (PDF.js in web/dist: core-js notice)
+http://example.com | only text, never called (PDF.js in web/dist: base for parsing a relative link)
+http://ns.adobe.com/xdp/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://ns.adobe.com/xdp/pdf/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://ns.adobe.com/xfdf/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://ns.adobe.com/xmpmeta/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.apache.org/licenses/LICENSE-2.0 | only text, never called (PDF.js in web/dist: Apache license notice)
+http://www.w3.org/1999/XSL/Transform | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.w3.org/1999/xhtml | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.w3.org/2000/09/xmldsig# | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xci/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xdc/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-connection-set/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-data/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-data/1.0/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-form/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-locale-set/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-source-set/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+http://www.xfa.org/schema/xfa-template/ | only text, never called (PDF.js in web/dist: XML namespace in the worker)
+https://foo.bar | only text, never called (PDF.js in web/dist: base for parsing a file name)
+https://github.com/zloirock/core-js | only text, never called (PDF.js in web/dist: core-js notice)
+https://github.com/zloirock/core-js/blob/v3.51.0/LICENSE | only text, never called (PDF.js in web/dist: core-js notice)
+
 # Libraries: React (only text, never called)
 
 http://www.w3.org/1998/Math/MathML | only text, never called (React DOM in web/dist: W3C MathML XML namespace)

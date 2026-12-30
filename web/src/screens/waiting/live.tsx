@@ -12,14 +12,15 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import { useChooseSecond } from '../backups/second-folder.ts'
 import { foldersHref } from '../crew/live-folders.tsx'
-import { fileKind, typed } from '../files/kinds.ts'
+import { fileKind, proofVersion, typed } from '../files/kinds.ts'
+import { playerFor } from '../files/player.tsx'
 import { useLook } from '../find/look.ts'
 import { Goes } from '../goes.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { sortWaiting } from './sort.ts'
+import { proofKey, sortWaiting } from './sort.ts'
 import { useWhatWaits } from './what-waits.ts'
 import { Waiting } from './waiting.tsx'
 
@@ -59,9 +60,9 @@ export function WaitingOnYou() {
     },
     [store, asked, hasPage],
   )
-  const fileHref = ({ id }: AttachmentView) => {
+  const fileHref = ({ id, version }: AttachmentView) => {
     const on = checks.find(({ done_means }) => done_means.some(({ attachment }) => attachment?.id === id))
-    return on && isBuilt('/issue/:issue/file/:file') ? addressOf('/issue/:issue/file/:file', { issue: on.id, file: id }) : undefined
+    return on && isBuilt('/issue/:issue/file/:file') ? `${addressOf('/issue/:issue/file/:file', { issue: on.id, file: id })}?version=${String(version)}` : undefined
   }
   const second = useChooseSecond()
   const helpWith = ({ question }: AskView) => {
@@ -84,6 +85,7 @@ export function WaitingOnYou() {
       {...{ summary, knowsAll, problem, crew, teams, about, helpWith, fileHref, picture, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
       asks={shownAsks}
       checks={shownChecks}
+      player={playerFor}
       limit={summary && <Limit value={summary.waits_for_me} off={off} />}
       write={store.write}
       open={open === '' ? null : open}
@@ -97,7 +99,6 @@ export function WaitingOnYou() {
 
 const MOST_THUMB = 20 * 1024 * 1024
 const MOST_THUMBS = 100 * 1024 * 1024
-const pictureKey = ({ id, version }: Pick<AttachmentView, 'id' | 'version'>) => `${String(id)}:${String(version)}`
 const waitingOrder = ['notice', 'question', 'check', 'said', 'over'] as const
 
 /** Fetches picture thumbnails for the proof files of the open check, and revokes them when
@@ -119,10 +120,9 @@ function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[]
     let left = MOST_THUMBS
     for (const { attachment } of shown.done_means) {
       if (!attachment || fileKind(attachment.name) !== 'picture') continue
-      const key = pictureKey(attachment)
+      const key = proofKey(attachment)
       if (byKey.has(key)) continue
-      const file = shown.attachments.find(({ id }) => id === attachment.id)
-      const version = file?.versions.find((one) => one.version === attachment.version)
+      const version = proofVersion(shown.attachments, attachment)
       if (!version || version.size > Math.min(MOST_THUMB, left)) continue
       left -= version.size
       byKey.set(key, { key, sha: version.sha, name: attachment.name })
@@ -169,7 +169,7 @@ function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[]
     }
   }, [store, spec, tries])
 
-  return useCallback((file: AttachmentView) => (loaded.spec === spec ? loaded.urls.get(pictureKey(file)) : undefined), [loaded, spec])
+  return useCallback((file: AttachmentView) => (loaded.spec === spec ? loaded.urls.get(proofKey(file)) : undefined), [loaded, spec])
 }
 
 function Limit({ value, off }: { value: number | null; off: string | undefined }) {

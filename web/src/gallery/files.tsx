@@ -9,6 +9,7 @@ import type { FileContent, Going } from '../screens/usage-and-files.ts'
 import type { FileView } from '../wire/FileView.ts'
 import { called, ServerAway } from './called.ts'
 import film from './film.mp4?inline'
+import { paper, tone } from './samples.ts'
 
 // The files of an issue, with made-up ones. The picture, the sound and the film are real, so
 // that the web view has something to do.
@@ -166,25 +167,12 @@ function sketch(): Promise<Blob> {
   return new Promise((take, fail) => { canvas.toBlob((blob) => { if (blob) take(blob); else fail(new Error('No picture came.')) }) })
 }
 
-/** Half a second of one tone, as a .wav. */
-function tone(): Promise<Blob> {
-  const rate = 8_000
-  const long = rate / 2
-  const data = new DataView(new ArrayBuffer(44 + long))
-  const word = (at: number, text: string) => { for (let i = 0; i < 4; i++) data.setUint8(at + i, text.charCodeAt(i)) }
-  word(0, 'RIFF'); data.setUint32(4, 36 + long, true); word(8, 'WAVE'); word(12, 'fmt ')
-  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true)
-  data.setUint32(24, rate, true); data.setUint32(28, rate, true); data.setUint16(32, 1, true); data.setUint16(34, 8, true)
-  word(36, 'data'); data.setUint32(40, long, true)
-  for (let i = 0; i < long; i++) data.setUint8(44 + i, 128 + Math.round(40 * Math.sin((i / rate) * 440 * 2 * Math.PI)))
-  return Promise.resolve(new Blob([data.buffer]))
-}
-
 /** The film comes along with the page, as base64. Only the store asks for anything. */
 const fetched = () => {
   const bytes = Uint8Array.from(atob(film.slice(film.indexOf(',') + 1)), (one) => one.charCodeAt(0))
   return Promise.resolve(new Blob([bytes], { type: 'video/mp4' }))
 }
+const pdf = () => Promise.resolve(new Blob([paper(['What a claim is', 'When it ends', 'Who has it', 'When to ask', 'What to save', 'Giving it back', 'The next issue'])]))
 const broken = () => Promise.resolve(new Blob(['This is no film.']))
 
 /** One file, and then another one in the same place, as when a link leads from file to file.
@@ -251,7 +239,7 @@ export const fileStates: Record<string, ReactNode> = {
   FilmBig: <OneFile of={file('whole-morning.mov', ['agent-c', HOUR, 340 * MB])} content={{ state: 'left' }} />,
   FileOther: <OneFile of={{ ...file('old-board.zip', ...Array.from({ length: 8 }, (_, i): [string, number, number] => ['agent-c', (4 + i) * 24 * HOUR, 3 * MB])), outside: true }} content={{ state: 'left' }} />,
   FileAfterFile: <AfterAnother />,
-  FilePdf: <OneFile of={file('How claims work.pdf', ['owner', 5 * 24 * HOUR, 310 * KB])} content={{ state: 'left' }} />,
+  FilePdf: <Made of={file('How claims work.pdf', ['owner', 5 * 24 * HOUR, 310 * KB])} make={pdf} />,
   FileSlowLines: slowText(slow('aअбم1', 2_000)),
   FileSlowOne: slowText('aअбم1'.repeat(200_000)),
   FileSlowShort: slowText('a\n'.repeat(500_000)),

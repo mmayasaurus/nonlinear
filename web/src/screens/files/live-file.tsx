@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -19,12 +19,15 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { Proves } from '../usage-and-files.ts'
 import { useContent } from './content.ts'
-import { FilePage, type FilePageProps } from './file-page.tsx'
+import type { FilePageProps } from './file-page.tsx'
 import { GoingFiles } from './files.tsx'
 import { useFileVersions } from './live.ts'
 import { Since } from './said.tsx'
 
 // The page of a file, with what the server has.
+
+// Opening the window needn't load any of the file viewers.
+const FilePage = lazy(() => import('./file-page.tsx').then(({ FilePage }) => ({ default: FilePage })))
 
 const ADDRESS = '/issue/:issue/file/:file'
 
@@ -136,7 +139,8 @@ function OneFile({ issue, file, to }: OneFileProps) {
 
 /** By itself, because what was fetched goes with the version that it is of. */
 function WithContent({ name, shown, page }: { name: string; shown: VersionView; page: Omit<FilePageProps, 'content'> }) {
-  return <FilePage {...page} content={useContent(name, shown)} />
+  const content = useContent(name, shown)
+  return <Suspense fallback={<p role="status">Opening the file…</p>}><FilePage {...page} content={content} /></Suspense>
 }
 
 /** There is no such file on the issue: it is in the trash, was removed for good, or never was. It

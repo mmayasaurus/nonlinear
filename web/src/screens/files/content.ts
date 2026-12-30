@@ -15,11 +15,11 @@ export function howMuch(name: string, size: number): 'all' | 'beginning' | 'noth
     case 'page':
       return 'beginning'
     case 'picture':
+    case 'pdf':
       return 'all'
     case 'sound':
     case 'film':
       return size > MOST_TO_PLAY ? 'nothing' : 'all'
-    // Nothing here shows a PDF yet, so nobody waits for one.
     default:
       return 'nothing'
   }

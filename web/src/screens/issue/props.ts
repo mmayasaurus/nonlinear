@@ -235,7 +235,7 @@ export interface IssuePageProps {
   talks?: readonly PairView[]
   /** Where the room of such a talk is. */
   talkHref?: (talk: PairView) => string
-  /** Below a comment: how far it got for whoever is named in it, as `HowFar` says it. */
+  /** Below a comment: its player, or how far it got for whoever is named in it. */
   underComment?: (comment: CommentView) => ReactNode
 
   /** What planning adds, if the team has it on. */
