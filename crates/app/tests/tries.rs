@@ -1730,6 +1730,11 @@ fn a_second_start_at_login_leaves_the_window_as_it_is() {
     mac.fill(|_| ());
     let app = mac.start();
     let page = app.page();
+    // It goes on by itself from "/" to the page that it begins with.
+    until("the first page", || {
+        let its = app.windows()[&page]["url"].as_str()?.to_owned();
+        (!its.ends_with('/')).then_some(())
+    });
     let once_more = || {
         let before = app.windows();
         assert!(at_login(&mac).ended().success());
@@ -4238,6 +4243,38 @@ fn a_window_whose_page_said_nothing_once_is_asked_again_at_the_next_try() {
     });
 }
 
+/// Nonlinear has stopped, and the old window has something that isn't saved. While the next start
+/// is under way, that window is asked before it goes, as at any other time.
+#[test]
+fn an_old_window_is_asked_too_while_nonlinear_starts_again() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let away = mac.dir.path().join("away");
+    fs::rename(mac.data(), &away).unwrap();
+    app.notices(&page);
+    let problem = app.window("problem-");
+    app.loaded(&problem);
+    fs::rename(&away, mac.data()).unwrap();
+    // Something in the old window isn't saved, and its server is gone.
+    answers(&app, &page, "needs_you");
+    // The next start takes a while.
+    app.send(json!({ "do": "slow_disk", "ms": 8000 }));
+    app.click(&problem, "Try again");
+    assert_eq!(app.asked("the_disk"), 8000);
+    app.red(&page);
+    until("the page to be asked, or its window to be gone", || {
+        (app.windows().get(&page).is_none() || hows(&app, &page) == "begin").then_some(())
+    });
+    thread::sleep(A_MOMENT);
+    assert!(
+        app.windows().get(&page).is_some(),
+        "the old window was thrown away without its page being asked"
+    );
+    assert_eq!(hows(&app, &page), "begin");
+    app.send(json!({ "do": "slow_disk", "ms": 0 }));
+}
+
 #[test]
 fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
     let (mac, backup) = with_a_backup();
@@ -4275,6 +4312,47 @@ fn going_back_asks_every_window_before_preparing_and_again_before_stopping() {
     let save = json!({ "window": { "set_pref": { "key": "draft", "value": "more" } } });
     assert_eq!(app.call("more-0", &save)["status"], 200);
     app.js("more-0", "delete window.says; window.says = 'done'; 1");
+}
+
+/// Both times the page was asked, all in it was saved. Then somebody wrote something while the
+/// server stopped, and going back came to nothing. That text is nowhere else.
+#[test]
+fn what_was_written_while_the_server_stopped_keeps_its_window() {
+    let (mac, backup) = with_a_backup();
+    let app = mac.start();
+    let page = app.page();
+    let new = json!({ "window": { "new_window": { "address": "/" } } });
+    assert_eq!(app.call(&page, &new)["status"], 200);
+    app.loaded("more-0");
+    answers(&app, &page, "done");
+    answers(&app, "more-0", "done");
+    // Saved at the first two times that it is asked, and not after that.
+    app.js(
+        "more-0",
+        "window.hows = [];
+        Object.defineProperty(window, 'says', { configurable: true, get() {
+          return window.hows.filter(h => h === 'begin').length <= 2 ? 'done' : 'needs_you'
+        }}); 1",
+    );
+    // Something still waits for the disk, so the folder isn't free in time.
+    assert_eq!(app.send(json!({ "hold_the_store": true })), true);
+    let go = json!({ "window": { "go_back": { "backup": backup } } });
+    assert_eq!(app.call(&page, &go)["status"], 200);
+    let texts = app.alert()["texts"].to_string();
+    assert!(texts.contains("Nothing was changed"), "{texts}");
+    assert!(
+        app.windows().get("more-0").is_some(),
+        "a window with something unsaved was closed"
+    );
+    app.press("OK");
+    // The page there hears that it stays. The other window had everything saved, and goes.
+    until("the page to hear that it stays", || {
+        hows(&app, "more-0").ends_with("stayed").then_some(())
+    });
+    until("the other window to go", || {
+        app.windows().get(&page).is_none().then_some(())
+    });
+    app.send(json!({ "hold_the_store": false }));
 }
 
 /// The Mac must be able to shut down, and the owner to get out.

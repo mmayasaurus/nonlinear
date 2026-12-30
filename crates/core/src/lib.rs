@@ -185,6 +185,7 @@ pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name
 pub use nonlinear_wire::{Filed, Had, Joining, NewFile};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
+pub use runs::{Launched, Nameless};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

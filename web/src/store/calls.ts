@@ -71,6 +71,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only an agent's program asks this. */
   runs_on: RunsOn
   sign_on: string
+  /** Only the companion of `non run` says this: whether it is noted. */
+  runs_as: boolean
   sign_off: null
   next: NextItem[]
   list: IssueView[]
@@ -241,6 +243,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
+  runs_as: 'changes',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',

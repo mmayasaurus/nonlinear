@@ -1929,7 +1929,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.
         ("limit_readings", "account name"),
-        ("session_runs", "run session_id"),
+        ("session_runs", "began run session_id"),
         ("token_days", "account day model program run"),
         ("token_files", "file skipped state"),
         ("token_folders", "account key program sure_from"),
