@@ -421,7 +421,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, repos FROM teams
+        "SELECT id, prefix, name, proof_rules, repos, related_by_name FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut who_checks = who_checks_lines(conn)?;
@@ -437,6 +437,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
             proof_rules: serde_json::from_str(&r.get::<_, String>(3)?)?,
             who_checks: who_checks.remove(&id).unwrap_or_default(),
             repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
+            related_by_name: r.get(5)?,
         });
     }
     Ok(teams)

@@ -240,6 +240,7 @@ export function issuesOf(op: Op): string[] {
     if ('stuck' in op) return [op.stuck.id]
     if ('relate' in op) return [op.relate.from, op.relate.to]
     if ('unrelate' in op) return [op.unrelate.from, op.unrelate.to]
+    if ('owner' in op && typeof op.owner === 'object' && 'not_related' in op.owner) return [op.owner.not_related.to]
   }
   return changesOf(op).flatMap(({ what }) => ('issue' in what ? [what.issue] : []))
 }

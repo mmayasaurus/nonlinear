@@ -75,6 +75,7 @@ mod made_here;
 mod moved;
 mod moved_issues;
 mod name_folders;
+mod named_in;
 mod next;
 mod notices;
 mod overlaps;

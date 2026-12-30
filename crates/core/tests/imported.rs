@@ -234,6 +234,41 @@ fn imported_work_doesnt_fill_the_inbox() {
 }
 
 #[test]
+fn a_later_batch_supplies_the_issue_named_in_an_earlier_one() {
+    let b = Bench::empty();
+    let mut first = batch();
+    first.issues[0].description = "TST-8".into();
+    first.comments[0].body = "tst-4".into();
+    b.store.import(&owner_ctx(), first.clone()).unwrap();
+    let later = Batch {
+        source: LINEAR.into(),
+        issues: vec![
+            IssueIn {
+                theirs: "later".into(),
+                number: 8,
+                aliases: vec!["TST-4".into()],
+                ..batch().issues[0].clone()
+            },
+            IssueIn {
+                theirs: "newer".into(),
+                number: 9,
+                aliases: vec![],
+                description: "TST-8".into(),
+                updated_at: 2_000_000_000_001,
+                ..batch().issues[0].clone()
+            },
+        ],
+        ..Default::default()
+    };
+    b.store.import(&owner_ctx(), later).unwrap();
+    assert_eq!(b.store.import(&owner_ctx(), first).unwrap().changed, 0);
+    let view = b.store.view_issue("TST-8").unwrap();
+    assert_eq!(view.named_in.len(), 2);
+    assert_eq!(view.named_in[0].id, "TST-9");
+    assert_eq!(view.named_in[1].times, 2);
+}
+
+#[test]
 fn the_same_batch_twice_changes_nothing() {
     let b = loaded();
     let at = newest_event(&b);
@@ -1406,10 +1441,16 @@ fn a_team_can_be_found_before_its_number_is_known() {
 #[test]
 fn the_old_prefix_still_finds_its_issues() {
     let b = loaded();
+    let other = b.issue("Another");
+    b.store.comment(&owner_ctx(), &other, ID).unwrap();
     let mut d = batch();
     d.teams[0].prefix = "TST2".into();
     b.store.import(&owner_ctx(), d).unwrap();
     assert_eq!(b.store.view_issue(ID).unwrap().id, "TST2-7");
+    b.store.comment(&owner_ctx(), &other, ID).unwrap();
+    let view = b.store.view_issue(ID).unwrap();
+    assert_eq!(view.named_in[0].times, 2);
+    assert!(view.named_in[0].id.starts_with("TST2-"));
 }
 
 #[test]

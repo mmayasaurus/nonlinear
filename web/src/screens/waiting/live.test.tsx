@@ -118,7 +118,7 @@ test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, 
     labels: [], owners: [], blocked_by: [], needs_owner: false, touches: [], due_on: null, claim: null,
     own_proof_level: null, proof_level: 'owner', owner_accepts: true,
     who_checks: { who: 'owner', from: 'team', set_for: 'the team TST' }, waiting_check_by: null,
-    outside: false, waiting: true, created_by: 'owner', created_at: 1, status_since: 1, updated_at: 2, finished_at: null, branch_name: 'tst-2',
+    outside: false, waiting: true, created_by: 'owner', created_at: 1, status_since: 1, updated_at: 2, finished_at: null, named_in: [], named_in_total: 0, related_by_name: 0, branch_name: 'tst-2',
     done_means: [
       { id: 1, text: 'Picture works', met_at: 2, by: 'agent-a', proof: null, attachment: photo, gone_file: null },
       { id: 2, text: 'SVG stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: svg, gone_file: null },

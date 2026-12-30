@@ -266,6 +266,9 @@ pub(crate) fn set(
         if matches!(field, Field::Type | Field::Project) {
             crate::inbox::rules_changed(tx, None, Some(issue.id))?;
         }
+        if field == Field::Description {
+            crate::named_in::issue(tx.conn, issue.id)?;
+        }
         if matches!(field, Field::Title | Field::Description) {
             search::refresh_issue(tx.conn, issue.id)?;
         }

@@ -96,6 +96,14 @@ pub struct IssueView {
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
     pub status_since: Ms,
+    // The first 50 issues that name this one, excluding explicit relations.
+    #[serde(default)]
+    pub named_in: Vec<NamedIn>,
+    #[serde(default)]
+    pub named_in_total: u32,
+    // How many of those count as related.
+    #[serde(default)]
+    pub related_by_name: u32,
 }
 
 /// A web address on an issue, separate from ties between issues.
@@ -109,6 +117,20 @@ pub struct WebLink {
     pub author: String,
     pub at: Ms,
     pub outside: bool,
+}
+
+/// One issue that names another, however many times it says so.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NamedIn {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub status_kind: String,
+    pub status_outside: bool,
+    pub times: u32,
+    pub outside: bool,
+    pub related: bool,
 }
 
 /// Another issue that this one is tied to.

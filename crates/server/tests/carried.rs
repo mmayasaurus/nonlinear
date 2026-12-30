@@ -73,6 +73,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
             OwnerOp::AddTeam { .. }
@@ -95,6 +96,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::NamedIn { .. } => how_issues_are_tied,
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::AddLink { .. }
@@ -1544,7 +1546,7 @@ async fn an_issue_and_what_it_waits_for() {
 
 #[tokio::test]
 async fn how_issues_are_tied() {
-    let s = Server::new();
+    let (s, window, _) = with_a_window(CopyKind::Test);
     let (one, two) = (s.issue("One").await, s.issue("Two").await);
     let tie = |from: &String, to: &String| (from.clone(), "blocks".to_owned(), to.clone());
     let (from, kind, to) = tie(&one, &two);
@@ -1558,6 +1560,36 @@ async fn how_issues_are_tied() {
     assert_eq!(view(&s, &two).await.blocked_by, [one.as_str()]);
     take_back(&s, &tied).await;
     assert_eq!(view(&s, &two).await.blocked_by, [""; 0]);
+
+    let _: i64 = ask(
+        &s,
+        &window,
+        Op::Comment {
+            id: one.clone(),
+            body: two.clone(),
+            outside: false,
+        },
+    )
+    .await;
+    let setting = one_change(
+        What::Team("TST".into()),
+        Field::RelatedByName,
+        json!(false),
+        json!(true),
+    );
+    let _: Vec<i64> = ask(&s, &window, setting).await;
+    let more = WindowOp::NamedIn { id: two.clone() };
+    let lines: Vec<nonlinear_wire::NamedIn> = ask(&s, &window, Op::Window(more)).await;
+    assert_eq!(lines, view(&s, &two).await.named_in);
+    assert!(lines[0].related);
+    let away = OwnerOp::NotRelated {
+        from: one,
+        to: two.clone(),
+    };
+    let events: Vec<i64> = owner(&s, away).await;
+    assert!(!view(&s, &two).await.named_in[0].related);
+    take_back(&s, &events).await;
+    assert!(view(&s, &two).await.named_in[0].related);
 }
 
 /// Takes back a call by what it answered.

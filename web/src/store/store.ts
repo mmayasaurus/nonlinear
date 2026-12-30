@@ -201,7 +201,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
   | 'name' | 'goal' | 'color' | 'lead' | 'starts_on' | 'health' | 'agreement' | 'orchestrator'
-  | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'hidden' | 'position'
+  | 'shown_name' | 'state' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
   | 'checked_by' | 'check_again_on' | 'body'
 >
@@ -2029,6 +2029,14 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     // Until the first answer we don't know which issues it links to.
     if (any && !view && !said.isGone) return true
     if (touches(op.view.id) || view?.links?.some(({ issue }) => touches(issue))) return true
+    // A text that lost its last mention no longer names this issue on the server.
+    if (view?.named_in?.some(({ id }) => touches(id))) return true
+    if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
+  }
+  // A source that just lost its last mention is only in the previous answer.
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'named_in' in op.window) {
+    const lines = said.answer as { id: string }[] | undefined
+    if (lines?.some(({ id }) => touches(id))) return true
   }
   return [...watchers].some(
     (by) =>

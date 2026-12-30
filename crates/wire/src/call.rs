@@ -575,6 +575,11 @@ pub enum OwnerOp {
     /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
     /// is a whole copy of the database.
     BackUpNow,
+    /// Keep the issues untied even if another comment names this one again.
+    NotRelated {
+        from: String,
+        to: String,
+    },
 }
 
 /// The new team's number and the names of what came along and what stayed behind.

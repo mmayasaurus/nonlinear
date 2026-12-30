@@ -186,6 +186,7 @@ fields! {
     WhoChecks: "setting for who checks",
     /// A list of repositories.
     Repos: "list of repositories",
+    RelatedByName: "setting for issues named in text",
     /// `true` or `false`.
     Hidden: "setting for whether it shows",
     /// Its place in the list of its team's statuses. The first is 0.

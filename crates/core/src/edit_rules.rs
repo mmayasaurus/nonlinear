@@ -234,6 +234,12 @@ const RULES: &[Rule] = &[
     rule(Kind::Team, Field::Name, "team.name", TEAMS),
     rule(Kind::Team, Field::ProofRules, "team.proof_rules", TEAMS),
     rule(Kind::Team, Field::WhoChecks, "team.who_checks", TEAMS),
+    rule(
+        Kind::Team,
+        Field::RelatedByName,
+        "team.related_by_name",
+        TEAMS,
+    ),
     rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
     rule(Kind::Status, Field::Name, "status.rename", TEAMS),
     rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
