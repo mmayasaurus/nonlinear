@@ -357,6 +357,8 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
+        // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
+        "page" => return Ok(Absent),
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,
@@ -421,7 +423,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
     use TrashKind::*;
     let b = Bench::quick();
     // store/ops.ts (draftAbout, draftsOf), issue/props.ts, parts/question and verdict,
-    // brain, project, crew, inbox, waiting, preferences, welcome, the gallery
+    // brain, project, crew, inbox, waiting, preferences, welcome, docs, the gallery
     // and phone/screens/crew/drafts.ts. See also web/scripts/drafts.test.ts.
     let forms: &[(Subject, &[&str])] = &[
         (
@@ -501,6 +503,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",
+                "draft.page-100.name",
+                "draft.page-100.text",
+                "draft.page-100.how",
+                "draft.page-100.wrong",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

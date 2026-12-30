@@ -17,6 +17,9 @@ interface Throwing extends Pick<Drafting, 'drafts' | 'throwAway'> {
       of it comes back to, which is a free one. `taken`: names that others came back to in the
       same Undo. `null`: texts of this name go together, with `between`. */
   placeAgain?: (name: string, taken: readonly string[]) => string | null
+  /** Called right before the first throw-away of a new Undo, so a caller that keeps extra data for
+      the active Undo can drop anything left from an earlier one that has gone. */
+  onBegin?: () => void
 }
 
 /** What was thrown away since the message about it came up, and what takes that message away. */
@@ -80,6 +83,7 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
   }
   const [drop] = useState(() => (name: string) => {
     const draft = now.current.drafts[name]
+    if (thrown.current.texts.length === 0) now.current.onBegin?.()
     now.current.throwAway(name)
     if (!draft || draft.text.trim() === '') return
     const { texts: before, close } = thrown.current
