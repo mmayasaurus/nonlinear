@@ -285,7 +285,7 @@ function Agent({ onNext, ...shared }: Shared) {
   // The usual sign-in of each program, or the first other one if that was taken out of the list.
   const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
-  const { non, make: link } = useNonLink('The link wasn’t made. Check it in Preferences, General.')
+  const { non, unchecked, make: link } = useNonLink('The link wasn’t made. Check it in Preferences, General.')
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')
   return (
@@ -304,7 +304,7 @@ function Agent({ onNext, ...shared }: Shared) {
             ? 'Looking for the programs…'
             : 'No AI program is on the list of your accounts. Do this later, and add one under Crew and accounts first.'
       }
-      nonProblem={typeof non === 'string' ? null : non.problem}
+      nonProblem={typeof non === 'string' ? unchecked : non.problem}
       nonAt={typeof non === 'string' || non.linked || non.problem ? null : non.path}
       onGo={({ name, face, program, linkNon }) => {
         const account = accounts.find((one) => one.program === program)

@@ -299,7 +299,8 @@ export function StartAgent({ name, onName, programs, whyNone, nonAt, nonProblem,
           />
         </div>
       </div>
-      {nonProblem && <p className="start-note" role="status"><Words>{nonProblem}</Words></p>}
+      {/* It is there before its words are, or VoiceOver may not read them. */}
+      <div role="status">{nonProblem && <p className="start-note"><Words>{nonProblem}</Words></p>}</div>
       {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={setLinksNon} off={saving} />}
     </Step>
   )
