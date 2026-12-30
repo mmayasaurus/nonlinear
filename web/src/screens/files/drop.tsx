@@ -89,7 +89,10 @@ export function DropFiles({ issue, children, onAttach, off }: DropFilesProps) {
   useEffect(() => {
     if (!isOver) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOver(null)
+      if (event.key !== 'Escape') return
+      // It is used up: by itself it would also leave the page.
+      event.preventDefault()
+      setOver(null)
     }
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('keydown', onKey) }
