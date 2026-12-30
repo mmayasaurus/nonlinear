@@ -265,7 +265,7 @@ export function onShiftFrom(members: readonly CrewMember[], crewHref: string): O
         state: word,
         color: loud ? color : 'mut',
         loud,
-        href: crewHref,
+        href: `${crewHref}${crewHref.includes('?') ? '&' : '?'}agent=${String(crew.id)}`,
       }
     })
 }

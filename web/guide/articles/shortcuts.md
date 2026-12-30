@@ -21,7 +21,7 @@ Press `key:shortcuts` anywhere outside a text field—or press `button:All short
 
 ## Typing, Mac navigation, and safety
 
-- Single-letter shortcuts do nothing while you type in a field; `key:command`, `key:guide`, `key:send`, and `key:back` still work. Inside a text field, `key:undo` undoes typed text instead of board changes.
-- Use Command with `[` or `]` (or mouse back and forward buttons) to move through screen history, and Command-click or middle-click any link to open it in a second window. Backspace never leaves the current screen outside a text field.
+- Single-letter shortcuts do nothing while you type in a field; `key:command`, `key:guide`, `key:send`, and `key:back` still work (inside a settings text field, `key:back` cancels your typing instead of leaving settings). Inside a text field, `key:undo` undoes typed text instead of board changes.
+- Use Command with `[` or `]` (or mouse back and forward buttons) to move through screen history. Command-click or middle-click any link inside Nonlinear to open it in a second window. Backspace never leaves the current screen outside a text field.
 - On non-Latin keyboards (such as Russian, Hebrew, or Thai), shortcuts match by physical key position.
 - When an agent adds, moves, or removes rows moments before focus lands on a line, Nonlinear pauses action keys for 0.4 seconds so a quick keystroke never changes the wrong issue.

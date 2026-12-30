@@ -12,7 +12,7 @@ Check how much capacity remains on each AI plan before starting more work, and o
 ## Steps
 
 1. Open `screen:/usage/plans` from **Usage and stats** in the sidebar.
-2. Read the summary bar at the top and each account’s limit bars, which show percent or balance left and when each limit resets.
+2. Read the summary bar at the top and each account’s limit bars, which show how much is used, what is left, and when each limit resets.
 3. If a limit is used up or projected to run out before resetting, press `button:Show the issues` on that account to see which issues agents currently hold on it.
 4. Press `button:Ask again` at the top (beside when plans were last asked) to request fresh numbers for all eligible accounts (at most once every 10 minutes).
 5. To count tokens, scroll to **Tokens**, check which local folders Nonlinear will read, and press `button:Turn on counting tokens`.
@@ -23,4 +23,4 @@ Check how much capacity remains on each AI plan before starting more work, and o
 - Press the `button:i` next to **Tokens** for definitions of **Read again**, **Nobody in the crew**, and **Not counted**.
 - Press `button:Stop counting` anytime to turn token counting off; what was already counted stays and reappears if you turn it back on.
 - Compact plan-limit lines also appear under each account on `screen:/crew/accounts`.
-- If an account runs on a paid key instead of a plan, there is no limit bar to show—press `button:Sign in with your plan` to switch it.
+- If an account runs on a paid key instead of a plan, there is no limit bar to show—press `button:Sign in with your plan` to open `screen:/crew/accounts` and switch it.

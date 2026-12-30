@@ -15,7 +15,7 @@ Give a team’s statuses any names and order you like, hide optional columns you
 2. To rename a status, click its name, type the new name, and press Enter (or click away).
 3. To change the order, drag the dotted grip on the left of a row—or focus the row, press Tab to reach its grip, and move it with the keyboard.
 4. To hide or show an optional status, toggle its **Shown** / **Hidden** switch on the right.
-5. To create a new status, press `button:Add a status` (or `button:Go on writing` if you already started one), type a **Name**, pick a behavior under **It works like**, and press `button:Add it`.
+5. To add a new status, press `button:Add a status` (or `button:Go on writing` if you already started one), type a **Name**, pick a behavior under **It works like**, and press `button:Add it`.
 
 ## Good to know
 

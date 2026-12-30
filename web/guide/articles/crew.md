@@ -1,5 +1,5 @@
 ---
-title: Crew
+title: "Crew and accounts: Crew"
 chapter: Working with agents
 screens: [/crew/crew]
 does: [add-an-agent, retire-an-agent, read-what-crew-did]

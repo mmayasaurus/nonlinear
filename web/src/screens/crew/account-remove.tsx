@@ -129,8 +129,8 @@ export function AccountRemove({
                 <li className="account-remove-all">
                   <span>All at once</span>
                   <Picker<string>
-                    label={`Choose an account for all ${inWords(users.length)}`}
-                    none={`Choose for all ${inWords(users.length)}`}
+                    label={`Choose an account for ${users.length === 2 ? 'both' : `all ${inWords(users.length)}`}`}
+                    none={`Choose for ${users.length === 2 ? 'both' : `all ${inWords(users.length)}`}`}
                     look="field"
                     size="medium"
                     choices={choices}

@@ -14,8 +14,8 @@ This screen shows whether automatic backups are working, where your backup copie
 
 ## Good to know
 
-- Nonlinear saves a backup on this Mac automatically every hour (and on start), keeping the newest 24 hourly, 30 daily, and 12 monthly backups plus everything from the last two days.
+- Nonlinear saves a backup on this Mac every hour, and when it starts if the newest one is at least an hour old. It keeps the newest 24 hourly, 30 daily, and 12 monthly backups, plus everything from the last two days.
 - Adding a second backup folder on another disk or in a cloud-synced folder protects your work if this Mac is lost. Press `button:Stop copying there` anytime to stop copying to it while keeping the copies already in that folder (`button:Undo` or `key:undo` brings it back).
-- If a check finds missing or damaged attached files, a card appears here with `button:See which files` leading to the notice in `screen:/waiting`.
+- If a check finds missing or damaged attached files—or puts them back from a backup—a card appears here with `button:See which files` leading to the notice in `screen:/waiting`.
 - If Nonlinear was cut off while preparing to restore a backup, a card offers `button:Take it away` to remove the unused partial copy without losing any data.
 - Inside a read-only backup window, this page tells you that copies have no backups of their own—manage backups in your everyday window.

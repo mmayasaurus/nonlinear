@@ -7,7 +7,7 @@ gallery: [TeamGitHub]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Connect GitHub `word:repository|repositories` to a team so Nonlinear watches `word:pull request|pull requests` once a minute and moves matching issues to **In review**, **Needs a check**, or **Done** automatically.
+Connect GitHub `word:repository|repositories` to a team so Nonlinear watches `word:pull request|pull requests` once a minute. Ready (non-draft) pull requests move matching issues to **In review**, and merging into the default branch moves them to **Needs a check** or **Done**.
 
 ## Steps
 

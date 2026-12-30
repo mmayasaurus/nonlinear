@@ -7,7 +7,7 @@ gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Adding hooks lets Claude and Codex tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a session. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
+Adding hooks lets Claude and Codex tell Nonlinear automatically when an agent starts, finishes a step, stops, or leaves a `word:session`. Nonlinear never modifies a program’s settings until you review the exact lines and approve them.
 
 ## Steps
 
@@ -22,5 +22,5 @@ Adding hooks lets Claude and Codex tell Nonlinear automatically when an agent st
 
 - Nonlinear saves a backup copy of the settings file beside it and leaves every other setting unchanged. If the file changed while the dialog was open, press `button:Look again` to refresh before approving.
 - To remove hooks later, press `button:Take away`, review the `−` lines, and confirm. Removing hooks from Codex can shift other hooks behind them; the dialog tells you if any need re-approval in Codex.
-- Codex in Terminal and the Codex app have separate settings files, so add hooks to each one you use.
-- If `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is set in Terminal, Claude’s hooks still work though signs may not show here. If `CODEX_HOME` is set, Codex reads its settings from that folder instead of `~/.codex/hooks.json`.
+- Each extra Claude, Codex, or GLM account with its own folder appears on its own line, so add hooks to every one you use. Codex in Terminal and the Codex app share one **Codex** line unless `CODEX_HOME` points Codex in Terminal to a different settings folder.
+- If you turned on Claude’s `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` setting (`1` or `true`) in Terminal, Claude’s hooks still work though signs may not show here. If you set `CODEX_HOME` in Terminal to pick a custom Codex folder, Codex reads its settings there instead of `.codex/hooks.json` in your home folder.

@@ -15,8 +15,8 @@ Filters narrow `screen:/team/:team/issues`, a project’s issues, or `screen:/mi
 2. Pick what to filter by: **Flag**, **Status**, **Who has it**, **Priority**, **Label**, **Due**, **Owner**, **Type**, **Area**, or (where several projects appear together) **Project**.
 3. To hide matching issues instead of showing them, switch `button:is` to `button:is not` at the top of the submenu.
 4. Tick one or more values. The list updates at once and shows a count beside each choice. **In this status for more than … days** asks for a number instead, and helps to find what has been waiting.
-5. To combine conditions, add another filter, or press any filter pill below the bar to change it.
-6. To remove one filter, press the cross on its pill. To clear every filter at once, press `button:Show all`.
+5. To combine conditions, add another filter, or press any active filter below the bar to change it.
+6. To remove one filter, press the cross on it. To clear every filter at once, press `button:Show all`.
 
 ## Good to know
 

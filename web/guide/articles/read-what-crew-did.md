@@ -22,5 +22,5 @@ From `screen:/crew/crew`, you can inspect what any agent is working on right now
 
 - Under **Has now**, each issue shows how long the agent has held its `word:claim`, any flags, and a progress bar of how many **Done means** lines are shown to work.
 - **In the last day** notes whether each issue was done, let go, checked, or sent back, and when.
-- While you are in `screen:/preferences/general` or `screen:/crew/crew`, agents currently on shift also appear at the bottom of the settings list on the left; pressing one opens its work panel.
+- While you are on any page under **Preferences** or **Crew and accounts**, agents currently on shift also appear at the bottom of the settings list on the left; pressing one opens its work panel on `screen:/crew/crew`.
 - For totals across 7, 30, or 90 days, see **By agent** on `screen:/usage/work`.

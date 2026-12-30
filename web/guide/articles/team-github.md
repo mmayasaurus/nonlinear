@@ -1,5 +1,5 @@
 ---
-title: "Team settings: GitHub"
+title: "Settings of a team: GitHub"
 chapter: Working with agents
 screens: [/team/:team/settings/github]
 does: [link-github]
@@ -15,7 +15,7 @@ This screen links a team to one or more GitHub `word:repository|repositories` th
 ## Good to know
 
 - Nonlinear matches a pull request to an issue by its ID (such as `APP-21`) in the `word:branch` name, in the title, or after **Fixes** in the pull request description.
-- An open pull request moves the issue to **In review**; a merged pull request moves it to **Done** or **Needs a check** depending on the team’s proof rules.
+- A ready (non-draft) pull request moves the issue to **In review**. Merging it into the repository’s default branch moves the issue to **Done** or **Needs a check** depending on the team’s proof rules. Open pull requests from outside forks wait until merged.
 - Nonlinear only asks GitHub read-only questions through `gh` and never sees your GitHub password.
 - If a repository is renamed or deleted on GitHub, its row flags that GitHub no longer knows it while keeping your issues intact.
 - A test copy of Nonlinear never contacts GitHub.

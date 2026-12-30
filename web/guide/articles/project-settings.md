@@ -17,4 +17,4 @@ This screen lets you update everything about one project: its name, what it is f
 - Picker and date changes save right away; text fields save when you press Enter (or `key:send` in **What it is for**) or leave the field. The top right shows whether everything is saved.
 - Labels come from the project’s team; create new ones on `screen:/team/:team/settings/labels`.
 - Putting a project in the trash sends its issues, files, and shared-brain lines to `screen:/trash` together, and is blocked while any agent holds a `word:claim` in that project.
-- Decisions that other projects also rely on stay in the shared brain even if the project goes to the trash.
+- Decisions answered on this project’s issues that belong to the whole team or to another project stay in the shared brain even if this project goes to the trash.

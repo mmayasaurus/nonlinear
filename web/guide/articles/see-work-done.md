@@ -12,7 +12,7 @@ Use `screen:/usage/work` to track how many issues were finished compared with ne
 ## Steps
 
 1. Open `screen:/usage/work` (open **Usage and stats** in the sidebar, then press the **Work** tab).
-2. Review the top bar for items waiting for you right now (press `button:Answer it` or `button:Answer them` to open `screen:/waiting`) and any stuck agents linked straight to their issues.
+2. Review the top bar for items waiting for you right now (press `button:Answer it` or `button:Answer them` to open `screen:/waiting`) and up to two stuck agents linked straight to their issues (with a count of any more).
 3. Choose a span at the top right: `button:7 days`, `button:30 days`, `button:90 days`, or `button:All`.
 4. Read whether your open pile got smaller or bigger, and switch the daily (or weekly) chart between `button:Show as a table` and `button:Show as a chart`.
 5. Check **How long things waited for you**, **How long an issue takes**, **Stuck**, **Checks**, **By agent**, and **By project**.

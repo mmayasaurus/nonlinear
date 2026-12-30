@@ -17,6 +17,6 @@ This four-step setup runs the first time you open Nonlinear with no team yet: wh
 - **Step 1 (You):** enter the name your agents call you and press `button:Continue`. This is the only step you must complete before moving on.
 - **Step 2 (Your first team):** name your first team and check its issue prefix (1 to 7 letters or digits starting with a letter), or press `button:Do this later`.
 - **Step 3 (A second backup folder):** press `button:Choose a folder…` to pick a folder on another disk or cloud drive (then `button:Use this folder`), or press `button:Do this later`. Nonlinear creates its own subfolder there; the copies are not locked, so whoever can open that folder can read them.
-- **Step 4 (Your first agent):** pick a face, enter a name, and pick an AI program found on your Mac (sorted with plan-signed-in programs first), then press `button:Add`—or `button:Do this later`.
+- **Step 4 (Your first agent):** pick a face, enter a name, and pick an AI program (installed, plan-signed-in programs come first, and you can pick one not installed yet). Leave the `word:non` link checked if offered, then press `button:Add this agent` (showing the name once typed) or `button:Do this later`.
 - If you close the window partway through, Nonlinear saves your progress and unfinished text as drafts and resumes at the same step next time.
-- Once finished, you are never sent back here automatically, and any leftover unused text from setup appears in a notice so you can copy it.
+- Once finished, you are never sent back here automatically. Any leftover unused text from setup appears in a message at the edge of the window until you close it so you can copy it.

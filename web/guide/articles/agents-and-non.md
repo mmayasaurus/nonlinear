@@ -17,13 +17,13 @@ tried: not yet
 
 ## What happens during an agent’s shift
 
-1. The agent `word:sign-on|signs on` with `non:sign-on` in your project folder (or picks up its name from a trusted `.fleet-agent` file—see `screen:/crew/folders`).
+1. The agent `word:sign-on|signs on` with `non:sign-on` (or automatically through `non:run` or Claude/Codex hooks), using its name or a trusted `.fleet-agent` file (see `screen:/crew/folders`).
 2. It checks `non:next` for answers, checks, and open issues, then takes a `word:claim` with `non:claim` so no other agent takes the same job.
 3. It reads `non:brief` (a short summary bundling the issue, its **Done means** checklist, and relevant rules and decisions from `screen:/project/:project/brain`).
-4. While working, it posts updates, records proof, asks you questions (which appear in `screen:/waiting`), and finishes with `non:done`—or leaves a `word:handoff` note with `non:handoff` and releases the issue.
+4. While working, it posts updates, records proof, asks you questions (which appear in `screen:/waiting`), and finishes with `non:done`—or leaves a `word:handoff` note with `non:handoff` and releases the issue with `non:unclaim`.
 
 ## Safety built in
 
-- `non` never touches git; your agents handle `word:branch|branches` and commits according to your project rules.
-- `non:run` strips paid keys from the environment before launching an AI program so sessions stay on your plan.
-- If Nonlinear is stopped or busy, `non` exits quickly without blocking the agent, and exit code 2 tells an agent to stand down and pick something else (or stop if retired).
+- `non` never touches git (the tool that tracks code history). Your agents handle `word:branch|branches` and commits (saved snapshots of code changes) according to your project rules.
+- `non:run` removes paid keys before starting an AI program so sessions stay on your plan.
+- Hooks finish right away without holding an agent up. When Nonlinear is stopped or busy, `non` stops trying so the agent can carry on; when told to stand down, the agent picks something else or stops if retired.

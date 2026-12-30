@@ -43,7 +43,7 @@ export function UsageWork({ now, stats: given, span, onSpan, asTable, onAsTable,
   const isNothing = stats !== null && stats.finished.count === 0 && stats.opened.count === 0
   return (
     <UsageFrame page="work" {...links}>
-      {now ? <Now now={now} issueHref={issueHref} waitingHref={waitingHref} /> : <div className="usage-now" />}
+      {now ? <Now now={now} issueHref={issueHref} waitingHref={waitingHref} onShowIssues={onShowIssues} /> : <div className="usage-now" />}
       <section aria-label={name} className="work-span">
         <div className="usage-head">
           <h2>{name}</h2>
@@ -80,8 +80,9 @@ function pile(before: number | null, after: number | null): string {
   return `The pile got ${more < 0 ? 'smaller' : 'bigger'}: ${issues} ${Math.abs(more) === 1 ? 'is' : 'are'} open`
 }
 
-function Now({ now, issueHref, waitingHref }: { now: WorkNow } & Pick<UsageWorkProps, 'issueHref' | 'waitingHref'>) {
+function Now({ now, issueHref, waitingHref, onShowIssues }: { now: WorkNow } & Pick<UsageWorkProps, 'issueHref' | 'waitingHref' | 'onShowIssues'>) {
   const { waiting, oldest, stuck } = now
+  const more = stuck.slice(2).map(({ issue }) => issue)
   return (
     <div className="usage-now">
       <Icon name={waiting > 0 ? 'waiting' : 'check'} size={20} color={waiting > 0 ? 'ask' : 'done'} />
@@ -95,7 +96,9 @@ function Now({ now, issueHref, waitingHref }: { now: WorkNow } & Pick<UsageWorkP
         {stuck.slice(0, 2).map(({ agent, issue }) => (
           <span key={issue}><Words>{agent ?? 'Somebody'}</Words> is stuck on <span className="whole"><TextLink href={issueHref(issue)}>{issue}</TextLink>.</span> </span>
         ))}
-        {stuck.length > 2 && `${String(stuck.length - 2)} more ${stuck.length === 3 ? 'is' : 'are'} stuck.`}
+        {more.length > 0 && (
+          <><Count behind={{ count: more.length, issues: more }} what="more stuck" onShowIssues={onShowIssues}>{`${String(more.length)} more`}</Count> {more.length === 1 ? 'is' : 'are'} stuck.</>
+        )}
       </p>
       {waiting > 0 && waitingHref !== undefined && <Button href={waitingHref}>{waiting === 1 ? 'Answer it' : 'Answer them'}</Button>}
     </div>

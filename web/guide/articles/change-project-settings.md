@@ -16,7 +16,7 @@ Update a project’s details—name, goal, colored mark, state, priority, labels
 3. Under **Mark**, pick a color, and under **State**, choose `button:Planned`, `button:Started`, `button:Paused`, `button:Completed`, or `button:Canceled`.
 4. Under **Priority, labels**, choose a priority level and tick any team labels for this project.
 5. Under **From, to**, press the date button to set a start date, due date, or range.
-6. Under **Who leads it**, pick an agent (or **Nobody**). If that agent is also the project’s orchestrator (an agent set up to coordinate the project), a **called here** field lets you give it a name used only in this project.
+6. Under **Who leads it**, pick an agent (or **Nobody**).
 7. To remove the project, press `button:Put this project in the trash…`, check what goes along, and press `button:Put it in the trash`.
 
 ## Good to know

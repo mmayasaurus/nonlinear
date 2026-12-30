@@ -1,5 +1,5 @@
 ---
-title: "Team settings: Statuses"
+title: "Settings of a team: Statuses"
 chapter: Issues and the board
 screens: [/team/:team/settings/statuses]
 does: [change-statuses]

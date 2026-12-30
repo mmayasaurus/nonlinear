@@ -1,5 +1,5 @@
 ---
-title: "Team settings: General"
+title: "Settings of a team: General"
 chapter: Issues and the board
 screens: [/team/:team/settings/general]
 does: [change-a-team, add-a-team]
@@ -16,5 +16,5 @@ This screen holds a team’s name, its permanent issue prefix (the short code at
 
 - Use the tabs in the head to move between **General**, **Statuses**, **Labels**, **Proof**, and **GitHub** for this team.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
-- Trashing a team sends its projects, issues, files, labels, and shared-brain lines to `screen:/trash` together, and is blocked while any agent holds a `word:claim` in that team.
+- Trashing a team sends its own projects, issues, files, labels, and shared-brain lines to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.
 - Switching teams in the sidebar while on a team settings tab opens the same tab for the other team.

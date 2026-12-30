@@ -7,7 +7,7 @@ gallery: [ProjectNew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-Create a project inside the active team to group related issues under one goal, mark, lead, and shared brain.
+Add a project inside the active team to group related issues under one goal, mark, lead, and shared brain.
 
 ## Steps
 

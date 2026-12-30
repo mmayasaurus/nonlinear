@@ -11,14 +11,14 @@ Nonlinear keeps all your work on your Mac and marks any non-everyday window with
 
 ## Where your everyday data lives
 
-- **Data folder:** `~/Library/Application Support/Nonlinear/` holds your database (`nonlinear.db`), attached `files/`, local `backups/`, and `before-start/` safety copies (the newest 20 copies saved before starts).
+- **Data folder:** `~/Library/Application Support/Nonlinear/` holds your database (`nonlinear.db`), attached `files/`, local `backups/`, and `before-start/` safety copies (up to the newest 20 copies saved when Nonlinear starts after being cut off or with an unfinished log).
 - **Secrets:** keys for outside services stay in your Mac’s Keychain, never in the database or logs.
 - **AI account folders:** separate sign-in folders for extra AI accounts live in `~/Library/Application Support/Nonlinear Accounts/`. They stay out of backups on purpose so sign-ins are never copied with your board.
 
 ## Backups and looking inside one
 
-- Nonlinear backs up your data folder automatically every hour (and on start), keeping the newest 24 hourly, 30 daily, and 12 monthly backups plus everything from the last two days. You can also copy backups to a second folder on another disk or cloud drive on `screen:/preferences/backups`.
-- Pressing `button:Look inside` opens a backup in a separate read-only window with a top bar saying **Backup from … You can look at everything in it, and change nothing.** Anything you unpack or edit inside that copy’s `copies` folder is preserved on disk when the window closes.
+- Nonlinear backs up your data folder every hour, and when it starts if the newest one is at least an hour old. It keeps the newest 24 hourly, 30 daily, and 12 monthly backups, plus everything from the last two days. You can also copy backups to a second folder on another disk or cloud drive on `screen:/preferences/backups`.
+- Pressing `button:Look inside` opens a backup in a separate read-only window with a top bar saying **Backup from … You can look at everything in it, and change nothing.** Attached files you open from that window go into its temporary `copies` folder; anything you unpack or edit there stays on disk when the window closes.
 - When you [go back to a backup](guide:go-back-to-a-backup), Nonlinear saves a backup of your current state first (unless the database is damaged) and keeps your previous data folder beside the active one as **Nonlinear before …**.
 
 ## The test copy

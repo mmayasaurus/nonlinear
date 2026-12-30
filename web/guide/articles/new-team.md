@@ -10,7 +10,7 @@ gallery: []
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This dialog creates a new team with its own projects, statuses, labels, proof rules, and issue numbering. Open it from the team switcher at the top left of the sidebar, from the sidebar when you have no team yet, or from `key:command`.
+This dialog adds a new team with its own projects, statuses, labels, proof rules, and issue numbering. Open it from the team switcher at the top left of the sidebar, from the sidebar when you have no team yet, or from `key:command`.
 
 ## Good to know
 
