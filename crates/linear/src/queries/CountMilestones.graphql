@@ -1,0 +1,6 @@
+query CountMilestones($first: Int!, $after: String, $teams: [ID!]!) {
+  projectMilestones(first: $first, after: $after, includeArchived: true, filter: { project: { accessibleTeams: { some: { id: { in: $teams } } } } }) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

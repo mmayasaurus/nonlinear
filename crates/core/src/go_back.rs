@@ -690,6 +690,7 @@ impl Store {
             .read(|conn| Ok(Replaced::read(conn)))
             .unwrap_or_default();
         let safe_word = self.read(word_in).ok().flatten();
+        let linear_key = self.linear_key_name().ok().flatten();
         let Settled {
             ended,
             untold,
@@ -703,6 +704,7 @@ impl Store {
                     replaced: &replaced,
                     current,
                     safe_word,
+                    linear_key,
                 },
             )
         })?;

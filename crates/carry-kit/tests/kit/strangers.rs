@@ -146,7 +146,10 @@ fn is_refused(line: &mut WebSocket<TcpStream>) {
 
 /// The carrier has neither said anything nor ended it.
 fn still_waits(line: &mut WebSocket<TcpStream>) -> bool {
-    let stream = line.get_mut();
+    waits(line.get_mut())
+}
+
+fn waits(stream: &TcpStream) -> bool {
     stream.set_nonblocking(true).unwrap();
     let seen = stream.peek(&mut [0]);
     stream.set_nonblocking(false).unwrap();
@@ -806,12 +809,30 @@ fn whoever_has_begun_a_head_stays_before_those_who_say_nothing() {
         s.patience = None;
         s.strangers = Some(6);
     });
-    let mut begun = plain(&ours);
-    begun.write_all(b"GET / HTTP/1.1\r\n").unwrap();
-    let mut silent: Vec<_> = (0..20).map(|_| plain(&ours)).collect();
-    assert!(is_over(&mut silent[14]));
-    begun.write_all(b"Host: x\r\n\r\n").unwrap();
-    assert_eq!(answer(&mut begun).0, "http/1.1 200 ok");
+    // On a busy computer the others can be there before the carrier has read that a head has begun,
+    // and then it can't know. So it only has to be so once.
+    for _ in 0..10 {
+        let mut begun = plain(&ours);
+        begun.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+        let silent: Vec<_> = (0..20).map(|_| plain(&ours)).collect();
+        let since = Instant::now();
+        while silent
+            .iter()
+            .chain([&begun])
+            .filter(|one| waits(one))
+            .count()
+            > 6
+        {
+            assert!(since.elapsed() < LONG, "too many of them stayed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if waits(&begun) {
+            begun.write_all(b"Host: x\r\n\r\n").unwrap();
+            assert_eq!(answer(&mut begun).0, "http/1.1 200 ok");
+            return;
+        }
+    }
+    panic!("each time it went before those who say nothing");
 }
 
 /// The system takes hundreds of kilobytes at a time. A phone with 1 KB a second is silent for

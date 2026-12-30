@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use comrak::{Arena, Options, nodes::NodeValue, parse_document};
 use nonlinear_wire::NamedIn;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -18,6 +19,45 @@ use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
 fn count(text: &str, names: &mut BTreeMap<String, u32>) {
     if text.contains('-') {
         for (_, name) in ids(&seen(&in_sight(text))) {
+            *names.entry(name.id()).or_default() += 1;
+        }
+    }
+    // Pull requests only count visible words. Here a link can itself name
+    // an issue, even when the writer called it "the bug".
+    if !text.contains("/issue/") || !text.contains('[') {
+        return;
+    }
+    let arena = Arena::new();
+    let mut options = Options::default();
+    options.extension.table = true;
+    options.extension.footnotes = true;
+    let page = parse_document(&arena, text, &options);
+    for node in page.descendants() {
+        let data = node.data();
+        let NodeValue::Link(link) = &data.value else {
+            continue;
+        };
+        let Some(target) = link.url.strip_prefix("/issue/") else {
+            continue;
+        };
+        let Some((0, name)) = ids(target).next() else {
+            continue;
+        };
+        if name.number.len() > 16
+            || !name.id().eq_ignore_ascii_case(target)
+            || node.ancestors().any(|n| {
+                matches!(
+                    n.data().value,
+                    NodeValue::BlockQuote | NodeValue::FootnoteDefinition(_)
+                )
+            })
+        {
+            continue;
+        }
+        // A number already counted in the label names the same issue once.
+        if !node.descendants().any(
+            |n| matches!(&n.data().value, NodeValue::Text(t) if ids(t).any(|(_, id)| id == name)),
+        ) {
             *names.entry(name.id()).or_default() += 1;
         }
     }

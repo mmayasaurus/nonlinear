@@ -1,0 +1,28 @@
+query CountIssues($first: Int!, $after: String, $team: ID!) {
+  issues(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
+    nodes {
+      id createdAt updatedAt trashed labelIds
+      comments(first: 50, includeArchived: true) {
+        nodes { id createdAt updatedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+      relations(first: 10, includeArchived: true) {
+        nodes { id createdAt updatedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+      inverseRelations(first: 10, includeArchived: true) {
+        nodes { id createdAt updatedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+      attachments(first: 10, includeArchived: true) {
+        nodes { id createdAt updatedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+      history(first: 15, includeArchived: true) {
+        nodes { id createdAt updatedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}

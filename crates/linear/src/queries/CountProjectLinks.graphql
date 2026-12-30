@@ -1,0 +1,8 @@
+query CountProjectLinks($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    externalLinks(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

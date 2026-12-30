@@ -16,6 +16,7 @@ pages = ["dep:rust-embed"]
 tokio-tungstenite = { workspace = true }
 tokio-util = { workspace = true }
 nonlinear-core = { path = "../core" }
+nonlinear-linear = { path = "../linear" }
 nonlinear-wire = { path = "../wire" }
 axum = { workspace = true }
 base64 = { workspace = true }
