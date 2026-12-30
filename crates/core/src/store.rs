@@ -22,7 +22,7 @@ use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::chat_says::Waiting;
 use crate::disk::{is_waited_for, wait_for_the_disk};
-use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
+use crate::error::{MISSING_LOG, WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::table_files::{TableFile, bring_up_to_date};
@@ -1093,12 +1093,7 @@ fn open_database(
     let upgrading = version > 0 && version < migrations.len();
     // A refused upgrade never gets to tell_cut_off. Keep the notice for the next start too.
     let missing_log = upgrading && !found.to_tell.is_empty();
-    let warning = if missing_log {
-        "Part or all of the log nonlinear.db-wal was missing. The newest work may be missing too. \
-         Keep any copy of the log that turns up. "
-    } else {
-        ""
-    };
+    let warning = if missing_log { MISSING_LOG } else { "" };
     let warn = |error| {
         if !missing_log {
             return error;

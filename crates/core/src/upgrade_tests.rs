@@ -15,6 +15,7 @@ use rusqlite_migration::HookResult;
 use tempfile::TempDir;
 
 use super::{DATABASE, LOG, MIGRATIONS, Store, copy_aside, how_many_aside};
+use crate::error::{CoreError, MISSING_LOG, damaged};
 use crate::table_files::TableFile;
 use crate::testing::owner_ctx;
 use crate::{
@@ -119,6 +120,7 @@ fn a_refused_upgrade_says_that_the_log_was_missing() {
             "{why}"
         );
     }
+    assert!(CoreError::Internal(format!("{MISSING_LOG}{}", damaged())).is_damage());
     // The notice still belongs in the database once a start works.
     let store = open(&dir, &one_more());
     store.start_worked().unwrap();
@@ -147,6 +149,7 @@ fn an_upgrade_asks_for_room_before_making_its_copy() {
     let unfinished = dir.path().join("files/tmp/save-one");
     fs::create_dir_all(unfinished.parent().unwrap()).unwrap();
     fs::write(&unfinished, "half").unwrap();
+    let partial = crate::before_start::unfinished(dir.path(), b"half").unwrap();
     let limits = Limits {
         keep_free: u64::MAX,
         ..Limits::default()
@@ -160,6 +163,7 @@ fn an_upgrade_asks_for_room_before_making_its_copy() {
     );
     assert_eq!(how_many_aside(dir.path()), 0);
     assert!(!unfinished.exists(), "a retry can free some room");
+    assert!(!partial.path().exists());
     assert!(fs::read(dir.path().join(DATABASE)).unwrap() == database);
     assert!(fs::read(dir.path().join(LOG)).unwrap() == log);
     // A start without an upgrade needs none of that room.

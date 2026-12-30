@@ -245,6 +245,10 @@ const AGAINST_A_RULE: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
+pub(crate) const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. The \
+                                      newest work may be missing too. Keep any copy of the log \
+                                      that turns up. ";
+
 /// Agents read this too, so it says who goes back to a backup. It is the way by hand: the
 /// app can go back to a backup while it runs, but no page offers that yet, and no message
 /// names a screen that isn't there. The attached files belong to a backup as much as its
@@ -269,8 +273,12 @@ pub(crate) fn damaged() -> CoreError {
 }
 
 pub(crate) fn is_damaged(error: &CoreError) -> bool {
-    matches!(error, CoreError::Internal(message) if message == DAMAGED
-        || (message.contains(NOT_READ) && message == &DAMAGED.replace(NOT_SAVED, NOT_READ)))
+    let CoreError::Internal(message) = error else {
+        return false;
+    };
+    let message = message.strip_prefix(MISSING_LOG).unwrap_or(message);
+    message == DAMAGED
+        || (message.contains(NOT_READ) && message == DAMAGED.replace(NOT_SAVED, NOT_READ))
 }
 
 /// The same before a start, when nothing of it has been opened for saving. Then somebody
