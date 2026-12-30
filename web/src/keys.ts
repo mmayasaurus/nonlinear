@@ -61,7 +61,7 @@ const all = [
       { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
       { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
-      { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
+      { words: 'Close, or leave a page that you opened', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
     ],
   },
   {

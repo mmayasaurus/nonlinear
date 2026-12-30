@@ -1202,9 +1202,13 @@ test.describe('the command menu about issues', () => {
     await has(nonlinear, id, { claim: expect.objectContaining({ crew: 'agent-b' }) as never })
     // The menu keeps the lines with which it opens, and hears of the new claim by itself, a moment
     // before or after the page around it.
+    await openMenu(page)
     await expect(async () => {
-      await page.keyboard.press('Escape')
-      await openMenu(page)
+      // Esc closes the menu. Without one it would leave the page.
+      if (!(await line(page, 'End agent-b’s claim').isVisible())) {
+        await page.keyboard.press('Escape')
+        await openMenu(page)
+      }
       await expect(line(page, 'End agent-b’s claim')).toBeVisible({ timeout: 500 })
     }).toPass()
     await pick(page, 'End agent-b’s claim')
@@ -1377,7 +1381,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('/')
       await expect(search(page)).toBeFocused()
     },
-    'Close, or go back': async () => {
+    'Close, or leave a page that you opened': async () => {
       await page.keyboard.press('Escape')
       await expect(heading(page, 'Drafts')).toBeVisible()
     },

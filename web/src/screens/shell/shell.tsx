@@ -29,7 +29,7 @@ import { useListKeys } from './list-keys.ts'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
-import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { addressOf, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
@@ -290,6 +290,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
+  /** The last Esc was for something on the page: it closed that, or was pressed in a field. What
+      it closed is gone before the window hears of the key. */
+  const isEscTaken = useRef(false)
   const [open, setOpen] = useState<string>()
   const beforeAlways = useRef<FocusBack>(undefined)
   const isMenuOrList = open !== undefined && always.some(({ name, key }) => name === open && (key === 'command' || key === 'shortcuts'))
@@ -333,6 +336,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       onMenuGuide(event)
     }
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        isEscTaken.current = event.repeat || isInGuide() || document.querySelector('.veil, .pop') !== null ||
+          [event.target, document.activeElement].some((at) => at instanceof Element && at.closest(WRITING) !== null)
+      }
       onGuideKey(event)
     }
     window.addEventListener('nonlinear:guide', onGuide)
@@ -361,6 +368,14 @@ function Window({ lines, copy: madeUp }: ShellProps) {
         return false
       }
       leaveSettings()
+      return true
+    }
+    if (does === 'back' && shown.to === 'screen' && !isOver && !isAlone) {
+      const list = isEscTaken.current ? undefined : listOf(shown.screen, shown.at, home)
+      if (list === undefined) return false
+      // As ⌘[ does. In a window that began here there is nothing before it.
+      if ((address.step ?? 0) > 0) go.back()
+      else go.to(list, { instead: true })
       return true
     }
     const piece = always.find(({ key }) => key === does)
