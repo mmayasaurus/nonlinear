@@ -98,7 +98,14 @@ let isListening = false
 
 function notePress(event: Event) {
   answered = answerIn(event)
-  isByHand = true
+  noteHand(event)
+}
+
+/** A letter that is only written into a field leads nowhere. What leads to another page in its turn
+    was on its way already, and the rest of the word isn't meant for that page. */
+function noteHand(event: Event) {
+  const isLetter = event instanceof KeyboardEvent && event.key.length === 1 && !event.metaKey && !event.ctrlKey
+  isByHand = !(isLetter && isWrittenIn(event.target, event.key))
   forgetAfterThisTurn()
 }
 
@@ -132,8 +139,10 @@ export function answerIn(event: Event): string | null {
 export function listenForPresses() {
   if (isListening) return
   isListening = true
-  // The third press of a mouse and what the app asks for, such as a notice that was pressed.
-  for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click', 'mouseup', 'auxclick', 'nonlinear:go']) window.addEventListener(press, notePress, true)
+  for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) window.addEventListener(press, notePress, true)
+  // The other buttons of a mouse, and what the app asks for, such as a notice that was pressed. None
+  // of these answers anything that hangs.
+  for (const press of ['mouseup', 'auxclick', 'nonlinear:go']) window.addEventListener(press, noteHand, true)
 }
 
 /** Whether what happens now is what whoever sits here has just pressed for, and no answer of the
@@ -207,15 +216,17 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     change(false, true)
   })
   /** React Aria gives the focus back with the next picture. If the button went too, a window around it
-      could take the focus for itself before that, and would keep it. Without a `returnTo` React Aria
-      would look for a button beside it, also on the page behind a dialog, where nothing can have it.
-      `around`: the dialog that the button stood in. On the page itself its lists know better. */
-  const giveBack = useEffectEvent((around: HTMLElement | null | undefined) => {
-    if (document.activeElement !== document.body) return
-    const to = returnTo ? restoreFocus({ defaultTarget: null }) : ifShown(around)
-    if (!to || to === document.body) return
-    handed = to
-    to.focus({ preventScroll: true })
+      could take the focus for itself before that, and would keep it. Without a `returnTo` that is
+      only for a window over the page: on the page itself its lists know better. */
+  const giveBack = useEffectEvent(() => {
+    if (document.activeElement !== document.body || (!returnTo && !openWindow())) return
+    isHanding = true
+    try {
+      const to = restoreFocus({ defaultTarget: null })
+      if (to !== document.body) to?.focus({ preventScroll: true })
+    } finally {
+      isHanding = false
+    }
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
@@ -230,7 +241,6 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     listenForPresses()
     isClosed.current = false
     let its = what()
-    const around = its?.closest<HTMLElement>('[role=dialog], [role=alertdialog]')
     const line = lineOf(its)
     const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
     const first = place()
@@ -280,7 +290,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
       queueMicrotask(() => {
         if (isThere()) return
         close()
-        giveBack(around)
+        giveBack()
       })
     }
   }, [isOpen])
@@ -307,11 +317,13 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
 /** What got the focus last, and the small window that it was in. Both may be gone by now, and
     then they no longer say that they belong together. */
 let latest: { one: Element | null; pop: Element | null } = { one: null, pop: null }
-/** What got the focus from here, after something had gone together with its button. Nobody went there:
-    a press that is still being handled can take the focus away again, and then it has to come back. */
-let handed: Element | null = null
+/** The focus is just being given from here, after something had gone together with its button. Nobody
+    went there: a press that is still being handled can take it away again, and then it has to come
+    back. */
+let isHanding = false
 if (typeof window !== 'undefined') {
   window.addEventListener('focusin', ({ target }) => {
+    if (isHanding) return
     const one = target instanceof Element ? target : null
     latest = { one, pop: one?.closest('.pop') ?? null }
   }, true)
@@ -331,7 +343,7 @@ export function sinceItClosed(focused: () => typeof latest = () => latest) {
     },
     hasGoneOn: () => {
       const now = focused()
-      if (!atEnd || now.one === atEnd.one || now.one === handed) return false
+      if (!atEnd || now.one === atEnd.one) return false
       if (now.pop !== null && now.pop === atEnd.pop) return false
       if (now.one?.isConnected !== false) return true
       return now.one.getRootNode() !== atEnd.one?.getRootNode()
@@ -428,14 +440,23 @@ function backFromAround(had: () => HTMLElement | null) {
   }, { capture: true, signal })
 }
 
+/** The window that is open over the page, the last one if there are several. Nothing behind it can have
+    the focus. A chat that floats and a message are none: they lock nothing. */
+function openWindow(): HTMLElement | null {
+  const open = document.querySelectorAll<HTMLElement>(':is(.veil, .pop):not([data-exiting]) :is([role=dialog], [role=alertdialog])')
+  return ifShown([...open].at(-1))
+}
+
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is
     beside it: every list is a place of its own, and there it is the first line that Tab
-    leads to. So if there is a `returnTo`, only that counts then. The last one is the page
-    itself: its `<main>` needs `tabIndex={-1}`. */
+    leads to. So if there is a `returnTo`, only that counts then. The last one is the window that
+    is still open, or the page itself: its `<main>` needs `tabIndex={-1}`. */
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    const to = had() ?? ifShown(returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const open = openWindow()
+    const next = ifShown(returnTo ? returnTo() : beside)
+    const to = had() ?? (open && next && !open.contains(next) ? null : next) ?? open ?? document.querySelector('main')
     // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
     // when it is drawn next, also from another line that somebody has gone to by then. A line that
     // has the focus now loses it as usual when somebody goes on.
