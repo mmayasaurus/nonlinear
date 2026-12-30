@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  # GitHub gives five Macs at a time, and one full round takes all of them. So main gets one every
+  # four hours, if anything has changed, and not at each push. By hand: any branch, at once.
+  schedule:
+    - cron: "17 2,6,10,14,18,22 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,29 +24,44 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      papers: ${{ steps.changes.outputs.papers }}
+      no_linux: ${{ steps.changes.outputs.no_linux }}
+      no_rust: ${{ steps.changes.outputs.no_rust }}
+      no_browser: ${{ steps.changes.outputs.no_browser }}
+      no_mac: ${{ steps.changes.outputs.no_mac }}
+      no_app: ${{ steps.changes.outputs.no_app }}
+      no_page: ${{ steps.changes.outputs.no_page }}
+      no_texts: ${{ steps.changes.outputs.no_texts }}
+      all_macs: ${{ steps.changes.outputs.all_macs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      # Compare with the common ancestor. A move into docs must count the old path too.
+      # Which jobs run. A pull request is compared with the common ancestor, and a move into docs
+      # counts the old path too.
       - id: changes
-        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" -- > "$RUNNER_TEMP/changed"
-          while IFS= read -r -d '' file; do
-            case "$file" in
-              docs/superpowers/*|docs/notes/*|docs/linear-parity.md) ;;
-              *) exit 0 ;;
-            esac
-          done < "$RUNNER_TEMP/changed"
-          if [ -s "$RUNNER_TEMP/changed" ]; then
-            echo 'papers=true' >> "$GITHUB_OUTPUT"
-          fi
+          leave_out() { printf 'no_%s=true\n' "$@"; }
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" -- > "$RUNNER_TEMP/changed"
+              scripts/what-changed.sh < "$RUNNER_TEMP/changed"
+              ;;
+            push) leave_out mac app page texts ;;
+            *)
+              # Linux has had main at the push, and `checks` and `e2e` have all of `mac` and `texts`.
+              leave_out linux rust browser mac texts
+              # Five hours and not four, because a round can begin late.
+              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -n "$(git log -1 --since='5 hours ago' --format=%h)" ]; then
+                echo 'all_macs=true'
+              else
+                leave_out app page
+              fi
+              ;;
+          esac | tee -a "$GITHUB_OUTPUT"
       - run: scripts/check-names.sh
       # The real list stays off GitHub. The pre-push hook checks it locally.
       - run: scripts/check-private.sh
@@ -56,7 +76,7 @@ jobs:
     needs: guards
     # This Linux job is required. A skipped job would let a failed guard through,
     # even when the only changes are to papers.
-    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true') }}
+    if: ${{ always() && (needs.guards.result != 'success' || needs.guards.outputs.no_linux != 'true') }}
     # The license action is a Docker action, so it needs Linux.
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -72,7 +92,7 @@ jobs:
 
   holes:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_linux != 'true'
     # Known holes in packages, and packages from elsewhere. Apart from everything else, because
     # one can become known on any day, whatever is being worked on. deny.toml,
     # web/known-holes.json and online/known-holes.json say how one is let through until it is
@@ -100,7 +120,7 @@ jobs:
 
   web:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_linux != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults: &web_directory
@@ -129,7 +149,7 @@ jobs:
 
   online:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_linux != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -158,7 +178,7 @@ jobs:
   rust:
     name: rust (${{ matrix.part }})
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_rust != 'true'
     # Free Linux runners test every non-Mac crate in seven parallel parts.
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -178,7 +198,7 @@ jobs:
   browser:
     name: browser (${{ matrix.shard }}/8)
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_browser != 'true'
     # All browser tests run on Linux in eight parts. Mac-only layout checks run in `look`,
     # and the full Mac browser suite runs on main.
     runs-on: ubuntu-latest
@@ -245,7 +265,7 @@ jobs:
 
   mac:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_mac != 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -255,16 +275,16 @@ jobs:
       - run: rustup toolchain install
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --package nonlinear-app --locked
-      # Only what goes by the Mac runs here; the rest runs on Linux and on main.
+      # Only what goes by the Mac: its files, its folders that are watched, its programs, its sandbox.
+      # What is the same on every computer runs on Linux, and all of it in `checks`.
       - run: |
-          cargo test --package nonlinear-wire --locked --lib
-          cargo test --package nonlinear-linear --locked --lib
-          cargo test --package nonlinear-core --locked --lib \
+          cargo test --package nonlinear-core --locked \
             --test before_start \
             --test files \
             --test home \
             --test store
           cargo test --package nonlinear-server --locked --lib \
+            --test calls_nobody \
             --test copies \
             --test safe \
             --test watch \
@@ -274,16 +294,13 @@ jobs:
             --test everyday \
             --test mcp \
             --test run
-          cargo test --package nonlinear-proof --locked --test claims_race
-      # Both tests need the Mac's sandbox. On main the full suite in checks runs them.
-      - if: github.event_name == 'pull_request'
-        run: cargo test --package nonlinear-server --package nonlinear-proof --locked --test calls_nobody
+          cargo test --package nonlinear-proof --locked --test calls_nobody --test claims_race
       - if: ${{ !cancelled() }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
 
   app:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_app != 'true'
     # The Mac app as the owner gets it. Whether its windows hold what they should is the next job.
     runs-on: macos-latest
     timeout-minutes: 60
@@ -332,7 +349,7 @@ jobs:
 
   page:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.no_page != 'true'
     # What a page can reach, in real windows. The other tries are only run by hand: see AGENTS.md.
     runs-on: macos-latest
     timeout-minutes: 45
@@ -400,10 +417,10 @@ jobs:
             while_a_window_is_in_front_the_page_says_it \
             without_the_list_a_window_comes_all_the_same
 
-  look:
+  texts:
     needs: guards
-    if: needs.guards.outputs.papers != 'true'
-    # Letters are drawn by the Mac itself, so these two suites run on a Mac on pull requests.
+    if: needs.guards.outputs.no_texts != 'true'
+    # Letters are drawn by the Mac itself, so how long they take is measured on a Mac too.
     runs-on: macos-latest
     timeout-minutes: 30
     defaults: *web_directory
@@ -418,20 +435,20 @@ jobs:
       - run: npm ci
       - run: npm run build && npx vite build --mode gallery
       - run: ../scripts/install-webkit.sh
-      - run: npx playwright test look.spec texts.spec
+      - run: npx playwright test texts.spec
       # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: look-try-${{ github.run_attempt }}
+          name: texts-try-${{ github.run_attempt }}
           path: web/test-results
           if-no-files-found: ignore
           retention-days: 5
 
-  # On main, the whole Rust test suite and the whole browser suite still run on Macs.
+  # The whole Rust test suite and the whole browser suite on Macs: main every four hours, or by hand.
   checks:
     needs: guards
-    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.all_macs == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -452,7 +469,7 @@ jobs:
   e2e:
     name: e2e (1)
     needs: guards
-    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.all_macs == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -464,7 +481,7 @@ jobs:
   e2e_other:
     name: e2e (2)
     needs: guards
-    if: github.event_name == 'push' && needs.guards.outputs.papers != 'true'
+    if: needs.guards.outputs.all_macs == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     env:

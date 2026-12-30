@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests check-private.sh, check-names.sh, check-addresses.sh, rust-part.sh and
-# install-webkit.sh in throwaway folders. It never reads the real word list.
+# Tests check-private.sh, check-names.sh, check-addresses.sh, rust-part.sh, install-webkit.sh
+# and what-changed.sh in throwaway folders. It never reads the real word list.
 set -euo pipefail
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
@@ -1789,7 +1789,7 @@ out="$(PATH="$tmp:$PATH" "$scripts/night.sh" chats 1 2>&1)" || status=$?
 [ "$status" -eq 1 ] || fail "Night must fail when no test ran"
 
 ci="$root/.github/workflows/ci.yml"
-if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.papers != 'true')" "$ci" ||
+if ! grep -qF "always() && (needs.guards.result != 'success' || needs.guards.outputs.no_linux != 'true')" "$ci" ||
    ! grep -qF "if: needs.guards.result != 'success'" "$ci"; then
   status=1; out="licenses guard missing"
   fail "ci.yml must fail licenses when guards fails"
@@ -2056,6 +2056,30 @@ $(cat "$runner/calls")"
   [ "$(grep -E '^(http|dpkg|apt-get)' "$runner/calls")" = "$expected" ] ||
     fail "Repair packages even when dpkg succeeds and switch mirrors on each retry"
 fi
+
+# --- what-changed.sh
+
+# Which jobs it leaves out for these files, in one line.
+leaves_out() {
+  local want="$1" said
+  shift
+  said="$(printf '%s\0' "$@" | "$scripts/what-changed.sh" | sed 's/^no_//; s/=true$//' | tr '\n' ' ')"
+  [ "$said" = "$want" ] || fail "what-changed.sh for $*: leaves out \"$said\" instead of \"$want\""
+}
+leaves_out 'linux rust browser mac app page texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
+leaves_out 'rust browser mac app page texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts
+leaves_out 'browser mac app page texts ' AGENTS.md
+leaves_out 'rust mac app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
+leaves_out 'rust mac app ' web/src/parts/markdown.tsx
+leaves_out 'app texts ' crates/core/src/claims.rs
+leaves_out 'browser app page texts ' crates/server/tests/watch.rs
+leaves_out 'rust browser texts ' crates/app/src/app.rs
+leaves_out 'texts ' crates/core/src/home.rs
+for file in Cargo.lock Cargo.toml rust-toolchain.toml web/package-lock.json web/index.html web/scripts/licenses.ts scripts/build-app.sh .github/workflows/ci.yml docs/addresses.txt new-thing docs/notes; do
+  leaves_out '' "$file"
+  leaves_out '' docs/notes/b.md "$file" web/src/a.ts
+done
+[ -z "$("$scripts/what-changed.sh" </dev/null)" ] || fail "what-changed.sh without a file has to leave nothing out"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures guard test(s) failed."
