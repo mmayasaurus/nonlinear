@@ -45,6 +45,8 @@ export class App extends Copy {
     mkdirSync(home, { recursive: true })
     const child = spawn(program, [], { env: { HOME: home, TMPDIR: place.top, NONLINEAR_HOME: place.data, NONLINEAR_PORT: '0' }, stdio: ['pipe', 'pipe', 'pipe'] })
     const waiting = new Map<number, (answer: unknown) => void>()
+    const failing = new Map<number, (why: Error) => void>()
+    child.once('exit', () => { for (const fail of [...failing.values()]) fail(new Error('the app has ended')) })
     createInterface(child.stdout).on('line', (line) => {
       try {
         const { to, answer } = JSON.parse(line) as { to?: number; answer?: unknown }
@@ -56,8 +58,11 @@ export class App extends Copy {
     let count = 0
     const send: Orders = (order) => new Promise((resolve, reject) => {
       const id = ++count
-      const late = setTimeout(() => { reject(new Error(`no answer to ${JSON.stringify(order).slice(0, 200)}`)) }, 60_000)
-      waiting.set(id, (answer) => { clearTimeout(late); waiting.delete(id); resolve(answer) })
+      const over = () => { clearTimeout(late); waiting.delete(id); failing.delete(id) }
+      const fail = (why: Error) => { over(); reject(why) }
+      const late = setTimeout(() => { fail(new Error(`no answer to ${JSON.stringify(order).slice(0, 200)}`)) }, 60_000)
+      waiting.set(id, (answer) => { over(); resolve(answer) })
+      failing.set(id, fail)
       child.stdin.write(`${JSON.stringify({ ...order, id })}\n`)
     })
     try {
