@@ -97,7 +97,8 @@ test('5,000 issues: a card that is carried with the keys goes on at once', async
   // Keys rest for a moment after the cards have come.
   await page.waitForTimeout(500)
   await card.focus()
-  await page.keyboard.press('Space')
+  await page.keyboard.down('Alt')
+  await page.keyboard.press('ArrowDown')
   await expect(page.locator('[data-carried]')).toHaveCount(1)
   await expectSoon('one step of a card', 40, 5, async () => {
     // From the key until all of the board is laid out anew, eight times, and the best of those.
@@ -105,7 +106,7 @@ test('5,000 issues: a card that is carried with the keys goes on at once', async
       let best = Infinity
       for (let step = 0; step < 8; step++) {
         const began = performance.now()
-        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: step % 2 ? 'ArrowUp' : 'ArrowDown', bubbles: true, cancelable: true }))
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: step % 2 ? 'ArrowUp' : 'ArrowDown', altKey: true, bubbles: true, cancelable: true }))
         // React draws what a key did before anything else gets its turn.
         await new Promise((resolve) => { setTimeout(resolve) })
         document.body.getBoundingClientRect()
@@ -117,6 +118,7 @@ test('5,000 issues: a card that is carried with the keys goes on at once', async
     return { ms, slow: await slowness(page) }
   })
   await page.keyboard.press('Escape')
+  await page.keyboard.up('Alt')
 })
 
 test('5,000 issues: a card is dragged over the board without a picture that takes long', async ({ nonlinear, openWindow }) => {
