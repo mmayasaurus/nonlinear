@@ -78,11 +78,13 @@ the whole internet to that agent.
 | Files new issues that it comes across | Emptying the trash, going back to a backup |
 | Passes on an answer that you gave in a chat | |
 
-- By default an agent can't check its own work. A pass from the same run waits for you,
-  even under another name. A conversation and its helpers count as one run. A folder in
-  common is marked but doesn't hold up the work.
-- You can let agents check their own work. Then the model family doesn't matter and a pass
-  from the same run counts too. Checks reserved for you stay yours.
+- An agent can't check its own work. A pass from the same run waits for you, even under
+  another name. A conversation and its helpers count as one run. A folder in common is
+  marked but doesn't hold up the work.
+- Under Proof, choose who checks an agent's work for a team, a project or a type of work.
+  The nearest choice counts. At first another kind of model checks it if one is on shift.
+  You can choose any other agent, only you, or nobody. With "Nobody", saying done is
+  enough at the level "Another agent". Checks reserved for you stay yours.
 - Docs and chores need no check if every line under "Done means" is shown to work.
   You can always mark an issue as done yourself.
 - If an agent passes on something that you never said, press "That's not what I said" in "Waiting

@@ -1320,13 +1320,7 @@ async fn the_end_of_the_work() {
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let outcome: Outcome = ask(&s, &a, done(says)).await;
         let level = "agent".into();
-        assert_eq!(
-            outcome,
-            Outcome::NeedsCheck {
-                level,
-                own_checks: false
-            }
-        );
+        assert_eq!(outcome, Outcome::NeedsCheck { level });
         let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
         assert_eq!(reply.kind, "check");
         let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
@@ -2284,7 +2278,10 @@ async fn what_the_owner_is_told() {
     };
     let asked: i64 = ask(&s, &a, Op::Ask(question)).await;
     // Work that only the owner can accept.
-    change(&s, "UPDATE teams SET agents_check = 0");
+    change(
+        &s,
+        "INSERT INTO who_checks(team_id, issues) SELECT id, 'owner' FROM teams",
+    );
     let _: ClaimReply = ask(&s, &a, claim(&ids[2])).await;
     let done = Op::Done {
         id: ids[2].clone(),
@@ -3047,27 +3044,29 @@ async fn which_account_and_which_hooks() {
 }
 
 #[tokio::test]
-async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
+async fn a_pass_from_the_same_run_waits_even_when_any_other_agent_can_check() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let a = s.agent("agent-a").await.run("one");
     let b = s.agent("agent-b").await.run("one");
     for who in [&a, &b] {
         let _: String = ask(&s, who, sign_on()).await;
     }
-    for allow in [false, true] {
-        if allow {
+    let line =
+        |issues: &str| json!({"project": null, "type": null, "issues": issues, "pulls": null});
+    for choice in ["other_kind", "any_other"] {
+        if choice == "any_other" {
             let rule = one_change(
                 What::Team("TST".into()),
-                Field::OwnChecks,
-                json!(false),
-                json!(true),
+                Field::WhoChecks,
+                line("other_kind"),
+                line(choice),
             );
             assert_eq!(refused(&s, &a, rule.clone()).await, "403");
             let _: Vec<i64> = ask(&s, &window, rule).await;
         }
         let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
-        assert_eq!(basics.teams[0].own_checks, allow);
-        let id = create(&s, plain("One")).await;
+        assert_eq!(basics.teams[0].who_checks[0].issues.word(), choice);
+        let id = create(&s, plain(choice)).await;
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let _: Outcome = ask(
             &s,
@@ -3080,14 +3079,8 @@ async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
         )
         .await;
         let waiting = view(&s, &id).await;
-        assert_eq!(
-            waiting
-                .who_checks()
-                .unwrap()
-                .contains("That can be the one that did it."),
-            allow
-        );
-        let checker = if allow { &a } else { &b };
+        assert_eq!(waiting.who_checks.who.word(), choice);
+        let checker = &b;
         let _: ClaimReply = ask(&s, checker, claim(&id)).await;
         let pass = Op::Check {
             had: None,
@@ -3096,13 +3089,8 @@ async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
             text: "Seen.".into(),
         };
         let got: Outcome = ask(&s, checker, pass).await;
-        let expected = if allow {
-            Outcome::Done
-        } else {
-            Outcome::NeedsCheck {
-                own_checks: false,
-                level: "owner".into(),
-            }
+        let expected = Outcome::NeedsCheck {
+            level: "owner".into(),
         };
         assert_eq!(got, expected);
         let issue = view(&s, &id).await;

@@ -3614,6 +3614,11 @@ fn while_a_window_is_in_front_the_page_says_it() {
 fn what_the_page_in_front_doesnt_take_comes_as_a_notice() {
     let (_mac, app) = with_notices(false);
     let page = app.page();
+    // Our own page knows it, so nothing of it may hear it here.
+    app.js(
+        &page,
+        "window.addEventListener('nonlinear:told', (event) => event.stopImmediatePropagation(), true); 1",
+    );
     mac_says(&app, "allowed", "allowed");
     app.keys(&page, &["a"]);
     let told = app.send(json!({ "tell": notice(1, "stuck") }));

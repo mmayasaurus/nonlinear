@@ -10,10 +10,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::claims::{self, NEEDS_CHECK, holder, status_kind};
 use crate::inbox::{self, About};
 use crate::issues::{is_there, issue_name, known_issue, proof_level};
+use crate::proof::{nobody_has_to_look, only_the_owner_checks};
 use crate::pull_ids::begins_with;
 use crate::pulls::When;
 use crate::teams::{Status, Way, first_status, move_issue, put_in, status_numbered};
-use crate::views::owner_accepts;
 use crate::{CoreError, Followed, InboxKind, Ms, Tx};
 
 /// How a pull request counts for its issue.
@@ -266,15 +266,7 @@ fn those_that_count(
 /// agent says that it is done. Whoever has it by now hasn't said so, and maybe opened another
 /// one or none at all. So its claim ends with a handoff that says what happened.
 fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
-    let (unproven, agents_check): (bool, bool) = tx.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND met_at IS NULL),
-                teams.agents_check
-         FROM issues JOIN teams ON teams.id = issues.team_id WHERE issues.id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    let level = proof_level(tx.conn, issue)?;
-    let is_done = level == "checks" && !unproven;
+    let is_done = nobody_has_to_look(tx.conn, issue)?;
     let to = if is_done { "done" } else { NEEDS_CHECK };
     claims::end_by_a_merge(tx, issue, merged, to)?;
     let way = Way {
@@ -282,7 +274,7 @@ fn finish(tx: &Tx, issue: i64, way: Way, merged: u32) -> Result<(), CoreError> {
         ..way
     };
     move_issue(tx, issue, to, way)?;
-    if !is_done && owner_accepts(&level, agents_check, to) {
+    if !is_done && only_the_owner_checks(tx, issue, &proof_level(tx.conn, issue)?)? {
         inbox::tell(tx, InboxKind::NeedsYourCheck, About::issue(issue))?;
     }
     Ok(())

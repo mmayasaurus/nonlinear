@@ -150,16 +150,24 @@ pub(crate) fn in_this_team(
     issue: &str,
 ) -> Result<(), CoreError> {
     let project = Thing::find(conn, &What::Project(project))?;
-    if project.team == team
+    if belongs_to(conn, &project, team)? {
+        return Ok(());
+    }
+    Err(of_another_team(&project, issue))
+}
+
+/// A project brought in from outside can belong to several teams.
+pub(crate) fn belongs_to(
+    conn: &Connection,
+    project: &Thing,
+    team: Option<i64>,
+) -> Result<bool, CoreError> {
+    Ok(project.team == team
         || conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM project_teams WHERE project_id=?1 AND team_id=?2)",
             (project.id, team),
             |r| r.get::<_, bool>(0),
-        )?
-    {
-        return Ok(());
-    }
-    Err(of_another_team(&project, issue))
+        )?)
 }
 
 /// Makes one change to a project.

@@ -129,16 +129,16 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
         | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        | "issue.priority" | "issue.relate" | "issue.title" | "issue.unrelate" | "proof.add" => {
+            (&[], Others::None)
+        }
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
-        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
-            (&[Part::Inbox], Others::None)
-        }
+        "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
+        | "issue.type" => (&[Part::Inbox], Others::None),
         "issue.create" | "issue.outside" => (&[], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
@@ -154,8 +154,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.own_checks" => (&[Part::Teams], Others::ToCheck),
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
+        "team.proof_rules" | "team.who_checks" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -233,9 +232,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,
         ),
-        "project.put_back" | "project.trash" => {
-            (&[Part::Trash, Part::Projects, Part::Brain], Others::None)
-        }
+        // A team shows who checks the work of each of its projects that isn't in the trash.
+        "project.put_back" | "project.trash" => (
+            &[Part::Trash, Part::Projects, Part::Brain, Part::Teams],
+            Others::None,
+        ),
         // Whoever is limited to it can work nowhere.
         "team.put_back" | "team.trash" => (&Part::ALL, Others::OfTeam),
         "crew.bring_back" | "crew.retire" => (&[Part::Crew], Others::None),
@@ -273,8 +274,7 @@ const SINCE: &str = "
             WHEN 'crew.rename' THEN after ->> 'crew'
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
-            WHEN 'team.agents_check' THEN after ->> 'team'
-            WHEN 'team.own_checks' THEN after ->> 'team'
+            WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'

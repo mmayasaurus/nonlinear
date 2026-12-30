@@ -11,7 +11,7 @@ use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, stat
 use crate::edit_rules::Rule;
 use crate::issues::{
     chosen_level, clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description,
-    is_there, issue_name, same_issue, touch,
+    is_there, issue_name, not_filed_around, same_issue, touch,
 };
 use crate::label_names::own_look;
 use crate::labels::{
@@ -20,12 +20,13 @@ use crate::labels::{
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
+use crate::proof::same_choice;
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, status_to_choose, status_value};
 use crate::things::{Thing, same};
 use crate::undo::Event;
-use crate::{Change, CoreError, Field, Tx};
+use crate::{Actor, Change, CoreError, Field, Tx};
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Value, CoreError> {
@@ -199,6 +200,16 @@ pub(crate) fn set(
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
             }
+            if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+                let kind = issue.column(tx.conn, "type")?;
+                if !same_choice(tx.conn, issue.id, team, to.as_i64(), kind.as_str())? {
+                    return Err(CoreError::Forbidden(format!(
+                        "The owner chose somebody else there to check an agent's work, so only \
+                         the owner can move {} there. Leave a comment if it belongs there.",
+                        issue.name
+                    )));
+                }
+            }
             ("project_id", to.clone())
         }
         Field::Touches => {
@@ -241,7 +252,7 @@ pub(crate) fn set(
     };
     if issue.set_column(tx, rule.event, field, column, value)? {
         touch(tx, issue.id)?;
-        if field == Field::Type {
+        if matches!(field, Field::Type | Field::Project) {
             crate::inbox::rules_changed(tx, None, Some(issue.id))?;
         }
         if matches!(field, Field::Title | Field::Description) {
@@ -397,6 +408,15 @@ fn set_parent(
     }
     if let Some(parent) = parent {
         not_below(tx, issue, parent)?;
+    }
+    // A copy may have been allowed only because it was part of the original.
+    if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+        let (project, kind, title): (Option<i64>, Option<String>, String) = tx.conn.query_row(
+            "SELECT project_id, type, title FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        not_filed_around(tx, team, project, kind.as_deref(), &title, parent)?;
     }
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;

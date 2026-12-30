@@ -149,7 +149,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
     };
     put_there(tx, issue, &place, [&labels.before, &labels.after])?;
     if kind == NEEDS_CHECK {
-        check_after_move(tx, issue.id, team, &kind)?;
+        check_after_move(tx, issue.id, &kind)?;
     }
     Ok(MovedIssue {
         from: issue.name.clone(),
@@ -173,9 +173,9 @@ struct Place<'a> {
 }
 
 /// The status can stay the same while the new team lets agents check the work.
-fn check_after_move(tx: &Tx, issue: i64, team: i64, kind: &str) -> Result<(), CoreError> {
+fn check_after_move(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
     if kind != NEEDS_CHECK
-        || !crate::proof::only_the_owner_checks(tx, team, &proof_level(tx.conn, issue)?)?
+        || !crate::proof::only_the_owner_checks(tx, issue, &proof_level(tx.conn, issue)?)?
     {
         inbox::check_is_over(tx, issue)?;
     }
@@ -324,7 +324,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         set_proof_level(tx, issue.id, back)?;
     }
     if kind == NEEDS_CHECK {
-        check_after_move(tx, issue.id, team, &status.kind)?;
+        check_after_move(tx, issue.id, &status.kind)?;
     }
     Ok(Moving {
         event: event.id,

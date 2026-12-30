@@ -981,8 +981,17 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         ],
     );
     says(
-        &|| b.store.set_status(&owner(), below, "done").unwrap(),
-        &[("owner", "issue.status", "To do", "Done")],
+        &|| b.store.set_status(&owner(), below, "needs_check").unwrap(),
+        &[("owner", "issue.status", "To do", "Needs a check")],
+    );
+    // The agent who worked on the part will check the whole.
+    says(
+        &|| done(b.store.check(&owner(), below, true, "Seen.").unwrap()),
+        &[
+            ("owner", "comment.add", "", "Seen."),
+            ("owner", "check.pass", "", "Seen."),
+            ("owner", "issue.status", "Needs a check", "Done"),
+        ],
     );
     let ask = || done(b.store.ask(&ctx(0), question(two)).unwrap());
     says(&ask, &[("agent-a", "ask.new", "", "Which one?")]);
@@ -2189,26 +2198,29 @@ proptest! {
 }
 
 #[test]
-fn own_checks_is_a_team_rule_and_a_change_for_waiting_issues() {
+fn who_checks_is_a_team_rule_and_a_change_for_waiting_issues() {
     let b = Bench::quick();
     let id = b.issue("Waiting");
     b.store
         .set_status(&owner_ctx(), &id, "needs_check")
         .unwrap();
-    assert_eq!(json!(basics(&b).teams[0])["own_checks"], false);
-    let field = serde_json::from_value(json!("own_checks")).unwrap();
+    assert_eq!(
+        basics(&b).teams[0].who_checks[0].issues.word(),
+        "other_kind"
+    );
+    let field = serde_json::from_value(json!("who_checks")).unwrap();
     let at = newest_event(&b);
     common::edits::change_it(
         &b,
         nonlinear_core::What::Team("TST".into()),
         field,
-        json!(false),
-        json!(true),
+        common::who("other_kind"),
+        common::who("owner"),
     )
     .unwrap();
-    assert_eq!(json!(basics(&b).teams[0])["own_checks"], true);
+    assert_eq!(basics(&b).teams[0].who_checks[0].issues.word(), "owner");
     let since = b.store.changes_since(at).unwrap();
-    assert_eq!(since.parts, [Part::Teams]);
+    assert_eq!(since.parts, [Part::Teams, Part::Inbox]);
     assert_eq!(since.issues, [id]);
     assert!(!since.too_many);
 }

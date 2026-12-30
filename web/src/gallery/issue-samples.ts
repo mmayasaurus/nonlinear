@@ -95,7 +95,8 @@ const plain: IssueView = {
     file(3, 'who-has-it.png', 'owner', ago(HOUR), 2),
   ],
   touches: ['crates/core/src/claims.rs', 'crates/core/src/store.rs'],
-  proof_level: 'agent', own_proof_level: null, owner_accepts: false, waiting_check_by: null, own_checks: false, outside: false,
+  proof_level: 'agent', own_proof_level: null, owner_accepts: false, waiting_check_by: null, outside: false,
+  who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
   comments: [
     { id: 1, author: 'agent-a', kind: 'comment', author_is_person: false, check_mark: null, body: 'The app can close halfway now, and the claim is still there. I filmed it.', outside: false, at: ago(5 * MIN), attachment: { id: 2, name: 'app-closes-mid-claim.mov', version: 1, newest: 1, outside: false }, gone_file: null },
     { id: 2, author: 'owner', kind: 'comment', author_is_person: false, check_mark: null, body: 'Good. Show me the 200 at once before you finish.', outside: false, at: ago(MIN), attachment: null, gone_file: null },

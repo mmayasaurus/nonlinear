@@ -77,65 +77,7 @@ describe('Checked by and agent-check copy', () => {
     expect(checkedBy?.[0]?.name).toBe('As its team has it')
   })
 
-  test('Facts says An agent when own_checks is on', () => {
-    const ownAgent: IssueView = {
-      ...base,
-      claim: null,
-      status: 'Needs a check',
-      status_kind: 'needs_check',
-      own_proof_level: null,
-      proof_level: 'agent',
-      owner_accepts: false,
-      waiting_check_by: null,
-      own_checks: true,
-    }
-    const facts = text(renderFacts(ownAgent))
-    expect(facts).toContain('As its team has it (An agent)')
-    expect(facts).not.toContain('Another agent')
-    const agentChoice = captured.get('Checked by')?.find(({ id }) => id === 'agent')
-    expect(agentChoice?.name).toBe('An agent')
-    expect(agentChoice?.note).not.toContain('didn’t work on it')
-  })
-
-  test('Holder does not say didn’t work on it when own_checks is on', () => {
-    const ownAgent: IssueView = {
-      ...base,
-      claim: null,
-      status: 'Needs a check',
-      status_kind: 'needs_check',
-      own_proof_level: null,
-      proof_level: 'agent',
-      owner_accepts: false,
-      waiting_check_by: null,
-      own_checks: true,
-    }
-    const holder = text(renderToStaticMarkup(
-      <Holder issue={ownAgent} people={people} statuses={choices.statuses} writing={writing} onEndClaim={nothing} onGive={nothing} />,
-    ))
-    expect(holder).not.toContain('didn’t work on it')
-    expect(holder).toContain('An agent finds it when it asks what it could do')
-  })
-
-  test('Means says an agent rather than another agent when own_checks is on', () => {
-    const working: IssueView = {
-      ...base,
-      claim: null,
-      status: 'In progress',
-      status_kind: 'progress',
-      own_proof_level: null,
-      proof_level: 'agent',
-      owner_accepts: false,
-      waiting_check_by: null,
-      own_checks: true,
-    }
-    const means = text(renderToStaticMarkup(
-      <Means issue={working} to={to} writing={writing} onMeans={nothing} />,
-    ))
-    expect(means).toContain('. Then an agent checks it.')
-    expect(means).not.toContain('another agent')
-  })
-
-  test('Facts, Holder and Means still say another agent when own_checks is off', () => {
+  test('Facts, Holder and Means say another agent when a check is needed', () => {
     const otherAgent: IssueView = {
       ...base,
       claim: null,
@@ -145,18 +87,28 @@ describe('Checked by and agent-check copy', () => {
       proof_level: 'agent',
       owner_accepts: false,
       waiting_check_by: null,
-      own_checks: false,
     }
     const facts = text(renderFacts(otherAgent))
     expect(facts).toContain('As its team has it (Another agent)')
     const agentChoice = captured.get('Checked by')?.find(({ id }) => id === 'agent')
     expect(agentChoice?.name).toBe('Another agent')
-    expect(agentChoice?.note).toBe('One that didn’t work on it')
+    expect(agentChoice?.note).toContain('One that didn’t work on it')
 
     const holder = text(renderToStaticMarkup(
       <Holder issue={otherAgent} people={people} statuses={choices.statuses} writing={writing} onEndClaim={nothing} onGive={nothing} />,
     ))
     expect(holder).toContain('An agent that didn’t work on it finds it when it asks what it could do.')
+
+    const waiting = { ...otherAgent, owner_accepts: true, comments: [] }
+    const owner = text(renderToStaticMarkup(
+      <Holder issue={waiting} people={people} statuses={choices.statuses} writing={writing} onEndClaim={nothing} onGive={nothing} />,
+    ))
+    expect(owner).toContain('It waits for you')
+    for (const who of ['owner', 'nobody'] as const) {
+      renderFacts({ ...otherAgent, who_checks: { ...otherAgent.who_checks, who } })
+      const note = captured.get('Checked by')?.find(({ id }) => id === 'agent')?.note
+      expect(note).toContain(who === 'owner' ? 'Only you' : 'Nobody')
+    }
 
     const working: IssueView = { ...otherAgent, status: 'In progress', status_kind: 'progress' }
     const means = text(renderToStaticMarkup(

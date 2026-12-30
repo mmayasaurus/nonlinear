@@ -118,16 +118,6 @@ describe('one change', () => {
   })
 })
 
-it('says an agent rather than another agent when the team lets agents check their own work', () => {
-  const chosen = line('issue.proof_level', { by: 'owner', after: 'agent' })
-  expect(flat({ ...nothing, own_checks: true }, [chosen])).toMatchObject([
-    { says: 'You chose who checks it: an agent' },
-  ])
-  expect(flat(nothing, [chosen])).toMatchObject([
-    { says: 'You chose who checks it: another agent' },
-  ])
-})
-
 it('what this page has no sentence of its own for is said as the history says it', () => {
   for (const what of ['pull.new', 'pull.change', 'attachment.trash', 'comment.put_back']) {
     const one = line(what, { by: 'owner' })

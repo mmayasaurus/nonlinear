@@ -204,8 +204,7 @@ const deeds: Record<string, string> = {
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
   'brain.checked_by': 'changed who checked an entry of the shared brain',
-  'team.agents_check': 'changed how the work of a team is checked',
-  'team.own_checks': 'changed whether agents can check their own work',
+  'team.who_checks': 'changed who checks an agent’s work in a team',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
 

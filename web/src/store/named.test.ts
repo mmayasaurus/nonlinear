@@ -59,9 +59,6 @@ test('what a change is about, in words', () => {
   expect(name({ edit: [{ what: { issue: 'TST-14' }, changes: [{ field: 'not_stuck', from: false, to: true }] }] })).toBe(
     'The stuck mark of TST-14',
   )
-  expect(name({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'own_checks', from: false, to: true }] }] })).toBe(
-    'The rule for agents checking their own work of Test',
-  )
   expect(name({ window: { set_pref: { key: 'look.theme', value: 'indigo' } } })).toBe('One of your settings')
   const ofNew = (part: string, text: string | null) =>
     name({ window: { set_draft: { key: `draft.new-1.${part}`, there: null, value: text === null ? null : { from: '', text } } } })
@@ -147,6 +144,17 @@ test('a value as a person calls it', () => {
   expect(value('area', 'server')).toBe('server')
   expect(value('area', '')).toBe('none')
   expect(value('pick_one', { issues: 2, projects: 0 })).toBeUndefined()
+  // One line of who checks an agent's work: its place, if it isn't the team's own, and the choice.
+  expect(value('who_checks', { project: null, type: null, issues: 'owner', pulls: null })).toBe('Only me')
+  expect(value('who_checks', { project: 7, type: null, issues: 'nobody', pulls: null })).toBe('The window: Nobody')
+  expect(value('who_checks', { project: 7, type: 'docs', issues: null, pulls: null })).toBe('docs in The window: no line')
+  expect(value('who_checks', null)).toBeUndefined()
+})
+
+test('a change to who checks is named by its team', () => {
+  const line = { project: null, type: null, issues: 'owner', pulls: null }
+  const op: Op = { edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from: { ...line, issues: 'other_kind' }, to: line }] }] }
+  expect(name(op)).toBe('The choice of who checks of Test')
 })
 
 test('a question, a reported answer and a check are named even after they go', () => {

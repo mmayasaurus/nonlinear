@@ -1905,6 +1905,8 @@ fn every_column_with_a_text_is_thought_of() {
             "account external_id id program program_run run_before",
         ),
         ("name_folders", "folder name name_key repo"),
+        // One of four words that Nonlinear knows. The line goes with its team all the same.
+        ("who_checks", "issues pulls"),
         ("work_places", "run session_id wrapper"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
@@ -1989,6 +1991,9 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(b.store.chat_said(coming, failed).unwrap());
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
+    let docs = json!({ "project": null, "type": "docs", "issues": "owner", "pulls": "nobody" });
+    let none = json!({ "project": null, "type": "docs", "issues": null, "pulls": null });
+    change_it(&b, What::Team("TST".into()), Field::WhoChecks, none, docs).unwrap();
     b.store.sign_off(&a.ctx()).unwrap();
     let branch = b.store.view_issue(&id).unwrap().branch_name;
     for (table, name) in found.difference(&stays) {

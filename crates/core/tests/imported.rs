@@ -370,6 +370,28 @@ fn a_project_of_two_teams_is_one_in_each() {
         .create_issue(&owner_ctx(), new.clone(), true)
         .unwrap();
     assert_eq!(b.store.projects(&owner_ctx()).unwrap().len(), 2);
+    let line = |issues: Option<&str>| json!({"project": project, "type": null, "issues": issues, "pulls": null});
+    let change = |from, to| {
+        common::edits::change_it(
+            &b,
+            What::Team("TST2".into()),
+            Field::WhoChecks,
+            line(from),
+            line(to),
+        )
+    };
+    change(None, Some("owner")).unwrap();
+    let view = b.store.view_issue(&id).unwrap();
+    assert!(view.owner_accepts);
+    let history = b.store.history(None, None, 10).unwrap();
+    let rule = history
+        .iter()
+        .find(|line| line.what == "team.who_checks")
+        .unwrap();
+    assert_eq!(
+        (view.who_checks.set_for, rule.outside),
+        (format!("the project number {project}"), true)
+    );
     data.projects[0].teams.pop();
     assert!(
         !b.store
@@ -380,6 +402,9 @@ fn a_project_of_two_teams_is_one_in_each() {
     );
     assert_eq!(b.store.view_issue(&id).unwrap().project, Some(project));
     assert!(b.store.create_issue(&owner_ctx(), new, true).is_err());
+    // The old issue stays in the project. The owner can still take the line away.
+    change(Some("owner"), None).unwrap();
+    assert!(!b.store.view_issue(&id).unwrap().owner_accepts);
 }
 #[test]
 fn links_can_be_added_and_trashed() {
@@ -1083,7 +1108,8 @@ fn an_imported_pass_is_only_history_and_a_local_pass_still_counts() {
     let v = s.view_issue(ID).unwrap();
     assert!(!v.owner_accepts && v.waiting_check_by.is_none());
     assert!(v.comments[0].author_is_person && v.comments[0].check_mark.is_none());
-    let checker = b.agent("agent-b", "two");
+    // The same name in the history from outside says nothing about work here.
+    let checker = b.agent("agent-a", "two");
     let claim = s.claim(&checker.ctx(), ID, false, &[]).unwrap();
     assert!(!claim.pass_waits);
     assert_eq!(
@@ -1094,6 +1120,39 @@ fn an_imported_pass_is_only_history_and_a_local_pass_still_counts() {
     let r = s.import(&owner_ctx(), d).unwrap();
     assert!(r.warnings.iter().any(|w| w.contains(ID)), "{r:?}");
     assert_eq!(s.view_issue(ID).unwrap().status_kind, "done");
+}
+
+#[test]
+fn a_part_finished_by_an_import_isnt_unchecked_work_here() {
+    let b = Bench::empty();
+    let mut d = batch();
+    d.issues.push(IssueIn {
+        theirs: "part".into(),
+        number: 8,
+        aliases: vec![],
+        ..d.issues[0].clone()
+    });
+    d.parents.push(ParentIn {
+        child: "part".into(),
+        parent: Some("i".into()),
+    });
+    let s = &b.store;
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let a = b.agent("agent-a", "one");
+    // A local note counts as work, but nobody here finished this part.
+    s.resolve(&a.ctx(), "TST-8", "Built.").unwrap();
+    d.statuses.push(StatusIn {
+        theirs: "finished".into(),
+        team: "t".into(),
+        kind: "done".into(),
+        name: "Finished".into(),
+        position: 2,
+    });
+    d.issues[1].status = "finished".into();
+    s.import(&owner_ctx(), d).unwrap();
+    assert_eq!(s.view_issue("TST-8").unwrap().status_kind, "done");
+    s.set_status(&owner_ctx(), ID, "needs_check").unwrap();
+    s.claim(&a.ctx(), ID, false, &[]).unwrap();
 }
 
 #[test]
@@ -1172,6 +1231,31 @@ fn a_claim_stops_an_import_from_finishing_work() {
     let v = b.store.view_issue(ID).unwrap();
     assert!(
         v.finished_at.is_none() && v.claim.is_some() && r.warnings.iter().any(|w| w.contains(ID)),
+        "{r:?}"
+    );
+    // The same when only the status that it stands in is a finished one there.
+    let doing = |kind: &str| {
+        let mut d = batch();
+        d.statuses.push(StatusIn {
+            theirs: "doing".into(),
+            team: "t".into(),
+            kind: kind.into(),
+            name: "Doing there".into(),
+            position: 5,
+        });
+        d
+    };
+    let b = Bench::empty();
+    b.store.import(&owner_ctx(), doing("progress")).unwrap();
+    let a = b.agent("agent-a", "one");
+    b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
+    assert_eq!(b.store.view_issue(ID).unwrap().status, "Doing there");
+    let r = b.store.import(&owner_ctx(), doing("done")).unwrap();
+    let v = b.store.view_issue(ID).unwrap();
+    assert!(
+        v.finished_at.is_none()
+            && v.status_kind == "progress"
+            && r.warnings.iter().any(|w| w.contains(ID)),
         "{r:?}"
     );
 }

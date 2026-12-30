@@ -557,6 +557,8 @@ fn changed_since(
     let mut back = match field {
         Field::Order => json!(place_in_words(conn, thing.id)?),
         Field::Teams => json!(teams_in_words(conn, &thing)?),
+        // The line that it was about.
+        Field::WhoChecks => crate::team_settings::who_checks_line(conn, &thing, &was)?,
         _ => now(conn, &thing, field)?,
     };
     let (by, at) = who_changed(conn, [event, newest], &thing, field)?;
@@ -782,16 +784,21 @@ pub(crate) fn who_changed(
         _ => &[],
     };
     let (name, _) = thing.kind.in_events();
-    let sql = "SELECT actor, at FROM events
+    let sql = format!(
+        "SELECT actor, at FROM events made
                WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL
                        OR (kind IN (SELECT value FROM json_each(?3))
                            AND (kind != 'check.pass' OR json_array_length(after, '$.ids') > 0)))
                  AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
-               ORDER BY id DESC LIMIT 1";
+                 AND (?2 <> 'who_checks' OR EXISTS (
+                     SELECT 1 FROM events it WHERE it.id = ?1 AND {}))
+               ORDER BY id DESC LIMIT 1",
+        crate::edit::SAME_CHECK_LINE
+    );
     let also = json!(also).to_string();
     let values = params![event, name_of(field), also, name, thing.id, last];
     let found: Option<(String, Ms)> = conn
-        .query_row(sql, values, |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(&sql, values, |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
     Ok(match found {
         Some((actor, at)) => (Some(shown(conn, actor)?), Some(at)),

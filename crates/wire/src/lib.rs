@@ -76,7 +76,7 @@ pub use quote::{
 pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
-    ProjectView, Rows, RowsPage, StatusView, TeamView,
+    ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks, WhoChecksLine,
 };
 pub use seen::number_of;
 pub use server_file::{
@@ -105,10 +105,10 @@ pub use usage::{
     may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
-    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next, NextItem, NextKind,
-    Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine, Reported, Role,
-    STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
+    AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,
+    DoneMeans, FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next,
+    NextItem, NextKind, Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine,
+    Reported, Role, STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,

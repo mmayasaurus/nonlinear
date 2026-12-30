@@ -93,12 +93,15 @@ impl Store {
         self.write(ctx, "add_team_like", &(prefix, name, like), |tx| {
             let source = team_id(tx.conn, like)?;
             let team = insert_team(tx, prefix, name)?;
-            crate::team_settings::copy_settings(tx, source, team)?;
+            let who_checks = crate::team_settings::copy_settings(tx, source, team)?;
             let mut took = vec!["Statuses".into()];
             if crate::label_settings::copy_labels(tx, source, team)? > 0 {
                 took.push("Labels".into());
             }
             took.push("Proof rules".into());
+            if who_checks {
+                took.push("Who checks, by type of work".into());
+            }
             Ok(MadeLike {
                 team,
                 took,
@@ -356,7 +359,7 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
         && from_kind == claims::NEEDS_CHECK
         && to.kind != claims::NEEDS_CHECK
         && !finishes(&to.kind)
-        && crate::issues::chosen_level(tx.conn, issue)? == "checks"
+        && crate::proof::ask_for_a_checker(tx.conn, issue)?
     {
         crate::edit_issue::set_proof_level(tx, issue, &json!("agent"))?;
     }

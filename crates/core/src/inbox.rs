@@ -190,15 +190,15 @@ pub(crate) fn rules_changed(
     issue: Option<i64>,
 ) -> Result<(), CoreError> {
     let mut statement = tx.conn.prepare(
-        "SELECT DISTINCT i.id, i.team_id FROM issues i JOIN inbox b ON b.issue_id = i.id
+        "SELECT DISTINCT i.id FROM issues i JOIN inbox b ON b.issue_id = i.id
          WHERE (i.team_id = ?1 OR i.id = ?2) AND b.kind = 'needs_your_check' AND b.done_at IS NULL",
     )?;
     let open = statement
-        .query_map(params![team, issue], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map(params![team, issue], |r| r.get(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    for (id, team) in open {
+    for id in open {
         let level = crate::issues::proof_level(tx.conn, id)?;
-        if !crate::proof::only_the_owner_checks(tx, team, &level)? {
+        if !crate::proof::only_the_owner_checks(tx, id, &level)? {
             check_is_over(tx, id)?;
         }
     }
@@ -532,7 +532,7 @@ fn beginning(text: String) -> String {
 pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>, CoreError> {
     // From the few statuses of that kind, so that only what waits there is read.
     let mut statement = conn.prepare(&format!(
-        "SELECT i.id, i.proof_level, t.proof_rules, i.type, t.agents_check, {WAITING_PASS} IS NOT NULL
+        "SELECT i.id, i.proof_level, t.proof_rules, i.type, {who_checks}, {WAITING_PASS} IS NOT NULL
          FROM statuses s
          CROSS JOIN issues i ON i.status_id = s.id
          JOIN teams t ON t.id = i.team_id
@@ -540,6 +540,7 @@ pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>
              i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT EXISTS(
                  SELECT 1 FROM claims WHERE claims.issue_id = i.id AND claims.ended_at IS NULL)))
          ORDER BY i.id",
+        who_checks = crate::proof::who_checks_each(),
     ))?;
     let mut rows = statement.query(params![NEEDS_CHECK, waiting_only])?;
     let mut waiting = Vec::new();
@@ -551,7 +552,7 @@ pub(crate) fn to_check(conn: &Connection, waiting_only: bool) -> Result<Vec<i64>
             kind.as_deref(),
             row.get(5)?,
         )?;
-        if owner_accepts(&level, row.get(4)?, NEEDS_CHECK) {
+        if owner_accepts(&level, crate::rows::chosen(row.get(4)?), NEEDS_CHECK) {
             waiting.push(row.get(0)?);
         }
     }

@@ -410,11 +410,9 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
     let next = "What you could do now: non next";
     match outcome {
         Outcome::Done => format!("{id} is done, and nobody has to check it. {next}"),
-        Outcome::NeedsCheck { level, own_checks } => {
+        Outcome::NeedsCheck { level } => {
             let who = if level == "owner" {
                 "the owner checks it. Only they can do that"
-            } else if *own_checks {
-                "an agent checks it"
             } else {
                 "another agent checks it"
             };

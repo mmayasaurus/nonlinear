@@ -37,8 +37,13 @@ interface FactsProps {
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
 const NONE = ' none'
 const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
-const levelName = (level: string, ownChecks = false) =>
-  level === 'agent' && ownChecks ? 'An agent' : Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level
+const agentNote = {
+  nobody: 'Nobody checks it. “Done” only means that an agent said so.',
+  owner: 'Only you can say that it is done',
+  any_other: 'One that didn’t work on it',
+  other_kind: 'One that didn’t work on it, with another kind of model if possible',
+}
+const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 
 /** A value as it was when its choices opened. An agent can change it while they are open, and
@@ -215,7 +220,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
         <Picker
           label="Checked by"
           look="plain"
-          none={levelName(issue.proof_level, issue.own_checks)}
+          none={levelName(issue.proof_level)}
           width={270}
           choices={[
             {
@@ -223,16 +228,12 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
               // Never the same name as the choice below it. What its team has is only known
               // while nothing was chosen for this issue and no check waits.
               name: issue.own_proof_level === null && issue.waiting_check_by === null
-                ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level, issue.own_checks)})`
+                ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})`
                 : 'As its team has it',
               note: 'The rules of its team decide',
             },
             { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
-            {
-              id: 'agent',
-              name: levelName('agent', issue.own_checks),
-              note: issue.own_checks ? 'Can be the one that worked on it' : 'One that didn’t work on it',
-            },
+            { id: 'agent', name: levels.agent, note: agentNote[issue.who_checks.who] },
             { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
           ]}
           value={issue.own_proof_level ?? NONE}

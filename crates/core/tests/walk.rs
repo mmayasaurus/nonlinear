@@ -47,7 +47,6 @@ use nonlinear_core::{
 };
 use nonlinear_wire::{Change, Edit, Field, Outcome, Place, What, names_its_run};
 use proptest::prelude::*;
-use serde_json::json;
 
 const MINUTE: i64 = 60_000;
 /// How many steps of five minutes the agent works, and how many the others go on after.
@@ -399,13 +398,13 @@ fn course(seed: u64) {
     // The first run can come back under the other name long after the work ended.
     if names_its_run(agent.name) {
         let store = &w.b.store;
-        let allow = dice.one_in(2);
+        let any_other = dice.one_in(2);
         let rule = Edit {
             what: What::Team("TST".into()),
             changes: vec![Change {
-                field: Field::OwnChecks,
-                from: json!(false),
-                to: json!(allow),
+                field: Field::WhoChecks,
+                from: common::who("other_kind"),
+                to: common::who(if any_other { "any_other" } else { "other_kind" }),
             }],
         };
         store.edit(&owner_ctx(), &[rule]).unwrap();
@@ -423,13 +422,8 @@ fn course(seed: u64) {
         let checker = ctx(next_door, Some(session));
         store.claim(&checker, &id, false, &[]).unwrap();
         let got = store.check(&checker, &id, true, "Seen.").unwrap();
-        let expected = if allow {
-            Outcome::Done
-        } else {
-            Outcome::NeedsCheck {
-                own_checks: false,
-                level: "owner".into(),
-            }
+        let expected = Outcome::NeedsCheck {
+            level: "owner".into(),
         };
         assert_eq!(got, expected, "seed {seed}");
         let issue = store.view_issue(&id).unwrap();

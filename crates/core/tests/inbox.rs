@@ -76,7 +76,7 @@ fn asks(b: &Bench, agent: &Agent, id: &str, words: &str) -> i64 {
 
 /// Only the owner checks in this team from now on.
 fn the_owner_checks(b: &Bench) {
-    seed(b, "seed", "UPDATE teams SET agents_check = 0");
+    seed(b, "seed", common::OWNER_CHECKS);
 }
 
 // ---- What is written, and when ----
@@ -635,7 +635,7 @@ fn what_waits_is_counted_once_and_never_stands_in_the_inbox() {
     b.store.answer(&owner_ctx(), notice, "Closed.").unwrap();
     assert_eq!(numbers(&b), (0, 1));
     // While somebody checks it, it doesn't wait for the owner.
-    seed(&b, "seed", "UPDATE teams SET agents_check = 1");
+    seed(&b, "seed", common::AGENTS_CHECK);
     finishes(&b, &a, third, "Ready.");
     assert_eq!(numbers(&b), (0, 1));
 }
@@ -1173,9 +1173,9 @@ fn undoing_a_rule_change_leaves_a_finished_check_closed() {
     let events = change_it(
         &b,
         What::Team("TST".into()),
-        Field::AgentsCheck,
-        json!(false),
-        json!(true),
+        Field::WhoChecks,
+        common::who("owner"),
+        common::who("other_kind"),
     )
     .unwrap();
     assert!(lines(&b, EVERYTHING)[0].done_at.is_some());
@@ -1198,9 +1198,9 @@ fn undoing_a_rule_change_reopens_checks_in_the_trash_or_already_taken() {
     let events = change_it(
         &b,
         What::Team("TST".into()),
-        Field::AgentsCheck,
-        json!(false),
-        json!(true),
+        Field::WhoChecks,
+        common::who("owner"),
+        common::who("other_kind"),
     )
     .unwrap();
     trash(&b, TrashKind::Issue, &gone);
@@ -1224,15 +1224,16 @@ fn undoing_a_rule_change_reopens_checks_in_the_trash_or_already_taken() {
 }
 
 #[test]
-fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
+fn letting_another_agent_check_closes_only_the_lines_that_stop_waiting() {
     use common::edits::{change_it, set};
     use nonlinear_core::{Field, What};
     let mut open = Vec::new();
     for field in [
-        Field::AgentsCheck,
+        Field::WhoChecks,
         Field::ProofRules,
         Field::ProofLevel,
         Field::Type,
+        Field::Project,
     ] {
         let b = Bench::quick();
         let a = b.agent("agent-a", "one");
@@ -1248,8 +1249,17 @@ fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
             );
         }
         let (what, from, to) = match field {
+            Field::Project => {
+                let project = b
+                    .store
+                    .add_project(&owner_ctx(), new_project("Website"))
+                    .unwrap();
+                let line = |issues| json!({"project": project, "type": null, "issues": issues, "pulls": null});
+                change_it(&b, team, Field::WhoChecks, line(None), line(Some("owner"))).unwrap();
+                (What::Issue(id.clone()), json!(project), json!(null))
+            }
             Field::Type => (What::Issue(id.clone()), json!("review"), json!("feature")),
-            Field::AgentsCheck => (team, json!(false), json!(true)),
+            Field::WhoChecks => (team, common::who("owner"), common::who("other_kind")),
             Field::ProofRules => (
                 team,
                 json!({"*":"owner"}),
@@ -1279,7 +1289,7 @@ fn letting_agents_check_closes_only_the_lines_that_stop_waiting() {
 }
 
 #[test]
-fn moving_to_a_team_where_agents_check_ends_the_owners_wait() {
+fn moving_to_a_team_where_another_agent_checks_ends_the_owners_wait() {
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     the_owner_checks(&b);
@@ -1879,9 +1889,9 @@ fn a_restored_check_reopens_when_overlapping_endings_are_undone_in_any_order() {
     let rule = change_it(
         &b,
         What::Team("TST".into()),
-        Field::AgentsCheck,
-        json!(false),
-        json!(true),
+        Field::WhoChecks,
+        common::who("owner"),
+        common::who("other_kind"),
     )
     .unwrap()[0];
     let moved = drag(&b, &id, status(&b, "TST", "todo"), None).unwrap()[0];
@@ -1903,9 +1913,9 @@ fn a_restored_check_reopens_when_overlapping_endings_are_undone_in_any_order() {
     let rule = change_it(
         &b,
         What::Team("TST".into()),
-        Field::AgentsCheck,
-        json!(false),
-        json!(true),
+        Field::WhoChecks,
+        common::who("owner"),
+        common::who("other_kind"),
     )
     .unwrap()[0];
     assert_eq!(lines(&b, EVERYTHING)[0].done_at, None);
@@ -1944,35 +1954,36 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
     seed(
         &b,
         "seed",
-        r#"UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent","review":"owner"}'
+        r#"INSERT INTO who_checks(team_id, issues) SELECT id, 'owner' FROM teams WHERE prefix IN ('TST', 'TWO');
+           UPDATE teams SET proof_rules = '{"*":"agent","review":"owner"}'
              WHERE prefix = 'TST';
-           UPDATE teams SET agents_check = 1, proof_rules = '{"*":"agent"}'
+           UPDATE teams SET proof_rules = '{"*":"agent"}'
              WHERE prefix IN ('OTH', 'VRD');
-           UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent"}' WHERE prefix = 'TWO';
+           UPDATE teams SET proof_rules = '{"*":"agent"}' WHERE prefix = 'TWO';
            UPDATE sessions SET external_id = 'shared';"#,
     );
 
-    // Issue 0: TST, "I want to see it" label (proof_level = owner) + agents_check = false.
+    // Issue 0: TST, "I want to see it" label (proof_level = owner) + only the owner checks.
     let i0 = b.issue("Labelled");
     b.store
         .add_label(&owner_ctx(), &i0, "I want to see it")
         .unwrap();
     finishes(&b, &a, &i0, "Built 0.");
 
-    // Issue 1: TST, explicit proof_level = owner + type = review + agents_check = false.
+    // Issue 1: TST, explicit proof_level = owner + type = review + only the owner checks.
     let mut n1 = new_issue("Typed with level");
     n1.kind = Some("review".into());
     let i1 = create(&b, n1);
     set(&b, &i1, Field::ProofLevel, json!(null), json!("owner")).unwrap();
     finishes(&b, &a, &i1, "Built 1.");
 
-    // Issue 2: TST, type = review + agents_check = false.
+    // Issue 2: TST, type = review + only the owner checks.
     let mut n2 = new_issue("Typed only");
     n2.kind = Some("review".into());
     let i2 = create(&b, n2);
     finishes(&b, &a, &i2, "Built 2.");
 
-    // Issue 3: VRD, same-run check.pass (Way::Verdict) where agents_check = true.
+    // Issue 3: VRD, same-run check.pass (Way::Verdict) where agents check.
     let mut n3 = new_issue("Same-run pass");
     n3.team = Some("VRD".into());
     let i3 = create(&b, n3);
@@ -1990,9 +2001,9 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
     let rule_event = change_it(
         &b,
         What::Team("TWO".into()),
-        Field::AgentsCheck,
-        json!(false),
-        json!(true),
+        Field::WhoChecks,
+        common::who("owner"),
+        common::who("other_kind"),
     )
     .unwrap()[0];
     b.store.claim(&z.ctx(), &i4, false, &[]).unwrap();
@@ -2099,13 +2110,13 @@ fn inbox_wait_walk(actions: &[WaitAction]) {
             }
         } else {
             let made: Option<i64> = match slot {
-                // 0: team agents_check false -> true
+                // 0: the team lets agents check again
                 0 => change_it(
                     &b,
                     What::Team("TST".into()),
-                    Field::AgentsCheck,
-                    json!(false),
-                    json!(true),
+                    Field::WhoChecks,
+                    common::who("owner"),
+                    common::who("other_kind"),
                 )
                 .ok()
                 .and_then(|e| e.first().copied()),
@@ -2263,7 +2274,8 @@ fn an_issue_with_two_waits_stands_there_once_whatever_is_taken_back_first() {
         seed(
             &b,
             "seed",
-            r#"UPDATE teams SET agents_check = 0, proof_rules = '{"*":"agent"}';
+            r#"INSERT INTO who_checks(team_id, issues) SELECT id, 'owner' FROM teams;
+               UPDATE teams SET proof_rules = '{"*":"agent"}';
                UPDATE sessions SET external_id = 'shared';"#,
         );
         let open = || {
@@ -2280,9 +2292,9 @@ fn an_issue_with_two_waits_stands_there_once_whatever_is_taken_back_first() {
         let agents = change_it(
             &b,
             What::Team("TST".into()),
-            Field::AgentsCheck,
-            json!(false),
-            json!(true),
+            Field::WhoChecks,
+            common::who("owner"),
+            common::who("other_kind"),
         );
         let rule = agents.unwrap()[0];
         b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
