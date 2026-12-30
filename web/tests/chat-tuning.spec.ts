@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
@@ -813,11 +813,42 @@ test('when Nonlinear stops answering, nothing in the big window can be set, and 
   await page.keyboard.press('ArrowRight')
   await space(page, page.getByRole('radio', { name: 'Careful' }))
   await space(page, page.getByRole('radio', { name: 'Long' }))
-  await expect(page.getByRole('textbox', { name: 'Stops at' })).not.toBeEditable()
   expect(await did(page)).toEqual([])
   await box.getByRole('button', { name: 'Done' }).focus()
   await page.keyboard.press('Enter')
   await expect(box).toHaveCount(0)
+})
+
+test('what is typed in the big window while Nonlinear doesn’t answer stays there, and goes nowhere until it does', async ({ page }) => {
+  await openFine(page)
+  await tell(page, 'gallery-off')
+  const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
+  const number = box.getByRole('textbox', { name: 'Imagination, as a number' })
+  const words = box.getByRole('textbox', { name: 'Stops at' })
+  const typed = [[number, '0.3'], [words, 'The end']] as const
+  for (const [field, text] of typed) {
+    await field.fill(text)
+    await expect(box).toContainText('Kept only in this window until Nonlinear answers.')
+    await page.keyboard.press('Enter')
+    await box.getByRole('button', { name: 'Done' }).focus()
+    await expect(field).toHaveValue(text)
+  }
+  expect(await did(page)).toEqual([])
+  // Nothing goes by itself when it is back, and each says what to do.
+  await tell(page, 'gallery-on')
+  for (const [field, text] of typed) {
+    await expect(field).toHaveValue(text)
+    await expect(field.locator('xpath=ancestor::li')).toContainText('Not saved yet. Press Enter in it to save it.')
+  }
+  expect(await did(page)).toEqual([])
+  for (const [field] of typed) {
+    await field.focus()
+    await page.keyboard.press('Enter')
+    await expect(field.locator('xpath=ancestor::li')).not.toContainText('Not saved yet')
+  }
+  const sent = JSON.stringify(await did(page))
+  expect(sent).toContain('0.3')
+  expect(sent).toContain('The end')
 })
 
 test('a no comes into sight below its line, also if that was the last one in sight', async ({ page }) => {
@@ -1037,9 +1068,9 @@ for (const [name, inside, show] of windows) {
     await show(page, { font: 'lexend' })
     await expectNothingCutOff(page, name)
     await expectBigEnough(page, inside === '.dialog-frame' ? '.dialog' : inside)
-    for (const { theme, mode } of palettes) {
+    for (const [index, { theme, mode }] of twoPalettes.entries()) {
       await show(page, { theme, mode })
-      await expectNoBarriers(page, inside)
+      await expectNoBarriers(page, inside, { onlyColors: index > 0 })
     }
   })
 }

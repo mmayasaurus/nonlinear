@@ -84,6 +84,10 @@ pub enum WindowOp {
     /// other things are called today: a status, a label, somebody of the crew, and the
     /// issues that it is tied to. Those change without this issue being named.
     AsText { id: String },
+    /// Answers `InSettings`: how many issues each status and each label has of the team with
+    /// this prefix, and what its labels mean. Any change to an issue can change it, and so
+    /// can one that names the parts `teams` or `labels`.
+    InSettings { team: String },
     /// Answers `Trash`.
     Trash,
     /// Answers `BeforeTrash`, for something that isn't in the trash.
@@ -216,6 +220,27 @@ pub enum WindowOp {
     /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
+    /// Answers `Fit` for the commit at the top of this worktree.
+    Fit { folder: PathBuf },
+
+    // ---- Usage and stats ----
+    /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
+    /// accounts are listed: what their programs said last. It asks no program. A new answer of
+    /// one names the part `usage` in `Changes`.
+    Limits,
+    /// Answers `Tokens`: what was read and written on the last so many days, of which today is
+    /// one. With `null` it is all that is known. After something new was counted, and when
+    /// another day begins, `Changes` names the part `usage`.
+    Tokens { days: Option<u32> },
+    /// Answers a list of `SessionFolder`: what would be read if tokens were counted. None in a
+    /// copy that doesn't look at the AI programs on this Mac.
+    SessionFolders,
+    /// Turns counting tokens on or off. What was counted stays. Turned off, a look at the
+    /// session files that goes on just then ends soon, and nothing more is saved.
+    CountTokens { on: bool },
+    /// Answers `WorkStats`: what was done on the last so many days, of which today is one. With
+    /// `null` it is everything. Every change to an issue can make this another answer.
+    WorkStats { days: Option<u32> },
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
@@ -264,6 +289,40 @@ pub enum WindowOp {
     /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
     /// refused, nothing was changed.
     GoBack { backup: PathBuf },
+}
+
+/// Signs of what an agent can use. Nothing in the project was run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Fit {
+    pub at: crate::Ms,
+    /// The full commit ID, or an empty string if there was none to look at.
+    pub commit: String,
+    pub points: Vec<Point>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Point {
+    pub what: FitWhat,
+    /// `null` when the files couldn't tell us.
+    pub there: Option<bool>,
+    pub good_for: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum FitWhat {
+    Tests,
+    OneCommandBuilds,
+    AGuideForAgents,
+    #[serde(rename = "checks_on_github")]
+    ChecksOnGitHub,
+    AReadyFile,
+    WhatTheTestsNeed,
+    MainIsProtected,
+    DoneMeansThatCanBeTested,
 }
 
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The

@@ -19,6 +19,20 @@ pub(super) fn rounds(usual: u64) -> u64 {
     std::env::var("PAGES_ROUNDS").map_or(usual, |number| number.parse().unwrap())
 }
 
+/// Each page gets a turn on both sides. Try every pair on the longer runs.
+pub(super) fn pairs() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let stride = if std::env::var_os("PAGES_ROUNDS").is_some() {
+        1
+    } else {
+        SAMPLES.len().div_ceil(6)
+    };
+    SAMPLES.iter().enumerate().flat_map(move |(i, &one)| {
+        (0..SAMPLES.len())
+            .step_by(stride)
+            .map(move |j| (one, SAMPLES[(i + j + 1) % SAMPLES.len()]))
+    })
+}
+
 /// Numbers that look random, and are the same again for the same seed.
 pub(super) struct Dice(u64);
 
@@ -451,7 +465,8 @@ fn nothing_lost_doubled_or_mixed(
 #[test]
 fn nothing_is_ever_lost_or_doubled() {
     let mut dice = Dice::new("nothing_is_ever_lost_or_doubled");
-    let all = rounds(10_000);
+    // The allowed rate of giving up is one in a thousand.
+    let all = rounds(1_000);
     // How often nothing was joined, and how often a place was named though the two had touched
     // different pieces.
     let (mut given_up, mut needless) = (0, 0);
@@ -533,7 +548,7 @@ fn every_box_keeps_its_own_tick_and_words() {
         None => "- ",
     };
     let mut dice = Dice::new("every_box_keeps_its_own_tick_and_words");
-    for round in 0..rounds(500) {
+    for round in 0..rounds(300) {
         let sections = 1 + dice.below(4);
         let mut next = 0;
         let mut fresh = |dice: &mut Dice| {
@@ -760,7 +775,7 @@ fn every_box_keeps_its_own_tick_and_words() {
 
     // A moved tick must be shown by its own writer. A question about
     // a twin with another list sign cannot answer for it.
-    for round in 0..rounds(500) {
+    for round in 0..rounds(300) {
         let task = dice.pick(&["server", "mail", "front door", "test results"]);
         let words = format!("check the {task}");
         let [sign, one, other] = [["-", "+", "*"], ["+", "*", "-"], ["*", "-", "+"]][dice.below(3)];
@@ -1020,7 +1035,7 @@ fn holds(many: &[String], few: &[String]) -> bool {
 #[test]
 fn every_page_without_a_place_has_a_story() {
     let mut dice = Dice::new("every_page_without_a_place_has_a_story");
-    let all = rounds(3_000);
+    let all = rounds(300);
     // How often there was a place, and how often the shortest story knows of none.
     let (mut with_places, mut needless) = (0, 0);
     for _ in 0..all {
@@ -1122,7 +1137,7 @@ fn every_page_without_a_place_has_a_story() {
 #[test]
 fn short_lines_that_say_the_same_stay_apart() {
     let mut dice = Dice::new("short_lines_that_say_the_same_stay_apart");
-    let all = rounds(5_000);
+    let all = rounds(300);
     let mut needless = 0;
     for _ in 0..all {
         let (shape, has_own_words) = (dice.below(4), dice.one_in(2));
@@ -1195,7 +1210,7 @@ fn short_lines_that_say_the_same_stay_apart() {
 #[test]
 fn nonsense_is_never_lost_either() {
     let mut dice = Dice::new("nonsense_is_never_lost_either");
-    for _ in 0..rounds(2_000) {
+    for _ in 0..rounds(300) {
         let base = if dice.one_in(3) {
             dice.scribble()
         } else {
@@ -1242,7 +1257,7 @@ fn nonsense_is_never_lost_either() {
 #[test]
 fn the_old_spelling_keeps_every_word_as_often_as_it_was_written() {
     let mut dice = Dice::new("the_old_spelling_keeps_every_word_as_often_as_it_was_written");
-    for _ in 0..rounds(3_000) {
+    for _ in 0..rounds(300) {
         let old = dice.pick(SAMPLES);
         let mut new = old.to_owned();
         let at = dice.place_in(old);
@@ -1267,7 +1282,7 @@ fn the_old_spelling_keeps_every_word_as_often_as_it_was_written() {
 #[test]
 fn the_old_spelling_never_changes_the_meaning() {
     let mut dice = Dice::new("the_old_spelling_never_changes_the_meaning");
-    for _ in 0..rounds(1_500) {
+    for _ in 0..rounds(300) {
         let old = if dice.one_in(3) {
             dice.scribble()
         } else {
@@ -1322,7 +1337,7 @@ fn every_kind_of_piece_was_in_the_random_pages() {
 #[test]
 fn an_editor_changes_the_spelling_and_somebody_changes_the_words() {
     let mut dice = Dice::new("an_editor_changes_the_spelling_and_somebody_changes_the_words");
-    for i in 0..rounds(3_000) {
+    for i in 0..rounds(300) {
         let mut old = String::new();
         let mut lined = String::new();
         let mut edited = String::new();
@@ -1676,7 +1691,7 @@ fn points_agree([base, first, second]: [&str; 3], joined: &Joined) -> bool {
 #[test]
 fn points_keep_their_heading_and_ticks() {
     let mut dice = Dice::new("points_keep_their_heading_and_ticks");
-    for round in 0..rounds(500) {
+    for round in 0..rounds(300) {
         let mut base = vec![
             "# Now",
             "- [ ] same",

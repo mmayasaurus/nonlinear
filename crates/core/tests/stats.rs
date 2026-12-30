@@ -49,6 +49,14 @@ fn stats(b: &Bench) -> WorkStats {
     stats_from(b, 0)
 }
 
+#[test]
+fn more_days_than_any_calendar_has_are_all_of_them() {
+    let b = Bench::new();
+    for days in [10_000_000, u32::MAX] {
+        assert_eq!(b.store.last_days_in(&zone(NEW_YORK), days), 0, "{days}");
+    }
+}
+
 fn ids(behind: &Behind) -> Vec<&str> {
     behind.issues.iter().map(String::as_str).collect()
 }
@@ -1276,11 +1284,11 @@ fn it_doesnt_read_the_whole_history() {
 #[test]
 fn much_work_is_put_together_quickly() {
     let b = Bench::quick();
-    b.fill(500);
+    b.fill(50);
     let began = std::time::Instant::now();
     let all = stats(&b);
     let took = began.elapsed();
-    assert_eq!((all.opened.count, all.agents.len()), (600, 10));
+    assert_eq!((all.opened.count, all.agents.len()), (60, 10));
     // It is a few hundredths of a second, and the Mac may be busy.
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
 }

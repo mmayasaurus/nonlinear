@@ -89,6 +89,9 @@ test('what was changed here doesn’t count, but what somebody else changed in t
   expect(changedByOthers(before, lists(['todo', 'ACB'], ['review', 'XY']), mine)).toEqual([])
   expect(changedByOthers(lists(['todo', 'ABCDE']), lists(['todo', 'ACDBE']), mine)).toEqual([])
   expect(changedByOthers(lists(['todo', 'ACDBE']), lists(['todo', 'ABCDE']), mine)).toEqual([])
+  // Of two neighbors that change places, either one can be the one that moved.
+  expect(changedByOthers(lists(['todo', 'ACB']), lists(['todo', 'ABC']), mine)).toEqual([])
+  expect(changedByOthers(lists(['todo', 'ACB']), lists(['todo', 'ABC']), nobody)).toEqual(['todo'])
   // An agent's line that moved is no line of one's own.
   expect(changedByOthers(lists(['todo', 'ABCDE']), lists(['todo', 'ABDEC']), mine)).toEqual(['todo'])
 })

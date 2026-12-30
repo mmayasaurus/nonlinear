@@ -18,23 +18,21 @@ const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 
-for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as const) {
-  for (const size of [large, small]) {
-    test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
-      test.slow() // axe looks at nine pages
-      await page.setViewportSize(size)
-      for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
-        const complaints = await open(page, show, { theme, mode })
-        await expectNoBarriers(page)
-        const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
-        expect(wide, `${show} is wider than its place`).toBe(0)
-        expect(complaints, show).toEqual([])
-        // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
-        const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
-        if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
-      }
-    })
-  }
+for (const [theme, mode, size] of [['fleece', 'light', large], ['black-sheep', 'dark', small]] as const) {
+  test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow() // axe looks at nine pages
+    await page.setViewportSize(size)
+    for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+      const complaints = await open(page, show, { theme, mode })
+      await expectNoBarriers(page)
+      const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
+      expect(wide, `${show} is wider than its place`).toBe(0)
+      expect(complaints, show).toEqual([])
+      // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
+      const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
+      if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
+    }
+  })
 }
 
 test('what is left stands at the top, and every bar has its number in words', async ({ page }) => {
@@ -248,7 +246,7 @@ test('another span: how far back stays where it is, and so does how the numbers 
   await expect(page.getByRole('radio', { name: 'By issue' })).toBeChecked()
   await expect(button(page, 'Show as a chart')).toBeVisible()
   // While counting is being turned off, the button says so and sends nothing twice.
-  const off = button(page, 'Turn it off again')
+  const off = button(page, 'Stop counting')
   await off.focus()
   await page.keyboard.press('Enter')
   await expect(off).toHaveAttribute('aria-disabled', 'true')
@@ -271,7 +269,7 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await expect(tokens(page)).toBeFocused()
   // It can be turned off again, where it says what is read. What was counted stays.
   await expect(tokens(page).locator('.by-what .usage-foot')).toContainText('the files of Claude and Codex are read.')
-  await button(page, 'Turn it off again').focus()
+  await button(page, 'Stop counting').focus()
   await page.keyboard.press('Enter')
   await expect(tokens(page)).toContainText('Counting is off')
   await expect(tokens(page)).toContainText('What was counted until now is kept, and shows again when you turn it on.')
@@ -282,7 +280,7 @@ test('counting is off until the owner turns it on, and the page says what is rea
   await open(page, 'UsageEmpty', { off: '1' })
   expect(await pressAll(page, ['Turn on counting tokens'])).toEqual([])
   await open(page, 'Usage', { off: '1' })
-  await button(page, 'Turn it off again').focus()
+  await button(page, 'Stop counting').focus()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual([])

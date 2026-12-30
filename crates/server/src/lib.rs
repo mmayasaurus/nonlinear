@@ -13,6 +13,7 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+pub mod fit;
 mod gh;
 mod git;
 mod github;
@@ -192,6 +193,7 @@ pub async fn serve_until(
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
+    let counting = task::spawn(usage::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -207,6 +209,7 @@ pub async fn serve_until(
     // The streams never end by themselves, and neither does a dialog that is still open.
     app.stop_programs();
     live.end();
+    app.counting.stop();
     // Give the programs the same time as open calls. In particular don't
     // leave them running while we wait for the last connection.
     let chats = Arc::clone(&app);
@@ -259,6 +262,8 @@ pub async fn serve_until(
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
     let _ = timeout(CLEARING, asking).await;
+    // A look at the session files ends within a moment too, and saves what it has.
+    let _ = timeout(CLEARING, counting).await;
     let _ = timeout(CLEARING, leaving).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;

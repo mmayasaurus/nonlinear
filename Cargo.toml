@@ -93,6 +93,8 @@ objc2-web-kit = { version = "0.3", default-features = false }
 serde = "1"
 # A place in a column is a number with many digits, and each of them counts.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# Reads a workflow as events, without expanding aliases.
+saphyr-parser = "=0.4.1"
 thiserror = "2"
 sha2 = "0.11"
 rand = "0.10"

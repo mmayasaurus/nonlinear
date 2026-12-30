@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { AnyWords } from './any-words.tsx'
+import { offToWrite } from './away.ts'
 import './off.css'
 
 /** For every part that can be off. */
@@ -23,6 +24,12 @@ export interface CanBeOff {
 /** Why everything in here is off: a small window stays open with what somebody has written in
     it, although its button is off. */
 export const AllOff = createContext<string | undefined>(undefined)
+
+/** Around what only leads to a field, such as a title that is pressed to change it, or "Add a
+    line": while Nonlinear is away it isn't off, as the field takes letters then. */
+export function StillWrites({ children }: { children: ReactNode }) {
+  return <AllOff value={offToWrite(use(AllOff))}>{children}</AllOff>
+}
 
 interface Shown {
   /** What it stands at. */
@@ -47,10 +54,11 @@ interface Off {
 
 /** What a part needs to be off: `whileOff` for its outermost element, `describedBy` for what
     has the focus, and `why` to put right behind it. The part itself sees to it that nothing
-    happens. It has to stay the same element, or the focus would be lost each time. */
-export function useOff(own: string | undefined): Off {
+    happens. It has to stay the same element, or the focus would be lost each time. `isOn`: it can
+    be used all the same. */
+export function useOff(own: string | undefined, isOn = false): Off {
   const around = use(AllOff)
-  const off = own ?? around
+  const off = isOn ? undefined : (own ?? around)
   const id = useId()
   const [shown, setShown] = useState<Shown | null>(null)
   if (off === undefined && shown) setShown(null)

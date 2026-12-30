@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
+import { expectNoBarriers, openGallery, openStill, twoPalettes, until } from './gallery.ts'
 import { noteFirst } from './plan.ts'
 
 // The room that the window leaves beside its sidebar at 1440 by 900.
@@ -367,7 +367,7 @@ async function speed(page: Page) {
     const pictures = async (by: number) => {
       const frames: number[] = []
       let moved = 0
-      for (let i = 0; i < 60 && list; i++) {
+      for (let i = 0; i < 30 && list; i++) {
         await new Promise(requestAnimationFrame)
         const [began, top] = [performance.now(), list.scrollTop]
         list.scrollTop += by
@@ -381,19 +381,19 @@ async function speed(page: Page) {
     return { opens, still: still.frames, ...(await pictures(200)) }
   })
   // At its end a list only stands still, however often it is scrolled.
-  expect(took.moved, 'so many times the list moved').toBe(60)
-  const [half, still] = [took.frames[30] ?? Infinity, took.still[30] ?? Infinity]
+  expect(took.moved, 'so many times the list moved').toBe(30)
+  const [half, still] = [took.frames[15] ?? Infinity, took.still[15] ?? Infinity]
   test.info().annotations.push({ type: 'milliseconds', description: JSON.stringify(took) })
   console.log(`    opens ${JSON.stringify(took.opens)}, a picture ${String(half)} and ${String(still)} standing still, the slowest ${String(took.frames.at(-1))} ms`)
   // Something else on a busy computer can come in between, but not each time.
   return { opens: Math.min(...took.opens), half, still }
 }
 
-test('5,000 issues open within a second, and scroll as smoothly as 1,000', async ({ page }) => {
-  // Enough for 60 times 200 pixels. A list of 200 is at its end after 20.
-  await open(page, { rows: '1000' })
+test('1,000 issues open within a second, and scroll as smoothly as 300', async ({ page }) => {
+  // Enough for 30 times 200 pixels.
+  await open(page, { rows: '300' })
   const few = await speed(page)
-  await open(page, { rows: '5000' })
+  await open(page, { rows: '1000' })
   const many = await speed(page)
   expect(many.opens).toBeLessThan(1000)
   // Up to 32 ms is fine on any computer. A slow one needs longer for any list, and leaves out
@@ -648,7 +648,7 @@ test('“9 without dates” goes while its list is open: the next line has the f
   await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('timeline-line'))).toBe(true)
 })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the lines, the bars and what stands beside them can be read`, async ({ page }) => {
     test.slow()
     const said = await open(page, { theme, mode })

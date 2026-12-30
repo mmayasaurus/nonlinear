@@ -5,7 +5,7 @@ mod common;
 
 use axum::{body::Body, http::Method};
 use common::open::Open;
-use common::{Agent, Server, request};
+use common::{Agent, Server, request, talking};
 use nonlinear_core::testing::stand_in;
 use nonlinear_core::testing::{owner_ctx, shown};
 use nonlinear_core::{Store, TrashId, TrashKind};
@@ -275,18 +275,6 @@ async fn a_stream_belongs_only_to_this_page_and_names_its_chats() {
             403
         );
     }
-}
-
-fn talking() -> (Server, Agent, Arc<Prepared>) {
-    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
-    let key = win.key.clone();
-    let fake = Arc::new(Prepared::default());
-    let s = Server::with(|settings| {
-        settings.window = Some(win);
-        settings.talk_with = Some(fake.clone());
-    });
-    let who = Agent { key, ..s.owner() };
-    (s, who, fake)
 }
 
 async fn begin(s: &Server, page: &Agent) -> i64 {
@@ -779,6 +767,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Fit { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
@@ -799,7 +788,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Alike { .. }
                 | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
-                | WindowOp::AsText { .. } => "nothing",
+                | WindowOp::AsText { .. }
+                | WindowOp::InSettings { .. }
+                | WindowOp::Limits
+                | WindowOp::Tokens { .. }
+                | WindowOp::SessionFolders
+                | WindowOp::CountTokens { .. }
+                | WindowOp::WorkStats { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -1891,6 +1886,36 @@ async fn the_sender_can_attach_the_same_bytes_as_a_chat() {
     s.call(&sender, attach).await.ok();
 }
 
+/// A new version of a file is no way around that.
+#[tokio::test]
+async fn nobody_attaches_a_file_of_a_chat_as_a_new_version_of_another() {
+    let (s, page) = window();
+    let chat = kept(&s);
+    let issue = s.issue("one").await;
+    let send = |who: &Agent, words: &'static str| {
+        s.send(
+            request(Method::PUT, "/v1/blobs", Some(&who.key))
+                .body(Body::from(words))
+                .unwrap(),
+        )
+    };
+    let agent = s.agent("agent-a").await;
+    let first = send(&agent, "first").await.ok()["sha"].clone();
+    let file = json!({"attach":{"issue":issue,"name":"two","sha":first}});
+    let file = s.call(&agent, file).await.ok()["id"].clone();
+    let sha = send(&page, "only in the chat").await.ok()["sha"].clone();
+    s.call(
+        &page,
+        chats(json!({"say":{"chat":chat,"words":"","files":[{"name":"one","sha":sha}]}})),
+    )
+    .await
+    .ok();
+    let again = json!({"attach":{"issue":issue,"name":"two","sha":sha,"file":file}});
+    s.call(&agent, again.clone()).await.refused(404);
+    s.call(&s.owner(), again.clone()).await.refused(404);
+    s.call(&page, again).await.ok();
+}
+
 #[tokio::test]
 async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
     use std::os::unix::fs::symlink;
@@ -2716,25 +2741,25 @@ fn a_busy_writer_leaves_the_list_of_chats_free() {
     let s = Open::with(|given| given.talk_with = Some(fake.clone()));
     let chat = start_one(&s);
     let (hold, held) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
     let store = s.store.clone();
     let writer = std::thread::spawn(move || {
         store
             .with_writer(|_| {
                 hold.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(1400));
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
                 Ok(())
             })
             .unwrap()
     });
     held.recv().unwrap();
     let _pending = send_without_waiting(&s, &say(chat, "begin"));
+    // Give the write time to reach the server. The list must return while it still waits.
     std::thread::sleep(Duration::from_millis(100));
-    let start = Instant::now();
     s.asks(&json!({"chats":{"list":{"words":"","limit":0}}}))
         .ok();
-    let took = start.elapsed();
+    release.send(()).unwrap();
     writer.join().unwrap();
-    assert!(took < Duration::from_millis(500), "{took:?}");
 }
 
 #[tokio::test]

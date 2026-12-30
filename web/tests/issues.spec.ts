@@ -4,7 +4,7 @@ import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
+import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, pointAt, press as pressAt, twoPalettes, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -69,7 +69,7 @@ const looksAt = async (page: Page, id: string) => {
 // High enough for all that the tests press. What is out of sight isn't drawn at all.
 test.use({ viewport: { width: 1280, height: 1000 } })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the list, the board and all that opens can be read`, async ({ page }) => {
     test.slow()
     const said = await open(page, { theme, mode })
@@ -2509,6 +2509,37 @@ test('Display groups, sorts and says what each row shows', async ({ page }) => {
   await press(page, 'Display')
   await display.getByRole('button', { name: 'Back to the usual' }).click()
   await expect(page.locator('.issue-group').nth(1)).toContainText('In progress')
+})
+
+test('a list that closes just as its window gets the focus again gives it back to its button', async ({ page }) => {
+  // React Aria puts the focus on a window half a second after it has opened, if nothing has it
+  // then. That is so for a moment after a list in it has closed. Here it happens in that moment.
+  await page.addInitScript(() => {
+    const [later, late] = [window.setTimeout.bind(window), [] as (() => void)[]]
+    window.setTimeout = ((run: () => void, wait?: number) => (wait === 500 ? late.push(run) : later(run, wait))) as typeof setTimeout
+    new MutationObserver((changes) => {
+      const isGone = changes.some(({ removedNodes }) => [...removedNodes].some((one) => one instanceof Element && one.querySelector('[role=listbox]')))
+      if (isGone) for (const run of late.splice(0)) run()
+      if (isGone) document.documentElement.dataset['late'] = document.activeElement?.role ?? 'none'
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await open(page)
+  await press(page, 'Display')
+  const display = page.getByRole('dialog', { name: 'Display' })
+  const by = display.getByRole('button', { name: /Group by/ })
+  for (const way of ['pointer', 'keys']) {
+    if (way === 'pointer') {
+      await by.click()
+      await page.getByRole('option', { name: 'Who has it' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-late', 'dialog')
+    } else {
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('option', { name: 'Who has it' })).toBeFocused()
+      await page.keyboard.press('Escape')
+    }
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await expect(by).toBeFocused()
+  }
 })
 
 test('the arrow keys go over the board, and a folded column opens', async ({ page }) => {

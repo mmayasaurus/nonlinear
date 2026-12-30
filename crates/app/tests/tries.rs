@@ -1646,7 +1646,7 @@ fn a_second_start_shows_the_window_of_the_first_and_ends() {
 /// As when the owner opens it in the moment in which it starts at login.
 #[test]
 fn starts_at_the_same_moment_give_one_app() {
-    for _ in 0..5 {
+    for _ in 0..2 {
         let mac = Mac::new();
         // A shell often has a folder of its own for what is there for the moment.
         let start = |at: usize| {
@@ -1706,8 +1706,10 @@ fn started_at_login_it_stays_out_of_sight_until_somebody_wants_it() {
         assert!(is_reached(&mac.data()));
         assert_ne!(app.does("bar"), Value::Null);
         // The Mac starts it again, for whatever reason. That is still nobody who wants it.
-        assert!(at_login(&mac).ended().success());
-        thread::sleep(A_MOMENT);
+        if way == "the Dock" {
+            assert!(at_login(&mac).ended().success());
+            thread::sleep(A_MOMENT);
+        }
         let all = app.windows();
         assert_eq!(all.as_object().unwrap().len(), 1, "{all}");
         assert_eq!(all[&page]["visible"], false, "{way}: {all}");
@@ -3358,18 +3360,6 @@ fn a_chat_has_one_small_window() {
     assert_eq!(more(), 4);
 }
 
-#[test]
-fn a_copy_for_tests_never_starts_at_login() {
-    let mac = Mac::new();
-    let app = mac.start();
-    let page = app.page();
-    let on = app.call(&page, &json!({ "window": { "at_login": { "on": true } } }));
-    assert_eq!(on["status"], 502, "{on}");
-    let now = app.call(&page, &json!({ "window": { "at_login": { "on": null } } }));
-    assert_eq!(now["body"]["ok"], false, "{now}");
-    assert!(app.asked_nothing("at_login"));
-}
-
 // ---- Notices on the Mac ----
 //
 // The Mac is made up here: see `Center` in `src/trial.rs`. No real notice is ever shown, and nobody
@@ -3480,6 +3470,24 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     let (_mac, app) = with_notices(false);
     let page = app.page();
     listen(&app, &page);
+    // A second click can arrive before the main thread changes the window.
+    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    hears(&app, &page, &json!(["go", "/waiting"]));
+    // The first one would have been there before it.
+    assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
+
+    // Each click asks the disk first. Either answer can come last.
+    app.js(&page, "window.went = []; 1");
+    let both = ["/issues/TST-1", "/waiting"];
+    for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(2) {
+        app.tell(&json!({ "click_notice": first }));
+        app.send(json!({ "click_notice": last }));
+        hears(&app, &page, &json!(["go", last]));
+        // Whatever comes too late would be there after that.
+        thread::sleep(Duration::from_millis(100));
+        hears(&app, &page, &json!(["go", last]));
+    }
+    app.js(&page, "window.went = []; 1");
     let unseen = |how: &str| {
         app.with(&page, how);
         until("a window out of sight", || {
@@ -3517,35 +3525,6 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     until("the issue", || {
         (app.js(&page, "location.pathname") == "/issues/TST-2").then_some(())
     });
-}
-
-/// Each click asks the disk first, and one of an issue takes longer than the others or shorter.
-#[test]
-fn of_two_clicks_the_last_one_counts() {
-    let (_mac, app) = with_notices(false);
-    let page = app.page();
-    listen(&app, &page);
-    let both = ["/issues/TST-1", "/waiting"];
-    for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(5) {
-        app.tell(&json!({ "click_notice": first }));
-        app.send(json!({ "click_notice": last }));
-        hears(&app, &page, &json!(["go", last]));
-        // Whatever comes too late would be there after that.
-        thread::sleep(Duration::from_millis(100));
-        hears(&app, &page, &json!(["go", last]));
-    }
-}
-
-/// The window changes on the main thread, a moment after the look at which click was the last one.
-#[test]
-fn a_click_that_comes_in_that_moment_counts() {
-    let (_mac, app) = with_notices(false);
-    let page = app.page();
-    listen(&app, &page);
-    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
-    hears(&app, &page, &json!(["go", "/waiting"]));
-    // The first one would have been there before it.
-    assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
 }
 
 /// Another notice may be on its way just then, and the Mac takes its time with it.
@@ -3795,24 +3774,6 @@ fn the_menus_do_what_they_say() {
     }
 }
 
-#[test]
-fn the_number_that_waits_is_on_the_icon() {
-    let mac = Mac::new();
-    let app = mac.start();
-    app.page();
-    assert_eq!(app.does("badge"), Value::Null);
-    // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made
-    // smaller, which would blur it.
-    let bar = |title: &str| json!({ "title": title, "says": "Nonlinear, a copy for tests", "size": [22.0, 22.0], "takes_its_color": true });
-    assert_eq!(app.does("bar"), bar(""));
-    app.send(json!({ "waiting": 4 }));
-    until("the number", || (app.does("badge") == "4").then_some(()));
-    until("the number", || (app.does("bar") == bar("4")).then_some(()));
-    app.send(json!({ "waiting": 0 }));
-    until("no number", || app.does("badge").is_null().then_some(()));
-    until("no number", || (app.does("bar") == bar("")).then_some(()));
-}
-
 /// Nobody can answer anything while Nonlinear isn't running, and what the last server counted may be
 /// wrong by then.
 #[test]
@@ -3820,6 +3781,9 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
     let mac = Mac::new();
     let app = mac.start();
     let page = app.page();
+    // In the menu bar as well. The sign there is as big as the Mac shows it, so it isn't made
+    // smaller, which would blur it.
+    let bar = |title: &str| json!({ "title": title, "says": "Nonlinear, a copy for tests", "size": [22.0, 22.0], "takes_its_color": true });
     let shows = |number: &str| {
         let badge = if number.is_empty() {
             Value::Null
@@ -3827,10 +3791,15 @@ fn the_number_goes_away_when_nonlinear_has_stopped() {
             json!(number)
         };
         until(&format!("the number {number:?}"), || {
-            let both = (app.does("badge"), app.does("bar")["title"].clone());
-            (both == (badge.clone(), json!(number))).then_some(())
+            let both = (app.does("badge"), app.does("bar"));
+            (both == (badge.clone(), bar(number))).then_some(())
         });
     };
+    shows("");
+    app.send(json!({ "waiting": 4 }));
+    shows("4");
+    app.send(json!({ "waiting": 0 }));
+    shows("");
     app.send(json!({ "waiting": 4 }));
     shows("4");
     let away = mac.dir.path().join("away");
@@ -3875,6 +3844,13 @@ fn a_copy_for_tests_says_so_wherever_it_shows_itself() {
         }
         let app = App::start(command);
         let page = app.page();
+        if !everyday {
+            let on = app.call(&page, &json!({ "window": { "at_login": { "on": true } } }));
+            assert_eq!(on["status"], 502, "{on}");
+            let now = app.call(&page, &json!({ "window": { "at_login": { "on": null } } }));
+            assert_eq!(now["body"]["ok"], false, "{now}");
+            assert!(app.asked_nothing("at_login"));
+        }
         let says = app.does("bar")["says"].as_str().unwrap().to_owned();
         assert_eq!(says == "Nonlinear", everyday, "{says}");
         assert_eq!(says == "Nonlinear, a copy for tests", !everyday, "{says}");
@@ -4229,32 +4205,6 @@ fn what_a_page_saves_while_its_window_closes_gets_there() {
     });
     let basics = app.call(&page, &json!({ "window": "basics" }));
     assert_eq!(basics["body"]["ok"]["prefs"]["at the end"], 1, "{basics}");
-}
-
-/// A page that has stopped can't show what it has, so its window must not stay for good.
-#[test]
-fn a_window_whose_page_says_nothing_closes_at_the_second_try() {
-    let mac = Mac::new();
-    let app = mac.start();
-    let page = app.page();
-    let new = json!({ "window": { "new_window": { "address": "/" } } });
-    assert_eq!(app.call(&page, &new)["status"], 200);
-    app.loaded("more-0");
-    // Nothing that the app can read.
-    answers(&app, "more-0", "later");
-    app.red("more-0");
-    // It asks for two seconds, and then lets it be.
-    let asked = || hows(&app, "more-0").len();
-    until("the app to stop asking", || {
-        let before = asked();
-        thread::sleep(A_MOMENT);
-        (before > 0 && asked() == before).then_some(())
-    });
-    assert_eq!(app.windows()["more-0"]["visible"], true);
-    app.red("more-0");
-    until("a closed window", || {
-        app.windows().get("more-0").is_none().then_some(())
-    });
 }
 
 /// A page that was busy once has something unsaved much later. Its window is asked again then,

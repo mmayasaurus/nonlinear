@@ -61,9 +61,14 @@ test('how long it plays', () => {
 })
 
 test('a text in parts keeps every line, and says if one is cut', () => {
-  const { parts, isCut } = textParts(Array.from({ length: 401 }, (_, i) => `line ${String(i + 1)}`).join('\r\n') + '\n')
-  expect(parts.map(({ from, lines }) => [from, lines.length])).toEqual([...Array.from({ length: 8 }, (_, i) => [i * 50 + 1, 50]), [401, 1]])
-  expect(parts[8]?.lines).toEqual(['line 401'])
+  const { parts, isCut } = textParts(Array.from({ length: 1_001 }, (_, i) => `line ${String(i + 1)}`).join('\r\n') + '\n')
+  expect(parts.map(({ from, lines }) => [from, lines.length])).toEqual([[1, 500], [501, 500], [1_001, 1]])
+  expect(parts[2]?.lines).toEqual(['line 1001'])
+  // Of long lines fewer go together, so that no part has more letters than can be drawn at once.
+  const longOnes = textParts(`${'a'.repeat(LONGEST_LINE)}\n`.repeat(120)).parts
+  expect(longOnes.map(({ from, lines }) => [from, lines.length])).toEqual([[1, 50], [51, 50], [101, 20]])
+  // 10,000 parts took WebKit many seconds, however little was in each.
+  expect(textParts('a\n'.repeat(500_000)).parts).toHaveLength(1_000)
   expect(isCut).toBe(false)
   expect(textParts('')).toEqual({ parts: [{ from: 1, lines: [''] }], isCut: false })
   const long = textParts('a'.repeat(LONGEST_LINE + 1))

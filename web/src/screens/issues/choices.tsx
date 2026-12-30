@@ -5,6 +5,7 @@ import { MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { isRecent, statusesOf, valuesOf, words } from './arrange.ts'
 import { finishes } from './flags.ts'
+import { typeName } from '../said/said.ts'
 import type { Condition, Filter, FilterBy, Known, Value, View } from './view.ts'
 import { Face, groupHead, OWNER, whoName } from './words.tsx'
 
@@ -73,7 +74,7 @@ export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known
         one('overdue', 'Overdue', 'calendar'), one('today', 'Today', 'calendar'), one('week', 'In the next 7 days', 'calendar'),
         one('later', 'Later', 'calendar'), none('No due date'),
       ]
-    case 'type': return [...names(({ type }) => type).map((name) => one(name, name, 'shape')), none('No type')]
+    case 'type': return [...names(({ type }) => type).map((name) => one(name, typeName(name), 'shape')), none('No type')]
     case 'area': return [...names(({ area }) => area).map((name) => one(name, name, 'folder')), none('No area')]
   }
 }

@@ -107,22 +107,9 @@ test('every status and flag has a color of ours and a name', () => {
     expect(colors).toContain(/var\(--(\w+)\)/.exec(drawn(<StatusMark kind={kind} />))?.[1])
   }
   for (const kind of flagKinds) {
+    expect(flagName(kind)).toMatch(/^[A-Z]/)
     expect(colors).toContain(/var\(--(\w+)\)/.exec(drawn(<FlagMark kind={kind} />))?.[1])
   }
-})
-
-test('the flags have the names that were agreed on', () => {
-  expect(flagKinds.map(flagName)).toEqual([
-    'Stuck',
-    'Waiting on you',
-    'Needs your check',
-    'Needs somebody',
-    'Quiet',
-    'Blocked',
-    'Same files',
-    'Overdue',
-    'Flagged by you',
-  ])
 })
 
 test('a color to pick has a name of its own', () => {
@@ -150,15 +137,10 @@ test('a color that a project or a label can\'t have is gray', () => {
 
 test('every icon is one line of drawing', () => {
   for (const name of Object.keys(icons) as IconName[]) {
-    expect(drawn(<Icon name={name} />), name).toMatch(/<path d="M[-\d. a-zA-Z]+"><\/path><\/svg>$/)
+    const svg = drawn(<Icon name={name} />)
+    expect(svg.includes('fill="currentColor" stroke="none"'), name).toBe(name === 'play')
+    expect(svg, name).toMatch(/<path d="M[-\d. a-zA-Z]+"><\/path><\/svg>$/)
   }
-})
-
-test('an icon is lines, and only the sign to play is filled', () => {
-  const filled = (Object.keys(icons) as IconName[]).filter((name) =>
-    drawn(<Icon name={name} />).includes('fill="currentColor" stroke="none"'),
-  )
-  expect(filled).toEqual(['play'])
 })
 
 test('a grip is six dots, and VoiceOver passes it by', () => {

@@ -1,0 +1,58 @@
+@layer screens {
+  .drafts-page {
+    flex: 1;
+    min-height: 0;
+    padding: 6px 18px 24px;
+    overflow: auto;
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      max-width: 860px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    li {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 13px 4px;
+      border-bottom: 1px solid var(--line);
+      outline: none;
+
+      &:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  .drafts-page-words {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+
+    > strong {
+      display: block;
+      font-weight: 600;
+    }
+    > p {
+      margin: 2px 0 0;
+    }
+  }
+
+  .drafts-page-note {
+    color: var(--mut);
+    font-size: 13px;
+  }
+
+  .drafts-page-acts {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+}

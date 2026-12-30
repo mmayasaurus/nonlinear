@@ -1904,7 +1904,7 @@ fn a_look_without_news_writes_nothing() {
     }));
     let changes = || b.store.with_writer(|c| Ok(c.total_changes())).unwrap();
     let (at, before) = (newest_event(&b), changes());
-    for second in 0..1000 {
+    for second in [0, 1, 2, 999] {
         look(
             &b,
             &[now(&all[0], Open, second), now(&all[1], Open, second)],

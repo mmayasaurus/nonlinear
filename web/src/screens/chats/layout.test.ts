@@ -434,10 +434,12 @@ test('in every window a chat lands where the page says, and nobody who showed go
   expect(withHidden).toBeGreaterThan(400)
 }, 30_000)
 
+const rounds = process.env['NIGHT'] === '1' ? 500 : 50
+
 test('in every window a line stands where it was moved to, and moves nothing else', () => {
   const luck = chance(5)
   let tried = 0
-  for (let round = 0; round < 500; round++) {
+  for (let round = 0; round < rounds; round++) {
     const page = madeUp(luck)
     for (const room of ROOMS) {
       const view = viewOf(page, undefined, room, [])
@@ -457,12 +459,12 @@ test('in every window a line stands where it was moved to, and moves nothing els
       }
     }
   }
-  expect(tried).toBeGreaterThan(1_000)
+  expect(tried).toBeGreaterThan(rounds * 2)
 })
 
 test('whoever only goes to another chat in a small window changes nothing there', () => {
   const luck = chance(11)
-  for (let round = 0; round < 500; round++) {
+  for (let round = 0; round < rounds; round++) {
     const page = madeUp(luck)
     for (const room of ROOMS) {
       const view = viewOf(page, undefined, room, [])

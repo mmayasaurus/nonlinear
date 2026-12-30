@@ -584,10 +584,12 @@ test('when Nonlinear stops answering while an any-number estimate is open, Enter
 
   await others(page, { off: 'Not while Nonlinear doesn’t answer' })
   await expect(dialog).toBeVisible()
-  await expect(field).toHaveAttribute('readonly')
   await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
 
-  await field.focus()
+  // It goes on taking letters, and only sending waits.
+  await field.press('End')
+  await page.keyboard.type('5')
+  await expect(field).toHaveValue('2.55')
   await page.keyboard.press('Enter')
   await expect(dialog).toBeVisible()
   await expect(estimate(page)).toHaveText('Estimate: 5')
@@ -599,10 +601,10 @@ test('when Nonlinear stops answering while an any-number estimate is open, Enter
   expect(await called(page)).toEqual([])
 
   await others(page, { off: null })
-  await expect(field).not.toHaveAttribute('readonly')
+  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('')
   await field.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
-  await expect(estimate(page)).toHaveText('Estimate: 2.5')
-  expect(await called(page)).toEqual(['onEstimate 2.5 from 5'])
+  await expect(estimate(page)).toHaveText('Estimate: 2.55')
+  expect(await called(page)).toEqual(['onEstimate 2.55 from 5'])
 })
