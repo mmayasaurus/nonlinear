@@ -268,7 +268,7 @@ def _browser_tabs(p, active_idx=0, tab2_label="Rust docs · doc.rust-lang.exampl
             if waiting else ""
         )
         return (
-            f'<div role="tab" tabindex="{0 if on else -1}" aria-selected="{"true" if on else "false"}" '
+            f'<div role="tab" tabindex="0" aria-selected="{"true" if on else "false"}" '
             f'style="flex: 0 1 auto; min-width: 0; max-width: 280px; display: flex; align-items: center; gap: 7px; '
             f'height: 30px; padding: 0 4px 0 8px; border-radius: 7px; {SMALL}; {look}">'
             f'{p.av(face_who, 17)}'
@@ -694,7 +694,7 @@ def WatchWebsites():
         f'<li style="display: flex; align-items: center; gap: 14px; padding: 11px 14px 12px 16px">'
         f'<div style="flex: 1; min-width: 0; line-height: 1.38">'
         f'<span style="display: block; font-size: 15px; font-weight: 700">Opening a new website</span>'
-        f'<span style="display: block; {SMALL}; {MUT}">At first Nonlinear asks once for each new website. Addresses on this Mac open without asking.</span></div>'
+        f'<span style="display: block; {SMALL}; {MUT}">At first Nonlinear asks once for each new website. The app that an agent works on opens without asking.</span></div>'
         f'<span style="flex: none">{rad(p, "Opening a new website", "Ask for each website", "Ask for each website", "Ask for none", pad=10)}</span></li>'
     )
 
