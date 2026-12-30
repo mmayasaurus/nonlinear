@@ -63,6 +63,10 @@ export class App extends Copy {
       const late = setTimeout(() => { fail(new Error(`no answer to ${JSON.stringify(order).slice(0, 200)}`)) }, 60_000)
       waiting.set(id, (answer) => { over(); resolve(answer) })
       failing.set(id, fail)
+      if (child.exitCode !== null || child.signalCode !== null) {
+        fail(new Error('the app has ended'))
+        return
+      }
       child.stdin.write(`${JSON.stringify({ ...order, id })}\n`)
     })
     try {
