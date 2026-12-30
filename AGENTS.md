@@ -49,7 +49,15 @@ Read these before you change anything. The project owner is "the owner".
   release each file gets its line in `FROZEN` in `crates/core/src/shape.rs`: the test
   `a_frozen_table_file_never_changes` holds it from then on, and every change is a new numbered
   file. Such a file may build a table anew. SQLite doesn't watch what points to it meanwhile, and
-  all of that is looked at before anything is saved. A step in Rust does nothing but use the
+  all of that is looked at before anything is saved. It has to keep the highest number that the
+  table ever gave out, or an old number comes to mean something new: a table made anew counts on
+  from the rows that are left. So with `x_new` filled and `x` still there, the file also says
+  `UPDATE sqlite_sequence SET seq = (SELECT seq FROM sqlite_sequence WHERE name = 'x') WHERE name = 'x_new';`
+  before `x` goes.
+  **The history has no mark of its form.** Whoever changes what `before` and `after` of a `kind`
+  look like either takes a new `kind`, or does it with a table file that notes the number of the
+  last event in the old form. A new column of `events` goes into the guard `events_no_update` too,
+  or it could be changed while a line loses its words. A step in Rust does nothing but use the
   connection that it is given, because it is also run on a database in memory. `table_files.rs`
   runs them, and what has to be saved together with an upgrade belongs into its last step.
 - **Keep the text for people true.** `crates/core/src/before_start_read_me.txt`
@@ -107,7 +115,8 @@ Read these before you change anything. The project owner is "the owner".
   request, how far back a change on GitHub can move
   an issue after going back, the word for names in the Keychain if a database
   has none, that it took a message of a chat to send it, what an AI
-  program calls its own copy of a chat, and which model answers there), and
+  program calls its own copy of a chat, which model answers there, and with which model a run worked and how hard it
+  thought), and
   the words of an answer in a chat as they come, at most twice a second for all
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
