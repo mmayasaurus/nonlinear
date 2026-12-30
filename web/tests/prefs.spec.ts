@@ -97,7 +97,7 @@ const pages = [
   'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
 ]
 const dialogs = [
-  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed', 'KeptCopies',
+  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackUnknown', 'GoBackFailed', 'KeptCopies',
   'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty', 'TrashDrafts',
 ]
 

@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { toast } from '../../parts/toast.tsx'
 import { useAllDrafts, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useChooseSecond } from '../backups/second-folder.ts'
 import { useLook } from '../find/look.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
@@ -54,31 +54,14 @@ export function WaitingOnYou() {
     const on = checks.find(({ done_means }) => done_means.some(({ attachment }) => attachment?.id === id))
     return on && isBuilt('/issue/:issue/file/:file') ? addressOf('/issue/:issue/file/:file', { issue: on.id, file: id }) : undefined
   }
-  const [isChoosing, setChoosing] = useState(false)
-  const chooseFolder = () => {
-    setChoosing(true)
-    store
-      .call({ window: { pick_folder: { why: 'Choose where a second copy of your backups goes' } } })
-      .then((folder) => {
-        if (folder === null) return
-        store.call({ owner: { set_second_backup_folder: { folder } } }).catch(() => {
-          // The window says what was refused, and why.
-        })
-      })
-      .catch((why: unknown) => {
-        toast({ text: 'No folder was chosen.', note: why instanceof Error ? why.message : String(why), wrong: true })
-      })
-      .finally(() => {
-        setChoosing(false)
-      })
-  }
+  const second = useChooseSecond()
   const helpWith = ({ question }: AskView) => {
     // A notice says in words what it is about, and in no other way.
     if (!/\bbackups?\b/i.test(question)) return undefined
     return {
       actions: (
         <>
-          {/second backup folder/i.test(question) && <Button look="primary" off={off} isPending={isChoosing} onPress={chooseFolder}>Choose a folder…</Button>}
+          {/second backup folder/i.test(question) && <Button look="primary" off={off} isPending={second.isChoosing} onPress={second.choose}>Choose a folder…</Button>}
           {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>Look at the backups</Button>}
         </>
       ),

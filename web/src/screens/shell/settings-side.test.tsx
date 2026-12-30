@@ -106,8 +106,8 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
 
 test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
-  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([['Preferences', ['General', 'Appearance']]])
-  expect(findSettings(groups, 'Back up now')).toEqual([])
+  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([['Preferences', ['General', 'Appearance', 'Backups']]])
+  expect(findSettings(groups, 'AI accounts')).toEqual([])
 })
 
 test('findSettings finds pages and settings by name, way, and extra words, with direct names first', () => {

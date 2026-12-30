@@ -259,8 +259,8 @@ pub enum WindowOp {
     /// Only in the window of a backup: closes that window. The copy goes with it.
     CloseCopy,
     /// Only in the window of a backup: shows the question about going back to this backup
-    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the name of the
-    /// backup's folder behind it. Nothing is changed by this.
+    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the time of the
+    /// backup behind it. Nothing is changed by this.
     AskToGoBack,
     /// What is known about the backups. Answers `BackupsView`.
     Backups,
@@ -287,7 +287,7 @@ pub enum WindowOp {
 }
 
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
-/// name of the backup's folder follows.
+/// time of the backup follows, as `Snapshot.at` says it.
 pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
 
 /// What is known about the backups.

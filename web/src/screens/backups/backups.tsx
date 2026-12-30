@@ -27,6 +27,17 @@ export interface SecondPlace {
   why?: string
 }
 
+/** What a look at the attached files found, as a notice says it. */
+export interface FoundFiles {
+  /** The number of the notice. */
+  id: number
+  /** Its first sentence. */
+  what: string
+  at: number
+  /** They were put back, so all is well again. */
+  isRight: boolean
+}
+
 export interface BackupsProps {
   /** Every backup on this Mac, in any order. */
   snapshots: readonly Snapshot[]
@@ -37,12 +48,19 @@ export interface BackupsProps {
   second: SecondPlace | null
   /** What a backup that was being put back left behind when Nonlinear was cut off. */
   leftover: { bytes: number; at: number } | null
+  /** The notices about files that were missing or damaged. Which ones, and what to do, stands in
+      the notice, where it is closed too. */
+  found?: readonly FoundFiles[]
+  /** Leads to one of them. */
+  foundHref?: ((id: number) => string) | undefined
   /** One is being made now. */
   isRunning: boolean
   onBackUp: () => void
   onShowInFinder: () => void
   /** Opens the Mac's window to choose a folder. */
   onChooseSecond: () => void
+  /** That window is open. */
+  isChoosing?: boolean
   onTakeAway: () => void
   /** What is left over is being taken away now. */
   isTakingAway?: boolean
@@ -57,8 +75,8 @@ const DAY = 24 * 60 * 60_000
 
 /** Preferences, the page of the backups. */
 export function Backups({
-  snapshots, bytes, failed, second, leftover, isRunning,
-  onBackUp, onShowInFinder, onChooseSecond, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
+  snapshots, bytes, failed, second, leftover, found = [], foundHref, isRunning,
+  onBackUp, onShowInFinder, onChooseSecond, isChoosing = false, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
   const newest = times.length === 0 ? null : Math.max(...times)
@@ -134,8 +152,28 @@ export function Backups({
               Show in Finder
             </Button>
           </Place>
-          <Second second={second} onChoose={onChooseSecond} off={off} />
+          <Second second={second} onChoose={onChooseSecond} isChoosing={isChoosing} off={off} />
         </ul>
+
+        {found.length > 0 && (
+          <ul className="backups-box backups-left" aria-label="Attached files">
+            {found.map(({ id, what, at, isRight }) => (
+              <Place
+                key={id}
+                mark={<StatusMark kind={isRight ? 'done' : 'stuck'} silent />}
+                name={what}
+                says={<When at={at} form="line" />}
+                tone={isRight ? 'quiet' : 'stuck'}
+              >
+                {foundHref && (
+                  <Button look="quiet" href={foundHref(id)} label={`See which files, ${what}`}>
+                    See which files
+                  </Button>
+                )}
+              </Place>
+            ))}
+          </ul>
+        )}
 
         {leftover && (
           <Leftover
@@ -231,7 +269,14 @@ function Place({ mark, name, says, tone, because, children }: PlaceProps) {
   )
 }
 
-function Second({ second, onChoose, off }: { second: SecondPlace | null; onChoose: () => void; off: string | undefined }) {
+interface SecondProps {
+  second: SecondPlace | null
+  onChoose: () => void
+  isChoosing: boolean
+  off: string | undefined
+}
+
+function Second({ second, onChoose, isChoosing, off }: SecondProps) {
   // A disk that is unplugged every evening is no trouble before its newest copy is a day old.
   const isOld = useClock((now) => now - (second?.lastCopy ?? 0) > DAY)
   if (second === null) {
@@ -243,7 +288,7 @@ function Second({ second, onChoose, off }: { second: SecondPlace | null; onChoos
         tone="soon"
         because="Choose a folder on another disk, or one that is copied to the internet by itself."
       >
-        <Button onPress={onChoose} off={off}>
+        <Button onPress={onChoose} isPending={isChoosing} off={off}>
           Choose…
         </Button>
       </Place>
@@ -269,7 +314,7 @@ function Second({ second, onChoose, off }: { second: SecondPlace | null; onChoos
         }
         tone="quiet"
       >
-        <Button look="quiet" onPress={onChoose} off={off}>
+        <Button look="quiet" onPress={onChoose} isPending={isChoosing} off={off}>
           Choose another…
         </Button>
       </Place>
@@ -305,7 +350,7 @@ function Second({ second, onChoose, off }: { second: SecondPlace | null; onChoos
       tone={state === 'failed' ? 'stuck' : 'soon'}
       because={said.because}
     >
-      <Button onPress={onChoose} off={off}>
+      <Button onPress={onChoose} isPending={isChoosing} off={off}>
         Choose…
       </Button>
     </Place>

@@ -429,6 +429,9 @@ const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'pick_folder', 'save_as', 'mac_pick',
 ])
 
+/** Those that copy a whole backup before they answer. */
+const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back'])
+
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
@@ -483,6 +486,9 @@ export function kindOf(op: Op): Kind {
 export function asksOthers(op: Op): boolean {
   return askOthers.has(chatName(op) ?? callName(op))
 }
+
+/** Its answer can take minutes, and the server is at work on it all that time. */
+export const takesMinutes = (op: Op): boolean => longOnes.has(callName(op))
 
 export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
   const chats = chatOf(op)

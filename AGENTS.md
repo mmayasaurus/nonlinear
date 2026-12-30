@@ -56,14 +56,14 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs, but no page offers that yet. So no message
-  names a screen for it, and all of them still say the way by hand. Whoever
-  wires that page changes what is read while Nonlinear runs, so that it names
-  the app's way first and keeps the way by hand below it. Change `DAMAGED` and
-  `WRONG_WORD` in `error.rs`, `damaged` in `backup_notices.rs`, and the text, with a test that
-  ties the words to the labels on the page. What is said when a start is
-  refused stays by hand, since there is no window then: `go_on_from` in
-  `error.rs`, and `by_hand` in the app's `reasons.rs`.
+  go back to a backup while it runs: Preferences, Backups, "Look inside", then
+  "Go back to this backup…". What is read while Nonlinear runs names that way
+  first and keeps the way by hand below it, because that is what is left if
+  Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
+  `damaged` in `backup_notices.rs`, and the text. If a label on those screens
+  changes, `web/src/screens/backups/in-the-app.test.ts` says so. What is said when a
+  start is refused stays by hand, since there is no window with Preferences
+  then: `go_on_from` in `error.rs`, and `by_hand` in the app's `reasons.rs`.
 - **Going back to a backup never removes anything, and never leaves less than a
   whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
   the disk after each step. A folder whose name begins with `.restoring-` is

@@ -34,10 +34,9 @@ function Bar({ color, icon, name, children, actions, label }: BarProps) {
   )
 }
 
-/** Which copy of the data the window shows. The everyday one has no bar. What the buttons of
-    the drawings would do, going back to a backup and closing a copy, the server can't be
-    asked yet, so they aren't here. */
-export function CopyBar({ copy }: { copy: CopyKind }) {
+/** Which copy of the data the window shows. The everyday one has no bar. `actions`: what can be
+    done with a backup, `BackupActions`. */
+export function CopyBar({ copy, actions }: { copy: CopyKind; actions?: ReactNode }) {
   const from = typeof copy === 'object' ? ('backup' in copy ? copy.backup.of : copy.practice.since) : 0
   const made = useClock((now) => when(from, now, 'line').replace(/^[A-Z]/, (first) => first.toLowerCase()))
   if (copy === 'everyday') return null
@@ -50,7 +49,7 @@ export function CopyBar({ copy }: { copy: CopyKind }) {
   }
   if ('backup' in copy) {
     return (
-      <Bar color="check" icon="away" name={`Backup from ${made}`} label="About this copy">
+      <Bar color="check" icon="away" name={`Backup from ${made}`} label="About this copy" actions={actions}>
         You can look at everything in it, and change nothing.
       </Bar>
     )
