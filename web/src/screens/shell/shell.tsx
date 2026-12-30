@@ -416,7 +416,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       </Around>
       <FilesFromBefore />
       <NameChanged />
-      <FromTheMac />
+      <FromTheMac isStarting={start !== undefined} />
       <Toasts>
         <NotSaved />
       </Toasts>

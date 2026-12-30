@@ -29,7 +29,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
-use nonlinear_core::{Home, Store, SystemClock};
+use nonlinear_core::{Home, InboxKind, Store, SystemClock};
 use nonlinear_wire::ServerFile;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -3383,12 +3383,24 @@ fn notice(line: u32, kind: &str) -> Value {
     })
 }
 
+/// The numbers of the lines in a try are made up, and a real one could have the same.
+fn tells_nothing_itself(bench: &Bench) {
+    for kind in InboxKind::ALL {
+        let key = format!("mac_notices.{}", kind.name());
+        bench
+            .store
+            .set_pref(&owner_ctx(), &key, json!(false))
+            .unwrap();
+    }
+}
+
 /// A Mac on which some time goes by ten times as fast, with two issues in the data folder.
 fn with_notices(at_login: bool) -> (Mac, App) {
     let mac = Mac::new();
     mac.fill(|bench| {
         bench.issue("one");
         bench.issue("two");
+        tells_nothing_itself(bench);
     });
     let mut command = mac.command();
     command.env("NONLINEAR_TRIAL_SOONER", "10");
@@ -3681,7 +3693,7 @@ fn the_page_offers_notices_and_hears_when_the_mac_allows_them() {
 #[test]
 fn notices_are_offered_until_a_page_takes_it_and_then_never_again() {
     let mac = Mac::new();
-    mac.fill(|_| ());
+    mac.fill(tells_nothing_itself);
     let note = || {
         let find = Command::new("/usr/bin/find")
             .arg(mac.dir.path().join("home"))
@@ -3698,7 +3710,10 @@ fn notices_are_offered_until_a_page_takes_it_and_then_never_again() {
             &format!(
                 "window.went = [];
                  window.addEventListener('nonlinear:offer-notices', (event) => {{
-                   window.went.push('offered'); if ({takes}) event.preventDefault() }}); 1"
+                   // Nonlinear's own page would take it.
+                   event.stopImmediatePropagation();
+                   window.went.push('offered'); if ({takes}) event.preventDefault()
+                 }}, true); 1"
             ),
         );
         mac_says(&app, "unasked", "off");
