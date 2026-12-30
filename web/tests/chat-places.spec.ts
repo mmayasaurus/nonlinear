@@ -1086,6 +1086,8 @@ for (const [what, comes] of Object.entries(comesIn)) {
       await page.mouse.down()
       await page.mouse.move(x + by, y, { steps: 5 })
       const isDragged = ({ width }: Box) => Math.abs(width - before.width - by) < 3
+      await page.waitForTimeout(1500)
+      throw new Error(JSON.stringify({ when, by, at, before, beside, now: await boxOf(page, WRITES), other: await boxOf(page, SECOND), line: await upright.boundingBox(), hit: await page.evaluate(([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.outerHTML.slice(0, 300), [x + by, y]) }))
       await stands(page, [WRITES], isDragged, 'dragged')
       if (when.startsWith('before')) {
         await comes(page)
@@ -1189,6 +1191,7 @@ test('a line that is taken again right after it was let go stays in the hand too
   await page.mouse.move(x - 160, y, { steps: 3 })
   await tell(page, 'gallery-words', 'More of it. ')
   await page.clock.runFor(100)
+  throw new Error(JSON.stringify({ before, at, now: await boxOf(page, WRITES), line: await page.getByRole('separator').boundingBox() }))
   const isDragged = ({ width }: Box) => Math.abs(width - before.width + 160) < 3
   expect(isDragged(await boxOf(page, WRITES))).toBe(true)
   await page.mouse.up()
