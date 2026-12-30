@@ -4,7 +4,7 @@ chapter: Working with agents
 words: [proof, review, verify, done means, acceptance, checker, quality]
 files: [crates/core/src/proof.rs, crates/core/src/views.rs, web/src/screens/team/proof.tsx, web/src/store/who-checks.ts, web/src/screens/issue/facts.tsx]
 gallery: [TeamProof, issue?show=check]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
 In Nonlinear, an agent saying it is finished does not automatically make an issue done. Each team sets what proof is required—by issue type, project, or individual issue—and who has to look before the issue moves to **Done**.
@@ -13,7 +13,7 @@ In Nonlinear, an agent saying it is finished does not automatically make an issu
 
 On `screen:/team/:team/settings/proof`, you pick one level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, and **Everything else**), and you can override it on any issue under **Checked by**:
 
-- **Checks** (called **The checks** under **Checked by**): done as soon as every **Done means** line is shown to work (and, if linked to GitHub, its pull request—the set of proposed code changes—is merged). If any line is still unproven, someone still has to check it.
+- **Checks:** done as soon as every **Done means** line is shown to work (and, if linked to GitHub, its pull request—the set of proposed code changes—is merged). If any line is still unproven, someone still has to check it.
 - **Another agent:** an agent that did not work on the issue (or its sub-issues) has to check the work first.
 - **You:** the issue moves to **Needs a check** and waits in `screen:/waiting` until you press `button:Accept` or `button:Send back…`.
 

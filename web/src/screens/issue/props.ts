@@ -187,6 +187,9 @@ export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'rel
 
 export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
 
+/** Which detail picker a keyboard shortcut opens on an issue’s page (`S`, `P`, `L`, `A`). */
+export type OpenFact = 'status' | 'priority' | 'labels' | 'owners'
+
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
@@ -212,6 +215,9 @@ export interface IssuePageProps {
   off?: string | undefined
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
+  /** Which detail picker a shortcut opened. Without it each picker manages itself. */
+  openFact?: OpenFact | null | undefined
+  onOpenFact?: ((fact: OpenFact | null) => void) | undefined
 
   /** What planning adds, if the team has it on. */
   planning?: PlanningOfIssue | undefined

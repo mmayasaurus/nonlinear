@@ -98,8 +98,8 @@ export function onIssue(
 }
 
 /** What somebody chose to do with several issues. A `Changing` opens the menu of the bar for
-    several, `trash` its question, and `flag` goes through its `ClaimQuestion`. */
-export type OnSeveral = Changing | 'trash' | 'move' | 'flag' | 'copy' | 'none'
+    several, `trash` its question, and `flag-on` / `flag-off` go through its `ClaimQuestion`. */
+export type OnSeveral = Changing | 'trash' | 'move' | 'flag-on' | 'flag-off' | 'copy' | 'none'
 
 const changings: { what: Changing; words: string; icon: IconName | ReactElement; key?: Extract<Does, 'status' | 'priority' | 'label' | 'owner'> }[] = [
   { what: 'status', words: 'Change the status', icon: <StatusMark kind="progress" size={17} silent />, key: 'status' },
@@ -130,6 +130,7 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
   const ids = rows.map(({ id }) => id)
   const them = ids.length === 1 ? 'it' : 'them'
   const claims = claimsSaid(rows)
+  const putsFlagOn = toFlagged(rows, true).length > 0
   const one = (what: OnSeveral, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
     id: `${what} of ${ids.join(' ')}`, words, icon, off, ...more,
     onDo: () => {
@@ -142,10 +143,7 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
       ...changings.map(({ what, words, icon, key }) => one(what, words, icon, { note: what === 'status' ? claims : undefined, ...(key && { caps: capsFor(key) }) })),
       one('trash', `Put ${them} in the trash`, 'trash', { note: claims ?? 'You’re asked first.' }),
       ...(canMove ? [one('move', `Move ${them} to another team…`, 'folder')] : []),
-      one('flag', `Put your flag on ${them}`, 'flag', {
-        changes: true,
-        off: off ?? (toFlagged(rows, true).length === 0 ? 'Your flag is there already' : undefined),
-      }),
+      one(putsFlagOn ? 'flag-on' : 'flag-off', putsFlagOn ? `Put your flag on ${them}` : 'Take your flag off', 'flag', { changes: true }),
       one('copy', 'Copy as Markdown', 'docs', { off: undefined }),
       one('none', 'Select none', 'close', { off: undefined, caps: capsFor('back') }),
     ],

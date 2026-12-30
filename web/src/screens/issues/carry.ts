@@ -1,7 +1,7 @@
 import type { Place } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group, OfStatus } from './arrange.ts'
-import type { Known, View } from './view.ts'
+import type { Known, SortBy, View } from './view.ts'
 
 // A card that somebody has picked up, with the pointer or with the keys. Until it is put down
 // nothing is changed. It stands where it is held, whatever agents do to it meanwhile, so it
@@ -27,6 +27,19 @@ export function statusIn({ of }: Pick<Group, 'of'>, team: string, { teams }: Kno
 
 /** Whether cards can be moved by hand: the columns have to be statuses. */
 export const canCarry = ({ layout, groupBy }: View) => layout === 'board' && groupBy === 'status'
+
+const orderBy: Record<Exclude<SortBy, 'hand'>, string> = {
+  priority: 'priority',
+  updated: 'last changed',
+  created: 'newest',
+  due: 'due date',
+  title: 'title',
+}
+
+/** Why cards can't be reordered inside a column. Nothing when the order is by hand. */
+export function orderWhy(sortBy: SortBy): string | undefined {
+  return sortBy === 'hand' ? undefined : `The order is by ${orderBy[sortBy]}. Choose “By hand” to change it.`
+}
 
 /** Picks a card up where it stands. */
 export function pickUp(groups: readonly Group[], id: string, by: Carried['by']): Carried | null {

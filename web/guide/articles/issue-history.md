@@ -7,7 +7,7 @@ related: [undo, history, issue]
 words: [audit, log, changes, timeline, revert]
 files: [web/src/screens/history/live.tsx, web/src/screens/history/history.tsx, web/src/screens/history/past.ts]
 gallery: [prefs?show=History, prefs?show=HistoryOneSteps]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
 This screen lists every change made to one issue, newest first, showing who made it, what stood there before, and what stands there since. Open it from `button:Show the history` on the issue’s page.
@@ -16,4 +16,4 @@ This screen lists every change made to one issue, newest first, showing who made
 
 - Lines that can be taken back show an `button:Undo` or `button:Undo all` button on the right.
 - Notes at the bottom explain why certain entries—such as claims, answers, or newly added items—cannot be undone. See [What you can undo](guide:undo).
-- To see changes across every issue and setting in Nonlinear, open `screen:/history` from the [command menu](guide:command-menu).
+- To see changes across every issue and setting in Nonlinear, open `screen:/history` from the three-dots menu on `screen:/team/:team/issues` or from the [command menu](guide:command-menu).

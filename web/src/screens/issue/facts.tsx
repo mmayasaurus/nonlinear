@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Day, daysOver, useClock } from '../../parts/ago.tsx'
@@ -16,7 +16,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { Face, type People } from './pieces.tsx'
-import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
+import { isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 /** For a change that has no words to put away. */
@@ -32,23 +32,28 @@ interface FactsProps {
   onEdit: (change: Change, then: () => void) => void
   /** Its size, its step and its cycle, behind the owner. */
   planned?: ReactNode
+  /** Which detail picker a shortcut opened. */
+  openFact?: OpenFact | null | undefined
+  onOpenFact?: ((fact: OpenFact | null) => void) | undefined
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
 const NONE = ' none'
-const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
+const levels = { checks: 'Checks', agent: 'Another agent', owner: 'You' } as const
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 
 /** A value as it was when its choices opened. An agent can change it while they are open, and
     then the change still says what the owner saw, so that the server can ask about it. Also if
     the owner chooses just what they saw: that is a change by then. */
-function useAsSeen<T>(value: T) {
+function useAsSeen<T>(value: T, isOpen?: boolean) {
   const [seen, setSeen] = useState<{ value: T } | null>(null)
+  if (isOpen === true && seen === null) setSeen({ value })
+  else if (isOpen === false && seen !== null) setSeen(null)
   return {
     from: seen ? seen.value : value,
-    onOpenChange: (isOpen: boolean) => {
-      setSeen(isOpen ? { value } : null)
+    onOpenChange: (next: boolean) => {
+      setSeen(next ? { value } : null)
     },
   }
 }
@@ -58,22 +63,36 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, planned }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
+  const list = useRef<HTMLDListElement>(null)
   const statusAt = useRef<HTMLDivElement>(null)
+  const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
+  const open = onOpenFact ? (openFact ?? null) : ownOpen
+  const setOpen = onOpenFact ?? setOwnOpen
+  const openFor = (fact: OpenFact) => ({
+    isOpen: open === fact,
+    onOpenChange: (isOpen: boolean) => {
+      if (isOpen) setOpen(fact)
+      else if (open === fact) setOpen(null)
+    },
+  })
+  useLayoutEffect(() => {
+    if (open !== null) list.current?.querySelector(`[data-fact="${open}"] button`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [open])
   const [isTouching, setTouching] = useState(false)
   /** `there`: what stands there now. */
   const edit = (field: Field, there: Change['from'], from: Change['from'], now: Change['to']) => {
     if (there !== now) onEdit({ field, from, to: now }, nothing)
   }
   const seen = {
-    status: useAsSeen(status?.id ?? null),
-    priority: useAsSeen(issue.priority),
+    status: useAsSeen(status?.id ?? null, open === 'status'),
+    priority: useAsSeen(issue.priority, open === 'priority'),
     type: useAsSeen(issue.type),
     area: useAsSeen(issue.area),
     project: useAsSeen(issue.project),
@@ -107,7 +126,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
     ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
   ]
   return (
-    <dl className="issue-facts">
+    <dl ref={list} className="issue-facts">
       <Fact name="Status" place="status" writing={writing} at={statusAt}>
         <Picker
           label="Status"
@@ -117,7 +136,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
           value={status?.id ?? null}
           side={BESIDE}
-          onOpenChange={seen.status.onOpenChange}
+          {...openFor('status')}
           onChange={(now) => {
             const from = seen.status.from
             if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
@@ -132,7 +151,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} silent /> }))}
           value={priorities.find((level) => level === issue.priority) ?? 0}
           side={BESIDE}
-          onOpenChange={seen.priority.onOpenChange}
+          {...openFor('priority')}
           onChange={(now) => {
             edit('priority', issue.priority, seen.priority.from, now)
           }}
@@ -146,6 +165,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           none="Nobody"
           search="Find somebody"
           side={BESIDE}
+          {...openFor('owners')}
           choices={owners}
           value={issue.owners}
           onChange={(now) => {
@@ -163,6 +183,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
           search="Find a label"
           side={BESIDE}
           width={262}
+          {...openFor('labels')}
           choices={labels.map((label) => ({
             id: label.id,
             name: label.name,
@@ -362,7 +383,7 @@ function Touches({ touches, text, isSame, save, onChange, isOpen, onOpenChange }
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
       <FieldAsk
-        title="Which files it changes"
+        title="It changes"
         side="left top"
         width={360}
         isOpen={isOpen}

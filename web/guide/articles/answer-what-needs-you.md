@@ -2,9 +2,9 @@
 title: Answer what needs you
 chapter: Working with agents
 words: [reply, approve, accept, send back, question, check]
-files: [web/src/screens/waiting/waiting.tsx, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs, crates/core/src/proof.rs]
+files: [web/src/screens/waiting/live.tsx, web/src/screens/waiting/waiting.tsx, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs, crates/core/src/proof.rs]
 gallery: [WaitingAsk, WaitingCheck, WaitingNotice]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
 Agents pause and ask when they need a decision from you, and issues that need your sign-off wait for your check. You can answer both in `screen:/waiting` or directly on the issue’s page.
@@ -14,7 +14,7 @@ Agents pause and ask when they need a decision from you, and issues that need yo
 1. Open `screen:/waiting` in the sidebar, or press `key:waiting`.
 2. Pick an item in the left list under **To answer**, **To check**, or **From Nonlinear**.
 3. To answer a question, press one of the offered choices, or type your own words and press `button:Answer` (or `key:send`).
-4. To accept finished work, read what the agent wrote and each **Done means** line, optionally add a note, and press `button:Accept`.
+4. To accept finished work, read what the agent wrote, inspect each **Done means** line and any attached proof pictures or files, optionally add a note, and press `button:Accept`.
 5. To send finished work back, press `button:Send back…`, write what is missing, and press `button:Send it back` (or `key:send`).
 6. To handle a notice from Nonlinear, press its action button (such as `button:Look at the backups`) or press `button:Close it for now`.
 

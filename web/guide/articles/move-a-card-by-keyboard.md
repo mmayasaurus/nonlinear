@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [keyboard, reorder, column, space, arrows, accessible]
 files: [web/src/screens/issues/board.tsx, web/src/screens/issues/carry.ts, web/src/keys.ts]
 gallery: [issues?layout=board]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
 You can pick up any card on a status board and move it across columns or within a column using only the keyboard. Nothing is saved until you put the card down.
@@ -22,4 +22,5 @@ You can pick up any card on a status board and move it across columns or within 
 
 - Folded columns (such as **Done**) open by themselves while you carry a card across them with the keyboard.
 - Pressing Tab or clicking anywhere while carrying a card cancels the move and returns the card to its starting place.
+- Pressing `key:pick-up` on a board grouped another way—or pressing `key:move-up` or `key:move-down` when **Sort by** is not **By hand**—shows a short message at the bottom explaining which setting to change.
 - Moving a card with the keyboard can be undone with `key:undo` once it is put down.

@@ -4,7 +4,7 @@ chapter: Shortcuts and search
 words: [search, lookup, filter, issues, comments, files, brain]
 files: [web/src/screens/find/live.tsx, web/src/screens/find/search.tsx, web/src/screens/find/hits.ts, web/src/screens/issues/view-search.tsx]
 gallery: [new, issues]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
 Use `screen:/search` to look across all teams—issues, comments, attached file names, and shared brain entries—or search inside a single board or list without leaving it.
@@ -20,6 +20,6 @@ Use `screen:/search` to look across all teams—issues, comments, attached file 
 
 ## Good to know
 
-- On a board, `button:Search in this view` tells you below the bar if matches sit inside folded columns. Pressing Enter opens the first matching folded column.
+- On a board or list, `button:Search in this view` tells you below the bar if matches sit inside folded columns (pressing Enter opens the first one), and offers `button:Search everything` to continue in `screen:/search`.
 - For quick jumps to open or recent issues by title or number, you can also type inside the [command menu](guide:command-menu) (`key:command`).
 - See `screen:/search` for result limits and what search skips.

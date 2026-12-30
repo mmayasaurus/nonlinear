@@ -30,3 +30,30 @@ test('New issue shows the parent ID in the heading even without the parent in an
   const props = { isOpen: true, draft, basics, onChange: vi.fn(), kept: { state: 'saved' }, drafts: [], alike: [], another: false } as unknown as NewIssueProps
   expect(renderToStaticMarkup(<NewIssue {...props} />)).toContain('Sub-issue of WEB-1')
 })
+
+test('New issue keeps the drafts button for the only draft and links to all drafts when only others exist', () => {
+  const draft = { ...emptyDraft('only', { team: 'TST', project: null }), title: 'Wash the wool' }
+  const only = renderToStaticMarkup(
+    <NewIssue
+      {...({
+        isOpen: true, draft, basics, onChange: vi.fn(), kept: { state: 'saved' },
+        drafts: [{ id: 'only', savedAt: 1, title: 'Wash the wool', begins: '' }],
+        allDraftsHref: '/drafts', alike: [], another: false,
+      } as unknown as NewIssueProps)}
+    />,
+  )
+  expect(only).toContain('1 draft')
+  expect(only).not.toContain('Draft saved')
+
+  const empty = emptyDraft('blank', { team: 'TST', project: null })
+  const others = renderToStaticMarkup(
+    <NewIssue
+      {...({
+        isOpen: true, draft: empty, basics, onChange: vi.fn(), kept: { state: 'saved' },
+        drafts: [], allDraftsHref: '/drafts', otherDrafts: 2, alike: [], another: false,
+      } as unknown as NewIssueProps)}
+    />,
+  )
+  expect(others).toContain('href="/drafts"')
+  expect(others).toContain('All drafts (2)')
+})

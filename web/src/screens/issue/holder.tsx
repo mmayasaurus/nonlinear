@@ -1,15 +1,19 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, Lasting, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
+import type { CrewMember } from '../../wire/CrewMember.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import { doingNow } from '../crew/words.ts'
 import { EndClaimQuestion } from './end-claim.tsx'
 import { called } from './happened.ts'
 import { Face, useOwnDoing, type People } from './pieces.tsx'
-import { isOnItsWay, type Writing } from './props.ts'
+import { isOnItsWay, type CrewNow, type Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
 interface HolderProps {
@@ -20,6 +24,57 @@ interface HolderProps {
   writing: Writing
   onEndClaim: (whose: string) => void
   onGive: (to: string, from: string | null) => void
+}
+
+/** The agents that can take work in `team`, with what each is doing now. */
+export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMember[] | undefined, team: string): CrewNow[] {
+  return crew
+    .filter(({ teams, teams_in_trash }) => teams.includes(team) || teams.length + teams_in_trash.length === 0)
+    .map(({ id: number, name, portrait, on_shift }): CrewNow => {
+      const its = members?.find((one) => one.crew.id === number)
+      const onShift = its?.crew.on_shift ?? on_shift
+      const now = its && onShift ? (its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).word) : onShift ? 'On shift' : 'Not on shift'
+      return { name, portrait, onShift, now }
+    })
+}
+
+export interface GiveMenuProps {
+  issue: string
+  /** The agents that can be picked from (excluding whoever holds the issue). */
+  others: readonly CrewNow[]
+  onPick: (to: string) => void
+  returnTo?: ReturnTo
+  button: ReactElement
+}
+
+/** Menu to give an issue to an agent on shift. Shared by the issue page and the Inbox. */
+export function GiveMenu({ issue, others, onPick, returnTo, button }: GiveMenuProps) {
+  return (
+    <Menu
+      label={`Give ${issue} to`}
+      width={330}
+      {...(returnTo && { returnTo })}
+      button={button}
+      foot={`It then has ${issue} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
+    >
+      <MenuSection title={`Give ${issue} to`}>
+        {others.map((one) => (
+          <MenuItem
+            key={one.name}
+            text={one.name}
+            icon={<Portrait name={one.name} face={one.portrait} size={24} silent />}
+            right={one.now}
+            isDisabled={!one.onShift}
+            onAction={() => {
+              onPick(one.name)
+            }}
+          >
+            {one.name}
+          </MenuItem>
+        ))}
+      </MenuSection>
+    </Menu>
+  )
 }
 
 /** The last one who said that it is finished. */
@@ -61,35 +116,20 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   const isOver = ['done', 'canceled', 'duplicate'].includes(kind)
   const others = people.crew.filter(({ name }) => name !== claim?.crew)
   const give = !isOver && kind !== 'needs_check' && others.length > 0 && (
-    <Menu
-      label={`Give ${id} to`}
-      width={330}
+    <GiveMenu
+      issue={id}
+      others={others}
       returnTo={() => holder.current}
       button={<Button size="snug" isPending={isGoing}>Give it to…</Button>}
-      foot={`It then has ${id} beside what it has already. Whoever isn’t on shift can’t be given anything.`}
-    >
-      <MenuSection title={`Give ${id} to`}>
-        {others.map((one) => (
-          <MenuItem
-              key={one.name}
-              text={one.name}
-              icon={<Face of={one.name} people={people} size={24} />}
-              right={one.now}
-              isDisabled={!one.onShift}
-              onAction={() => {
-                // Whoever has it would lose it. So that is asked first.
-                if (claim) setAsks({ crew: claim.crew, since: claim.since, to: one.name })
-                else {
-                  did('claim', which)
-                  onGive(one.name, null)
-                }
-              }}
-            >
-              {one.name}
-            </MenuItem>
-          ))}
-      </MenuSection>
-    </Menu>
+      onPick={(name) => {
+        // Whoever has it would lose it. So that is asked first.
+        if (claim) setAsks({ crew: claim.crew, since: claim.since, to: name })
+        else {
+          did('claim', which)
+          onGive(name, null)
+        }
+      }}
+    />
   )
   const nobody = claim ? 'There is nobody else to give it to.' : 'There is nobody to give it to yet.'
   const why = kind === 'needs_check' ? ONLY_A_CHECK : !isOver && others.length === 0 ? nobody : undefined

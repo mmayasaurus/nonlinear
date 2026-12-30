@@ -5,12 +5,12 @@ screens: [/drafts]
 does: [go-back-to-a-draft]
 related: [new-issue, when-it-doesnt-answer, command-menu]
 words: [unsent, unfinished, writing, saved, discard]
-files: [web/src/screens/new/live-drafts.tsx, web/src/screens/new/drafts-page.tsx, web/src/screens/new/kept-things.ts, web/src/screens/new/thrown-drafts.ts]
+files: [web/src/screens/new/live-drafts.tsx, web/src/screens/new/drafts-page.tsx, web/src/screens/new/drafts.tsx, web/src/screens/new/kept-things.ts, web/src/screens/new/thrown-drafts.ts]
 gallery: []
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 7046526b4
 tried: not yet
 ---
-This screen lists everything you started writing and have not sent yet, across all of Nonlinear: new issues, edits to titles or descriptions, comments, answers, checks, and settings forms. Open it by pressing `key:command` and choosing **Drafts**.
+This screen lists everything you started writing and have not sent yet, across all of Nonlinear: new issues, edits to titles or descriptions, comments, answers, checks, and settings forms. Open it from the drafts button at the top right of `screen:/new`, or by pressing `key:command` and choosing **Drafts**.
 
 ## Good to know
 

@@ -1412,7 +1412,7 @@ for (const { name, ...look } of looks) {
     await openNew(page)
     await page.keyboard.type('Dye the wool blue')
     await expect(dialog(page).locator('.new-issue-alike')).toBeVisible()
-    await expect(dialog(page).getByText('Draft saved')).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: '1 draft' })).toBeVisible()
     await expectWell(page, '.dialog')
     await picture(page, testInfo.outputPath('new.png'))
     await page.keyboard.press('Escape')

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import type { Does } from '../../keys.ts'
 import { lasting, useClock } from '../../parts/ago.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { checkPlace, placeOf, type Choices, type CrewNow, type FoundIssue, type TieKind, type To, type Writing } from './props.ts'
+import { checkPlace, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import type { Store } from '../../store/store.ts'
@@ -15,16 +16,16 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { Op } from '../../wire/Op.ts'
 import { copyLater } from '../copying.ts'
-import { doingNow } from '../crew/words.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useNewIssues } from '../new/live.tsx'
-import { useIsBuilt, useKept } from '../shell/around.ts'
+import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
+import { crewNowOf } from './holder.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
 import { changeMeans } from './means-changes.ts'
 import { useSendsFrom } from './sent.ts'
@@ -80,15 +81,7 @@ function useChoices({ team: prefix }: IssueView): Choices {
 function useCrewNow({ id, team }: IssueView): readonly CrewNow[] {
   const { crew } = useBasics()
   const { answer: members } = useAnswer({ window: 'crew' }, { parts: ['crew'], issues: [id] })
-  return useMemo(
-    () => crew.filter(({ teams, teams_in_trash }) => teams.includes(team) || teams.length + teams_in_trash.length === 0).map(({ id: number, name, portrait, on_shift }): CrewNow => {
-      const its = members?.find((one) => one.crew.id === number)
-      const onShift = its?.crew.on_shift ?? on_shift
-      const now = its && onShift ? (its.work.has.length + its.work.checks.length === 0 ? 'Free' : doingNow(its.work, true).word) : onShift ? 'On shift' : 'Not on shift'
-      return { name, portrait, onShift, now }
-    }),
-    [crew, members, team],
-  )
+  return useMemo(() => crewNowOf(crew, members, team), [crew, members, team])
 }
 
 /** How long somebody worked on it so far. It goes on while somebody does. */
@@ -162,6 +155,8 @@ function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: '
 /** The words of a change, exactly as they were sent. */
 const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : field === 'title' || field === 'description' ? (to as string) : null)
 
+const factKeys: Partial<Record<Does, OpenFact>> = { status: 'status', priority: 'priority', label: 'labels', owner: 'owners' }
+
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
@@ -181,6 +176,17 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const [typed, setTyped] = useState('')
   const found = useFound(typed)
   const [isMoving, setMoving] = useState(false)
+  const [openFact, setOpenFact] = useState<OpenFact | null>(null)
+  if (openFact !== null && off !== undefined) setOpenFact(null)
+  useScreenKeys(
+    () => 'issue',
+    (does) => {
+      const fact = factKeys[does]
+      if (fact === undefined) return false
+      if (off === undefined) setOpenFact(fact)
+      return true
+    },
+  )
   const uploads = useIssueFiles(id, issue.attachments)
 
   const { saving, send, onAgain, onLeave } = useSendsFrom(id, issue.comments)
@@ -257,7 +263,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   return (
     <div className="issue-screen" onClickCapture={openFile}>
       <IssuePage
-        {...{ issue, name, flags, choices, crew, spent, to, writing, off, found, uploads }}
+        {...{ issue, name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
+        onOpenFact={setOpenFact}
         history={past}
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}

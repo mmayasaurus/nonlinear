@@ -172,8 +172,15 @@ test('for several selected issues it offers what their bar offers, and says who 
   const fewer = onSeveral(rows.slice(1), did)
   expect(stillTrue([group], [fewer])[0]?.commands).toEqual([])
   expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Put it in the trash')?.note).toBe('You’re asked first.')
-  // All of them have the flag, or the server is away.
-  const flagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did).commands.find(({ words }) => words === 'Put your flag on it')
-  expect(flagged?.off).toBe('Your flag is there already')
+  // All of them have the flag: offers taking it off. Only some have it: puts it on first.
+  const allFlagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did)
+  const takeOff = allFlagged.commands.find(({ words }) => words === 'Take your flag off')
+  expect(takeOff?.off).toBeUndefined()
+  takeOff?.onDo()
+  expect(did).toHaveBeenLastCalledWith('flag-off', ['TST-35'])
+  // When the flag changes while the menu is open, the old line goes away.
+  expect(stillTrue([allFlagged], [onSeveral([row('TST-35', 'Compare')], did)])[0]?.commands.map(({ words }) => words)).not.toContain('Take your flag off')
+  const mixed = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] }), row('TST-36', 'Other')], did)
+  expect(mixed.commands.find(({ words }) => words === 'Put your flag on them')?.off).toBeUndefined()
   expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Select none'])
 })

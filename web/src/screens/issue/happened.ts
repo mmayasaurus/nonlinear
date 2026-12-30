@@ -123,7 +123,7 @@ const fields: Record<string, string> = {
   'issue.status': 'status',
   'issue.due_on': 'due date',
 }
-const levels: Record<string, string> = { checks: 'the checks', agent: 'another agent', owner: 'you' }
+const levels: Record<string, string> = { checks: 'checks', agent: 'another agent', owner: 'you' }
 
 /** One change as a sentence that begins with who did it. */
 export function sentence(line: HistoryLine): string {

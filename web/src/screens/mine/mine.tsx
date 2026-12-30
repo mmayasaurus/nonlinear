@@ -1,13 +1,20 @@
-import { useMemo, useRef, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
+import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
-import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
+import { useLines } from '../../parts/lines.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useSelected } from '../command/selected.ts'
+import { ChangeMenu } from '../issues/change-menu.tsx'
+import { ClaimQuestion } from '../issues/claim-question.tsx'
+import { isAllAsSent, isOnlyAsSent } from '../issues/edits.ts'
 import { Look, RowInside } from '../issues/row.tsx'
+import { useRows, type Changing } from '../issues/rows.ts'
+import { SeveralBar } from '../issues/several.tsx'
 import type { Known } from '../issues/view.ts'
 import { rowSaid } from '../issues/words.tsx'
 import '../issues/issues.css'
@@ -25,16 +32,29 @@ export interface MyIssuesProps {
   /** Like "2026-12-26": for what is overdue. */
   today: string
   /** Nothing: there is no page of an issue yet, and a row leads nowhere. */
-  hrefOf: (issue: string) => string | undefined
+  hrefOf?: ((issue: string) => string | undefined) | undefined
+  /** Opens an issue. Without it, `hrefOf` makes each row a link instead. */
+  onOpen?: ((issue: string) => void) | undefined
   /** Nothing: an issue can't be written yet, and there is no button for it. */
   onNew?: (() => void) | undefined
-  /** For the flag of a row, as in every list of issues. */
-  onEdit: (edits: Edit[]) => void
-  /** The bar with the ways to look at it, the filter and the display menu. */
+  /** They go in one call. If it gives a promise, that breaks when the server says no. */
+  onEdit: (edits: Edit[], then?: () => void) => unknown
+  /** They go into the trash, all at once. It was asked already. */
+  onTrash?: ((ids: string[]) => void) | undefined
+  /** Opens the question to which team. Without it the bar doesn't offer that. */
+  onMove?: ((ids: string[]) => void) | undefined
+  onCopy?: ((ids: string[]) => void) | undefined
+  /** The bar with the filter. */
   bar?: ReactNode
   /** Instead of the rows, if there are some and the filter lets none of them through. */
   filtered?: ReactNode
   off?: string | undefined
+}
+
+interface Sent {
+  edit: Edit
+  at: number
+  isGoing: boolean
 }
 
 /** A row without an address is no link. */
@@ -50,11 +70,12 @@ interface Head {
 const show = ['priority', 'number', 'who'] as const
 /** For so long a line that goes or comes counts as moved by what was pressed here, in ms. */
 const OWN = 1000
+const nothing = () => undefined
 
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNew, onEdit, bar, filtered, off }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, bar, filtered, off }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -88,41 +109,167 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onNe
   return (
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
       {bar}
-      <Lines {...{ lines, known, today, hrefOf, onEdit, off }} />
+      <Lines {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, off }} />
     </Screen>
   )
 }
 
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
-function Lines({ lines, known, today, hrefOf, onEdit, off }: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onEdit' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
-  const around = useRef<HTMLDivElement>(null)
-  const named = lines.flatMap((line) => ('count' in line ? [] : [line.id])).join('\n')
-  const shown = useMemo(() => [{ id: 'mine', keys: named.split('\n') }], [named])
-  /** What was changed here, and when. The flag of a row can take it out of the list. */
-  const changed = useRef(new Map<string, number>())
-  const { returnTo } = useLines({ around, shown, isOwn: (id) => Date.now() - (changed.current.get(id) ?? -Infinity) <= OWN })
-  const change = (edits: Edit[]) => {
-    for (const { what } of edits) if ('issue' in what) changed.current.set(what.issue, Date.now())
-    onEdit(edits)
+function Lines({
+  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, off,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
+  const place = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
+  const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
+  const shown = useMemo(() => [{ id: 'mine', keys: rows.map(({ id }) => id) }], [rows])
+  /** What was sent from here for each issue, and what was put in the trash. */
+  const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: Sent[] }>(), trashed: new Map<string, number>() })
+
+  const isOwn = (id: string) => {
+    const isLately = (at: number | undefined) => at !== undefined && Date.now() - at <= OWN
+    const row = rows.find((one) => one.id === id)
+    const its = mine.current.sent.get(id)
+    const lately = its?.edits.filter(({ at, isGoing }) => isGoing || isLately(at)).map(({ edit }) => edit) ?? []
+    if (!row) {
+      // Unflagging, dropping ownership or canceling can take an issue out of My issues at once.
+      return isLately(mine.current.trashed.get(id)) || lately.some(({ changes }) => changes.some(({ field }) => field === 'flagged' || field === 'owners' || field === 'status'))
+    }
+    return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
-  return (
-    <Look value={{ known, today, show, showsProject: true, onEdit: change, off, returnTo, isChoosing: false }}>
-      <GridList {...lettersAreShortcuts} ref={around} aria-label="My issues" className="mine" data-place="mine" selectionMode="none" items={lines} dependencies={[known, today]}>
-        {(line) =>
-          'count' in line ? (
-            <GridListItem id={`group ${line.key}`} isDisabled textValue={`${line.name}, ${String(line.count)}`} className="issue-group">
-              {line.mark}
-              <span className="issue-group-title">{line.name}</span> <span className="issue-group-count">{line.count}</span>{' '}
-              <span className="unseen">{line.count === 1 ? 'issue' : 'issues'}</span>
-            </GridListItem>
-          ) : (
-            <GridListItem id={line.id} {...linkTo(hrefOf(line.id))} textValue={rowSaid(line, known, today)} className="issue-row" data-issue={line.id}>
-              <RowInside row={line} isChosen={false} />
-            </GridListItem>
-          )
+  const { line, returnTo, focusBack, stayInSight } = useLines({ around: place, shown, isOwn })
+  useEffect(() => {
+    const { sent, trashed } = mine.current
+    for (const [id, { edits }] of sent) {
+      const row = rows.find((one) => one.id === id)
+      if (!row || (!edits.some(({ isGoing }) => isGoing) && isAllAsSent(row, edits.map(({ edit }) => edit)))) sent.delete(id)
+    }
+    for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
+  }, [rows])
+
+  const send = (edits: Edit[], then?: () => void) => {
+    const { sent } = mine.current
+    const these: { id: string; one: Sent }[] = []
+    for (const edit of edits) {
+      const id = 'issue' in edit.what ? edit.what.issue : undefined
+      const before = rows.find((row) => row.id === id)
+      if (id === undefined || !before) continue
+      const was = sent.get(id)
+      const its = was?.edits.some(({ at, isGoing }) => isGoing || Date.now() - at <= OWN) ? was : { before, edits: [] }
+      const one = { edit, at: Date.now(), isGoing: false }
+      its.edits.push(one)
+      these.push({ id, one })
+      sent.set(id, its)
+    }
+    const answer = onEdit(edits, then)
+    if (!(answer instanceof Promise)) return
+    for (const { one } of these) one.isGoing = true
+    answer.then(
+      () => {
+        for (const { one } of these) Object.assign(one, { isGoing: false, at: Date.now() })
+      },
+      () => {
+        for (const { id, one } of these) {
+          const its = sent.get(id)
+          if (its) its.edits = its.edits.filter((other) => other !== one)
+          if (its?.edits.length === 0) sent.delete(id)
         }
-      </GridList>
-    </Look>
+      },
+    )
+  }
+
+  const { chosen, choose } = useChosen({ shown, isOwn })
+  const picked = rows.filter(({ id }) => chosen.has(id))
+  useSelected(picked.map(({ id }) => id), () => {
+    choose(new Set())
+  })
+  const wasChosen = useRef(false)
+  useEffect(() => {
+    if (wasChosen.current) stayInSight()
+    wasChosen.current = false
+  })
+
+  const { around, list } = useRows({
+    groups: [{ id: 'mine', of: { by: 'nothing' }, rows }],
+    known, today, show, showsProject: true, off, returnTo,
+    onEdit: send,
+    chosen,
+    onChoose: (ids) => {
+      wasChosen.current = true
+      choose(ids)
+    },
+    onOpen: onOpen ?? nothing,
+    onChange: (what, row) => {
+      setOpen({ what, on: picked.length > 0 ? null : row.id })
+    },
+  })
+  const single = open?.on === undefined || open.on === null ? undefined : rows.find(({ id }) => id === open.on)
+  if (open && open.on !== null && !single) setOpen(null)
+  const { onAction, ...listWithoutAction } = list
+
+  return (
+    <ClaimQuestion rows={rows} shown={rows} known={known} onEdit={send} returnTo={returnTo} off={off}>
+      <div className="issues-place" ref={place}>
+        <Look value={{ known, today, show, showsProject: true, onEdit: send, off, returnTo, isChoosing: chosen.size > 0 }}>
+          <div className="issue-list-around" {...around}>
+            <GridList
+              aria-label="My issues"
+              className="mine"
+              data-place="mine"
+              data-choosing={chosen.size > 0 || undefined}
+              items={lines}
+              dependencies={[known, today]}
+              {...listWithoutAction}
+              {...(onOpen && { onAction })}
+            >
+              {(item) =>
+                'count' in item ? (
+                  <GridListItem id={`group ${item.key}`} isDisabled textValue={`${item.name}, ${String(item.count)}`} className="issue-group">
+                    {item.mark}
+                    <span className="issue-group-title">{item.name}</span> <span className="issue-group-count">{item.count}</span>{' '}
+                    <span className="unseen">{item.count === 1 ? 'issue' : 'issues'}</span>
+                  </GridListItem>
+                ) : (
+                  <GridListItem id={item.id} {...linkTo(onOpen ? undefined : hrefOf?.(item.id))} textValue={rowSaid(item, known, today)} className="issue-row" data-issue={item.id}>
+                    {({ isSelected }) => <RowInside row={item} isChosen={isSelected} />}
+                  </GridListItem>
+                )
+              }
+            </GridList>
+          </div>
+        </Look>
+        <SeveralBar
+          rows={picked}
+          {...{ known, onMove, onCopy, off, returnTo }}
+          onTrash={onTrash && ((ids) => {
+            for (const id of ids) mine.current.trashed.set(id, Date.now())
+            onTrash(ids)
+          })}
+          onNone={() => {
+            choose(new Set())
+          }}
+          onGone={() => {
+            focusBack()
+          }}
+          open={open?.on === null ? open.what : null}
+          onOpen={(what) => {
+            setOpen(what && { what, on: null })
+          }}
+        />
+      </div>
+      {open && single && (
+        <ChangeMenu
+          what={open.what}
+          rows={[single]}
+          {...{ known, off }}
+          anchor={line}
+          isOpen
+          onOpenChange={() => {
+            setOpen(null)
+          }}
+          returnTo={returnTo}
+        />
+      )}
+    </ClaimQuestion>
   )
 }

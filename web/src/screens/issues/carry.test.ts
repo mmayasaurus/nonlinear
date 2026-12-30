@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
-import { canCarry, pickUp, putDown, statusIn, step, withCarried, type Carried } from './carry.ts'
+import { canCarry, orderWhy, pickUp, putDown, statusIn, step, withCarried, type Carried } from './carry.ts'
 import { nothingKnown, usualView, type Known } from './view.ts'
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
@@ -67,4 +67,10 @@ test('nothing is sent for a card that is put down where it stood, or where it ca
   expect(putDown(groups, { ...take('TST-2'), at: 1 }, known, true)).toBeNull()
   expect(putDown(groups, { ...take('TST-3'), at: 0 }, known, false)).toBeNull()
   expect(putDown(groups, { ...take('WEB-1'), to: 'review', at: 0 }, known, true)).toBeNull()
+})
+
+test('orderWhy explains every non-hand sort and says nothing for By hand', () => {
+  expect(orderWhy('hand')).toBeUndefined()
+  expect(orderWhy('priority')).toBe('The order is by priority. Choose “By hand” to change it.')
+  expect(orderWhy('due')).toBe('The order is by due date. Choose “By hand” to change it.')
 })
