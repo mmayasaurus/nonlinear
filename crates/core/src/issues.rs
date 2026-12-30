@@ -686,7 +686,7 @@ fn insert_issue(
 ///
 /// A part is often called much like what it is a part of, and that never counts, however far
 /// up it is: what is above stays open, has to be done, and is checked by its own choice.
-fn not_filed_around(
+pub(crate) fn not_filed_around(
     tx: &Tx,
     team: i64,
     project: Option<i64>,
@@ -729,7 +729,7 @@ fn not_filed_around(
             if counts && looser_choice(tx.conn, issue, team, project, kind)? {
                 return Err(CoreError::Forbidden(format!(
                     "{} looks like the same work, and the owner chose somebody else there to \
-                     check it. So only the owner can file it here too, and nothing was saved. \
+                     check it. So only the owner can do that, and nothing was saved. \
                      Go on with that one, or leave a comment on it.",
                     issue_name(tx.conn, issue)?
                 )));

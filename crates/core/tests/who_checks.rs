@@ -686,7 +686,12 @@ fn no_way_of_an_agent_leads_to_another_choice() {
     assert_eq!(checks(), WhoChecks::Owner);
 
     // A part may be called like what is above it, also where nobody checks it, and in a list.
-    b.store.create_issue(&a.ctx(), part, false).unwrap();
+    let part = b.store.create_issue(&a.ctx(), part, false).unwrap();
+    // It has to stay a part of that work unless the owner says otherwise.
+    let parent = |next| to(&part, Field::Parent, json!(id), next);
+    forbidden(edits(&[parent(json!(above))]), looks);
+    forbidden(edits(&[parent(json!(null))]), looks);
+    b.store.edit(&owner_ctx(), &[parent(json!(null))]).unwrap();
     let list = ["feature", "docs", "docs"].map(|kind| new("Spin the yarn", Some(strict), kind));
     b.store
         .create_many(&a.ctx(), list.into(), vec![None, Some(0), Some(1)], true)

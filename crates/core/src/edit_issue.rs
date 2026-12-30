@@ -11,7 +11,7 @@ use crate::edit_forms::{Diff, flag, flag_value, had, lines, object, status, stat
 use crate::edit_rules::Rule;
 use crate::issues::{
     clean_area, clean_title, clean_touches, clean_type, find_issue, fits_description, is_there,
-    issue_name, proof_level, same_issue, touch,
+    issue_name, not_filed_around, proof_level, same_issue, touch,
 };
 use crate::label_names::own_look;
 use crate::labels::{
@@ -408,6 +408,15 @@ fn set_parent(
     }
     if let Some(parent) = parent {
         not_below(tx, issue, parent)?;
+    }
+    // A copy may have been allowed only because it was part of the original.
+    if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+        let (project, kind, title): (Option<i64>, Option<String>, String) = tx.conn.query_row(
+            "SELECT project_id, type, title FROM issues WHERE id = ?1",
+            [issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        not_filed_around(tx, team, project, kind.as_deref(), &title, parent)?;
     }
     issue.store(tx, "parent_id", &after)?;
     touch(tx, issue.id)?;

@@ -17,7 +17,7 @@ use crate::claims::{
     not_finished, status_kind, wrong_team,
 };
 use crate::edit_events::Said;
-use crate::issues::{Found, add_comment, clean_type, find_issue, proof_level, touch};
+use crate::issues::{Found, add_comment, clean_type, find_issue, issue_name, proof_level, touch};
 use crate::sizes::{ATTACH, LONG, PATH, SHORTER, at_most, at_most_if_any};
 use crate::stats_times::{self, Jumps};
 use crate::store::newest_event;
@@ -633,11 +633,34 @@ const WORKED_ON_IT: &str = concat!(
 /// The same without those of whom it is only possible.
 const SURELY_WORKED_ON_IT: &str = known_to_have_worked!();
 
+/// A check of the whole covers every finished part that nobody checked. Go by what
+/// finished it this time, not an earlier check or what the settings say today.
+fn work_to_check(conn: &Connection, issue: i64) -> Result<Vec<i64>, CoreError> {
+    let sql = format!(
+        "WITH RECURSIVE below(id) AS (
+             VALUES(?1)
+             UNION SELECT issues.id FROM below JOIN issues ON issues.parent_id = below.id
+                 WHERE issues.trashed_at IS NULL)
+         SELECT issues.id FROM below JOIN issues USING(id)
+         WHERE issues.id = ?1 OR (finished_at IS NOT NULL AND
+             (SELECT op FROM events WHERE issue_id = issues.id AND {moved}
+                  AND (kind = 'issue.team' OR before ->> 'kind' IS NOT after ->> 'kind')
+              ORDER BY id DESC LIMIT 1) IS NOT 'check')",
+        moved = crate::pull_moves::MOVED
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_map([issue], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// Whether a crew member ever worked on an issue, or its run did under another name.
 fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
     let sql = format!("SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?2 AND {WORKED_ON_IT})");
-    let it_did: bool = conn.query_row(&sql, [issue, crew], |r| r.get(0))?;
-    Ok(it_did || under_another_name(conn, issue, crew)?.is_some())
+    let it_did: bool = conn
+        .prepare_cached(&sql)?
+        .query_row([issue, crew], |r| r.get(0))?;
+    Ok(it_did || under_another_name(conn, &[issue], crew)?.is_some())
 }
 
 /// The other name under which the run that a crew member is on shift in had the work on an
@@ -645,26 +668,29 @@ fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError
 /// Without a name for the run nobody can tell.
 fn under_another_name(
     conn: &Connection,
-    issue: i64,
+    work: &[i64],
     crew: i64,
 ) -> Result<Option<String>, CoreError> {
-    let mut runs = conn.prepare(
+    let mut runs = conn.prepare_cached(
         "SELECT external_id FROM sessions
          WHERE crew_id = ?1 AND ended_at IS NULL AND external_id IS NOT NULL",
     )?;
     // By the runs that a session ever was: one that has ended forgets its own.
-    let mut had = conn.prepare(
+    let mut had = conn.prepare_cached(
         "SELECT crew.name FROM claims JOIN crew ON crew.id = claims.crew_id
          WHERE claims.issue_id = ?1 AND claims.kind = 'work' AND claims.crew_id <> ?2
            AND claims.session_id IN (SELECT session_id FROM session_runs WHERE run = ?3)
          ORDER BY claims.id DESC LIMIT 1",
     )?;
     for run in runs.query_map([crew], |r| r.get::<_, String>(0))? {
-        let name = had
-            .query_row(params![issue, crew, run?], |r| r.get(0))
-            .optional()?;
-        if name.is_some() {
-            return Ok(name);
+        let run = run?;
+        for issue in work {
+            let name = had
+                .query_row(params![issue, crew, run], |r| r.get(0))
+                .optional()?;
+            if name.is_some() {
+                return Ok(name);
+            }
         }
     }
     Ok(None)
@@ -707,24 +733,44 @@ fn own_work(message: String) -> CoreError {
     }
 }
 
+/// Why a crew member can't check this work, if it did any of it.
+fn own_part(
+    conn: &Connection,
+    issue: &Found,
+    crew: i64,
+    work: &[i64],
+) -> Result<Option<String>, CoreError> {
+    for &part in work {
+        if worked_on(conn, part, crew)? {
+            let how = how_it_worked(conn, part, crew)?;
+            return Ok(Some(if part == issue.id {
+                how
+            } else {
+                format!("{how}. Nobody checked that part of {}", issue.name)
+            }));
+        }
+    }
+    Ok(None)
+}
+
 /// Why a crew member counts as having worked on an issue, for itself.
-fn how_it_worked(conn: &Connection, issue: &Found, crew: i64) -> Result<String, CoreError> {
+fn how_it_worked(conn: &Connection, issue: i64, crew: i64) -> Result<String, CoreError> {
+    let id = issue_name(conn, issue)?;
     let sql = concat!("SELECT max(pull_requests.number) ", new_commits!());
     let sql = format!("SELECT {SURELY_WORKED_ON_IT}, ({sql}) FROM crew WHERE id = ?2");
     let (surely, pull): (bool, Option<i64>) =
-        conn.query_row(&sql, [issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        conn.query_row(&sql, [issue, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if surely {
-        return Ok(format!("You worked on {}", issue.name));
+        return Ok(format!("You worked on {id}"));
     }
     if let Some(pull) = pull {
         return Ok(format!(
-            "Pull request {pull} got new commits while you had {}",
-            issue.name
+            "Pull request {pull} got new commits while you had {id}"
         ));
     }
-    Ok(match under_another_name(conn, issue.id, crew)? {
-        Some(name) => format!("You worked on {} as \"{name}\"", issue.name),
-        None => format!("You worked on {}", issue.name),
+    Ok(match under_another_name(conn, &[issue], crew)? {
+        Some(name) => format!("You worked on {id} as \"{name}\""),
+        None => format!("You worked on {id}"),
     })
 }
 
@@ -744,8 +790,8 @@ pub(crate) fn may_take_check(
     if who == WhoChecks::Owner {
         return Err(CoreError::Invalid(the_owner_checks(issue, &checks, "")));
     }
-    if worked_on(conn, issue.id, crew)? {
-        let how = how_it_worked(conn, issue, crew)?;
+    let work = work_to_check(conn, issue.id)?;
+    if let Some(how) = own_part(conn, issue, crew, &work)? {
         return Err(own_work(format!(
             "{how}, so somebody else has to check it. Pick something else."
         )));
@@ -754,8 +800,8 @@ pub(crate) fn may_take_check(
     if who == WhoChecks::AnyOther {
         return Ok(());
     }
-    let worked = worked_families(conn, issue.id)?;
-    let better = families_on_shift(conn, now, issue, &worked)?;
+    let worked = worked_families(conn, &work)?;
+    let better = families_on_shift(conn, now, issue, &work, &worked)?;
     if better.is_empty() {
         return Ok(());
     }
@@ -776,14 +822,16 @@ pub(crate) fn may_take_check(
 
 /// The families of those who worked on an issue, by the form they are compared
 /// in.
-fn worked_families(conn: &Connection, issue: i64) -> Result<BTreeMap<String, String>, CoreError> {
+fn worked_families(conn: &Connection, work: &[i64]) -> Result<BTreeMap<String, String>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT family FROM crew WHERE {WORKED_ON_IT} ORDER BY id"
     ))?;
     let mut families = BTreeMap::new();
-    for family in statement.query_map([issue], |r| r.get::<_, String>(0))? {
-        let family = family?;
-        families.entry(name_key(&family)).or_insert(family);
+    for &issue in work {
+        for family in statement.query_map([issue], |r| r.get::<_, String>(0))? {
+            let family = family?;
+            families.entry(name_key(&family)).or_insert(family);
+        }
     }
     Ok(families)
 }
@@ -794,6 +842,7 @@ fn families_on_shift(
     conn: &Connection,
     now: Ms,
     issue: &Found,
+    work: &[i64],
     worked: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, String>, CoreError> {
     let mut statement = conn.prepare(&format!(
@@ -814,7 +863,7 @@ fn families_on_shift(
         let key = name_key(&family);
         if !worked.contains_key(&key)
             && may_work_in(conn, crew, issue.team)?
-            && under_another_name(conn, issue.id, crew)?.is_none()
+            && under_another_name(conn, work, crew)?.is_none()
         {
             families.entry(key).or_insert(family);
         }
@@ -1106,8 +1155,8 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
         )));
     };
     // Asked again now: it may have worked on the issue since it claimed it.
-    if worked_on(tx.conn, issue.id, crew)? {
-        let how = how_it_worked(tx.conn, issue, crew)?;
+    let work = work_to_check(tx.conn, issue.id)?;
+    if let Some(how) = own_part(tx.conn, issue, crew, &work)? {
         return Err(own_work(format!(
             "{how}, so you can't check it. Let it go, so that somebody else can check it."
         )));

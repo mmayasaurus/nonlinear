@@ -241,6 +241,40 @@ fn an_agent_cannot_check_its_own_work() {
     work(&b, &id, &alone);
     let message = own_work(b.store.claim(&alone.ctx(), &id, false, &[]));
     assert!(message.contains("You worked on"), "{message}");
+
+    // A part that nobody checked counts as work on the whole.
+    let (b, whole, a, z) = two();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Loose"))
+        .unwrap();
+    set_line(
+        &b,
+        &owner_ctx(),
+        Some(project),
+        None,
+        (Some("nobody"), None),
+    )
+    .unwrap();
+    let mut part = common::new_issue("An issue");
+    part.parent = Some(whole.clone());
+    part.project = Some(project);
+    let part = b.store.create_issue(&a.ctx(), part, false).unwrap();
+    assert_eq!(work(&b, &part, &a), Outcome::Done);
+    assert_eq!(work(&b, &whole, &z), needs_check("agent"));
+    own_work(takes(&b, &a, &whole));
+    // Once somebody else has checked the part, its worker may check the whole.
+    set_status(&b, &part, "needs_check");
+    b.store.claim(&z.ctx(), &part, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &part, true, "Good.").unwrap();
+    b.store.claim(&a.ctx(), &whole, false, &[]).unwrap();
+    // Work further down can finish while the check is in hand.
+    let mut below = common::new_issue("Another part");
+    below.parent = Some(part);
+    below.project = Some(project);
+    let below = b.store.create_issue(&a.ctx(), below, false).unwrap();
+    assert_eq!(work(&b, &below, &a), Outcome::Done);
+    own_work(b.store.check(&a.ctx(), &whole, true, "Good."));
 }
 
 #[test]
