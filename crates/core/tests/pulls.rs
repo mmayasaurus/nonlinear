@@ -2084,7 +2084,10 @@ fn what_an_agent_hears_of_a_merge_ends_with_the_next_move() {
         let refused = b.store.done(&a.ctx(), &id, "It works.").unwrap_err();
         let usual = match now_is {
             "done" => format!("{id} is already done."),
-            _ => format!("{id} already waits for another agent, or the owner, to check it."),
+            _ => format!(
+                "{id} already waits for another agent, or the owner, to check it (set for the \
+                 team TST)."
+            ),
         };
         assert_eq!(refused.to_string(), usual);
         // The number is free for the next round of this test.

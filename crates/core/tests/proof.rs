@@ -783,6 +783,8 @@ fn saying_done_twice_says_who_it_waits_for() {
     work(&b, &id, &a);
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(message.contains("another agent"), "{message}");
+    let named = "to check it (set for the team TST).";
+    assert!(message.ends_with(named), "{message}");
     seed(&b, OWNER_CHECKS);
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(!message.contains("another agent"), "{message}");
@@ -2367,19 +2369,21 @@ fn each_of_the_four_decides_who_may_take_a_check() {
     // Of the same kind of model as the one that did the work.
     let same = b.agent("agent-c", "family-x");
     assert_eq!(work(&b, &id, &a), needs_check("agent"));
-    let another_kind = |choice: &str| {
+    let another_kind = |choice: &str, set_for: &str| {
         takes(&b, &z, &id).unwrap();
+        // Whoever is refused by the choice hears which line it is.
         let message = own_work(takes(&b, &same, &id));
-        assert!(
-            message.contains("Your model family worked on"),
-            "{choice}: {message}"
+        let wanted = format!(
+            "Your model family worked on {id}, and an agent of another one is on shift to check \
+             it{set_for}. It waits for one of these families: family-y. Pick something else."
         );
+        assert_eq!(message, wanted, "{choice}");
         let message = own_work(takes(&b, &a, &id));
         assert!(message.contains("You worked on"), "{choice}: {message}");
     };
     // At first it is another kind of model, as long as one of those is on shift.
     assert_eq!(view(&b, &id).who_checks.who, WhoChecks::OtherKind);
-    another_kind("at first");
+    another_kind("at first", " (set for the team TST)");
     choose(&b, "any_other");
     takes(&b, &z, &id).unwrap();
     takes(&b, &same, &id).unwrap();
@@ -2397,9 +2401,10 @@ fn each_of_the_four_decides_who_may_take_a_check() {
     }
     // "Nobody" is about saying done. What waits for a check already goes by the first choice.
     choose(&b, "nobody");
-    another_kind("nobody");
+    // The line says "Nobody", so it isn't named as the reason.
+    another_kind("nobody", "");
     choose(&b, "other_kind");
-    another_kind("other_kind");
+    another_kind("other_kind", " (set for the team TST)");
 }
 
 #[test]
@@ -2508,10 +2513,8 @@ fn only_me_sends_it_to_the_owner() {
     assert_eq!(invalid(b.store.claim(&z.ctx(), &id, false, &[])), waits);
     assert_eq!(invalid(b.store.check(&z.ctx(), &id, true, "Good.")), waits);
     let again = invalid(b.store.done(&a.ctx(), &id, "Again."));
-    assert_eq!(
-        again,
-        format!("{id} already waits for the owner to check it.")
-    );
+    let waits = format!("{id} already waits for the owner to check it (set for the team TST).");
+    assert_eq!(again, waits);
     assert_eq!(status(&b, &id), "needs_check");
     // The owner's word finishes it.
     assert_eq!(

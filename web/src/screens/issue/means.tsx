@@ -23,6 +23,7 @@ import { useAfterMenu, useInPlace, useLeaving } from './in-place.tsx'
 import { Attach, Goes, Part, quotedText, useNeighbor, useOwnDoing } from './pieces.tsx'
 import { freeLine, isOnItsWay, newLineOf, placeOf, sentFrom, type MeansChange, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
+import { afterTheWork } from './then.ts'
 
 interface MeansProps {
   issue: IssueView
@@ -50,7 +51,7 @@ export function Means({ issue, to, writing, onMeans }: MeansProps) {
   const { did, isMine } = useOwnDoing(writing)
   const list = useNextLine(isMine)
   const adds = useRef<HTMLButtonElement>(null)
-  const then = issue.owner_accepts ? '. Then you check it.' : issue.proof_level === 'agent' ? '. Then another agent checks it.' : ''
+  const then = afterTheWork(issue)
 
   // Each new line has a place of its own until the server has it. So one can be on its way,
   // or refused, while the next one is written, and none of them is lost.

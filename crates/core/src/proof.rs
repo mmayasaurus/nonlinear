@@ -692,9 +692,10 @@ pub(crate) fn may_take_check(
         return Ok(());
     }
     Err(own_work(format!(
-        "Your model family worked on {}, and an agent of another one is on shift to check it. \
+        "Your model family worked on {}, and an agent of another one is on shift to check it{}. \
          It waits for one of these families: {}. Pick something else.",
         issue.name,
+        by_the_line(&checks),
         better.into_values().collect::<Vec<_>>().join(", ")
     )))
 }
@@ -863,6 +864,16 @@ pub(crate) fn checks_issue(conn: &Connection, issue: i64) -> Result<ChecksIt, Co
     Ok(ChecksIt { who, from, set_for })
 }
 
+/// The line that says who checks, as it follows a sentence about that: " (set for the team
+/// TST)". Nothing where the line says "Nobody" and the work waits for a check all the same:
+/// then the line isn't the reason.
+fn by_the_line(checks: &ChecksIt) -> String {
+    match checks.who {
+        WhoChecks::Nobody => String::new(),
+        _ => format!(" (set for {})", checks.set_for),
+    }
+}
+
 /// The refusal for an agent where only the owner checks, by the line that says so.
 fn the_owner_checks(issue: &Found, checks: &ChecksIt, then: &str) -> String {
     format!(
@@ -905,8 +916,13 @@ fn already_waits(tx: &Tx, issue: &Found) -> Result<CoreError, CoreError> {
     } else {
         "another agent, or the owner,"
     };
+    // At the level "You" it is the level that says so, and no line of the team's setting.
+    let line = match level.as_str() {
+        "owner" => String::new(),
+        _ => by_the_line(&checks_issue(tx.conn, issue.id)?),
+    };
     Ok(CoreError::Invalid(format!(
-        "{} already waits for {who} to check it.",
+        "{} already waits for {who} to check it{line}.",
         issue.name
     )))
 }
