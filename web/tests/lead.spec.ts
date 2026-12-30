@@ -786,6 +786,8 @@ test('“Add a step” and the menu of a step write into the chat, below what st
   await page.getByRole('menuitem', { name: 'Change this step…' }).focus()
   await page.keyboard.press('Enter')
   await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nChange step 2, “Bring the issues over”: ')
+  // The first menu fades by the real clock, and has the same lines.
+  await expect(page.locator('.pop')).toHaveCount(0)
   await press(page, /^More about step 5/)
   await page.getByRole('menuitem', { name: 'Leave it out…' }).focus()
   await page.keyboard.press('Enter')
