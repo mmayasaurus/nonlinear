@@ -58,7 +58,10 @@ export const lettersAreShortcuts = { disallowTypeAhead: true } as const
     The rule is that of `useLines`: Enter waits if the mark came to a line right after somebody
     else changed the lines, whether by an arrow or by itself. What changes later doesn't
     matter here, because the mark stays on its line. If that goes, the mark comes anew. And the
-    first answer to one's own words is no change by somebody else. */
+    first answer to one's own words is no change by somebody else.
+
+    A search that isn't one of React Aria and marks its lines itself calls `cameTo` with each line that
+    a key leads to, and with `null` once there is no mark. */
 export function useVirtualLines(list: string, keys: readonly string[], isAnswered: boolean) {
   const marked = useRef<Came | null>(null)
   const shown = useRef({ list, keys, isAnswered })
@@ -76,24 +79,31 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
     }
   }
   useLayoutEffect(look)
+  const comeTo = (key: string) => {
+    // The mark can move before the effect above has run.
+    look()
+    if (!keys.includes(key)) return
+    const before = marked.current
+    if (before?.key === key && before.to === list) return
+    const at = performance.now()
+    // The old line went away, so the mark passed to its neighbor by itself.
+    if (before?.to === list && !keys.includes(before.key)) changes.current.push({ at, lists: [list] })
+    marked.current = { key, at, from: before?.to ?? null, to: list }
+  }
   return {
+    cameTo: (key: string | null) => {
+      if (key === null) marked.current = null
+      else comeTo(key)
+    },
     onFocusCapture: ({ target }: ReactFocusEvent) => {
-      // React Aria can move the mark before the effect above has run.
-      look()
       const key = lineOf(target)
-      if (key === null || !keys.includes(key)) return
-      const before = marked.current
-      if (before?.key === key && before.to === list) return
-      const at = performance.now()
-      // The old line went away, so the mark passed to its neighbor by itself.
-      if (before?.to === list && !keys.includes(before.key)) changes.current.push({ at, lists: [list] })
-      marked.current = { key, at, from: before?.to ?? null, to: list }
+      if (key !== null) comeTo(key)
     },
     onKeyDownCapture: (event: ReactKeyboardEvent) => {
       const { target, nativeEvent } = event
       const line = marked.current
       if (nativeEvent.key !== 'Enter' || line?.to !== list) return
-      const inField = target instanceof HTMLInputElement && target.type === 'search'
+      const inField = target instanceof HTMLInputElement && (target.type === 'search' || target.getAttribute('aria-autocomplete') === 'list')
       // Tab leads to the list as a whole, and there Enter means the marked line, too.
       if (!inField && !(target instanceof Element && (lineOf(target) === line.key || isWholeList(target)))) return
       const before = changes.current.filter(({ at }) => at <= line.at)

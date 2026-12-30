@@ -6,6 +6,7 @@ import { capsFor, isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Keys } from '../../parts/keys.tsx'
+import { useVirtualLines } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -20,6 +21,8 @@ import './quick.css'
 const STAYS = 2_000
 /** So many of those that were found are shown. */
 const MOST = 3
+/** What somebody writes stands above the lines that were found, and the arrows lead back to it. */
+const WORDS = ''
 
 export interface QuickAddProps {
   /** What stands there. As in New issue: it is kept outside with each letter, so closing loses nothing. */
@@ -93,18 +96,27 @@ const copyHere = async (text: string) => {
   await navigator.clipboard.writeText(text)
 }
 
-function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, refused, keys, onCopy = copyHere }: QuickAddProps) {
+function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCreate, isCreating = false, refused: no, keys, onCopy = copyHere }: QuickAddProps) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const { title } = draft
   const words = useRef<HTMLInputElement>(null)
   const list = useId()
   const hasWords = title.trim() !== ''
+  /** Something else stands here since the server's no: that was about what was sent. */
+  const [isOther, setOther] = useState(false)
+  const refused = isOther ? undefined : no
   const found = hasWords && refused === undefined && !isCreating ? all.slice(0, MOST) : []
   /** The one that the arrows are at. It may be gone by now, and then Enter does nothing: whoever
       meant to open it doesn't want a new issue. */
   const [marked, setMarked] = useState<string | null>(null)
   const at = found.findIndex(({ id }) => id === marked)
   const mark = found[at]
+  // Agents work meanwhile. Enter right after an arrow could open a line that nobody has seen yet, or add an issue.
+  const lines = useVirtualLines(title, [WORDS, ...found.map(({ id }) => id)], true)
+  const goTo = (id: string | null) => {
+    setMarked(id)
+    lines.cameTo(id ?? WORDS)
+  }
   const [isInWords, setInWords] = useState(true)
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
 
@@ -114,8 +126,13 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
     field?.setSelectionRange(field.value.length, field.value.length)
   }, [])
 
+  const changeTo = (now: IssueDraft) => {
+    if (isCreating) return
+    if (no !== undefined) setOther(true)
+    onChange(now)
+  }
   const set = (change: Partial<IssueDraft>) => {
-    if (!isCreating) onChange({ ...draft, ...change })
+    changeTo({ ...draft, ...change })
   }
   /** Which of both ways it was tried last, for "Try again". */
   const [opens, setOpens] = useState(false)
@@ -126,11 +143,14 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       return
     }
     setOpens(now)
+    setOther(false)
     onCreate(draft, now)
   }
 
   const onKey = (event: KeyboardEvent) => {
-    if (!event.currentTarget.contains(event.target as Node) || !isKeyFor('send', event.nativeEvent)) return
+    if (!event.currentTarget.contains(event.target as Node)) return
+    lines.onKeyDownCapture(event)
+    if (event.isDefaultPrevented() || !isKeyFor('send', event.nativeEvent)) return
     event.preventDefault()
     event.stopPropagation()
     send(true)
@@ -143,11 +163,11 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
       if (repeat) return
       if (mark) onOpenIssue(mark.id)
       else if (marked === null) send(false)
-      else setMarked(null)
+      else goTo(null)
     } else if (isPlain && (key === 'ArrowDown' || key === 'ArrowUp') && found.length > 0) {
       event.preventDefault()
       const to = key === 'ArrowDown' ? Math.min(at + 1, found.length - 1) : at - 1
-      setMarked(found[to]?.id ?? null)
+      goTo(found[to]?.id ?? null)
     } else event.continuePropagation()
   }
 
@@ -180,6 +200,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           value={title}
           onChange={(now) => {
             setMarked(null)
+            lines.cameTo(null)
             set({ title: oneLine(now) })
           }}
           onFocus={() => {
@@ -191,7 +212,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           // As in Search: the focus stays here, and the mark moves in the list.
           aria-controls={found.length > 0 ? list : undefined}
           aria-autocomplete="list"
-          aria-activedescendant={mark && `${list} ${mark.id}`}
+          aria-activedescendant={mark && `${list}-${mark.id}`}
         />
       </div>
       <div
@@ -202,7 +223,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
           words.current?.focus()
         }}
       >
-        <Picks draft={draft} set={set} onInto={(to) => { if (!isCreating) onChange(to) }} basics={basics} back={back} off={isCreating ? 'It is being added' : undefined} />
+        <Picks draft={draft} set={set} onInto={changeTo} basics={basics} back={back} off={isCreating ? 'It is being added' : undefined} />
       </div>
       <p role="status" className="unseen">{found.length > 0 ? `Is it one of these? ${String(found.length)} found` : ''}</p>
       {found.length > 0 && (
@@ -212,7 +233,7 @@ function Writing({ draft: given, onChange, basics, found: all, onOpenIssue, onCr
             {found.map((issue) => (
               <Line
                 key={issue.id}
-                id={`${list} ${issue.id}`}
+                id={`${list}-${issue.id}`}
                 issue={issue}
                 crew={basics.crew}
                 isMarked={issue.id === marked}
