@@ -53,6 +53,7 @@ Use names from the code so they can change with the app.
 | `![The trash](gallery:prefs?show=Trash)` | A place for a picture. It shows nothing yet. |
 | `` `setting:notices.stuck` `` | Reserved for the settings table. Leave this out until the table exists. |
 
+Check each `button:` label and `non:` command yourself because no test checks them.
 Don’t type a shortcut by hand or link to the web. A block of code stays as
 written. HTML shows as text.
 

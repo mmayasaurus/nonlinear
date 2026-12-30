@@ -4,13 +4,17 @@ import { formOf, markdown } from '../../src/guide/forms.ts'
 import type { Fault } from './head.ts'
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' })
+const blocks = new Set(['p', 'ol', 'ul', 'li', 'blockquote', 'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'tr', 'th', 'td'])
 
 function words(node: RootContent, prose = false): string {
   if (node.type === 'raw' && node.value === '<br>') return ' '
   if (node.type === 'element') {
     if (node.tagName === 'br') return ' '
     if (prose && (node.tagName === 'pre' || (node.tagName === 'code' && formOf(node)))) return ' '
-    return node.children.map((child) => words(child, prose)).join('')
+    return node.children.map((child) => {
+      const text = words(child, prose)
+      return child.type === 'element' && blocks.has(child.tagName) ? ` ${text} ` : text
+    }).join('')
   }
   return 'value' in node ? node.value : ''
 }
