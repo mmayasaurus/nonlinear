@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::http::StatusCode;
-use nonlinear_core::{CoreError, Home};
+use nonlinear_core::{CoreError, Home, open_guarded};
 use nonlinear_wire::{
     CopyKind, PRACTICE_NOTE, PracticeLook, PracticeNote, WindowOp, practice_folder,
 };
@@ -101,10 +101,7 @@ fn read_only(folder: &Path) -> Result<Connection, CoreError> {
     if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
         return Err(problem());
     }
-    Ok(Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?)
+    Ok(open_guarded(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
 }
 
 fn look(folder: &Path, note: &PracticeNote, open: bool) -> Result<PracticeLook, CoreError> {

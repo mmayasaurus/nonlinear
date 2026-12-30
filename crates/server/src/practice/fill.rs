@@ -310,6 +310,11 @@ pub(super) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
                 ));
             }
             if !ordinary(&work, true)? || replaced(&folder, &work)? {
+                // Linear refused the first question, so there is no folder yet. The owner still
+                // has to get out of the stopped run, to choose other teams.
+                if practice.job().take().is_some() {
+                    return Ok(Value::Null);
+                }
                 return Err(Refusal::invalid(
                     "There is no unfinished copy. Look at Practice again.",
                 ));
