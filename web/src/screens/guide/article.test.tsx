@@ -3,6 +3,8 @@ import { expect, test } from 'vitest'
 import { articles } from '../../guide/articles.ts'
 import { capsFor } from '../../keys.ts'
 import { Article } from './article.tsx'
+import { Panel } from './panel.tsx'
+import { useGuide } from './use-guide.ts'
 
 test('the article uses today’s names and only its own links, even beside HTML and examples of code', () => {
   const article = articles.find((one) => one.id === 'trash')
@@ -26,4 +28,19 @@ test('the article uses today’s names and only its own links, even beside HTML 
   expect(html).toContain('<del>gone</del>')
   expect(html).toContain('<pre><code>key:command')
   expect(html).not.toMatch(/<img|unseen picture|example\.com/)
+})
+
+test('the panel gives the screen’s own actions first and has a way to search without an article', () => {
+  const trash = articles.find(({ id }) => id === 'trash')
+  if (!trash) throw new Error('There is no article for the trash.')
+  function Screen({ here }: { here: boolean }) {
+    const guide = useGuide({ to: 'nowhere', why: 'address' })
+    return <Panel guide={{ ...guide, article: here && trash ? { ...trash, keys: ['list'] } : undefined }} at={{}} />
+  }
+  const missing = renderToStaticMarkup(<Screen here={false} />)
+  expect(missing).toContain('Search the guide')
+  expect(missing).toContain('no article')
+  const panel = renderToStaticMarkup(<Screen here />)
+  expect(panel).toMatch(/On this screen.*Trash.*What you can do here.*Bring something back.*Keys here.*<kbd>.*Related.*Claims/s)
+  expect(panel).not.toMatch(/Show me|Ask the guide|<img/)
 })

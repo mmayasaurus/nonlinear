@@ -79,7 +79,9 @@ export async function expectNothingCutOff(page: Page, what?: string, inside = 'b
       if (one.matches('.react-flow, .react-flow__renderer, .react-flow__pane')) continue
       const { overflowX, overflowY } = getComputedStyle(one)
       const [wide, high] = [one.scrollWidth - one.clientWidth, one.scrollHeight - one.clientHeight]
-      if (wide > 1 && overflowX !== 'auto' && overflowX !== 'scroll') {
+      // Beside the guide a head goes on over it, by a margin that takes it out of its box.
+      const isMeant = [...one.children].some((child) => parseFloat(getComputedStyle(child).marginRight) <= 1 - wide)
+      if (wide > 1 && !isMeant && overflowX !== 'auto' && overflowX !== 'scroll') {
         found.push(`${String(wide)} pixels too wide: ${one.outerHTML.slice(0, 160)}`)
       } else if (high > 1 && (overflowY === 'hidden' || overflowY === 'clip')) {
         found.push(`${String(high)} pixels too high: ${one.outerHTML.slice(0, 160)}`)

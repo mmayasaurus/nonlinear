@@ -2590,7 +2590,7 @@ fn the_backups_and_going_back_to_one() {
         chat_messages: 0,
         others: 0,
     };
-    assert_eq!((before.since, before.working), (since, 0));
+    assert_eq!((before.since, before.working), (since, Some(0)));
     assert!(
         before.kept_as.starts_with("Nonlinear before "),
         "{before:?}"

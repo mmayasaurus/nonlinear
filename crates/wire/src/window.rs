@@ -264,8 +264,8 @@ pub enum WindowOp {
     /// Only in the window of a backup: closes that window. The copy goes with it.
     CloseCopy,
     /// Only in the window of a backup: shows the question about going back to this backup
-    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the name of the
-    /// backup's folder behind it. Nothing is changed by this.
+    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the time of the
+    /// backup behind it. Nothing is changed by this.
     AskToGoBack,
     /// What is known about the backups. Answers `BackupsView`.
     Backups,
@@ -326,7 +326,7 @@ pub enum FitWhat {
 }
 
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
-/// name of the backup's folder follows.
+/// time of the backup follows, as `Snapshot.at` says it.
 pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
 
 /// The top of "Waiting on you", across all teams.
@@ -350,6 +350,9 @@ pub struct BackupsView {
     /// The last one didn't work: why and what to do, in words. `null` if it did, or if none
     /// was tried yet.
     pub failed: Option<String>,
+    /// The folder of the backups on this Mac can't be read: why, in words. Then nobody knows
+    /// which there are, and `snapshots` is empty.
+    pub cant_be_read: Option<String>,
     /// The folder that every backup is copied to as well, if one is chosen.
     pub second: Option<SecondPlace>,
     /// Whether iCloud Drive is there on this Mac, and where.
@@ -452,8 +455,8 @@ pub struct BeforeGoingBack {
     pub since: Since,
     /// What the folder with everything as it is now will be called.
     pub kept_as: String,
-    /// How many agents have an issue now.
-    pub working: u32,
+    /// How many agents have an issue now. `null` if a damaged database can't say it.
+    pub working: Option<u32>,
 }
 
 /// What happened after a backup was made.

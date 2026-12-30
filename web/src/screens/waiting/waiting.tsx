@@ -24,9 +24,10 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
+import { Problem } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { Lost } from './lost.tsx'
-import { CLOSED, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -40,16 +41,16 @@ export interface AboutIssue {
 }
 
 export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
-  /** The same count the agents get, even while the list is still coming in. Nothing as long as
-      nobody asks the server for it: then the page goes by `count`, and says nothing of a hold. */
+  /** The same count the agents get, even while the list is still coming in. */
   summary: WaitingOnYou | undefined
+  /** The owner's choice of how much may wait before new work stops. */
+  limit?: ReactNode
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
   /** The issues that need the owner's check. */
   checks: readonly IssueView[]
-  /** How many things need the owner: the same number as beside the entry in the sidebar. */
-  count: number
+  problem?: string | undefined
   /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
       of a question or a check that it is over: it may only not be here yet. */
   knowsAll: boolean
@@ -80,14 +81,15 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
     same text on both pages. Words whose question or check is over stand at the top, under
     "You were writing". */
 export function Waiting(props: WaitingProps) {
-  const { asks, checks, count, crew, open, onOpen, useUnsaved } = props
+  const { asks, checks, summary, problem, crew, open, onOpen, useUnsaved } = props
   const sorted = sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
   const shown = all.find(({ key }) => key === isOpen)
-  const { summary } = props
-  const since = summary && !props.knowsAll ? undefined : waitingSince(asks, checks)
+  // The list and the count can arrive on opposite sides of a change.
+  const agrees = props.knowsAll && summary?.waiting === countWaiting(asks, checks)
+  const since = agrees ? waitingSince(asks, checks) : undefined
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
   const unsaved = useUnsaved()
@@ -127,36 +129,10 @@ export function Waiting(props: WaitingProps) {
   /** For a check: finished anew it still waits, and else the next one comes. */
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
-  /** Whether it is certain that nothing waits. */
-  const isNone = summary ? props.knowsAll && summary.waiting === 0 : props.knowsAll || count === 0
-  const empty = all.length === 0 && isNone
-  let sub: ReactNode
-  if (!summary) sub = !empty && (all.length > 0 || count > 0) ? <HowMany waiting={count} since={since} /> : undefined
-  else if (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty && since === undefined)) {
-    sub = <HowMany waiting={summary.waiting} hold={summary} since={since} />
-  }
-
-  if (all.length === 0 && !empty) {
-    return (
-      <Screen title="Waiting on you" sub={sub}>
-        {lost}
-        <div aria-busy="true" />
-      </Screen>
-    )
-  }
-
-  if (empty) {
-    return (
-      <Screen title="Waiting on you" sub={sub}>
-        {lost}
-        <Quiet>
-          <Empty icon="check" color="done" title="Nothing waits for you" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
-            When an agent has a question, or something needs your check, it stands here, and your Mac tells you.
-          </Empty>
-        </Quiet>
-      </Screen>
-    )
-  }
+  const empty = all.length === 0 && agrees
+  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (agrees && !empty))
+    ? <HowMany summary={summary} since={since} />
+    : undefined
 
   const groups = order.flatMap((kind): PaneGroup[] => {
     const things = sorted[kind]
@@ -165,15 +141,26 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={sub}>
+    <Screen title="Waiting on you" sub={sub} right={props.limit}>
       {lost}
-      <Panes>
-        <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
-          setAgain(null)
-          onOpen(key)
-        }} />
-        {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
-      </Panes>
+      <Problem>{problem}</Problem>
+      {all.length === 0 && !empty && !problem && !props.off && <div aria-busy="true" />}
+      {empty && (
+        <Quiet>
+          <Empty icon="check" color="done" title="Nothing waits for you" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
+            When an agent has a question, or something needs your check, it stands here, and your Mac tells you.
+          </Empty>
+        </Quiet>
+      )}
+      {all.length > 0 && (
+        <Panes>
+          <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
+            setAgain(null)
+            onOpen(key)
+          }} />
+          {shown ? <Shown {...props} key={shown.key} thing={shown} returnTo={goOn} ownLine={stay} stayOrGoOn={stayOrGoOn} isAgain={isAgain} setAgain={setAgain} /> : <Gone />}
+        </Panes>
+      )}
     </Screen>
   )
 }
@@ -187,11 +174,10 @@ const titles: Record<WaitingKind, string> = {
   over: 'Over',
 }
 
-function HowMany({ waiting: count, hold, since }: { waiting: number; hold?: WaitingOnYou; since: number | undefined }) {
+function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | undefined }) {
+  const { waiting: count, held_agents: agents, waits_for_me: limit } = summary
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
-  const limit = hold?.waits_for_me ?? null
-  if (hold && limit !== null && count >= limit) {
-    const agents = hold.held_agents
+  if (onHold(summary)) {
     const held = agents === 0
       ? 'No agent is working.'
       : agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
