@@ -192,6 +192,9 @@ pub(crate) async fn answer(
         WindowOp::ReadList { team, text } => {
             at_the_store(app, move |app| value(app.store.read_list(&team, &text))).await
         }
+        WindowOp::MadeBy { request } => {
+            at_the_store(app, move |app| value(app.store.made_by(request))).await
+        }
         WindowOp::InStatuses { id } => {
             at_the_store(app, move |app| value(app.store.in_statuses(&id))).await
         }

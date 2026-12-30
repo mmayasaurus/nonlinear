@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { oneLine } from '../src/screens/new/draft.ts'
 import { LIKE_NOTE } from '../src/screens/team/new.tsx'
-import { expect, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { expect, expectWellMade, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll } from './keys.ts'
 import { statusNamed } from './real-parts.ts'
 
@@ -117,6 +117,98 @@ test('pasting a list into New issue lets you toggle parents and parts, keep a dr
 
   await page.keyboard.press('Meta+z')
   await expect.poll(async () => (await currentRows(nonlinear)).rows.map(({ id }) => id)).toEqual([existing])
+})
+
+/** What the page asks for with `has` in it waits until this is called. */
+const hold = async (page: Page, has: string) => {
+  let letGo: () => void = () => undefined
+  const free = new Promise<void>((resolve) => { letGo = resolve })
+  await page.route('**/v1/call', async (route) => {
+    if ((route.request().postData() ?? '').includes(has)) await free
+    await route.fallback()
+  })
+  return letGo
+}
+
+test('what is written right after a paste stays, and a list that was added before is never added again', async ({ nonlinear, openWindow }) => {
+  const page = await openWindow({ path: '/drafts', mayComplain: true, size: 'least' })
+  const letGo = await hold(page, '"read_list"')
+  await page.keyboard.press('c')
+  const single = page.getByRole('dialog', { name: 'New issue' })
+  const title = single.getByRole('textbox', { name: 'Title' })
+  await expect(title).toBeFocused()
+  const asked = page.waitForRequest((request) => (request.postData() ?? '').includes('"read_list"'))
+  // The answer about the list is still on its way when somebody writes on.
+  await paste(page, '- Alpha\n- Beta')
+  await page.keyboard.type(' and more')
+  await asked
+  const answered = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"read_list"'))
+  letGo()
+  await answered
+  await expect(title).toHaveValue('- Alpha - Beta and more')
+
+  await page.keyboard.press(selectAll)
+  await page.keyboard.press('Backspace')
+  await paste(page, '- Alpha\n- Beta')
+  const many = page.getByRole('dialog', { name: 'New issues' })
+  const rows = many.getByRole('grid', { name: 'New issues' }).getByRole('row')
+  await expect(rows).toHaveCount(2)
+
+  // It is added, and the page is loaded anew before it hears of it.
+  let isLost = true
+  await page.route('**/v1/call', async (route) => {
+    if (!isLost || !(route.request().postData() ?? '').includes('"create_many"')) return route.fallback()
+    await route.fetch()
+    await route.abort()
+  })
+  await page.keyboard.press('Meta+Enter')
+  await expect.poll(async () => (await currentRows(nonlinear)).rows.length).toBe(2)
+  await page.reload()
+  isLost = false
+  const names = (await currentRows(nonlinear)).rows.map(({ id }) => id)
+
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0)).toBeFocused()
+  await page.keyboard.press('Space')
+  const said = many.getByRole('alert').filter({ hasText: 'This list was added already.' })
+  for (let times = 0; times < 2; times += 1) {
+    const refused = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"create_many"'))
+    await many.getByRole('button', { name: 'Add 1 issue' }).press('Enter')
+    expect((await refused).status()).toBe(400)
+    await expect(said).toContainText(`2 issues: ${names.join(' and ')}. Nothing was added now.`)
+  }
+  expect((await currentRows(nonlinear)).rows).toHaveLength(2)
+  await expectWellMade(page)
+
+  // Only this button adds them once more, and only the ticked ones.
+  await many.getByRole('button', { name: 'Add the ticked ones as new issues' }).press('Enter')
+  await expect(many).toHaveCount(0)
+  await expect.poll(async () => (await currentRows(nonlinear)).rows.map((row) => row.title)).toEqual(['Alpha', 'Beta', 'Beta'])
+})
+
+test('a pasted list keeps a third of the smallest window beside forty files, and the keyboard gets to the last of them', async ({ nonlinear, openWindow }) => {
+  const id = crypto.randomUUID()
+  const files = Array.from({ length: 40 }, (_, i) => `file ${String(i).padStart(64, '0')} notes-${String(i + 1)}.txt`)
+  const parts = {
+    description: Array.from({ length: 30 }, (_, i) => `- Line ${String(i + 1)}`).join('\n'),
+    picks: ['team TST', 'list title', ...files].join('\n'),
+  }
+  for (const [part, text] of Object.entries(parts)) {
+    await nonlinear.call({ window: { set_draft: { key: `draft.new-${id}.${part}`, there: null, value: { from: '', text } } } })
+  }
+  await nonlinear.call({ window: { set_pref: { key: 'new.open', value: id } } })
+  const page = await openWindow({ path: '/drafts', size: 'least' })
+  await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+  await page.keyboard.press('c')
+  const many = page.getByRole('dialog', { name: 'New issues' })
+  await expect(many.getByRole('row').first()).toBeFocused()
+  const [list, inner] = [await many.locator('.new-issue-list-box').boundingBox(), await page.evaluate(() => window.innerHeight)]
+  expect(list?.height).toBeGreaterThanOrEqual(inner / 3)
+  await expect(many.getByRole('button', { name: 'Add 30 issues' })).toBeInViewport({ ratio: 1 })
+  const last = many.getByRole('button', { name: 'Take notes-40.txt off' })
+  await last.focus()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect(many.getByRole('button', { name: 'Add 30 issues' })).toBeInViewport({ ratio: 1 })
 })
 
 test('status time on an issue page fetches lazily and opens the breakdown in team order with keyboard', async ({ nonlinear, openWindow }) => {

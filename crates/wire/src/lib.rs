@@ -75,8 +75,9 @@ pub use quote::{
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
-    Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
-    ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks, WhoChecksLine,
+    Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView,
+    MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks,
+    WhoChecksLine,
 };
 pub use seen::number_of;
 pub use server_file::{

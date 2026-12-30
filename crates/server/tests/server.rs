@@ -3387,6 +3387,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ChangesSince { .. }
         | WindowOp::Brain { .. }
         | WindowOp::Alike { .. }
+        | WindowOp::MadeBy { .. }
         | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }

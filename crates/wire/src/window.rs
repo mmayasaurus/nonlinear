@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::reads::HistoryBy;
 use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashId, WhichAccount};
@@ -84,6 +85,9 @@ pub enum WindowOp {
     },
     /// Answers a list of `ListPreview`, including ticked lines. Nothing is filed.
     ReadList { team: String, text: String },
+    /// Answers a list of `MadeIssue`: what a request of the owner's with this number filed, in
+    /// that order, also after its answer was forgotten. Empty if it filed nothing.
+    MadeBy { request: Uuid },
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },

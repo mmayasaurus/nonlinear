@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list, listTicks }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
@@ -36,6 +36,7 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     priority !== 0 && `priority ${String(priority)}`,
     dueOn !== null && `due ${dueOn}`,
     list !== undefined && `list ${list}`,
+    round !== undefined && `round ${String(round)}`,
     ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
     ...(listTicks?.off.map((key) => `untick ${key}`) ?? []),
     ...labels.map((label) => `label ${String(label)}`),
@@ -101,6 +102,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const tickOn = once(last.filter((pair) => pair.name === 'tick').map(({ value }) => value))
   const tickOff = once(last.filter((pair) => pair.name === 'untick').map(({ value }) => value))
   const listTicks = tickOn.length > 0 || tickOff.length > 0 ? { on: tickOn, off: tickOff } : undefined
+  // The highest of all: a list that was added again is never taken for one that wasn't.
+  const round = Math.max(0, ...several('round').flatMap((value) => number(value) ?? []))
   return {
     id,
     // Two windows, each with a title: the store puts them behind each other.
@@ -118,5 +121,15 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     files,
     ...(list === 'title' || list === 'description' ? { list } : {}),
     ...(listTicks !== undefined ? { listTicks } : {}),
+    ...(round > 0 ? { round } : {}),
   }
+}
+
+/** The number under which the pasted list of a draft is added. Every window works it out alike,
+    and the server does the same number once only: so whoever presses again, from wherever and
+    with whatever ticks, never adds the list twice. Another `round` is another number, for an
+    owner who wants the list once more. */
+export function listRequest(id: string, round: number): string {
+  const last = (parseInt(id.slice(-12), 16) + round) % 2 ** 48
+  return id.slice(0, -12) + last.toString(16).padStart(12, '0')
 }

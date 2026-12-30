@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::store::SYSTEM;
-use crate::{Actor, CoreError, Ctx, Ms, Store};
+use crate::{Actor, CoreError, Ctx, MadeIssue, MadeNow, Ms, Store};
 
 /// How long the answer itself is kept. The request number stays for good.
 const KEPT: Ms = 7 * 24 * 60 * 60_000;
@@ -57,6 +57,37 @@ impl Store {
                 params![id.to_string(), actor, op],
                 |r| r.get(0),
             )?)
+        })
+    }
+
+    /// The issues that a request of the owner's filed, and what has become of each. It goes by
+    /// the history, so it still knows after the answer was forgotten.
+    pub fn made_by(&self, request: Uuid) -> Result<Vec<MadeIssue>, CoreError> {
+        self.read(|conn| {
+            let mut statement = conn.prepare_cached(
+                "SELECT teams.prefix || '-' || issues.number, coalesce(events.step, events.id),
+                     issues.trashed_at IS NOT NULL OR teams.trashed_at IS NOT NULL,
+                     issues.emptied_at IS NOT NULL
+                 FROM events JOIN issues ON issues.id = events.issue_id
+                     JOIN teams ON teams.id = issues.team_id
+                 WHERE events.request_id = ?1 AND events.actor = ?2 AND events.kind = 'issue.create'
+                 ORDER BY events.id",
+            )?;
+            let made = statement.query_map(
+                params![request.to_string(), Actor::Owner.author()?],
+                |row| {
+                    Ok(MadeIssue {
+                        id: row.get(0)?,
+                        event: row.get(1)?,
+                        now: match (row.get(2)?, row.get(3)?) {
+                            (_, true) => MadeNow::Removed,
+                            (true, false) => MadeNow::InTrash,
+                            (false, false) => MadeNow::There,
+                        },
+                    })
+                },
+            )?;
+            Ok(made.collect::<Result<_, _>>()?)
         })
     }
 

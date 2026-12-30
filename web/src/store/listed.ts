@@ -92,7 +92,8 @@ export class Listed implements Carrier {
       was. No two events that were ever made have the same time. */
   #events: { issues: string[]; parts: Part[]; draft?: string; when: number }[] = [{ issues: [], parts: [], when: 1_001 }]
   #made = 1
-  #first = new Map<string, JsonValue>()
+  /** By the number of the request: what was asked, and its first answer. */
+  #first = new Map<string, { op: string; ok: JsonValue }>()
   #streams = new Set<Stream>()
 
   constructor(rows: readonly IssueRow[], basics: Partial<Basics> = {}) {
@@ -273,16 +274,19 @@ export class Listed implements Carrier {
     }
   }
 
-  #remember({ request_id }: Call, ok: JsonValue): JsonValue {
-    this.#first.set(request_id, ok)
+  #remember({ request_id, op }: Call, ok: JsonValue): JsonValue {
+    this.#first.set(request_id, { op: JSON.stringify(op), ok })
     return ok
   }
 
-  /** The same request gets the first answer again. */
+  /** The same request gets the first answer again, and with something else in it a no. */
   #do(call: Call): JsonValue {
     const { op } = call
     const first = this.#first.get(call.request_id)
-    if (first !== undefined) return first
+    if (first !== undefined) {
+      if (first.op !== JSON.stringify(op)) throw this.#no(400, 'That request id was already used for a different request.')
+      return first.ok
+    }
     const own = this.answers[callName(op)]
     if (own) return this.#remember(call, own(op))
     if (typeof op === 'object' && 'edit' in op) return this.#remember(call, this.#edit(op.edit))
@@ -294,6 +298,11 @@ export class Listed implements Carrier {
         const { event, at, what } = op.window.has_event
         const found = this.#eventAt(event)
         return event > 0 && event <= this.at && found.at === at && found.what === what
+      }
+      if ('made_by' in op.window) {
+        const ok = this.#first.get(op.window.made_by.request)?.ok
+        const ids = Array.isArray(ok) ? ok as string[] : []
+        return ids.map((id) => ({ id, event: this.at, now: this.rows.has(id) ? 'there' : 'in_trash' }))
       }
       if ('history' in op.window) return this.#history(op.window.history.before)
       if ('can_go_back' in op.window) return { lines: this.#history(null), looked_to: null }
