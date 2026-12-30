@@ -193,10 +193,11 @@ test('1,000 issues scroll smoothly both ways, with never more than 80 rows in th
   }, [what, down, aside] as const)
   /** Five rows with each frame, and then a column in three or four: as fast as a hand does it. */
   const rollTable = async () => [await roll('.table', 190, 0), await roll('.table', 0, 30)] as const
-  // GitHub's Linux computers draw a table of any length more slowly than that. There it may only
-  // not be slower than one with 300 issues, which is long enough to be rolled in the same way.
+  // GitHub's computers have no graphics chip, the Macs neither, and draw a table of any length more
+  // slowly than that. There it may only not be slower than one with 300 issues, which is long enough
+  // to be rolled in the same way.
   let few = 0
-  if (process.platform !== 'darwin') {
+  if (isCI || process.platform !== 'darwin') {
     await open(page, { rows: '300', all: '' })
     few = Math.max(...(await rollTable()).map(({ slow }) => slow))
   }
