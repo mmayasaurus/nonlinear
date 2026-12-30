@@ -286,7 +286,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
 fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, CoreError> {
     let (of, key) = match kind {
         "issue.status" => ("status", "column"),
-        "issue.project" => ("project", "project"),
+        "issue.project" | "team.who_checks" => ("project", "project"),
         "label.join" | "label.unjoin" if side["into"].is_i64() => ("label", "into"),
         "issue.label" | "project.labels" => {
             if let Some(ids) = side["fields"]["labels"]["add"].as_array() {
@@ -303,7 +303,11 @@ fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, Cor
             _ => return Ok(false),
         },
     };
-    let id = side[key].as_i64().or_else(|| side["fields"][key].as_i64());
+    let id = if kind == "team.who_checks" {
+        side["fields"]["who_checks"][key].as_i64()
+    } else {
+        side[key].as_i64().or_else(|| side["fields"][key].as_i64())
+    };
     match id {
         Some(id) => crate::imported::from_outside(conn, of, id),
         None => Ok(false),

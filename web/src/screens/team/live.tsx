@@ -99,10 +99,11 @@ function ProofPage({ team }: { team: TeamView }) {
   // The basics name only the lead team. A shared project is listed once for each team.
   const { answer: listed } = useAnswer('projects', { parts: ['projects', 'teams'] })
   const ofTeam = useMemo(() => {
-    const shared = new Set(listed?.filter((line) => line.team === team.prefix).map((line) => line.id))
+    if (!listed) return null
+    const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof team={team} projects={ofTeam} types={types} off={off} edit={edit} />
+  return <Proof team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {

@@ -439,7 +439,7 @@ test.describe('New issue', () => {
     await nonlinear.call({ edit: [{ what: { issue: parent }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
     // 15 days ago, so the store doesn't keep its row among the current ones.
     await nonlinear.stop()
-    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
     database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
     database.close()
     await nonlinear.startAgain()
@@ -1251,7 +1251,7 @@ test.describe('the command menu about issues', () => {
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
     // A month ago. Nothing but the database can say so.
     await nonlinear.stop()
-    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
     database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(30 * 24 * 60 * 60_000)
     database.close()
     await nonlinear.startAgain()

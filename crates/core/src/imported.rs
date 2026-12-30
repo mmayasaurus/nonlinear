@@ -879,11 +879,18 @@ impl Copying<'_> {
                     "The local status stays as it is. The imported status {id:?} has its own place. Check the team's statuses."
                 ));
             }
-            Ok(self.tx.conn
+            let id = self.tx.conn
                 .query_row("INSERT INTO statuses(id,team_id,name,kind,position) VALUES(?1,?2,?3,?4,?5)
                 ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,position=excluded.position,hidden=0 RETURNING id", params![old, team, chosen, s.kind, s.position], |r| {
                     r.get(0)
-                })?)
+                })?;
+            // The lists go by when an issue was finished. The issues themselves needn't come again.
+            self.tx.conn.execute(
+                "UPDATE issues SET finished_at=iif(?2,updated_at,NULL)
+                 WHERE status_id=?1 AND (finished_at IS NULL)=?2",
+                (id, teams::finishes(&s.kind)),
+            )?;
+            Ok(id)
         })?;
         Ok(id.map(|_| team))
     }
