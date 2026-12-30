@@ -311,8 +311,16 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let start = start.to_zoned_datetime(zone.clone()).unwrap();
     let start = start.timestamp().as_millisecond();
     b.clock.advance(start - b.clock.now());
+    // At seven in the evening of the second day this one begins anew, and is empty by ten.
+    let anew = start + 21 * HOUR;
     for _ in 0..40 {
-        let limits = [limit("This week", 5.0), limit("5 hours", 4.0)];
+        let mut ends = limit("Until seven", 95.0);
+        ends.starts_anew = Some(anew);
+        if b.clock.now() > anew {
+            ends = limit("Until seven", 0.0);
+            ends.starts_anew = Some(anew + 7 * DAY);
+        }
+        let limits = [limit("This week", 5.0), limit("5 hours", 4.0), ends];
         (b.store)
             .save_allowances_in(&zone, AiProgram::Claude, None, &limits)
             .unwrap();
@@ -336,6 +344,10 @@ fn after_eight_days_the_last_reading_of_each_day_stays() {
     let old: Vec<i64> = old.map(|at| (at - start) / HOUR).collect();
     assert_eq!(old, [0, 24], "the last one of each day");
     assert_eq!(of("5 hours"), kept);
+    // How full it was in the end stood only in the one at four.
+    let old = of("Until seven").into_iter().map(|at| (at - start) / HOUR);
+    let old: Vec<i64> = old.take(3).collect();
+    assert_eq!(old, [0, 18, 24], "and the last one before it began anew");
 }
 
 #[test]

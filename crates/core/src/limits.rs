@@ -17,7 +17,8 @@ const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 const DAY: Ms = 24 * HOUR;
 
-/// How long every reading is kept. After that the last one of each day stays.
+/// How long every reading is kept. After that the last one of each day stays, and the last one
+/// before a window began anew: how full a week was in the end is said nowhere else.
 const ALL_KEPT: Ms = 8 * DAY;
 
 impl Store {
@@ -281,7 +282,8 @@ fn readings(
     Ok(readings)
 }
 
-/// Of each limit only the last reading of a day stays, of those from before then.
+/// Of each limit only the last reading of a day stays, of those from before then, and the last
+/// one before its window began anew.
 fn thin_out(
     conn: &Connection,
     account: &str,
@@ -290,19 +292,23 @@ fn thin_out(
 ) -> Result<(), CoreError> {
     // With whatever can be on the same day as one of those.
     let mut readings = conn.prepare(
-        "SELECT name, at, lead(at) OVER (PARTITION BY name ORDER BY at) FROM limit_readings
+        "SELECT name, at, lead(at) OVER (PARTITION BY name ORDER BY at), starts_anew
+         FROM limit_readings
          WHERE account = ?1 AND at < ?2",
     )?;
-    let readings: Vec<(String, Ms, Option<Ms>)> = readings
+    let readings: Vec<(String, Ms, Option<Ms>, Option<Ms>)> = readings
         .query_map(params![account, before + 2 * DAY], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?
         .collect::<Result<_, _>>()?;
     let mut forget =
         conn.prepare("DELETE FROM limit_readings WHERE account = ?1 AND name = ?2 AND at = ?3")?;
-    for (name, at, next) in readings {
+    for (name, at, next, starts_anew) in readings {
         let has_a_later_one = next.is_some_and(|next| day_of(next, zone) == day_of(at, zone));
-        if at < before && has_a_later_one {
+        // By the times and not by the numbers: some programs say it a second off each time.
+        let is_the_last =
+            (next.zip(starts_anew)).is_some_and(|(next, anew)| at < anew && anew <= next);
+        if at < before && has_a_later_one && !is_the_last {
             forget.execute(params![account, name, at])?;
         }
     }
