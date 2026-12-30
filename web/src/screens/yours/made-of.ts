@@ -1,6 +1,7 @@
 import type { FlagKind } from '../../icons/marks.tsx'
 import type { Color, Colors } from '../../theme/palettes.ts'
 import type { Had } from '../../wire/Had.ts'
+import type { FieldKind, OwnChoice, OwnField, OwnValue } from '../table/own.ts'
 
 // What makes Nonlinear one's own: snoozing, reactions, favorites, fields and looks. The core has
 // nothing of this yet. These are the forms that its plan names for it, as the window would get
@@ -81,31 +82,9 @@ export interface FavoriteMove {
   before: { favorite: number } | { folder: number } | null
 }
 
-// ---- Fields of the owner's own. The same forms as in `screens/table/own.ts`.
+// ---- Fields of the owner's own. The table has the forms of the fields and of what stands in them.
 
-export type FieldKind = 'text' | 'number' | 'date' | 'yes_no' | 'one_of' | 'some_of' | 'link'
-
-export interface OwnChoice {
-  id: number
-  name: string
-  /** One of `pickedColors`. */
-  color: string | null
-  position: number
-}
-
-export interface OwnField {
-  id: number
-  /** The prefix of its team. `null` is for every team. */
-  team: string | null
-  name: string
-  kind: FieldKind
-  choices: readonly OwnChoice[]
-  agents_may_set: boolean
-  position: number
-}
-
-/** A text, a day or a link, a number, yes or no, the number of a choice, or several of them. */
-export type OwnValue = string | number | boolean | readonly number[]
+export type { FieldKind, OwnChoice, OwnField, OwnValue }
 
 /** What somebody ticked and unticked in a field with several choices, by their numbers. Never the whole
     value: two who change different ones don't undo each other. */

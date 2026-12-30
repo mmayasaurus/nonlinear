@@ -326,7 +326,7 @@ for (const [text, off] of [['9', undefined], ['many', undefined], ['9', 'Not whi
     cell.leave()
     await Promise.resolve()
     expect(captured.toasts).toMatchObject([text === 'many' ? {
-      text: 'Write a number, such as 12 or 3.5.',
+      text: 'Write a number, such as 4 or 2.5.',
       note: 'Hours saved of TST-14. Not saved yet. Your words are kept as a draft.',
       stays: true,
     } : { text: 'What you wrote in Hours saved of TST-14 wasn’t saved.', stays: true }])

@@ -1,3 +1,4 @@
+import { inNumbers, readNumber } from '../../parts/number.ts'
 import type { Changes, Plain } from './columns.ts'
 
 /** What was typed, as the field keeps it, or why it can't be kept: one sentence that says what to
@@ -6,11 +7,8 @@ export function readTyped(typed: string, change: Extract<Changes, { edits: (rows
   const text = typed.trim()
   if (text === '') return 'needed' in change && change.needed !== undefined ? { wrong: change.needed } : { to: null }
   if (change.as === 'number') {
-    // "1,250.5" is how it stands in the cell. Any other comma could be meant as the point of
-    // "0,125", so that is asked about and not taken for something.
-    const plain = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text) ? text.replaceAll(',', '') : text
-    const much = Number(plain)
-    return /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(plain) && Number.isFinite(much) ? { to: much } : { wrong: 'Write a number, such as 12 or 3.5.' }
+    const read = readNumber(text)
+    return 'wrong' in read ? read : { to: read.value }
   }
   if (change.as === 'link') {
     const address = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
@@ -22,5 +20,5 @@ export function readTyped(typed: string, change: Extract<Changes, { edits: (rows
 
 /** What stands in the field when it opens. */
 export function asTyped(value: Plain): string {
-  return value === null ? '' : String(value)
+  return value === null ? '' : typeof value === 'number' ? inNumbers(value) : String(value)
 }

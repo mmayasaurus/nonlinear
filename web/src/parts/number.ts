@@ -37,10 +37,14 @@ function digitsOf(text: string): { sign: string; whole: string; part: string } |
 /** What was typed, as a number, or one sentence about what to write instead. It never guesses, and
     never keeps another number than the one that was written. */
 export function readNumber(typed: string): { value: number } | { wrong: string } {
-  const digits = digitsOf(typed.trim())
+  // A point with nothing behind it is only the end of what was typed: "12.".
+  const digits = digitsOf(typed.trim().replace(/^([^.]*\d)\.$/, '$1'))
   if (!digits) return { wrong: FORM }
   const whole = digits.whole.replace(/^0+(?=\d)/, '') || '0'
-  const part = digits.part.replace(/0+$/, '')
+  // By hand: a pattern for the zeros at the end takes seconds for a hundred thousand of them.
+  let end = digits.part.length
+  while (digits.part[end - 1] === '0') end--
+  const part = digits.part.slice(0, end)
   const written = part === '' ? whole : `${whole}.${part}`
   const much = Number(written)
   if (!Number.isFinite(much) || inNumbers(much).replaceAll(',', '') !== written) return { wrong: LONG }
