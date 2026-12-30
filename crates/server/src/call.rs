@@ -217,7 +217,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
-        Op::Window(WindowOp::NonLink) => ("non link", Shows),
+        Op::Window(WindowOp::NonLink) => ("link to non", Shows),
         Op::Window(WindowOp::LinkNon) => ("link non", Sets),
         Op::Window(WindowOp::Limits) => ("limits", Shows),
         Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
