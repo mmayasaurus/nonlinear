@@ -85,7 +85,6 @@ test('⌘Z waits for the history of the backup even when only that read failed',
 
 test('⌘Z without an Undo message waits for the last change even on a page with no undo key of its own', async () => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => undefined })
-  vi.stubGlobal('document', { activeElement: null })
   const server = new Listed([])
   server.answers['history'] = () => []
   const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))
@@ -107,6 +106,8 @@ test('⌘Z without an Undo message waits for the last change even on a page with
       </StoreProvider>,
     )
     if (!undoing) throw new Error('The screen did not open.')
+    // The keys rest while somebody is in the guide, and nobody is.
+    vi.stubGlobal('document', { activeElement: null, addEventListener: () => undefined, removeEventListener: () => undefined })
     undoing.noted([1], [])
     const answer = Promise.resolve([2])
     undoing.sent(answer)
