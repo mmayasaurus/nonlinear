@@ -5,7 +5,7 @@ use nonlinear_wire::{
     AccountView, AiProgram, BY_ITSELF, Became, BeforeTrash, Call, ChatFind, ChatList, ChatPage,
     ChatPlace, ChatState, CopyKind, CrewMember, DraftView, Emptied, ErrorBody, Flag, FolderId,
     GhState, GitHubNow, GoneFile, Health, HistoryLine, HookChange, HookPlace, IssueRow, NewChat,
-    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullState, PullView, Reply,
+    NewChatFile, NextKind, Op, Outcome, OwnerOp, Part, Place, PullKind, PullState, PullView, Reply,
     RepoChoice, Rows, ServerFile, ShownInTrash, Sign, SignedIn, ToTrash, Trash, TrashId, TrashKind,
     Tuning, Undone, WindowOp, hook_command, is_hook_command,
 };
@@ -37,6 +37,9 @@ fn a_call_reads_as_it_is_written() {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
         json!({ "window": "name_folders" }),
+        json!({ "window": "waiting_on_you" }),
+        json!({ "owner": { "set_waits_for_me": { "limit": 0 } } }),
+        json!({ "owner": { "set_waits_for_me": { "limit": null } } }),
         json!({ "window": { "ask_about_folders": { "on": false } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": false, "seen": 1_700_000_000_000_i64 } } }),
@@ -47,6 +50,7 @@ fn a_call_reads_as_it_is_written() {
         } } }),
         json!({ "window": { "set_draft": { "key": "draft.TST-1.comment", "there": null, "value": null } } }),
         json!({ "owner": { "add_team": { "prefix": "TST", "name": "Test" } } }),
+        json!({ "owner": { "add_team_like": { "prefix": "TSU", "name": "Next", "like": "TST" } } }),
         json!({ "edit": [
             { "what": { "issue": "TST-1" }, "changes": [
                 { "field": "priority", "from": 0, "to": 2 },
@@ -181,6 +185,10 @@ fn what_can_be_left_out_means_no() {
 fn what_the_server_does_not_know_is_never_ignored() {
     for op in [
         json!("launch"),
+        json!({ "owner": { "add_team": { "prefix": "TSU", "name": "Next", "like": "TST" } } }),
+        json!({ "owner": { "add_team_like": {
+            "prefix": "TSU", "name": "Next", "like": "TST", "repos": ["a/b"]
+        } } }),
         json!({ "claim": { "id": "TST-1", "force": true } }),
         json!({ "list": { "limit": 5, "colour": "red" } }),
         json!({ "create": { "issue": { "title": "x", "secret": true } } }),
@@ -281,6 +289,7 @@ fn what_would_undo_something_is_never_only_left_out() {
             "after",
         ),
         (json!({ "owner": { "call_owner": {} } }), "name"),
+        (json!({ "owner": { "set_waits_for_me": {} } }), "limit"),
     ] {
         let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
         let missing = format!("missing field `{field}`");
@@ -609,6 +618,14 @@ fn what_is_said_about_github_looks_like_this() {
         "title": "Say hello", "branch": "tst-12",
         "url": "https://github.com/somebody/something/pull/7",
     }));
+    for kind in PullKind::ALL {
+        same::<PullKind>(json!(kind.word()));
+        assert_eq!(to_value(kind).unwrap(), kind.word());
+    }
+    assert_eq!(
+        to_value(PullKind::ALL).unwrap(),
+        json!(["finishes", "part", "related", "not"])
+    );
     for state in PullState::ALL {
         assert_eq!(to_value(state).unwrap(), state.word());
     }
@@ -728,5 +745,32 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         file(true).to_string(),
         "It came with file number 3, which was removed for good."
+    );
+}
+
+#[test]
+fn a_list_is_a_separate_call_and_old_filings_still_read() {
+    for bad in [
+        json!({"create":{"issue":{}}}),
+        json!({"create":{"issue":{"title":"One"},"from":"Two"}}),
+        json!({"create_many":{"issues":[],"under":[],"title":"One"}}),
+    ] {
+        assert!(from_value::<Op>(bad).is_err());
+    }
+    let single = json!({"create":{"issue":{"title":"Old"}}});
+    assert!(matches!(from_value::<Op>(single), Ok(Op::Create { .. })));
+    let many =
+        json!({"create_many":{"issues":[{"title":"One"},{"title":"Part"}],"under":[null,0]}});
+    let read: Op = from_value(many.clone()).unwrap();
+    let written = to_value(read).unwrap();
+    assert_eq!(written["create_many"]["anyway"], false);
+    assert_eq!(written["create_many"]["under"], json!([null, 0]));
+    let mut unknown = many;
+    unknown["create_many"]["extra"] = json!(true);
+    assert!(from_value::<Op>(unknown).is_err());
+    let preview = json!({"window":{"read_list":{"team":"TST","text":"One\nTwo"}}});
+    assert_eq!(
+        to_value(from_value::<Op>(preview.clone()).unwrap()).unwrap(),
+        preview
     );
 }

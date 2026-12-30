@@ -2,6 +2,8 @@ import { Button } from '../../parts/button.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Chip } from '../../parts/tick.tsx'
+import type { ColumnsShown } from './another.ts'
+import { words } from './arrange.ts'
 import { shows, type GroupBy, type Known, type Show, type SortBy, type View } from './view.ts'
 
 interface DisplayProps {
@@ -13,6 +15,8 @@ interface DisplayProps {
   kept: string
   known: Known
   showsProject?: boolean | undefined
+  /** Of a table: its columns, instead of what a row shows. */
+  columns?: ColumnsShown | undefined
   /** Another way to look at the issues that has no groups, or shows the same on each: what
       would change nothing there isn't offered. */
   without?: readonly ('groups' | 'show')[]
@@ -32,7 +36,7 @@ const pickable = <K extends string>(names: Record<K, string>) =>
 /** The ways to group, by a word that a picker can keep. */
 function groupings({ labels }: Known, showsProject: boolean): { id: string; name: string; by: GroupBy }[] {
   const plain = (by: Extract<GroupBy, string>, name: string) => ({ id: by, name, by })
-  const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort()
+  const groups = [...new Set(labels.flatMap(({ group }) => group ?? []))].sort((one, other) => words.compare(one, other))
   return [
     plain('status', 'Status'), plain('who', 'Who has it'), plain('priority', 'Priority'),
     ...(showsProject ? [plain('project', 'Project')] : []),
@@ -48,10 +52,10 @@ function idOf(by: GroupBy): string {
 
 /** The button "Display" with what it opens: how the issues are grouped and sorted, and what
     shows on each. Flags always show, so nothing here is about them. */
-export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, without = [] }: DisplayProps) {
+export function DisplayMenu({ view, onView, usual, kept, known, showsProject = false, columns, without = [] }: DisplayProps) {
   const ways = groupings(known, showsProject)
   return (
-    <Popup label="Display" width={312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
+    <Popup label="Display" width={columns ? 330 : 312} button={<Button look="quiet" size="snug" icon="display">Display</Button>}>
       <div className="issue-display">
         {!without.includes('groups') && <Line name="Group by">
           <Picker
@@ -63,10 +67,13 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
           />
         </Line>}
         <Line name="Sort by">
+          {/* Sorted by a heading that a list has no order for, it says which one that is. */}
           <Picker
-            label="Sort by" none="" caret width={190} choices={pickable(sortNames)} value={view.sortBy}
+            label="Sort by" none={columns?.sortedBy ?? ''} caret width={190} choices={pickable(sortNames)}
+            value={columns?.sortedBy == null ? view.sortBy : null}
             onChange={(sortBy) => {
-              onView({ ...view, sortBy })
+              if (columns) columns.onSortBy(sortBy)
+              else onView({ ...view, sortBy })
             }}
           />
         </Line>
@@ -78,7 +85,8 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             }}
           />
         </Line>
-        {!without.includes('show') && <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
+        {columns ? columns.list : !without.includes('show') && (
+        <div className="issue-display-part" role="group" aria-label={`Show on each ${view.layout === 'board' ? 'card' : 'row'}`}>
           <p>Show on each {view.layout === 'board' ? 'card' : 'row'}</p>
           <div className="issue-display-chips">
             {shows.map((show) => (
@@ -94,13 +102,15 @@ export function DisplayMenu({ view, onView, usual, kept, known, showsProject = f
             ))}
           </div>
           <p className="issue-display-note">Flags always show.</p>
-        </div>}
+        </div>
+        )}
         <div className="issue-display-part issue-display-foot">
           <span>{kept}</span>
           <Button
             look="text"
             onPress={() => {
               onView({ ...usual, filter: view.filter, layout: view.layout })
+              columns?.onUsual()
             }}
           >
             Back to the usual

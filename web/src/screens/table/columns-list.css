@@ -1,0 +1,76 @@
+/* The columns of the table, in "Display": `TableColumns` in docs/mockups. */
+@layer screens {
+  .table-columns {
+    margin-top: 6px;
+    outline: none;
+  }
+  .table-columns-none {
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .table-column {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    margin: 0 -8px;
+    padding: 0 4px 0 7px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    outline: none;
+
+    &:is([data-focus-visible], [data-press-held]) {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    /* The one that somebody has taken hold of. */
+    &[data-dragging] {
+      border-color: var(--acc);
+      background: var(--card);
+      box-shadow: var(--shadow-menu);
+      --ko: var(--card);
+    }
+    .icon-button:not([data-hovered]) {
+      background: none;
+    }
+  }
+  .table-column-sign {
+    display: flex;
+    flex: none;
+  }
+  .table-column-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .table-columns [data-drop-target] {
+    outline: 1px solid var(--acc);
+  }
+  .table-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+
+    li {
+      border-radius: 7px;
+      outline: none;
+
+      &:focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+    }
+    .button {
+      gap: 5px;
+      padding: 0 10px 0 7px;
+      border-radius: 7px;
+      color: var(--mut);
+      font-weight: 400;
+    }
+  }
+}

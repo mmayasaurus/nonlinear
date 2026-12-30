@@ -841,6 +841,85 @@ test('a sub-issue keeps what it belongs to, and never takes the place of another
   expect((await waiting(server)).call.op).toMatchObject({ owner: { file_issue: { issue: { parent: 'TST-1', project: 7 } } } })
 })
 
+test('a sub-issue of an older or trashed parent gets that parent’s team and project, never the last filed one’s', async () => {
+  const webProject = { id: 9, team: 'WEB', name: 'Site' } as never
+  const finishedLongAgo = { ...row('WEB-1'), team: 'WEB', project: 9, finished_at: Date.now() - 15 * 24 * 60 * 60_000 }
+  const server = new Listed([row('TST-1'), finishedLongAgo], {
+    projects: [project, webProject],
+    teams: [...fewBasics.teams, { ...fewBasics.teams[0], id: 2, prefix: 'WEB', name: 'Website' } as never],
+    prefs: { 'new.last': { team: 'TST', project: 7 } },
+  })
+  const { its, store } = await open(server)
+  expect(store.row('WEB-1')).toBeUndefined()
+  // Finished more than 14 days ago.
+  its.opens('WEB-1', { team: 'WEB', project: 9 })
+  expect(its.draft(its.now().open)).toMatchObject({ team: 'WEB', project: 9, parent: 'WEB-1', title: '' })
+  // Also when the parent is in the trash and has no project: never inherits the last project (7).
+  its.opens('WEB-2', { team: 'WEB', project: null })
+  expect(its.draft(its.now().open)).toMatchObject({ team: 'WEB', project: null, parent: 'WEB-2', title: '' })
+})
+
+test('after a reload, an untouched sub-issue of an older parent is not taken for something written, while a changed pick stays', async () => {
+  const webProject = { id: 9, team: 'WEB', name: 'Site' } as never
+  const finishedLongAgo = { ...row('WEB-1'), team: 'WEB', project: 9, finished_at: Date.now() - 15 * 24 * 60 * 60_000 }
+  const server = new Listed([row('TST-1'), finishedLongAgo], {
+    projects: [project, webProject],
+    teams: [...fewBasics.teams, { ...fewBasics.teams[0], id: 2, prefix: 'WEB', name: 'Website' } as never],
+    prefs: { 'new.last': { team: 'TST', project: 7 } },
+  })
+  const { its } = await open(server)
+  its.opens('WEB-1', { team: 'WEB', project: 9 })
+  const { open: untouched } = its.now()
+  write(its, 'Buy')
+  await until('the draft', () => kept(server, untouched) === 'Buy' && kept(server, untouched, 'picks') !== null)
+  write(its, '')
+  await until('the title to go', () => kept(server, untouched) === null)
+  // Reloaded in a new window: the store still has no row for WEB-1, yet C opens a blank issue.
+  const reloaded = await open(server)
+  expect(reloaded.store.row('WEB-1')).toBeUndefined()
+  expect(reloaded.its.now().open).toBe(untouched)
+  expect(reloaded.its.draft(untouched)).toMatchObject({ team: 'WEB', project: 9, parent: 'WEB-1', title: '' })
+  reloaded.its.opens()
+  expect(reloaded.its.draft(reloaded.its.now().open)).toMatchObject({ team: 'TST', project: 7, parent: null, title: '' })
+
+  // Whereas picking "No project" on WEB-1 stays after a reload, even when new.last is WEB with no project.
+  server.basics = { ...server.basics, prefs: { ...server.basics.prefs, 'new.last': { team: 'WEB', project: null } } }
+  const again = await open(server)
+  again.its.opens('WEB-1', { team: 'WEB', project: 9 })
+  const { open: picked } = again.its.now()
+  again.its.change({ ...again.its.draft(picked), project: null })
+  await until('the pick', () => kept(server, picked, 'picks') === 'team WEB\nparent WEB-1' && server.basics.prefs['new.open'] === picked)
+  const afterPickedReload = await open(server)
+  afterPickedReload.its.opens()
+  expect(afterPickedReload.its.now().open).toBe(picked)
+  expect(afterPickedReload.its.draft(picked)).toMatchObject({ team: 'WEB', project: null, parent: 'WEB-1' })
+})
+
+test('when the parent’s team or project has changed since, what is there now counts for an untouched sub-issue', async () => {
+  const otherProject = { id: 8, team: 'TST', name: 'Dye' } as never
+  const server = new Listed([row('TST-1')], {
+    projects: [project, otherProject],
+    teams: [...fewBasics.teams, { ...fewBasics.teams[0], id: 2, prefix: 'WEB', name: 'Website' } as never],
+  })
+  server.change('TST-1', { project: 7 })
+  const { its, store } = await open(server)
+  its.opens('TST-1', { team: 'TST', project: 7 })
+  expect(its.draft(its.now().open)).toMatchObject({ team: 'TST', project: 7, parent: 'TST-1' })
+  // The parent moves to project 8; what is in the store now wins even over a stale passed place.
+  server.change('TST-1', { project: 8 })
+  await until('the project change', () => store.row('TST-1')?.project === 8)
+  its.opens('TST-1', { team: 'TST', project: 7 })
+  expect(its.draft(its.now().open)).toMatchObject({ team: 'TST', project: 8, parent: 'TST-1' })
+  // Once somebody wrote in the draft, its team and project stay as written.
+  write(its, 'Card the fleece')
+  const { open: written } = its.now()
+  server.change('TST-1', { project: null })
+  await until('no project', () => store.row('TST-1')?.project === null)
+  its.opens('TST-1', { team: 'TST', project: null })
+  expect(its.now().open).toBe(written)
+  expect(its.draft(written)).toMatchObject({ team: 'TST', project: 8, parent: 'TST-1', title: 'Card the fleece' })
+})
+
 const blank = { parent: null, title: '' }
 /** A window whose server knows TST-1 in the project 7. */
 async function withParent() {

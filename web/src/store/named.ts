@@ -59,7 +59,7 @@ const fields: Record<Field, string> = {
 }
 export const nameOfField = (field: Field): string => fields[field]
 /** What a text in a call was written into, by its key there. */
-export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
+export const nameOfKey = (key: string): string => (Object.hasOwn(fields, key) ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
 type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
 /** `calledNow` of the store: an issue can have another ID by now than when it was changed. */
@@ -87,6 +87,7 @@ const calls: Record<string, (id: string) => string> = {
   join_labels: () => 'Joining two labels',
   empty_trash: () => 'Emptying the trash',
   call_owner: () => 'Your name',
+  set_waits_for_me: () => 'The limit on new work',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
@@ -96,6 +97,7 @@ const calls: Record<string, (id: string) => string> = {
   resolve: (id) => `What was found out about ${id}`,
   learn: () => 'A new line of the shared brain',
   add_team: () => 'A new team',
+  add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
   add_label_to_team: () => 'A new label',
@@ -153,7 +155,9 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const issued = [number, issue].find((one) => typeof one === 'string')
   const id = issued === undefined ? undefined : calledNow(issued)
-  return calls[changeName(op)]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+  const key = changeName(op)
+  const say = Object.hasOwn(calls, key) ? calls[key] : undefined
+  return say?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 
 const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')

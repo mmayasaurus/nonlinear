@@ -429,6 +429,71 @@ test.describe('New issue', () => {
     await expect(dialog(page).getByRole('heading', { name: 'New issue in' })).toBeVisible()
   })
 
+  test('a sub-issue of an issue finished 15 days ago keeps that issue’s team and project, also over a reload', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const wool = await nonlinear.call({ owner: { add_project: { team: 'WEB', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } as never } })
+    const yarn = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Yarn', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } as never } })
+    const parent = await file(nonlinear.call, 'Dye the wool', { team: 'WEB', project: wool })
+    const statuses = (await nonlinear.call({ window: 'basics' })).teams.find(({ prefix }) => prefix === 'WEB')?.statuses ?? []
+    const [todo, done] = ['todo', 'done'].map((kind) => statuses.find((one) => one.kind === kind)?.id ?? 0)
+    await nonlinear.call({ edit: [{ what: { issue: parent }, changes: [{ field: 'status', from: todo ?? 0, to: done ?? 0 }] }] })
+    // 15 days ago, so the store doesn't keep its row among the current ones.
+    await nonlinear.stop()
+    const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
+    database.close()
+    await nonlinear.startAgain()
+    expect((await nonlinear.call({ window: { rows: { current: { team: null } } } })).rows.map(({ id }) => id)).not.toContain(parent)
+    // Last filed elsewhere, in another team and project.
+    await nonlinear.call({ window: { set_pref: { key: 'new.last', value: { team: 'TST', project: yarn } } } })
+
+    const page = await openWindow({ path: `/issue/${parent}`, mayComplain: true })
+    await expect(page.getByRole('button', { name: `More about ${parent}` })).toBeVisible()
+    await press(page, 'Add a sub-issue')
+    await expect(dialog(page).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Website/ })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Project/ })).toContainText('Wool')
+
+    // Type and erase so only its picks are kept, reload, and check that C begins a blank issue.
+    await page.keyboard.type('Buy')
+    await kept(nonlinear, 'title').toEqual(['Buy'])
+    await title(page).fill('')
+    await kept(nonlinear, 'title').toEqual([])
+    await kept(nonlinear, 'picks').toEqual([`team WEB\nproject ${String(wool)}\nparent ${parent}`])
+    await page.reload()
+    await expect(dialog(page).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Website/ })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Project/ })).toContainText('Wool')
+    await expect(title(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.veil')).toHaveCount(0)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.keyboard.press('c')
+    await expect(dialog(page).getByRole('heading', { name: 'New issue in' })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Test/ })).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: /Project/ })).toContainText('Yarn')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.veil')).toHaveCount(0)
+
+    // Reopen from the old issue, reload while untouched, and file it in WEB / Wool.
+    const again = await openWindow({ path: `/issue/${parent}`, mayComplain: true })
+    await expect(again.getByRole('button', { name: `More about ${parent}` })).toBeVisible()
+    await press(again, 'Add a sub-issue')
+    await expect(dialog(again).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
+    await expect(dialog(again).getByRole('button', { name: /Website/ })).toBeVisible()
+    await expect(dialog(again).getByRole('button', { name: /Project/ })).toContainText('Wool')
+    await again.reload()
+    await expect(dialog(again).getByRole('heading', { name: `Sub-issue of ${parent} in` })).toBeVisible()
+    await expect(dialog(again).getByRole('button', { name: /Website/ })).toBeVisible()
+    await expect(dialog(again).getByRole('button', { name: /Project/ })).toContainText('Wool')
+    await title(again).focus()
+    await again.keyboard.type('Buy the dye')
+    await again.keyboard.press('Meta+Enter')
+    await expect(dialog(again)).toHaveCount(0)
+    await expect(toast(again)).toContainText('WEB-2 is filed.')
+    expect(await there(nonlinear, 'WEB-2')).toMatchObject({ team: 'WEB', project: wool, parent, title: 'Buy the dye' })
+  })
+
   test('C begins an issue that belongs to nothing, also after a sub-issue in which nobody wrote', async ({ nonlinear, openWindow }) => {
     const parent = await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ path: `/issue/${parent}`, mayComplain: true })
@@ -700,6 +765,34 @@ test.describe('Search', () => {
     expect(at(page).search).toBe('?words=fleece')
   })
 
+  // The window is at the new address before React has drawn it. On a busy Mac the pause behind a
+  // letter can end in between.
+  test('a letter never comes after the words that somebody went to, also if their page takes long to be drawn', async ({ nonlinear, openWindow }) => {
+    await words(nonlinear)
+    const page = await openWindow(start)
+    await isThere(page)
+    await page.keyboard.press('/')
+    await page.keyboard.type('dye wool')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wool')
+    await page.evaluate(() => {
+      const push = history.pushState.bind(history)
+      history.pushState = (...entry) => {
+        push(...entry)
+        const until = performance.now() + 400
+        while (performance.now() < until);
+      }
+    })
+    await page.keyboard.type('s')
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('fleece')
+    await line(page, /^Search everything for/).click()
+    await expect(search(page)).toHaveValue('fleece')
+    await expect.poll(() => at(page).search).toBe('?words=fleece')
+    await page.keyboard.press('Meta+[')
+    await expect(search(page)).toHaveValue('dye wools')
+    await expect.poll(() => at(page).search).toBe('?words=dye+wools')
+  })
+
   test('hits that come in leave the mark on its line, and a late answer never takes the place of a newer one', async ({ nonlinear, openWindow }) => {
     await words(nonlinear)
     const page = await openWindow({ path: '/search' })
@@ -820,6 +913,60 @@ test.describe('Drafts', () => {
     await list.getByRole('button', { name: /^Dye the wool/ }).click()
     await expect(title(page)).toHaveValue('Dye the wool')
     await expect(title(page)).toBeFocused()
+  })
+
+  test('a project draft keeps its team when opened from Drafts while another team is shown', async ({ nonlinear, openWindow }) => {
+    await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+    const page = await openWindow(start)
+    await isThere(page)
+    // Begin a project in the first team (Test), then cancel.
+    await page.getByRole('link', { name: 'Add a project' }).click()
+    const projectDialog = page.getByRole('dialog', { name: 'Make a project' })
+    await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.type('Night shift')
+    await projectDialog.getByRole('textbox', { name: 'What it is for' }).fill('In the morning I see what they did.')
+    await kept(nonlinear, 'new project name').toEqual(['Night shift'])
+    await press(page, 'Cancel', projectDialog)
+    await expect(page.locator('.veil')).toHaveCount(0)
+    const entry = page.getByRole('listitem', { name: 'A new project in Test' })
+    await expect(entry).toContainText('Night shift')
+    // Choose the other team (Website) in the sidebar.
+    await press(page, 'Test, go to another team')
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemradio', { name: /Website/ }).click()
+    await expect(page.locator('.pop')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Website, go to another team' })).toBeVisible()
+    // "Go on writing" in Drafts opens the form for Test with its words, and makes the project in Test.
+    await press(page, 'Go on writing', entry)
+    await expect(projectDialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Night shift')
+    await expect(projectDialog.getByRole('textbox', { name: 'What it is for' })).toHaveValue('In the morning I see what they did.')
+    expect(at(page).pathname).toBe('/projects/new')
+    expect(at(page).search).toBe('?team=TST')
+    await press(page, 'Make it', projectDialog)
+    await expect(projectDialog).toHaveCount(0)
+    await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).projects).toMatchObject([
+      { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.' },
+    ])
+    await expect.poll(() => drafts(nonlinear)).toEqual([])
+  })
+
+  test('drafts whose page can’t show their words keep Copy it, and project agreement opens Shared brain', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Wool', goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
+    const set = (key: string, value: string) => nonlinear.call({ window: { set_draft: { key, there: null, value: { from: '', text: value } } } })
+    await set(`draft.project-${String(project)}.agreement`, 'Ask before dyeing')
+    await set(`draft.${id}.done_means`, 'It is blue')
+    await set('draft.welcome.team', 'Leftover')
+    const page = await openWindow(start)
+    await isThere(page)
+    for (const name of [`The list of what done means of ${id}`, 'Your first team']) {
+      const item = page.getByRole('listitem', { name })
+      await expect(item.getByRole('button', { name: 'Copy it' })).toBeVisible()
+      await expect(item.getByRole('button', { name: 'Go on writing' })).toHaveCount(0)
+    }
+    await press(page, 'Go on writing', page.getByRole('listitem', { name: 'The text “How to work here” of Wool' }))
+    await expect.poll(() => at(page).pathname).toBe(`/project/${String(project)}/brain`)
+    await expect(page.getByText('What you wrote isn’t saved yet.')).toBeVisible()
   })
 })
 

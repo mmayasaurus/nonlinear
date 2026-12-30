@@ -73,7 +73,8 @@ interface ListProps extends Searching {
 
 type MenuProps = ListProps &
   Place & {
-    onOpenChange?: (isOpen: boolean) => void
+    /** `byItself`: nobody closed it. What it hangs on went away, or can't be used any more. */
+    onOpenChange?: (isOpen: boolean, byItself?: boolean) => void
     /** Where the focus goes if what had it before is gone. Without it: the page itself. */
     returnTo?: ReturnTo
   } & (

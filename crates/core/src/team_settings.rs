@@ -76,6 +76,52 @@ impl Store {
 
 // ---- Teams ----
 
+fn team_column(field: Field) -> Option<&'static str> {
+    Some(match field {
+        Field::Name => "name",
+        Field::ProofRules => "proof_rules",
+        Field::Repos => "repos",
+        Field::AgentsCheck => "agents_check",
+        _ => return None,
+    })
+}
+
+/// Which settings on the team itself can be shared. Who may check work is a permission.
+pub(crate) fn goes_along(setting: Field) -> bool {
+    use Field::*;
+    match setting {
+        ProofRules => true,
+        Name | AgentsCheck | Repos => false,
+        // Fields of other things, not settings on the team.
+        Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
+        | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
+        | NotStuck | Goal | Color | Lead | StartsOn | Health | Agreement | Orchestrator
+        | ShownName | State | Hidden | Position | Group | PickOne | Portrait | Family
+        | Strengths | Account | Teams | Text | CheckedBy | CheckAgainOn | Body => false,
+    }
+}
+
+pub(crate) fn copy_settings(tx: &Tx, source: i64, team: i64) -> Result<(), CoreError> {
+    for &field in Field::ALL {
+        if let Some(column) = team_column(field)
+            && goes_along(field)
+        {
+            let sql = format!(
+                "UPDATE teams SET {column} = (SELECT {column} FROM teams WHERE id = ?1)
+                 WHERE id = ?2"
+            );
+            tx.conn.execute(&sql, params![source, team])?;
+        }
+    }
+    tx.conn.execute(
+        "INSERT INTO statuses(team_id, name, kind, position, hidden)
+         SELECT ?2, name, kind, position, hidden FROM statuses WHERE team_id = ?1
+         ORDER BY position, id",
+        params![source, team],
+    )?;
+    Ok(())
+}
+
 /// What is there, written as an edit takes it.
 pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<Value, CoreError> {
     let stored = |column| -> Result<Value, CoreError> {
@@ -109,13 +155,7 @@ pub(crate) fn set_team(
     change: &Change,
 ) -> Result<(), CoreError> {
     let Change { field, to, .. } = change;
-    let column = match field {
-        Field::Name => "name",
-        Field::ProofRules => "proof_rules",
-        Field::Repos => "repos",
-        Field::AgentsCheck => "agents_check",
-        _ => return Err(nobody_knows(team, *field)),
-    };
+    let column = team_column(*field).ok_or_else(|| nobody_knows(team, *field))?;
     let (before, after) = (team_now(tx.conn, team, *field)?, to.clone());
     if before == after {
         return Ok(());

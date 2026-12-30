@@ -45,9 +45,9 @@ export function Lost({ asks, checks, knowsAll, again = null, useAllDrafts, useUn
     if (id !== null) {
       if (isSaid(name, text)) return null
       const ask = asks.find((one) => one.id === id)
-      // An open one has its field. So has one that an agent answered without saying how, and
-      // one that is being answered again.
-      if (ask && (id === again || ask.answered_at === null || saidNothing(ask))) return null
+      // An open question has its field. So has one that an agent answered without saying how, and
+      // one that is being answered again. A notice of Nonlinear's own has no field for an answer.
+      if (ask && ask.issue !== null && (id === again || ask.answered_at === null || saidNothing(ask))) return null
       // The very words that are on their way aren't over: they may be the answer in a moment.
       if (answerOnItsWay(unsaved, id)?.answer === text.trim()) return null
       return ask ? `as an answer to “${questionOf(ask.question).asked}”, which is over` : `as an answer to a question about ${about} that isn’t here any more`

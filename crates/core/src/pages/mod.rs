@@ -8,6 +8,7 @@ mod draft;
 mod join;
 mod numbers;
 mod pieces;
+mod places;
 mod spelling;
 mod words;
 

@@ -6,6 +6,8 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
+import { DocsScreens } from './docs.tsx'
+import { FolderScreens } from './folders.tsx'
 import { Gallery } from './gallery.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
@@ -16,11 +18,13 @@ import { NewAndFindAlone } from './new-and-find.tsx'
 import { NamesPage } from './part.tsx'
 import { PhoneScreens } from './phone.tsx'
 import { PlanCalendar, PlanTimeline } from './plan.tsx'
+import { Planning } from './planning.tsx'
 import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { Shared } from './shared.tsx'
+import { TablePage } from './table.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 import { WalkGallery } from './walk.tsx'
 
@@ -28,14 +32,18 @@ import { WalkGallery } from './walk.tsx'
     one list of them. Whoever adds a page adds its name here. */
 export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  table: { about: 'All issues: the table, with fields of the owner’s own', show: () => <TablePage /> },
   calendar: { about: 'The issues on the days that they are due', show: () => <PlanCalendar /> },
   timeline: { about: 'Projects and issues as bars from their beginning to their end', show: () => <PlanTimeline /> },
   map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
+  folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
+  planning: { about: 'A project’s overview, a cycle and the roadmap', show: () => <Planning /> },
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },

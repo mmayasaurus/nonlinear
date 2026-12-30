@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { Op } from '../wire/Op.ts'
 import { fewBasics, filing } from './listed.ts'
 import { nameOfChange, nameOfKey, nameOfValue } from './named.ts'
-import { writtenIn } from './ops.ts'
+import { draftsOf, writtenIn } from './ops.ts'
 
 const basics = {
   ...fewBasics,
@@ -23,6 +23,7 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name(filing)).toBe('A new issue')
   expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Joining two labels')
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
+  expect(name({ owner: { set_waits_for_me: { limit: 6 } } })).toBe('The limit on new work')
 })
 
 test('what was said about names in folders has a name that tells the two apart', () => {
@@ -31,6 +32,7 @@ test('what was said about names in folders has a name that tells the two apart',
 })
 
 test('what a change is about, in words', () => {
+  expect(name({ owner: { add_team_like: { prefix: 'TSU', name: 'Next', like: 'TST' } } })).toBe('A new team')
   expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying the trash')
   expect(name({ edit: [issue('TST-1', 'priority')] })).toBe('The priority of TST-1')
   expect(name({ edit: [issue('TST-1', 'title', 'description')] })).toBe('The title and the description of TST-1')
@@ -69,6 +71,12 @@ test('what a change is about, in words', () => {
     'The title of a new issue', 'The description of a new issue', 'What done means for a new issue', 'What you picked for a new issue',
   ])
   expect(ofNew('title', null)).toBe('Putting away the title of a new issue')
+})
+
+test('only the new team’s prefix and name are written and kept as drafts', () => {
+  const op = { owner: { add_team_like: { prefix: 'TSU', name: 'Next', like: 'TST' } } }
+  expect(writtenIn(op)).toEqual([{ key: 'prefix', text: 'TSU' }, { key: 'name', text: 'Next' }])
+  expect(draftsOf(op).map(({ name }) => name)).toEqual(['add_team_like.prefix', 'add_team_like.name'])
 })
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {
@@ -155,4 +163,17 @@ test('the two issues of a tie, the proof line and a change of hooks have names',
   expect(name({ unrelate: tie })).toBe('Removing the link between TST-1 and TST-2')
   expect(name({ prove: { id: 'TST-1', line: 2, text: 'Done', attachment: null } })).toBe('The proof for line 2 of TST-1')
   expect(name({ window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } })).toBe('Adding hooks')
+})
+
+test('an unknown call name inherited from Object.prototype falls back to a plain name', () => {
+  expect(name({ toString: {} } as unknown as Op)).toBe('A change')
+  expect(name({ constructor: { id: 'TST-1' } } as unknown as Op)).toBe('A change to TST-1')
+})
+
+test('nameOfKey ignores names inherited from Object.prototype', () => {
+  expect(nameOfKey('toString')).toBe('toString')
+  expect(nameOfKey('constructor')).toBe('constructor')
+  expect(nameOfKey('valueOf')).toBe('valueOf')
+  expect(nameOfKey('__proto__')).toBe('  proto  ')
+  expect(nameOfKey('done_means')).toBe('list of what done means')
 })

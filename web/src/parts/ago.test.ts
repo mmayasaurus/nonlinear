@@ -171,3 +171,7 @@ test('a thousand times have one timer, and the last one out stops it', () => {
   vi.setSystemTime(now + 99_000)
   expect(clockNow()).toBe(now + 99_000)
 })
+
+test('a day where there is little room: a short month, and the year only if it is far away', () => {
+  expect(['2026-12-26', '2026-12-24', '2027-01-04', '2028-03-01'].map((day) => dayInWords(day, '2026-12-26', 'short'))).toEqual(['Dec 26', 'Dec 24', 'Jan 4', 'Mar 1, 2028'])
+})

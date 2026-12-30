@@ -20,11 +20,15 @@ use std::os::fd::RawFd;
 use std::panic;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use nix::unistd::{close, setsid};
-use nonlinear_wire::{FolderId, NameCounts, Op, Place, Report, SettingsOf};
+use nonlinear_wire::{FolderId, NameCounts, Op, Place, Process, Report, SettingsOf};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::client::{Client, ClientError, RunCrew, WAIT, named_home};
 use crate::hook::within;
@@ -48,9 +52,8 @@ const READY: Duration = Duration::from_secs(3);
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// How long it may take all in all when `non run` says itself that a run is over: finding
-/// the server, signing in, and the answer. The program waits for that. A known limit:
-/// without a companion and with a server that is slower than this just then, nobody says
-/// it, and the run can count as running for up to 30 minutes more.
+/// the server, signing in, and the answer. The program waits for that. If nobody hears it,
+/// the server notices by itself that nothing more is heard of the run.
 const OVER: Duration = Duration::from_secs(1);
 
 /// What it has to know.
@@ -122,9 +125,16 @@ impl Follow {
             return Err(ClientError::NotRunning);
         };
         self.say_to(Client::hurried(home, PATIENCE), op, wait)
+            .map(drop)
     }
 
-    fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<(), ClientError> {
+    /// The same, for what has an answer.
+    fn asks(&mut self, op: Op) -> Result<Value, ClientError> {
+        let home = named_home().ok_or(ClientError::NotRunning)?;
+        self.say_to(Client::hurried(home, PATIENCE), op, Duration::ZERO)
+    }
+
+    fn say_to(&mut self, mut client: Client, op: Op, wait: Duration) -> Result<Value, ClientError> {
         // Only the launcher can look up a key by name. By now that name may be taken.
         if self.key.is_none()
             && let Some(crew) = &self.crew
@@ -144,12 +154,54 @@ impl Follow {
             // A report from a revoked key names just the run.
             place.settings = None;
         }
-        client.call(&place, op, wait).map(drop)
+        client.call(&place, op, wait).map(|answer| answer.ok)
+    }
+
+    /// Looks which process the program is, and tells the server until that is noted. Then it
+    /// can find out by itself when the program has ended, also if nobody could say so. On its
+    /// own, because on a busy computer the look can take a while, and the end mustn't wait for
+    /// it. It goes with this process.
+    fn says_which_process(&self, pid: u32, has_ended: &Arc<AtomicBool>) {
+        let (mut this, has_ended) = (self.clone(), Arc::clone(has_ended));
+        let every = Duration::from_millis(self.every);
+        let work = move || {
+            let mut has_said = false;
+            // Soon at first: a computer that stood still for a moment can answer again by then.
+            let mut pause = every.min(Duration::from_secs(1));
+            loop {
+                let is_kept_from_it =
+                    cfg!(debug_assertions) && env::var_os("NON_TEST_NO_PROCESS").is_some();
+                let there = (!is_kept_from_it).then(|| Process::find_all(&[pid]));
+                let Some(process) = which_one(there.flatten()) else {
+                    return;
+                };
+                // Its number can be another one's by now.
+                if has_ended.load(Ordering::SeqCst) {
+                    return;
+                }
+                // That nobody can say it is said once.
+                if process.is_some() || !has_said {
+                    let answer = this.asks(Op::RunsAs { process });
+                    has_said |= answer.is_ok();
+                    if answer.is_ok_and(|ok| ok == true) {
+                        return;
+                    }
+                }
+                thread::sleep(pause);
+                pause = every.min(2 * pause);
+            }
+        };
+        // If it can't begin, the server goes by what the companion says every minute.
+        let _ = thread::Builder::new().spawn(work);
     }
 
     /// Goes on until the program has ended.
-    fn until_the_end(mut self, program: &Program) {
+    fn until_the_end(mut self, program: &Program, pid: u32) {
         let every = Duration::from_millis(self.every);
+        let has_ended = Arc::default();
+        if self.signed_on {
+            self.says_which_process(pid, &has_ended);
+        }
         while !program.has_ended_within(every) {
             if self.signed_on {
                 let _ = self.say(Op::Run(Report::Running), Duration::ZERO);
@@ -171,10 +223,14 @@ impl Follow {
             };
             if self.signed_on {
                 self.waits_for = None;
+                self.says_which_process(pid, &has_ended);
             }
         }
+        has_ended.store(true, Ordering::SeqCst);
         // The yes can have come since the last look, and the program's own hooks have signed on.
         if self.may_sign_on() {
+            // Not for longer: the owner may have closed Nonlinear for the night. At its next start
+            // it looks by itself which programs are still there.
             let _ = self.say(Op::Run(Report::Ended), WAIT);
         }
     }
@@ -205,6 +261,16 @@ impl Follow {
         }
         client.sign_in(Some(&file.name), Duration::ZERO).ok()?;
         Some((client.signed_key()?, client.folder))
+    }
+}
+
+/// What there is to say after a look at the one process of a program: which one it is, or that
+/// nobody can say. Nothing at all if it isn't there: then the program has ended, and that is
+/// said in a moment.
+fn which_one(there: Option<Vec<Process>>) -> Option<Option<Process>> {
+    match there {
+        Some(there) => there.into_iter().next().map(Some),
+        None => Some(None),
     }
 }
 
@@ -289,9 +355,10 @@ fn follow(pid: &str) -> Option<()> {
     // Without a folder to look in it could tell nobody anything.
     named_home()?;
     let follow: Follow = serde_json::from_reader(io::stdin().lock()).ok()?;
-    let program = Program::find(pid.parse().ok()?)?;
+    let pid: u32 = pid.parse().ok()?;
+    let program = Program::find(i32::try_from(pid).ok()?)?;
     print(To::Output, What::Text("ready"));
-    follow.until_the_end(&program);
+    follow.until_the_end(&program, pid);
     Some(())
 }
 

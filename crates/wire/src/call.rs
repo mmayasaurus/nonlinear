@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Notice, Process, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -120,6 +120,12 @@ pub enum Op {
         #[serde(default)]
         take_over: bool,
     },
+    /// Only from the companion of `non run`: which process its program is, or that nobody can
+    /// say. If the end of the program is never said, the server finds it out by that. Answers
+    /// whether it is noted.
+    RunsAs {
+        process: Option<Process>,
+    },
     /// Which account the agent that asks runs on. Answers `RunsOn`.
     RunsOn,
     /// Also fine for an agent that is off shift already. Refused for one that is
@@ -152,7 +158,8 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repo_unknown: bool,
     },
-    /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
+    /// Answers a list of `NextItem`. A hold goes beside it in `Reply.held`.
+    /// A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
         limit: usize,
@@ -269,6 +276,14 @@ pub enum Op {
         /// The IDs of the issues that it waits for.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
+    },
+    /// File a list in one step. Answers the IDs in order. Each entry in `under` is
+    /// null or the zero-based index of an earlier issue in the list.
+    CreateMany {
+        issues: Vec<NewIssue>,
+        under: Vec<Option<usize>>,
+        #[serde(default)]
+        anyway: bool,
     },
     /// All of these changes or none. An agent may change some fields of an issue that it
     /// works on, or that it filed and nobody else has, as long as that one neither waits
@@ -515,6 +530,12 @@ pub enum OwnerOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
     },
+    /// Begins a team with the settings of the team whose prefix is `like`. Answers `MadeLike`.
+    AddTeamLike {
+        prefix: String,
+        name: String,
+        like: String,
+    },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
     /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
     /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
@@ -530,6 +551,12 @@ pub enum OwnerOp {
         #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
         from: Option<Option<String>>,
     },
+    /// Hold new work at this many things waiting for the owner. Zero always
+    /// holds it, null turns it off. Answers the events that can be taken back.
+    SetWaitsForMe {
+        #[serde(deserialize_with = "Option::deserialize")]
+        limit: Option<u32>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -538,6 +565,15 @@ pub enum OwnerOp {
     /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
     /// is a whole copy of the database.
     BackUpNow,
+}
+
+/// The new team's number and the names of what came along and what stayed behind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MadeLike {
+    pub team: i64,
+    pub took: Vec<String>,
+    pub left: Vec<String>,
 }
 
 /// What came of a backup that was asked for.
@@ -578,6 +614,9 @@ pub struct Reply {
     /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
+    // Only on next during a hold. Older clients still get the usual list in ok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<crate::HeldForOwner>,
 }
 
 /// The newest event, including draft saves. In other data the same number can have

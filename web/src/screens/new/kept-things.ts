@@ -3,6 +3,7 @@ import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
+import type { HowFar } from '../welcome/how-far.ts'
 import { draftIn, idOfNew, textsIn, type Begins } from './kept.ts'
 
 // Every draft that the store keeps, as things that somebody was writing: which belong together,
@@ -23,9 +24,12 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
-  if (name.startsWith('new project ')) return 'new project'
-  if (name.startsWith('account ')) return 'account'
-  const agent = agentOfDraft(name)
+  if (about === 'add-team' && (name === 'name' || name === 'prefix')) return 'team'
+  if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
+  if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
+  if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
+  if (about === 'crew' && name.startsWith('account ')) return 'account'
+  const agent = about === 'crew' ? agentOfDraft(name) : undefined
   return agent && `agent ${agent.id === undefined ? 'new' : String(agent.id)}`
 }
 
@@ -49,8 +53,9 @@ export interface Said {
   title: string
   /** Below that: the words, as they begin. */
   words: string
-  /** The address of a line of the list of screens, and what its parts stand for. */
-  at?: { screen: string; parts?: Record<string, string | number> } | undefined
+  /** The address of a line of the list of screens, what its parts stand for, and any words
+      behind `?` that say which draft or thing to open. */
+  at?: { screen: string; parts?: Record<string, string | number>; choices?: Record<string, string> } | undefined
   /** What it belongs to isn't there any more, as far as the window knows by itself. Of an issue
       only the server knows. */
   isGone?: true
@@ -58,22 +63,35 @@ export interface Said {
 
 type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
 
-/** Names of drafts that are no fields, and what stands before "TST-14". */
-const ofIssue: [RegExp, string][] = [
-  [/^comment$/, 'A comment on'],
-  [/^comment \d+$/, 'A change to a comment on'],
-  [/^answer \d+$/, 'An answer to a question about'],
-  [/^check(?: \d+)?$/, 'What you saw when you checked'],
-  [/^send back \d+$/, 'What is missing in'],
-  [/^(?:line \d+|new line(?: \d+)?)$/, 'A line of “Done means” of'],
-  [/^(?:tick \d+|prove)$/, 'What shows that a line is met, for'],
-  [/^handoff$/, 'A handoff for'],
-  [/^resolve$/, 'What was found out about'],
+/** Names of drafts that are no fields, and what stands before "TST-14". The third part says
+    whether the issue page has a place to show the words (its own field, or "You were writing"
+    once that place is gone). Without it "Copy it" stays in Drafts. */
+const ofIssue: [RegExp, string, boolean][] = [
+  [/^comment$/, 'A comment on', true],
+  [/^comment \d+$/, 'A change to a comment on', true],
+  [/^answer \d+$/, 'An answer to a question about', true],
+  [/^check \d+$/, 'What you saw when you checked', true],
+  [/^check$/, 'What you saw when you checked', false],
+  [/^send back \d+$/, 'What is missing in', true],
+  [/^(?:line \d+|new line(?: \d+)?)$/, 'A line of “Done means” of', true],
+  [/^tick \d+$/, 'What shows that a line is met, for', true],
+  [/^prove$/, 'What shows that a line is met, for', false],
+  [/^handoff$/, 'A handoff for', false],
+  [/^resolve$/, 'What was found out about', false],
 ]
+/** Fields of an issue whose draft the issue page shows itself. */
+const shownIssueFields: readonly string[] = ['title', 'description', 'touches']
 const fields: readonly string[] = ['title', 'description', 'area', 'touches', 'done_means', 'name', 'goal', 'agreement', 'strengths', 'text', 'body', 'family', 'account', 'shown_name'] satisfies Field[]
 
-/** What each step of the first start keeps, by the title of that step. */
-const ofStart: Readonly<Record<string, string>> = { team: 'Your first team', prefix: 'Your first team', folder: 'A second backup folder', agent: 'Your first agent' }
+/** What each step of the first start keeps, by the title of that step and which step shows it. */
+const ofStart: Readonly<Record<string, { title: string; step: HowFar }>> = {
+  team: { title: 'Your first team', step: 'team' },
+  prefix: { title: 'Your first team', step: 'team' },
+  folder: { title: 'A second backup folder', step: 'backup' },
+  agent: { title: 'Your first agent', step: 'agent' },
+}
+
+const GROUP_NAME = 'name of the group '
 
 /** What `draftAbout` of the store made a name of. */
 function whatOf(about: string): What | undefined {
@@ -83,7 +101,7 @@ function whatOf(about: string): What | undefined {
   return kind === 'team' ? { team: name } : ({ [kind]: Number(name) } as What)
 }
 
-export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins): Said {
+export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begins, welcome?: HowFar): Said {
   const textOf = (name: string) => drafts.find((one) => one.name === name)?.text.trim() ?? ''
   const [first] = drafts
   const name = first?.name ?? ''
@@ -93,13 +111,15 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     const { title, description, doneMeans } = draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), begins)
     return { title: title.trim() || 'A new issue without a title', words: [description.trim(), ...doneMeans.map(({ text }) => text)].filter((text) => text !== '').join('\n'), at: { screen: '/new' } }
   }
-  if (first && !isIssue(about)) {
-    if (name.startsWith('new project ')) return { title: 'A new project', words: all(['new project name', 'new project goal']), at: { screen: '/projects/new' } }
+  if (about === 'add-team' && (name === 'name' || name === 'prefix')) {
+    return { title: 'A new team', words: all(['name', 'prefix']), at: { screen: '/teams/new' } }
+  }
+  if (first && about === 'crew') {
     if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
     const agent = agentOfDraft(name)
     if (agent) {
       const its = known.crew.find((one) => one.id === agent.id)
-      const written = drafts.filter((one) => ['name', 'strengths'].includes(agentOfDraft(one.name)?.part ?? '')).map(({ text }) => text.trim())
+      const written = drafts.filter((one) => ['name', 'strengths'].includes(agentOfDraft(one.name)?.part ?? '')).map(({ text }) => text.trim()).filter((text) => text !== '')
       return {
         title: agent.id === undefined ? 'A new agent' : `A change to ${its?.name ?? 'an agent'}`,
         words: written.join('\n') || 'Something that you chose',
@@ -109,32 +129,128 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
   }
   const words = first?.text.trim() ?? ''
-  if (about === 'owner') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
-  if (about === 'welcome') return { title: ofStart[name] ?? 'Something about your first start', words: all(['team', 'prefix', 'folder', 'agent']), at: { screen: '/welcome' } }
-  if (/^ask-\d+$/.test(about)) return { title: 'An answer to something that Nonlinear told you', words, at: { screen: '/waiting' } }
+  if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
+  if (about === 'welcome') {
+    const start = ofStart[name]
+    const canGo = start !== undefined && (welcome === undefined || welcome === start.step)
+    return {
+      title: start?.title ?? 'Something about your first start',
+      words: all(['team', 'prefix', 'folder', 'agent']) || words,
+      ...(canGo && { at: { screen: '/welcome' } }),
+    }
+  }
+  if (/^ask-\d+$/.test(about)) {
+    const canGo = /^answer \d+$/.test(name)
+    return {
+      title: 'An answer to something that Nonlinear told you',
+      words,
+      ...(canGo && { at: { screen: '/waiting', choices: { open: about } } }),
+    }
+  }
   const what = whatOf(about)
   if (!what) return { title: 'Something that you wrote', words }
   const isField = fields.includes(name)
   /** "The goal of Wool". */
   const ofField = isField ? nameOfChange({ edit: [{ what, changes: [{ field: name as Field, from: null, to: null }] }] }, known) : undefined
   if ('issue' in what) {
-    const before = ofIssue.find(([one]) => one.test(name))?.[1]
-    return { title: ofField ?? `${before ?? 'Something about'} ${about}`, words, at: { screen: '/issue/:issue', parts: { issue: about } } }
+    const matched = ofIssue.find(([one]) => one.test(name))
+    const canGo = shownIssueFields.includes(name) || matched?.[2] === true
+    return {
+      title: ofField ?? `${matched?.[1] ?? 'Something about'} ${about}`,
+      words,
+      ...(canGo && { at: { screen: '/issue/:issue', parts: { issue: about } } }),
+    }
   }
   if ('project' in what) {
     const its = known.projects.find(({ id }) => id === what.project)
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
+    const at: Said['at'] =
+      name === 'agreement' || name === 'new rule' || name === 'new decision'
+        ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } }
+        : name === 'name' || name === 'goal' || name === 'shown_name'
+          ? { screen: '/project/:project/settings', parts: { project: what.project } }
+          : undefined
     return {
       title: ofField ?? (kind !== undefined ? `Something new for the shared brain of ${called}` : `Something about ${called}`),
       words,
-      at: kind !== undefined ? { screen: '/project/:project/:page?', parts: { project: what.project, page: 'brain' } } : { screen: '/project/:project/settings', parts: { project: what.project } },
+      ...(at && { at }),
       ...(!its && { isGone: true }),
     }
   }
   if ('team' in what) {
     const its = known.teams.find(({ prefix }) => prefix === what.team)
-    return { title: ofField ?? `Something about ${its?.name ?? what.team}`, words, at: { screen: '/team/:team/settings/:page?', parts: { team: what.team } }, ...(!its && { isGone: true }) }
+    const inTeam = its ? ` in ${its.name}` : ''
+    if (name.startsWith('new project ')) {
+      return {
+        title: `A new project${inTeam}`,
+        words: all(['new project name', 'new project goal']),
+        at: { screen: '/projects/new', choices: { team: what.team } },
+        ...(!its && { isGone: true }),
+      }
+    }
+    if (name.startsWith('new status ')) {
+      return {
+        title: `A new status${inTeam}`,
+        words: all(['new status name']),
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'statuses' } },
+        ...(!its && { isGone: true }),
+      }
+    }
+    if (name.startsWith('new label ')) {
+      return {
+        title: `A new label${inTeam}`,
+        words: all(['new label name', 'new label group']),
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'labels' } },
+        ...(!its && { isGone: true }),
+      }
+    }
+    if (name.startsWith(GROUP_NAME)) {
+      return {
+        title: `Another name for the group ${name.slice(GROUP_NAME.length)}${inTeam}`,
+        words,
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'labels' } },
+        ...(!its && { isGone: true }),
+      }
+    }
+    return {
+      title: ofField ?? `Something about ${its?.name ?? what.team}`,
+      words,
+      ...(name === 'name' && { at: { screen: '/team/:team/settings/:page?', parts: { team: what.team } } }),
+      ...(!its && { isGone: true }),
+    }
+  }
+  if ('fact' in what) {
+    const [, project] = /^text\.(\d+)$/.exec(name) ?? []
+    if (project !== undefined) {
+      const id = Number(project)
+      const its = known.projects.find((one) => one.id === id)
+      return {
+        title: its ? `A line of the shared brain of ${its.name}` : 'A line of the shared brain',
+        words,
+        at: { screen: '/project/:project/:page?', parts: { project: id, page: 'brain' } },
+        ...(!its && { isGone: true }),
+      }
+    }
+  }
+  if ('status' in what && name === 'name') {
+    const its = known.teams.find(({ statuses }) => statuses.some(({ id }) => id === what.status))
+    return {
+      title: ofField ?? 'The name of a status',
+      words,
+      ...(its ? { at: { screen: '/team/:team/settings/:page?', parts: { team: its.prefix, page: 'statuses' } } } : { isGone: true }),
+    }
+  }
+  if ('label' in what && name === 'name') {
+    const its = known.labels.find(({ id }) => id === what.label)
+    const team = its && (its.team === null ? known.teams[0]?.prefix : known.teams.find(({ prefix }) => prefix === its.team)?.prefix)
+    const isGone = !its || (its.team !== null && team === undefined)
+    return {
+      title: ofField ?? 'The name of a label',
+      words,
+      ...(team !== undefined && { at: { screen: '/team/:team/settings/:page?', parts: { team, page: 'labels' } } }),
+      ...(isGone && { isGone: true }),
+    }
   }
   return { title: ofField ?? 'Something that you wrote', words }
 }

@@ -41,8 +41,8 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
   return all
 }
 
-/** How many things need the owner. An answer that an agent passed on isn't in it. The window
-    itself takes the number from ./what-waits.ts: this is for the page with made-up things. */
+/** How many things need the owner. An answer that an agent passed on isn't in it. Only for the
+    gallery, which has no server: the window takes the number from ./what-waits.ts. */
 export function countWaiting(asks: readonly AskView[], checks: readonly IssueView[]): number {
   return asks.filter((ask) => ask.answered_at === null).length + checks.length
 }

@@ -99,6 +99,7 @@ fn ask(places: &mut Vec<DraftPlace>, place: DraftPlace) {
 }
 
 struct DraftPlace {
+    parts: [Vec<usize>; 2],
     node: Option<usize>,
     was: Option<String>,
     first: Option<String>,
@@ -134,6 +135,7 @@ impl<'a, 't> Work<'a, 't> {
                 was: spoken(&self.sides.base, &clash.base),
                 first: spoken(&self.sides.first, &first),
                 second: spoken(&self.sides.second, &second),
+                parts: [first, second],
             });
         }
         let of_second = self.do_changes(&mut chain, left_out, &mut places);
@@ -196,6 +198,7 @@ impl<'a, 't> Work<'a, 't> {
                     was: spoken(sides[0], base.as_slice()),
                     first: spoken(sides[1], first.as_slice()),
                     second: spoken(sides[2], second.as_slice()),
+                    parts: [first, second].map(|part| part.into_iter().collect()),
                 });
             }
         }
@@ -292,7 +295,9 @@ impl<'a, 't> Work<'a, 't> {
         for (was, fate) in self.by_second.fates.iter().enumerate() {
             if let Fate::Same(now) = *fate {
                 of_second[now] = Some(chain.of_base[was]);
-                chain.nodes[chain.of_base[was]].second = Some(now);
+                let node = &mut chain.nodes[chain.of_base[was]];
+                node.second = Some(now);
+                node.from_second |= self.sides.moved.contains(&now);
             }
         }
         for (i, change) in self.by_second.changes.iter().enumerate() {
@@ -323,6 +328,7 @@ impl<'a, 't> Work<'a, 't> {
                             was: spoken(&self.sides.base, &change.was),
                             first: spoken(&self.sides.first, &first),
                             second: spoken(&self.sides.second, &change.now),
+                            parts: [first, change.now.clone()],
                         },
                     );
                 }
@@ -392,8 +398,34 @@ impl<'a, 't> Work<'a, 't> {
         let without_heading = self.without_heading();
         let mut twins = Twins::of(self, chain);
         twins.take_out(self, chain, &of_second, left_out);
-        let mut last = START;
+        // A new point follows its neighbour only as far as the heading.
+        // Remember the last place in this section in case that neighbour moved.
+        let mut section = vec![START; chain.nodes.len()];
+        // A heading that both rewrote still heads the same list.
+        for (now, &at) in of_second.iter().enumerate() {
+            if let Some(at) = at
+                && matches!(self.sides.second.parts[now].kind, PieceKind::Heading(_))
+            {
+                section[at] = at;
+            }
+        }
+        let mut heading = START;
+        for at in chain.in_order() {
+            let node = &chain.nodes[at];
+            if node.is_there && section[at] == at && matches!(node.kind, PieceKind::Heading(_)) {
+                heading = at;
+            }
+            section[at] = heading;
+        }
+        let (mut last, mut here, mut heading) = (START, START, None);
         for (now, origin) in self.by_second.origins.iter().enumerate() {
+            let kind = self.sides.second.parts[now].kind;
+            if matches!(kind, PieceKind::Item { .. })
+                && matches!(chain.nodes[last].kind, PieceKind::Item { .. })
+                && heading.is_some()
+            {
+                last = here;
+            }
             let deed = Deed::Part(now);
             match *origin {
                 Origin::Changed(change) if of_second[now].is_none() => {
@@ -423,26 +455,47 @@ impl<'a, 't> Work<'a, 't> {
                         let twin = chain.of_first[twin];
                         chain.nodes[twin].second = Some(now);
                         last = twin;
-                        continue;
+                    } else {
+                        let other = self.other_value(chain, &node);
+                        if other.is_some() || is_left_out {
+                            let part = &self.sides.second.parts[now];
+                            ask(
+                                places,
+                                DraftPlace {
+                                    node: other,
+                                    was: None,
+                                    first: other
+                                        .map(|at| chain.nodes[at].words.clone().into_owned()),
+                                    second: Some(part.words.to_owned()),
+                                    parts: [
+                                        other
+                                            .and_then(|at| chain.nodes[at].first)
+                                            .into_iter()
+                                            .collect(),
+                                        vec![now],
+                                    ],
+                                },
+                            );
+                            continue;
+                        }
+                        let before = chain.spot(last, &node);
+                        twins.know(last, &node);
+                        last = chain.put_behind(before, node);
                     }
-                    let other = self.other_value(chain, &node);
-                    if other.is_some() || is_left_out {
-                        let part = &self.sides.second.parts[now];
-                        ask(
-                            places,
-                            DraftPlace {
-                                node: other,
-                                was: None,
-                                first: other.map(|at| chain.nodes[at].words.clone().into_owned()),
-                                second: Some(part.words.to_owned()),
-                            },
-                        );
-                        continue;
-                    }
-                    let before = chain.spot(last, &node);
-                    twins.know(last, &node);
-                    last = chain.put_behind(before, node);
                 }
+            }
+            if matches!(kind, PieceKind::Heading(_)) {
+                let node = &chain.nodes[last];
+                // Only a heading shared with the first text can tell us
+                // that a neighbour crossed it.
+                heading = (*origin != Origin::New
+                    && node.is_there
+                    && matches!(node.kind, PieceKind::Heading(_)))
+                .then_some(last);
+                here = last;
+            }
+            if section.get(last).is_none_or(|&at| Some(at) == heading) {
+                here = last;
             }
         }
     }
@@ -931,6 +984,7 @@ impl Draft<'_> {
                     was: place.was.clone(),
                     first: place.first.clone(),
                     second: place.second.clone(),
+                    parts: place.parts.clone(),
                 })
                 .collect(),
             second: self

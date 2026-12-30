@@ -13,6 +13,7 @@ mod pace;
 mod used;
 
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -214,7 +215,9 @@ impl Calls {
             let carrier = Arc::clone(carrier);
             let work = move || {
                 for question in questions {
-                    question(carrier.as_ref());
+                    // Whoever asked hears of a crash, because no answer comes. The next one still
+                    // has its turn, and this is the only thread there is for it.
+                    let _ = catch_unwind(AssertUnwindSafe(|| question(carrier.as_ref())));
                 }
             };
             thread::Builder::new()

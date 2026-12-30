@@ -301,9 +301,12 @@ test.describe('the page of an issue', () => {
     const page = await openWindow({ path: '/team/TST/issues' })
     const changes = async (ids: string[], name: string) => {
       for (const id of ids) await row(page, id).click({ modifiers: ['Meta'] })
-      await page.getByRole('toolbar').getByRole('button', { name: /^Priority/ }).click()
+      const priority = page.getByRole('toolbar').getByRole('button', { name: /^Priority/ })
+      await priority.click()
       await choose(page, name)
       await page.mouse.move(400, 300)
+      // The list gives the keyboard back with the next picture. An Esc before that is lost.
+      await expect(priority).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(page.getByRole('toolbar')).toHaveCount(0)
     }

@@ -15,7 +15,7 @@ import './issues.css'
 type Diff = { add: (string | number)[]; remove: (string | number)[] }
 
 /** As the server would change it, for the gallery only. */
-function changed(row: IssueRow, edits: readonly Edit[]): IssueRow {
+export function changed(row: IssueRow, edits: readonly Edit[]): IssueRow {
   const its = edits.filter(({ what }) => 'issue' in what && what.issue === row.id).flatMap(({ changes }) => changes)
   return its.reduce((now, { field, to }) => ({ ...now, ...asRow(now, field, to) }), row)
 }
@@ -136,7 +136,8 @@ export function Issues() {
   )
 }
 
-function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
+/** What the tests do as agents would, with the event `gallery-edit`. */
+export function useEditsOfOthers(onEdits: (edits: Edit[]) => void) {
   const take = useEffectEvent(onEdits)
   useEffect(() => {
     const onEvent = (event: Event) => {

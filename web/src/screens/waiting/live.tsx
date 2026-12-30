@@ -6,6 +6,7 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { foldersHref } from '../crew/live-folders.tsx'
+import { useLook } from '../find/look.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
@@ -39,12 +40,16 @@ export function WaitingOnYou() {
   if (open !== '' && open !== chosen) setChosen(open)
 
   const hasPage = isBuilt('/issue/:issue')
+  // An open or recently answered question can belong to an issue finished more than 14 days ago.
+  const older = [...new Set(asks.flatMap(({ issue }) => (issue !== null && store.row(store.calledNow(issue)) === undefined ? [issue] : [])))].sort()
+  const asked = useLook(older.length === 0 ? undefined : { window: { rows: { these: older } } }, { issues: older })?.answer
   const about = useCallback(
     (issue: string) => {
-      const row = store.row(issue)
-      return row && { title: row.title, hasProject: row.project !== null, href: hasPage ? addressOf('/issue/:issue', { issue }) : undefined }
+      const now = store.calledNow(issue)
+      const row = store.row(now) ?? asked?.rows.find((one) => one.id === now || one.id === issue)
+      return row && { title: row.title, hasProject: row.project !== null, href: hasPage ? addressOf('/issue/:issue', { issue: row.id }) : undefined }
     },
-    [store, hasPage],
+    [store, asked, hasPage],
   )
   const fileHref = ({ id }: AttachmentView) => {
     const on = checks.find(({ done_means }) => done_means.some(({ attachment }) => attachment?.id === id))
@@ -84,6 +89,8 @@ export function WaitingOnYou() {
   return (
     <Waiting
       {...{ asks, checks, count, knowsAll, crew, teams, about, helpWith, fileHref, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      // Nobody asks the server for it here yet, so the page goes by `count`.
+      summary={undefined}
       write={store.write}
       open={open === '' ? null : open}
       onOpen={setOpen}

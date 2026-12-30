@@ -16,8 +16,8 @@
 
 ## What you get
 
-- **Where work is saved** (Places), in Preferences. The first is always there: "This Mac". Any number can be added. *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner. Where copies of conversations are saved lives here under "More options"; how long they are kept lives under `AI accounts > More options > Conversations`.)*
-- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations, backups. Each has "As for all projects" or a place, and "Also a copy in …".
+- **Where work is saved** (Places), in Preferences. All about backups, also the locked one online, is on the page "Backups"; here one line leads there. The first is always there: "This Mac". Any number can be added. *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner. Where copies of conversations are saved lives here under "More options"; how long they are kept lives under `AI accounts > More options > Conversations`.)*
+- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations. (Backups are on the page "Backups", for the whole board.) Each has "As for all projects" or a place, and "Also a copy in …".
 - **For one issue** "Save to …", or in words to an agent: "put it in my Drive".
 - **At each file one quiet line:** "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full".
 - **Locked backups** at a place of your own, which open on a new Mac with a page that you printed. You need a way to the place, too: its sign-in, or the file from there.
@@ -82,7 +82,7 @@ At first your work is kept for good. **Two things aren't.** The backups on this 
 | **iCloud Drive, Google Drive, Dropbox, OneDrive, Box** *(first for clouds)* | The folder of the company's own Mac app. No sign-in with Nonlinear, no key | Google and Dropbox put it into `~/Library/CloudStorage` by their pages. Files can be there by name only and come down when opened |
 | **A storage of one's own that speaks S3** | Address and key, by `object_store` | Cloudflare R2: 10 GB free, but it is turned on by a "checkout flow", and what goes above is billed. Every way here works without a card and without paying, and no first setting ever costs anything; whoever wants to pay a company for more may, after a press that names what is paid for. If R2 asks for a card, a folder or Supabase does without. Supabase: 1 GB free, a file up to 50 MB; its key opens *all* storage of that project |
 | Nextcloud and others with WebDAV | The same | |
-| GitHub, a connected service | Stage 3; the hub of the plan for tools | |
+| GitHub | Stage 3 | |
 | "Another cloud…", by **rclone** (MIT), which the owner installs | One run for each file, and never its standing service: whoever reaches that has, by its own page, the same as the owner's Terminal | **Not for Google at first:** rclone's shared sign-in there "is being retired and will stop working during 2026" (its page, read again on 2026-12-28, UTC; it didn't say yet that this has happened). Whether it still works that day or not, nothing new is built on it: each one needs an app of their own registered at Google, and until that is published the sign-in ends each week. **Not for iCloud at first:** it wants the real password of the Apple Account and calls itself experimental. For both the folder is better |
 
 **Two facts.** *The running database* never lies in such a folder: SQLite's makers say that a copy made in the middle of a change can be broken. A copy of it may. *A git repository:* git's own page says "not to use a cloud syncing service to sync any portion of a Git repository, since this can cause corruption". The page says that once, and the owner may do it anyway.
@@ -99,10 +99,10 @@ The first choice is in bold. "Folded" means under "More options". What costs mon
 |---|---|---|---|---|
 | Where work is saved | **This Mac** / a place, for all, a project, a kind of file, one issue; "Also a copy in …" | A folder in a cloud: "Whoever can open this folder can read them." | In sight: one line. By kind: folded | 11c |
 | Only in the cloud, not on this Mac | **Never** / after a number of days / as soon as it has arrived. Only there for places that say themselves that a file has arrived; for others the reason stands in its place | "Without internet you can't open it then." | Folded | 11c |
-| Locked at a place, for each kind of work by itself | Backups and conversations: **locked** / not locked. All others: **not locked** / locked | Not locked: "Whoever has that place can read them." Locked: "Only Nonlinear can open them." | In sight | 11b |
+| Locked at a place, for each kind of work by itself | Conversations: **locked** / not locked. All others: **not locked** / locked | Not locked: "Whoever has that place can read them." Locked: "Only Nonlinear can open them." | In sight | 11b |
 | May agents add places, or take things away there | **No** / Yes, for one or all | "Then an agent decides who gets to see your work." | "What agents may change", in sight | 11e |
-| Backups also to | **Nowhere** / a place; **locked** / not locked | "Without the recovery page nobody can open them, you neither." Not locked: "Whoever has that place can read your whole board." | In sight | 11 |
-| How long backups stay there | **For good** / a number, or a time | "For good fills it up." | Folded | 11 |
+| Backups also to | **Nowhere** / a place; **locked** / not locked | "Without the recovery page nobody can open them, you neither." Not locked: "Whoever has that place can read your whole board." | The page "Backups", in sight | 11 |
+| How long backups stay there | **For good** / a number, or a time | "For good fills it up." | The page "Backups", folded | 11 |
 | A copy in my database | **None** / Supabase / another Postgres, with a tick for each kind | "Supabase can read this copy, and so can whoever opens it there." "Conversations can hold keys." | In sight | 12 |
 | How often | **As it happens** / each hour / each day / only when I press | | Folded | 12 |
 | Changes there come back | **No** / Yes, with the rights of this key | "Whoever can write there can change your board." | In sight | 12b |
@@ -124,7 +124,7 @@ Those of [Where it runs](2026-12-27-where-it-runs.md) hold, above all: every len
 
 ## The walks
 
-`Connection` gets `BackupPlace` (Task 11), `Place(PlaceKind)` (11d) and `DatabaseCopy` (12). It is made in stage 13's Task 1 and sorted in stage 2's Task 10b; what changes with it in the same pull request stands in [Where it runs](2026-12-27-where-it-runs.md), "The walks". Chapters of the setup: "Backups" for `backup-place`, "Where your work is saved" for all others. GitHub and connected services as places use the walks of stage 3 and of the plan for tools.
+`Connection` gets `BackupPlace` (Task 11), `Place(SavePlaceKind)` (11d) and `DatabaseCopy` (12). It is made in stage 13's Task 1 and sorted in stage 2's Task 10b; what changes with it in the same pull request stands in [Where it runs](2026-12-27-where-it-runs.md), "The walks". Chapters of the setup: "Backups" for `backup-place`, "Where your work is saved" for all others. GitHub as a place uses the walk of stage 3. A connected tool is no place to save files: the hub passes on actions and no files ([Tools and skills](2026-12-27-tools-and-skills.md)).
 
 **`place-cloud-app`** (Task 11d), one for iCloud Drive, Google Drive, Dropbox, OneDrive and Box:
 
@@ -204,7 +204,7 @@ and stage 2's 5     (sealing)   ├─ 11 backups at a place ─ 11b places ─ 
 after 9e            ─ 12 the copy ─ 12c      when somebody asks: 12b what comes back
 ```
 
-Walks wait for stage 2's Task 10b, connected services for the plan for tools, GitHub for stage 3. Nothing here waits for "Where it runs", nor that for this. Only two things come when both are there: one test of Task 12, carrier and copy in one project, and in Task 11 that a new Mac asks the online copy for the last number (after 1b there).
+Walks wait for stage 2's Task 10b, GitHub for stage 3. Nothing here waits for "Where it runs", nor that for this. Only two things come when both are there: one test of Task 12, carrier and copy in one project, and in Task 11 that a new Mac asks the online copy for the last number (after 1b there).
 
 ## The way out
 
@@ -236,7 +236,7 @@ The middle column is `away` of each walk.
 
 ### Task 10: Another folder or drive
 
-**Files:** Create: `folder_moves.sql`. Modify: `crates/core/src/{home,store}.rs`, `crates/app/src/start.rs`, `web/src/screens/preferences/backups/`. Test: `crates/core/tests/home.rs`. **Interfaces, produces:** table `folder_moves(id, to_folder, began_at, switched_at, ended_at)`, with an index that allows a single open row.
+**Files:** Create: `folder_moves.sql`. Modify: `crates/core/src/{home,store}.rs`, `crates/app/src/start.rs`, the page "Where work is saved". Test: `crates/core/tests/home.rs`. **Interfaces, produces:** table `folder_moves(id, to_folder, began_at, switched_at, ended_at)`, with an index that allows a single open row.
 
 **Nothing that is written during the move is lost.** The big copy is made while everybody goes on working. Then comes a last step, in which the old database is held for writing: what came since is copied, both are compared, `switched_at` is written into the old one, and only then the hold ends. From that moment the old one takes nothing more, because each write asks for that row within its own step, also one by a program that had it open before. Whoever wanted to write meanwhile waits and then writes into the new one. If the last step takes longer than 10 seconds, it lets go, and the next try has less to copy. After three tries the page offers "Hold it until it is done", with how long that will take: no agent can write meanwhile.
 
@@ -259,10 +259,10 @@ The middle column is `away` of each walk.
 
 ### Task 11b: Core: places
 
-**Files:** Create: `crates/core/src/places.rs`, `places.sql`, `crates/wire/src/places.rs`. Test: `crates/core/tests/places.rs`. **Interfaces, produces:** tables `places(id, name, kind, address, made_at, ended_at)` and `saves(scope, scope_id, kind, place_id, also, locked, PRIMARY KEY(scope, scope_id, kind, place_id))`, with a unique index over `scope, scope_id, kind` where `also` is 0, so there is one main place and any number of others (`scope_id` is an empty text for "all" and never NULL, because SQLite takes two NULLs for different). To choose another main place is one step: the old row ends and the new one begins. **`locked` stands in `saves`, not at the place,** so backups and plain files can lie at the same one. Keys in the Keychain;
+**Files:** Create: `crates/core/src/places.rs`, `places.sql`, `crates/wire/src/places.rs`. Modify: `crates/wire/src/window.rs` and `crates/core/src/backup_known.rs`: the kind of a backup's place is there twice today under the name `PlaceKind`; it stays once, in `wire`, as `BackupPlaceKind`. Test: `crates/core/tests/places.rs`. **Interfaces, produces:** tables `places(id, name, kind, address, made_at, ended_at)` and `saves(scope, scope_id, kind, place_id, also, locked, PRIMARY KEY(scope, scope_id, kind, place_id))`, with a unique index over `scope, scope_id, kind` where `also` is 0, so there is one main place and any number of others (`scope_id` is an empty text for "all" and never NULL, because SQLite takes two NULLs for different). To choose another main place is one step: the old row ends and the new one begins. **`locked` stands in `saves`, not at the place,** so backups and plain files can lie at the same one. Keys in the Keychain;
 ```rust
-pub enum PlaceKind { ThisMac, Folder, CloudApp(CloudApp), S3, WebDav, GitHub, Tool(i64), Rclone }      pub enum CloudApp { ICloud, GoogleDrive, Dropbox, OneDrive, Box }
-pub enum WorkKind { Files, Documents, Attachments, Conversations, Backups }                             // conversations: stage 12 says how long
+pub enum SavePlaceKind { ThisMac, Folder, CloudApp(CloudApp), S3, WebDav, GitHub, Rclone }      pub enum CloudApp { ICloud, GoogleDrive, Dropbox, OneDrive, Box }
+pub enum WorkKind { Files, Documents, Attachments, Conversations }                                      // conversations: stage 12 says how long
 pub enum SaveFor { All, Project(i64), Issue(String) }
 Store::where_to(&self, what: WorkKind, of: &SaveFor) -> Result<Target, CoreError>;                      // Target { main: Goes, also: Vec<Goes>, set_at: SaveFor }, Goes { place: Place, locked: bool }: the nearest one counts
 ```
@@ -285,7 +285,7 @@ Store::where_to(&self, what: WorkKind, of: &SaveFor) -> Result<Target, CoreError
 
 ### Task 11d: The kinds of places
 
-**Files:** Create: `crates/server/src/places/{cloud_app,s3,webdav,rclone}.rs`. Test: `crates/server/tests/places_kinds.rs`, with a stand-in for each. **One kind after the other,** each a pull request of its own: folders of cloud apps, S3 (with Task 11's client), WebDAV, GitHub (after stage 3), connected services (after the plan for tools), rclone last.
+**Files:** Create: `crates/server/src/places/{cloud_app,s3,webdav,rclone}.rs`. Test: `crates/server/tests/places_kinds.rs`, with a stand-in for each. **One kind after the other,** each a pull request of its own: folders of cloud apps, S3 (with Task 11's client), WebDAV, GitHub (after stage 3), rclone last.
 
 - [ ] **Step 1: Write the failing tests:** *cloud apps:* those that are on this Mac are found and offered, with the account's name if the folder has it, and none is asked to sign in; two accounts of one are two places; a file that is there by name only is seen as such and not fetched without need; what Task 10a found decides whether it says "In Google Drive" or "Handed to Google Drive", and whether "Only in the cloud" is there; the app isn't running: "Waiting for Google Drive". *S3:* the same tests against stand-ins for R2, Supabase, Backblaze and MinIO, and where a place gives no checksum, as Supabase, it is read back; the sentence "This key opens all storage of that project" at Supabase; what is free, how full it is if the place tells, and "Cloudflare can bill you above 10 GB" in sight when one adds it, with a press of its own that names what is paid for. *rclone:* found if it is there, else one sentence on how to get it; each file is one run without a shell; its standing service is never started; its own settings file is never read; for Google and iCloud the page offers the folder first and says why.
 - [ ] **Step 2: Run, implement, run.** Prices and free parts are looked up again that day, and stand in one table in the code with day and link. Each brings its walk. **Commit,** once for each: `git commit -m "server: save work to <the kind>"`

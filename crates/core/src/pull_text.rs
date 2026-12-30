@@ -636,7 +636,7 @@ fn end_of_link(text: &str) -> Option<usize> {
             let end = unescaped(inner, &['<', '>', '\n'])?;
             inner[end..].starts_with('>').then_some(end + 2)?
         }
-        None => bare_address(&text[at..])?,
+        None => nonlinear_wire::pasted::end_of_address(&text[at..], true)?,
     };
     at += gap(&text[at..]);
     let end = match text[at..].chars().next() {
@@ -670,23 +670,6 @@ fn unescaped(text: &str, signs: &[char]) -> Option<usize> {
         is_escaped = !is_escaped && c == '\\';
         is_it.then_some(at)
     })
-}
-
-/// How long an address is that ends with a space, or with a bracket that doesn't begin in it.
-fn bare_address(text: &str) -> Option<usize> {
-    let (mut depth, mut is_escaped) = (0, false);
-    for (at, c) in text.char_indices() {
-        let is_sign = !is_escaped;
-        is_escaped = is_sign && c == '\\';
-        match c {
-            _ if c == ' ' || c.is_ascii_control() => return (depth == 0).then_some(at),
-            '(' if is_sign => depth += 1,
-            ')' if is_sign && depth == 0 => return Some(at),
-            ')' if is_sign => depth -= 1,
-            _ => {}
-        }
-    }
-    None
 }
 
 /// Whether a line surely belongs to the words above it.

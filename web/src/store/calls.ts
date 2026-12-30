@@ -32,7 +32,9 @@ import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -53,6 +55,7 @@ import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 
@@ -72,6 +75,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only an agent's program asks this. */
   runs_on: RunsOn
   sign_on: string
+  /** Only the companion of `non run` says this: whether it is noted. */
+  runs_as: boolean
   sign_off: null
   next: NextItem[]
   list: IssueView[]
@@ -96,6 +101,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask_answered: AskView
   stuck: null
   create: string
+  create_many: string[]
   edit: number[]
   edit_issue: number[]
   relate: number[]
@@ -111,6 +117,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
+  add_team_like: MadeLike
   add_project: number
   add_status: number
   add_label_to_team: number
@@ -129,6 +136,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  set_waits_for_me: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -153,11 +161,13 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   rows: RowsPage
   basics: Basics
+  waiting_on_you: WaitingOnYou
   history: HistoryLine[]
   has_event: boolean
   changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
+  read_list: ListPreview[]
   time_spent: Spent
   as_text: string
   in_settings: InSettings
@@ -238,6 +248,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
+  runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
@@ -261,6 +272,7 @@ const kinds = {
   ask_answered: 'changes',
   stuck: 'changes',
   create: 'changes',
+  create_many: 'changes',
   edit: 'changes',
   edit_issue: 'changes',
   relate: 'changes',
@@ -275,6 +287,7 @@ const kinds = {
 
 const ownerKinds = {
   add_team: 'changes',
+  add_team_like: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   add_label_to_team: 'changes',
@@ -293,6 +306,7 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -316,11 +330,13 @@ const windowKinds = {
   },
   rows: 'looks',
   basics: 'looks',
+  waiting_on_you: 'looks',
   history: 'looks',
   has_event: 'looks',
   changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',
+  read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   in_settings: 'looks',

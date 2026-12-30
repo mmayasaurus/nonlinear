@@ -720,3 +720,24 @@ fn a_filing_keeps_its_answer_after_emptying_the_trash() {
     assert_eq!(again.1.unwrap(), filed);
     assert_eq!(counts(&b), before);
 }
+
+#[test]
+fn history_stops_offering_undo_after_a_restored_filing_changes() {
+    let b = Bench::quick();
+    let filed = b
+        .store
+        .file(&owner_ctx(), new_issue("Only"), false, &[])
+        .unwrap();
+    let back = undo(&b, filed.events[0]).unwrap();
+    let restored = undo(&b, back.events[0]).unwrap();
+    let event = restored.events[0];
+    assert!(lines_after(&b, event - 1)[0].can_undo);
+    b.store.comment(&owner_ctx(), &filed.id, "Later").unwrap();
+    assert!(undo(&b, event).is_err());
+    let history = lines_after(&b, event - 1);
+    assert!(!history[0].can_undo, "{:?}", history[0]);
+    assert_eq!(
+        history[0].why_not.as_deref(),
+        Some("To remove this issue, put it in the trash.")
+    );
+}

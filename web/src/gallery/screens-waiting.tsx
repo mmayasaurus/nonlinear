@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -178,14 +179,17 @@ function useMade(takes: Takes) {
 function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const hear = (event: Event) => {
       const what = (event as CustomEvent<string>).detail
-      if (what === 'away') made?.lose()
-      else if (what === 'fails') made?.store.fail(true)
-      else if (what === 'works') made?.store.fail(false)
-      else if (what === 'holds') made?.store.hold(true)
-      else if (what === 'answers') made?.store.hold(false)
-      else does[what]?.()
+      flushSync(() => {
+        if (what === 'away') made?.lose()
+        else if (what === 'fails') made?.store.fail(true)
+        else if (what === 'works') made?.store.fail(false)
+        else if (what === 'holds') made?.store.hold(true)
+        else if (what === 'answers') made?.store.hold(false)
+        else does[what]?.()
+      })
     }
     window.addEventListener('gallery-do', hear)
     return () => {
@@ -319,6 +323,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     <Waiting
       {...store}
       off={off}
+      summary={{ waiting: countWaiting(all, checks), waits_for_me: null, held_agents: 0 }}
       asks={all}
       checks={checks}
       count={countWaiting(all, checks)}
@@ -495,6 +500,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
     'second-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 11))
     },
+    'lines-above': () => {
+      setLines((all) => [...Array.from({ length: 15 }, (_, i) => news(500 + i, 'stuck', 21, 0, { by: 'agent-a', text: 'It stops again.' })), ...all])
+    },
     'claim-ends': () => {
       setClaimed(false)
     },
@@ -538,6 +546,10 @@ function MineNow() {
   useAgent({
     'mine-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 'TST-18'))
+    },
+    // Copies of the first one that the owner has, so they come above all others but that one.
+    'mine-above': () => {
+      setAll((before) => before.flatMap((row) => (row.id === 'TST-18' ? [...Array.from({ length: 15 }, (_, i) => ({ ...row, id: `NEW-${String(i)}` })), row] : [row])))
     },
   })
   return (

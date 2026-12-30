@@ -13,7 +13,7 @@ use crate::retired::owned_by_somebody_here;
 use crate::sizes::at_most;
 use crate::stuck::stuck_now;
 use crate::things::{Thing, begin};
-use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What};
+use crate::{Actor, CoreError, Ctx, Field, MadeLike, Ms, Store, Tx, What};
 
 const PREFIX_LIMIT: usize = 7;
 
@@ -77,16 +77,55 @@ pub(crate) struct Way {
 impl Store {
     /// Adds a team with its statuses and gives back its id. Owner only.
     pub fn add_team(&self, ctx: &Ctx, prefix: &str, name: &str) -> Result<i64, CoreError> {
-        // Checked here because a repeated request never reaches the change.
-        if ctx.actor != Actor::Owner {
-            return Err(CoreError::Forbidden(
-                "Only the owner can add a team.".into(),
-            ));
-        }
+        may_add_team(ctx)?;
         self.write(ctx, "add_team", &(prefix, name), |tx| {
-            insert_team(tx, prefix, name)
+            let id = insert_team(tx, prefix, name)?;
+            for (position, (status, kind, hidden)) in (0_i64..).zip(STATUSES) {
+                tx.conn.execute(
+                    "INSERT INTO statuses(team_id, name, kind, position, hidden)
+                     VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![id, status, kind, position, hidden],
+                )?;
+            }
+            Ok(id)
         })
     }
+
+    /// Begins a team with another team's settings. Owner only.
+    pub fn add_team_like(
+        &self,
+        ctx: &Ctx,
+        prefix: &str,
+        name: &str,
+        like: &str,
+    ) -> Result<MadeLike, CoreError> {
+        may_add_team(ctx)?;
+        self.write(ctx, "add_team_like", &(prefix, name, like), |tx| {
+            let source = team_id(tx.conn, like)?;
+            let team = insert_team(tx, prefix, name)?;
+            crate::team_settings::copy_settings(tx, source, team)?;
+            let mut took = vec!["Statuses".into()];
+            if crate::label_settings::copy_labels(tx, source, team)? > 0 {
+                took.push("Labels".into());
+            }
+            took.push("Proof rules".into());
+            Ok(MadeLike {
+                team,
+                took,
+                left: vec!["Repositories".into(), "People".into(), "Permissions".into()],
+            })
+        })
+    }
+}
+
+// Checked before the write because a repeated request never reaches the change.
+fn may_add_team(ctx: &Ctx) -> Result<(), CoreError> {
+    if ctx.actor != Actor::Owner {
+        return Err(CoreError::Forbidden(
+            "Only the owner can add a team.".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The id of the team with this prefix, in any capitals.
@@ -115,12 +154,12 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
 
 /// The one team that whoever asks can work in. With several nobody can tell
 /// which is meant, so this never guesses.
-pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
-    let crew = match tx.ctx.actor {
+pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
+    let crew = match actor {
         Actor::Crew(id) => Some(id),
         _ => None,
     };
-    let mut statement = tx.conn.prepare(
+    let mut statement = conn.prepare(
         "SELECT id, prefix FROM teams
          WHERE trashed_at IS NULL
            AND (EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = teams.id)
@@ -133,12 +172,12 @@ pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
     let why = match teams.as_slice() {
         [(only, _)] => return Ok(*only),
         [] => {
-            let any: bool = tx.conn.query_row(
+            let any: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)",
                 [],
                 |r| r.get(0),
             )?;
-            let had_one: bool = tx.conn.query_row(
+            let had_one: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL
                      AND emptied_at IS NULL)",
                 [],
@@ -413,13 +452,6 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
         params![prefix, name, PROOF_RULES, first_number(tx, &prefix)?],
     )?;
     let id = tx.conn.last_insert_rowid();
-    for (position, (status, kind, hidden)) in (0_i64..).zip(STATUSES) {
-        tx.conn.execute(
-            "INSERT INTO statuses(team_id, name, kind, position, hidden)
-             VALUES(?1, ?2, ?3, ?4, ?5)",
-            params![id, status, kind, position, hidden],
-        )?;
-    }
     tx.event(
         "team.add",
         None,
