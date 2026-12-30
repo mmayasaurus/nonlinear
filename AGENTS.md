@@ -188,12 +188,14 @@ cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_
 Before uploading, run the workspace clippy command above on your Mac. Every pull request runs the
 guards. One that isn't only plans and notes also runs the licenses, holes and web checks. The longer
 checks go by `scripts/what-changed.sh`. A file that it doesn't know runs all of them, so a new kind of
-file belongs in it. Clippy looks at `nonlinear-app` in `app`, and at everything else in the Linux part
-`rest`.
+file belongs in it. Clippy looks at `nonlinear-app` in `mac`, at its everyday form in `app`, and at
+everything else in the Linux part `rest`.
 
 Linux has seven Rust parts (`scripts/rust-part.sh`) and eight browser shards. Three jobs run on Macs.
 `mac` builds once for the Rust tests that go by the Mac and the tries in real windows. Either can run
-alone. `app` checks the finished app and `texts` measures how long the Mac's own letters hold a page up.
+alone. `app` checks the finished app, if a pull request changes how it is put together or what only a
+release build does; else that waits for the round on `main`. `texts` measures how long the Mac's own
+letters hold a page up.
 GitHub gives five Macs at a time for all pull requests together.
 
 `scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
@@ -206,8 +208,9 @@ they find gets its cause looked for.
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
 gets a full round on Macs every four hours, with workspace clippy and the whole Rust suite (`checks`),
 the whole browser suite (`e2e (1)`, `e2e (2)`), the finished app and its clippy checks (`app`), and just
-the real windows in `mac`. "Run workflow" at the workflow "CI" does that for any branch at once.
-A red round on `main` comes before everything else.
+the real windows in `mac`. It takes three Macs at most, so two are left for pull requests. "Run
+workflow" at the workflow "CI" does that for any branch at once. A red round on `main` comes before
+everything else.
 
 **A mend needs no test of its own, and neither does a new piece for each of its cases.** Write a new test
 only if the mistake could come back without anybody noticing, and no test that is there would catch it.
