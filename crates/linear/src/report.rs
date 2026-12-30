@@ -1,7 +1,7 @@
 //! Count the chosen lists again. Only source IDs count, even when two teams
 //! share a project or one history entry made several lines here.
 use crate::{
-    Error, Fetched, Kind, Linear, Odd, RawRead, Stop, Translated,
+    Error, Fetched, Hidden, Kind, Linear, Odd, RawRead, Stop, Translated,
     fetch::{WORKSPACE, marker, records, workspace_vars},
     queries::Query,
     translate::pages,
@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 #[derive(Debug, PartialEq, Eq)]
 pub struct Line {
     pub kind: Kind,
-    pub linear: u32,
+    /// None if any part of the list could not be counted.
+    pub linear: Option<u32>,
     pub fetched: u32,
     pub here: u32,
     pub kept_only: u32,
@@ -52,7 +53,7 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn of(row: &Value) -> Result<Self, Error> {
+    fn of(kind: Kind, row: &Value) -> Result<Self, Error> {
         let time = |key: &str| match &row[key] {
             Value::Null => Ok(None),
             Value::String(s) => s.parse().map(Some).map_err(|_| Error::Answer),
@@ -61,7 +62,11 @@ impl Stamp {
         Ok(Self {
             created: time("createdAt")?,
             updated: time("updatedAt")?,
-            trash: row["trashed"] == true,
+            // In history this flag describes what happened to the issue.
+            trash: matches!(
+                kind,
+                Kind::Issue | Kind::Project | Kind::Document | Kind::Initiative
+            ) && row["trashed"] == true,
             issue: row["issueId"].as_str().map(String::from),
         })
     }
@@ -94,7 +99,8 @@ impl Linear {
             let mut list = if let Some(page) = initial.take() {
                 page
             } else {
-                let mut data = self.ask(query, vars.clone(), &mut first, false, stop, &|_| {})?;
+                let (mut data, _) =
+                    self.ask(query, vars.clone(), &mut first, false, stop, &|_| {})?;
                 if query == Query::CountTemplates {
                     for (id, row) in records(&mut data[name])? {
                         visit(id, row)?;
@@ -126,11 +132,17 @@ impl Linear {
         }
     }
 
-    fn recount(&self, teams: &[String], stop: &Stop) -> Result<Counts, Error> {
+    fn recount(
+        &self,
+        teams: &[String],
+        stop: &Stop,
+        hidden: &mut Vec<Hidden>,
+        odd: &mut Vec<Odd>,
+    ) -> Result<Counts, Error> {
         let mut all = Counts::new();
         let mut labels = BTreeSet::new();
         for team in teams {
-            let data = self.ask(
+            let (data, _) = self.ask(
                 Query::CountTeam,
                 json!({"id":team}),
                 &mut 0,
@@ -145,7 +157,7 @@ impl Linear {
             let total = row["issueCount"].as_u64().ok_or(Error::Answer)?;
             all.entry(Kind::Team)
                 .or_default()
-                .insert(team.clone(), Stamp::of(row)?);
+                .insert(team.clone(), Stamp::of(Kind::Team, row)?);
             for (kind, query, name) in [
                 (Kind::State, Query::CountStates, "workflowStates"),
                 (Kind::Cycle, Query::CountCycles, "cycles"),
@@ -158,17 +170,18 @@ impl Linear {
                 (Kind::Project, Query::CountProjects, "projects"),
                 (Kind::Issue, Query::CountIssues, "issues"),
             ] {
-                let mut issues = BTreeSet::new();
-                self.count_list(
+                let mut issues = BTreeMap::new();
+                let result = self.count_list(
                     query,
                     name,
                     json!({"team":team}),
                     None,
                     stop,
                     |id, mut row| {
+                        let stamp = Stamp::of(kind, &row)?;
                         let children: &[_] = match kind {
                             Kind::Issue => {
-                                issues.insert(id.clone());
+                                issues.insert(id.clone(), stamp.trash);
                                 for label in row["labelIds"].as_array().ok_or(Error::Answer)? {
                                     labels.insert(label.as_str().ok_or(Error::Answer)?.to_owned());
                                 }
@@ -203,7 +216,7 @@ impl Linear {
                                 Some(row[field].take()),
                                 stop,
                                 |key, item| {
-                                    let mut stamp = Stamp::of(&item)?;
+                                    let mut stamp = Stamp::of(child, &item)?;
                                     if child == Kind::Comment {
                                         stamp.issue = Some(id.clone());
                                     }
@@ -212,13 +225,24 @@ impl Linear {
                                 },
                             )?;
                         }
-                        all.entry(kind).or_default().insert(id, Stamp::of(&row)?);
+                        all.entry(kind).or_default().insert(id, stamp);
                         Ok(())
                     },
-                )?;
+                );
+                if matches!(kind, Kind::Project | Kind::TeamMembership) {
+                    record_gap(result, hidden, kind, Some(team), None)?;
+                } else {
+                    result?;
+                }
                 if kind == Kind::Issue && issues.len() as u64 != total {
-                    // A number alone can't tell us which issue to name.
-                    return Err(Error::Answer);
+                    let active = issues.values().filter(|&&trashed| !trashed).count();
+                    if active as u64 != total {
+                        odd.push(Odd {
+                            kind, id: team.clone(), what: "Issue counts differ".into(),
+                            why: format!("Linear reports {total} issues. Its list has {active} without the trash and {} with it. Check the team in Linear.", issues.len()),
+                            count: 1, incomplete: true,
+                        });
+                    }
                 }
             }
         }
@@ -226,22 +250,34 @@ impl Linear {
         let listed = all.entry(Kind::Label).or_default();
         for id in labels {
             if let std::collections::btree_map::Entry::Vacant(entry) = listed.entry(id) {
-                let data = self.ask(
-                    Query::CountLabel,
-                    json!({"id":entry.key()}),
-                    &mut 0,
-                    false,
-                    stop,
-                    &|_| {},
-                )?;
-                if data["issueLabel"]["id"] != *entry.key() {
-                    return Err(Error::Answer);
+                let result = self
+                    .ask(
+                        Query::CountLabel,
+                        json!({"id":entry.key()}),
+                        &mut 0,
+                        false,
+                        stop,
+                        &|_| {},
+                    )
+                    .and_then(|(data, _)| {
+                        let label = &data["issueLabel"];
+                        if label["id"] != *entry.key() {
+                            return Err(Error::Answer);
+                        }
+                        Stamp::of(Kind::Label, label)
+                    });
+                match result {
+                    Ok(stamp) => {
+                        entry.insert(stamp);
+                    }
+                    Err(error) => {
+                        record_gap(Err(error), hidden, Kind::Label, None, Some(entry.key()))?
+                    }
                 }
-                entry.insert(Stamp::of(&data["issueLabel"])?);
             }
         }
         for &(kind, fetch, query, name) in WORKSPACE {
-            self.count_list(
+            let result = self.count_list(
                 query,
                 name,
                 workspace_vars(fetch, teams),
@@ -252,20 +288,47 @@ impl Linear {
                     all.entry(kind)
                         .or_default()
                         .entry(id)
-                        .or_insert(Stamp::of(&row)?);
+                        .or_insert(Stamp::of(kind, &row)?);
                     Ok(())
                 },
-            )?;
+            );
+            record_gap(result, hidden, kind, None, None)?;
         }
         Ok(all)
     }
 }
 
+// An optional list may be closed to this key. A failure of the whole
+// connection, the key itself or the server still stops the comparison.
+fn record_gap(
+    result: Result<(), Error>,
+    hidden: &mut Vec<Hidden>,
+    kind: Kind,
+    team: Option<&str>,
+    id: Option<&str>,
+) -> Result<(), Error> {
+    match result {
+        Err(reason) if reason.unreadable() && reason != Error::Server => {
+            hidden.push(Hidden {
+                kind,
+                team: team.map(String::from),
+                team_key: None,
+                id: id.map(String::from),
+                reason,
+            });
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 // Read the copy at one moment. People have their own source IDs, and history
 // uses the ID of the source entry, not the key of each line it produced.
-fn here(store: &Store) -> Result<BTreeMap<Kind, BTreeSet<String>>, Error> {
+type LocalIds = BTreeMap<Kind, BTreeSet<String>>;
+
+fn here(store: &Store) -> Result<(LocalIds, BTreeMap<String, u64>), Error> {
     store.read(|conn| {
-        let mut all = BTreeMap::<Kind, BTreeSet<String>>::new();
+        let mut all = LocalIds::new();
         let mut statement = conn.prepare(
             "SELECT kind,theirs FROM imported_ids WHERE source=?1 AND CASE kind
                 WHEN 'team' THEN EXISTS(SELECT 1 FROM teams WHERE id=ours AND emptied_at IS NULL)
@@ -308,7 +371,16 @@ fn here(store: &Store) -> Result<BTreeMap<Kind, BTreeSet<String>>, Error> {
             };
             all.entry(kind).or_default().insert(key);
         }
-        Ok(all)
+        // A file in the trash is still here. Its mapping outlives even emptying.
+        let mut statement = conn.prepare(
+            "SELECT m.theirs, v.size FROM imported_ids m JOIN attachments a ON a.id=m.ours
+             JOIN attachment_versions v ON v.attachment_id=a.id
+             WHERE m.source=?1 AND m.kind='file' AND a.emptied_at IS NULL
+               AND v.version=(SELECT max(version) FROM attachment_versions WHERE attachment_id=a.id)"
+        )?;
+        let files = statement.query_map([LINEAR], |r| Ok((r.get(0)?,r.get::<_,i64>(1)?.unsigned_abs())))?
+            .collect::<Result<_, _>>()?;
+        Ok((all, files))
     }).map_err(|_| Error::Save)
 }
 
@@ -338,13 +410,37 @@ pub fn compare(
     stop: &Stop,
 ) -> Result<Report, Error> {
     let start = Instant::now();
-    let mut current = linear.recount(&fetched.teams, stop)?;
-    let mut local = here(store)?;
     let mut report = Report {
         odd: translated.odd.clone(),
         ..Report::default()
     };
-    for hidden in &fetched.hidden {
+    let mut gaps = Vec::new();
+    let mut current = linear.recount(&fetched.teams, stop, &mut gaps, &mut report.odd)?;
+    let (mut local, files) = here(store)?;
+    let mut uncounted = BTreeSet::new();
+    for gap in &gaps {
+        uncounted.insert(gap.kind);
+        if gap.kind == Kind::Project {
+            uncounted.extend([Kind::ProjectLink, Kind::ProjectRelation]);
+        }
+    }
+    // Issue comments were counted even if the separate shared list was closed.
+    let mut counted_issues = BTreeSet::new();
+    if uncounted.contains(&Kind::Comment)
+        && let Some(issues) = current.get(&Kind::Issue)
+    {
+        counted_issues.extend(issues.keys().cloned());
+    }
+    let mut seen = BTreeSet::new();
+    for (hidden, what) in gaps.iter().map(|h| (h, "Could not count")).chain(
+        fetched
+            .hidden
+            .iter()
+            .map(|h| (h, "Could not read during the copy")),
+    ) {
+        if !seen.insert((hidden.kind, &hidden.team, &hidden.id)) {
+            continue;
+        }
         report.odd.push(Odd {
             kind: hidden.kind,
             id: hidden
@@ -352,9 +448,10 @@ pub fn compare(
                 .clone()
                 .or_else(|| hidden.team.clone())
                 .unwrap_or_default(),
-            what: "Could not read during the copy".into(),
+            what: what.into(),
             why: hidden.to_string(),
             count: 1,
+            incomplete: true,
         });
     }
     for &kind in Kind::ALL {
@@ -365,7 +462,7 @@ pub fn compare(
         let mut made = local.remove(&kind).unwrap_or_default();
         let mut line = Line {
             kind,
-            linear: 0,
+            linear: (!uncounted.contains(&kind)).then_some(0),
             fetched: 0,
             here: 0,
             kept_only: 0,
@@ -373,8 +470,8 @@ pub fn compare(
         for stamp in now.values() {
             if stamp.trash {
                 *report.trash.entry(kind).or_default() += 1;
-            } else {
-                line.linear += 1;
+            } else if let Some(total) = &mut line.linear {
+                *total += 1;
             }
         }
         // A group is shown on its labels. There is no group row in the copy.
@@ -393,10 +490,19 @@ pub fn compare(
         pages(raw, kind, |rows| {
             stop.check()?;
             for (id, row) in rows {
-                let old = Stamp::of(&row)?;
+                let old = Stamp::of(kind, &row)?;
                 let live = now.remove(&id);
                 let changed = match live {
-                    None => Some("No longer listed"),
+                    // A gap in the recount is no evidence of removal.
+                    None if line.linear.is_some()
+                        || (kind == Kind::Comment
+                            && old
+                                .issue
+                                .as_ref()
+                                .is_some_and(|i| counted_issues.contains(i))) =>
+                    {
+                        Some("No longer listed")
+                    }
                     Some(ref stamp) if *stamp != old || stamp.since(fetched.started_ms) => {
                         Some("Changed")
                     }
@@ -421,7 +527,7 @@ pub fn compare(
                             && translated.kept_only.contains_key(&kind)))
                 {
                     line.kept_only += 1;
-                } else if changed.is_none() {
+                } else if live.as_ref().is_some_and(|stamp| !stamp.trash) {
                     report.missing.push(Missing {
                         kind,
                         name: name(kind, &id, &row, &old),
@@ -459,10 +565,9 @@ pub fn compare(
     }
     for (id, name) in &translated.uploads {
         stop.check()?;
-        if let Some(n) = store.ours(LINEAR, "file", id, 0).map_err(|_| Error::Save)? {
-            let file = store.attached_file(n, None).map_err(|_| Error::Save)?;
+        if let Some(size) = files.get(id) {
             report.files.0 += 1;
-            report.files.1 += file.size;
+            report.files.1 += size;
         } else {
             report.missing.push(Missing {
                 kind: Kind::File,
@@ -488,16 +593,60 @@ pub fn compare(
 }
 
 impl Report {
+    pub fn all_there(&self) -> bool {
+        !self.lines.is_empty()
+            && self.missing.is_empty()
+            && self.changed_meanwhile.is_empty()
+            && !self.odd.iter().any(|note| note.incomplete)
+            && self.lines.iter().all(|line| {
+                line.linear == Some(line.fetched)
+                    && line.here.checked_add(line.kept_only) == Some(line.fetched)
+            })
+    }
+
     pub fn markdown(&self) -> String {
         // Keep names and IDs on one line, even when a name contains Markdown.
         let plain = |s: &str| nonlinear_wire::stripped(s, true);
-        let mut out = String::from(
-            "# Practice copy\n\n| Records | Linear | Fetched | Here | Kept only |\n| --- | ---: | ---: | ---: | ---: |\n",
-        );
+        let span = |s: &str| {
+            let text = plain(s);
+            if text.is_empty() {
+                String::new()
+            } else {
+                format!(" `{text}`")
+            }
+        };
+        let mut out = String::from("# Practice copy\n\n");
+        if self.all_there() {
+            out.push_str("Everything arrived.");
+        } else {
+            let unknown = self
+                .lines
+                .iter()
+                .filter(|line| line.linear.is_none())
+                .count();
+            match self.missing.len() {
+                0 => {}
+                1 => out.push_str("1 item is missing. "),
+                n => out.push_str(&format!("{n} items are missing. ")),
+            }
+            match unknown {
+                0 if self.missing.is_empty() => out.push_str("The copy could not be verified. "),
+                0 => {}
+                1 => out.push_str("1 kind of record could not be counted. "),
+                n => out.push_str(&format!("{n} kinds of records could not be counted. ")),
+            }
+            out.push_str("Check the details below.");
+        }
+        out.push_str("\n\n| Records | Linear | Fetched | Here | Kept only |\n| --- | ---: | ---: | ---: | ---: |\n");
         for line in &self.lines {
             out.push_str(&format!(
                 "| {} | {} | {} | {} | {} |\n",
-                line.kind, line.linear, line.fetched, line.here, line.kept_only
+                line.kind,
+                line.linear
+                    .map_or_else(|| "Not counted".into(), |n| n.to_string()),
+                line.fetched,
+                line.here,
+                line.kept_only
             ));
         }
         out.push_str(&format!(
@@ -512,19 +661,14 @@ impl Report {
                 "\nCounted separately in Linear's trash — {kind} ({count}).\n"
             ));
         }
-        out.push_str(&format!("\n## Missing ({})\n\n", self.missing.len()));
+        if !self.missing.is_empty() {
+            out.push_str(&format!("\n## Missing ({})\n\n", self.missing.len()));
+        }
         for m in &self.missing {
-            let name = if m.name == m.id {
-                String::new()
-            } else {
-                format!(" `{}`", plain(&m.name))
-            };
-            out.push_str(&format!(
-                "- {} `{}`{name} — `{}`\n",
-                m.kind,
-                plain(&m.id),
-                plain(&m.why)
-            ));
+            let id = span(&m.id);
+            let name = span(&m.name);
+            let name = if name == id { "" } else { &name };
+            out.push_str(&format!("- {}{id}{name} —{}\n", m.kind, span(&m.why)));
         }
         if !self.changed_meanwhile.is_empty() {
             out.push_str(
@@ -538,12 +682,12 @@ impl Report {
             out.push_str("\n## Things to check\n\n");
             for note in &self.odd {
                 out.push_str(&format!(
-                    "- {} `{}` — `{}` ({}) — `{}`\n",
+                    "- {}{} —{} ({}) —{}\n",
                     note.kind,
-                    plain(&note.id),
-                    plain(&note.what),
+                    span(&note.id),
+                    span(&note.what),
                     note.count,
-                    plain(&note.why)
+                    span(&note.why)
                 ));
             }
         }

@@ -249,11 +249,12 @@ impl Links {
                         path
                     }
                 } else {
-                    report.note(
+                    report.record_note(
                         kind,
                         id,
                         "file",
                         "The file is missing. Check its link in the original text.",
+                        true,
                     );
                     if link.whole.is_empty() {
                         continue;

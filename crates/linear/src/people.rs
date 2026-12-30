@@ -67,11 +67,12 @@ impl People {
         report: &mut Translated,
     ) {
         let name = shown(row, "displayName").unwrap_or_else(|| {
-            report.note(
+            report.record_note(
                 kind,
                 id,
                 "name",
                 "The name is missing. Check the original record.",
+                true,
             );
             "Unknown person"
         });
@@ -105,7 +106,7 @@ impl People {
     fn other(&mut self, prefix: &str, id: &str, report: &mut Translated) -> By {
         let key = format!("{prefix}:{id}");
         if !self.names.contains_key(&key) {
-            report.note(
+            report.record_note(
                 if prefix == "user" {
                     Kind::User
                 } else {
@@ -114,6 +115,7 @@ impl People {
                 id,
                 "name",
                 "The person was not in the list. Check the original record.",
+                true,
             );
         }
         self.add(key, "Unknown person")
@@ -150,11 +152,12 @@ impl People {
         {
             return self.user(user, report);
         }
-        report.note(
+        report.record_note(
             kind,
             id,
             "author",
             "The author is missing. Check the original record.",
+            true,
         );
         self.add("unknown".into(), "Unknown author")
     }

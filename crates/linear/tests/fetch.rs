@@ -868,13 +868,20 @@ fn a_missing_label_is_named_and_the_issue_is_kept() {
                 }
                 return w.answer(r);
             }
-            if r.name == "Label" && code == "null" {
+            if matches!(r.name.as_str(), "Label" | "CountLabel") && code == "null" {
                 return Reply::json(200, json!({"data":{"issueLabel":null}}));
             }
-            if r.name == "Label" && code != "absent" {
+            if matches!(r.name.as_str(), "Label" | "CountLabel")
+                && !matches!(code, "absent" | "once")
+            {
                 return Reply::error(if code == "FORBIDDEN" { 403 } else { 400 }, code);
             }
-            w.answer(r)
+            let answer = w.answer(r);
+            if r.name == "CountTeam" {
+                // On a second count only the team's own total differs.
+                w.data["teams"][0]["issueCount"] = json!(2);
+            }
+            answer
         })
         .unwrap();
         let raw = Memory::default();
@@ -884,6 +891,42 @@ fn a_missing_label_is_named_and_the_issue_is_kept() {
         assert_eq!(result.hidden[0].kind, Kind::Label);
         assert_eq!(result.hidden[0].id.as_deref(), Some("far"));
         let resumed = copy(&server.linear(), &raw).unwrap();
+        {
+            let b = nonlinear_core::testing::Bench::empty();
+            let translated =
+                nonlinear_linear::translate(&raw, &Default::default(), &b.store, &|_| {}).unwrap();
+            let compare = || {
+                nonlinear_linear::report::compare(
+                    &server.linear(),
+                    &raw,
+                    &b.store,
+                    &resumed,
+                    &translated,
+                    &Stop::default(),
+                )
+                .unwrap()
+            };
+            let report = compare();
+            let counted = code == "once";
+            if counted {
+                let mismatch = compare();
+                assert_eq!(mismatch.lines, report.lines);
+                assert!(mismatch.missing.is_empty());
+                assert!(!mismatch.all_there());
+            }
+            assert_eq!(report.all_there(), counted, "{}", report.markdown());
+            assert_eq!(report.markdown().contains("Everything arrived."), counted);
+            let labels = report.lines.iter().find(|l| l.kind == Kind::Label).unwrap();
+            assert_eq!(labels.linear.is_some(), counted);
+            assert_eq!(
+                report
+                    .odd
+                    .iter()
+                    .filter(|o| o.kind == Kind::Label && o.id == "far" && o.incomplete)
+                    .count(),
+                usize::from(!counted)
+            );
+        }
         if code == "once" {
             assert!(resumed.hidden.is_empty());
             assert!(

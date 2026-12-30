@@ -66,6 +66,8 @@ pub struct Odd {
     pub what: String,
     pub why: String,
     pub count: u32,
+    /// This note prevents saying that everything arrived.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -82,8 +84,22 @@ pub struct Translated {
 
 impl Translated {
     pub(crate) fn note(&mut self, kind: Kind, id: &str, what: &str, why: &str) {
+        self.record_note(kind, id, what, why, false);
+    }
+
+    pub(crate) fn record_note(
+        &mut self,
+        kind: Kind,
+        id: &str,
+        what: &str,
+        why: &str,
+        incomplete: bool,
+    ) {
         if let Some(old) = self.odd.iter_mut().find(|o| {
-            o.kind == kind && o.what == what && (!what.starts_with("refused ") || o.why == why)
+            o.incomplete == incomplete
+                && o.kind == kind
+                && o.what == what
+                && (!incomplete || o.why == why)
         }) {
             old.count = old.count.saturating_add(1);
         } else {
@@ -93,6 +109,7 @@ impl Translated {
                 what: what.into(),
                 why: why.into(),
                 count: 1,
+                incomplete,
             });
         }
     }
@@ -255,7 +272,8 @@ impl Copy<'_> {
             } else {
                 note.kind
             };
-            self.report.note(source, id, &what, &note.why);
+            self.report
+                .record_note(source, id, &what, &note.why, note.left_out);
             if refused && !synthetic {
                 self.report
                     .refused
@@ -415,12 +433,16 @@ pub fn translate_with_files(
             copy.links.issues.insert(id.clone(), name);
             true
         } else {
-            copy.report.kept(
-                Kind::Issue,
-                id,
-                "number",
-                "The number is missing or the team was not copied. Check the original issue.",
-            );
+            let why = if *number == 0 {
+                "The issue needs a valid number. Check it in Linear."
+            } else {
+                "The team was not copied. Check its name and prefix."
+            };
+            copy.report
+                .refused
+                .insert((Kind::Issue, id.clone()), why.into());
+            copy.report
+                .record_note(Kind::Issue, id, "number", why, true);
             false
         }
     });
@@ -573,6 +595,7 @@ pub fn translate_with_files(
                 .into(),
                 why,
                 count: u32::try_from(ids.len()).unwrap_or(u32::MAX),
+                incomplete: true,
             });
         }
     }
@@ -727,7 +750,6 @@ impl Copy<'_> {
             Ok(())
         })?;
         let mut batch = Batch::default();
-        let mut shown = BTreeSet::new();
         let count = pages(raw, kind, |rows| {
             for (id, v) in rows {
                 self.report
@@ -738,11 +760,12 @@ impl Copy<'_> {
                 let parent = reference(&v, "parent");
                 let group = parent.and_then(|p| groups.get(p));
                 if parent.is_some() && group.is_none() {
-                    self.report.note(
+                    self.report.record_note(
                         kind,
                         &id,
                         "parent",
                         "The label group is missing. The label stands on its own.",
+                        true,
                     );
                 }
                 let mut teams = BTreeSet::new();
@@ -775,9 +798,6 @@ impl Copy<'_> {
                     continue;
                 }
                 let name = word(&v, "name");
-                if let Some(parent) = parent {
-                    shown.insert(parent.to_owned());
-                }
                 self.labels
                     .insert(id.clone(), (parent.unwrap_or_default().into(), name.into()));
                 for team in teams {
@@ -796,6 +816,9 @@ impl Copy<'_> {
             }
             Ok(())
         })?;
+        // Only labels accepted by the core can show their group.
+        self.save(kind, &mut batch)?;
+        let shown: BTreeSet<_> = self.labels.values().map(|(group, _)| group).collect();
         for id in groups.keys() {
             if !shown.contains(id) {
                 self.report.kept(
@@ -806,7 +829,6 @@ impl Copy<'_> {
                 );
             }
         }
-        self.save(kind, &mut batch)?;
         Ok(count)
     }
 
@@ -816,11 +838,12 @@ impl Copy<'_> {
                 if self.labels.contains_key(label) {
                     Some(label.into())
                 } else {
-                    self.report.note(
+                    self.report.record_note(
                         kind,
                         id,
                         "labelIds",
                         "A label was not copied. Check the labels in the original record.",
+                        true,
                     );
                     None
                 }
@@ -974,11 +997,12 @@ impl Copy<'_> {
             {
                 Some(p.into())
             } else {
-                self.report.note(
+                self.report.record_note(
                     kind,
                     id,
                     "project",
                     "The project was not copied for this team. Check the original issue.",
+                    true,
                 );
                 None
             }
@@ -1472,11 +1496,12 @@ impl Copy<'_> {
                     {
                         self.people.name(who)
                     } else {
-                        self.report.note(
+                        self.report.record_note(
                             kind,
                             &id,
                             "parentId",
                             "The earlier comment is missing. Check the original thread.",
+                            true,
                         );
                         "an earlier comment"
                     };

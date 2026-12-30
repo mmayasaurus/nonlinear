@@ -61,7 +61,7 @@ impl std::fmt::Display for Hidden {
 
 impl Error {
     // A bad page can affect just one list. Never hide a failure to save or connect.
-    fn unreadable(&self) -> bool {
+    pub(crate) fn unreadable(&self) -> bool {
         matches!(
             self,
             Self::Hidden
@@ -117,6 +117,7 @@ pub(crate) fn marker(list: &Value, seen: &mut BTreeSet<String>) -> Result<Mark, 
 impl Linear {
     pub fn who(&self, stop: &Stop) -> Result<Who, Error> {
         self.account(stop, &|_| {}, &mut |_| Ok(()))
+            .map(|(who, _)| who)
     }
 
     fn account(
@@ -124,13 +125,14 @@ impl Linear {
         stop: &Stop,
         tell: &dyn Fn(Progress),
         keep: &mut dyn FnMut(Value) -> Result<(), Error>,
-    ) -> Result<Who, Error> {
+    ) -> Result<(Who, u64), Error> {
+        let mut started_ms = self.now_ms();
         let mut teams = Vec::new();
         let mut after = None::<String>;
         let mut seen = BTreeSet::new();
         let mut first = Query::Who.size();
         loop {
-            let mut data = self.ask(
+            let (mut data, date) = self.ask(
                 Query::Who,
                 json!({"after":after}),
                 &mut first,
@@ -144,6 +146,10 @@ impl Linear {
                     })
                 },
             )?;
+            // Use the clock that dates the records, from the first page only.
+            if after.is_none() {
+                started_ms = date.unwrap_or(started_ms);
+            }
             let list = &mut data["teams"];
             let mark = marker(list, &mut seen)?;
             for (id, team) in records(&mut list["nodes"])? {
@@ -156,13 +162,16 @@ impl Linear {
                 keep(team)?;
             }
             if mark.done {
-                return Ok(Who {
-                    url_key: text(&data["organization"]["urlKey"])?,
-                    email: data["viewer"]["email"].as_str().map(String::from),
-                    id: text(&data["viewer"]["id"])?,
-                    name: text(&data["viewer"]["name"])?,
-                    teams,
-                });
+                return Ok((
+                    Who {
+                        url_key: text(&data["organization"]["urlKey"])?,
+                        email: data["viewer"]["email"].as_str().map(String::from),
+                        id: text(&data["viewer"]["id"])?,
+                        name: text(&data["viewer"]["name"])?,
+                        teams,
+                    },
+                    started_ms,
+                ));
             }
             after = mark.cursor;
         }
@@ -179,9 +188,8 @@ impl Linear {
         if teams.is_empty() {
             return Err(Error::Team);
         }
-        let started_ms = self.now_ms();
         let mut selected = BTreeMap::new();
-        let account = self
+        let (account, started_ms) = self
             .account(stop, tell, &mut |team| {
                 let id = text(&team["id"])?;
                 if teams.contains(&id) {
@@ -393,6 +401,7 @@ impl Run<'_> {
                     waits_until: Some(until),
                 })
             })
+            .map(|(data, _)| data)
     }
 
     fn start(&self, kind: Kind, of: Option<&str>) -> Mark {

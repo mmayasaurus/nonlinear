@@ -17,7 +17,7 @@ query CountSharedComments($first: Int!, $after: String, $teams: [ID!]!) {
         { release: { pipeline: { teams: { some: { id: { in: $teams } } } } } }
       ] } } }
   ] }) {
-    nodes { id createdAt updatedAt }
+    nodes { id createdAt updatedAt issueId }
     pageInfo { hasNextPage endCursor }
   }
 }

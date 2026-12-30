@@ -158,7 +158,7 @@ impl Linear {
         saved: bool,
         stop: &Stop,
         waiting: &dyn Fn(u64),
-    ) -> Result<Value, Error> {
+    ) -> Result<(Value, Option<u64>), Error> {
         let mut limited = false;
         let mut reconnected = false;
         let mut server_retries = 0;
@@ -224,7 +224,7 @@ impl Linear {
                 .get("errors")
                 .is_some_and(|e| !e.is_null() && !e.as_array().is_some_and(Vec::is_empty));
             if status == 200 && !refused && body["data"].is_object() {
-                return Ok(body["data"].take());
+                return Ok((body["data"].take(), headers.get("date").and_then(date_ms)));
             }
             // There is no documented code for a query that costs too much.
             // A partial answer is never a page, even if some nodes look whole.
@@ -307,12 +307,13 @@ fn worker<T: Send + 'static>(
     }
 }
 
+fn date_ms(v: &ureq::http::HeaderValue) -> Option<u64> {
+    let date = httpdate::parse_http_date(v.to_str().ok()?).ok()?;
+    Some(date.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
 fn delay(headers: &HeaderMap, now_ms: u64) -> u64 {
     let number = |v: &ureq::http::HeaderValue| v.to_str().ok()?.parse::<u64>().ok();
-    let date_ms = |v: &ureq::http::HeaderValue| {
-        let date = httpdate::parse_http_date(v.to_str().ok()?).ok()?;
-        Some(date.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
-    };
     let now_ms = headers.get("date").and_then(date_ms).unwrap_or(now_ms);
     let until = |reset: u64| reset.saturating_sub(now_ms).div_ceil(1000);
     if let Some(wait) = headers
