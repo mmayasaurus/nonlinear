@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [display, group, sort, order, finished, cards, rows, waiting]
 files: [web/src/screens/issues/display.tsx, web/src/screens/issues/view.ts, web/src/screens/issues/kept-view.ts]
 gallery: [issues, issues?layout=board]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 6e01e3f69f
 tried: not yet
 ---
 You can choose how issues are grouped and ordered, whether finished work appears, and which details show on each card or row. Each team and each project keeps its own display settings.
