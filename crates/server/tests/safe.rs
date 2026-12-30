@@ -15,12 +15,12 @@ const WORD: &str = "SELECT value FROM settings WHERE key = 'safe.word'";
 #[tokio::test]
 async fn a_folder_for_tests_keeps_its_keys_in_memory() {
     let s = Server::new();
-    let safe = safe_for(&s.store, &s.lines.log()).unwrap();
+    let safe = safe_for(&s.store, &s.lines.log());
     assert_eq!(format!("{safe:?}"), "InMemory");
     safe.put("a", &Secret::new(b"one".to_vec())).unwrap();
     assert_eq!(safe.get("a").ok().flatten().unwrap().open(), b"one");
     // Each one that is made is empty: nothing was kept anywhere.
-    let another = safe_for(&s.store, &s.lines.log()).unwrap();
+    let another = safe_for(&s.store, &s.lines.log());
     assert!(another.get("a").is_ok_and(|found| found.is_none()));
 }
 
@@ -76,7 +76,7 @@ async fn a_key_is_in_no_log_error_file_or_debug_print() {
     let marker = "a-key-that-nobody-has-7c1f";
     let name = "the-name-of-that-key";
     let s = Server::new();
-    let safe = safe_for(&s.store, &s.lines.log()).unwrap();
+    let safe = safe_for(&s.store, &s.lines.log());
     // Before anything is put in: a real one would keep it in the owner's Keychain.
     assert_eq!(format!("{safe:?}"), "InMemory");
     safe.put(name, &Secret::new(marker.into())).unwrap();

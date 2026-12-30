@@ -16,18 +16,16 @@ use std::env;
 use std::fmt;
 use std::path::Path;
 #[cfg(any(target_os = "macos", test))]
-use std::sync::Condvar;
-#[cfg(target_os = "macos")]
-use std::sync::OnceLock;
-#[cfg(any(target_os = "macos", test))]
 use std::sync::mpsc::{TryRecvError, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+#[cfg(any(target_os = "macos", test))]
+use std::sync::{Condvar, OnceLock, Weak};
 #[cfg(any(target_os = "macos", test))]
 use std::thread;
 #[cfg(any(target_os = "macos", test))]
 use std::time::{Duration, Instant};
 
-use nonlinear_core::{CoreError, Store};
+use nonlinear_core::Store;
 #[cfg(target_os = "macos")]
 use security_framework::passwords::{
     PasswordOptions, delete_generic_password_options, generic_password,
@@ -87,19 +85,16 @@ pub trait Safe: fmt::Debug + Send + Sync {
 /// `HOME` is the account's own: whoever tries out a finished app gives it another one.
 ///
 /// `Safe` has no way yet to tell the first page that takes a key whether it stays only in memory.
-pub fn safe_for(store: &Store, log: &Log) -> Result<Arc<dyn Safe>, CoreError> {
+pub fn safe_for(store: &Arc<Store>, log: &Log) -> Arc<dyn Safe> {
     #[cfg(target_os = "macos")]
-    {
-        let word = || store.word_for_names();
-        if let Some(keychain) = real(store.is_everyday(), log, word)? {
-            return Ok(Arc::new(keychain));
-        }
+    if let Some(keychain) = real(store.is_everyday(), log, store) {
+        return Arc::new(keychain);
     }
     #[cfg(not(target_os = "macos"))]
     if store.is_everyday() {
         note_no_keychain(log, at_home());
     }
-    Ok(Arc::new(InMemory::default()))
+    Arc::new(InMemory::default())
 }
 
 /// Logs honestly when an everyday folder cannot keep keys in a Keychain.
@@ -115,34 +110,31 @@ fn note_no_keychain(log: &Log, home: Result<(), &'static str>) {
 
 /// The real one, and only for the owner's own data in the owner's own home.
 #[cfg(any(target_os = "macos", test))]
-fn real(
-    is_everyday: bool,
-    log: &Log,
-    word: impl FnOnce() -> Result<String, CoreError>,
-) -> Result<Option<Keychain>, CoreError> {
+fn real(is_everyday: bool, log: &Log, store: &Arc<Store>) -> Option<Keychain> {
     if !is_everyday {
-        return Ok(None);
+        return None;
     }
     if let Err(why) = at_home() {
         note_no_keychain(log, Err(why));
-        return Ok(None);
+        return None;
     }
     #[cfg(target_os = "macos")]
     {
         // A call can still be waiting for the owner after its safe is gone.
         static TURN: OnceLock<Arc<Turn>> = OnceLock::new();
-        Ok(Some(Keychain {
-            word: word()?,
+        Some(Keychain {
+            store: Arc::downgrade(store),
+            word: OnceLock::new(),
             items: Arc::new(Mac),
             turn: Arc::clone(TURN.get_or_init(Arc::default)),
             patience: PATIENCE,
-        }))
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = word;
+        let _ = store;
         note_no_keychain(log, Ok(()));
-        Ok(None)
+        None
     }
 }
 
@@ -212,8 +204,10 @@ impl Secret {
 }
 
 /// Why a key couldn't be kept, read or taken away. Has neither the key nor its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoSafe {
+    /// The database couldn't supply the word for names.
+    Database(String),
     /// The owner said no, or gave a wrong password.
     Refused,
     CantAsk,
@@ -234,6 +228,7 @@ pub enum NoSafe {
 impl fmt::Display for NoSafe {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
+            NoSafe::Database(words) => words,
             NoSafe::Refused => {
                 "The Mac's Keychain didn't let Nonlinear in, because somebody said no or the \
                  password was wrong. Try again, and choose \"Always Allow\" when the Mac asks."
@@ -308,7 +303,8 @@ fn why(code: OSStatus) -> NoSafe {
 #[cfg(any(target_os = "macos", test))]
 struct Keychain {
     /// Each name begins with it. So another data folder, which has another one, finds nothing.
-    word: String,
+    word: OnceLock<String>,
+    store: Weak<Store>,
     items: Arc<dyn Safe>,
     turn: Arc<Turn>,
     patience: Duration,
@@ -354,11 +350,44 @@ impl Drop for Done {
 
 #[cfg(any(target_os = "macos", test))]
 impl Keychain {
+    fn store(&self) -> Result<Arc<Store>, NoSafe> {
+        self.store
+            .upgrade()
+            .ok_or_else(|| NoSafe::Database(nonlinear_core::CoreError::Stopping.to_string()))
+    }
+
+    // At startup even a single write can hide the loss of the database log.
+    // Only a put needs to make a missing word. Never remember a failed lookup.
+    fn has_word(&self) -> Result<bool, NoSafe> {
+        if self.word.get().is_some() {
+            return Ok(true);
+        }
+        let Some(word) = self
+            .store()?
+            .known_word_for_names()
+            .map_err(|e| NoSafe::Database(e.to_string()))?
+        else {
+            return Ok(false);
+        };
+        self.word.get_or_init(|| word);
+        Ok(true)
+    }
+
     fn ask<T: Send + 'static>(
         &self,
         name: &str,
         call: impl FnOnce(&dyn Safe, &str) -> Result<T, NoSafe> + Send + 'static,
     ) -> Result<T, NoSafe> {
+        let word = match self.word.get() {
+            Some(word) => word,
+            None => {
+                let word = self
+                    .store()?
+                    .word_for_names()
+                    .map_err(|e| NoSafe::Database(e.to_string()))?;
+                self.word.get_or_init(|| word)
+            }
+        };
         let until = Instant::now() + self.patience;
         let left = || until.saturating_duration_since(Instant::now());
         let turn = &self.turn;
@@ -378,7 +407,7 @@ impl Keychain {
         drop(line);
 
         let (say, said) = channel();
-        let (items, name) = (Arc::clone(&self.items), format!("{}.{name}", self.word));
+        let (items, name) = (Arc::clone(&self.items), format!("{word}.{name}"));
         let done = Done(Arc::clone(&self.turn));
         // If there is no thread, `done` goes with what it was to do.
         thread::Builder::new()
@@ -412,6 +441,9 @@ impl Keychain {
 #[cfg(any(target_os = "macos", test))]
 impl Safe for Keychain {
     fn get(&self, name: &str) -> Result<Option<Secret>, NoSafe> {
+        if !self.has_word()? {
+            return Ok(None);
+        }
         self.ask(name, |items, name| items.get(name))
     }
 
@@ -421,6 +453,9 @@ impl Safe for Keychain {
     }
 
     fn take_away(&self, name: &str) -> Result<(), NoSafe> {
+        if !self.has_word()? {
+            return Ok(());
+        }
         self.ask(name, |items, name| items.take_away(name))
     }
 }

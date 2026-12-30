@@ -1104,6 +1104,7 @@ fn from_the_press_to_the_stop_nonlinear_takes_no_changes() {
         "an agent's claim",
     );
     is_told_to_wait(p.store.add_team(&owner_ctx(), "NEW", "New"), "the owner");
+    is_told_to_wait(p.store.make_linear_key_name(), "a new name for a key");
     is_told_to_wait(
         p.store.save_blob(&owner_ctx(), &b"a file"[..]),
         "a file that is sent",
@@ -3779,6 +3780,12 @@ fn the_choice_and_the_exchange_both_skip_names_used_before() {
 
 #[test]
 fn going_back_to_before_the_word_for_keys_keeps_the_current_word() {
+    let mut p = place();
+    let usual = p.store.back_up().unwrap();
+    let name = p.store.make_linear_key_name().unwrap();
+    goes_back(&mut p, &usual);
+    assert_eq!(p.store.linear_key_name().unwrap(), Some(name));
+
     let mut p = place();
     p.store
         .write(&owner_ctx(), "seed", &(), |tx| {

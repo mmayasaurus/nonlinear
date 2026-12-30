@@ -216,23 +216,30 @@ impl<'a> Tx<'a> {
 
 /// A backup can predate the word. Never guess a replacement for a damaged one.
 pub(crate) fn word_in(conn: &Connection) -> Result<Option<String>, CoreError> {
-    key_word(conn, "safe.word", "", 32)
+    key_word(
+        conn,
+        "SELECT value FROM settings WHERE key = 'safe.word'",
+        "",
+        32,
+    )
 }
 
 pub(crate) fn linear_key_in(conn: &Connection) -> Result<Option<String>, CoreError> {
-    key_word(conn, "linear.key", "key.", 16)
+    key_word(
+        conn,
+        "SELECT value FROM settings WHERE key = 'linear.key'",
+        "key.",
+        16,
+    )
 }
 
 fn key_word(
     conn: &Connection,
-    setting: &str,
+    sql: &str,
     prefix: &str,
     digits: usize,
 ) -> Result<Option<String>, CoreError> {
-    let sql = "SELECT value FROM settings WHERE key = ?1";
-    let word: Option<String> = conn
-        .query_row(sql, [setting], |row| row.get(0))
-        .optional()?;
+    let word: Option<String> = conn.query_row(sql, [], |row| row.get(0)).optional()?;
     if let Some(word) = &word
         && !word.strip_prefix(prefix).is_some_and(|hex| {
             hex.len() == digits && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -346,6 +353,11 @@ impl Store {
         self.home.is_everyday()
     }
 
+    /// A database without a word has no keys to read or forget.
+    pub fn known_word_for_names(&self) -> Result<Option<String>, CoreError> {
+        self.read(word_in)
+    }
+
     /// The random word that this database was made with. It goes into the names of what is kept
     /// for it outside of its folder, so that another database never finds that. It is no secret.
     ///
@@ -381,6 +393,7 @@ impl Store {
             return Ok(word);
         }
         self.without_history(|tx| {
+            self.takes_changes()?;
             tx.conn.execute(insert, [])?;
             read(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
         })

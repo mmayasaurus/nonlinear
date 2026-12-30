@@ -28,7 +28,8 @@ fn has(safe: &dyn Safe, name: &str) -> Option<String> {
 
 fn over(items: Arc<dyn Safe>, word: &str, patience: Duration) -> Keychain {
     Keychain {
-        word: word.into(),
+        word: OnceLock::from(word.to_owned()),
+        store: Weak::new(),
         items,
         turn: Arc::default(),
         patience,
@@ -109,6 +110,38 @@ fn another_data_folder_never_reaches_these_keys() {
     assert_eq!(names, [format!("{WORD}.a")]);
 }
 
+#[test]
+fn only_saving_a_key_needs_to_make_a_word() {
+    let b = nonlinear_core::testing::Bench::new();
+    let store = Arc::new(b.store);
+    let db = rusqlite::Connection::open(store.dir().join("nonlinear.db")).unwrap();
+    db.execute(
+        "UPDATE settings SET value = 'damaged' WHERE key = 'safe.word'",
+        [],
+    )
+    .unwrap();
+    let safe = Keychain {
+        word: OnceLock::new(),
+        store: Arc::downgrade(&store),
+        ..keychain(LONG)
+    };
+    let why = store.known_word_for_names().unwrap_err().to_string();
+    assert_eq!(safe.get("a").err().unwrap().to_string(), why);
+
+    db.execute(
+        "UPDATE settings SET key = 'before' WHERE key = 'safe.word'",
+        [],
+    )
+    .unwrap();
+    assert!(safe.get("a").unwrap().is_none());
+    safe.take_away("a").unwrap();
+    assert!(store.known_word_for_names().unwrap().is_none());
+    safe.put("a", &key("one")).unwrap();
+    let word = store.known_word_for_names().unwrap().unwrap();
+    assert_eq!(safe.word.get(), Some(&word));
+    assert_eq!(has(&safe, "a").as_deref(), Some("one"));
+}
+
 /// Whoever tries out a finished app gives it a home of its own. Making a `Keychain` asks the Mac
 /// nothing.
 #[test]
@@ -142,10 +175,11 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
         return;
     };
     // Started again, with this home.
-    let test = real(false, &log, || panic!("nobody needs its word"));
-    assert!(test.unwrap().is_none());
+    let b = nonlinear_core::testing::Bench::new();
+    let store = Arc::new(b.store);
+    assert!(real(false, &log, &store).is_none());
     assert!(lock(&lines).is_empty());
-    let made = real(true, &log, || Ok(WORD.into())).unwrap();
+    let made = real(true, &log, &store);
     if whose != "the account's" {
         assert!(made.is_none());
         let line = lock(&lines).pop().unwrap();
@@ -168,8 +202,7 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
     {
         let made = made.unwrap();
         assert_eq!(format!("{made:?}"), "Keychain");
-        // With this database's word in every name, and 10 seconds for each call.
-        assert_eq!(made.word, WORD);
+        assert!(made.word.get().is_none());
         assert_eq!(made.patience, Duration::from_secs(10));
         assert_eq!(format!("{:?}", made.items), "Mac");
 
@@ -178,7 +211,7 @@ fn only_the_everyday_folder_in_its_own_home_gets_the_real_keychain() {
         first.items = Arc::new(InMemory::default());
         first.patience = SHORT;
         let (say, held) = hold(&first);
-        let mut second = real(true, &log, || Ok(OTHER.into())).unwrap().unwrap();
+        let mut second = real(true, &log, &store).unwrap();
         second.items = Arc::clone(&first.items);
         second.patience = SHORT;
         let busy = second.put("a", &key("early"));
@@ -302,7 +335,7 @@ fn a_keychain_that_says_no_is_told_in_words() {
         (-25307, NoSafe::NotThere),
         (-34018, NoSafe::Failed(Some(-34018))),
     ];
-    for (code, expected) in told {
+    for (code, expected) in told.clone() {
         let answer = keychain(LONG).ask("a", move |_, _| Err::<(), _>(why(code)));
         assert_eq!(answer, Err(expected), "{code}");
     }
