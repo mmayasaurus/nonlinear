@@ -124,6 +124,9 @@
     .button {
       flex: none;
     }
+    .refused:not(:empty) {
+      padding: 2px 18px 10px;
+    }
   }
   .cycle-moved-title {
     flex: 1;

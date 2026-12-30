@@ -9,6 +9,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -92,26 +93,34 @@ const FIRST = 3
 function Moved({ moved: { to, rows }, issues: { known }, issueHref, onTakeOut, off }: CycleOverProps) {
   const going = useRef(new Set<string>())
   const taken = useRef(new Set<string>())
+  /** The last one that couldn't be taken out, and why. */
+  const [refused, setRefused] = useState<{ id: string; why: string }>()
   const list = useNextLine((key) => going.current.has(key) || taken.current.has(key))
   useEffect(() => {
     const shown = new Set(rows.map(({ id }) => id))
-    for (const id of taken.current) if (!shown.has(id)) taken.current.delete(id)
+    // The list asks who took a line away right after it is drawn, and that can be after this.
+    queueMicrotask(() => {
+      for (const id of taken.current) if (!shown.has(id)) taken.current.delete(id)
+    })
   }, [rows])
   const takeOut = (id: string) => {
     taken.current.delete(id)
     going.current.add(id)
+    setRefused(undefined)
     return Promise.resolve()
       .then(() => onTakeOut(id))
       .then(() => {
         going.current.delete(id)
         taken.current.add(id)
-      }, () => {
+      }, (wrong: unknown) => {
         going.current.delete(id)
+        setRefused({ id, why: wrong instanceof Error && wrong.message ? wrong.message : 'Try again in a moment.' })
       })
   }
   return (
     <section aria-label={`Moved on to cycle ${String(to.number)}`} className="cycle-moved">
       <h2><Icon name="cycle" size={18} color="mut" />Moved on to cycle {to.number} <span>{number(rows.length)}</span></h2>
+      <Refused what={`${refused?.id ?? ''} is still in cycle ${String(to.number)}.`}>{refused && rows.some(({ id }) => id === refused.id) ? refused.why : undefined}</Refused>
       <ul ref={list}>
         {rows.map((row) => (
           <li key={row.id} data-key={row.id}>

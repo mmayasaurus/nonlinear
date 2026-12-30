@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { past as finished } from '../src/gallery/planning-samples.ts'
 import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
@@ -106,6 +107,18 @@ test('after a no it stays where it is, and can be taken out again', async ({ pag
     return (await called(page)).length
   }).toBeGreaterThan(1)
   await expect(moved(page).getByRole('listitem')).toHaveCount(4)
+  await expect(moved(page).getByRole('status')).toHaveText('TST-15 is still in cycle 7. The server said no.')
+  await expectNoBarriers(page)
+})
+
+test('why one is still in the cycle goes when another one is taken out', async ({ page }) => {
+  await open(page, 'CycleOver', { answers: 'wait' })
+  await enter(page, 'Take it out again: TST-15')
+  await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
+  await page.evaluate(() => { window.dispatchEvent(new CustomEvent('gallery-next', { detail: 'no' })) })
+  await expect(moved(page).getByRole('status')).toHaveText(/^TST-15 is still in cycle 7/)
+  await enter(page, 'Take it out again: TST-12')
+  await expect(moved(page).getByRole('status')).toHaveText('')
 })
 
 test('when the last one is taken out by somebody else, the page keeps the focus', async ({ page }) => {
