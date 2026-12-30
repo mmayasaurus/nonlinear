@@ -50,13 +50,20 @@ export function waves(pieces: readonly PieceView[], atOnce: number | null): Wave
 /** The most steps of a plan that could be done side by side if enough agents were there. */
 export const widest = (all: readonly Wave[]) => Math.max(0, ...all.map(({ pieces }) => pieces.length))
 
-/** "Steps 2 to 4 side by side", or nothing. `atOnce`: as for `waves`. */
+/** "Steps 2 to 4 side by side", "Steps 2 to 4, 2 at once", or nothing. `atOnce`: as for `waves`. */
 export function sideBySide(all: readonly Wave[], atOnce: number | null): string {
-  if (atOnce === 1) return ''
-  const spans = all.flatMap(({ pieces }) => {
+  if (atOnce !== null && atOnce <= 1) return ''
+  const parts = all.flatMap(({ pieces }) => {
     const [first, last] = [pieces[0]?.number, pieces.at(-1)?.number]
-    if (first === undefined || last === undefined || first === last || new Set(pieces.map(({ who }) => who)).size < 2) return []
-    return `${String(first)} ${last === first + 1 ? 'and' : 'to'} ${String(last)}`
+    const agents = new Set(pieces.map(({ who }) => who)).size
+    const beside = Math.min(agents, atOnce ?? agents)
+    if (first === undefined || last === undefined || first === last || beside < 2) return []
+    const span = `${String(first)} ${last === first + 1 ? 'and' : 'to'} ${String(last)}`
+    return [{ span, beside, isAll: beside === pieces.length }]
   })
-  return spans.length === 0 ? '' : `Steps ${spans.join(', and ')} side by side`
+  if (parts.length === 0) return ''
+  if (parts.every(({ isAll }) => isAll)) return `Steps ${parts.map(({ span }) => span).join(', and ')} side by side`
+  const each = parts.map(({ span, beside, isAll }) => (isAll ? `steps ${span} side by side` : `steps ${span}, ${String(beside)} at once`))
+  const joined = each.join('; ')
+  return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`
 }

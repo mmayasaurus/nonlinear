@@ -62,6 +62,8 @@ export function goToLine(elsewhere?: () => void) {
 export type LeadChat = Omit<ChatProps, 'panes' | 'putAway' | 'moves' | 'isNow'>
 
 export interface TalkProps extends IssuesHere, Undoing {
+  /** For `aria-controls` on the button that opens this panel. */
+  id?: string | undefined
   lead: LeadName
   /** Its `portrait`. */
   face: string | null
@@ -88,7 +90,7 @@ export function Talk(props: TalkProps) {
   return <One key={props.chat.page.chat.id} {...props} />
 }
 
-function One({ lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, issueOf, hrefOf, known, onTakeOffer, onLeaveOffer, onAnswer, ...undoing }: TalkProps) {
+function One({ id, lead, face, project, chat: { page, models, accounts, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf }, below, foot, onChats, place, issueOf, hrefOf, known, onTakeOffer, onLeaveOffer, onAnswer, ...undoing }: TalkProps) {
   const { chat, said } = page
   const here = { issueOf, hrefOf, known }
   const sent = undoing.saving
@@ -132,6 +134,7 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
   return (
     <aside
       ref={panel}
+      {...(id !== undefined && { id })}
       className="lead-talk"
       aria-label={`Talk with ${lead.name}`}
       // A page beside it takes what is pasted anywhere on it. This is for the chat.
@@ -230,7 +233,7 @@ function One({ lead, face, project, chat: { page, models, accounts, more = {}, m
       </div>
 
       <AllOff value={off}>
-        <AboutIssue issue={issue} onLetGo={letGo} kind={(issue !== null && here.issueOf(issue)?.status_kind) || 'todo'} field={field}>
+        <AboutIssue issue={issue} onLetGo={letGo} kind={(issue === null ? undefined : here.issueOf(issue)?.status_kind) ?? 'todo'} field={field}>
           {(chip) => (
             <Write
               to={lead.name}

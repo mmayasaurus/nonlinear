@@ -55,9 +55,22 @@ export function intoLine(there: string, words: string): string {
   return `${there}${there.endsWith('\n') ? '' : '\n'}${words}`
 }
 
+const word = /[\w-]/
+
+/** Whether `token` stands in `words` as a whole word, not inside another. */
+function hasToken(words: string, token: string): boolean {
+  if (token === '') return true
+  for (let at = words.indexOf(token); at !== -1; at = words.indexOf(token, at + 1)) {
+    const before = at === 0 ? '' : (words[at - 1] ?? '')
+    const after = words[at + token.length] ?? ''
+    if (!word.test(before) && !word.test(after)) return true
+  }
+  return false
+}
+
 /** The message, with the number of the issue that it is about. */
 export function ask(issue: string | null, words: string): string {
-  if (issue === null || new RegExp(`(?:^|[^\\w-])${issue}(?![\\w-])`).test(words)) return words
+  if (issue === null || hasToken(words, issue)) return words
   return `${issue} ${words}`
 }
 
@@ -256,9 +269,14 @@ export function runInWords(state: RunState, goal: GoalView['state'] = 'running')
 /** After a stop: a run that isn't ended yet, or that couldn't be ended. */
 export const isStillAtWork = (one: Pick<RunningPiece, 'state'>) => !isProven(one) && kindOf(one.state) !== 'stopped' && kindOf(one.state) !== 'next'
 
+const ordinals = new Intl.PluralRules('en', { type: 'ordinal' })
+const endings: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> = { one: 'st', two: 'nd', few: 'rd' }
+
 /** Which try it is, from the second one on. */
 export function tryOf(tries: number): string {
-  return tries < 2 ? '' : `${['', '', 'second', 'third'][tries] ?? `${String(tries)}th`} try`
+  if (tries < 2) return ''
+  const word = ['', '', 'second', 'third'][tries]
+  return `${word ?? `${String(tries)}${endings[ordinals.select(tries)] ?? 'th'}`} try`
 }
 
 export interface RunGroup {

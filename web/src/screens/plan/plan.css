@@ -976,9 +976,6 @@
     }
   }
   /* What is different right now. */
-  .lead-tell-place:empty {
-    position: absolute;
-  }
   .lead-tell {
     display: flex;
     flex-wrap: wrap;
@@ -1444,13 +1441,39 @@
     }
   }
   .lead-yes-goal {
-    margin: 7px 0 17px;
+    margin: 6px 0 12px;
     font-size: 15px;
     line-height: 1.5;
 
     > span {
       display: block;
       color: var(--mut);
+    }
+  }
+  .lead-yes-means {
+    margin: -6px 0 12px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+
+    > .button {
+      gap: 5px;
+      font-weight: 600;
+
+      > .mark {
+        transition: rotate 0.12s;
+      }
+      &[aria-expanded='true'] > .mark {
+        rotate: 90deg;
+      }
+    }
+    > ul {
+      margin: 4px 0 0 18px;
+      list-style: disc;
+
+      > li + li {
+        margin-top: 2px;
+      }
     }
   }
   .lead-yes-columns {
@@ -1582,10 +1605,11 @@
   .lead-yes-foot {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-height: 56px;
-    padding: 0 14px;
+    padding: 8px 14px;
   }
   .lead-yes-first {
     margin-left: 4px;
@@ -1639,6 +1663,9 @@
       > span > span:first-child {
         display: none;
       }
+    }
+    .lead-yes-means {
+      margin: -4px 0 9px;
     }
     .lead-yes-titles {
       display: none;
@@ -1832,8 +1859,15 @@
 
   /* In a small window the plan has all of the room, and the chat is one press away. */
   @container lead-both (width < 860px) {
-    .lead-plan > .lead-talk {
+    .lead-plan:not([data-open]) > .lead-talk {
       display: none;
+    }
+    .lead-plan[data-open] > .lead-page {
+      display: none;
+    }
+    .lead-plan[data-open] > .lead-talk {
+      flex: 1 1 auto;
+      border-left: 0;
     }
     .lead-top-talk {
       display: block;

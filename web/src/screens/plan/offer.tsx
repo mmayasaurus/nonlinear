@@ -154,13 +154,13 @@ const ANSWER = 200
 const TEXT = 600
 
 /** What somebody wrote, in quotation marks. Of a very long one only the beginning, at first. */
-export function Long({ children }: { children: string }) {
+export function Long({ id, children }: { id?: string | undefined; children: string }) {
   const [isAll, setAll] = useState(false)
   const shown = isAll ? children : cut(children, TEXT)
   const words = useRef<HTMLSpanElement>(null)
   return (
     <>
-      <span ref={words} tabIndex={-1} className="lead-long"><Words>{quoted(shown)}</Words></span>
+      <span ref={words} {...(id !== undefined && { id })} tabIndex={-1} className="lead-long"><Words>{quoted(shown)}</Words></span>
       {shown !== children && <> <ShowAll text={words} onPress={() => { setAll(true) }} /></>}
     </>
   )

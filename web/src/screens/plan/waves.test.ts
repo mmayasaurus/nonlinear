@@ -37,6 +37,15 @@ test('if every agent had a part in it, the last look is the owner’s', () => {
 test('which steps go side by side, in one sentence', () => {
   const all = waves([piece('a', 1), piece('b', 2, 'a'), piece('c', 3, 'a'), piece('d', 4, 'a'), piece('e', 1, 'b', 'c', 'd'), piece('f', 2, 'b', 'c', 'd')], 4)
   expect(sideBySide(all, null)).toBe('Steps 2 to 4, and 5 and 6 side by side')
+  // With a limit smaller than a step, it says how many work at once, and never claims all of them do.
+  expect(sideBySide(all, 2)).toBe('Steps 2 to 4, 2 at once; steps 5 and 6 side by side')
+  const three = waves([piece('a', 1), piece('b', 2), piece('c', 3)], 2)
+  expect(sideBySide(three, 2)).toBe('Steps 1 to 3, 2 at once')
+  const four = waves([piece('a', 1), piece('b', 2), piece('c', 3), piece('d', 4)], 2)
+  expect(sideBySide(four, 2)).toBe('Steps 1 to 4, 2 at once')
+  // One agent with two pieces does them one after the other.
+  expect(sideBySide(waves([piece('a', 1), piece('b', 2), piece('c', 1)], 4), 4)).toBe('Steps 1 to 3, 2 at once')
+  expect(sideBySide(waves([piece('a', 1), piece('b', 2), piece('c', 1), piece('d', 2)], 4), 4)).toBe('Steps 1 to 4, 2 at once')
   // One at a time is never side by side, however many could be.
   expect(sideBySide(all, 1)).toBe('')
   expect(widest(all)).toBe(3)

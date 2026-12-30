@@ -13,6 +13,8 @@ interface PlanFrameProps {
   children: ReactNode
   /** The chat, beside the plan: a `Talk`. In a small window there is no room for it. */
   talk: ReactNode
+  /** In a small window, the chat stands in the plan's place until it is closed. */
+  isTalkOpen?: boolean | undefined
   /** All drafts of this page: those of the notes and those of the goal. */
   writing: Drafting
   /** The list of notes that shows now. */
@@ -26,9 +28,9 @@ interface PlanFrameProps {
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, writing, notes, goal, failed, drop }: PlanFrameProps) {
+export function PlanFrame({ children, talk, isTalkOpen = false, writing, notes, goal, failed, drop }: PlanFrameProps) {
   return (
-    <div className="lead-beside lead-plan">
+    <div className="lead-beside lead-plan" data-open={isTalkOpen || undefined}>
       <div className="lead-page">
         <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
         {children}
@@ -92,18 +94,14 @@ export function SheetHead({ lead, face, over, title, onTalk, size = 52, children
   )
 }
 
-/** What is different right now, in one line above the plan. It is always there, and empty while
-    nothing is: VoiceOver only reads what comes into something that it knows. */
+/** What is different right now, in one line above the plan. Its `role="status"` is always there,
+    and empty while nothing is: VoiceOver only reads what comes into something that it knows. */
 export function Tell({ mark, action, children }: { mark?: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="lead-tell-place" role="status">
-      {children !== undefined && (
-        <div className="lead-tell">
-          <span className="lead-tell-mark">{mark}</span>
-          <p>{children}</p>
-          {action}
-        </div>
-      )}
+    <div className={children === undefined ? 'unseen' : 'lead-tell'}>
+      {children !== undefined && <span className="lead-tell-mark">{mark}</span>}
+      <p role="status">{children}</p>
+      {children !== undefined && action}
     </div>
   )
 }

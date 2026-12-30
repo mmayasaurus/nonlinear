@@ -48,7 +48,7 @@ function List({ notes, lead, face, project, writing, sending, off, onMake, onNot
   const isBusy = (sending?.isSaving ?? false) || isMade
   const make = () => {
     if (count === 0 || isBusy || off !== undefined) return
-    const typed = found.flatMap(({ key }) => {
+    const typed = taken.flatMap(({ key }) => {
       const name = noteDraft(offer, 'title', key)
       const text = writing.drafts[name]?.text
       return text === undefined ? [] : [[name, text] as const]
@@ -123,7 +123,7 @@ function Note({ note, isTicked, title, off, isBusy, onTick, onTitle }: NoteProps
       <Tick label={`Make an issue of “${title.trim() || note.title}”`} hideLabel isSelected={isTicked} off={off} isDisabled={isBusy} onChange={onTick} />
       <div className="lead-line-words" onKeyDown={toNext}>
         <Field label="Title" hideLabel look="bare" lines={1} placeholder={note.title} aria-describedby={sentence} off={off} value={title} onChange={onTitle} />
-        <p id={sentence}><Long>{note.sentence}</Long></p>
+        <p><Long id={sentence}>{note.sentence}</Long></p>
       </div>
       {first && (
         <p className="lead-line-note">

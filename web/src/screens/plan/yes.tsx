@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefCallback } from 'react'
+import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefCallback } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
@@ -39,8 +39,35 @@ export function BehindYes({ goal, steps, lead, face, onTalk }: BehindYesProps) {
 
 /** So long, in milliseconds, a plan has to stand there before anybody can say yes to it. */
 const A_LOOK = 600
+/** More lines than this of the goal's own "Done means" start folded. */
+const FOLD_MEANS = 3
 const untouched: Partial<Covers> = {}
 const isTooSoon = (since: number) => performance.now() - since < A_LOOK
+
+/** Everything shown in the frame that doesn't change by itself. If any of it changes, what was
+    chosen here is forgotten and the frame has to be read anew. */
+export function shownKey(shown: PlanShown, crew: readonly CrewView[], ownerName: string): string {
+  const { goal, plan, seal, covers, ready } = shown
+  const doers = plan.pieces.flatMap(({ who, checked_by: by = null }) => [who, by])
+  const ids = [...new Set(doers.filter((one): one is number => typeof one === 'number'))].sort((a, b) => a - b)
+  const people = ids.map((id) => {
+    const one = crew.find((member) => member.id === id)
+    return one ? [id, one.name, one.account, one.portrait] : [id, null]
+  })
+  const owner = doers.includes('owner') ? ownerName : null
+  return JSON.stringify([
+    seal,
+    goal.text,
+    goal.done_means.map(({ text }) => text),
+    goal.wishes.map(({ text }) => text),
+    plan.costs_money,
+    plan.pieces.map(({ key, title, done_means, after, who, checked_by = null }) => [key, title, done_means, after, who, checked_by]),
+    covers,
+    ready,
+    people,
+    owner,
+  ])
+}
 
 /** In the smallest window two of the choices are said shorter. */
 const small = window.matchMedia('(max-width: 1000px)')
@@ -65,23 +92,37 @@ interface YesProps extends Everybody {
     has the keyboard before somebody presses into it, Esc says no, and Enter does nothing. */
 export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesProps) {
   const { goal, plan, seal, ready, used } = shown
-  /** What the owner chose here, for the plan with that seal. What they didn't touch is as the plan
-      has it, and for another plan nothing is chosen. */
-  const [own, setOwn] = useState<{ seal: string; chosen: Partial<Covers> }>({ seal, chosen: untouched })
-  const chosen = own.seal === seal ? own.chosen : untouched
+  const seen = shownKey(shown, crew, ownerName)
+  const meansId = useId()
+  /** What the owner chose here, for what stands in the frame. What they didn't touch is as the plan
+      has it, and if anything shown changes nothing is kept. */
+  const [own, setOwn] = useState<{ of: string; chosen: Partial<Covers> }>({ of: seen, chosen: untouched })
+  const chosen = own.of === seen ? own.chosen : untouched
   const covers = { ...shown.covers, ...chosen }
-  const [stepsRead, stepsBox] = useRead(seal)
-  const [restRead, restBox] = useRead(seal)
-  const isRead = stepsRead && restRead
-  /** The seal of the plan whose yes counted. Another plan is another question. */
+  const needsUnfold = goal.done_means.length > FOLD_MEANS
+  const [unfolded, setUnfolded] = useState<{ of: string; isOpen: boolean; wasRead: boolean }>({ of: seen, isOpen: false, wasRead: false })
+  const isMeansOpen = unfolded.of === seen && unfolded.isOpen
+  const meansRead = !needsUnfold || (unfolded.of === seen && unfolded.wasRead)
+  const [stepsRead, stepsBox] = useRead(seen)
+  const [restRead, restBox] = useRead(seen)
+  const isRead = stepsRead && restRead && meansRead
+  const unread =
+    !meansRead && (!stepsRead || !restRead)
+      ? 'Open “Done means” and scroll to the end first.'
+      : !meansRead
+        ? 'Open “Done means” first.'
+        : !stepsRead || !restRead
+          ? 'Scroll to the end first.'
+          : undefined
+  /** What stands in the frame whose yes counted. Anything else is another question. */
   const [taken, setTaken] = useState<string | null>(null)
-  const isBusy = (sending?.isSaving ?? false) || taken === seal
+  const isBusy = (sending?.isSaving ?? false) || taken === seen
   const since = useRef(0)
-  // Another plan, or something else that it covers, is another question.
+  // Anything shown changed, or something else that it covers, is another question.
   useLayoutEffect(() => {
     since.current = performance.now()
     restPresses()
-  }, [seal, chosen])
+  }, [seen, chosen])
   const onEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isBusy) return
     onNo()
@@ -92,9 +133,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   }, [])
   const yes = () => {
     if (!isRead || isBusy || off !== undefined || isTooSoon(since.current)) return
-    onYes(seal, covers, () => { setTaken(seal) })
+    onYes(seal, covers, () => { setTaken(seen) })
   }
-  const set = (some: Partial<Covers>) => { setOwn((now) => ({ seal, chosen: { ...(now.seal === seal ? now.chosen : untouched), ...some } })) }
+  const set = (some: Partial<Covers>) => { setOwn((now) => ({ of: seen, chosen: { ...(now.of === seen ? now.chosen : untouched), ...some } })) }
   const all = waves(plan.pieces, covers.at_once)
   const box = useGoesAway<HTMLElement>(toTheTop)
   // Esc also closes it before anybody has pressed into it. Then nothing had the focus, and the page
@@ -137,6 +178,39 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
                 <span key={said}><span>Your words for everybody: </span><Words>{`“${allInSight(text)}”`}</Words></span>
               ))}
             </p>
+            {goal.done_means.length > 0 && (
+              <div className="lead-yes-means">
+                {needsUnfold ? (
+                  <>
+                    <Button
+                      look="text"
+                      icon="chevron"
+                      again
+                      aria-expanded={isMeansOpen}
+                      {...(isMeansOpen && { 'aria-controls': meansId })}
+                      onPress={() => {
+                        setUnfolded((now) => ({
+                          of: seen,
+                          isOpen: !(now.of === seen && now.isOpen),
+                          wasRead: true,
+                        }))
+                      }}
+                    >
+                      {`Done means (${String(goal.done_means.length)} lines)`}
+                    </Button>
+                    {isMeansOpen && (
+                      <ul id={meansId} aria-label="Done means">
+                        {goal.done_means.map(({ id, text }) => (
+                          <li key={id}><Words>{allInSight(text)}</Words></li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <p><span>Done means: </span><Words>{goal.done_means.map(({ text }) => allInSight(text)).join('; ')}</Words></p>
+                )}
+              </div>
+            )}
             <div className="lead-yes-columns lead-yes-titles" aria-hidden="true">
               <span />
               <span>{`${plan.pieces.length === 1 ? 'The only step' : `The ${stepsOf(plan.pieces.length)}, in this order`}${beside === '' ? '' : `. ${beside}`}`}</span>
@@ -167,8 +241,8 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
       <Refused what="Nothing has started.">{sending?.refused}</Refused>
       <footer className="lead-yes-foot">
         <Button size="tall" isDisabled={isBusy} onPress={onNo}>Not now</Button>
-        <Button look="primary" size="tall" off={off ?? (isRead ? undefined : 'Scroll to the end first.')} isPending={isBusy} onPress={yes}>Yes, start</Button>
-        <span className="lead-yes-first" role="status">{!isRead && 'Scroll to the end first.'}</span>
+        <Button look="primary" size="tall" off={off ?? unread} isPending={isBusy} onPress={yes}>Yes, start</Button>
+        <span className="lead-yes-first" role="status">{unread}</span>
         <span className="lead-yes-keys"><Keys press={['esc']} /> says no. <Keys press={['⏎']} /> does nothing here.</span>
       </footer>
     </section>
@@ -232,7 +306,7 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
       <dd>{picker}</dd>
     </div>
   )
-  const isSmall = useSyncExternalStore(onSmall, () => small.matches)
+  const isSmall = useSyncExternalStore(onSmall, () => small.matches, () => false)
   const usual = { look: 'plain', caret: true, none: 'Nothing', side: 'bottom end', off, isDisabled } as const
   return (
     <dl>
@@ -283,15 +357,26 @@ function useRead(of: string): readonly [boolean, RefCallback<HTMLElement>] {
     if (!one) return
     // It comes here anew for each plan. Whoever stood at the end of the last one hasn't read this one.
     one.scrollTop = 0
+    let highest = 0
     // Not before it is drawn, so that what is measured is what somebody sees.
-    const look = () => { if (one.clientHeight > 0 && one.scrollTop + one.clientHeight >= one.scrollHeight - 2) setRead(of) }
-    const sizes = new ResizeObserver(look)
+    const look = (resized: boolean) => {
+      if (one.clientHeight <= 0) return
+      if (one.scrollTop + one.clientHeight >= one.scrollHeight - 2) {
+        highest = Math.max(highest, one.scrollHeight)
+        setRead(of)
+      } else if (resized && one.scrollHeight > highest + 2) {
+        // What was unfolded made the plan longer than what was read.
+        setRead(null)
+      }
+    }
+    const onScroll = () => { look(false) }
+    const sizes = new ResizeObserver(() => { look(true) })
     sizes.observe(one)
     if (one.firstElementChild) sizes.observe(one.firstElementChild)
-    one.addEventListener('scroll', look, { passive: true })
+    one.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       sizes.disconnect()
-      one.removeEventListener('scroll', look)
+      one.removeEventListener('scroll', onScroll)
     }
   }, [of])
   return [read === of, box]

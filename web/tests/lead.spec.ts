@@ -52,14 +52,19 @@ const field = (page: Page) => panel(page).getByRole('textbox', { name: 'Write to
 test('the panel says what it leads, opens and closes by the keys, and gives the focus back', async ({ page }) => {
   const said = await open(page, 'board', { closed: '1' })
   await expect(panel(page)).toHaveCount(0)
+  await expect(button(page, 'Ask about this')).not.toHaveAttribute('aria-controls')
   await press(page, 'Ask about this')
   await expect(button(page, 'Ask about this')).toHaveAttribute('aria-expanded', 'true')
+  const id = await panel(page).getAttribute('id')
+  expect(id).toBeTruthy()
+  await expect(button(page, 'Ask about this')).toHaveAttribute('aria-controls', id ?? '')
   await expect(field(page)).toBeFocused()
   await expect(panel(page)).toContainText('leads Claims and status')
   await press(page, 'Close the panel')
   await expect(panel(page)).toHaveCount(0)
   await expect(button(page, 'Ask about this')).toBeFocused()
   await expect(button(page, 'Ask about this')).toHaveAttribute('aria-expanded', 'false')
+  await expect(button(page, 'Ask about this')).not.toHaveAttribute('aria-controls')
   expect(said).toEqual([])
 })
 
@@ -548,8 +553,26 @@ test('a very long sentence of the notes shows its beginning', async ({ page }) =
   await page.evaluate(() => { window.lead.notes((now) => now && { ...now, found: now.found.map((one, i) => (i === 0 ? { ...one, sentence: 'Please do it. '.repeat(3000) } : one)) }) })
   const first = page.getByRole('list', { name: 'What was found' }).getByRole('listitem').first()
   expect((await first.boundingBox())?.height).toBeLessThan(200)
+  await expect(title(page, 0)).not.toHaveAccessibleDescription(/Show all of it/)
+  await expect(title(page, 0)).toHaveAccessibleDescription(/^“Please do it\..*…”$/)
   await press(page, 'Show all of it')
   expect((await first.boundingBox())?.height).toBeGreaterThan(200)
+})
+
+test('making issues clears drafts only for ticked notes and keeps every word of unticked ones', async ({ page }) => {
+  await open(page, 'notes')
+  await title(page, 0).fill('Remember the folded columns')
+  await title(page, 6).fill('Keep old drafts carefully')
+  await tick(page, 6).focus()
+  await page.keyboard.press('Space')
+  await press(page, 'Make these 5')
+  const lost = page.getByRole('region', { name: 'You were writing' })
+  await expect(lost).toContainText('in a list from your notes that is over')
+  await expect(lost).toContainText('Keep old drafts carefully')
+  await expect(lost).not.toContainText('Remember the folded columns')
+  await press(page, 'Undo')
+  await expect(title(page, 6)).toHaveValue('Keep old drafts carefully')
+  await expect(title(page, 0)).toHaveValue('Remember which columns are folded')
 })
 
 test('a no makes none of them, and nothing of what was changed is lost', async ({ page }) => {
@@ -759,11 +782,15 @@ test('“Add a step” and the menu of a step write into the chat, below what st
   await press(page, 'Add a step')
   await expect(field(page)).toBeFocused()
   await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: ')
+  await press(page, /^More about step 2/)
+  await page.getByRole('menuitem', { name: 'Change this step…' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nChange step 2, “Bring the issues over”: ')
   await press(page, /^More about step 5/)
   await page.getByRole('menuitem', { name: 'Leave it out…' }).focus()
   await page.keyboard.press('Enter')
-  await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nLeave out step 5, “Compare both sides and list anything missing”.')
-  expect((await did(page)).map((one) => (one as string[])[0])).toEqual(['write', 'write'])
+  await expect(field(page)).toHaveValue('Is the copy enough?\nAdd a step: \nChange step 2, “Bring the issues over”: \nLeave out step 5, “Compare both sides and list anything missing”.')
+  expect((await did(page)).map((one) => (one as string[])[0])).toEqual(['write', 'write', 'write'])
 })
 
 test('the plan changes while a step has the focus: it goes to the next step, not out of the page', async ({ page }) => {
@@ -869,9 +896,10 @@ test('while it is paused it says who finishes, who rests and what waits', async 
   await expect(whole(page).getByRole('heading')).toHaveText(['Finishing their step', 'Next waits until you go on', 'Done'])
   await expect(whole(page).locator('[data-key=TST-33]')).toHaveText(/TST-33, half done.*Rests until 5:10 PM/)
   await expect(whole(page).locator('[data-key=TST-21]')).toHaveText(/To be merged/)
-  // It is proven, so it counts.
+  // It is proven, so it counts, and marks its own place in the bar rather than counting from the left.
   await expect(page.getByText(/^2 of 6 proven, since /)).toBeVisible()
   await expect(page.locator('.lead-far-bar [data-done]')).toHaveCount(2)
+  expect(await page.locator('.lead-far-bar > span').evaluateAll((all) => all.map((one) => one.hasAttribute('data-done')))).toEqual([true, false, false, true, false, false])
   await expect(panel(page)).toContainText('agent-d rests until 5:10 PM.The 5 hours of its plan are used up. agent-d keeps TST-33, and goes on by itself where it was.')
 })
 
@@ -945,7 +973,9 @@ test('a crew that is too small is told so, and can be added to. The owner has a 
   await open(page, 'plan')
   await expect(page.getByText(/^Your crew can do/)).toHaveCount(0)
   await open(page, 'few')
-  await expect(page.getByText('Your crew can do 2 steps at once. That works too. It only takes longer.')).toBeVisible()
+  const tell = page.getByRole('status').filter({ hasText: 'Your crew can do 2 steps at once.' })
+  await expect(tell).toBeVisible()
+  await expect(tell.getByRole('button')).toHaveCount(0)
   await expect(whole(page).getByRole('heading')).toHaveText(['First', 'Then, side by side 2 at once, and the third after them', 'Then when all three are proven', 'Last both agents had a part in it, so this one is yours'])
   await expect(page.getByRole('button', { name: /Who does step 6/ })).toHaveAccessibleName(/^You\b/)
   await press(page, 'Add an agent…')
@@ -1268,14 +1298,14 @@ test('in the frame no text hides a letter: the goal, the wishes, the steps, name
     window.lead.shown((now) => ({
       ...now,
       ready: hide('ready'),
-      goal: { ...now.goal, text: hide('goal'), wishes: [{ said: 1, text: hide('wish'), at: 0 }] },
+      goal: { ...now.goal, text: hide('goal'), done_means: [{ id: 1, text: hide('goal proof') }], wishes: [{ said: 1, text: hide('wish'), at: 0 }] },
       covers: { ...now.covers, addresses: [hide('address')] },
       plan: { ...now.plan, pieces: now.plan.pieces.slice(0, 1).map((one) => ({ ...one, title: hide('title'), done_means: [hide('proof'), hide('second proof')], who: 1, checked_by: 2 })) },
     }))
     window.lead.crew((all) => all.map((one) => ({ ...one, name: hide(one.name), account: hide('account') })))
   })
   await expect(frame(page)).toContainText('goal ✅[U+202E]')
-  for (const text of ['ready', 'wish', 'address', 'title', 'proof', 'second proof', 'agent-a', 'agent-b', 'account']) await expect(frame(page)).toContainText(`${text} ✅[U+202E]`)
+  for (const text of ['ready', 'goal proof', 'wish', 'address', 'title', 'proof', 'second proof', 'agent-a', 'agent-b', 'account']) await expect(frame(page)).toContainText(`${text} ✅[U+202E]`)
   await frame(page).getByRole('button', { name: /The internet/ }).focus()
   await page.keyboard.press('Space')
   await expect(page.getByRole('option')).toHaveText(['address ✅[U+202E]'])
@@ -1359,9 +1389,25 @@ test('in the smallest window the plan has the room, and the chat is one press aw
   await expect(panel(page)).toBeHidden()
   await press(page, 'Talk about it')
   expect(await did(page)).toEqual(['talk'])
-  // What would write into the chat beside it leads there as well, and says that in the same way.
+  await expect(panel(page)).toBeVisible()
+  await expect(field(page)).toBeFocused()
+  await press(page, 'Close the panel')
+  await expect(panel(page)).toBeHidden()
+  await expect(button(page, 'Talk about it')).toBeFocused()
+  // What writes into the chat opens it in the narrow window with those words in its line.
   await press(page, 'Add a step')
   await expect.poll(() => did(page)).toEqual(['talk', ['write', 'Add a step: '], 'talk'])
+  await expect(panel(page)).toBeVisible()
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Add a step: ')
+
+  // The same for "Change it" on a running plan.
+  await open(page, 'run')
+  await expect(panel(page)).toBeHidden()
+  await press(page, 'Change it')
+  await expect(panel(page)).toBeVisible()
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Change the plan: ')
 })
 
 test('an issue that an answer speaks of goes while its link has the focus: the next one has it then', async ({ page }) => {
@@ -1495,17 +1541,162 @@ test('nobody who isn’t in the crew any more can mend the main branch, or try o
   await expect(asks(page)).toContainText('Somebody who isn’t in the crew worked on')
 })
 
-test('with one agent at a time nothing is said to go side by side', async ({ page }) => {
+test('with one agent at a time nothing is said to go side by side, and a smaller cap or shared agent never overstates it', async ({ page }) => {
   await openYes(page)
   await expect(frame(page)).toContainText('Steps 2 to 4 side by side')
+  await frame(page).getByRole('button', { name: /Agents at once/ }).focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('option', { name: 'At most 2', exact: true }).focus()
+  await page.keyboard.press('Space')
+  await expect(frame(page)).toContainText('Steps 2 to 4, 2 at once')
+  await expect(frame(page)).not.toContainText('Steps 2 to 4 side by side')
   await frame(page).getByRole('button', { name: /Agents at once/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: 'At most 1', exact: true }).focus()
   await page.keyboard.press('Space')
   await expect(frame(page)).not.toContainText('side by side')
+  // The choice itself is called "Agents at once".
+  await expect(frame(page)).not.toContainText(/, \d+ at once/)
+  // One agent owning two pieces in the same wave runs them one after the other.
+  await page.evaluate(() => {
+    window.lead.shown((now) => ({
+      ...now,
+      seal: 'seal-shared',
+      plan: { ...now.plan, pieces: now.plan.pieces.map((one, i) => (i === 2 ? { ...one, who: 3 } : one)) },
+    }))
+  })
+  await expect(frame(page)).toContainText('Steps 2 to 4, 2 at once')
   await open(page, 'plan')
   await page.evaluate(() => { window.lead.plan((now) => ({ ...now, at_once: 1 })) })
   await expect(whole(page).getByRole('heading').nth(1)).toHaveText('Then one after the other')
+})
+
+test('when displayed crew details change while the frame is open, choices are forgotten and reading starts anew', async ({ page }) => {
+  await openYes(page)
+  await frame(page).getByRole('button', { name: /The internet/ }).focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('option', { name: 'crates.io' }).focus()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Escape')
+  await frame(page).getByRole('button', { name: /Your yes ends/ }).focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('option', { name: 'When the goal is done' }).focus()
+  await page.keyboard.press('Enter')
+  await look(page)
+  await standStill(page)
+  // Unshown crew fields and unrelated crew members don't disturb choices.
+  await page.evaluate(() => {
+    window.lead.crew((all) => [
+      ...all.map((one) => (one.id === 3 ? { ...one, on_shift: !one.on_shift, strengths: 'Changed' } : one)),
+      { id: 99, name: 'agent-x', family: 'model', portrait: null, strengths: '', account: 'Codex', teams: [], teams_in_trash: [], on_shift: true },
+    ])
+  })
+  await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
+  await expect(frame(page).getByRole('button', { name: /Your yes ends/ })).toHaveText('When the goal is done')
+  // A shown account changes: choices reset and the 600 ms read delay begins anew.
+  await page.evaluate(() => {
+    window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Claude, account 2' } : one)))
+  })
+  await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('crates.io, npmjs.org')
+  await expect(frame(page).getByRole('button', { name: /Your yes ends/ })).toHaveText('In 7 days')
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([])
+  await look(page)
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-1', usualCovers]])
+})
+
+test('in a small window, a displayed crew change requires scrolling to the end again', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'yes', {}, true)
+  const steps = frame(page).getByRole('group', { name: 'The plan' })
+  await steps.focus()
+  await page.keyboard.press('End')
+  await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+  await page.keyboard.press('End')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
+  await page.evaluate(() => {
+    window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, name: 'agent-z' } : one)))
+  })
+  await expect(frame(page)).toContainText('agent-z')
+  await expect.poll(() => steps.evaluate((one) => one.scrollTop)).toBe(0)
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('Scroll to the end first.')
+})
+
+test('the frame shows the goal’s Done means, folds more than three lines, and requires unfolding them', async ({ page }) => {
+  await openYes(page)
+  await expect(frame(page)).toContainText('Done means: All 264 issues are here, closed ones too; No comment, label or person is missing; The list of what is missing is empty')
+  // Four lines start folded, and Yes waits until they are opened (even when all steps fit on screen).
+  await page.evaluate(() => {
+    window.lead.shown((now) => ({
+      ...now,
+      seal: 'seal-4',
+      plan: { ...now.plan, pieces: now.plan.pieces.slice(0, 3) },
+      goal: {
+        ...now.goal,
+        done_means: [
+          ...now.goal.done_means,
+          { id: 44, text: 'No hidden character\u202e stays unseen' },
+        ],
+      },
+    }))
+  })
+  const toggle = frame(page).getByRole('button', { name: 'Done means (4 lines)' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(frame(page)).not.toContainText('No hidden character')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('Open “Done means” first.')
+  await look(page)
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([])
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(frame(page)).toContainText('No hidden character[U+202E] stays unseen')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-4', usualCovers]])
+})
+
+test('unfolding long goal Done means that overflow the frame also requires scrolling to the end', async ({ page }) => {
+  await openYes(page)
+  await page.evaluate(() => {
+    window.lead.shown((now) => ({
+      ...now,
+      seal: 'seal-12',
+      goal: {
+        ...now.goal,
+        done_means: Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, text: `Goal proof line ${String(i + 1)}` })),
+      },
+    }))
+  })
+  const manyToggle = frame(page).getByRole('button', { name: 'Done means (12 lines)' })
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('Open “Done means” first.')
+  await manyToggle.focus()
+  await page.keyboard.press('Space')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('Scroll to the end first.')
+  await frame(page).getByRole('group', { name: 'The plan' }).focus()
+  await page.keyboard.press('End')
+  await expect(frame(page).locator('.lead-yes-first')).toHaveText('')
+  await look(page)
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-12', usualCovers]])
+})
+
+test('an inherited gallery page name such as toString falls back to the board without error', async ({ page }) => {
+  const said = await open(page, 'toString')
+  await expect(page.locator('.issue-board')).toBeVisible()
+  await expect(page.getByRole('main')).not.toContainText('[object Object]')
+  expect(said).toEqual([])
+})
+
+test('an unknown issue number in the chat line still shows a chip without error', async ({ page }) => {
+  const said = await open(page, 'issue', { about: 'TST-999' })
+  await expect(button(page, 'About TST-999. Take it out')).toBeVisible()
+  expect(said).toEqual([])
 })
 
 test('the bar of a plan names everybody who begins, once, and nobody if the first step is yours', async ({ page }) => {

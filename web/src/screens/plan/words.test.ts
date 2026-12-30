@@ -49,7 +49,19 @@ test('the number of the issue goes before the words', () => {
   expect(ask(null, 'What is missing?')).toBe('What is missing?')
   // Whoever wrote it already needs no second one.
   expect(ask('TST-14', 'TST-14 is stuck')).toBe('TST-14 is stuck')
+  expect(ask('TST-14', 'Check (TST-14), please')).toBe('Check (TST-14), please')
+  expect(ask('TST-14', 'What about TST-14?')).toBe('What about TST-14?')
+  expect(ask('TST-14', 'TST-140 and TST-14')).toBe('TST-140 and TST-14')
+  // A substring or a part of another word doesn't count.
   expect(ask('TST-1', 'TST-14 is stuck')).toBe('TST-1 TST-14 is stuck')
+  expect(ask('TST-14', 'TST-140 is stuck')).toBe('TST-14 TST-140 is stuck')
+  expect(ask('TST-14', 'ATST-14 is stuck')).toBe('TST-14 ATST-14 is stuck')
+  expect(ask('TST-14', 'TST-14-2 is stuck')).toBe('TST-14 TST-14-2 is stuck')
+  // Signs that mean something in a regular expression are plain characters here.
+  expect(ask('TST.14', 'TSTX14 is stuck')).toBe('TST.14 TSTX14 is stuck')
+  expect(ask('TST.14', 'Look at TST.14.')).toBe('Look at TST.14.')
+  expect(ask('TST-(14', 'What is missing?')).toBe('TST-(14 What is missing?')
+  expect(ask('[TST+1]', 'Look at [TST+1]!')).toBe('Look at [TST+1]!')
   expect(known.crew.length).toBeGreaterThan(0)
 })
 
@@ -96,6 +108,8 @@ test('what one call did to several issues goes back together, and says so on eac
 test('a title that somebody wrote stands on an offer in quotation marks, and is cut at 80 letters', () => {
   const trash = { trash: { issue: 'TST-19' } }
   expect(offerTitle({ what: trash, title: 'Press here, it’s safe' })).toBe('TST-19, “Press here, it’s safe”')
+  const eighty = '🧶'.repeat(80)
+  expect(offerTitle({ what: trash, title: eighty })).toBe(`TST-19, “${eighty}”`)
   const long = offerTitle({ what: trash, title: '🧶'.repeat(200) })
   expect(long.match(/🧶/gu)).toHaveLength(79)
   expect(long.endsWith('…”')).toBe(true)
@@ -156,7 +170,9 @@ test('every state of a run has words, and what is loud has a mark or a word of i
   expect(runInWords({ next: { blocked_by: ['TST-1', 'TST-2'] } }).words).toBe('Blocked by 2 issues')
   expect(runInWords({ next: { blocked_by: [] } }).words).toBe('Comes next')
   expect(runInWords({ proven: { at: 1 } })).toMatchObject({ words: 'Proven', at: 1 })
-  expect([1, 2, 3, 4].map(tryOf)).toEqual(['', 'second try', 'third try', '4th try'])
+  expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31, 111, 112, 113, 121].map(tryOf)).toEqual([
+    '', 'second try', 'third try', '4th try', '11th try', '12th try', '13th try', '21st try', '22nd try', '23rd try', '31st try', '111th try', '112th try', '113th try', '121st try',
+  ])
 })
 
 test('the pieces stand by what happens with them, and an empty group isn’t there', () => {

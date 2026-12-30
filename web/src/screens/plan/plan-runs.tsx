@@ -89,7 +89,6 @@ export function PlanRuns(props: PlanRunsProps) {
 function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, onPause, onGoOn, onStop, onWrite, onTalk }: PlanRunsProps) {
   const { state } = goal
   const everybody = { crew, ownerName }
-  const proven = pieces.filter(isProven).length
   const began = useClock((now) => (when(since, now, 'on') === 'today' ? when(since, now, 'time') : when(since, now, 'on')))
   return (
     <Sheet>
@@ -101,7 +100,7 @@ function One({ goal, pieces, since, lead, face, crew, ownerName, saving, off, on
       </SheetHead>
       <div className="lead-far">
         <span className="lead-far-bar" aria-hidden="true">
-          {pieces.map(({ issue }, i) => <span key={issue} data-done={i < proven || undefined} />)}
+          {pieces.map((piece) => <span key={piece.issue} data-done={isProven(piece) || undefined} />)}
         </span>
         <span>{`${provenOf(pieces)}, since ${began}`}</span>
       </div>

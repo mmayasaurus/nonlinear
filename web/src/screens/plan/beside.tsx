@@ -18,6 +18,8 @@ export function Beside({ children, panel }: { children: ReactNode; panel: ReactN
 
 interface AskAboutProps {
   isOpen: boolean
+  /** The `id` of the `Talk` panel that this opens, for `aria-controls` while it is open. */
+  panelId?: string | undefined
   /** `pressAsk`. */
   onPress: () => void
   ref?: Ref<HTMLButtonElement>
@@ -38,10 +40,17 @@ export function pressAsk({ isOpen, issue, writing, onOpen, onClose }: { isOpen: 
 }
 
 /** Opens the panel, and closes it again. For the head of a project and of an issue. */
-export function AskAbout({ isOpen, onPress, ref }: AskAboutProps) {
+export function AskAbout({ isOpen, panelId, onPress, ref }: AskAboutProps) {
   return (
     <span className="lead-ask">
-      <Button icon="comment" label="Ask about this" aria-expanded={isOpen} onPress={onPress} {...(ref && { ref })}>
+      <Button
+        icon="comment"
+        label="Ask about this"
+        aria-expanded={isOpen}
+        {...(isOpen && panelId !== undefined && { 'aria-controls': panelId })}
+        onPress={onPress}
+        {...(ref && { ref })}
+      >
         <span>Ask about this</span>
       </Button>
     </span>
