@@ -74,7 +74,7 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   expect(keptThings([
     draft('team-TST', 'new status name', 'Blocked'), draft('team-TST', 'new status kind', 'todo'),
     draft('team-TST', 'new label name', 'Small'), draft('team-TST', 'new label group', 'Size'),
-    draft('add-team', 'name', 'Website'), draft('add-team', 'prefix', 'WEB'),
+    draft('add-team', 'name', 'Website'), draft('add-team', 'prefix', 'WEB'), draft('add-team', 'like', 'TST'),
   ]).map(({ id }) => id)).toEqual(['team-TST new status', 'team-TST new label', 'add-team team'])
 
   expect(said(

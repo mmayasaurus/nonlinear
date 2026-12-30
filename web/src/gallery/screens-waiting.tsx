@@ -816,15 +816,19 @@ function TeamNewNow() {
     if (state === 'like' || state === 'refused' || state === 'away') {
       draft.write('name', 'Mobile app')
       draft.write('prefix', 'MOB')
+      draft.write('like', 'TST')
     } else if (state === 'long') {
       draft.write('name', LONG_TEAM_WORD)
       draft.write('prefix', 'LONG')
+      draft.write('like', 'LNG')
     } else if (state === 'loading') {
       draft.write('name', 'Design')
       draft.write('prefix', 'DES')
+      draft.write('like', 'TST')
     } else {
       draft.throwAway('name')
       draft.throwAway('prefix')
+      draft.throwAway('like')
     }
   }, [state, draft])
   const available = state === 'empty'
@@ -832,7 +836,6 @@ function TeamNewNow() {
     : state === 'long'
       ? [...threeTeams, { ...teams[0], id: 4, prefix: 'LNG', name: LONG_TEAM_WORD } as TeamView]
       : threeTeams
-  const initialLike = state === 'long' ? 'LNG' : state === 'like' || state === 'refused' || state === 'away' || state === 'loading' ? 'TST' : ''
   const effectiveOff = state === 'away' ? AWAY : off
   const useSend = state === 'refused' ? useRefusedSend : store.useSend
   return (
@@ -861,7 +864,6 @@ function TeamNewNow() {
           useUnsaved={store.useUnsaved}
           useDrafts={store.useDrafts}
           teams={available}
-          initialLike={initialLike}
           isMade={state === 'loading'}
           off={effectiveOff}
           onMade={(prefix, name) => {
