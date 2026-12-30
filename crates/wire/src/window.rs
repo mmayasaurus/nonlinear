@@ -69,6 +69,8 @@ pub enum WindowOp {
         title: String,
         parent: Option<String>,
     },
+    /// Answers a list of `ListPreview`, including ticked lines. Nothing is filed.
+    ReadList { team: String, text: String },
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },

@@ -119,6 +119,9 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::ReadList { team, text } => {
+            at_the_store(app, move |app| value(app.store.read_list(&team, &text))).await
+        }
         WindowOp::TimeSpent { id } => {
             at_the_store(app, move |app| value(app.store.spent(&id))).await
         }

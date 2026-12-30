@@ -897,6 +897,7 @@ impl Ready {
         let Command::Create {
             outside,
             title,
+            from,
             team,
             desc,
             description_file,
@@ -919,25 +920,89 @@ impl Ready {
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
+        let issue = NewIssue {
+            team: team.clone(),
+            title: title.join(" "),
+            description: desc.clone().unwrap_or_default(),
+            kind: kind.clone(),
+            area: area.clone(),
+            priority: priority.unwrap_or_default(),
+            project: *project,
+            parent: parent.clone(),
+            labels,
+            done_means: done_means.clone(),
+            touches: touches.clone(),
+            outside: *outside,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
+        };
+        if let Some(text) = from {
+            let mut issues = Vec::new();
+            let mut under = Vec::new();
+            let mut shown: Vec<(usize, String)> = Vec::new();
+            // Map even skipped lines to the nearest parent that will be filed.
+            let mut chosen: Vec<Option<usize>> = Vec::new();
+            let (lines, heading) = nonlinear_wire::pasted::read_with_heading(text);
+            for line in lines {
+                let above = line.under.and_then(|i| chosen[i]);
+                if line.ticked {
+                    chosen.push(above);
+                    continue;
+                }
+                chosen.push(Some(issues.len()));
+                let mut new = issue.clone();
+                new.title = line.title;
+                new.description = line.text;
+                if above.is_some() {
+                    new.parent = None;
+                    new.labels.clear();
+                }
+                let depth = above.map_or(0, |i| shown[i].0 + 1);
+                shown.push((depth, new.title.clone()));
+                issues.push(new);
+                under.push(above);
+            }
+            if issues.is_empty() {
+                return Err(Failed::new(
+                    "There are no unticked lines. Give a list with at least one issue to file.",
+                ));
+            }
+            let op = Op::CreateMany {
+                issues,
+                under,
+                anyway: *anyway,
+            };
+            return self.change(command, op, |_, ids: Vec<String>| {
+                let mismatch = ids.len() != shown.len();
+                let mut text = if mismatch {
+                    "Nonlinear sent the wrong number of issue IDs. Check `non list` before filing again.".into()
+                } else if ids.len() == 1 {
+                    "Filed one issue.".into()
+                } else {
+                    format!("Filed {} issues.", ids.len())
+                };
+                if *outside {
+                    text.push('\n');
+                    text.push_str(nonlinear_wire::OUTSIDE);
+                }
+                if let Some(title) = heading {
+                    text.push_str("\nTaken as a heading:\n");
+                    text.push_str(&quoted("", &title));
+                }
+                if mismatch {
+                    return text;
+                }
+                for (id, (depth, title)) in ids.iter().zip(shown) {
+                    let indent = "  ".repeat(depth);
+                    text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
+                }
+                text
+            });
+        }
         let op = Op::Create {
-            issue: NewIssue {
-                team: team.clone(),
-                title: title.join(" "),
-                description: desc.clone().unwrap_or_default(),
-                kind: kind.clone(),
-                area: area.clone(),
-                priority: priority.unwrap_or_default(),
-                project: *project,
-                parent: parent.clone(),
-                labels,
-                done_means: done_means.clone(),
-                touches: touches.clone(),
-                outside: *outside,
-                status: None,
-                owners: Vec::new(),
-                due_on: None,
-                files: Vec::new(),
-            },
+            issue,
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };

@@ -106,6 +106,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::AskAnswered { .. } => ("ask answered", Works),
         Op::Stuck { .. } => ("stuck", Works),
         Op::Create { .. } => ("create", Works),
+        Op::CreateMany { .. } => ("create_many", Works),
         Op::Edit(_) => ("edit", Works),
         Op::EditIssue { .. } => ("edit issue", Works),
         Op::Relate { .. } => ("relate", Works),
@@ -160,6 +161,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         // ---- What the screens read beside the rows ----
         Op::Window(WindowOp::Brain { .. }) => ("brain", Shows),
         Op::Window(WindowOp::Alike { .. }) => ("alike", Shows),
+        Op::Window(WindowOp::ReadList { .. }) => ("read_list", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
@@ -920,6 +922,18 @@ impl Asked<'_> {
                     }
                 }
                 value(store.file_issue(ctx, issue, anyway, &blocked_by))
+            }
+            Op::CreateMany {
+                issues,
+                under,
+                anyway,
+            } => {
+                if self.caller != Caller::Window {
+                    for file in issues.iter().flat_map(|issue| &issue.files) {
+                        store.outside_chats(&file.sha, Some(ctx.actor))?;
+                    }
+                }
+                value(store.create_many(ctx, issues, under, anyway))
             }
             Op::Edit(edits) => value(self.app.keys.edit(store, ctx, &edits)),
             Op::EditIssue {
