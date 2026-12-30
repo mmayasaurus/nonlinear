@@ -3441,16 +3441,13 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ShowBackups
         | WindowOp::ShowFromBefore { .. }
         | WindowOp::BeforeGoingBack { .. }
-<<<<<<< HEAD
-        | WindowOp::InSettings { .. } => false,
-=======
+        | WindowOp::InSettings { .. }
         | WindowOp::Alike { .. }
         | WindowOp::ReadList { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
         | WindowOp::Brain { .. }
         | WindowOp::HasEvent(_) => false,
->>>>>>> origin/main
     }
 }
 
