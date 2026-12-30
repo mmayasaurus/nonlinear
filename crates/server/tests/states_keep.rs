@@ -988,6 +988,8 @@ fn forked_history() -> (Folder, PathBuf) {
     f.store.after_going_back().unwrap();
     f.clock.advance(61_000);
     f.write("one", "since then");
+    // As the store calls its folder.
+    let backup = f.store.dir().join(backup.strip_prefix(&dir).unwrap());
     (f, backup)
 }
 
@@ -1123,7 +1125,7 @@ fn a_file_too_large_to_keep_never_counts_toward_either_question() {
 #[test]
 fn the_question_about_room_uses_familiar_units() {
     let f = Folder::new();
-    f.write("one", &"a".repeat(4096));
+    f.write("one", &"a".repeat(4000));
     let opts = Options {
         bytes: Some(1),
         ..Options::default()
