@@ -648,7 +648,8 @@ test('switching to List while typing leaves one draft and one notice without sen
   await give(page, { isTable: true })
   await expect(cell(page, 'TST-14', 'own 2')).toHaveText('6')
   await expect(field(page, 'Hours saved of TST-14')).toHaveCount(0)
-  await page.locator('.table-foot').click()
+  // At its beginning: the message lies over the middle.
+  await page.locator('.table-foot').click({ position: { x: 4, y: 8 } })
   await pictures(page)
   await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
   await cell(page, 'TST-14', 'own 2').click()
@@ -1060,14 +1061,20 @@ async function askAboutOneClaim(page: Page, far: boolean) {
     })) })
   })
   await expect(row(page, 'TST-1')).toBeInViewport()
-  await page.locator('.table').evaluate((box, far) => { box.scrollTop = far ? box.scrollHeight : 152 }, far)
+  if (far) await page.locator('.table').evaluate((box) => { box.scrollTop = box.scrollHeight })
+  else {
+    // As far as the heading just covers its cell, which is still drawn then.
+    const isCovered = () => cell(page, 'TST-1', 'status').evaluate((its) => {
+      const heading = its.closest('.table')?.querySelector('[data-heading="status"]')
+      return its.getBoundingClientRect().bottom <= (heading?.getBoundingClientRect().bottom ?? 0)
+    })
+    for (let y = 4; !(await isCovered()); y += 4) {
+      await page.locator('.table').evaluate((box, y) => { box.scrollTop = y }, y)
+      await pictures(page)
+    }
+  }
   await pictures(page)
   await expect(row(page, 'TST-1')).toHaveCount(far ? 0 : 1)
-  if (!far) {
-    const clipped = cell(page, 'TST-1', 'status')
-    await expect(clipped).toHaveCount(1)
-    await expect(clipped).not.toBeInViewport()
-  }
   const edited = (await asSeen(page)).at(far ? -1 : 14) ?? ''
   await goTo(page, edited, 'status')
   await page.keyboard.press(selectAll)
