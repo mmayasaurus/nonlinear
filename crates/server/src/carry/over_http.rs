@@ -116,18 +116,20 @@ impl OverHttp {
             }
             Err(_) => return Err(CarryError::NotThere),
         };
-        response(status, &headers, body, false)
+        response(status, &headers, body, false, Some(key))
     }
 }
 
+/// `key` is the one that went along, if one has gone out by then.
 pub(super) fn response(
     status: u16,
     headers: &ureq::http::HeaderMap,
     body: Vec<u8>,
     upgrade: bool,
+    key: Option<&DoorKey>,
 ) -> Result<Vec<u8>, CarryError> {
     if headers.get_all(CARRY_HEADER).iter().count() > 1 {
-        return Err(strange(status, &body));
+        return Err(strange(status, &body, key));
     }
     let speaks = headers.get(CARRY_HEADER);
     let speaks = speaks.and_then(|speaks| {
@@ -141,44 +143,62 @@ pub(super) fn response(
         Some(speaks) => return Err(CarryError::OtherVersion(speaks)),
         // Whoever carries the carrier says this too, and in words of its own.
         None if status == 429 => return Err(CarryError::UsedUp { until: None }),
-        None => return Err(strange(status, &body)),
+        None => return Err(strange(status, &body, key)),
     }
     let no = || serde_json::from_slice::<No>(&body).unwrap_or_default();
     Err(match status {
         101 if upgrade => return Ok(body),
         200 | 204 if !upgrade => return Ok(body),
-        400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes())),
+        400 => CarryError::Refused(shown(no().why.unwrap_or_default().as_bytes(), key)),
         404 => CarryError::NotOurs,
         413 => match no().most {
             Some(most) => CarryError::TooBig { most },
-            None => strange(status, &body),
+            None => strange(status, &body, key),
         },
         429 => CarryError::UsedUp { until: no().until },
         // A fault of its own. Nobody knows whether it was done, so it is asked again.
         503 => CarryError::NotThere,
         507 => CarryError::Full,
-        _ => strange(status, &body),
+        _ => strange(status, &body, key),
     })
 }
 
-fn strange(status: u16, body: &[u8]) -> CarryError {
-    let said = format!("{status} {}", shown(body));
+fn strange(status: u16, body: &[u8], key: Option<&DoorKey>) -> CarryError {
+    let said = format!("{status} {}", shown(body, key));
     CarryError::NotACarrier(said.trim_end().into())
 }
 
-/// The beginning of what somebody else said, as one line without anything invisible.
-fn shown(body: &[u8]) -> String {
-    let beginning = &body[..body.len().min(4 * SHOWN)];
-    let text = as_seen(&String::from_utf8_lossy(beginning));
-    text.chars().take(SHOWN).collect()
+/// The beginning of what somebody else said, as one line without anything invisible. What
+/// listens there may send back our own words, and the key was among them. It goes before
+/// anything is cut, or a half of it could be left.
+fn shown(body: &[u8], key: Option<&DoorKey>) -> String {
+    let mut text = String::from_utf8_lossy(body).into_owned();
+    if let Some(key) = key {
+        text = text.replace(key.as_str(), "(the key)");
+    }
+    let beginning: String = text.chars().take(4 * SHOWN).collect();
+    let shown: String = as_seen(&beginning).chars().take(SHOWN).collect();
+    // It may have sent back only a piece. Eight hex digits are 32 bits of the key.
+    // Check what would be seen, since taking out invisible letters can join two pieces.
+    if let Some(key) = key {
+        let pieces = key.as_str().as_bytes().windows(8);
+        if shown
+            .as_bytes()
+            .windows(8)
+            .any(|part| pieces.clone().any(|piece| part.eq_ignore_ascii_case(piece)))
+        {
+            return "(answer hidden)".into();
+        }
+    }
+    shown
 }
 
-fn json<T: DeserializeOwned>(body: &[u8]) -> Result<T, CarryError> {
-    serde_json::from_slice(body).map_err(|_| strange(200, body))
+fn json<T: DeserializeOwned>(body: &[u8], key: &DoorKey) -> Result<T, CarryError> {
+    serde_json::from_slice(body).map_err(|_| strange(200, body, Some(key)))
 }
 
-fn unread<T: DeserializeOwned>(body: &[u8]) -> Result<(T, Vec<Frame>), CarryError> {
-    unbundle(body).ok_or_else(|| strange(200, body))
+fn unread<T: DeserializeOwned>(body: &[u8], key: &DoorKey) -> Result<(T, Vec<Frame>), CarryError> {
+    unbundle(body).ok_or_else(|| strange(200, body, Some(key)))
 }
 
 impl Carrier for OverHttp {
@@ -192,9 +212,9 @@ impl Carrier for OverHttp {
 
     fn about(&self, key: &DoorKey) -> Result<About, CarryError> {
         let body = self.send(Method::GET, "about", key, Vec::new(), 0)?;
-        let about: About = json(&body)?;
+        let about: About = json(&body, key)?;
         if about.limits.allowance.len() > nonlinear_wire::carry::ALLOWANCES_MOST {
-            return Err(strange(200, &body));
+            return Err(strange(200, &body, Some(key)));
         }
         Ok(about)
     }
@@ -223,7 +243,7 @@ impl Carrier for OverHttp {
 
     fn exchange(&self, home: &DoorKey, up: &Up) -> Result<Down, CarryError> {
         let up = bundle(up, &up.frames).map_err(unsent)?;
-        let (down, mail) = unread(&self.send(Method::POST, "exchange", home, up, 0)?)?;
+        let (down, mail) = unread(&self.send(Method::POST, "exchange", home, up, 0)?, home)?;
         Ok(Down { mail, ..down })
     }
 
@@ -242,15 +262,17 @@ impl Carrier for OverHttp {
             u8::from(how.looking),
             how.wait
         );
-        let (answer, frames) =
-            unread(&self.send(Method::GET, &path, key, Vec::new(), how.wait)?)?;
+        let (answer, frames) = unread(
+            &self.send(Method::GET, &path, key, Vec::new(), how.wait)?,
+            key,
+        )?;
         Ok(Frames { frames, ..answer })
     }
 
     fn put(&self, key: &DoorKey, place: &PlaceId, frame: &Frame) -> Result<Taken, CarryError> {
         let path = format!("place/{}", place.as_str());
         let answer = self.send(Method::POST, &path, key, frame.0.clone(), 0)?;
-        json::<PutAnswer>(&answer).map(|answer| answer.taken)
+        json::<PutAnswer>(&answer, key).map(|answer| answer.taken)
     }
 }
 
