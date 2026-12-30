@@ -183,11 +183,12 @@ fields! {
     /// Its place in the list of its team's statuses. The first is 0.
     Position: "place among the statuses",
     /// The group's name or `null`. As with `PickOne`, a label can come into a group that
-    /// allows only one, and then `from` is `{"group", "issues", "projects"}`.
+    /// allows only one, and then `from` is `{"group", "issues", "projects", "mark"}`.
     Group: "group",
     /// `true` or `false`, for the whole group. Of several labels an issue or a project
-    /// keeps the one it got last. If any would lose one, `from` has to say how many, as
-    /// `{"pick_one": false, "issues": 12, "projects": 0}`. The refusal gives the numbers.
+    /// keeps the one it got last. If any would lose one, send the refusal's whole
+    /// `now` back as `from`: `pick_one`, `issues`, `projects` and `mark`. The mark says which
+    /// issues and projects would lose which labels.
     ///
     /// Together with a `Group` that begins with this label, it says what that one allows.
     PickOne: "setting for one label at most",

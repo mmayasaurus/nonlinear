@@ -1191,7 +1191,7 @@ fn a_backup_that_hangs_holds_up_neither_calls_nor_stopping() {
 #[test]
 fn a_connection_with_nothing_moving_on_it_ends() {
     // Many times the pause below, or a busy computer would make it a silence.
-    let silence = Duration::from_secs(2);
+    let silence = Duration::from_millis(500);
     let s = running(|settings| settings.silence = silence);
     let mut silent = s.connect();
     assert_eq!(silent.read(&mut [0; 1]).unwrap(), 0);
@@ -1200,7 +1200,7 @@ fn a_connection_with_nothing_moving_on_it_ends() {
     let mut slow = s.put("Content-Length: 30\r\n");
     let since = Instant::now();
     for byte in bytes.chunks(1) {
-        thread::sleep(Duration::from_millis(80));
+        thread::sleep(silence / 25);
         slow.write_all(byte).unwrap();
     }
     assert!(since.elapsed() > silence);
@@ -1209,7 +1209,7 @@ fn a_connection_with_nothing_moving_on_it_ends() {
 
 #[test]
 fn silence_is_counted_from_what_was_said_last() {
-    let silence = Duration::from_secs(5);
+    let silence = Duration::from_millis(500);
     let s = running(|settings| settings.silence = silence);
     let mut never = s.connect();
     let mut once = s.connect();
@@ -1230,7 +1230,7 @@ fn silence_is_counted_from_what_was_said_last() {
 
 #[test]
 fn a_connection_that_is_used_now_and_then_stays() {
-    let silence = Duration::from_secs(3);
+    let silence = Duration::from_millis(500);
     let s = running(|settings| settings.silence = silence);
     let whoami = s.call_as_json(&json!("whoami"));
     let (mut asks, mut writes) = (s.connect(), s.connect());
@@ -1260,7 +1260,7 @@ fn a_connection_that_is_used_now_and_then_stays() {
 fn an_answer_that_takes_long_is_not_a_silence() {
     let silence = Duration::from_millis(300);
     let (clock, s, stream) = held(|settings| settings.silence = silence);
-    thread::sleep(4 * silence);
+    thread::sleep(2 * silence);
     clock.hold.store(false, Ordering::SeqCst);
     assert_eq!(answer(stream).json()["ok"], "TST-2");
     drop(s);
@@ -1282,7 +1282,8 @@ fn a_connection_does_not_wait_for_ever_for_one_answer() {
 
 #[test]
 fn whoever_does_not_take_what_it_asked_for_is_silent() {
-    let s = running(|settings| settings.silence = Duration::from_secs(1));
+    let silence = Duration::from_millis(500);
+    let s = running(|settings| settings.silence = silence);
     // More than the two ends of a connection keep for each other.
     let bytes = some_bytes(30 * 1024 * 1024);
     let saved = s.save(&bytes).json();
@@ -1290,7 +1291,7 @@ fn whoever_does_not_take_what_it_asked_for_is_silent() {
     let mut stream = s.connect();
     let head = s.head(&format!("GET /v1/blobs/{sha}"), &s.key, "");
     write!(stream, "{head}\r\n").unwrap();
-    thread::sleep(Duration::from_secs(4));
+    thread::sleep(3 * silence);
     let mut got = Vec::new();
     let _ = stream.read_to_end(&mut got);
     assert!(got.len() < bytes.len(), "all {} bytes came", got.len());

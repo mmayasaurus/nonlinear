@@ -56,13 +56,6 @@ fn the_event_and_call_checks_read_files_below_the_source_folder() {
 }
 
 #[test]
-fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
-    let calls = all_calls();
-    assert!(calls.contains("set_pref"));
-    assert!(calls.contains("set_draft"));
-}
-
-#[test]
 fn saving_a_draft_says_why_it_cannot_be_taken_back() {
     let b = Bench::quick();
     common::keep(
@@ -226,7 +219,8 @@ const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.r
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     trash.empty trash.finished
-    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual";
+    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
+    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]
@@ -262,7 +256,9 @@ fn every_kind_and_every_call_is_thought_of() {
         }
     }
     // And each call that can't says why, in words of its own.
-    for call in all_calls() {
+    let calls = all_calls();
+    assert!(calls.contains("set_pref") && calls.contains("set_draft"));
+    for call in calls {
         let at = newest_event(&b);
         b.store
             .write(&owner_ctx(), &call, &(), |tx| {

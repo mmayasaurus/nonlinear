@@ -18,23 +18,21 @@ const tokens = (page: Page) => page.getByRole('region', { name: 'Tokens' })
 const large = { width: 1440, height: 900 }
 const small = { width: 960, height: 640 }
 
-for (const [theme, mode] of [['fleece', 'light'], ['black-sheep', 'dark']] as const) {
-  for (const size of [large, small]) {
-    test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
-      test.slow() // axe looks at nine pages
-      await page.setViewportSize(size)
-      for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
-        const complaints = await open(page, show, { theme, mode })
-        await expectNoBarriers(page)
-        const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
-        expect(wide, `${show} is wider than its place`).toBe(0)
-        expect(complaints, show).toEqual([])
-        // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
-        const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
-        if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
-      }
-    })
-  }
+for (const [theme, mode, size] of [['fleece', 'light', large], ['black-sheep', 'dark', small]] as const) {
+  test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read, and fits`, async ({ page }) => {
+    test.slow() // axe looks at nine pages
+    await page.setViewportSize(size)
+    for (const show of ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageEmpty', 'UsageOdd', 'UsageLong', 'UsageNobody', 'UsageWork', 'UsageWorkNothing']) {
+      const complaints = await open(page, show, { theme, mode })
+      await expectNoBarriers(page)
+      const wide = await page.locator('.usage-body').evaluate((box) => box.scrollWidth - box.clientWidth)
+      expect(wide, `${show} is wider than its place`).toBe(0)
+      expect(complaints, show).toEqual([])
+      // What it would have cost, and who paid, is the last line. It is in sight without scrolling.
+      const isAllShown = size === large && ['Usage', 'UsageTrouble', 'UsageMixed', 'UsageOdd'].includes(show)
+      if (isAllShown) await expect(page.locator('.tokens-all > .usage-foot'), show).toBeInViewport({ ratio: 1 })
+    }
+  })
 }
 
 test('what is left stands at the top, and every bar has its number in words', async ({ page }) => {

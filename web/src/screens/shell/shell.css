@@ -757,3 +757,62 @@
     }
   }
 }
+
+@layer screens {
+  .screen-frame {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    position: relative;
+
+    &[data-guide='beside'] {
+      --guide-space: 384px;
+    }
+  }
+  .screen-frame > .main {
+    position: relative;
+    --guide-edge: 18px;
+    --guide-corner: 12px;
+
+    @media (max-width: 1100px), (max-height: 700px) {
+      --guide-edge: 14px;
+    }
+
+    &:not(:has(> .start)),
+    .start-page {
+      padding-right: var(--guide-space, 0px);
+    }
+
+    /* The heads that have their own controls leave the last place to the window. */
+    :is(.page-head, .past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+      margin-right: calc(-1 * var(--guide-space, 0px));
+    }
+    :is(.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+      padding-right: calc(var(--guide-edge) + 42px);
+    }
+    > [data-guide-sign] {
+      position: absolute;
+      top: var(--guide-corner);
+      right: var(--guide-edge);
+      z-index: 2;
+    }
+    &:has(> .issue) {
+      --guide-corner: 8px;
+    }
+    &:has(> .start) {
+      --guide-corner: calc(9px + var(--guide-edge));
+
+      > [data-guide-sign] {
+        right: calc(9px + var(--guide-edge));
+
+        &:not([data-hovered], [data-pressed], [aria-expanded='true']) {
+          --ko: var(--panel);
+        }
+      }
+    }
+  }
+
+  .dialog:has(.dialog-close [data-guide-sign]) .new-issue-head {
+    padding-right: 86px;
+  }
+}

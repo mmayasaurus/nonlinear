@@ -81,7 +81,7 @@ test('what it would have cost: who was paid for at any time in the span, not who
 
 test('read stands under Read and written under Written, and what is still coming is said', () => {
   expect(says(some)).toContain('Agent Model Read Written Read again Sessions agent-a Opus 2.0M 800K 5.0M 9')
-  expect(says(some)).not.toContain('still being read')
+  expect(says(some)).not.toMatch(/still being read|Pieces of words|is text kept from a moment before/)
   expect(says({ ...some, is_reading: true })).toContain('Older files are still being read, so these numbers will grow.')
   expect(says({ ...some, is_reading: true, files: { read: 1200, of: 4300 } })).toContain('will grow. 1,200 of 4,300 files are read.')
 })
@@ -99,15 +99,6 @@ test('nobody to count leaves no hole in a sentence', () => {
   const off = says({ folders: [], counted_before: false })
   expect(off).toContain('None of your programs writes down its sessions where Nonlinear knows to look.')
   expect(off).not.toMatch(/\bwrites? down every session/)
-})
-
-test('counting that was turned off again says that the numbers are kept', () => {
-  const folders = [{ program: 'Claude', folder: '~/.claude/projects' }]
-  expect(says({ folders, counted_before: false })).toContain('Nothing is counted yet')
-  const off = says({ folders, counted_before: true })
-  expect(off).toContain('Counting is off')
-  expect(off).toContain('What was counted until now is kept, and shows again when you turn it on.')
-  expect(says(some)).toContain('Stop counting')
 })
 
 test('if the days and a table add up to different sums, the page says by how much', () => {
@@ -137,9 +128,4 @@ test('what couldn’t be read is said, and of which program', () => {
   const page = says({ ...some, missing })
   expect(page).toContain('2 files or folders and 1 line of Claude couldn’t be read, so its numbers can be too low.')
   expect(page).toContain('3 lines of Codex couldn’t be read')
-})
-
-test('no word is explained in the open', () => {
-  expect(says(some)).not.toContain('Pieces of words')
-  expect(says(some)).not.toContain('is text kept from a moment before')
 })

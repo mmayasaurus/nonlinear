@@ -2204,13 +2204,13 @@ enum Turn {
 
 /// Follow each original label through the joins that still hold. Check after every turn:
 /// the last undo can hide a loss in the middle.
-fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
-    let b = Bench::quick();
+fn joined_walk(b: &Bench, chain: bool, three: bool, turns: &[Turn]) {
+    let start = newest_event(b);
     let [a, middle, c, d] = ["A", "B", "C", "D"].map(|name| {
         let new = NewLabel {
             team: Some("TST".into()),
             group: None,
-            name: name.into(),
+            name: format!("{name} {start}"),
             color: None,
         };
         b.store.add_label_to_team(&owner_ctx(), new).unwrap()
@@ -2225,10 +2225,10 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
     ];
     let both = b.issue("Both");
     for (id, labels) in &untouched {
-        common::edits::set(&b, id, Field::Labels, json!(null), add(json!(labels))).unwrap();
+        common::edits::set(b, id, Field::Labels, json!(null), add(json!(labels))).unwrap();
     }
     common::edits::set(
-        &b,
+        b,
         &both,
         Field::Labels,
         json!(null),
@@ -2252,11 +2252,11 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
         };
         for (id, labels) in &untouched {
             let expected: BTreeSet<_> = labels.iter().copied().map(became).collect();
-            let actual: BTreeSet<_> = row(&b, id).labels.into_iter().collect();
+            let actual: BTreeSet<_> = row(b, id).labels.into_iter().collect();
             assert_eq!(actual, expected, "{id} {when}, {holds:?}");
         }
         assert!(
-            row(&b, &both).labels.contains(&became(a)),
+            row(b, &both).labels.contains(&became(a)),
             "lost A {when}, {holds:?}"
         );
     };
@@ -2268,10 +2268,10 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                     continue;
                 }
                 let from = joins[n].0;
-                if !basics(&b).labels.iter().any(|label| label.id == from) {
-                    common::bin::put_back(&b, TrashKind::Label, from);
+                if !basics(b).labels.iter().any(|label| label.id == from) {
+                    common::bin::put_back(b, TrashKind::Label, from);
                 } else {
-                    common::bin::trash(&b, TrashKind::Label, from);
+                    common::bin::trash(b, TrashKind::Label, from);
                 }
             }
             Turn::Wear(on) => {
@@ -2284,7 +2284,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                 } else {
                     common::edits::remove(json!([middle]))
                 };
-                common::edits::set(&b, &both, Field::Labels, json!(null), to).unwrap();
+                common::edits::set(b, &both, Field::Labels, json!(null), to).unwrap();
             }
             Turn::Undo(n, original) => {
                 let n = n % joins.len();
@@ -2293,7 +2293,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                 } else {
                     next[n]
                 };
-                let mut answer = undo(&b, event);
+                let mut answer = undo(b, event);
                 if let Err(CoreError::ChangedSince { shown, .. }) = &answer {
                     answer = b.store.undo(&owner_ctx(), event, Some(shown));
                 }
@@ -2303,7 +2303,7 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
                         holds[n] = !holds[n];
                     }
                     Err(why) => {
-                        assert!(is_in_the_way(&b, event, &why.to_string()), "{why}");
+                        assert!(is_in_the_way(b, event, &why.to_string()), "{why}");
                         // If a new join would do, only one that was made later can stand in
                         // the way of doing this one again.
                         let (from, into) = joins[n];
@@ -2319,11 +2319,11 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
     // Wherever that ended: all of it goes back, is done again in the order in which it was made,
     // and goes back once more. Nothing else stands in the way of that.
     for (&(from, _), &active) in joins.iter().zip(&holds) {
-        if active && basics(&b).labels.iter().any(|label| label.id == from) {
-            common::bin::trash(&b, TrashKind::Label, from);
+        if active && basics(b).labels.iter().any(|label| label.id == from) {
+            common::bin::trash(b, TrashKind::Label, from);
         }
     }
-    let turn_around = |event: i64| match undo(&b, event) {
+    let turn_around = |event: i64| match undo(b, event) {
         Err(CoreError::ChangedSince { shown, .. }) => {
             b.store.undo(&owner_ctx(), event, Some(&shown))
         }
@@ -2347,28 +2347,20 @@ fn joined_walk(chain: bool, three: bool, turns: &[Turn]) {
 }
 
 #[test]
-fn joined_walk_after_taking_the_second_label_off() {
+fn undoing_joins_after_hand_edits_and_restores() {
     use Turn::*;
-    joined_walk(
-        false,
-        false,
-        &[Undo(1, false), Undo(0, false), Wear(false), Undo(0, false)],
-    );
-}
-
-#[test]
-fn joined_walk_after_restoring_the_middle_label() {
-    use Turn::*;
-    joined_walk(
-        true,
-        false,
-        &[Restore(1), Restore(1), Restore(1), Undo(0, false)],
-    );
-}
-
-#[test]
-fn joined_walk_with_a_shared_destination() {
-    joined_walk(false, false, &[Turn::Undo(0, false)]);
+    let b = Bench::quick();
+    let cases: &[(bool, &[Turn])] = &[
+        (
+            false,
+            &[Undo(1, false), Undo(0, false), Wear(false), Undo(0, false)],
+        ),
+        (true, &[Restore(1), Restore(1), Restore(1), Undo(0, false)]),
+        (false, &[Undo(0, false)]),
+    ];
+    for &(chain, turns) in cases {
+        joined_walk(&b, chain, false, turns);
+    }
 }
 
 proptest! {
@@ -2382,7 +2374,7 @@ proptest! {
             2 => any::<bool>().prop_map(Turn::Wear),
         ], 5..20),
     ) {
-        joined_walk(chain,three,&turns);
+        joined_walk(&Bench::quick(), chain, three, &turns);
     }
 }
 

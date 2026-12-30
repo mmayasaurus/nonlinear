@@ -242,9 +242,9 @@ function NewIssue({ close }: ScreenProps) {
   )
 }
 
-function NewProject({ close }: ScreenProps) {
+function NewThing({ close, name }: ScreenProps & { name: string }) {
   return (
-    <Dialog title="Add a project" isOpen onClose={close} close="Close">
+    <Dialog title={name} isOpen onClose={close} close="Close">
       <div className="made-up">
         <p>Nothing is made here.</p>
       </div>
@@ -318,7 +318,9 @@ const all: readonly Line[] = [
     pages: preferencesPages,
     screen: MadeUpPreferences,
   },
-  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
+  { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: (props) => <NewThing {...props} name="Add a project" /> },
+  // Reachable by address, without changing what the team menu offers in this window.
+  { address: '/teams/new', name: 'Add a team', over: true, makes: true, screen: (props) => <NewThing {...props} name="Add a team" /> },
   { address: '/pieces', name: 'In pieces', screen: InPieces },
   { address: '/welcome', name: 'Welcome', alone: true, screen: Welcome },
   { name: 'Shortcuts', key: 'shortcuts', always: Shortcuts },

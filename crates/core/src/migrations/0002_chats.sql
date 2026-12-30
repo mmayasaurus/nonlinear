@@ -5,12 +5,25 @@
 -- No list of what a column may hold is written down here where a later stage can add to it (a
 -- program, who said something, how far a message has come). The core's own types decide that.
 --
--- The models of this Mac. folder: where its files are. hub: or the name that it has where such
--- models are fetched from. helper: a second file that it starts with. start: how it is started, as
--- JSON. usual: how a new chat with it is set. last_start_secs: how long its last start took.
+-- The owner's own models, and what runs them.
+-- mac_engines: kind is splash, llama_cpp, ollama, lm_studio or address. address: where the owner
+-- said that it is or answers. listens: which program answered there when it was added. gone_at: it
+-- was taken off the list. Its row stays, because its models and their chats name it.
+CREATE TABLE mac_engines(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL,
+  address TEXT, listens TEXT, added_at INTEGER NOT NULL, gone_at INTEGER) STRICT;
+INSERT INTO mac_engines(id, kind, name, added_at) VALUES(1, 'splash', 'Splash', 0);
+-- folder or file: where its files are. hub: or the name that it has where such models are fetched
+-- from. their_name: or what an engine that runs already calls it. helper: a second file that it
+-- starts with. start: how it is started, as JSON. usual: how a new chat with it is set.
+-- last_start_secs: how long its last start took.
 CREATE TABLE mac_models(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, folder TEXT, hub TEXT,
   helper TEXT, start TEXT NOT NULL DEFAULT '{}', usual TEXT NOT NULL DEFAULT '{}', last_start_secs INTEGER,
-  added_at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER) STRICT;
+  added_at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,
+  engine INTEGER NOT NULL DEFAULT 1 REFERENCES mac_engines, their_name TEXT, file TEXT) STRICT;
+-- What they used, by day. what: chat, helper or crew. In no number of an account.
+CREATE TABLE own_tokens(day TEXT NOT NULL, mac_model INTEGER NOT NULL REFERENCES mac_models,
+  what TEXT NOT NULL, input INTEGER NOT NULL, output INTEGER NOT NULL,
+  PRIMARY KEY(day, mac_model, what)) STRICT;
 -- A chat is on an account (a program, and the number of the account or nothing for the usual
 -- sign-in) or with a model of this Mac.
 -- named: the owner gave it its name. Until then it is called by its first words.

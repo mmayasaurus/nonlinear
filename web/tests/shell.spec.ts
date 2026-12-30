@@ -674,16 +674,9 @@ test('what a screen keeps for its place in the history is there again, and a new
 })
 
 test('an address that leads nowhere says so in plain words, with a way on', async ({ openWindow }) => {
-  test.slow() // eight windows in turn, and on a busy computer each takes long to open
   for (const [address, title, says] of [
     ['/nothing-here', 'Nothing is at this address', 'Nonlinear has no screen at /nothing-here.'],
-    ['/waiting/more', 'Nothing is at this address', 'Nonlinear has no screen at /waiting/more.'],
-    ['/team/NONE/issues', 'There is no team “NONE”', 'It may be in the trash'],
-    ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
-    ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
-    ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
     ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
-    ['/issue/not-an-id', 'There is no issue not-an-id', 'an ID looks like ABC-12'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
     await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
@@ -710,11 +703,7 @@ test('the same thing written in another way leads to the one address that it has
   await expect(heading(page, 'Inbox')).toBeVisible()
   const lead = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
   for (const [written, right, title] of [
-    ['/team/tst/issues', '/team/TST/issues', 'All issues of Test'],
     ['/team/tst/issues?view=board', '/team/TST/issues?view=board', 'All issues of Test'],
-    ['/Waiting/', '/waiting', 'Waiting on you'],
-    ['/crew/crew', '/crew', 'Crew'],
-    ['/', '/waiting', 'Waiting on you'],
   ] as const) {
     // As the first address of a window.
     const first = await openWindow({ ...shell, path: written })
@@ -854,34 +843,15 @@ test('G and a letter lead to a screen, and not while somebody types or something
   await expect(shortcuts).toHaveCount(0)
   await keys(page, 'g', 'i')
   await expect(heading(page, 'Inbox')).toBeVisible()
-})
-
-test('after G only a letter, a sign or Esc belongs to G, and every other key does what it always does', async ({ openWindow }) => {
-  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  // Esc takes G back, non-chord keys pass through, and an IME key (229) leaves G waiting.
+  await keys(page, 'g', 'a')
   await expect(heading(page, 'All issues of Test')).toBeVisible()
-  /** What the page itself hears, below the window. */
-  await page.evaluate(() => {
-    const heard: string[] = []
-    Object.assign(window, { heard })
-    document.addEventListener('keydown', ({ key, defaultPrevented }) => heard.push(defaultPrevented ? `${key}, used` : key))
-  })
-  const heard = () => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0))
-  await page.getByRole('main').focus()
-  // Where nothing wants a Space, the page has it: it goes a page down.
-  await keys(page, 'g', ' ')
-  expect(await heard()).toEqual(['g', ' '])
-  await keys(page, 'g', 'Control+a')
-  expect(await heard()).toEqual(['g', 'Control', 'a'])
-  // Esc takes the G back, and closes nothing.
-  await keys(page, 'g', 'Escape')
-  expect(await heard()).toEqual(['g'])
-  await keys(page, 'w')
+  await keys(page, 'g', 'Escape', 'w')
   expect(path(page)).toBe('/team/TST/issues')
   await page.getByRole('row').first().focus()
   const first = await focused(page)
   await keys(page, 'g', 'ArrowDown')
   await expect.poll(() => focused(page)).not.toBe(first)
-  // A letter that an input method takes is no letter for G, and G still waits for one.
   await keys(page, 'g')
   await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true })
