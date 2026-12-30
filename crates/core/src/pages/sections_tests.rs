@@ -1,5 +1,4 @@
-//! Random pages on which each of both works in other sections. Between them stand headings that
-//! nobody touches, so the right page is known: each section as the one who changed it has it.
+//! Random pages with separate edits, moving sections and lists shared by two writers.
 
 use std::collections::HashMap;
 
@@ -114,6 +113,122 @@ fn each_works_in_other_sections() {
     }
     println!("{all} rounds, {wrong} wrong, {needless} asked without need");
     assert_eq!(wrong, 0, "of {all}");
+}
+
+/// Move whole sections as well as individual lines. One writer moves a neighbour
+/// away, the other adds a line after it. The same short line can occur under
+/// several headings, so check each line together with its heading.
+#[test]
+fn lines_stay_with_their_sections_as_both_move() {
+    fn homes(page: &str) -> Vec<(&str, &str)> {
+        let mut lines = Vec::new();
+        let mut heading = "";
+        for line in page.lines().filter(|s| !s.is_empty()) {
+            if line.starts_with('#') {
+                heading = line.trim_end_matches(" today");
+            } else {
+                lines.push((heading, line));
+            }
+        }
+        lines
+    }
+
+    let mut dice = Dice::new("lines_stay_with_their_sections_as_both_move");
+    let all = rounds(1_000);
+    let (mut wrong, mut asked) = (0, 0);
+    for round in 0..all {
+        let shape = if dice.one_in(2) { 1 } else { 3 };
+        let point = |words: &str| show(shape, &(words.to_owned(), false));
+        let repeat = point(SHORT[dice.below(6)]);
+        let mut sections = vec![
+            vec![point("keep the middle")],
+            vec![point("move this")],
+            vec![point("take this"), point("last")],
+        ];
+        let twins = dice.one_in(3);
+        if twins {
+            sections[0].insert(0, repeat.clone());
+            sections[0].push(repeat.clone());
+        }
+        for i in 0..dice.below(4) {
+            sections.push(vec![
+                repeat.clone(),
+                point(&format!("line {i}")),
+                repeat.clone(),
+            ]);
+        }
+        for i in 0..dice.below(4) {
+            let at = 1 + dice.below(2);
+            sections[at].push(show(
+                1 + 2 * dice.below(2),
+                &(format!("stay {i}"), dice.one_in(2)),
+            ));
+        }
+        let mut a = sections.clone();
+        let mut b = sections.clone();
+        let neighbour = a[2].remove(0);
+        a[0].insert(usize::from(twins) + 1, neighbour);
+        if twins {
+            a[0].remove(0);
+            b[0].pop();
+            a[2].push(repeat.clone());
+        }
+        let moved = b[1].remove(0);
+        b[2].insert(0, moved);
+        b[2].insert(2, if twins { repeat.clone() } else { point("new") });
+        if dice.one_in(2) {
+            b[2].insert(3, "\nA note beside it.\n\n".to_owned());
+        }
+        let mut order: Vec<_> = (0..sections.len()).collect();
+        let rename = dice.one_in(3);
+        let write = |sections: &[Vec<String>], order: &[usize], rename: bool| -> String {
+            order
+                .iter()
+                .map(|&i| {
+                    let name = if rename && i == 2 { " today" } else { "" };
+                    format!(
+                        "## Section number {i} of page{name}\n\n{}\n",
+                        sections[i].concat()
+                    )
+                })
+                .collect()
+        };
+        let base = write(&sections, &order, false);
+        let first = write(&a, &order, false);
+        if rename || dice.one_in(2) {
+            order.remove(2);
+            let to = dice.below(order.len());
+            order.insert(if to < 2 { to } else { to + 1 }, 2);
+        }
+        let second = write(&b, &order, rename);
+        let mut allowed = homes(&first);
+        allowed.extend(homes(&second));
+        // The two writers removed opposite copies, one on each side of the middle.
+        if twins {
+            allowed.retain(|&pair| pair != ("## Section number 0 of page", repeat.trim_end()));
+        }
+        for (one, other) in [(&first, &second), (&second, &first)] {
+            let joined = join(&base, one, other);
+            asked += u64::from(!joined.places.is_empty());
+            let misplaced = homes(&joined.text).into_iter().any(|(heading, line)| {
+                !allowed.contains(&(heading, line))
+                    && !joined.places.iter().any(|p| {
+                        [&p.first, &p.second]
+                            .into_iter()
+                            .flatten()
+                            .any(|s| s.lines().any(|s| s == line))
+                    })
+            });
+            if misplaced {
+                wrong += 1;
+                if wrong <= 3 {
+                    println!("round {round}\n{base:?}\n{one:?}\n{other:?}\n{joined:?}");
+                }
+            }
+        }
+    }
+    println!("{all} rounds both ways, {wrong} wrong, {asked} asked");
+    assert_eq!(wrong, 0);
 }
 
 /// One ticks boxes of a list, and perhaps takes the ticked ones out. The other one sorts it, turns

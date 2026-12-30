@@ -936,6 +936,106 @@ fn a_moved_box_stays_before_the_new_box_beside_it() {
     );
 }
 
+// Where a neighbour left the list, neither writer chose the gap it left.
+fn nonempty_lines(text: &str) -> Vec<&str> {
+    text.lines().filter(|l| !l.is_empty()).collect()
+}
+
+/// The two writers deleted different copies of "check". The new copies
+/// belong either side of "dropped", even when "done" went elsewhere.
+#[test]
+fn a_box_under_a_moved_heading_doesnt_follow_its_neighbour_away() {
+    let page = |top: &str, middle: &str, bottom: &str| {
+        format!(
+            "## Section number 0 of page\n\n{top}\n\n\
+                 ## Section number 3 of page\n\n{middle}\n\
+                 ## Section number 4 of page\n\n{bottom}\n"
+        )
+    };
+    for (old, new, note) in [
+        ("", "- [ ] new", ""),
+        ("- [ ] check\n", "- [ ] check", ""),
+        ("- [ ] check\n", "- [ ] check", "\n\nA note here.\n"),
+    ] {
+        let middle = "- [ ] keep the middle\n";
+        let done = "- [ ] done\n";
+        let no = "- [ ] no\n";
+        let last = "- [ ] dropped\n";
+        let base = page(&format!("{old}{middle}{old}"), no, &format!("{done}{last}"));
+        let a = page(&format!("{middle}{done}{old}"), no, &format!("{last}{old}"));
+        let b = page(
+            &format!("{old}{middle}"),
+            "",
+            &format!("{no}{done}{new}{note}\n{last}"),
+        );
+        let want = page(
+            &format!("{middle}{done}"),
+            "",
+            &format!("{no}{new}{note}\n{last}{old}"),
+        );
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let joined = join(&base, first, second);
+            assert!(joined.places.is_empty(), "{joined:?}");
+            assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
+        }
+    }
+}
+
+#[test]
+fn a_whole_section_moves_while_a_box_leaves_it() {
+    let before = "- [ ] done\n- [ ] end\n";
+    let after = "- [ ] end\n- [ ] done\n";
+    // A different title or a new heading at the very spot where the box
+    // arrived can need a choice. In reverse, both moves can claim the box.
+    for (note, extra, title, list, clear) in [
+        ("Some prose.\n\n", "", "Section 2", before, true),
+        ("Some prose.\n\n", "", "Section 2", after, true),
+        ("", "## Added\n", "Section 2", before, true),
+        ("", "## Added\n", "Section 2", after, false),
+        ("", "", "Section 2 today", before, false),
+        ("", "", "Section 2 today", after, false),
+    ] {
+        let one = format!("## Section 1\n{note}- first\n- second\n- third\n- fourth\n");
+        let two = "## Section 2\n- [ ] done\n- [ ] dropped\n";
+        let three = "## Section 3\n- [ ] end\n";
+        let base = format!("{one}{two}{three}");
+        let b = format!("## {title}\n- [ ] done\n- [ ] new\n- [ ] dropped\n{one}{three}{extra}");
+        let a = format!("{one}## Section 2\n- [ ] dropped\n## Section 3\n{list}");
+        let want =
+            format!("## {title}\n- [ ] new\n- [ ] dropped\n{one}## Section 3\n{list}{extra}");
+        for (first, second, must_join) in [(&a, &b, clear), (&b, &a, false)] {
+            let joined = join(&base, first, second);
+            if joined.places.is_empty() {
+                assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
+            } else {
+                assert!(!must_join, "{joined:?}");
+                assert!(
+                    joined.places.iter().any(|p| [&p.first, &p.second]
+                        .into_iter()
+                        .flatten()
+                        .any(|s| s.contains("- [ ] done"))),
+                    "{joined:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_box_under_a_heading_both_moved_keeps_its_place() {
+    for moved in ["- [ ] no\n", "- [ ] no\n- [ ] maybe\n"] {
+        let start = "## Section number 2 of page\n\ndropped\n\n## Section number 3 of page\n\n";
+        let heading = "## Section number 4 of page\n\n";
+        let end = "- [ ] done\n- [ ] dropped\n";
+        let base = format!("{start}{moved}\n{heading}{end}");
+        let a = format!("{start}\n{heading}{moved}{end}").replace("\n\ndropped", "\n\nto do");
+        let b = format!("{start}\n{heading}{moved}- [x] to do\n{end}");
+        let want = b.replace("\n\ndropped", "\n\nto do");
+        joins(&base, &a, &b, &want);
+        joins(&base, &b, &a, &want);
+    }
+}
+
 /// The second one moved a short line and wrote something else where it stood. Nobody else
 /// touched the list, so it is as the second one has it.
 #[test]

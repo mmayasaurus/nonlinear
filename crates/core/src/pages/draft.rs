@@ -400,22 +400,30 @@ impl<'a, 't> Work<'a, 't> {
         twins.take_out(self, chain, &of_second, left_out);
         // A new point follows its neighbour only as far as the heading.
         // Remember the last place in this section in case that neighbour moved.
-        let mut section = vec![START; chain.nodes.len()];
-        // A heading that both rewrote still heads the same list.
+        let mut section = vec![None; chain.nodes.len()];
+        let moves = |now, was| self.movable.contains(&was) && !left_out.contains(&Deed::Part(now));
+        // Mark every shared heading that stays put, even one that both moved.
         for (now, &at) in of_second.iter().enumerate() {
+            let at = match self.by_second.origins[now] {
+                Origin::Moved(was) if !moves(now, was) => Some(chain.of_base[was]),
+                _ => at,
+            };
             if let Some(at) = at
                 && matches!(self.sides.second.parts[now].kind, PieceKind::Heading(_))
             {
-                section[at] = at;
+                section[at] = Some(at);
             }
         }
         let mut heading = START;
         for at in chain.in_order() {
             let node = &chain.nodes[at];
-            if node.is_there && section[at] == at && matches!(node.kind, PieceKind::Heading(_)) {
+            if node.is_there
+                && section[at] == Some(at)
+                && matches!(node.kind, PieceKind::Heading(_))
+            {
                 heading = at;
             }
-            section[at] = heading;
+            section[at] = Some(heading);
         }
         let (mut last, mut here, mut heading) = (START, START, None);
         for (now, origin) in self.by_second.origins.iter().enumerate() {
@@ -439,7 +447,7 @@ impl<'a, 't> Work<'a, 't> {
                     chain.of_base[was] = last;
                 }
                 Origin::Moved(was) => {
-                    last = if self.movable.contains(&was) && !left_out.contains(&deed) {
+                    last = if moves(now, was) {
                         chain.take_along(&mut twins, places, last, was, now, deed)
                     } else {
                         chain.of_base[was]
@@ -486,16 +494,31 @@ impl<'a, 't> Work<'a, 't> {
             }
             if matches!(kind, PieceKind::Heading(_)) {
                 let node = &chain.nodes[last];
-                // A heading moved after we marked the sections has no
-                // neighbours on that map. Let its points follow one another.
                 heading = (*origin != Origin::New
-                    && last < section.len()
                     && node.is_there
                     && matches!(node.kind, PieceKind::Heading(_)))
                 .then_some(last);
+                // A heading put here just now takes the lines up to the next
+                // shared heading. Leave new lines elsewhere unmarked.
+                if heading.is_some() && section.get(last) != Some(&heading) {
+                    section.resize(chain.nodes.len(), None);
+                    let mut next = Some(last);
+                    while let Some(at) = next {
+                        if section[at] == Some(at) && chain.nodes[at].is_there {
+                            break;
+                        }
+                        section[at] = heading;
+                        next = chain.nodes[at].next;
+                    }
+                }
                 here = last;
             }
-            if section.get(last).is_none_or(|&at| Some(at) == heading) {
+            if section
+                .get(last)
+                .copied()
+                .flatten()
+                .is_none_or(|at| Some(at) == heading)
+            {
                 here = last;
             }
         }
