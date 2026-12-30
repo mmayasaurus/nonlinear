@@ -97,6 +97,19 @@ export function anchorOf(find: () => HTMLElement | null): RefObject<Element | nu
   }
 }
 
+// The table draws some cells outside the window and behind the fixed headings and columns.
+function inSight(cell: HTMLElement | null) {
+  const table = cell?.closest('.table')
+  if (!cell || !table) return false
+  const box = table.getBoundingClientRect()
+  const top = box.top + table.clientTop
+  const left = box.left + table.clientLeft
+  const { scrollPaddingTop, scrollPaddingLeft } = getComputedStyle(table)
+  const rect = cell.getBoundingClientRect()
+  return rect.top >= top + Number.parseFloat(scrollPaddingTop) && rect.bottom <= top + table.clientHeight
+    && rect.left >= left + Number.parseFloat(scrollPaddingLeft) && rect.right <= left + table.clientWidth
+}
+
 export function sayNotSaved(column: string, id: string, text: string, isKept: boolean) {
   toast({ text: `What you wrote in ${column} of ${id} wasn’t saved.`, note: `${isKept ? 'It is kept as a draft. ' : ''}You wrote: “${text}”`, stays: true, wrong: true })
 }
@@ -156,6 +169,10 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
   const [both, setBoth] = useState<readonly BothAsked[]>([])
   /** The issue about whose claim it is asked. That question is the one of all lists. */
   const [claimOf, setClaimOf] = useState<string>()
+  const currentRows = useRef(rows)
+  useLayoutEffect(() => {
+    currentRows.current = rows
+  }, [rows])
   const at = ({ id, column }: Cell): At => ({ row: id, column })
   const columnOf = (cell: Cell | undefined) => columns.find(({ id }) => id === cell?.column)
   /** Everything goes out here. Only a status ends a claim, and nobody types that. */
@@ -165,15 +182,20 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
     if (edits.length === 0) then?.()
     else if (first) {
       // Choose once. A claim can be far outside the rows the table draws.
-      const here = find(at(cell))
+      const here = inSight(find(at(cell)))
       const claimed = here && ends.some(({ row }) => row.id === cell.id)
         ? cell.id
-        : ends.find(({ row }) => find({ row: row.id, column: cell.column }))?.row.id
+        : ends.find(({ row }) => inSight(find({ row: row.id, column: cell.column })))?.row.id
       const id = claimed ?? (here ? cell.id : undefined)
       const held = id ?? first.row.id
       onAsk(held)
       setClaimOf(held)
-      change(edits, anchorOf(() => id === undefined ? heading(cell.column) : find({ row: id, column: cell.column })), () => { setClaimOf(undefined) })
+      const anchor = anchorOf(() => {
+        // If the issue goes, the question about the others still needs a place.
+        if (id === undefined || !currentRows.current.some((row) => row.id === id)) return heading(cell.column)
+        return find({ row: id, column: cell.column })
+      })
+      change(edits, anchor, () => { setClaimOf(undefined) })
     } else onEdit(edits, then)
   }
 

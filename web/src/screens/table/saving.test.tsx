@@ -57,6 +57,7 @@ vi.mock('../../parts/both-values.tsx', () => ({
 }))
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   state.effects.length = 0
   state.toasts.length = 0
   state.askAnswers = undefined
@@ -508,18 +509,34 @@ test('when the first issue already has the status, the question stands at the cl
   expect(find).toHaveBeenCalledWith({ row: b.id, column: 'status' })
 })
 
-for (const place of ['another claim', 'the edited cell', 'the heading']) {
-  test(`a claim outside the drawn rows is asked about once at ${place}`, () => {
+function drawnCell(top = 200, left = 300) {
+  const table = {
+    getBoundingClientRect: () => ({ top: 100, left: 100 }),
+    clientHeight: 500, clientWidth: 800, clientTop: 1, clientLeft: 0,
+  }
+  vi.stubGlobal('getComputedStyle', () => ({ scrollPaddingTop: '36px', scrollPaddingLeft: '120px' }))
+  return {
+    closest: () => table,
+    getBoundingClientRect: () => ({ top, left, bottom: top + 36, right: left + 120 }),
+  } as unknown as HTMLElement
+}
+
+for (const place of ['another claim', 'the edited cell', 'the heading', 'above the table', 'under the headings', 'below the table', 'behind the fixed columns']) {
+  test(`a claim question chooses a visible place once: ${place}`, () => {
     const a = row('TST-14')
     const b = row('TST-15')
     const c = row('TST-33') // Nobody has this one.
     const rows = [a, b, c]
     const drawn = new Map<string, HTMLElement>()
     const heading = {} as HTMLElement
-    const edited = {} as HTMLElement
-    const claim = {} as HTMLElement
+    const edited = drawnCell()
+    const claim = drawnCell()
     if (place !== 'the heading') drawn.set(c.id, edited)
     if (place === 'another claim') drawn.set(b.id, claim)
+    if (place === 'above the table') drawn.set(a.id, drawnCell(20))
+    if (place === 'under the headings') drawn.set(a.id, drawnCell(101))
+    if (place === 'below the table') drawn.set(a.id, drawnCell(602))
+    if (place === 'behind the fixed columns') drawn.set(c.id, drawnCell(200, 100))
     const onAsk = vi.fn()
     const onEdit = vi.fn()
     function Harness() {
@@ -538,11 +555,40 @@ for (const place of ['another claim', 'the edited cell', 'the heading']) {
     expect(onEdit).not.toHaveBeenCalled()
     expect(state.claim).toHaveBeenCalledOnce()
     const anchor = state.claim.mock.calls[0]?.[1]
-    const expected = drawn.get(b.id) ?? drawn.get(c.id) ?? heading
+    const expected = place === 'another claim' ? claim : place === 'the heading' || place === 'behind the fixed columns' ? heading : edited
     expect(anchor?.current).toBe(expected)
     if (expected !== heading) expect(onAsk).toHaveBeenCalledWith(expected === claim ? b.id : c.id)
     // A row drawn later must not take the question away from its place.
-    drawn.set(a.id, {} as HTMLElement)
+    drawn.set(a.id, drawnCell())
     expect(anchor?.current).toBe(expected)
   })
 }
+
+test('the claim question moves to the heading only when its issue leaves the table', () => {
+  const a = row('TST-14')
+  const b = row('TST-33')
+  const heading = {} as HTMLElement
+  const edited = drawnCell()
+  let drawn = true
+  function Harness() {
+    const [first, setFirst] = useState(true)
+    const rows = first ? [a, b] : [a]
+    const saving = useSaving({
+      its: makeIts(rows, [a.id, b.id], vi.fn()), rows, columns,
+      find: ({ row }) => drawn && row === b.id ? edited : null, heading: () => heading, whereIs: () => '', onAsk: vi.fn(),
+    })
+    flush()
+    if (first) {
+      saving.save({ id: b.id, column: 'status' }, finish, 'Done')
+      const anchor = state.claim.mock.calls[0]?.[1]
+      expect(anchor?.current).toBe(edited)
+      drawn = false
+      expect(anchor?.current).toBeNull()
+      setFirst(false)
+    }
+    return <>{saving.asks}</>
+  }
+  renderToStaticMarkup(<Harness />)
+  expect(state.claim).toHaveBeenCalledOnce()
+  expect(state.claim.mock.calls[0]?.[1].current).toBe(heading)
+})

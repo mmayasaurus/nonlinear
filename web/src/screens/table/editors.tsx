@@ -252,17 +252,24 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     toast({ text: why, note: `${column.name} of ${row.id}. ${note}`, wrong: true, stays: true })
   }
   const lost = useEffectEvent(() => {
-    if (isOver.current || text === from) return
+    if (text === from) return
     const read = readTyped(text, change)
     if (!emptyTitle && 'wrong' in read) leftWrong(read.wrong)
     else leftUnsaved()
   })
   // The press that takes the field away can still have a blur waiting for it.
+  const mounted = useRef(false)
   useLayoutEffect(() => {
+    mounted.current = true
     isOver.current = false
     return () => {
-      lost()
+      mounted.current = false
+      const wasOver = isOver.current
       isOver.current = true
+      // In Strict Mode the field comes straight back with its draft.
+      if (!wasOver) queueMicrotask(() => {
+        if (!mounted.current) lost()
+      })
     }
   }, [])
 

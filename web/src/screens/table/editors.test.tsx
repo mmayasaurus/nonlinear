@@ -195,10 +195,9 @@ test('leaving a typed cell synchronously before switching saves it and reports n
 })
 
 /** One draw per letter. The row and the connection can change between letters. */
-function typeIn(id: string, letters: string[], last = row('TST-14'), off?: string) {
+function typeIn(id: string, letters: string[], last = row('TST-14'), off?: string, draft?: { text: string; from: string }) {
   const col = column(id)
   const change = col.change
-  let draft: { text: string; from: string } | undefined
   const drafts = {
     of: () => draft,
     write: vi.fn((_issue: string, _column: string, text: string, from: string) => { draft = { text, from } }),
@@ -307,23 +306,40 @@ for (const [title, off] of [['', undefined], ['   ', undefined], ['', 'Not while
   })
 }
 
+for (const [id, text, from] of [['own 2', '9', '6'], ['title', '', row('TST-14').title]] as const) {
+  test(`replaying effects in Strict Mode leaves the reopened ${id} draft alone`, async () => {
+    const draft = { text, from }
+    const cell = typeIn(id, [], row('TST-14'), undefined, draft)
+    cell.unmount()
+    for (const start of captured.effects) start()
+    await Promise.resolve()
+    expect(cell.drafts.of()).toEqual(draft)
+    expect(captured.toasts).toEqual([])
+  })
+}
+
 for (const [text, off] of [['9', undefined], ['many', undefined], ['9', 'Not while Nonlinear doesn’t answer']] as const) {
-  test(`a press that took the field away cannot save or report “${text}” again${off ? ' while offline' : ''}`, () => {
+  test(`a press that took the field away cannot save or report “${text}” again${off ? ' while offline' : ''}`, async () => {
     const cell = typeIn('own 2', [text], row('TST-14'), off)
     cell.unmount()
-    expect(captured.toasts).toHaveLength(1)
     // The blur waits for the end of the press that took the field away.
     cell.leave()
+    await Promise.resolve()
+    expect(captured.toasts).toMatchObject([text === 'many' ? {
+      text: 'Write a number, such as 12 or 3.5.',
+      note: 'Hours saved of TST-14. Not saved yet. Your words are kept as a draft.',
+      stays: true,
+    } : { text: 'What you wrote in Hours saved of TST-14 wasn’t saved.', stays: true }])
     expect(cell.onSave).not.toHaveBeenCalled()
-    expect(captured.toasts).toHaveLength(1)
     expect(cell.onClose).not.toHaveBeenCalled()
     expect(cell.drafts.of()?.text).toBe(text)
   })
 }
 
-test('an empty title leaves no draft if the press removes the field before blur', () => {
+test('an empty title leaves no draft if the press removes the field before blur', async () => {
   const cell = typeIn('title', [''])
   cell.unmount()
+  await Promise.resolve()
   expect(cell.drafts.of()).toBeUndefined()
   expect(captured.toasts).toMatchObject([{ note: 'The title of TST-14 is unchanged.' }])
   cell.leave()

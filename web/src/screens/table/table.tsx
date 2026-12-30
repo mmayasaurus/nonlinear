@@ -159,6 +159,11 @@ export function IssueTable({ its, props, open: given, setOpen, asking, setAsking
   useEffect(() => {
     if (isGone) setOpen(null)
   }, [isGone, setOpen])
+  // The list keeps the table's state even while the table itself is gone.
+  useEffect(() => () => {
+    setOpen(null)
+    setAsking(null)
+  }, [setOpen, setAsking])
 
   const find = (cell: At) => findCell(box.current, cell)
   const go = (to: At) => {

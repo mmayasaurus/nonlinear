@@ -645,6 +645,16 @@ test('switching to List while typing leaves one draft and one notice without sen
   expect(await drafts(page)).toEqual(['TST-14 own 2: 9'])
   await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
   await expect(page.getByText('It is kept as a draft. You wrote: “9”')).toBeVisible()
+  await give(page, { isTable: true })
+  await expect(cell(page, 'TST-14', 'own 2')).toHaveText('6')
+  await expect(field(page, 'Hours saved of TST-14')).toHaveCount(0)
+  await page.locator('.table-foot').click()
+  await pictures(page)
+  await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
+  await cell(page, 'TST-14', 'own 2').click()
+  await expect(field(page, 'Hours saved of TST-14')).toHaveValue('9')
+  await expect(page.locator('.toast[data-stays]')).toHaveCount(1)
+  expect(await sent(page)).toEqual([])
 })
 
 test('an unfinished address stays in the cell as a draft when another issue opens', async ({ page }) => {
@@ -1038,7 +1048,7 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
 })
 
-test('the claim question stays open when the only claimed row is far above the table', async ({ page }) => {
+async function askAboutOneClaim(page: Page, far: boolean) {
   await open(page, { rows: '200' })
   await page.evaluate(() => {
     const { table } = window as unknown as Page_
@@ -1050,21 +1060,51 @@ test('the claim question stays open when the only claimed row is far above the t
     })) })
   })
   await expect(row(page, 'TST-1')).toBeInViewport()
-  await page.locator('.table').evaluate((box) => { box.scrollTop = box.scrollHeight })
-  await expect(row(page, 'TST-1')).toHaveCount(0)
-  const last = (await asSeen(page)).at(-1) ?? ''
-  await goTo(page, last, 'status')
+  await page.locator('.table').evaluate((box, far) => { box.scrollTop = far ? box.scrollHeight : 152 }, far)
+  await pictures(page)
+  await expect(row(page, 'TST-1')).toHaveCount(far ? 0 : 1)
+  if (!far) {
+    const clipped = cell(page, 'TST-1', 'status')
+    await expect(clipped).toHaveCount(1)
+    await expect(clipped).not.toBeInViewport()
+  }
+  const edited = (await asSeen(page)).at(far ? -1 : 14) ?? ''
+  await goTo(page, edited, 'status')
   await page.keyboard.press(selectAll)
   await expect(page.getByText('200 of 200 picked')).toBeVisible()
-  await cell(page, last, 'status').click()
+  await cell(page, edited, 'status').click()
   await menu(page).getByRole('menuitemradio', { name: 'Done', exact: true }).click()
   await pictures(page)
   const question = page.getByRole('dialog', { name: /has one of these 200/ })
   await expect(question).toBeInViewport()
   await expect(question).toContainText('TST-1,')
   expect(await sent(page)).toEqual([])
+  return { question, edited }
+}
+
+test('the claim question stays open when the only claimed row is far above the table', async ({ page }) => {
+  const { question } = await askAboutOneClaim(page, true)
   await question.getByRole('button', { name: 'Move all 200, end the claim' }).click()
   expect((await sent(page))[0]).toHaveLength(200)
+})
+
+test('a clipped claim leaves the question at the edited cell, then at the heading if that issue goes', async ({ page }) => {
+  const { question, edited } = await askAboutOneClaim(page, false)
+  const box = await question.boundingBox()
+  if (!box) throw new Error('There is no question.')
+  expect(Math.abs(box.y + box.height - await top(cell(page, edited, 'status')))).toBeLessThan(40)
+  await takesAway(page, edited)
+  const rest = page.getByRole('dialog', { name: /has one of these 199/ })
+  await expect(rest).toBeVisible()
+  await pictures(page)
+  await expect(rest).toBeInViewport()
+  const after = await rest.boundingBox()
+  if (!after) throw new Error('There is no question about the remaining issues.')
+  const y = await top(page.locator('[data-heading="status"]'))
+  expect(Math.min(Math.abs(after.y - y), Math.abs(after.y + after.height - y))).toBeLessThan(50)
+  expect(await sent(page)).toEqual([])
+  await rest.getByRole('button', { name: 'Move all 199, end the claim' }).click()
+  expect((await sent(page))[0]).toHaveLength(199)
 })
 
 test('a status changed meanwhile leaves each question with its own issue', async ({ page }) => {
