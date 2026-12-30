@@ -151,6 +151,34 @@ impl Store {
     }
 }
 
+fn summary(item: &CanvasThing) -> Option<String> {
+    if item.gone {
+        return None;
+    }
+    let body = &item.body;
+    let kind = match body["type"].as_str()? {
+        "freedraw" => "drawing",
+        "image" => "picture",
+        kind => kind,
+    };
+    let mut description = format!("{kind} #{}", item.n);
+    let text = [
+        item.name.as_str(),
+        body["text"].as_str().unwrap_or_default(),
+        body["label"]
+            .as_str()
+            .or_else(|| body["label"]["text"].as_str())
+            .unwrap_or_default(),
+    ];
+    for words in text.into_iter().filter(|s| !s.is_empty()) {
+        description.push_str(&format!(" “{}”", crate::search::cut(words, 60)));
+    }
+    if let (Some(x), Some(y)) = (body["x"].as_f64(), body["y"].as_f64()) {
+        description.push_str(&format!(" at ({x:.0}, {y:.0})"));
+    }
+    Some(description)
+}
+
 pub(crate) fn undo_event(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Drawn, CoreError> {
     let (id, n, numbers): (i64, i64, String) = tx
         .conn
@@ -183,8 +211,8 @@ pub(crate) fn undo_event(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Dr
             what: format!("Shape #{} on canvas {id}", item.n),
             field: None,
             called: "drawing".into(),
-            now: (!item.gone).then(|| item.body.to_string()),
-            back: (!old.gone).then(|| old.body.to_string()),
+            now: summary(item),
+            back: summary(old),
             by: Some(shown(tx.conn, item.by.clone())?),
             at: Some(at),
             also: None,

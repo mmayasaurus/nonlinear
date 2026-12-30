@@ -147,6 +147,10 @@ pub struct Holds {
     pub facts: u32,
     /// Of one chat: what was said in it. For everything else it is 0.
     pub messages: u32,
+    #[serde(default)]
+    pub canvases: u32,
+    #[serde(default)]
+    pub notes: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub folder: Option<ChatFolder>,

@@ -320,6 +320,12 @@ fn of_kind(
                  (SELECT outside FROM issues WHERE issues.id = it.issue_id)",
             "",
         ),
+        TrashKind::Canvas | TrashKind::Note => (
+            "it.issue_id, NULL, NULL, NULL,
+             EXISTS(SELECT 1 FROM issues WHERE id=it.issue_id AND outside)
+             OR EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=it.project_id)",
+            "",
+        ),
         TrashKind::Fact => (
             "NULL, it.author, it.kind,
                  (SELECT name FROM projects WHERE projects.id = it.project_id),
@@ -420,6 +426,22 @@ fn holds(
                 ..Holds::default()
             });
         }
+        (None, TrashKind::Note) => {
+            return Ok(Holds {
+                files: conn.query_row(
+                    "SELECT count(*) FROM canvas_files WHERE note_id=?1",
+                    [id],
+                    |r| r.get(0),
+                )?,
+                ..Holds::default()
+            });
+        }
+        (None, TrashKind::Canvas) => {
+            let mut holds = Holds::default();
+            count_drawings(conn, id, "id=?1", &mut holds)?;
+            holds.canvases = 0;
+            return Ok(holds);
+        }
         (None, TrashKind::Chat) => {
             let sql = "SELECT count(*), (SELECT count(*) FROM chat_files WHERE said_id IN
                            (SELECT id FROM chat_said WHERE chat_id = ?1))
@@ -490,8 +512,7 @@ fn holds(
             versions: 0,
             comments: r.get(5)?,
             facts: r.get(6)?,
-            messages: 0,
-            folder: None,
+            ..Holds::default()
         })
     })?;
     if kind == TrashKind::Issue {
@@ -523,7 +544,53 @@ fn holds(
             }
         }
     }
+    if kind != TrashKind::Label {
+        let projects = match kind {
+            TrashKind::Project => "project_id=?1",
+            TrashKind::Team => {
+                "project_id IN (SELECT id FROM projects WHERE team_id=?1 AND trashed_at IS NULL
+                AND id NOT IN (SELECT value FROM json_each(?2)))"
+            }
+            _ => "0",
+        };
+        let drawings = format!(
+            "trashed_at IS NULL AND ({projects} OR issue_id IN (SELECT i.id FROM issues i WHERE {issues}))"
+        );
+        count_drawings(conn, id, &drawings, &mut holds)?;
+    }
     Ok(holds)
+}
+
+// A separately trashed canvas or note has its own line. A project that passes
+// to another team keeps its drawings.
+fn count_drawings(
+    conn: &Connection,
+    id: i64,
+    drawings: &str,
+    holds: &mut Holds,
+) -> Result<(), CoreError> {
+    let sql = format!(
+        "WITH drawings AS (SELECT id FROM canvases WHERE {drawings}),
+         pins AS (SELECT id FROM notes WHERE pin_kind='canvas' AND pin_ref IN drawings AND trashed_at IS NULL)
+         SELECT (SELECT count(*) FROM drawings), (SELECT count(*) FROM pins),
+            (SELECT count(*) FROM canvas_files WHERE canvas_id IN drawings AND (note_id=0 OR note_id IN pins))"
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    stmt.raw_bind_parameter(1, id)?;
+    if stmt.parameter_count() == 2 {
+        let stay: Vec<_> = holds
+            .project_leads
+            .iter()
+            .map(|(project, _)| project)
+            .collect();
+        stmt.raw_bind_parameter(2, serde_json::to_string(&stay)?)?;
+    }
+    if let Some(row) = stmt.raw_query().next()? {
+        holds.canvases = row.get(0)?;
+        holds.notes = row.get(1)?;
+        holds.files += row.get::<_, u32>(2)?;
+    }
+    Ok(())
 }
 
 /// The decisions from questions on the issues that go along, apart from those that go along

@@ -84,6 +84,7 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
   if (canvases === undefined) return <div className="canvas-all" aria-busy={problem === undefined}><Problem>{problem}</Problem></div>
   return (
     <div className="canvas-all" data-place="canvases">
+      <Problem>{problem}</Problem>
       {canvases.length === 0
         ? <Empty icon="shape" title="Sketch with your agents" actions={add}>Draw an idea, point at a spot and say what you think. Your agents see it, answer and draw along.</Empty>
         : (
@@ -102,13 +103,14 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
 }
 
 /** What the page of an issue shows of them: one line for each, and a button. */
-export function CanvasesOfIssue({ canvases = [], openNotes, href, onAdd, off }: CanvasesProps) {
+export function CanvasesOfIssue({ canvases = [], problem, openNotes, href, onAdd, off }: CanvasesProps) {
   return (
     <section className="canvas-of-issue" aria-label="Canvases">
       <div className="canvas-of-issue-head">
         <h2>Canvases</h2>
         <NewCanvas onAdd={onAdd} off={off} button={(open) => <Button look="quiet" size="small" icon="plus" off={off} onPress={open}>New canvas</Button>} />
       </div>
+      <Problem>{problem}</Problem>
       {canvases.length > 0 && (
         <ul className="canvas-rows">
           {canvases.map((canvas) => <Row key={canvas.id} canvas={canvas} notes={openNotes.get(canvas.id) ?? 0} href={href(canvas.id)} />)}

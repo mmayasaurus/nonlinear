@@ -66,11 +66,10 @@ function begin(has: string | null, count: number) {
     server.save('agent-a', 0, 'Added a lot', Array.from({ length: count }, (_, i) => ({ add: { type: ['rectangle', 'ellipse', 'diamond', 'text'][i % 4] ?? 'text', id: `x${String(i)}`, x: (i % 50) * 160, y: Math.floor(i / 50) * 120, width: 110, height: 60, ...(i % 4 === 3 && { text: `Thing ${String(i)}` }) } })))
   } else if (has !== 'empty') fill(server)
   const first = server.view()
-  let overtaken: { things: readonly Overtaken[]; change: number } | null = null
-  let last = 0
+  let overtaken: { things: readonly Overtaken[]; event: number } | null = null
   const sync = new Sync(7, server, {
-    drawn: ({ change }) => { last = change },
-    overtook: (things) => { overtaken = { things, change: last }; tell() },
+    drawn: () => undefined,
+    overtook: (things, event) => { overtaken = { things, event }; tell() },
   })
   return { server, sync, first, listen: (hear: () => void) => { listeners.add(hear); return () => { listeners.delete(hear) } }, heard: () => heard, overtaken: () => overtaken, seen: () => { overtaken = null; tell() } }
 }
@@ -105,7 +104,7 @@ function OneCanvas({ has, count, isOff }: { has: string | null; count: number; i
       onAnswer={(note, text) => server.reply(note, 'owner', text)}
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
-      onTakeBack={({ n }) => { server.takeBack(n) }}
+      onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}
       onTrash={() => { toast({ text: 'The canvas is in the trash.' }) }}
       overtaken={its.overtaken()}
       onSeenOvertaken={its.seen}

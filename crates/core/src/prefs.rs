@@ -558,6 +558,15 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
         (Item(Label, 4), &["draft.label-4.name"]),
         (Item(Chat, 5), &["draft.chat.5", "draft.chat.5-2"]),
         (
+            Item(Canvas, 99),
+            &[
+                "draft.canvas-99.note",
+                "draft.canvas-99.note place",
+                "draft.canvas-99.note for",
+            ],
+        ),
+        (Item(Note, 99), &["draft.note-99.answer"]),
+        (
             Absent,
             &[
                 "draft.TST-1.comment 99",
@@ -589,10 +598,6 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.page-100.text",
                 "draft.page-100.how",
                 "draft.page-100.wrong",
-                "draft.canvas-99.note",
-                "draft.canvas-99.note place",
-                "draft.canvas-99.note for",
-                "draft.note-99.answer",
             ],
         ),
         // New items and draftsOf's fallback for a new call.

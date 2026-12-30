@@ -46,7 +46,7 @@ export interface Tell {
   /** The server has it. `said`: what was done, in one sentence. */
   drawn: (drawn: Drawn, said: string) => void
   /** Agents had changed the same things, and what was drawn here counts now. */
-  overtook: (things: readonly Overtaken[]) => void
+  overtook: (things: readonly Overtaken[], event: number) => void
 }
 
 export interface State {
@@ -64,7 +64,7 @@ interface Known {
   /** The number of the server's change that this is from. 0: the server has no such thing. */
   change: number
   gone: boolean
-  /** An agent wrote it in short, and its words are no thing of their own yet. */
+  /** An agent wrote it in short or replaced its label. Save its rendered words with it. */
   isShort: boolean
 }
 
@@ -109,6 +109,8 @@ export class Sync {
   #refused: string | null = null
   #typing: ReturnType<typeof setTimeout> | undefined
   #state = NOTHING
+  #list: readonly CanvasThing[] | undefined
+  readonly #names = new Map<string, string>()
   readonly #listeners = new Set<() => void>()
 
   constructor(canvas: number, server: Server, tell: Tell) {
@@ -128,7 +130,13 @@ export class Sync {
   }
 
   /** The things as they are now, with those that others drew and that wait for the hand. */
-  readonly things = (): readonly CanvasThing[] => [...this.#things.values()].filter(({ gone }) => !gone)
+  readonly things = (): readonly CanvasThing[] => {
+    this.#list ??= [...this.#things.values()].filter(({ gone }) => !gone).map((thing) => {
+      const name = this.#names.get(thing.id)
+      return name === undefined ? thing : { ...thing, name }
+    })
+    return this.#list
+  }
 
   /** The drawing is there, with what the server has. What wasn't saved yet the last time comes on top. */
   open(board: Board, things: readonly CanvasThing[], change: number) {
@@ -136,25 +144,45 @@ export class Sync {
     this.#seen = Math.max(this.#seen, change)
     this.#known.clear()
     // Whatever was deleted since the canvas was open the last time isn't among `things`.
+    this.#list = undefined
+    this.#names.clear()
     this.#things.clear()
     const inOrder = things.toSorted((one, other) => one.n - other.n)
     for (const thing of inOrder) this.#things.set(thing.id, thing)
     this.#apply(inOrder)
     for (const [id, step] of this.#next) if (!('whole' in step) && !this.#things.has(id) && this.#going?.has(id) !== true) this.#next.delete(id)
+    if (this.#next.size === 0) this.#refused = null
+    this.#replay()
+    this.#say()
+  }
+
+  #replay() {
+    const board = this.#board
+    if (!board) return
     // Of one that was drawn on while it was on its way, the later one counts.
     const mine = new Map([...(this.#going ?? []), ...this.#next])
     if (mine.size === 0) return
     const there = new Map(board.shapes().map((shape) => [shape.id, shape]))
     const over: Shape[] = []
     for (const [id, step] of mine) {
+      const was = there.get(id)
+      const name = 'change' in step ? (step.change.to as { name: string }).name : 'whole' in step ? (step.whole as { name?: string }).name : undefined
+      if (name !== undefined) this.#names.set(id, name)
+      if ('change' in step && was?.type === 'frame') over.push({ ...was, name: name || null, version: was.version + 1 })
       if ('whole' in step) over.push({ ...(step.whole as unknown as Shape), version: (there.get(id)?.version ?? 0) + 1, versionNonce: 1, isDeleted: false })
       else if ('remove' in step) {
-        const was = there.get(id)
         if (was) over.push({ ...was, version: was.version + 1, isDeleted: true })
       }
     }
+    this.#list = undefined
     board.put(over)
-    for (const { id } of over) this.#note(id, this.#known.get(id)?.change ?? 0, false)
+    const put = new Map(board.shapes().map((shape) => [shape.id, shape]))
+    for (const { id } of over) {
+      const shape = put.get(id)
+      const known = this.#known.get(id)
+      const step = mine.get(id)
+      if (shape && step) this.#keep(shape, known?.change ?? 0, known?.isShort === true && 'change' in step)
+    }
   }
 
   /** The drawing goes away. What was drawn still gets saved. */
@@ -171,6 +199,7 @@ export class Sync {
     if (busy === 'words') {
       clearTimeout(this.#typing)
       this.#typing = setTimeout(this.flush, TYPING)
+      this.#say()
       return
     }
     this.flush()
@@ -178,12 +207,42 @@ export class Sync {
 
   /** Saves what is there now, also in the middle of a text. */
   readonly flush = () => {
-    clearTimeout(this.#typing)
     if (!this.#board || this.#board.busy() === 'hand') return
+    clearTimeout(this.#typing)
+    this.#typing = undefined
     if (this.#look()) this.#refused = null
     this.#takeWaiting()
     this.#send()
     this.#say()
+  }
+
+  /** Only a refused save can be discarded. Keep its steps for Undo. */
+  readonly drop = (): (() => string | undefined) => {
+    const refused = this.#refused
+    if (refused === null || this.#going || this.#typing) return () => undefined
+    const steps = this.#next
+    this.#next = new Map()
+    this.#refused = null
+    this.#names.clear()
+    this.#list = undefined
+    const board = this.#board
+    if (board) {
+      const added = board.shapes().filter(({ id }) => steps.has(id) && !this.#things.has(id))
+      board.put(added.map((shape) => ({ ...shape, isDeleted: true, version: shape.version + 1 })))
+      for (const { id } of added) this.#known.delete(id)
+      this.#apply([...this.#things.values()].filter(({ id }) => steps.has(id)))
+    }
+    this.#say()
+    const seen = this.#seen
+    const empty = this.#next
+    return () => {
+      if (this.#seen !== seen || this.#next !== empty || empty.size || this.#typing) return 'The drawing has changed. Undo is no longer available.'
+      this.#next = steps
+      this.#refused = refused
+      this.#replay()
+      this.#say()
+      return undefined
+    }
   }
 
   /** Tries once more what the server didn't take. */
@@ -197,25 +256,26 @@ export class Sync {
   take(things: readonly CanvasThing[], change: number) {
     for (const thing of things) {
       const has = this.#things.get(thing.id)
-      if (!has || thing.change >= has.change) this.#things.set(thing.id, thing)
+      if (!has || thing.change >= has.change) {
+        this.#list = undefined
+        this.#things.set(thing.id, thing)
+        if (!this.#next.has(thing.id) && !this.#going?.has(thing.id)) this.#names.delete(thing.id)
+      }
     }
     const isNew = change > this.#seen
     this.#seen = Math.max(this.#seen, change)
-    if (this.#board?.busy() !== 'hand') this.#takeWaiting()
+    if (this.#board?.busy() === null) this.#takeWaiting()
     // An agent may just have taken away what the server said no about.
     if (isNew && this.#refused !== null) this.again()
   }
 
   #takeWaiting() {
-    const news = [...this.#things.values()].filter(({ id, change }) => change > (this.#known.get(id)?.change ?? 0) && !this.#isMine(id))
-    if (news.length > 0) this.#apply(news.sort((one, other) => one.n - other.n))
-  }
-
-  /** Drawn here, and the server doesn't have it yet. */
-  #isMine(id: string): boolean {
-    if (this.#next.has(id) || this.#going?.has(id)) return true
-    const shape = this.#board?.shapes().find((one) => one.id === id)
-    return shape !== undefined && this.#isChanged(shape)
+    const board = this.#board
+    if (!board) return
+    const mine = new Set([...this.#next.keys(), ...(this.#going?.keys() ?? [])])
+    for (const shape of board.shapes()) if (this.#isChanged(shape)) mine.add(shape.id)
+    const news = [...this.#things.values()].filter(({ id, change }) => change > (this.#known.get(id)?.change ?? 0) && !mine.has(id))
+    if (news.length > 0) this.#apply(news.sort((one, other) => one.n - other.n), mine)
   }
 
   #isChanged(shape: Shape): boolean {
@@ -225,22 +285,28 @@ export class Sync {
     return known.gone !== shape.isDeleted || (!shape.isDeleted && known.content !== contentOf(shape))
   }
 
-  #apply(things: readonly CanvasThing[]) {
+  #apply(things: readonly CanvasThing[], mine = new Set<string>()) {
     const board = this.#board
     if (!board) return
     const there = new Map(board.shapes().map((shape) => [shape.id, shape]))
     const [gone, here] = [things.filter((one) => one.gone), things.filter((one) => !one.gone)]
-    const away = gone.flatMap(({ id }) => [there.get(id), there.get(labelOf(id))]).filter((one) => one !== undefined && !one.isDeleted) as Shape[]
-    const whole = board.whole(here, board.shapes(), [...this.#things.values()])
+    const removed = new Set(gone.map(({ id }) => id))
+    const away = gone.flatMap(({ id }) => [there.get(id), there.get(labelOf(id))]).filter((one) => one !== undefined && !one.isDeleted && !mine.has(one.id)) as Shape[]
+    const changed = new Set(things.map(({ id }) => id))
+    // Bring the saved text along when its box changes, disappears or comes back.
+    for (const thing of this.#things.values()) {
+      const box = (thing.body as { containerId?: string }).containerId
+      if (box && changed.has(box) && !changed.has(thing.id) && !thing.gone && !mine.has(thing.id)) here.push(thing)
+    }
+    const whole = board.whole(here, board.shapes().filter(({ id }) => !removed.has(id)), [...this.#things.values()]).filter(({ id }) => !mine.has(id))
     const next = (shape: Shape): Shape => ({ ...shape, version: Math.max(shape.version, there.get(shape.id)?.version ?? 0) + 1 })
     board.put([...away.map((shape) => next({ ...shape, isDeleted: true })), ...whole.map(next)])
-    const changes = new Map(things.map((thing) => [thing.id, thing]))
+    const changes = new Map([...here, ...gone].map((thing) => [thing.id, thing]))
     // Whatever else moved with it, such as the place in the order, was done by no hand either.
-    const mine = new Set([...this.#next.keys(), ...(this.#going?.keys() ?? [])])
     const put = new Set(whole.map(({ id }) => id))
     for (const shape of board.shapes()) {
       const [thing, known] = [changes.get(shape.id), this.#known.get(shape.id)]
-      if (thing) this.#keep(shape, thing.change, !thing.whole)
+      if (thing) this.#keep(shape, thing.change, !thing.whole || (thing.body as { label?: unknown }).label !== undefined)
       else if (!mine.has(shape.id) && (known || put.has(shape.id))) this.#keep(shape, known?.change ?? 0, known?.isShort ?? false)
     }
     for (const { id, change } of gone) if (!this.#known.has(id)) this.#known.set(id, { version: 0, versionNonce: 0, content: '', change, gone: true, isShort: false })
@@ -266,13 +332,20 @@ export class Sync {
     const strange = shapes.filter((shape) => !shape.isDeleted && !types.has(shape.type))
     if (strange.length > 0) board.put(strange.map((shape) => ({ ...shape, version: shape.version + 1, isDeleted: true })))
     const changed = shapes.filter((shape) => types.has(shape.type) && this.#isChanged(shape) && !(isNothingYet(shape) && !shape.isDeleted))
+    if (!changed.length) return false
+    const byId = new Map(shapes.map((shape) => [shape.id, shape]))
+    const inside = new Map(shapes.flatMap((shape) => {
+      const id = shape['containerId']
+      return typeof id === 'string' ? [[id, shape] as const] : []
+    }))
     const all = new Map(changed.map((shape) => [shape.id, shape]))
     // A box that an agent wrote in short is saved whole from now on, so its words have to go along.
-    for (const { id } of changed) {
+    for (const shape of changed) {
+      const { id, containerId } = shape
       const short = this.#known.get(id)?.isShort === true
-      const label = short ? shapes.find((one) => one.id === labelOf(id)) : undefined
+      const label = short ? inside.get(id) ?? byId.get(labelOf(id)) : undefined
       if (label) all.set(label.id, label)
-      const box = id.endsWith(':label') ? shapes.find((one) => labelOf(one.id) === id) : undefined
+      const box = typeof containerId === 'string' ? byId.get(containerId) : undefined
       if (box && this.#known.get(box.id)?.isShort === true) all.set(box.id, box)
     }
     const names = new Map(this.things().map(({ id, name }) => [name.trim().toLowerCase(), id]))
@@ -284,7 +357,7 @@ export class Sync {
         else this.#next.delete(id)
       } else {
         const body = kept(shape)
-        const name = shape.type === 'frame' && typeof body['name'] === 'string' ? body['name'] : (this.#things.get(id)?.name ?? '')
+        const name = shape.type === 'frame' ? (typeof body['name'] === 'string' ? body['name'] : '') : (this.#names.get(id) ?? this.#things.get(id)?.name ?? '')
         const taken = names.get(name.trim().toLowerCase())
         // A copy has the name of what it was made from, and a name is there once.
         if (name === '' || (taken !== undefined && taken !== id)) delete body['name']
@@ -300,11 +373,17 @@ export class Sync {
   name(id: string, name: string) {
     const thing = this.#things.get(id)
     if (!thing) return
-    this.#things.set(id, { ...thing, name })
     const shape = this.#board?.shapes().find((one) => one.id === id)
     if (!shape || shape.isDeleted) return
+    this.#names.set(id, name)
+    this.#list = undefined
+    if (shape.type === 'frame') {
+      const known = this.#known.get(id)
+      this.#board?.put([{ ...shape, version: shape.version + 1, name: name || null }])
+      this.#note(id, known?.change ?? 0, known?.isShort ?? false)
+    }
     // A short shape of an agent stays short: only its name changes.
-    const waits = this.#next.get(id)
+    const waits = this.#next.get(id) ?? this.#going?.get(id)
     this.#next.set(id, waits && 'whole' in waits ? { whole: { ...kept(shape), name } as JsonValue } : { change: { thing: id, to: { name } } })
     this.#refused = null
     this.#send()
@@ -330,14 +409,25 @@ export class Sync {
       .then(
         (drawn) => {
           this.#going = null
-          for (const id of going.keys()) {
+          // The next save can be refused before the live update arrives. Discard
+          // must go back to what was just saved, even for a brand new shape.
+          let index = 0
+          for (const [id, step] of going) {
+            const n = drawn.things[index++]
             const known = this.#known.get(id)
             if (known) known.change = drawn.change
+            if (!this.#next.has(id)) this.#names.delete(id)
+            this.#list = undefined
+            const old = this.#things.get(id)
+            if (n === undefined || (old && old.change >= drawn.change)) continue
+            const body = 'whole' in step ? step.whole : { ...old?.body as object, ...('change' in step ? step.change.to as object : {}) }
+            const name = (body as { name?: string }).name ?? ''
+            this.#things.set(id, { id, n, name, by: 'owner', body, change: drawn.change, whole: 'whole' in step || old?.whole === true, gone: 'remove' in step })
           }
           const others = drawn.overtook.filter(({ by }) => by !== 'owner')
           this.#tell.drawn(drawn, say)
-          if (others.length > 0) this.#tell.overtook(others)
-          if (this.#board && this.#board.busy() !== 'hand') this.#takeWaiting()
+          if (others.length > 0) this.#tell.overtook(others, drawn.event)
+          if (this.#board?.busy() === null) this.#takeWaiting()
           this.#send()
         },
         (why: unknown) => {
@@ -350,7 +440,8 @@ export class Sync {
   }
 
   readonly #say = () => {
-    const now: State = { unsaved: new Set([...this.#next.keys(), ...(this.#going?.keys() ?? [])]).size, refused: this.#refused }
+    const pending = new Set([...this.#next.keys(), ...(this.#going?.keys() ?? [])]).size
+    const now: State = { unsaved: pending + (this.#typing === undefined ? 0 : 1), refused: this.#refused }
     if (now.unsaved === this.#state.unsaved && now.refused === this.#state.refused) return
     this.#state = now
     for (const tell of this.#listeners) tell()

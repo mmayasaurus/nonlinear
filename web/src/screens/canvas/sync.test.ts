@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CanvasServer } from '../../gallery/canvas-server.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
@@ -26,7 +26,9 @@ class Paper implements Board {
   x = (id: string) => this.all.find((one) => one.id === id && !one.isDeleted)?.['x']
 }
 
-const settled = () => new Promise((done) => { setTimeout(done, 90) })
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+const settled = () => vi.runAllTimersAsync()
 function open(server: CanvasServer) {
   const paper = new Paper()
   const overtook: Overtaken[] = []
@@ -61,6 +63,22 @@ test('an agent changes what is under the hand: nothing jumps, the hand wins, and
   expect([paper.x('a'), server.draws.length, sync.state().unsaved]).toEqual([7, 1, 0])
 })
 
+test('typing stays unsaved through another change until the window flushes it', async () => {
+  const server = new CanvasServer('A', () => undefined)
+  server.save('agent-a', 0, '', [{ add: { type: 'text', id: 'a', text: 'Before' } }])
+  const { paper, sync, hear, draw } = open(server)
+  paper.hand = 'words'
+  draw('a', { text: 'After' })
+  server.save('agent-a', 1, '', [{ add: { type: 'rectangle', id: 'b', x: 20 } }])
+  hear()
+  expect(sync.state().unsaved).toBe(1)
+  sync.flush()
+  expect(server.draws).toHaveLength(1)
+  await settled()
+  expect(server.things.get('a')?.body).toMatchObject({ text: 'After' })
+  expect([paper.x('b'), sync.state().unsaved]).toEqual([20, 0])
+})
+
 test('what is drawn while the server is away, or says no, is saved later, also after the page was left', async () => {
   const server = new CanvasServer('A', () => undefined)
   const one = open(server)
@@ -78,11 +96,17 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   await settled()
   await settled()
   expect([...server.things.values()].map(({ body }) => (body as { x: number }).x)).toEqual([3, 2])
+  // The refusal comes before the live update for the last successful save.
   server.says = 'No.'
   paper.draw('b', { isDeleted: true })
   one.sync.changed()
   await settled()
   expect(one.sync.state()).toEqual({ unsaved: 1, refused: 'No.' })
+  const undo = one.sync.drop()
+  expect(one.sync.state()).toEqual({ unsaved: 0, refused: null })
+  expect(paper.x('b')).toBe(2)
+  undo()
+  expect(paper.x('b')).toBeUndefined()
   server.says = null
   one.sync.again()
   await settled()
@@ -99,7 +123,7 @@ test('what is drawn while the server is away, or says no, is saved later, also a
   const again = new Paper()
   one.sync.open(again, server.view().things, server.row.change)
   expect(one.sync.things()).toEqual([])
-  one.sync.again()
+  expect(one.sync.state()).toEqual({ unsaved: 0, refused: null })
   again.draw('c', { x: 9 })
   one.sync.changed()
   await settled()
@@ -123,7 +147,7 @@ test('two windows and an agent change the same things at once, and all end up th
       else if (!old.gone) server.save('agent-a', server.row.change, '', [chance(5) === 0 ? { remove: { thing: id } } : { change: { thing: id, to: { x: i } } }])
     }
     if (chance(3) === 0) windows[chance(2)]?.hear()
-    if (chance(5) === 0) await new Promise((done) => { setTimeout(done, chance(30)) })
+    if (chance(5) === 0) await vi.advanceTimersByTimeAsync(chance(30))
   }
   for (const { paper, sync } of windows) {
     paper.hand = null

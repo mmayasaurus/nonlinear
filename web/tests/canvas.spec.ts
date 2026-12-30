@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { CanvasServer } from '../src/gallery/canvas-server.ts'
 import type { Sync } from '../src/screens/canvas/sync.ts'
+import { undo } from './keys.ts'
 import { expectNoBarriers } from './gallery.ts'
 
 /** What the gallery page of the canvas keeps for the tests, see `src/gallery/canvas.tsx`. */
@@ -40,7 +41,7 @@ test('what is drawn is saved, an undo leaves what an agent drew, and the window 
   await page.evaluate(() => { window.canvased.server.save('agent-a', 1, 'Added a box', [{ add: { type: 'rectangle', id: 'a', x: 300, y: 100, width: 160, height: 80, label: 'From an agent' } }]) })
   await expect(page.getByText('agent-a changed this')).toBeVisible()
   // ⌘Z in the drawing takes back what was drawn here.
-  await page.keyboard.press('Meta+z')
+  await page.keyboard.press(undo)
   await expect.poll(() => things(page)).toEqual(['rectangle by agent-a'])
   expect(await page.evaluate(() => window.canvased.server.draws.length)).toBe(2)
   // Away: drawing goes on, and is saved once the server is back.
@@ -87,7 +88,7 @@ test('a dropped picture is kept in full, and nobody else is asked for anything',
 })
 
 test('with the keyboard alone: add a box, name it, move it, write a note on it, delete it', async ({ page }) => {
-  await open(page, { has: 'empty' })
+  const said = await open(page, { has: 'empty' })
   await page.getByRole('radio', { name: 'Things' }).click()
   await page.getByRole('button', { name: 'Add', exact: true }).press('Enter')
   await page.getByRole('menuitem', { name: 'Box…' }).press('Enter')
@@ -109,7 +110,13 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await expect.poll(async () => (await x())?.[1]).toBe('First step')
   await page.getByRole('row', { name: /First step/ }).focus()
   await page.keyboard.press('n')
-  await page.getByRole('textbox', { name: 'What do you think?' }).fill('Say more here.')
+  const note = page.getByRole('textbox', { name: 'What do you think?' })
+  await expect(note).toBeFocused()
+  await note.fill('Say more here.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Go on writing' }).press('Enter')
+  await expect(note).toHaveValue('Say more here.')
+  await expect(note).toBeFocused()
   await page.keyboard.press('Meta+Enter')
   await expect.poll(() => page.evaluate(() => window.canvased.server.notes.map(({ body, pin, picture }) => [body, pin.canvas.spot.on.length, picture !== null]))).toEqual([['Say more here.', 1, true]])
   // What is ours. Excalidraw's own menus have names that axe doesn't like.
@@ -118,4 +125,19 @@ test('with the keyboard alone: add a box, name it, move it, write a note on it, 
   await page.getByRole('row', { name: /First step/ }).focus()
   await page.keyboard.press('Backspace')
   await expect.poll(async () => (await x())?.[2]).toBe(true)
+  // An agent can remove just the box. Its words should still be on the canvas.
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    server.takeBack(server.row.change)
+  })
+  await expect(page.getByRole('row', { name: /First step/ })).toBeVisible()
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    const box = [...server.things.values()].find(({ name }) => name === 'First step')
+    if (!box) throw new Error('The box is missing.')
+    server.save('agent-a', server.row.change, '', [{ remove: { thing: box.id } }])
+  })
+  await expect(line).toBeVisible()
+  await expect(page.locator('canvas.interactive')).toBeVisible()
+  expect(said).toEqual([])
 })

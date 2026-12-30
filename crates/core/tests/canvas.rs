@@ -193,6 +193,9 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     s.trash(&owner_ctx(), TrashKind::Canvas, &id.to_string())
         .unwrap();
     assert!(s.notes(Actor::Owner, NotesOf::All).unwrap().is_empty());
+    let canvas = &s.trashed().unwrap().items[0];
+    assert_eq!(canvas.on.as_ref(), Some(&issue));
+    assert_eq!((canvas.holds.notes, canvas.holds.files), (1, 2));
     let snapshot = s.back_up().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("restored");
@@ -212,6 +215,8 @@ fn the_last_copy_of_a_picture_can_be_in_a_removed_shape_or_a_note() {
     s.put_back(&owner_ctx(), TrashKind::Canvas, &id.to_string())
         .unwrap();
     s.trash(&owner_ctx(), TrashKind::Issue, &issue).unwrap();
+    let holds = &s.trashed().unwrap().items[0].holds;
+    assert_eq!((holds.canvases, holds.notes, holds.files), (1, 1, 2));
     s.empty_trash(
         &owner_ctx(),
         &shown(

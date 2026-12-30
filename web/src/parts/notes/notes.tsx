@@ -93,6 +93,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
     <section
       className="note-thread"
       role="dialog"
+      tabIndex={-1}
       aria-labelledby={title}
       onKeyDown={(event) => {
         if (!event.currentTarget.contains(event.target as Node)) return

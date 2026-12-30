@@ -14,7 +14,6 @@ import { Popup } from '../../parts/popup.tsx'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { kindOf, nameOf, typeOf, wordsOf } from './said.ts'
-import { labelOf } from './sync.ts'
 
 // Everything on a canvas as a list: whoever can't see the drawing, or uses the keyboard alone, finds each
 // thing here, and does with it all that a hand does on the drawing.
@@ -55,11 +54,23 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
     }
     const inside = new Map<string, string>()
     for (const thing of things) {
-      const box = boxOf(thing) ?? (thing.id.endsWith(':label') ? things.find(({ id }) => labelOf(id) === thing.id)?.id : undefined)
+      const box = boxOf(thing) ?? (thing.id.endsWith(':label') ? thing.id.slice(0, -':label'.length) : undefined)
       if (box) inside.set(box, wordsOf(thing))
     }
     return { all: things.filter((thing) => boxOf(thing) === null).toSorted((one, other) => other.n - one.n), inside }
   }, [things])
+  const notesOn = useMemo(() => {
+    const byNumber = new Map<number, NoteView[]>()
+    for (const note of notes) {
+      if (note.state === 'settled') continue
+      for (const { thing } of note.pin.canvas.spot.on) {
+        const list = byNumber.get(thing) ?? []
+        list.push(note)
+        byNumber.set(thing, list)
+      }
+    }
+    return byNumber
+  }, [notes])
   const called = (thing: CanvasThing) => nameOf(thing, inside.get(thing.id))
   const typed = find.trim().toLowerCase()
   const found = all.filter((thing) => typed === '' || `${called(thing)} ${kindOf(thing)} #${String(thing.n)}`.toLowerCase().includes(typed))
@@ -76,10 +87,12 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
   }
   const close = () => { setOpen(null) }
   const sayName = () => {
+    if (off !== undefined) return
     if (now) onName(now.id, name.trim())
     close()
   }
   const add = () => {
+    if (off !== undefined) return
     if (adding && (adding === 'rectangle' || words.trim() !== '')) onAdd(adding, words.trim())
     setAdding(null)
     setWords('')
@@ -99,7 +112,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
           : event.key === 'n' ? () => { onNote(thing) }
           : event.key === 'Backspace' || event.key === 'Delete' ? () => { remove(thing.id) }
           : undefined
-        if (!does || (off !== undefined && event.key !== 'n')) return
+        if (!does || off !== undefined) return
         event.preventDefault()
         event.stopPropagation()
         does()
@@ -131,7 +144,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
         )}
       >
         {({ thing }) => {
-          const its = notes.filter(({ pin, state }) => state !== 'settled' && pin.canvas.spot.on.some((one) => one.thing === thing.n))
+          const its = notesOn.get(thing.n) ?? []
           const says = called(thing)
           const isNamed = thing.name !== '' || says.startsWith('“')
           const text = [says, isNamed && kindOf(thing), `by ${thing.by === 'owner' ? 'you' : thing.by}`, its.length > 0 && `${String(its.length)} open ${its.length === 1 ? 'note' : 'notes'}`].filter(Boolean).join(', ')
@@ -158,7 +171,7 @@ export function Things({ things, notes, people, onShow, onNote, onName, onMove, 
       </section>
       {now && open.what === 'menu' && (
         <Menu label={called(now)} anchor={line} isOpen side="bottom start" width={230} returnTo={returnTo} onOpenChange={(isOpen) => { if (!isOpen) setOpen((was) => (was?.what === 'menu' ? null : was)) }}>
-          <MenuItem icon="comment" right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
+          <MenuItem icon="comment" off={off} right={<Keys press={['N']} />} onAction={() => { onNote(now) }}>Write a note</MenuItem>
           <MenuItem icon="text" off={off} onAction={() => { setName(now.name); setOpen({ id: now.id, what: 'name' }) }}>{now.name === '' ? 'Name it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="docs" off={off} onAction={() => { onCopy(now.id) }}>Make a copy</MenuItem>
           <MenuRule />

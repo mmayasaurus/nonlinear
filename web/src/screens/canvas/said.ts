@@ -45,7 +45,8 @@ export function saidOf(steps: readonly CanvasStep[], thing: (id: string) => Canv
   const whole = steps.flatMap((step) => ('whole' in step ? [step.whole as { id: string; type: string; text?: string; containerId?: string | null }] : []))
   const added = whole.filter(({ id }) => !thing(id))
   // The words in a box that was just drawn belong to it.
-  const alone = added.filter(({ containerId }) => containerId === undefined || containerId === null || !added.some(({ id }) => id === containerId))
+  const ids = new Set(added.map(({ id }) => id))
+  const alone = added.filter(({ containerId }) => containerId === undefined || containerId === null || !ids.has(containerId))
   const [one] = alone
   if (one && alone.length === 1) return one.type === 'text' && one.text ? `Wrote “${cut(one.text)}”` : (drew[one.type] ?? 'Drew something')
   if (alone.length > 1) return `Added ${counted(alone.length, 'thing')}`

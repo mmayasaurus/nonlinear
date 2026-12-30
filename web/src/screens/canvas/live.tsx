@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -6,7 +6,6 @@ import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useSt
 import type { Beside, Store } from '../../store/store.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
-import type { Drawn } from '../../wire/Drawn.ts'
 import type { NotesOf } from '../../wire/NotesOf.ts'
 import type { Overtaken } from '../../wire/Overtaken.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
@@ -29,28 +28,20 @@ const notesBy = ['notes', ...drawingBy] as const
 interface Kept {
   sync: Sync
   /** Where agents changed the same things a moment ago, until somebody has seen it. */
-  overtaken: () => { things: readonly Overtaken[]; change: number } | null
+  overtaken: () => { things: readonly Overtaken[]; event: number } | null
   subscribe: (tell: () => void) => () => void
   hasSeen: () => void
-  /** The page that shows it hears of each save, until what comes back is called. */
-  hears: (page: Hears) => () => void
-}
-interface Hears {
-  drawn: (drawn: Drawn, said: string) => void
-  /** For ⌘Z, which hears of each save. */
-  said: (answer: Promise<unknown>) => void
+  key: number
 }
 const all = new WeakMap<Store, Map<string, Kept>>()
 
-function keptFor(store: Store, id: number, data: number): Kept {
+function keptFor(store: Store, id: number, data: number, undoing: ReturnType<typeof useUndoing>, issue: string | undefined): Kept {
   const its = all.get(store) ?? new Map<string, Kept>()
   all.set(store, its)
   const name = `${String(data)} ${String(id)}`
   const there = its.get(name)
   if (there) return there
   const beside = store.keepsBeside()
-  let last = 0
-  let page: Hears | null = null
   let overtaken: ReturnType<Kept['overtaken']> = null
   const listeners = new Set<() => void>()
   const overtook = (now: typeof overtaken) => {
@@ -61,35 +52,53 @@ function keptFor(store: Store, id: number, data: number): Kept {
     overtaken: () => overtaken,
     subscribe: (tell) => { listeners.add(tell); return () => { listeners.delete(tell) } },
     hasSeen: () => { overtook(null) },
-    hears: (its) => { page = its; return () => { if (page === its) page = null } },
+    key: beside.key,
     sync: new Sync(id, {
       draw: async (draw) => {
         // After going back to a backup the same number can be another canvas.
         if (store.whichData() !== data) throw new Error('Nonlinear went back to a backup, so this drawing can’t be saved there anymore.')
         const { key, answer } = store.send({ canvas_draw: draw })
-        page?.said(answer)
+        undoing.sent(answer)
+        const end = store.showsItself((one) => one.key === key && one.needsYou)
         try {
           return await answer
         } catch (why) {
           // It is kept here, and sent again with what is drawn next. The window would send it by itself.
           for (const one of store.unsaved()) if (one.key === key) one.drop()
           throw why
+        } finally {
+          end()
         }
       },
     }, {
       drawn: (drawn, said) => {
-        last = drawn.change
-        page?.drawn(drawn, said)
+        if (store.whichData() === data) undoing.noted([drawn.event], issue === undefined ? [] : [store.calledNow(issue)], said === '' ? undefined : `${said}.`)
       },
-      overtook: (things) => { overtook({ things, change: last }) },
+      overtook: (things, event) => { overtook({ things, event }) },
     }),
   }
+  let stop: (() => void) | undefined
   kept.sync.subscribe(() => {
     const { unsaved, refused } = kept.sync.state()
     const op = { canvas_draw: { canvas: id, seen: 0, say: '', note: null, steps: [] } }
-    const nothing = () => undefined
-    const stays = { op, says: refused ?? '', canDrop: false, mayBeDone: false, again: kept.sync.again, drop: () => nothing }
-    const now: Beside | undefined = unsaved === 0 ? undefined : { ...stays, state: refused === null ? 'saving' : 'refused', needsYou: refused !== null }
+    if (unsaved === 0 || store.whichData() !== data) {
+      stop?.()
+      stop = undefined
+      beside.is(undefined)
+      return
+    }
+    stop ??= store.subscribe(() => {
+      if (store.whichData() === data) return
+      stop?.()
+      stop = undefined
+      beside.is(undefined)
+      its.delete(name)
+    })
+    // The steps still live here. A refusal with no typed fields would be dismissed as a toast.
+    const now: Beside = {
+      op, says: refused ?? '', canDrop: refused !== null, mayBeDone: false, again: kept.sync.again, drop: kept.sync.drop,
+      state: refused === null ? 'saving' : 'only_here', needsYou: refused !== null,
+    }
     beside.is(now)
   })
   its.set(name, kept)
@@ -131,34 +140,31 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   const go = useGo()
   const undoing = useUndoing()
   const say = useSaidHere()
-  const { owner_name: owner, crew, projects } = useBasics()
+  const { owner_name: owner, crew, projects, copy } = useBasics()
   const standing = useStanding()
   const notNow = useNotNow()
-  const kept = useMemo(() => keptFor(store, id, data), [store, id, data])
-  const overtaken = useSyncExternalStore(kept.subscribe, kept.overtaken)
-  const { answer: news } = useAnswer({ window: { canvas_since: { canvas: id, since: first.canvas.change } } }, { parts: drawingBy })
-  const { answer: notes = [] } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
-  const canvas = news?.canvas ?? first.canvas
+  const [through, setThrough] = useState(first.canvas)
+  const { answer: news, problem: drawingProblem } = useAnswer({ window: { canvas_since: { canvas: id, since: through.change } } }, { parts: drawingBy })
+  const { answer: notes, problem: notesProblem } = useAnswer({ notes: { canvas: id } }, { parts: notesBy })
+  const canvas = news?.canvas ?? through
   const { of } = canvas
   const issue = typeof of === 'object' && 'issue' in of ? of.issue : undefined
+  const kept = useMemo(() => keptFor(store, id, data, undoing, issue), [store, id, data, undoing, issue])
+  const overtaken = useSyncExternalStore(kept.subscribe, kept.overtaken)
+  useLayoutEffect(() => store.showsItself(({ key }) => key === kept.key), [store, kept])
   const project = typeof of === 'object' && 'project' in of ? projects.find((one) => one.id === of.project) : undefined
   const team = project?.team ?? issue?.split('-')[0]
   const parent = issue !== undefined
     ? { name: issue, href: addressOf('/issue/:issue', { issue }) }
     : project && { name: project.name, href: addressOf('/project/:project/:page?', { project: project.id, page: 'canvases' }) }
-  useEffect(() => {
-    const about = issue === undefined ? [] : [issue]
-    return kept.hears({
-      drawn: ({ event }, said) => { undoing.noted([event], about, said === '' ? undefined : `${said}.`) },
-      said: undoing.sent,
-    })
-  }, [kept, undoing, issue])
   const askable = crew
     .filter(({ teams }) => teams.length === 0 || (team !== undefined && teams.includes(team)))
     .map(({ name, portrait, on_shift: isHere }) => ({ name, portrait, says: isHere ? 'On shift. Reads it at its next step.' : 'Not on shift. Reads it when it starts again.' }))
   return (
     <Canvas
-      {...{ canvas, first, news, notes, useDrafts, askable, overtaken, parent }}
+      {...{ canvas, news, notes, useDrafts, askable, overtaken, parent, drawingProblem, notesProblem }}
+      first={first}
+      onApplied={setThrough}
       sync={kept.sync}
       people={{ owner: owner ?? 'You', crew }}
       getPicture={async (sha) => (await store.fetchFile(sha)).blob}
@@ -173,7 +179,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         undoing.sent(answer)
         return answer
       }}
-      onTakeBack={({ event }) => { undoing.undo(event) }}
+      onTakeBack={(event) => { undoing.undo(event, 0, undefined, data) }}
       onTrash={() => {
         const answer = say({ owner: { trash: [{ kind: 'canvas', id: String(id) }] } }, (events) => {
           if (events) undoing.changed(`“${canvas.title}” is in the trash.`, events, [])
@@ -185,7 +191,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       }}
       onSeenOvertaken={kept.hasSeen}
       off={standing.is === 'here' ? undefined : notNow}
-      readOnly={standing.is === 'here' ? notNow : undefined}
+      readOnly={typeof copy === 'object' && 'backup' in copy ? 'You can only view this backup.' : undefined}
     />
   )
 }
@@ -208,13 +214,12 @@ function useAdd(of: CanvasOf) {
 
 /** The page "Canvases" of a project. */
 export function ProjectCanvases({ project }: { project: ProjectView }) {
-  const { answer, problem } = useAnswer({ canvas_list: 'all' }, { parts: drawingBy, anyIssue: true })
-  const rows = useRows({ team: project.team })
+  const { answer, problem } = useAnswer({ canvas_list: { project: project.id } }, { parts: drawingBy, anyIssue: true })
+  const rows = useRows()
   const issues = new Map(rows.flatMap((row) => (row.project === project.id ? [[row.id, row.title] as const] : [])))
-  const mine = answer?.filter(({ of }) => typeof of === 'object' && ('project' in of ? of.project === project.id : issues.has(of.issue)))
   return (
     <AllCanvases
-      canvases={mine}
+      canvases={answer}
       problem={problem}
       openNotes={useOpenNotes('all')}
       href={hrefOf}

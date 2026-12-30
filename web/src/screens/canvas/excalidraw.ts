@@ -32,12 +32,22 @@ const boxes = new Set(['rectangle', 'ellipse', 'diamond', 'arrow'])
 export function toWhole(things: readonly CanvasThing[], around: readonly Shape[], all: readonly CanvasThing[]): Shape[] {
   const given = new Map(things.map((thing) => [thing.id, thing]))
   const there = new Map(around.filter((shape) => !shape.isDeleted).map((shape) => [shape.id, shape]))
+  const names = new Map<string, string>()
+  for (const { id, n, name, gone } of all) {
+    if (gone) continue
+    names.set(`#${String(n)}`, id)
+    if (name !== '') names.set(name.trim().toLowerCase(), id)
+  }
+  const aroundWords = new Map(around.flatMap((shape) => {
+    const box = shape['containerId']
+    return !shape.isDeleted && typeof box === 'string' ? [[box, shape] as const] : []
+  }))
   /** What an agent calls a thing: by its ID, by `#3` or by its name. */
   const idOf = (named: unknown): string | undefined => {
     const name = typeof named === 'object' && named !== null && 'id' in named ? named.id : named
     if (typeof name !== 'string') return undefined
     if (given.has(name) || there.has(name)) return name
-    return all.find(({ n, gone, name: its }) => !gone && (name === `#${String(n)}` || its.trim().toLowerCase() === name.trim().toLowerCase()))?.id
+    return names.get(name.trim().toLowerCase())
   }
   /** The words that are things of their own, by the box that they stand in. */
   const wordsIn = new Map(things.flatMap((thing) => {
@@ -51,14 +61,17 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
   for (const thing of things) {
     const { version, label: said, start, end, ...body } = bodyOf(thing)
     delete body['name']
+    // An agent can remove just the box. Its separate text stays editable.
+    const box = body['containerId']
+    if (typeof box === 'string' && !given.has(box) && !there.has(box)) body['containerId'] = null
     const type = String(body['type'])
     const base = { ...body, id: thing.id, seed: body['seed'] ?? seedOf(thing.id), ...(type === 'frame' && { name: thing.name === '' ? null : thing.name }) }
     const isBox = boxes.has(type)
     // On anything but a text, an agent means the words inside of it.
-    const label = isBox ? textIn(said) ?? (typeof body['text'] === 'string' && !thing.whole ? { text: body['text'] } : undefined) : undefined
+    const label = isBox && (wordsIn.get(thing.id)?.change ?? 0) <= thing.change ? textIn(said) ?? (typeof body['text'] === 'string' && !thing.whole ? { text: body['text'] } : undefined) : undefined
     /** An agent that moves a box says nothing of its words. So they go along, unless they are as new as the box. */
     const its = wordsIn.get(thing.id)
-    const words = its ? ({ ...bodyOf(its), id: its.id } as unknown as Shape) : around.find((shape) => !shape.isDeleted && shape['containerId'] === thing.id)
+    const words = its ? ({ ...bodyOf(its), id: its.id } as unknown as Shape) : aroundWords.get(thing.id)
     const areOld = words !== undefined && (!its || its.change < thing.change)
     if (thing.whole && label === undefined) {
       whole.push({ boundElements: null, isDeleted: false, ...base, version: Number(version ?? 1) } as unknown as Shape)
@@ -70,12 +83,16 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
     }
     const bare: Record<string, unknown> = { ...base }
     if (isBox) delete bare['text']
+    if (label && words) {
+      anew.add(words.id)
+      if (Array.isArray(bare['boundElements'])) bare['boundElements'] = bare['boundElements'].filter((one: { type: string }) => one.type !== 'text')
+    }
     const [from, to] = [idOf(start), idOf(end)]
     short.push({
       ...bare,
       // Excalidraw makes a frame only around shapes that it is given with it. So it is made as a box.
       ...(type === 'frame' && { type: 'rectangle', customData: { frame: thing.name } }),
-      ...(label && label.text.trim() !== '' && { label: { ...label, id: labelOf(thing.id) } }),
+      ...(label && label.text.trim() !== '' && { label: { ...label, id: words?.id ?? labelOf(thing.id) } }),
       ...(from !== undefined && { start: { id: from } }),
       ...(to !== undefined && { end: { id: to } }),
     })
@@ -84,16 +101,17 @@ export function toWhole(things: readonly CanvasThing[], around: readonly Shape[]
   // An arrow is laid out by what it leads to, so those come along, and are not taken from the answer.
   const wanted = new Set(short.flatMap(({ start, end }) => [start, end].flatMap((one) => (one ? [(one as { id: string }).id] : []))))
   for (const { id } of short) wanted.delete(String(id))
-  const targets = [...wanted].flatMap((id) => whole.find((shape) => shape.id === id) ?? there.get(id) ?? [])
+  const byId = new Map(whole.map((shape) => [shape.id, shape]))
+  const targets = [...wanted].flatMap((id) => byId.get(id) ?? there.get(id) ?? [])
   const isTarget = new Set(targets.map(({ id }) => id))
   const made = asShapes(convertToExcalidrawElements([...targets, ...short] as Parameters<typeof convertToExcalidrawElements>[0], { regenerateIds: false }))
   const isWhole = new Set(whole.flatMap(({ id }) => (anew.has(id) ? [] : [id])))
   const added = made.filter(({ id }) => !isTarget.has(id) && !isWhole.has(id))
   /** What leads to a target has to be known there, or it stays behind when the target is moved. */
   const bound = made.filter(({ id }) => isTarget.has(id)).map((shape) => {
-    const was = whole.find(({ id }) => id === shape.id) ?? there.get(shape.id)
+    const was = byId.get(shape.id) ?? there.get(shape.id)
     const its = [...((was?.['boundElements'] as { id: string }[] | null) ?? []), ...((shape['boundElements'] as { id: string }[] | null) ?? [])]
-    return { ...was, boundElements: its.filter((one, i) => its.findIndex(({ id }) => id === one.id) === i) } as unknown as Shape
+    return { ...was, boundElements: [...new Map(its.map((one) => [one.id, one])).values()] } as unknown as Shape
   })
   const isBound = new Set(bound.map(({ id }) => id))
   return [...whole.filter(({ id }) => !isBound.has(id) && !anew.has(id)), ...bound, ...added.map(asFrame)]

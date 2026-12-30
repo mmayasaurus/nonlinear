@@ -117,7 +117,7 @@ impl Store {
             };
             let sql = format!(
                 "SELECT c.id,t.id {PARENT} AND (?1 IS NULL OR c.issue_id=?1)
-                AND (?2 IS NULL OR c.project_id=?2) ORDER BY c.id DESC"
+                AND (?2 IS NULL OR coalesce(c.project_id,i.project_id)=?2) ORDER BY c.id DESC"
             );
             let mut stmt = conn.prepare(&sql)?;
             let mut rows = stmt.query(params![issue, project])?;

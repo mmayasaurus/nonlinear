@@ -42,6 +42,12 @@ test('an agent moves a box that was drawn by hand: its words go along, also afte
   const words = thing(2, { id: 'w', type: 'text', x: 30, y: 17, width: 40, height: 25, text: 'Four', originalText: 'Four', fontSize: 20, fontFamily: 5, containerId: 'a' }, { whole: true })
   const before = toWhole([thing(1, box, { whole: true }), words], [], [])
   expect(by(before, 'w')).toMatchObject({ x: 30 })
+  expect(by(toWhole([words], [], [words]), 'w')).toMatchObject({ text: 'Four', containerId: null })
+  const renamed = thing(1, { ...box, label: 'New' }, { whole: true, change: 2 })
+  for (const all of [toWhole([renamed], before, []), toWhole([renamed, words], [], [])]) {
+    expect(all.filter(({ type }) => type === 'text')).toMatchObject([{ id: 'w', text: 'New', containerId: 'a' }])
+    expect(by(all, 'a')['boundElements']).toEqual([{ type: 'text', id: 'w' }])
+  }
   const moved = thing(1, { ...box, x: 1000 }, { whole: true, change: 2 })
   for (const all of [toWhole([moved], before, []), toWhole([moved, words], [], [])]) {
     expect(all.filter(({ id }) => id === 'w')).toHaveLength(1)

@@ -44,7 +44,8 @@ fn sketch(body: &Value) -> Result<(), CoreError> {
             | "opacity" | "fontFamily" => value.is_number(),
             "points" => value.is_array(),
             "start" | "end" => {
-                value.is_string()
+                value.is_null()
+                    || value.is_string()
                     || value
                         .as_object()
                         .is_some_and(|o| o.len() == 1 && value["id"].is_string())
@@ -327,6 +328,17 @@ impl<'a> Save<'a> {
             by: String::new(),
             change: 0,
         };
+        // An old endpoint can outlive its target. Only new bindings have to resolve.
+        if item.body["type"] == "arrow" && !gone {
+            for key in ["start", "end"] {
+                if let Some(v) = item.body.get(key)
+                    && !v.is_null()
+                    && old.as_ref().is_none_or(|was| was.body[key] != *v)
+                {
+                    self.arrows.push(v.clone());
+                }
+            }
+        }
         self.put(old.as_ref(), item)
     }
 
@@ -365,13 +377,6 @@ impl<'a> Save<'a> {
         item.body["version"] = json!(version);
         let [a, b, c, d, ..] = crate::random_bytes()?;
         item.body["versionNonce"] = json!(u32::from_ne_bytes([a, b, c, d]) >> 1);
-        if item.body["type"] == "arrow" && !item.gone {
-            for key in ["start", "end"] {
-                if let Some(v) = item.body.get(key) {
-                    self.arrows.push(v.clone());
-                }
-            }
-        }
         self.before.push(Before::of(old, &item));
         self.numbers.push(item.n);
         self.tx.conn.execute(

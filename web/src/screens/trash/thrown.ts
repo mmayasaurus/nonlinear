@@ -40,6 +40,8 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
   const all = [
     holds.projects > 0 && counted(holds.projects, 'project'),
     issues > 0 && counted(issues, 'issue'),
+    holds.canvases > 0 && counted(holds.canvases, 'canvas', 'canvases'),
+    holds.notes > 0 && counted(holds.notes, 'note'),
     holds.files > 0 && counted(holds.files, 'file'),
     holds.messages > 0 && counted(holds.messages, 'message'),
     holds.comments > 0 && counted(holds.comments, 'comment'),
@@ -62,9 +64,9 @@ export function heldInWords({ kind, holds, on, author, fact, project, shared_pro
     case 'crew':
       return `Agent${inside}`
     case 'canvas':
-      return `Canvas${inside}`
+      return `Canvas${there}${inside}`
     case 'note':
-      return `Note${there}`
+      return `Note${there}${inside}`
     case 'chat':
       return `Chat${inside}`
     case 'link':
