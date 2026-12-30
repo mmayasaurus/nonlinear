@@ -504,6 +504,18 @@ test('drop preview matches the prospective layout after putAt', () => {
   expect(makesRoom.target).toEqual({ side: 'instead', of: [2], fits: true })
   expect(makesRoom.box.width).toBeLessThan(400)
 
+  // At each edge of the page it lands beside all of them, also over the gap between two. A little
+  // further in it is beside the one under the pointer.
+  const column = two.rects.get(1)
+  if (!column) throw new Error('Expected chat 1 rect.')
+  const gap = column.left + column.width + 1
+  for (const [side, left, top] of [['left', 5, 400], ['right', 1_195, 400], ['above', 100, 5], ['above', gap, 5], ['below', gap, 795]] as const) {
+    const edge = expectMatchesDrop(two, 3, wide, left, top)
+    expect(edge.target).toEqual({ side, of: [1, 2], fits: true })
+    if (side === 'above' || side === 'below') expect(edge.box).toMatchObject({ left: 0, width: wide.width })
+  }
+  expect(expectMatchesDrop(two, 3, wide, 300, 40).target).toEqual({ side: 'above', of: [1], fits: true })
+
   // When a drop does not fit, the preview stays at the hovered edge of the target.
   const small: Room = { width: 728, height: 572 }
   const narrow = viewOf(docked, undefined, small, [])

@@ -236,6 +236,7 @@ export function placeAt(view: View, chat: number, room: Room, left: number, top:
     const all = { left: 0, top: 0, ...room }
     if (left < AT_EDGE) return lands('left', others, all)
     if (left > room.width - AT_EDGE) return lands('right', others, all)
+    if (top < AT_EDGE) return lands('above', others, all)
     if (top > room.height - AT_EDGE) return lands('below', others, all)
   }
   const near = others.find((one) => {
