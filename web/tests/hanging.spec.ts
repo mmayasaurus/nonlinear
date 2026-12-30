@@ -69,6 +69,33 @@ test('an arrow in a menu that is just going doesn\'t lose the way back to the ca
   await expect(card(page, 'TST-2')).toBeFocused()
 })
 
+test('a line that goes before its menu doesn\'t lose the way back to the card', async ({ page }) => {
+  await openGallery(page)
+  await page.evaluate(() => {
+    const slow = new CSSStyleSheet()
+    slow.replaceSync('.pop { transition-duration: 3600s !important }')
+    document.adoptedStyleSheets.push(slow)
+  })
+  await card(page, 'TST-2').focus()
+  await keys(page, 's')
+  const one = page.getByRole('menuitemradio', { name: 'To do' })
+  await expect(one).toBeFocused()
+  await keys(page, 'Escape')
+  await expect(page.locator('.pop')).toHaveAttribute('data-exiting')
+  await page.locator('.pop').evaluate((pop) => {
+    const menu = pop.querySelector<HTMLElement>('[role=menu]')
+    pop.querySelector('[role=menuitemradio]')?.remove()
+    menu?.focus()
+  })
+  await expect(page.getByRole('menu')).toBeFocused()
+
+  await page.locator('.pop').evaluate((menu) => {
+    for (const fading of menu.getAnimations()) fading.finish()
+  })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(card(page, 'TST-2')).toBeFocused()
+})
+
 test('a choice in a menu beside it closes both', async ({ page }) => {
   await openGallery(page)
   await card(page, 'TST-1').focus()

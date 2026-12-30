@@ -10,6 +10,7 @@ mod edit;
 mod folders;
 mod hooks;
 mod paid;
+pub mod pasted;
 mod path;
 pub mod phone;
 mod process;
@@ -38,8 +39,8 @@ pub use asked::{
     ListFilter, NewAsk, NewCrew, NewHandoff, NewIssue, ProofFile, Report, Sign, Start,
 };
 pub use call::{
-    BackedUp, CRASHED, Call, EmptyTrash, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, Newest, Op,
-    OwnerOp, PLACE_HEADER, Place, Reply, Saved, SettingsOf, names_its_run,
+    BackedUp, CRASHED, Call, EmptyTrash, ErrorBody, MAX_CALL, MAX_FILE, MAX_TEXT, MadeLike, Newest,
+    Op, OwnerOp, PLACE_HEADER, Place, Reply, Saved, SettingsOf, names_its_run,
 };
 pub use chats::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace, ChatRow,

@@ -40,30 +40,35 @@ export interface ChatsProps {
   /** The tabs of the open chats, and how they stand. For whoever puts several beside each other. */
   tabs?: ReactNode
   arrange?: ReactNode
-  /** The open chats. Without one the page offers to begin one. */
+  /** Whether what closes `FirstChat` now is this window’s own doing, so keys needn’t rest. */
+  isOwn?: (() => boolean) | undefined
+  /** The open chats. If none of them shows, the page offers to begin one, and these are still there,
+      out of sight. */
   children?: ReactNode
 }
 
 /** The page of the chats: what is open, finding any other, and a new one. */
 export function Chats(props: ChatsProps) {
-  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, children } = props
+  const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, isOwn, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
+  const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
   const goTo = useGoTo(open, shows)
   const last = list.chats[0]
   const hasTabs = tabs !== undefined
-  const newButton = () => document.querySelector<HTMLElement>('.chats-head .button-primary')
+  const newButton = () => box.current?.querySelector<HTMLElement>('.chats-head .button-primary')
   const isNone = open.size === 0
-  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean) => {
+  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean, then?: () => void) => {
     const there = goTo.theNewOne()
     onNew(model, tuning, isTab, () => {
+      then?.()
       there()
       // Something else can be open by now.
       setShows((now) => (now === 'new' ? null : now))
     })
   }
   return (
-    <div className="chats">
+    <div ref={box} className="chats">
       <header className="chats-head">
         <h1 className={hasTabs ? 'unseen' : undefined}>Chats</h1>
         <div className="chats-tabs">{tabs}</div>
@@ -74,16 +79,20 @@ export function Chats(props: ChatsProps) {
         </Button>
       </header>
       {shows !== 'new' && <div className="chats-no"><Refused what="Not started.">{starting.refused}</Refused></div>}
-      {isNone ? (
-        <FirstChat
-          {...{ models, accounts, more, last, off }}
-          isPending={starting.isSaving}
-          onStart={(model) => { start(model, null, false) }}
-          onEvery={() => { setShows('new') }}
-        />
-      ) : (
-        <div className="chats-open">{children}</div>
-      )}
+      {/* What was put away stays as it was left, also if nothing shows. */}
+      <div className="chats-open" data-none={isNone || undefined}>
+        {children}
+        {isNone && (
+          <FirstChat
+            {...{ models, accounts, more, last, off }}
+            isPending={starting.isSaving}
+            onStart={(model, then) => { start(model, null, false, then) }}
+            onEvery={() => { setShows('new') }}
+            returnTo={() => box.current?.closest<HTMLElement>('main')}
+            isOwn={isOwn}
+          />
+        )}
+      </div>
       {shows === 'new' && (
         <NewChat
           {...{ models, accounts, more, last, off, hasTabs, onSignIn }}

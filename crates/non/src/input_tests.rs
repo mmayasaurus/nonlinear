@@ -30,6 +30,7 @@ fn a_dash_stands_for_standard_input_wherever_text_is_kept() {
         &["ask", "TST-1", "Which?", "--reason", "-"],
         &["ask", "TST-1", "Which?", "--meanwhile", "-"],
         &["create", "-"],
+        &["create", "--from", "-"],
         &["create", "A title", "--desc", "-"],
         &["create", "A title", "--done-means", "-"],
         &["handoff", "TST-1", "--tried", "-"],
