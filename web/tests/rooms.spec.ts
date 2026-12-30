@@ -703,6 +703,43 @@ test('a message becomes a decision or a fact, with words of one’s own', async 
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
 })
 
+test('an answer that comes late closes no other question that was opened since', async ({ page }) => {
+  await open(page, 'TST-21')
+  const dialog = page.locator('.dialog-frame').getByRole('dialog')
+  const make = async (what: RegExp, of: string) => {
+    await enter(page, `More about the message of ${of}`)
+    await page.getByRole('menuitem', { name: what }).focus()
+    await page.keyboard.press('Enter')
+  }
+  await meanwhile(page, 'holds')
+  await make(/^A decision…/, 'agent-g')
+  await dialog.getByRole('textbox').focus()
+  await page.keyboard.press('Meta+Enter')
+  await dialog.getByRole('button', { name: 'Cancel' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await make(/^A fact…/, 'agent-a')
+  await expect(dialog.getByRole('heading', { name: 'Save it as a fact' })).toBeVisible()
+  await dialog.getByRole('textbox').fill('Something else.')
+  await meanwhile(page, 'answers')
+  await expect(line(page, 'c813')).toContainText('This is a decision now.')
+  await expect(dialog.getByRole('textbox')).toHaveValue('Something else.')
+
+  // Neither does it close the same question if it is about to become something else by now.
+  await dialog.getByRole('button', { name: 'Cancel' }).focus()
+  await page.keyboard.press('Enter')
+  await meanwhile(page, 'holds')
+  await make(/^A fact…/, 'agent-a')
+  await dialog.getByRole('textbox').focus()
+  await page.keyboard.press('Meta+Enter')
+  await dialog.getByRole('radio', { name: 'Decision' }).focus()
+  await page.keyboard.press('Space')
+  await expect(dialog.getByRole('heading', { name: 'Make it a decision' })).toBeVisible()
+  await meanwhile(page, 'answers')
+  await expect(dialog.getByRole('button', { name: 'Make it a decision' })).toBeEnabled()
+  await expect(dialog.getByRole('textbox')).toHaveValue('Something else.')
+})
+
 test('a message becomes an issue in “New issue”, with the words as they are now', async ({ page }) => {
   await open(page, 'TST-21')
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
