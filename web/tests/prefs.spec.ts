@@ -57,7 +57,7 @@ async function pointAtEnd(page: Page, name: string, end: 'left' | 'right') {
 }
 
 /** Two presses of one hand, this far apart in milliseconds. The server takes less and more. */
-const gaps = [30, 1400]
+const gaps = [30, 300, 700, 1400]
 
 /** Lets whatever is opening or closing finish. A window that is on its way out still counts as
     visible, so every check that something stays open waits for this first. */
