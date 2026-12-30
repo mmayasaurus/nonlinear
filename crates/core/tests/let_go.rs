@@ -1517,6 +1517,27 @@ fn a_second_folder_that_is_away_is_left_alone_and_tried_again() {
 }
 
 #[test]
+fn a_disk_that_answers_after_the_store_let_go_loses_no_file() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let content = b"no longer needed";
+    let path = kept(&second, &hash(content));
+    plant(&path, content);
+    let before = all_in(&second);
+    let stopped = std::cell::Cell::new(false);
+    b.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if folder == BackupFolder::Second && step == LetGoStep::Read {
+                stopped.set(b.store.end_without_waiting());
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert!(stopped.get());
+    assert_eq!(all_in(&second), before);
+}
+
+#[test]
 fn a_folder_that_is_swapped_in_the_middle_stops_it() {
     for which in [BackupFolder::First, BackupFolder::Second] {
         let b = Bench::quick();
@@ -2313,4 +2334,66 @@ fn a_late_look_at_the_old_folder_cannot_bring_its_warning_back() {
         .unwrap();
     assert!(b.store.second_folder().unwrap().is_none());
     assert!(b.store.files_may_stay_longer().is_empty());
+}
+
+#[test]
+fn unfinished_steps_go_even_when_the_second_folder_has_its_instructions() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    back_up(&b);
+    let text = second.join("READ ME.txt");
+    fs::write(&text, b"kept by hand").unwrap();
+    let left = second.join(".nonlinear-unfinished-0123456789abcdefghijklmnopqrstuv");
+    fs::write(&left, b"unfinished").unwrap();
+    back_up(&b);
+    assert!(!left.exists());
+    assert_eq!(fs::read(text).unwrap(), b"kept by hand");
+}
+
+#[test]
+fn reading_the_second_folder_cannot_start_a_scratch_copy_after_release() {
+    let b = Bench::new();
+    let (_keep, second) = second_folder(&b);
+    let (sha, first) = only_the_first_backup_needs(&b, b"in the log");
+    let copy = copy_with_a_log(&b, &first, &sha);
+    let copies = File::open(b.dir.path().join("before-start")).unwrap();
+    for folder in backups_in(&second) {
+        set_time(&folder.join("nonlinear.db"), DAY);
+    }
+    let stopped = std::cell::Cell::new(false);
+    b.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if folder == BackupFolder::Second && step == LetGoStep::CopyRead && !stopped.get() {
+                // It will have to read the log again. Even making and removing a scratch
+                // folder would change the time on its parent.
+                set_time(&copy.join("nonlinear.db"), DAY);
+                copies.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+                stopped.set(b.store.end_without_waiting());
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert!(stopped.get());
+    assert_eq!(
+        copies.metadata().unwrap().modified().unwrap(),
+        SystemTime::UNIX_EPOCH
+    );
+}
+
+#[test]
+fn moving_the_folder_on_the_last_read_is_not_a_locked_file() {
+    let b = Bench::new();
+    let (_keep, top) = second_folder(&b);
+    plant(&kept(&top, &hash(b"one")), b"one");
+    let all = b.store.let_go_with(&Meddle {
+        before: &|folder, step| {
+            if folder == BackupFolder::Second && step == LetGoStep::Read {
+                fs::rename(&top, top.with_file_name("away")).unwrap();
+                fs::create_dir(&top).unwrap();
+            }
+        },
+        ..Meddle::NOT
+    });
+    assert_eq!(doubt(&all, BackupFolder::Second), Some(Doubt::Moved));
+    assert_eq!(went(&all, BackupFolder::Second).failed, 0);
 }

@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { callName } from './calls.ts'
+import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
 import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
@@ -179,6 +179,9 @@ const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state =
 /** Since when it waits for Nonlinear: since it was sent, or since it could have been. */
 const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ? sentAt : since)
 
+// A slow answer may just mean the Mac is waiting for the owner.
+const waitsForOwner = (one: Waiting) => one.state === 'sending' && dialogFor(one.op) !== undefined
+
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
 const choicesOf = ({ op, choice = choiceOf(op) }: { op: Op; choice?: string }) => choice === undefined
@@ -305,12 +308,17 @@ export class Line {
     this.#lookLater()
     if (!this.#around.canSend()) return
     const busy = new Set<string>()
+    let sent = false
     for (const one of this.#all) {
       if (!isOnItsWay(one)) continue
       const isFree = one.state === 'waiting' && !one.things.some((what) => busy.has(what))
       for (const what of one.things) busy.add(what)
-      if (isFree) this.#sendOne(one)
+      if (isFree) {
+        this.#sendOne(one)
+        sent = true
+      }
     }
+    if (sent) this.#around.draw()
   }
 
   /** At closing the window can go before the older choice gets its reply. */
@@ -397,7 +405,7 @@ export class Line {
   /** Draws once more when the oldest one that is on its way has been so for long. */
   #lookLater() {
     if (this.#later !== undefined) return
-    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(waitsSince)
+    const waits = this.#all.filter((one) => isOnItsWay(one) && !waitsForOwner(one) && !this.#hasNoAnswer(one)).map(waitsSince)
     if (waits.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
@@ -411,7 +419,7 @@ export class Line {
   /** Nonlinear hasn't said yes or no to it: after the first try, or for long. Also if the
       Mac's clock was set back since then: nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow
+    return one.unsure || one.isSlow === true || (!waitsForOwner(one) && Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow)
   }
 
   /** The same, or it waits behind one of which that is so. */

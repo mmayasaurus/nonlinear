@@ -1,6 +1,6 @@
 //! What only the inside of `backup_notices.rs` can reach.
 
-use super::damaged;
+use super::{LookedThere, damaged};
 use crate::error::ToGoBackTo;
 
 /// Nobody can restore a backup but by hand yet. And a notice never points to what isn't there.
@@ -34,6 +34,9 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
             (false, false) => "there is nothing to go back to that Nonlinear can find: no backup, ",
         };
         assert!(then.starts_with(otherwise), "{what}");
+        if said.contains("nonlinear.db from the newest backup") {
+            assert!(said.contains("folder \"files\""), "{what}");
+        }
         assert!(!said.contains("restore"), "{what}");
         assert_eq!(said.contains("READ ME.txt"), copy && explained, "{what}");
         assert_eq!(
@@ -51,5 +54,27 @@ fn a_damaged_database_is_told_with_what_people_can_do() {
         let elsewhere = said.contains("second backup folder");
         assert_eq!(elsewhere, !backup && (explained || !copy), "{what}");
         assert!(said.ends_with('.') && !said.contains(".."), "{what}");
+    }
+}
+
+#[test]
+fn the_other_advice_about_a_backup_names_the_files_too() {
+    assert!(crate::error::WRONG_WORD.contains("beside the backups"));
+}
+
+/// Each says only what is so.
+#[test]
+fn the_advice_about_a_lost_file_goes_by_who_looked_for_it() {
+    let connect = "Connect its disk if it isn't connected. The next backup looks there by itself.";
+    let says = [LookedThere::NoFolder, LookedThere::Yes, LookedThere::No].map(LookedThere::advice);
+    assert_eq!(says[0], super::NOT_COPIED.advice);
+    assert!(says[1].contains("in either backup folder"), "{}", says[1]);
+    assert_eq!(
+        says.each_ref().map(|says| says.contains(connect)),
+        [false, false, true]
+    );
+    for says in &says {
+        assert_eq!(says.matches("No good copy was found").count(), 1, "{says}");
+        assert!(says.ends_with("attach them again."), "{says}");
     }
 }

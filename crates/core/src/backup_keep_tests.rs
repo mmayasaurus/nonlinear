@@ -34,7 +34,7 @@ fn the_newest_and_the_one_just_made_stay_whatever_is_said() {
     let all = snapshots_in(top).unwrap();
     // The clock went back, so the one just made isn't the newest.
     let made = top.join(name_of(times[1], 1).unwrap());
-    take_away_old(&all, &made, &times);
+    take_away_old(&all, &made, &times, &|| true);
     let left: Vec<_> = snapshots_in(top)
         .unwrap()
         .into_iter()
@@ -49,7 +49,7 @@ fn an_empty_folder_stays_if_it_is_the_one_just_made() {
     let [made, other] = [NOON, NOON - 1000].map(|at| top.path().join(name_of(at, 1).unwrap()));
     fs::create_dir(&made).unwrap();
     fs::create_dir(&other).unwrap();
-    take_away_emptied(top.path(), NOON, &made);
+    take_away_emptied(top.path(), NOON, &made, &|| true);
     assert!(made.exists());
     assert!(!other.exists());
 }
@@ -72,12 +72,12 @@ fn the_database_goes_first_so_that_what_a_crash_leaves_counts_as_empty() {
     let shown = dir.join(".DS_Store");
     fs::write(&shown, "the Mac's").unwrap();
     lock(&shown, true);
-    let stopped = take_away(&dir, &["nonlinear.db"]);
+    let stopped = take_away(&dir, &["nonlinear.db"], &|| true);
     lock(&shown, false);
     assert!(stopped.is_err());
     assert!(shown.exists());
     assert!(!dir.join("nonlinear.db").exists());
-    take_away_emptied(top.path(), NOON, top.path());
+    take_away_emptied(top.path(), NOON, top.path(), &|| true);
     assert!(!dir.exists());
 }
 
@@ -149,9 +149,9 @@ fn a_folder_with_something_else_in_it_stays_whole() {
     plant(top.path(), NOON, 1);
     let dir = top.path().join(name_of(NOON, 1).unwrap());
     fs::write(dir.join("nonlinear.db-wal"), "more").unwrap();
-    take_away(&dir, &["nonlinear.db"]).unwrap();
+    take_away(&dir, &["nonlinear.db"], &|| true).unwrap();
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
-    take_away(&dir, &["nonlinear.db", "nonlinear.db-wal"]).unwrap();
+    take_away(&dir, &["nonlinear.db", "nonlinear.db-wal"], &|| true).unwrap();
     assert!(!dir.exists());
 }
 
@@ -184,4 +184,19 @@ fn whatever_is_there_now_is_gone_by_the_day_that_is_said() {
         let seen = seen_until(true);
         assert!(seen < by && by - seen <= 2 * DAY, "{}", (by - seen) / HOUR);
     }
+}
+
+#[test]
+fn removal_after_release_does_not_even_look_for_the_folder() {
+    let top = TempDir::new().unwrap();
+    take_away(&top.path().join("gone"), &[], &|| false).unwrap();
+}
+
+#[test]
+fn clearing_checks_before_inspecting_an_unknown_entry() {
+    let top = TempDir::new().unwrap();
+    fs::write(top.path().join("unknown"), "").unwrap();
+    let calls = std::cell::Cell::new(0);
+    take_away(top.path(), &[], &|| calls.replace(calls.get() + 1) == 0).unwrap();
+    assert_eq!(calls.get(), 2);
 }
