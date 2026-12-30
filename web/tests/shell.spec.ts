@@ -1289,7 +1289,7 @@ test('in the smallest window all of the sidebar is in sight without scrolling, a
     await expect(page.locator('.side-project')).toHaveCount(3)
     for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
     const { hidden, free } = await page.locator('.side').evaluate((side) => {
-      const [foot, last] = [side.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
+      const [foot, last] = [side.parentElement?.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
       if (!foot || !last) throw new Error('The sidebar has no projects or no foot.')
       return { hidden: side.scrollHeight - side.clientHeight, free: foot.getBoundingClientRect().top - last.getBoundingClientRect().bottom }
     })

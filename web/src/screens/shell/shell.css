@@ -81,16 +81,22 @@
     flex: none;
     min-width: 0;
   }
-  .side {
+  .side-column {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 20px;
     min-width: 0;
-    padding: 14px 10px;
-    overflow: hidden auto;
     font-family: var(--font-side);
     --ko: var(--side);
+  }
+  .side {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 20px;
+    min-height: 0;
+    padding: 14px 10px 8px;
+    overflow: hidden auto;
   }
 
   .side-head {
@@ -179,8 +185,9 @@
     flex-direction: column;
     gap: 2px;
   }
+  /* Below what scrolls: with many projects the way to the settings stays in sight. */
   .side-foot {
-    margin-top: auto;
+    padding: 6px 10px 14px;
   }
   .side-label {
     padding: 0 10px 6px;
