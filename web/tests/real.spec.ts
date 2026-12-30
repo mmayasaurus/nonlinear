@@ -130,7 +130,8 @@ test.describe('the list and the board', () => {
     await expect(heading(page, 'My issues')).toBeVisible()
     await seen(page)
     await row(page, id).focus()
-    await page.keyboard.press('Space')
+    // Not let go: on a busy computer that can come late, and then it counts as held.
+    await page.keyboard.down('Space')
     await expect(look).toContainText('The second one is on.')
     await page.keyboard.press('Escape')
     await expect(look).toHaveCount(0)

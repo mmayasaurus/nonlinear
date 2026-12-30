@@ -122,7 +122,8 @@ for (const { theme, mode } of twoPalettes) {
       await expect(row(page, 'TST-21')).toBeVisible()
       await page.waitForTimeout(500)
       await row(page, layout === 'list' ? 'TST-21' : 'TST-17').focus()
-      await page.keyboard.press('Space')
+      // Not let go: on a busy computer that can come late, and then it counts as held.
+      await page.keyboard.down('Space')
       await expect(anyLook(page)).toBeVisible()
       for (const key of ['', ...keys]) {
         if (key !== '') await page.keyboard.press(key)
@@ -142,6 +143,16 @@ for (const { theme, mode } of twoPalettes) {
       }
       // At the end: it hides the page for a moment, and the row loses the focus by that.
       await expectNoBarriers(page, '.look')
+      if (layout === 'list') {
+        // And the one with an open question, which has a ground of its own.
+        await page.keyboard.up('Space')
+        await openGallery(page, { only: 'issues', theme, mode, layout })
+        await row(page, 'TST-21').focus()
+        await page.keyboard.down('Space')
+        await expect(look(page, 'TST-21').getByRole('region', { name: 'agent-c is asking' })).toBeVisible()
+        await expectNoBarriers(page, '.look')
+      }
+      await page.keyboard.up('Space')
     }
   })
 }
