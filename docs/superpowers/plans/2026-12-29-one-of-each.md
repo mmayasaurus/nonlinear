@@ -69,7 +69,7 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | May agents use a sign-in of another app | One store, also for tools that stand alone (`SignInOf`) | `crates/core/src/may_sign_in.rs` | More AI programs 3b |
 | A window for a secret | `Desk::ask_secret` | `crates/app/src/ask_secret.rs` | 1c 5, API keys 5 or 12 5d, as API keys 5 has it |
 | A window for a yes or no | `Desk::ask` | `crates/app/src/desk.rs` | 11 9 or 12 5d |
-| A place for longer decisions | The pane, with a switch for each thing it allows (`pane.terminal`, `pane.agents`, `pane.wake`) and one `Inside::freer` | `web/pane/` | 11 11 or 12 11 |
+| A place for longer decisions | The pane, with a switch for each thing it allows (`pane.terminal`, `pane.agents`, `pane.wake`, `pane.web`) and one `Inside::freer` | `web/pane/` | 11 11 or 12 11 |
 | A look for keys and private words | `look_through`, with the quick `keys_only`, one list of forms, one "Never send these" and one "Not a key" | `crates/core/src/look_through/` | 9i 6 (keys); 9e 10b (the rest) |
 | Secrets for a command | One helper in `non run`, which refuses the name of a paid key | `crates/non/src/run_secrets.rs` | 9h 22 |
 | What companies say | `SAYS`, only where an account can be suspended or closed, Tailscale's too | `crates/wire/src/company_says.rs` | More AI programs 3 |

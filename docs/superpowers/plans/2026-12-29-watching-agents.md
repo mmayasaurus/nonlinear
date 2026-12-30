@@ -8,7 +8,7 @@
 
 **Tech Stack:** what the app has: Tauri 2.13.1 and wry 0.58.2, `objc2-web-kit` for what Tauri doesn't pass on, `hyper` for the gate, which is in the server already through `axum`. No new package and no browser to download, if the trial of Task 1 allows it.
 
-**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 2.1, 2.8, 2.9 and 2.13 ("Watching agents"). *(Asked for on 2026-12-29: "Is it possible to set up the agents so that they can use a browser from inside the app", "And also an optional sidebar display for subagents that are working for each agent instance as well as background tasks".)*
+**Spec:** `docs/superpowers/specs/2026-12-24-nonlinear-design.md`, sections 1.8, 2.1, 2.8, 2.9 and 2.13 ("Watching agents"). *(Asked for on 2026-12-29: "Is it possible to set up the agents so that they can use a browser from inside the app", "And also an optional sidebar display for subagents that are working for each agent instance as well as background tasks".)*
 
 **In plain words, for the owner:** beside a chat you can open "Browser". An agent opens pages there, presses, types and takes pictures, and you see it happen. At the top it always says who has the page. Press into it, and it is yours; the agent waits until you give it back. For each new website it asks you once, and you can switch that off. The browser has sign-ins of its own, apart from Safari's, and you type your passwords yourself. **One thing will not work inside:** "Sign in with Google" refuses browsers that sit inside another app, and passkeys need a right from Apple that only companies get. For such sites there is "Open in the browser", which is your own. And beside each chat you see which helpers an agent has started and what runs in the background, how long already, with "Stop" where that is possible. You can hide all of it. The same lines stand under each agent in Crew.
 
@@ -37,7 +37,7 @@
 | `non web wait 3 [--for "Saved"]` | Until words stand there, the page is quiet, the owner answered or gave it back. After 50 seconds it says that it still waits, because the shortest tool call allows 60 (12, Task 15b) |
 | `non web hand 3 "Please sign in"`, `non web close 3` | Gives the page to the owner, with a reason. Closes the agent's own tab |
 
-A question that is open, and a page that the owner has, answer with 2, "not yours to do now", and name `non web wait`.
+A question that is open, and a page that the owner has, are no error: the answer is 0, says what it waits for, and names `non web wait`. A "No" is 2, as everywhere: don't repeat it.
 
 ### Which engine
 
@@ -53,8 +53,8 @@ A question that is open, and a page that the owner has, answer with 2, "not your
 
 ### What works right now: how it works, and what was chosen
 
-1. **One panel at the side of a chat, in parts:** Issues, Pull requests (1b's one piece with 12b's Task 14), then **Helpers** and **In the background**. A part with nothing in it isn't there. One button hides and shows the panel, with a small number when something runs. How it was left is kept for each window, and a new window begins as the last one was left. Today's preferences are one for all windows, so Task 9 gives this one a name for each.
-2. **One list, two places.** `running::of` answers for a run, and one part, `Running.tsx`, draws a line. It stands beside the chat, and under each agent in Crew, whose head counts: "5 agents, 9 helpers, 3 commands". This list takes the place of the one that 9i's Task 12 planned above the text box; that task keeps the ports and the notes on the running app.
+1. **One panel at the side of a chat, in parts:** the agent's issues and their pull requests, which is `WorkStrip` (`web/src/screens/crew/work-strip.tsx`), made for "the crew, the board, a chat, a room", then **Helpers** and **In the background** as two more of its parts. No second panel is built. A part with nothing in it isn't there, as in that strip today. One button hides and shows the panel, with a small number when something runs. How it was left is kept for each window, and a new window begins as the last one was left. Today's preferences are one for all windows, so Task 9 gives this one a name for each.
+2. **One list, two places.** `running::of` answers for a run, and one part, `running.tsx`, draws a line. It stands beside the chat, and under each agent in Crew, whose head counts: "5 agents, 9 helpers, 3 commands". This list takes the place of the one that 9i's Task 12 planned above the text box; that task keeps the ports and the notes on the running app.
 3. **A helper** is what the agent's own program started, or one of the owner's own models that it asked (12, Task 15b). The line has a sign for which of the two, what it was told to do, the model if it is known, how long, and whether it works, waits for a yes, or is done. A press opens what it says, only to read, beside the chat. Who may start helpers, and how many, stays in "Who does what" (6c, Task 41); a line leads there.
 4. **In the background** stands a command that goes on while the agent does something else: its name, how long, the last line it printed, its port if it has one, how it ended. A press opens what it printed, as plain text.
 5. **Each line says what it goes by, and nothing is guessed.** A line has one source. If the program tells about its helpers and commands itself, its word counts, and the processes aren't listed beside it. Two lines are never joined because their words look alike. What was left running after the program ended is listed by its process. What a program doesn't tell is said: "This program doesn't say which helpers it has."
@@ -163,6 +163,7 @@ Those of 1b, 11 and 12, and:
 - **What was read or typed on a page is in no log, no database and no backup,** unless the owner puts a picture on an issue or a chat's own steps hold it.
 - **Hooks stay quick:** 2 seconds, always 0. A helper that begins costs one more start of `non`.
 - **On screen it is "Browser", "Helpers" and "In the background".** "The pane" means only the app's trusted page.
+- **`parts/`, `keys.ts` and `call.rs` are shared places** (rule 2 of the [plans' README](README.md)): a small pull request of its own first. While stage 13's Task 1 is in work nobody touches `parts/`, so the window's half of Task 7 comes after it.
 - **Tables change only by new numbered files,** and `unsafe` stands only in the app's few files that talk to the Mac.
 
 ## Review Focus
@@ -183,14 +184,14 @@ crates/app/src/       web_view.rs (the engine, and stage 11's running app)  pane
 crates/app/web/       read.js, the script that reads a page
 crates/non/src/       web.rs  hook.rs grows
 web/pane/             the bar, the question
-web/src/parts/        Running.tsx      web/src/screens/chats/  Browser.tsx  Work.tsx
+web/src/parts/        running.tsx      web/src/screens/chats/  browser.tsx     web/src/screens/crew/  work-strip.tsx grows
 docs/notes/           watching-trial.md  watching-threats.md  watching-results.md
 ```
 
 ## What can run side by side
 
 ```
-now                     1 trials and drawings      7 helpers by the hooks, and the lines in Crew
+now                     1 trials and drawings ▸ 7 helpers by the hooks; its lines in Crew after 13's Task 1
 after 12b's 12 and 13   8 the chats' own word, and what was left running ▸ 9 the panel (with 12b's 14)
 after 1, and 12b's 11 and 15 ▸ 2 the threat model ▸ 3 rights and the gate ▸ 4 the view and who has it ▸ 5 non web ▸ 6 attack, and the yes
 beside 5                stage 11's Task 12, its view (after 4). Run and Test there don't wait
@@ -205,7 +206,7 @@ One builder for 3 to 5, one for 7 to 9. Lane P in the [plans' README](README.md)
 
 - [ ] **Step 1:** Read each task against the code as it is by then, and each address under "What was read" again.
 - [ ] **Step 2: The trials** of the table above, in its order. After the second one the engine is chosen. **If it isn't WebKit's view, stop and ask** (decision 2).
-- [ ] **Step 3: Draw,** Fleece light and dark, 1440 × 900 and 960 × 640: the Browser beside a chat and beside the code; an agent has it, the owner has it, the agent waits; the question, also for a password and a download; what it did; a site that refuses; paused, asleep, crashed; the panel with all four parts, with none, hidden with its number; a helper opened, one without "Stop"; the lines in Crew; the phone. The mark where an agent pressed is a ring of the app's own above the page, never put into it. New drawings count as approved. **Commit.** `git commit -m "docs: write down what the trial of a browser for agents showed, and draw it"`
+- [ ] **Step 3: Draw,** Fleece light and dark, 1440 × 900 and 960 × 640: the Browser beside a chat and beside the code; an agent has it, the owner has it, the agent waits; the question, also for a password and a download; what it did; a site that refuses; paused, asleep, crashed; the panel with all its parts, with none, hidden with its number; a helper opened, one without "Stop"; the lines in Crew; the phone. The mark where an agent pressed is a ring of the app's own above the page, never put into it. New drawings count as approved. **Commit.** `git commit -m "docs: write down what the trial of a browser for agents showed, and draw it"`
 
 # Part A: the Browser
 
@@ -217,7 +218,7 @@ One builder for 3 to 5, one for 7 to 9. Lane P in the [plans' README](README.md)
 
 ### Task 3: Core and server: rights, and the gate
 
-**Files:** Create: `crates/core/src/web_rights.rs`, `NNNN_web.sql`, `crates/server/src/web/{mod,gate}.rs`. Modify: `inside.rs` (stage 11), `backup_needs.rs`, `put_back.rs`. Test: `crates/core/tests/web_rights.rs`, `crates/server/tests/gate.rs`. **Waits for:** 2, 12b's Tasks 11 and 15
+**Files:** Create: `crates/core/src/web_rights.rs`, `NNNN_web.sql`, `crates/server/src/web/{mod,gate}.rs`. Modify: `struct Inside` (stage 11's Task 11; the file `inside.rs` on `main` is another thing, the look into a backup), `backup_needs.rs`, `put_back.rs`, `docs/addresses.txt` (the addresses of clouds that the gate refuses). Test: `crates/core/tests/web_rights.rs`, `crates/server/tests/gate.rs`. **Waits for:** 2, 12b's Tasks 11 and 15
 
 **Interfaces. Consumes:** `Inside::freer`, `PermissionAsk` (12b). **Produces:** table `web_rights(whose, host, answer CHECK(answer IN ('always','read','never')))`, each change with its line in the history; `Store::may_open(crew, project, &Host) -> MayOpen` with `enum MayOpen { Yes { read_only: bool }, Ask, No }`; `Gate::start(store: StoreId, allows: Allows) -> GateAt { port: u16, word: String }` with `enum Allows { Web, OwnApp { ports: Vec<u16>, web: bool } }`.
 
@@ -226,7 +227,7 @@ One builder for 3 to 5, one for 7 to 9. Lane P in the [plans' README](README.md)
 
 ### Task 4: App: the view, its bar, and who has the page
 
-**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/Browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `Chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3
+**Files:** Create: `crates/app/src/web_view.rs`, `crates/server/src/web/turns.rs`, `web/src/screens/chats/browser.tsx`. Modify: `pane.rs`, `web/pane/`, `desk.rs`, `chat.tsx`. Test: `crates/server/tests/web_turns.rs`, `crates/app/src/web_view_tests.rs`, `crates/app/tests/` (the tries with the real app), `web/tests/browser.spec.ts`. **Waits for:** 3
 
 **Interfaces. Produces:**
 ```rust
@@ -260,7 +261,7 @@ pub struct PageRead { pub tab: u32, pub seen: u32, pub url: String, pub title: S
 pub enum WebAnswer { Page(PageRead), Did { tab: u32, page: PageRead }, Picture(PictureAt), Waits { why: WebWaits }, Not { why: WebNot } }    // each with a sentence that says what to do
 ```
 
-- [ ] **Step 1: Write the failing tests:** `a_page_is_text_with_a_number_at_each_thing`; `every_line_of_it_is_marked_as_from_outside`, also when it holds the mark itself; `what_cant_be_seen_is_left_out_and_said`; `a_long_page_comes_in_parts`; `a_number_of_an_older_reading_presses_nothing`; `a_thing_that_moved_or_is_called_something_else_isnt_pressed`; `an_agent_reaches_only_its_own_tabs`; `a_password_field_of_a_website_is_the_owners`; `an_address_with_a_key_in_it_stops`; `only_http_and_https_open`; `a_redirect_to_a_new_website_asks`; `an_open_question_answers_with_2_and_names_wait`; `wait_ends_before_a_minute`; `a_handed_page_stands_in_waiting_on_you`; `a_download_asks_and_is_marked_as_one`; `the_command_and_the_tool_say_the_same`; `with_none_chosen_the_brief_doesnt_name_it`; `with_the_window_closed_it_works_or_says_so`.
+- [ ] **Step 1: Write the failing tests:** `a_page_is_text_with_a_number_at_each_thing`; `every_line_of_it_is_marked_as_from_outside`, also when it holds the mark itself; `what_cant_be_seen_is_left_out_and_said`; `a_long_page_comes_in_parts`; `a_number_of_an_older_reading_presses_nothing`; `a_thing_that_moved_or_is_called_something_else_isnt_pressed`; `an_agent_reaches_only_its_own_tabs`; `a_password_field_of_a_website_is_the_owners`; `an_address_with_a_key_in_it_stops`; `only_http_and_https_open`; `a_redirect_to_a_new_website_asks`; `an_open_question_answers_with_0_and_names_wait`; `a_no_answers_with_2`; `wait_ends_before_a_minute`; `a_handed_page_stands_in_waiting_on_you`; `a_download_asks_and_is_marked_as_one`; `the_command_and_the_tool_say_the_same`; `with_none_chosen_the_brief_doesnt_name_it`; `with_the_window_closed_it_works_or_says_so`.
 - [ ] **Step 2: Run, implement, run. Step 3:** "Put it on the issue" at a picture, with 9h's Task 24 if that is there: `the_picture_is_an_ordinary_proof`. **Commit.** `git commit -m "non, server: let an agent use a page"`
 
 ### Task 6: Attack it, prove it, and ask
@@ -275,7 +276,7 @@ pub enum WebAnswer { Page(PageRead), Did { tab: u32, page: PageRead }, Picture(P
 
 ### Task 7: Helpers by the hooks, and the lines in Crew
 
-**Files:** Create: `crates/wire/src/running.rs`, `crates/server/src/running.rs`, `web/src/parts/Running.tsx`. Modify: `crates/non/src/hook.rs`, `crates/wire/src/hooks.rs`, `crates/server/src/{call,window}.rs`, `web/src/screens/crew/crew-page.tsx`, the page Hooks. Test: `crates/non/tests/hook.rs`, `crates/server/tests/running.rs`, `web/tests/running.spec.ts`. **Waits for:** the trial about older versions (Task 1)
+**Files:** Create: `crates/wire/src/running.rs`, `crates/server/src/running.rs`, `web/src/parts/running.tsx`. Modify: `crates/non/src/hook.rs`, `crates/wire/src/{call,hooks}.rs`, `crates/server/src/{call,window}.rs`, `web/src/screens/crew/{crew-page,work-strip,hooks-page}.tsx`. Test: `crates/non/tests/hook.rs`, `crates/server/tests/running.rs`, `web/tests/running.spec.ts`. **Waits for:** the trial about older versions (Task 1); its window half for stage 13's Task 1
 
 **Interfaces. Produces:**
 ```rust
@@ -302,7 +303,7 @@ running::of(run: &str) -> RunningNow { since: Ms, lines: Vec<Running>, tells: Te
 
 ### Task 9: The panel beside a chat
 
-**Files:** Modify: `web/src/screens/chats/{Work,Chat}.tsx`, `web/src/parts/Running.tsx`, `keys.ts`. Test: `web/tests/chat-work.spec.ts`. **Waits for:** 8, 12b's Task 14
+**Files:** Modify: `web/src/screens/crew/work-strip.tsx`, `web/src/screens/chats/chat.tsx`, `web/src/parts/running.tsx`, `keys.ts`, and what 12b's Task 14 made of the strip. Test: `web/tests/chat-work.spec.ts`. **Waits for:** 8, 12b's Task 14
 
 - [ ] **Step 1: Write the failing tests:** `the_parts_stand_in_their_order_and_an_empty_one_isnt_there`; `hidden_it_shows_a_number_only_while_something_runs`; `each_window_keeps_how_it_was_left`; `what_is_over_folds_and_goes_with_the_chat`; `a_line_opens_beside_the_chat_and_closes_again`; `it_is_the_same_line_as_in_crew`; `a_hundred_helpers_dont_slow_the_chat`; `a_narrow_chat_has_one_line_for_all_of_it`; "Stop" is said in words, by keyboard and with VoiceOver; no state by color alone.
 - [ ] **Step 2: Run, implement as drawn, run. Commit.** `git commit -m "web: show beside a chat what works for its agent"`

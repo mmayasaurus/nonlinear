@@ -125,11 +125,11 @@ Those of 1b and of the stage that a task adds to, and:
 ## File Structure
 
 ```
-crates/server/src/   states/{mod,keep,back,room}.rs big_removal.rs would_hit.rs appointments.rs running.rs health.rs fit.rs ready_file.rs list_job.rs
+crates/server/src/   states/{mod,keep,back,room}.rs big_removal.rs would_hit.rs appointments.rs health.rs fit.rs ready_file.rs list_job.rs
 crates/core/src/     look_through/ keys_in.rs file_states.rs fill.rs quoted.rs ask_first.rs waits_for_me.rs wake_guard.rs
                      program_seen.rs code_moved.rs misses.rs page_templates.rs decided.rs owner_away.rs
 crates/core/src/migrations/  one numbered file for each task that names a table or a column
-crates/non/src/      appoint.rs               web/src/screens/chats/{Back,Changed,Fill,Quotes,Running}.tsx          web/src/screens/docs/{Outline,Tidy,Asked}.tsx
+crates/non/src/      appoint.rs               web/src/screens/chats/{Back,Changed,Fill,Quotes}.tsx          web/src/screens/docs/{Outline,Tidy,Asked}.tsx
 docs/notes/way-back-trial.md  docs/notes/stage-9i-results.md
 ```
 
@@ -141,7 +141,7 @@ In brackets stand the stages that a task waits for, and with "our" a task of thi
 now, on main      2 states ▸ 3 going back · 5 and 6, the parts that only read words · 10 no new work · 13 the Mac in trouble
                   15 how fit a project is · 17 versions of programs · 26 what it decided · 28 for whoever comes later (its Steps 1, 2, 5 and 6)
 after 12a         7 how full a chat is · 8 a marked passage, and what an answer drew (7a, 8)
-after 12b         4 the way back in a chat (our 3) · 5 the last stop · 9 ask first · 11 the clock · 12 what runs where, and a note on the running app (11b) · 16 an idea without a repository (our 2) · 24 a list job
+after 12b         4 the way back in a chat (our 3) · 5 the last stop · 9 ask first · 11 the clock · 12 ports for each copy, and a note on the running app (Watching agents 8, 11b) · 16 an idea without a repository (our 2) · 24 a list job
 after 3           6 keys before a push · 14 the ready file · 18 a name on GitHub · 19 pages and changed code (and 7a)
 after 7a          20 beside a page · 21 asked and not found (Finding things) · 22 templates, fields, suggestions (9a) · 23 small things in pages
 last              25 look around, and a watched first run (6a, 9b) · 27 small things (2, 12b) ▸ 29
@@ -246,19 +246,19 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 - [ ] **Step 1: Write the failing tests:** `off_at_first_and_non_wake_says_so`; `it_goes_on_in_the_same_conversation`; `a_row_says_when_it_comes_next_with_now_and_stop`; `an_empty_plan_rests_it_until_the_share_is_back` (1b's `may_begin`, for every allowance by itself); `it_never_turns_to_a_paid_key` (`WouldCost` rests and tells the owner); `two_chats_that_woke_each_other_three_times_both_rest`, in every shape of circle; `six_an_hour_for_one_chat_at_first`; `any_message_of_the_owner_ends_the_waiting`; `after_a_sleep_a_missed_one_comes_once`; `an_outage_is_tried_after_1_5_and_15_minutes_and_a_limit_isnt` (6's Task 15 and 16, one code for chats too); `non_wait_ends_when_the_issue_is_done_or_the_checks_are_through`; `a_reminder_with_wake_goes_the_same_way`; `at_a_pull_request_it_stops_after_three_tries_or_if_somebody_pushed_or_main_fails_the_same_check`; `every_hour_ends_after_a_day`; `a_circle_of_an_appointment_and_a_message_rests`; `a_chat_on_a_paid_key_makes_no_appointment_unless_its_row_says_yes`; `an_event_or_a_comment_from_outside_wakes_nobody`: at a pull request only the state of its checks wakes, and no word of somebody who isn't on "People you trust" is ever in the message. **Awake:** while any agent works, if that is chosen; only plugged in; the page says "A closed lid still sleeps."
 - [ ] **Step 2: Run, implement, run. It is attacked. Commit.** `git commit -m "server, non: let a chat come back at a time, within one guard"`
 
-### Task 12: What runs where, and a note on the running app
+### Task 12: Ports for each copy, and a note on the running app
 
 *The list of what runs, its lines and `StopRunning` are built by [Watching agents](2026-12-29-watching-agents.md), Tasks 7 to 9. This task gives each copy its ports, puts them on those lines, and adds the note.*
 
-**Files:** Create: `NNNN_ports.sql`. Modify: `crates/server/src/running.rs`, `web/src/parts/Running.tsx` and `web_view.rs` of that plan, 12b's `runner.rs`, 11b's `runs.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/web_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** Task 8 of that plan; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. **Interfaces. Consumes:** `running::of`, `Running.port`. **Produces:** `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
+**Files:** Create: `NNNN_ports.sql`. Modify: `crates/server/src/running.rs`, `web/src/parts/running.tsx` and `web_view.rs` of that plan, 12b's `runner.rs`, 11b's `runs.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/web_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** Task 8 of that plan; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. **Interfaces. Consumes:** `running::of`, `Running.port`. **Produces:** `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
 
 - [ ] **Step 1: Write the failing tests:** `two_worktrees_never_get_the_same_numbers`, also after a restart; `a_number_that_something_else_holds_is_passed_over`; `a_project_that_doesnt_read_the_variable_is_named`; a line with a port has "Open", which shows it in the Browser; `non app` answers from the list.
 - [ ] **Step 2: The note.** A press on the running app, with "Note" switched on, takes a picture and pins a note to that spot, with the words that stand there; `whoever_has_the_issue_hears_it_at_the_next_action`; `the_picture_is_an_attachment_and_in_the_next_backup`; `a_newer_commit_says_that_the_spot_may_have_moved`; `the_app_itself_gets_no_press_while_note_is_on`; `a_page_from_elsewhere_cant_be_noted_on`.
-- [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "server, web: show what runs where, and note on the running app"`
+- [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "server, web: give each copy its ports, and note on the running app"`
 
 ### Task 13: When the Mac is in trouble
 
-**Files:** Create: `crates/server/src/health.rs`. Modify: `jobs.rs`, `notices.rs`, later 5's crew page and stage 3's worktree list. Test: `crates/server/tests/health.rs`. **Waits for:** nothing; who uses most for Task 12. **Interfaces. Produces:** `health::look(now) -> Vec<MacTrouble>`; `enum MacTrouble { DiskLow { left: u64, could_go: Vec<CouldGo> }, MemoryShort { top: Vec<Uses> }, Busy { top: Vec<Uses> } }`; `InboxKind::MacInTrouble`, once for each kind until it is over.
+**Files:** Create: `crates/server/src/health.rs`. Modify: `jobs.rs`, `notices.rs`, later 5's crew page and stage 3's worktree list. Test: `crates/server/tests/health.rs`. **Waits for:** nothing; who uses most for Task 8 of [Watching agents](2026-12-29-watching-agents.md). **Interfaces. Produces:** `health::look(now) -> Vec<MacTrouble>`; `enum MacTrouble { DiskLow { left: u64, could_go: Vec<CouldGo> }, MemoryShort { top: Vec<Uses> }, Busy { top: Vec<Uses> } }`; `InboxKind::MacInTrouble`, once for each kind until it is over.
 
 - [ ] **Step 1: The trial:** which of the Mac's own calls say that memory is short, without a new package? Write down what an idle Nonlinear uses.
 - [ ] **Step 2: Write the failing tests:** `only_real_trouble_is_said_and_once`; `it_names_who_uses_most_among_what_nonlinear_started` ("agent-b's tests use 14 GB"); `a_low_disk_names_what_could_go` (old states; later, with stage 3's Task 6, finished worktrees); `it_never_ends_anything_by_itself`; `with_the_setting_a_new_start_waits_and_says_so`; `hidden_for_a_day_it_stays_quiet`. **And the numbers that were missing:** 1b's Task 19 and 12's Task 9 get megabytes, percent of a processor when nothing happens, and gigabytes written in a day. One test with ten agents, ten chats, the search by meaning and five add-ons is run again after stages 7, 12 and 14.

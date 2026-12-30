@@ -190,6 +190,7 @@ Some plans stand beside the stages, because they belong to several of them: [wat
 | Notices and flags in the app | Stage 1. On the phone: stage 2 |
 | Public GitHub repo, pull requests as we build, a license | Before stage 1 starts |
 | A how-to guide that explains every screen and what to do there, always at hand and searchable, behind a small "?" and as the first book in Docs *(2026-12-29)* | `2026-12-29-the-guide.md`: the "?" in every screen's top bar, the guide beside the screen and its articles at the end of `⌘K` with the first real use of 1b, the book with stage 7, on the search screen and for agents with finding things and stage 12. From then on every screen brings its article |
+| A browser that agents use inside the app, and beside each chat its helpers and what runs in the background *(2026-12-29)* | `2026-12-29-watching-agents.md`: the helpers of agents in Crew first, the panel beside a chat with 12b, the Browser after 12b's pane, an attack and a second yes |
 | Looks like Linear, just better | Throughout |
 
 ## 1.9 What it has that Linear doesn't
