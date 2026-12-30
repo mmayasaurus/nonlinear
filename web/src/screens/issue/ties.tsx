@@ -160,14 +160,14 @@ export function Ties(props: TiesProps) {
   )
 }
 
-/** Other issues shows all the ties that came with the issue. Named in begins with five. */
+/** What somebody tied stands there whole. Of what only names the issue, five to begin with. */
 function MentionRows({ links, count, named, ...props }: TiesProps & { links: (Link | NamedIn)[]; count: number; named: boolean }) {
   const { moreMentions: more } = props
   const [all, setAll] = useState(false)
   const rows = useRef<HTMLDivElement>(null)
   const away = whileAway(use(AllOff))
-  const first = named ? links.length : 5
-  const shown = all || named ? links : links.slice(0, first)
+  const first = links.filter((line) => 'kind' in line).length + 5
+  const shown = all ? links : links.slice(0, first)
   const next = () => rows.current?.querySelector<HTMLElement>(`li:nth-child(${String(first + 1)}) a`) ?? rows.current?.querySelector<HTMLElement>('li:last-child a')
   return (
     <>
@@ -180,7 +180,7 @@ function MentionRows({ links, count, named, ...props }: TiesProps & { links: (Li
             <Button look="quiet" size="small" off={links.length > first ? undefined : away} onPress={() => {
               setAll(true)
               props.onAllMentions?.()
-            }}>{named ? 'Show all' : `Show all ${String(count)}`}</Button>
+            }}>{`Show all ${String(count)}`}</Button>
           </Goes>
         )}
         {all && (more?.problem ? (
