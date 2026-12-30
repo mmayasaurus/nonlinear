@@ -105,7 +105,7 @@ test('a choice is answered with its first line, the pick is marked, and what was
   await expect(page.getByText('4 things, the oldest since yesterday')).toBeVisible()
   await expect(page.getByRole('option', { name: 'Passed on for you' })).toBeDisabled()
   const pick = button(page, /^Keep them for a day/)
-  await expect(pick).toContainText('Agent-b’s pick')
+  await expect(pick).toContainText('agent-b’s pick')
   await expect(button(page, /^Remove them right away/)).not.toContainText('pick')
   // The field for own words ends where the choices end.
   const endOf = async (one: Locator) => {
@@ -412,7 +412,7 @@ test('an own answer can be given again, and nothing says that it can’t be undo
   await option(page, new RegExp(question.slice(0, 20))).click()
   await expect(page.locator('.passed-on')).toContainText('Keep them for a day')
   await button(page, 'Answer it again').click()
-  await expect(button(page, /^Keep them for a day/)).toContainText('Agent-b’s pick, and your answer so far')
+  await expect(button(page, /^Keep them for a day/)).toContainText('agent-b’s pick, and your answer so far')
   await expect(page.getByText('It takes the place of your answer so far')).toBeVisible()
   // What is written there has its place, so it doesn't show a second time. Without its field it does.
   await field(page, own).fill('Only for an hour')

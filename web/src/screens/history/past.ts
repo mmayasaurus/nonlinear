@@ -175,7 +175,6 @@ const deeds: Record<string, string> = {
   'crew.retire': 'retired an agent',
   'crew.bring_back': 'brought an agent back',
   'inbox.read': 'marked Inbox lines as read',
-  'pref.set': 'changed a setting',
   'owner.name': 'changed what the agents call you',
   'owner.waits_for_me': 'changed the limit on new work',
   'tokens.count': 'changed whether tokens are counted',
@@ -217,6 +216,14 @@ const deeds: Record<string, string> = {
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
 
+/** The settings of the window, as the history calls them. The server gives the key that one is kept
+    under, and that says nothing to anybody. */
+const settingNames: Record<string, string> = {
+  'look.theme': 'the theme', 'look.mode': 'whether the window is light or dark', 'look.font': 'the font',
+  'look.rows': 'the height of a row', 'shell.sidebar': 'the width of the sidebar', 'shell.team': 'which team the sidebar shows',
+}
+const settingOf = (key: string) => settingNames[key] ?? (key.startsWith('view.') ? 'how a list of issues is shown' : 'a setting')
+
 /** What happened, as a sentence without its end: "You changed the priority". */
 export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string {
   // A newer server may know more. It is better to say little than something wrong.
@@ -237,6 +244,7 @@ export function knownInWords({ what, by, before, after, imported }: Pick<PastLin
   }
   const [thing = '', deed = ''] = what.split('.')
   if (what === 'claim.end' && (by === 'owner' || by === 'system')) return `${who} ended the claim`
+  if (what === 'pref.set') return `${who} changed ${settingOf(after ?? before ?? '')}`
   const known = deeds[what]
   if (known !== undefined) return `${who} ${known}`
   const it = thing === 'issue' ? 'it' : things[thing]
@@ -267,8 +275,8 @@ export function knownInWords({ what, by, before, after, imported }: Pick<PastLin
 /** Whether a line shows what was there and what is there since. Where something went into the
     trash or came out of it, its words say all of it: "nothing" isn't what is there since. */
 export function hasValues({ what, before, after }: Pick<PastLine, 'what' | 'before' | 'after'>): boolean {
-  // Of a draft the server gives only the key that it is kept under, which says nothing to anybody.
-  if (what === 'draft.set') return false
+  // Of a draft and of a setting the server gives only the key that it is kept under, which says nothing to anybody.
+  if (what === 'draft.set' || what === 'pref.set') return false
   // The sentence says all of it.
   if (what === 'issue.outside') return false
   const deed = what.split('.')[1] ?? ''
