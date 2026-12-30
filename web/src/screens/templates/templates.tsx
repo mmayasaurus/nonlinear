@@ -548,7 +548,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
         <Shape
           {...props}
           shape={body.issue}
-          {...{ writing, stateOf, onDrop, onGone }}
+          {...{ about, writing, stateOf, onDrop, onGone }}
           onWriting={(field, isWriting) => {
             if (isWriting) editingNow.current.add(field)
             else editingNow.current.delete(field)
@@ -580,6 +580,8 @@ type InShape = (shape: IssueShape) => IssueShape
 
 interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
   shape: IssueShape
+  /** What it is about, for its drafts and for the line of its saves. */
+  about: string
   writing: StepWriting
   stateOf: ReturnType<typeof useSendingTold>['stateOf']
   onWriting: (place: string, isWriting: boolean) => void
@@ -589,11 +591,12 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
 const HOLES = 'What stands in [square brackets] is filled in each time.'
 
 /** What an issue begins with, as it will look. */
-function Shape({ shape, writing, stateOf, onWriting, onChange, onDrop, onGone, ...given }: ShapeProps) {
+function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, onGone, ...given }: ShapeProps) {
   const { off } = given
   const place = (label: string) => ({
     label,
     writing,
+    inTurn: about,
     off,
     onDrop: () => { onDrop(label) },
     onWriting: (isWriting: boolean) => { onWriting(label, isWriting) },

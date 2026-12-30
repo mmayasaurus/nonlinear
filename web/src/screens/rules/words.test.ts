@@ -68,6 +68,8 @@ test('the rule above wins over the same thing, and it is named', () => {
   // One that is changed goes by its own place.
   expect(clashOf([...rules, rule(3, [], [])], { ...now, id: 3 })?.rule.id).toBe(2)
   expect(clashOf([rule(3, [], []), ...rules], { ...now, id: 3 })).toBeNull()
+  // What the first one sets for every issue, the second one never changes.
+  expect(clashOf([rule(3, [], [priority(1)]), ...rules], now)).toBeNull()
 })
 
 test('a team and a status are both a place to go to', () => {

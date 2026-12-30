@@ -18,6 +18,8 @@ interface InPlaceProps {
   /** What stands there now. */
   text: string
   writing: StepWriting
+  /** The line in which the saves of its template wait for each other. */
+  inTurn: string
   /** Throws its draft away, and says so with an Undo. */
   onDrop: () => void
   /** It has one line, and can't be empty. */
@@ -39,7 +41,7 @@ interface InPlaceProps {
 
 /** A text of a template, which is changed where it stands. It is saved when its field is left. Until
     the server has it, it is a draft. */
-export function InPlace({ label, text, writing, onDrop, isLine = false, none, hint, problem, isSending, off, onSave, onWriting, children }: InPlaceProps) {
+export function InPlace({ label, text, writing, inTurn, onDrop, isLine = false, none, hint, problem, isSending, off, onSave, onWriting, children }: InPlaceProps) {
   const [isWriting, setWriting] = useState(false)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)
@@ -54,7 +56,7 @@ export function InPlace({ label, text, writing, onDrop, isLine = false, none, hi
       tellWriting.current?.(false)
     }
   }, [isWriting])
-  const { draft, shown, write, save } = useWritten({ name: label, text, writing, isSending, off, inTurn: true, onSave, ...(isLine && { clean: (now: string) => now.trim() }) })
+  const { draft, shown, write, save } = useWritten({ name: label, text, writing, isSending, off, inTurn, onSave, ...(isLine && { clean: (now: string) => now.trim() }) })
   useEffect(() => {
     if (isWriting) {
       const end = field.current?.value.length ?? 0
