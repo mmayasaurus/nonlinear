@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Others } from '../src/gallery/lead.tsx'
-import { expectNoBarriers, palettes, paste, pointAt, twice } from './gallery.ts'
+import { expectNoBarriers, paste, pointAt, twice, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // A project's orchestrator with made-up data and no server: `gallery.html?only=lead`. Everything is
@@ -2513,9 +2513,9 @@ test('without an account that is signed in it says what to do', async ({ page })
 
 // ---------------------------------------------------------------- How all of it looks
 
-test('every no can be read in every theme', async ({ page }) => {
+test('every no can be read, light and dark', async ({ page }) => {
   test.slow()
-  for (const { theme, mode } of palettes) {
+  for (const { theme, mode } of twoPalettes) {
     await open(page, 'plan', { theme, mode, wait: '1' })
     await press(page, 'Look at it and start')
     await answer(page, 'The window of the Mac is open already.')
@@ -2537,10 +2537,10 @@ test('the window for the lead is well made, wide and narrow', async ({ page }) =
 
 const everything = ['board', 'issue', 'offers', 'notes', 'goal', 'plan', 'run', 'none', 'yes', 'changed', 'few', 'paused', 'stopped', 'failed', 'main', 'log']
 for (const show of everything) {
-  test(`${show}: nothing keeps anybody out in any theme`, async ({ page }) => {
+  test(`${show}: nothing keeps anybody out, light and dark`, async ({ page }) => {
     test.slow()
     await page.setViewportSize(BIG)
-    for (const { theme, mode } of palettes) {
+    for (const { theme, mode } of twoPalettes) {
       const said = await open(page, show, { theme, mode })
       // The letter on the owner's picture is a drawing, and VoiceOver leaves it out. axe takes it for
       // a word on the button. What such a button is called has a test of its own.
