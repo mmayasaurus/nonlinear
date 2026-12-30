@@ -1,7 +1,10 @@
 import type { Answered } from '../../store/store.ts'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useStore, useWhichData } from '../../store/hooks.tsx'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { RowsPage } from '../../wire/RowsPage.ts'
 
-/** What is asked of the server for the titles of some issues. */
+/** What is asked of the server for some issues. */
 export interface These {
   window: { rows: { these: string[] } }
 }
@@ -9,34 +12,52 @@ export interface These {
 /** So many issues at most can be asked for in one call: `AT_ONCE` in crates/core/src/sizes.rs. */
 export const AT_ONCE = 1_000
 
-export interface Titles {
+interface Rows {
   /** What has to be asked. Nothing if there is nothing to ask for. */
   parts: readonly These[]
   /** By the ID of the issue. One in the trash has none. */
-  titles: ReadonlyMap<string, string>
+  rows: ReadonlyMap<string, IssueRow>
 }
 
-/** Puts the titles of issues together out of what the store has. While more of them are on their
+/** Puts what is known of issues together out of what the store has. While more of them are on their
     way, those that were there stay. As long as nothing is new it gives the same object. */
-export function titler(answered: (part: These) => Answered<RowsPage>) {
-  let last: { data: number; of: string; used: readonly unknown[]; read: Titles } | undefined
-  return (ids: readonly string[], data: number): Titles => {
+export function rowsOf(answered: (part: These) => Answered<RowsPage>) {
+  let last: { data: number; of: string; used: readonly unknown[]; read: Rows } | undefined
+  return (ids: readonly string[], data: number): Rows => {
     if (last?.data !== data) last = undefined
     const parts: These[] = []
     for (let at = 0; at < ids.length; at += AT_ONCE) parts.push({ window: { rows: { these: ids.slice(at, at + AT_ONCE) } } })
     const used = parts.map((part) => answered(part).answer)
     const of = ids.join(' ')
     if (last?.of === of && last.used.every((one, i) => one === used[i])) return last.read
-    const titles = new Map<string, string>()
+    const rows = new Map<string, IssueRow>()
     parts.forEach(({ window: { rows: { these } } }, i) => {
       const said = used[i]
-      const its = said && new Map(said.rows.map(({ id, title }) => [id, title]))
+      const its = said && new Map(said.rows.map((row) => [row.id, row]))
       for (const id of these) {
-        const title = its ? its.get(id) : last?.read.titles.get(id)
-        if (title !== undefined) titles.set(id, title)
+        const row = its ? its.get(id) : last?.read.rows.get(id)
+        if (row !== undefined) rows.set(id, row)
       }
     })
-    last = { data, of, used, read: { parts, titles } }
+    last = { data, of, used, read: { parts, rows } }
     return last.read
   }
+}
+
+/** What is known of these issues that the window doesn't have by itself, because they were
+    finished long ago. They are asked for, and one in the trash has nothing. */
+export function useOlderRows(issues: readonly string[]): ReadonlyMap<string, IssueRow> {
+  const store = useStore()
+  const data = useWhichData()
+  const read = useMemo(() => rowsOf((part) => store.answered(part) as Answered<RowsPage>), [store])
+  const others = [...new Set(issues)].filter((id) => store.row(id) === undefined).sort()
+  const { parts, rows } = useSyncExternalStore(store.subscribe, () => read(others, data))
+  const asked = JSON.stringify(parts)
+  useEffect(() => {
+    const ends = (JSON.parse(asked) as These[]).map((part) => store.watch(part, { issues: part.window.rows.these }))
+    return () => {
+      for (const end of ends) end()
+    }
+  }, [store, asked])
+  return rows
 }

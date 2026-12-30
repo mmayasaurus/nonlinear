@@ -219,6 +219,15 @@ fn imported_work_doesnt_fill_the_inbox() {
             .is_empty()
     );
     assert!(b.store.worth_a_notice(0, 20).unwrap().is_empty());
+    // The status alone can come again as another kind. Its work goes along.
+    for (kind, is_done) in [("todo", false), ("done", true)] {
+        let mut data = batch();
+        data.issues.clear();
+        data.statuses[0].kind = kind.into();
+        b.store.import(&owner_ctx(), data).unwrap();
+        let issue = b.store.view_issue("TST-20").unwrap();
+        assert_eq!(issue.finished_at.is_some(), is_done, "{kind}");
+    }
 }
 
 #[test]
