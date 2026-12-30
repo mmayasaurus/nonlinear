@@ -1,10 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, typeBehind, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, pointAt, press, twoPalettes, typeBehind, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 
 const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
-/** The screens with the most colors on them: these are looked at in every palette. */
-const colorful = ['WaitingCheck', 'Inbox', 'BrainPage']
 
 /** Opens one of the screens alone, and gives back everything that the page says. A press that
     was held back is said too: see src/parts/press.ts. */
@@ -84,19 +82,15 @@ const WHILE = '1200'
 const question = 'Should answered questions stay in the inbox for a day?'
 const own = 'Or say it your way'
 
-for (const { theme, mode } of palettes) {
-  // Every screen in the usual theme, and those with the most colors in every other one. The
-  // colors themselves are held to their jobs in every theme by themes.test.ts.
-  const isUsual = theme === palettes[0]?.theme
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the screens can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const only of isUsual ? all : colorful) {
+    for (const only of all) {
       const said = await open(page, only, { theme, mode })
       await standsStill(page)
       await expectNoBarriers(page)
       expect(said, only).toEqual([])
     }
-    if (!isUsual) return
     await open(page, 'WaitingCheck', { theme, mode })
     await button(page, 'Send back…').click()
     await field(page, 'What is missing?').fill('The card still shows it.')
@@ -1025,8 +1019,8 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'Check it again by…' }).click()
   await expect(page.getByRole('textbox', { name: 'Type a day' })).toBeFocused()
   await meanwhile(page, 'away')
-  // The page behind the small window says when it knows.
-  await expect(page.getByRole('button', { name: 'Add a rule', exact: true, includeHidden: true })).toBeDisabled()
+  // The page behind the small window says when it knows. "Add a rule" stays: that only writes.
+  await expect(page.getByRole('button', { name: 'New issue', exact: true, includeHidden: true })).toBeDisabled()
   await page.keyboard.type('tomorrow')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -1036,8 +1030,13 @@ test('another project takes nothing over from the one before, and the day window
   await page.getByRole('menuitem', { name: 'I checked it: still right' }).click({ force: true })
   await page.keyboard.press('Escape')
   await page.locator('.agreement').click()
-  await button(page, 'Add a rule').click({ force: true })
-  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(sent(page)).toHaveCount(0)
+  // What is written can still be written, and only saving waits.
+  await button(page, 'Add a rule').click()
+  await page.keyboard.type('Never by hand')
+  await expect(page.getByRole('textbox').last()).toHaveValue('Never by hand')
+  await expect(page.getByText('Kept only in this window until Nonlinear answers.').first()).toBeVisible()
+  await page.keyboard.press('Meta+Enter')
   await expect(sent(page)).toHaveCount(0)
 })
 
@@ -1085,11 +1084,9 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
-  // While it is being made the window stays, whatever is pressed.
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(sent(page)).toHaveCount(2)
+  // It may be closed while it is being made. That goes on, and nothing is made twice.
   await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])

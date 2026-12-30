@@ -47,17 +47,11 @@ const drawn = (from: IssueRow) =>
     </>,
   )
 
-test('the marks take a row as the server sends it', () => {
-  const html = drawn(row)
-  expect(html).toContain('aria-label="With a reviewer"')
-  expect(html).toContain('aria-label="High priority"')
-  for (const words of ['Needs somebody', 'Blocked', 'Same files']) expect(html).toContain(words)
-})
-
 test('a kind of status or a priority that is not known here is no reason to fail', () => {
   const html = drawn({ ...row, status_kind: 'new_kind', priority: 9 })
   expect(html).toContain('aria-label="With a reviewer"')
   expect(html).toContain('aria-label="No priority"')
+  for (const words of ['Needs somebody', 'Blocked', 'Same files']) expect(html).toContain(words)
   // The ring of `todo`, also for a word that every object in JavaScript knows.
   const ring = (kind: string) => renderToStaticMarkup(<StatusMark kind={kind} silent />)
   for (const kind of ['new_kind', 'constructor', '']) expect(ring(kind), kind).toBe(ring('todo'))

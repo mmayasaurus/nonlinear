@@ -71,10 +71,21 @@ impl Prepared {
     pub fn sent(&self) -> Vec<Said> {
         self.answers().sent.clone()
     }
+    /// Nobody can answer before they were asked. The clock of the chats can take a message out
+    /// of the queue before the call that brought it does. Then the call is over before the
+    /// message gets here, so this waits for it. Without one, nothing is said.
     pub fn reply(&self, chat: i64, heard: Heard) {
-        let to = self.answers().to.get(&chat).cloned();
-        if let Some(to) = to {
-            to.send(heard);
+        let until = Instant::now() + Duration::from_secs(2);
+        loop {
+            let to = self.answers().to.get(&chat).cloned();
+            if let Some(to) = to {
+                to.send(heard);
+                return;
+            }
+            if Instant::now() > until {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -192,8 +203,9 @@ impl Pipe {
     fn start(command: std::process::Command) -> Result<Box<dyn Talk>, TalkError> {
         use crate::programs::{Asked, LAST_WORDS, never_waits};
         use std::io::{self, Read, Write};
+        use std::process::Stdio;
         use std::sync::mpsc::{RecvTimeoutError, sync_channel};
-        let mut child = Asked::start(command, std::process::Stdio::piped())
+        let mut child = Asked::start(command, Stdio::piped(), Stdio::piped())
             .map_err(|_| TalkError::NoProgram)?;
         let mut input = child.program.stdin.take().ok_or(TalkError::Failed)?;
         let mut output = child.program.stdout.take().ok_or(TalkError::Failed)?;

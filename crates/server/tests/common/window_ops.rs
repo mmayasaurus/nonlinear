@@ -6,8 +6,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
-    TrashKind, Tuning, WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, MacChange, MacPick, NewAccount, Newest, Rows,
+    SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -40,6 +40,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SaveAs {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
@@ -47,10 +48,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenFile {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::ShowInFinder {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::NewWindow {
             address: format!("/{word}"),
@@ -108,6 +111,31 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
+        // ---- Usage and stats ----
+        WindowOp::Limits,
+        WindowOp::Tokens { days: Some(7) },
+        WindowOp::SessionFolders,
+        WindowOp::CountTokens { on: true },
+        WindowOp::WorkStats { days: Some(7) },
+        WindowOp::InSettings { team: "TST".into() },
         // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
@@ -143,24 +171,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
-        // ---- What the screens read beside the rows ----
-        WindowOp::Alike {
-            team: "TST".into(),
-            title: word.into(),
-            parent: Some("TST-1".into()),
-        },
-        WindowOp::TimeSpent { id: "TST-1".into() },
-        WindowOp::AsText { id: "TST-1".into() },
-        WindowOp::Brain {
-            project: None,
-            before: None,
-            limit: 10,
-        },
-        WindowOp::HasEvent(Newest {
-            event: 1,
-            at: 2,
-            what: word.into(),
-        }),
         WindowOp::NameFolders,
         // Nobody was asked about a folder yet.
         WindowOp::AnswerNameFolder {
@@ -204,6 +214,21 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Fit {
             folder: format!("/{word}").into(),
         },
+        WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacPick {
+            engine: 1,
+            what: MacPick::Folder,
+        }),
+        WindowOp::Chats(ChatOp::MacAdd { picked: 1 }),
+        WindowOp::Chats(ChatOp::MacChange {
+            model: 1,
+            change: MacChange::Name(word.into()),
+        }),
+        WindowOp::Chats(ChatOp::MacStart { model: 1 }),
+        WindowOp::Chats(ChatOp::MacStop { model: 1 }),
+        WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
+        WindowOp::Chats(ChatOp::MacKey { model: 1 }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
@@ -217,7 +242,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
 pub fn all_calls<T: DeserializeOwned>() -> BTreeSet<String> {
     let why = serde_json::from_value::<T>(json!("no such call"));
     let why = why.err().unwrap().to_string();
-    why.split('`').skip(3).step_by(2).map(Into::into).collect()
+    let all: BTreeSet<_> = why.split('`').skip(3).step_by(2).map(Into::into).collect();
+    assert!(all.len() > 1, "serde says it in other words now: {why}");
+    all
 }
 
 /// The name of a call, as it is sent.

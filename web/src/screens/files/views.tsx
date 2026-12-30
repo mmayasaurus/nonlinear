@@ -84,7 +84,7 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
 export function TextView({ text, name }: { text: string; name: string }) {
   const { parts, isCut } = useMemo(() => textParts(text), [text])
   return (
-    <div className="text-view" role="group" aria-label={name} tabIndex={0}>
+    <div className="text-view" data-place="file-text" role="group" aria-label={name} tabIndex={0}>
       {isCut && <p className="text-cut">Lines with more than 1,000 letters are cut here. Save the file to see all of them.</p>}
       <code>
         {parts.map(({ from, lines }) => (

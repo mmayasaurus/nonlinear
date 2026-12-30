@@ -205,6 +205,15 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
     for name in [WINDOWS, COPY, WINDOW] {
         board.adds_project(name, "");
     }
+    // Even with the projects there, one unfinished line must stop the whole import.
+    let line = "- Done: It goes only with decision 5.";
+    board.changes_after("issues.md", "### 15/8", "- Done:", line);
+    let said = board.runs(&["--do", "--only", WINDOWS]);
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains("decision 5"), "{said:?}");
+    assert!(board.issues().is_empty());
+    board.asks_and_says();
+
     let looked = board.runs(&["--look", "--only", WINDOWS]);
     assert_eq!(looked.code, Some(0), "{looked:?}");
     assert!(board.issues().is_empty(), "a look changes nothing");
@@ -531,19 +540,6 @@ fn a_task_that_belongs_to_another_project_takes_its_issue_along() {
     assert!(again.out.trim().starts_with(NOTHING), "{again:?}");
 }
 
-#[test]
-fn nothing_is_brought_as_long_as_a_line_says_too_little() {
-    let board = Board::new();
-    board.adds_project(WINDOWS, "");
-    board.asks_and_says();
-    let line = "- Done: It goes only with decision 5.";
-    board.changes_after("issues.md", "### 15/8", "- Done:", line);
-    let said = board.runs(&["--do", "--only", WINDOWS]);
-    assert_eq!(said.code, Some(1), "{said:?}");
-    assert!(said.err.contains("decision 5"), "{said:?}");
-    assert!(board.issues().is_empty());
-}
-
 /// The owner writes this at the end of an issue's description.
 fn writes_below(board: &Board, issue: &Value, words: &str) {
     let to = format!("{}\n\n{words}", issue["description"].as_str().unwrap());
@@ -650,7 +646,7 @@ fn what_waits_for_something_filed_by_hand_is_held_back_until_that_is_settled() {
 }
 
 #[test]
-fn what_comes_in_later_blocks_what_was_waiting_for_it_all_along() {
+fn a_new_blocker_is_added_at_once_or_after_the_claim_ends() {
     let (board, issues) = brought();
     // The seventh waits for something of another project, and that one isn't there yet.
     let row = "| 15/7 | The keys and words of Windows | 15/2, 1c/1 |";
@@ -661,6 +657,13 @@ fn what_comes_in_later_blocks_what_was_waiting_for_it_all_along() {
         board.issues()["15 7"]["blocked_by"],
         issues["15 7"]["blocked_by"]
     );
+    // Another issue waiting for the same blocker belongs to somebody just now.
+    let row = "| 15/1 | Try what Windows does in another way | 1b/20, 1c/1 |";
+    board.changes("issues.md", "| 15/1 |", row);
+    let held = issues["15 1"]["id"].as_str().unwrap();
+    let other = Agent::new(&board.server, &board.place, "agent-b");
+    other.ok(&["sign-on"]);
+    other.ok(&["claim", held]);
     let said = board.brings(&[COPY]);
     let now = board.issues();
     let first = now["1c 1"]["id"].as_str().unwrap();
@@ -675,35 +678,20 @@ fn what_comes_in_later_blocks_what_was_waiting_for_it_all_along() {
     for what in ["title", "description", "project"] {
         assert_eq!(now["15 7"][what], issues["15 7"][what], "{what}");
     }
-    board.brings(&[WINDOWS]);
-    let again = board.brings(&[WINDOWS, COPY]);
-    assert!(again.trim().starts_with(NOTHING), "{again}");
-}
-
-/// The issue of another project can be somebody's just then, and nobody may change it.
-#[test]
-fn a_link_that_was_refused_is_tried_again_by_the_next_run() {
-    let (board, issues) = brought();
-    let row = "| 15/1 | Try what Windows does in another way | 1b/20, 1c/1 |";
-    board.changes("issues.md", "| 15/1 |", row);
-    let id = issues["15 1"]["id"].as_str().unwrap();
-    let other = Agent::new(&board.server, &board.place, "agent-b");
-    other.ok(&["sign-on"]);
-    other.ok(&["claim", id]);
-    let stays = format!("look     {id} stays as it is for now.");
-    for _ in 0..2 {
-        let said = board.brings(&[COPY]);
-        assert!(said.contains(&stays), "{said}");
-    }
-    other.ok(&["unclaim", id, "Somebody else can go on."]);
+    let stays = format!("look     {held} stays as it is for now.");
+    assert!(said.contains(&stays), "{said}");
+    assert!(board.brings(&[COPY]).contains(&stays));
+    other.ok(&["unclaim", held, "Somebody else can go on."]);
     let said = board.brings(&[COPY]);
     let now = board.issues();
-    let first = now["1c 1"]["id"].as_str().unwrap();
-    let waits = format!("changed  {id}  waits for {first} now");
+    let waits = format!("changed  {held}  waits for {first} now");
     assert!(said.contains(&waits), "{said}");
     let blocked = now["15 1"]["blocked_by"].as_array().unwrap();
     assert!(blocked.contains(&now["1c 1"]["id"]), "{blocked:?}");
     let again = board.brings(&[COPY]);
+    assert!(again.trim().starts_with(NOTHING), "{again}");
+    board.brings(&[WINDOWS]);
+    let again = board.brings(&[WINDOWS, COPY]);
     assert!(again.trim().starts_with(NOTHING), "{again}");
 }
 

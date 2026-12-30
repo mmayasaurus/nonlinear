@@ -1,12 +1,15 @@
 //! Nonlinear's own window: its key, and what it asks for.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
-use nonlinear_wire::{CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line};
+use nonlinear_core::{Actor, CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
+use nonlinear_wire::{
+    ChatOp, CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line,
+};
 use serde_json::{Value, json};
 use tokio::task;
 
@@ -19,7 +22,8 @@ use crate::inside::Inside;
 use crate::listen::Link;
 use crate::programs::Places;
 use crate::refusal::Refusal;
-use crate::{accounts, github, hooks, removed};
+use crate::talk::own_calls;
+use crate::{accounts, github, hooks, removed, usage};
 
 /// What the window's key starts with.
 pub(crate) const STARTS: &str = "nlw_";
@@ -68,6 +72,62 @@ pub(crate) async fn answer(
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
     match op {
+        WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
+            let by = ctx.clone();
+            let previous = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::previous(app, &by, &ChatOp::MacPick { engine, what })
+            })
+            .await?;
+            if let Some(reply) = previous {
+                return Ok(reply);
+            }
+            let why = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::why(app, engine, what)
+            })
+            .await?;
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("pick own model")?;
+            let known = Arc::clone(&app);
+            // The path stays in the server. The page gets a number and a name for it.
+            let path: Value = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                Ok(json!(if own_calls::is_a_folder(what) {
+                    desk.pick_folder(&why)
+                } else {
+                    desk.pick_file(&why)
+                }))
+            })
+            .await?;
+            let reply = if let Some(path) = path.as_str().map(PathBuf::from) {
+                at_the_store(known, move |app| {
+                    Ok(json!(own_calls::picked(app, engine, what, &path)?))
+                })
+                .await?
+            } else {
+                Value::Null
+            };
+            Ok(own_calls::remember(&app, &ctx, reply))
+        }
+        WindowOp::Chats(op @ (ChatOp::MacAdd { .. } | ChatOp::MacChange { .. })) => {
+            let (asks, by) = (op.clone(), ctx.clone());
+            let words = at_the_store(Arc::clone(&app), move |app| {
+                own_calls::question(app, &by, &asks)
+            })
+            .await?;
+            if let Some(shown) = words.as_ref().and_then(|words| words.shown.clone()) {
+                takes_its_time(link);
+                let turn = app.busy.with_dialog("yes to own model")?;
+                let yes = ask(&app, window, turn, nothing_first, move |desk, ()| {
+                    Ok(json!(desk.yes(&shown, "Allow")))
+                });
+                if yes.await? != json!(true) {
+                    return Err(own_calls::no_yes());
+                }
+            }
+            at_the_store(app, move |app| {
+                own_calls::set(app, &ctx, op, words.as_ref())
+            })
+            .await
+        }
         WindowOp::Chats(op) => {
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
@@ -127,6 +187,9 @@ pub(crate) async fn answer(
         }
         WindowOp::AsText { id } => {
             at_the_store(app, move |app| value(app.store.as_text(&id))).await
+        }
+        WindowOp::InSettings { team } => {
+            at_the_store(app, move |app| value(app.store.in_settings(&team))).await
         }
         WindowOp::Trash => {
             at_the_store(app, move |app| {
@@ -267,6 +330,33 @@ pub(crate) async fn answer(
             .await
         }
 
+        // ---- Usage and stats ----
+        WindowOp::Limits => at_the_store(app, |app| value(usage::limits(app))).await,
+        WindowOp::Tokens { days } => {
+            at_the_store(app, move |app| value(usage::tokens(app, days))).await
+        }
+        WindowOp::SessionFolders => at_the_store(app, |app| value(usage::folders(app))).await,
+        WindowOp::CountTokens { on } => {
+            at_the_store(app, move |app| {
+                // Where no file is ever read, the window would say for good that they are.
+                if on {
+                    places(app)?;
+                }
+                app.store.count_tokens(&ctx, on)?;
+                app.counting.goes_on(on);
+                Ok(Value::Null)
+            })
+            .await
+        }
+        WindowOp::WorkStats { days } => {
+            at_the_store(app, move |app| {
+                let store = &app.store;
+                let from = usage::since(store, days)?;
+                value(store.work_stats(from, store.now(), None))
+            })
+            .await
+        }
+
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {
@@ -282,12 +372,17 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::SaveAs { id, version } => {
+        WindowOp::SaveAs {
+            id,
+            version,
+            as_it_is,
+        } => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("save as")?;
             let find = move |app: &App| {
                 let file = app.store.attached_file(id, version)?;
-                Ok((plain_name(&file.name), app.store.blob_path(&file.sha)?))
+                let kept = app.store.blob_for(Actor::Owner, &file.sha, as_it_is)?;
+                Ok((plain_name(&file.name), kept.path))
             };
             ask(&app, window, turn, find, |desk, (name, from)| {
                 desk.save_as(&name, &from).map(|to| json!(to))
@@ -302,17 +397,31 @@ pub(crate) async fn answer(
             })
             .await
         }
-        WindowOp::OpenFile { id, version } => {
+        WindowOp::OpenFile {
+            id,
+            version,
+            as_it_is,
+        } => {
             let turn = app.busy.with("open file")?;
-            let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Opening);
+            let copy = move |app: &App| {
+                app.copies
+                    .of(&app.store, id, version, For::Opening, as_it_is)
+            };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.open_file(&copy).map(|()| Value::Null)
             })
             .await
         }
-        WindowOp::ShowInFinder { id, version } => {
+        WindowOp::ShowInFinder {
+            id,
+            version,
+            as_it_is,
+        } => {
             let turn = app.busy.with("show in finder")?;
-            let copy = move |app: &App| app.copies.of(&app.store, id, version, For::Showing);
+            let copy = move |app: &App| {
+                app.copies
+                    .of(&app.store, id, version, For::Showing, as_it_is)
+            };
             ask(&app, window, turn, copy, |desk, copy| {
                 desk.show_in_finder(&copy).map(|()| Value::Null)
             })

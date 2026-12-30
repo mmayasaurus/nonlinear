@@ -9,6 +9,7 @@ mod crew;
 mod edit;
 mod folders;
 mod hooks;
+mod own_models;
 mod paid;
 pub mod pasted;
 mod path;
@@ -55,6 +56,11 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
+pub use own_models::{
+    CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
+    MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
+    RunsWhere, UNTIL_QUIT,
+};
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use process::Process;
@@ -62,7 +68,7 @@ pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, Rep
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
-pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, StatusView, TeamView,
@@ -86,9 +92,10 @@ pub use trash::{
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
+    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,

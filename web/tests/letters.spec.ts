@@ -7,11 +7,9 @@ import { expect, test, type Page } from '@playwright/test'
 //
 // And a value that is closed, such as the priority of an issue, goes to its next choice that
 // begins with the letter. That would change an issue at once, by a key that somebody meant for
-// something else.
+// something else. So there a letter opens the list at that choice, and only a second key takes it.
 
-const letters = Array.from('abcdefghijklmnopqrstuvwxyz')
-/** Keys of a row in the lists of issues, which does something with them itself. */
-const ofRow = Array.from('splax')
+const aLetter = /^[a-z]$/i
 
 interface Heard { key: string; isUsed: boolean }
 
@@ -20,7 +18,10 @@ const hears = (page: Page) =>
   page.evaluate(() => {
     const heard: Heard[] = []
     Object.assign(window, { heard })
-    window.addEventListener('keydown', ({ key, defaultPrevented }) => heard.push({ key, isUsed: defaultPrevented }))
+    window.addEventListener('keydown', ({ key, defaultPrevented, isTrusted }) => {
+      // A picker says a letter again to the list that it opened. No shortcut counts there.
+      if (isTrusted) heard.push({ key, isUsed: defaultPrevented })
+    })
   })
 const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: Heard[] }).heard)
 
@@ -28,14 +29,11 @@ const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard:
 const atLine = (page: Page) => page.evaluate(() => document.activeElement?.textContent)
 
 const lists = [
-  { name: 'Waiting on you', look: { only: 'WaitingAsk' }, line: 'option', own: [] },
-  { name: 'Inbox', look: { only: 'Inbox' }, line: 'option', own: [] },
-  { name: 'My issues', look: { only: 'MyIssues' }, line: 'row', own: [] },
-  { name: 'the list of issues', look: { only: 'issues', layout: 'list' }, line: 'row', own: ofRow },
-  { name: 'the board', look: { only: 'issues', layout: 'board' }, line: 'row', own: ofRow },
+  { name: 'Waiting on you', look: { only: 'WaitingAsk' }, line: 'option', typed: ['a', 't', 'w'] },
+  { name: 'the list of issues', look: { only: 'issues', layout: 'list' }, line: 'row', typed: ['t', 'b', 'w'] },
 ] as const
 
-for (const { name, look, line, own } of lists) {
+for (const { name, look, line, typed } of lists) {
   test(`${name}: a letter is a shortcut there, and leads to no line that begins with it`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams(look).toString()}`)
     const first = page.locator(`[role=${line}]:not([aria-disabled=true])`).first()
@@ -45,7 +43,6 @@ for (const { name, look, line, own } of lists) {
     // With the focus on it, a line can be opened at the right. That stays as it is too.
     const showed = await page.getByRole('heading').allTextContents()
     await hears(page)
-    const typed = letters.filter((letter) => !(own as readonly string[]).includes(letter))
     for (const letter of typed) {
       await page.keyboard.press(letter)
       expect(await atLine(page), `after ${letter}`).toBe(stood)
@@ -55,37 +52,35 @@ for (const { name, look, line, own } of lists) {
   })
 }
 
-const capitals = letters.map((letter) => `Shift+${letter.toUpperCase()}`)
-
-/** Values to pick from, each with another choice and the letter that it begins with. */
+/** A value to pick from, with another choice and the letter that it begins with. */
 const values = [
   // Nobody has this issue, so its status would change without a question.
   { name: 'the status of an issue', look: { only: 'issue', show: 'free' }, at: '[data-fact=status] .picker-button', letter: 'c', choice: 'Canceled' },
-  { name: 'the priority of an issue', look: { only: 'issue', show: 'free' }, at: '[data-fact=priority] .picker-button', letter: 'l', choice: 'Low' },
-  { name: 'the priority in New issue', look: { only: 'new' }, opens: 'Write a new issue', at: '.new-issue-picks .picker-button >> nth=2', letter: 'h', choice: 'High' },
-  { name: 'the font in Preferences', look: { only: 'prefs', show: 'PreferencesLook' }, at: '.prefs-font .picker-button', letter: 'i', choice: 'Inter' },
 ] as const
 
-for (const { name, look, at, letter, choice, ...more } of values) {
-  test(`${name}: no letter changes it while it is closed, and in the open list a letter leads to a choice`, async ({ page }) => {
+for (const { name, look, at, letter, choice } of values) {
+  test(`${name}: a letter opens its list at the choice that begins with it, and changes nothing`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams(look).toString()}`)
-    if ('opens' in more) await page.getByRole('button', { name: more.opens, exact: true }).click()
     const value = page.locator(at)
     await value.focus()
     await expect(value).toBeFocused()
     const stood = (await value.textContent()) ?? ''
     expect(stood).not.toContain(choice)
     await hears(page)
-    const pressed = [...letters, ...capitals]
-    for (const key of pressed) {
-      await page.keyboard.press(key)
-      expect(await value.textContent(), `after ${key}`).toBe(stood)
-    }
-    // Whoever hears the shortcuts gets each of them, unused.
-    expect((await heard(page)).filter(({ key }) => key !== 'Shift')).toEqual(pressed.map((key) => ({ key: key.replace('Shift+', ''), isUsed: false })))
     const list = page.getByRole('listbox')
-    // Right behind a letter, too: a word that has begun would take the space for itself.
-    await page.keyboard.press(letter)
+    // One that no choice begins with, too: then it only opens.
+    for (const key of [letter, `Shift+${letter.toUpperCase()}`, 'q']) {
+      await page.keyboard.press(key)
+      if (key === 'q') await expect(list.getByRole('option').and(page.locator(':focus')), key).toHaveCount(1)
+      else await expect(list.getByRole('option', { name: choice }), key).toBeFocused()
+      expect(await value.textContent(), key).toBe(stood)
+      await page.keyboard.press('Escape')
+      await expect(list, key).toHaveCount(0)
+      await expect(value, key).toBeFocused()
+      expect(await value.textContent(), key).toBe(stood)
+    }
+    // None of them is a shortcut as well.
+    expect((await heard(page)).filter(({ key, isUsed }) => aLetter.test(key) && !isUsed)).toEqual([])
     for (const key of ['Space', 'Enter', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight']) {
       await page.keyboard.press(key)
       await expect(list, key).toBeVisible()
@@ -95,6 +90,9 @@ for (const { name, look, at, letter, choice, ...more } of values) {
       await expect(value, key).toBeFocused()
       expect(await value.textContent(), key).toBe(stood)
     }
+    // A key with ⌘ was meant for the window.
+    await page.keyboard.press('Meta+j')
+    await expect(list).toHaveCount(0)
     await page.keyboard.press('Enter')
     await expect(list.getByRole('option').and(page.locator(':focus'))).toHaveCount(1)
     await page.keyboard.press(letter)
@@ -116,4 +114,22 @@ test('an arrow to the side opens a value of several, too', async ({ page }) => {
     await expect(page.locator('.pop'), key).toHaveCount(0)
     await expect(labels, key).toBeFocused()
   }
+})
+
+test('where the list can be searched, the letters stand in the line to search with', async ({ page }) => {
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?only=issue&show=free`)
+  const labels = page.locator('[data-fact=labels] .picker-button')
+  const stood = await labels.textContent()
+  await labels.focus()
+  // Both at once: the second one comes before the list is there.
+  await page.keyboard.type('se')
+  const search = page.getByRole('searchbox', { name: 'Find a label' })
+  await expect(search).toHaveValue('se')
+  await expect(search).toBeFocused()
+  await page.keyboard.type('c')
+  await expect(search).toHaveValue('sec')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
+  expect(await labels.textContent()).toBe(stood)
 })

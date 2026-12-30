@@ -1566,6 +1566,45 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     assert!(b.store.finish_emptying().unwrap());
 }
 
+#[test]
+fn when_a_resend_expires_its_old_damaged_copy_goes_too() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "gone.txt", b"right");
+    let sha = file_of(&b, file);
+    let live = b.store.blob_path(&sha).unwrap();
+    b.store.back_up().unwrap();
+    fs::write(&live, "bad").unwrap();
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    // Only the damaged copy is there when emptying lists what has to go.
+    fs::remove_file(&live).unwrap();
+    trash(&b, TrashKind::File, file);
+    let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+    let send_again = || {
+        b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+        true
+    };
+    let asked = nonlinear_wire::EmptyTrash::These(one);
+    let emptied = b
+        .store
+        .empty_trash_with(&owner_ctx(), &asked, send_again)
+        .unwrap();
+    assert!(emptied.finished);
+    b.clock.advance(DAY - 1);
+    b.store.forget_unattached().unwrap();
+    assert!(live.exists());
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+    b.clock.advance(1);
+    // If the old copy can't go yet, the next clearing must still know about it.
+    fs::set_permissions(&aside, Permissions::from_mode(0o500)).unwrap();
+    assert!(b.store.forget_unattached().is_err());
+    fs::set_permissions(&aside, Permissions::from_mode(0o700)).unwrap();
+    b.store.forget_unattached().unwrap();
+    assert!(!live.exists());
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
+}
+
 /// One can stay for good. Nothing else of what was removed is remembered for as long, and no
 /// change takes longer because of it.
 #[test]
@@ -1816,6 +1855,43 @@ fn a_file_that_couldnt_be_attached_goes_a_day_later() {
         .read(|conn| Ok(conn.query_row("SELECT count(*) FROM sent_files", [], |r| r.get(0))?))
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Somebody writes a new issue, puts a file on it, and files it weeks later.
+#[test]
+fn a_file_that_a_draft_names_stays_until_the_draft_goes() {
+    let b = Bench::quick();
+    let send = |words: &str| b.store.save_blob(&owner_ctx(), words.as_bytes()).unwrap().0;
+    let (named, _) = (send("Named"), send("Not named"));
+    let key = "draft.new-1.picks";
+    let text = format!("file {named} a.csv\nteam TST");
+    let draft = json!({ "from": "", "text": text });
+    b.store
+        .set_draft(&owner_ctx(), key, None, draft, None)
+        .unwrap();
+    // A choice of the owner's is no draft, whatever it says.
+    let other = send("In a choice");
+    b.store
+        .set_pref(&owner_ctx(), "view.team-1", json!(other))
+        .unwrap();
+    b.clock.advance(30 * DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    // The same if something with the same content is removed for good meanwhile.
+    let id = b.issue("One");
+    let removed = attach(&b, &owner_ctx(), &id, "b.csv", b"Named");
+    trash(&b, TrashKind::File, removed);
+    empty(&b, &[(TrashKind::File, &removed)]);
+    assert_eq!(files(b.dir.path()), ["Named"]);
+
+    b.store
+        .set_draft(&owner_ctx(), key, Some(&text), Value::Null, None)
+        .unwrap();
+    // Nobody sends it again. The emptying has left a note about it, or it would stay for good.
+    b.clock.advance(DAY);
+    b.store.forget_unattached().unwrap();
+    assert_eq!(files(b.dir.path()), [""; 0]);
 }
 
 /// The text beside the copies from before a start tells people to put an older database back,
@@ -2325,6 +2401,109 @@ fn a_pause_before_taking_a_file_away_leaves_it_for_later() {
     assert!(!emptied.unwrap().finished);
     pause_after_reading_what_is_left(b, &backup.dir);
     assert!(!at.exists());
+}
+
+#[test]
+fn emptying_takes_away_set_aside_damaged_copies_and_only_those() {
+    let b = Bench::quick();
+    let one = b.issue("One");
+    let two = b.issue("Two");
+    let gone = attach(&b, &owner_ctx(), &one, "gone.txt", b"secret-one");
+    let shared = attach(&b, &owner_ctx(), &one, "shared.txt", b"shared-bytes");
+    let keep = attach(&b, &owner_ctx(), &one, "keep.txt", b"stays-here");
+    let _also = attach(&b, &owner_ctx(), &two, "still.txt", b"shared-bytes");
+    let missing_live = attach(&b, &owner_ctx(), &one, "only_damaged.txt", b"only-damaged");
+    let [gone_sha, shared_sha, keep_sha, missing_sha] =
+        [gone, shared, keep, missing_live].map(|id| file_of(&b, id));
+    b.store.back_up().unwrap();
+    for sha in [&gone_sha, &shared_sha, &keep_sha, &missing_sha] {
+        let at = b.store.blob_path(sha).unwrap();
+        fs::write(&at, b"bad").unwrap();
+    }
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    fs::write(aside.join("owners-note.txt"), b"mine").unwrap();
+    // Remove the live copy of `missing_live` before emptying so only its damaged copy stays.
+    fs::remove_file(b.store.blob_path(&missing_sha).unwrap()).unwrap();
+    let damaged_names = || -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&aside)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(damaged_names().len(), 5);
+
+    for file in [gone, shared, missing_live] {
+        trash(&b, TrashKind::File, file);
+    }
+    let chosen = shown(
+        &b.store,
+        &these(&[
+            (TrashKind::File, &gone),
+            (TrashKind::File, &shared),
+            (TrashKind::File, &missing_live),
+        ]),
+    );
+    let emptied = b.store.empty_trash(&owner_ctx(), &chosen).unwrap();
+    assert!(emptied.finished);
+    assert!(!b.store.trashed().unwrap().unfinished);
+    let left = damaged_names();
+    assert!(
+        !left.iter().any(|name| name.starts_with(&gone_sha)),
+        "damaged copy of removed file stayed: {left:?}"
+    );
+    assert!(
+        !left.iter().any(|name| name.starts_with(&missing_sha)),
+        "damaged copy of file without live copy stayed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name.starts_with(&shared_sha)),
+        "shared damaged copy was removed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name.starts_with(&keep_sha)),
+        "unrelated damaged copy was removed: {left:?}"
+    );
+    assert!(
+        left.iter().any(|name| name == "owners-note.txt"),
+        "owner's file was removed: {left:?}"
+    );
+}
+
+#[test]
+fn emptying_cut_off_with_a_set_aside_copy_never_says_finished_until_it_goes() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "secret.txt", b"top-secret");
+    let sha = file_of(&b, file);
+    let live = b.store.blob_path(&sha).unwrap();
+    b.store.back_up().unwrap();
+    fs::write(&live, b"bad").unwrap();
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+
+    trash(&b, TrashKind::File, file);
+    let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+    // Live file can go and DB can vacuum, while files/damaged cannot be changed.
+    fs::set_permissions(&aside, Permissions::from_mode(0o500)).unwrap();
+    let emptied = b.store.empty_trash(&owner_ctx(), &one).unwrap();
+    assert!(!emptied.finished, "said finished while damaged copy stays");
+    assert!(!live.exists(), "live file should already be gone");
+    assert!(b.store.trashed().unwrap().unfinished);
+    assert!(b.store.finish_emptying().is_err());
+
+    // Simulate a cut-off and restart in the middle (after live file went and DB vacuumed).
+    let dir = b.dir;
+    drop(b.store);
+    fs::set_permissions(&aside, Permissions::from_mode(0o700)).unwrap();
+    let store = open(dir.path());
+    assert!(store.trashed().unwrap().unfinished);
+    assert!(store.finish_emptying().unwrap());
+    assert!(!store.trashed().unwrap().unfinished);
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
 }
 
 #[test]

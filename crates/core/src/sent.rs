@@ -31,7 +31,9 @@ use serde::de::DeserializeOwned;
 use crate::crew::still_here;
 use crate::disk::wait_for_the_disk;
 use crate::emptying::is_about_to_go;
-use crate::files::{FILE_TABLES, files_in_use, kept_at, take_away, write_failed, written_at};
+use crate::files::{
+    FILE_TABLES, files_in_use, kept_at, take_away, take_away_damaged, write_failed, written_at,
+};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
@@ -148,6 +150,12 @@ impl Store {
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
             let files = old.iter().filter(|(sha, _)| !needed.contains(sha));
+            // Emptying may have spared an old copy because this file was sent again.
+            // Take it first, while the live file still keeps its note for a retry.
+            let damaged = files
+                .clone()
+                .filter(|(sha, at)| written_at(self.dir(), sha) == Some(*at));
+            take_away_damaged(self, damaged.map(|(sha, _)| sha.as_str()), &check)?;
             take_away(
                 self,
                 files.map(|(sha, written)| (sha.as_str(), *written)),
@@ -202,6 +210,26 @@ pub(crate) fn those_that_stay<'a>(
         }
     }
     Ok(stay)
+}
+
+/// These files were to go, each with when it was written, and one is still there if a draft names
+/// it. It gets a note again, as if it had just been sent. Without one nobody would take it away
+/// once the draft is gone.
+pub(crate) fn note_what_drafts_keep<'a>(
+    tx: &Tx,
+    dir: &Path,
+    files: impl Iterator<Item = (&'a String, &'a i64)>,
+) -> Result<(), CoreError> {
+    for (sha, written) in files {
+        if written_at(dir, sha) == Some(*written) && !is_named(tx.conn, sha)? {
+            tx.conn.execute(
+                "INSERT INTO sent_files(sha, at, written) VALUES(?1, ?2, ?3)
+                 ON CONFLICT(sha) DO NOTHING",
+                params![sha, tx.now, written],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Something in this change is about to name a file that is kept. Before the row that does it:
@@ -284,7 +312,7 @@ fn of_another_database(
     changed.map(Some).map_err(|error| write_failed(dir, error))
 }
 
-fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {
+pub(crate) fn is_named(conn: &Connection, sha: &str) -> rusqlite::Result<bool> {
     conn.query_row(&format!("SELECT {}", is_named_sql()), [sha], |r| r.get(0))
 }
 
@@ -321,13 +349,11 @@ fn sent_before(conn: &Connection, then: Ms) -> Result<Vec<(String, i64)>, CoreEr
 }
 
 /// Every file that has to stay: those that are attached or went along in a chat, in the trash
-/// or not, and those that somebody has just sent and may be about to attach.
-///
-/// Whoever lets something else name a file that isn't attached has to add it here, such as a
-/// text that somebody hasn't finished yet. It can take them weeks.
+/// or not, those that a draft names, because it can take somebody weeks to finish one, and
+/// those that somebody has just sent and may be about to attach.
 pub(crate) fn needed(conn: &Connection, now: Ms) -> Result<BTreeSet<String>, CoreError> {
-    let attached = files_in_use(conn)?.into_iter().map(|file| file.sha);
-    let mut needed: BTreeSet<String> = attached.collect();
+    let in_use = files_in_use(conn)?.into_iter().map(|file| file.sha);
+    let mut needed: BTreeSet<String> = in_use.collect();
     let mut statement = conn.prepare("SELECT sha FROM sent_files WHERE at > ?1")?;
     for sha in statement.query_map([now - UNATTACHED], |r| r.get(0))? {
         needed.insert(sha?);

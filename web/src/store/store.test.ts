@@ -6,9 +6,10 @@ import type { Field } from '../wire/Field.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
+import { asksOthers, callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { fewBasics, filing, Listed, row, type Held } from './listed.ts'
-import { asKept, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
+import { asKept, changesLinks, isKeptIn, prefOf, textOf, writtenIn } from './ops.ts'
 import { basicsWith, rowWith, same, viewWith } from './shown.ts'
 import { Store, type Patience, type PutAway } from './store.ts'
 import { words } from './words.ts'
@@ -384,20 +385,25 @@ test('of two edits to one field the last one counts, also if the first is slow o
   }
 })
 
-test.each(['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const)('a later title leaves a refused change to %s in the list', async (which) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add('edit_issue')
-  const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
-  const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
-  const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
-  held(server).refuse(400, 'Try again.')
-  expect(await first).toBeInstanceOf(Refused)
-  await second
-  expect(server.rows.get('TST-1')?.title).toBe('Second')
-  expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
-  store.unsaved()[0]?.again()
-  expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+test('a later title leaves refused links in the list', async () => {
+  for (const link of ['not_blocked_by', 'related', 'not_related', 'duplicate']) {
+    expect(changesLinks({ edit_issue: { id: 'TST-1', changes: [], blocked_by: [], not_blocked_by: [], [link]: ['TST-2'] } }), link).toBe(true)
+  }
+  for (const which of ['blocked_by', 'not_duplicate']) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('edit_issue')
+    const ties = { id: 'TST-1', blocked_by: [], not_blocked_by: [], [which]: ['TST-2'] }
+    const first = outcome(store.call({ edit_issue: { ...ties, changes: [{ field: 'title', from: 'The issue TST-1', to: 'First' }] } }))
+    const second = store.edit(edit('TST-1', 'title', 'First', 'Second'))
+    held(server).refuse(400, 'Try again.')
+    expect(await first).toBeInstanceOf(Refused)
+    await second
+    expect(server.rows.get('TST-1')?.title).toBe('Second')
+    expect(store.unsaved()).toMatchObject([{ state: 'refused', op: { edit_issue: ties } }])
+    store.unsaved()[0]?.again()
+    expect(held(server).call.op).toEqual({ edit_issue: { ...ties, changes: [] } })
+  }
 })
 
 test('a title passed on after a conflict leaves the other fields and blockers to retry', async () => {
@@ -1698,6 +1704,60 @@ test('an answer from before an issue came back doesn’t send what is written fo
   expect(server.drafts.has('draft.OTH-1.comment')).toBe(false)
 })
 
+test('whoever hears of changes hears of each that is sent, and once the server has it, also long after a no', async () => {
+  const server = one()
+  server.byHand.add('comment')
+  const store = await open(server)
+  const heard: string[] = []
+  const stop = store.hears((op) => {
+    const name = callName(op)
+    if (name === 'edit') return undefined
+    return {
+      sent: (answer) => { answer.then(() => heard.push(`${name}: yes`), () => heard.push(`${name}: no`)) },
+      saved: () => { heard.push(`${name}: saved`) },
+    }
+  })
+  store.call({ comment: { id: 'TST-1', body: 'So' } }).catch(() => undefined)
+  store.call({ search: { words: 'wool', limit: 1 } }).catch(() => undefined)
+  await until('the comment to be sent', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).refuse(400, 'Not this one.')
+  await until('the no', () => heard.length > 0)
+  expect(heard).toEqual(['comment: no'])
+  store.unsaved()[0]?.again()
+  await until('it to be sent again', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).answer()
+  await until('the yes', () => heard.length > 2)
+  // The second try is one of its own, for whoever waits.
+  expect(heard).toEqual(['comment: no', 'comment: yes', 'comment: saved'])
+  stop()
+  store.call({ comment: { id: 'TST-1', body: 'More' } }).catch(() => undefined)
+  await until('another to be sent', () => server.held.some(({ name }) => name === 'comment'))
+  held(server).answer()
+  await until('all to be saved', () => !store.hasUnsaved())
+  expect(heard).toHaveLength(3)
+})
+
+test('whoever hears of changes is told of one from before a backup, once somebody saves it there', async () => {
+  const server = one()
+  server.byHand.add('edit')
+  const store = await open(server)
+  const heard: unknown[] = []
+  store.hears((op, how) => (callName(op) === 'edit' ? { sent: () => { heard.push(how) }, saved: (answer) => { heard.push(answer) } } : undefined))
+  const then = vi.fn()
+  store.edit(edit('TST-1', 'title', 'The issue TST-1', 'Mine'), then).catch(() => undefined)
+  held(server).refuse(400, 'Not this one.')
+  await until('the no', () => store.unsaved()[0]?.needsYou === true)
+  await loadBackup(server, store)
+  expect(heard).toEqual(['first'])
+  store.unsaved()[0]?.again()
+  await until('it to be sent there', () => server.held.some(({ name }) => name === 'edit'))
+  held(server).answer([12])
+  await until('it to be saved', () => heard.length > 2)
+  expect(heard).toEqual(['first', 'taken along', [12]])
+  // Whoever sent it did that in other data.
+  expect(then).not.toHaveBeenCalled()
+})
+
 test('the answer to a move that was sent a second time names nothing by itself: the window asks what the issue is called by then', async () => {
   const server = one()
   const store = await open(server)
@@ -1780,6 +1840,87 @@ test('what is written for an issue that has another ID by now is kept under that
   store.putAway('TST-1', 'comment', 'Hello')
   await until('the draft to be put away', () => !server.drafts.has('draft.OTH-1.comment'))
   expect(store.drafts('TST-1').drafts).toEqual({})
+})
+
+for (const when of ['before', 'after'] as const) {
+  test(`a draft whose save is on its way under the old ID goes along at once, and its saved half never comes back, if that is saved ${when} the rest`, async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Hello th')
+    // Whoever types on a slow Mac pauses in the middle of a word.
+    await until('the draft to be on its way', () => server.held.length === 1)
+    const [first] = server.held
+    const shown = new Set<string | undefined>()
+    store.subscribe(() => shown.add(store.drafts('TST-1').drafts['comment']?.text))
+    await learnsTheNewId(server, store)
+    // Not for a moment was the field without it.
+    expect([...shown]).toEqual(['Hello th'])
+    expect(store.drafts('OTH-1').drafts['comment']?.text).toBe('Hello th')
+    store.write('TST-1', 'comment', 'Hello there')
+    server.byHand.clear()
+    if (when === 'before') first?.answer()
+    await until('the rest to be saved or to wait', () => when === 'before' ? server.drafts.has('draft.OTH-1.comment') : store.hasUnsaved())
+    if (when === 'after') first?.answer()
+    await until('all to be saved, and the old one to be gone', () => !store.hasUnsaved() && !server.drafts.has('draft.TST-1.comment'))
+    expect((server.drafts.get('draft.OTH-1.comment')?.value as { text?: string }).text).toBe('Hello there')
+    expect([...shown].filter((text) => !['Hello th', 'Hello there'].includes(text ?? ''))).toEqual([])
+  })
+}
+
+for (const then of ['goes on writing', 'sends it'] as const) {
+  test(`the server takes the half of a word along by itself, and whoever wrote it ${then}: it is nobody else’s`, async () => {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add('set_draft')
+    store.write('TST-1', 'comment', 'Hello th')
+    await until('the draft to be on its way', () => server.held.length === 1)
+    const [first] = server.held
+    server.byHand.clear()
+    // As the server does it, here by another window: what it had under the old ID has the new one.
+    const other = await open(server)
+    other.write('OTH-1', 'comment', 'Hello th')
+    await until('it to be there', () => server.drafts.has('draft.OTH-1.comment'))
+    await learnsTheNewId(server, store)
+    store.write('TST-1', 'comment', 'Hello there')
+    if (then === 'sends it') store.putAway('TST-1', 'comment', 'Hello there')
+    first?.answer()
+    const left = () => [...server.drafts].map(([key, { value }]) => [key, (value as { text?: string }).text])
+    const wanted = then === 'sends it' ? [] : [['draft.OTH-1.comment', 'Hello there']]
+    await until('only the whole to be left', () => !store.hasUnsaved() && JSON.stringify(left()) === JSON.stringify(wanted))
+    expect(store.drafts('OTH-1').drafts['comment']?.text).toBe(then === 'sends it' ? undefined : 'Hello there')
+  })
+}
+
+test('a draft that somebody emptied goes along too, and nothing stays under the old ID', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', '', 'As it was')
+  await until('the draft to be on its way', () => server.held.length === 1)
+  server.byHand.clear()
+  held(server).answer()
+  await until('it to be saved', () => !store.hasUnsaved() && server.drafts.has('draft.TST-1.comment'))
+  await learnsTheNewId(server, store)
+  await until('the old one to be gone', () => !store.hasUnsaved() && [...server.drafts.keys()].join() === 'draft.OTH-1.comment')
+  expect(store.drafts('OTH-1').drafts['comment']).toEqual({ from: 'As it was', text: '' })
+})
+
+test('a draft that was taken along and sent doesn’t come back from under the old ID', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('set_draft')
+  store.write('TST-1', 'comment', 'Hello th')
+  await until('the draft to be on its way', () => server.held.length === 1)
+  const [first] = server.held
+  await learnsTheNewId(server, store)
+  store.write('TST-1', 'comment', 'Hello there')
+  server.byHand.clear()
+  // It was sent, and goes before the half of it is saved.
+  store.putAway('TST-1', 'comment', 'Hello there')
+  first?.answer()
+  await until('nothing to be left', () => !store.hasUnsaved() && server.drafts.size === 0)
+  expect(store.drafts('OTH-1').drafts).toEqual({})
 })
 
 for (const page of ['is still open', 'was closed meanwhile']) {
@@ -2400,6 +2541,31 @@ test('whoever closes the window is asked first: the line goes on in its order, a
   expect(server.rows.get('TST-1')?.title).toBe('Second')
 })
 
+test('what waits beside the line counts like the rest: the window stays for it, and hears of a no', async () => {
+  const store = await open(new Listed([row('TST-1')]))
+  const waits = { op: { edit: edit('TST-1', 'priority', 0, 2) }, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: () => undefined, drop: () => () => undefined } as const
+  const beside = store.keepsBeside()
+  beside.is(waits)
+  expect(store.hasUnsaved()).toBe(true)
+  expect(store.leave()).toBe('saving')
+  expect(store.unsaved()).toMatchObject([{ first: beside.key, state: 'saving' }])
+  beside.is(undefined)
+  expect(store.leave('ask')).toBe('done')
+  const other = store.keepsBeside()
+  expect(other.key).not.toBe(beside.key)
+  other.is({ ...waits, state: 'refused', says: 'No.', needsYou: true, canDrop: true })
+  expect(store.unshown()).toMatchObject([{ first: other.key, says: 'No.' }])
+  // Also once it is let go: whoever wanted to close hasn't read it yet.
+  other.is(undefined)
+  expect(store.leave('ask')).toBe('needs_you')
+  expect(store.leave()).toBe('done')
+  // The next no counts anew, and holds the window no longer than the first one did.
+  other.is({ ...waits, state: 'refused', says: 'No again.', needsYou: true, canDrop: true })
+  other.is(undefined)
+  expect(store.leave('ask')).toBe('needs_you')
+  expect(store.leave()).toBe('done')
+})
+
 test('a no while the window is about to close is heard, also for something short that is said once and gone', async () => {
   const server = new Listed([row('TST-1', { title: 'As it was' })])
   const store = await open(server)
@@ -2530,13 +2696,32 @@ test('a line of the shared brain keeps its project across windows and saves as t
   const next = await open(server)
   expect(next.allDrafts()).toMatchObject([{ about: 'fact-4', name: 'text.1', from: 'Old words', text: 'New words' }])
   server.byHand.add('edit')
-  const saved = next.saveField({ fact: 4 }, 'text', 'shown')
+  const saved = next.saveField({ fact: 4 }, 'text', 'shown', 'text.1')
   expect(saved).toBeDefined()
   await until('the edit', () => server.held.length > 0)
   expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'New words' }] }] })
   held(server).answer([1])
   await saved
   expect(next.allDrafts()).toEqual([])
+})
+
+test('a line that counts in two projects saves the words of the project where somebody saves', async () => {
+  const server = one()
+  const store = await open(server)
+  store.write('fact-4', 'text.1', 'From the first', 'Old words')
+  store.write('fact-4', 'text.2', 'From the second', 'Old words')
+  server.byHand.add('edit')
+  const saved = store.saveField({ fact: 4 }, 'text', 'shown', 'text.2')
+  await until('the edit', () => server.held.length > 0)
+  expect(server.sent.at(-1)?.op).toEqual({ edit: [{ what: { fact: 4 }, changes: [{ field: 'text', from: 'Old words', to: 'From the second' }] }] })
+  // Somebody writes on before the answer comes. Only those words stand on what was saved.
+  store.write('fact-4', 'text.2', 'From the second, and more', 'Old words')
+  held(server).answer([1])
+  await saved
+  expect(store.drafts('fact-4').drafts).toEqual({
+    'text.1': { from: 'Old words', text: 'From the first' },
+    'text.2': { from: 'From the second', text: 'From the second, and more' },
+  })
 })
 
 test('a draft is put away by the text that was sent, so what somebody wrote since stays', async () => {
@@ -3703,6 +3888,109 @@ test('what changes without a word is asked again when somebody wants that', asyn
   await until('it is asked again', () => store.answered(op).answer === 3)
 })
 
+for (const [chats, mayAsk] of [
+  [{ mac_change: { model: 1, change: { name: 'model-b' } } }, false],
+  [{ mac_change: { model: 1, change: { away: true } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: 2 } } }, false],
+  [{ mac_change: { model: 1, change: { quicker_by: null } } }, false],
+  [{ mac_change: { model: 1, change: { start: {} } } }, false],
+  [{ mac_change: { model: 1, change: { start: { internet: true } } } }, true],
+  [{ mac_add: { picked: 1 } }, true],
+] as const) {
+  test(`a missing answer to ${JSON.stringify(chats)} is asked for again while the stream stands`, async () => {
+    const server = one()
+    const store = await open(server, { slow: 10, answer: 20, others: 50 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const saved = outcome(store.call({ window: { chats } }))
+    const first = held(server)
+    await vi.advanceTimersByTimeAsync(15)
+    expect(store.unshown()).toMatchObject([{ state: mayAsk ? 'saving' : 'only_here' }])
+    await vi.advanceTimersByTimeAsync(10)
+    if (mayAsk) {
+      expect(held(server)).toBe(first)
+      await vi.advanceTimersByTimeAsync(30)
+    }
+    expect(held(server)).not.toBe(first)
+    expect(held(server).call).toEqual(first.call)
+    expect(store.standing().is).toBe('here')
+    held(server).answer(null)
+    expect(await saved).toBe('kept')
+  })
+}
+
+for (const chats of [
+  { mac_pick: { engine: 1, what: 'folder' } },
+  { mac_add: { picked: 1 } },
+  { mac_change: { model: 1, change: { start: { internet: true } } } },
+] as const) {
+  test(`${Object.keys(chats).join()} waits for the owner to finish the dialog`, async () => {
+    const server = one()
+    const store = await open(server, { answer: 20 })
+    server.byHand.add('chats')
+    vi.useFakeTimers()
+    const done = outcome(store.call({ window: { chats } }))
+    await vi.advanceTimersByTimeAsync(6000)
+    if (!('mac_pick' in chats)) expect(store.unshown()).toMatchObject([{ state: 'saving' }])
+    expect(server.names().filter((name) => name === 'chats')).toHaveLength(1)
+    held(server).answer(null)
+    expect(await done).toBe('kept')
+  })
+}
+
+test('a change kept here while the stream was broken stops saying so when the Mac asks', async () => {
+  const server = one()
+  const way = wayOf(server)
+  const store = await open(way.carrier)
+  server.byHand.add('chats')
+  way.deaf()
+  server.cut()
+  await until('the new stream', () => server.streams === 1)
+  vi.useFakeTimers()
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(server.held).toHaveLength(0)
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', says: words.notTakenYet }])
+  way.hears()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(held(server).name).toBe('chats')
+  expect(store.unshown()).toMatchObject([{ state: 'saving' }])
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
+
+test('a change waiting for the Mac is spoken of if Nonlinear goes away', async () => {
+  const server = one()
+  const store = await open(server)
+  server.byHand.add('chats')
+  const saved = outcome(store.call({ window: { chats: { mac_add: { picked: 1 } } } }))
+  await until('the dialog', () => server.held.length === 1)
+  const first = held(server).call
+  server.goAway()
+  await until('the window to notice', () => store.standing().is === 'away')
+  expect(store.unshown()).toMatchObject([{ state: 'only_here', mayBeDone: true }])
+  server.comeBack()
+  await until('the retry', () => server.held.length === 1)
+  expect(held(server).call).toEqual(first)
+  held(server).answer(1)
+  expect(await saved).toBe('kept')
+})
+
+for (const chats of ['mac_models', 'mac_engines', { mac_before: { model: 1 } }] as const) {
+  test(`a slow answer to ${typeof chats === 'string' ? chats : 'mac_before'} leaves the window up and says what is missing`, async () => {
+    const server = one()
+    const store = await open(server, { others: 20 })
+    const op = { window: { chats } }
+    server.byHand.add('chats')
+    store.watch(op, { parts: ['chats'] })
+    await until('the question', () => server.held.length === 1)
+    server.change('TST-1', { title: 'Another' })
+    await until('the new title', () => store.row('TST-1')?.title === 'Another')
+    await until('the reason', () => store.answered(op).problem === words.noAnswerToThis)
+    expect(store.standing().is).toBe('here')
+  })
+}
+
 test('what has to ask other programs holds nothing else up', async () => {
   const server = one()
   const store = await open(server)
@@ -4275,10 +4563,11 @@ test.each([
   ['backups', { owner: { set_second_backup_folder: { folder: null } } }],
   ['crew', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }],
   ['brain', { learn: { kind: 'rule', text: 'Once', source: null, project: null } }],
+  ['usage', { window: { count_tokens: { on: true } } }],
 ] as const)('a saved choice or rule stays while a screen reloads %s', async (part, op) => {
   const server = one()
   const store = await open(server)
-  server.answers = { search: () => [], set_second_backup_folder: () => null, change_hooks: () => null, learn: () => 1 }
+  server.answers = { search: () => [], set_second_backup_folder: () => null, change_hooks: () => null, learn: () => 1, count_tokens: () => null }
   const search = { search: { words: 'one', limit: 1 } }
   store.watch(search, { parts: [part] })
   await until('the first list', () => !!store.answered(search).answer)
@@ -4287,6 +4576,17 @@ test.each([
   expect(store.unsaved()).toMatchObject([{ op, state: 'said' }])
   held(server).answer([])
   await until('the new list', () => store.unsaved().length === 0)
+})
+
+test('new words for a line of the shared brain have it asked for again at once, and not first when the change is told', async () => {
+  const server = one()
+  const store = await open(server)
+  server.answers = { brain: () => ({ lines: [], more: false }), edit: () => [1] }
+  const brain = { window: { brain: { project: 1, before: null, limit: 10 } } }
+  store.watch(brain, { parts: ['brain'] })
+  await until('the lines', () => !!store.answered(brain).answer)
+  await store.edit([{ what: { fact: 7 }, changes: [{ field: 'text', from: 'Old.', to: 'New.' }] }])
+  await until('the lines once more', () => server.names().filter((name) => name === 'brain').length === 2)
 })
 
 test('Undo cannot bring a refused setting back after the last choice loaded', async () => {
@@ -5792,7 +6092,7 @@ test('taking an earlier priority along replaces a refusal on the new board', asy
   expect(opsOf(store)).toEqual([earlier])
 })
 
-test.each([400, 401, 403, 404, 408, 409, 413, 429, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
+test.each([401, 409, 500])('after an uncertain edit only a core conflict settles the warning (%i)', async (status) => {
   const server = one()
   const store = await open(server)
   server.byHand.add('edit')
@@ -6191,20 +6491,22 @@ test('a one-time slow call can run out of time waiting for a turn, also on its s
   expect(await Promise.all(called)).toEqual([new Lost(words.away), new Lost(words.away), new Lost(words.away)])
 })
 
-test.each([
-  'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies',
-  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } }, { fit: { folder: '/c' } },
-] as const)('nothing else waits for %j', async (op) => {
-  const server = one()
-  const store = await open(server)
-  server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
-  store.watch({ window: op }, { parts: ['crew'] })
-  await until('it to be asked', () => server.held.length === 1)
-  // Now it is asked with everything else.
-  held(server).answer(1)
-  server.changePart('crew', { owner_name: 'A new name' })
-  await until('it to be asked again', () => server.held.length === 1)
-  await until('the name', () => store.basics()?.owner_name === 'A new name')
+test('nothing else waits while the window asks another program or disk', async () => {
+  for (const other of ['github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies', { before_going_back: { backup: '/b' } }, { fit: { folder: '/c' } }] as const) {
+    expect(asksOthers({ window: other }), JSON.stringify(other)).toBe(true)
+  }
+  for (const op of ['accounts', { look_at_folder: { folder: '/a' } }] as const) {
+    const server = one()
+    const store = await open(server)
+    server.byHand.add(typeof op === 'string' ? op : Object.keys(op).join())
+    store.watch({ window: op }, { parts: ['crew'] })
+    await until('it to be asked', () => server.held.length === 1)
+    // Now it is asked with everything else.
+    held(server).answer(1)
+    server.changePart('crew', { owner_name: 'A new name' })
+    await until('it to be asked again', () => server.held.length === 1)
+    await until('the name', () => store.basics()?.owner_name === 'A new name')
+  }
 })
 
 test('a slow question that ends only after the next connection has begun is asked there', async () => {

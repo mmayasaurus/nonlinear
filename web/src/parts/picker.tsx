@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Button } from 'react-aria-components/Button'
 import { Header } from 'react-aria-components/Header'
 import {
@@ -12,6 +12,7 @@ import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import { Lead } from './button.tsx'
+import { isComposing } from './composing.ts'
 import { useHanging, type ReturnTo } from './hanging.ts'
 import { Words } from './long-words.tsx'
 import { Chosen, Nothing, Searched, type Searching } from './menu.tsx'
@@ -86,12 +87,17 @@ type PickerProps<K extends string | number> = Common<K> &
     `useSelect` says so: `tests/letters.spec.ts` finds out if it stops. */
 const nothingWhileClosed = { keyboardDelegate: {} } as const
 
+const aLetter = /^[\p{L}\p{N}]$/u
+
 /** A value that is picked from a list. Something that isn't in the list can't be typed. Closed, it
-    never changes: Enter, Space, any arrow and a press open it. */
+    never changes: Enter, Space, any arrow and a press open it. So does a letter, and the list then
+    stands at the first choice that begins with it, or has searched for it. */
 export function Picker<K extends string | number>(props: PickerProps<K>) {
   const { label, showLabel = false, choices, none, icon, look = 'pill' } = props
   const { size = 'large', hint, error, isDisabled, isOpen, onOpenChange, returnTo, width = 230, side = 'bottom start' } = props
   const button = useRef<HTMLButtonElement>(null)
+  /** The letters that opened it, until its list has them. */
+  const typed = useRef('')
   const { isOff, whileOff, describedBy, why } = useOff(props.off)
   // The button itself has to tell. While its list is open, React Aria counts the picker as
   // focused, and says nothing when the focus comes back.
@@ -167,12 +173,16 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
             // Every other key is also for the card or the page that the button stands in. React
             // Aria opens it with the other two arrows, Enter and Space.
             const { key, ctrlKey, metaKey, altKey, shiftKey } = event
-            const isAside = (key === 'ArrowLeft' || key === 'ArrowRight') && !ctrlKey && !metaKey && !altKey && !shiftKey
-            if (!isAside || isOff) {
+            const isPlain = !ctrlKey && !metaKey && !altKey
+            const isAside = (key === 'ArrowLeft' || key === 'ArrowRight') && isPlain && !shiftKey
+            const isLetter = aLetter.test(key) && isPlain && !isComposing(event.nativeEvent)
+            if ((!isAside && !isLetter) || isOff) {
               event.continuePropagation()
               return
             }
             event.preventDefault()
+            // The next one can come before the list has the focus.
+            if (isLetter) typed.current = open.isOpen ? typed.current + key : key
             open.onOpenChange(true)
           }}
           className="picker-button"
@@ -208,12 +218,43 @@ export function Picker<K extends string | number>(props: PickerProps<K>) {
           >
             {list}
           </Searched>
+          <TypesOn typed={typed} />
         </Popover>
       </Select>
       {/* Not in it: React Aria draws what is in it twice, once to collect the lines. */}
       {why}
     </>
   )
+}
+
+/** Gives the list what was typed on the closed button, as if it had been typed there. */
+function TypesOn({ typed }: { typed: RefObject<string> }) {
+  const here = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (typed.current === '') return
+    let frame = 0
+    const look = () => {
+      const [at, pop] = [document.activeElement, here.current?.closest('.pop')]
+      // Its list or its line to search with takes the focus as soon as it is drawn.
+      if (!at || pop?.contains(at) !== true) {
+        frame = requestAnimationFrame(look)
+        return
+      }
+      const letters = typed.current
+      typed.current = ''
+      if (at instanceof HTMLInputElement) {
+        // React only hears of a value that was set past it.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(at, letters)
+        at.dispatchEvent(new Event('input', { bubbles: true }))
+      } else for (const key of letters) document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    look()
+    return () => {
+      cancelAnimationFrame(frame)
+      typed.current = ''
+    }
+  }, [typed])
+  return <span ref={here} hidden />
 }
 
 function Line<K extends string | number>({

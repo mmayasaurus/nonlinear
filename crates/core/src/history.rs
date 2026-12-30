@@ -80,7 +80,7 @@ impl Store {
                                coalesce(outside, 0) OR EXISTS(
                                    SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
                                    AND m.kind='issue.outside' AND m.step <= events.id
-                               ), prefix || '-' || number, step, issue_id
+                               ), prefix || '-' || number, step, issue_id, undoes
                            FROM events
                            LEFT JOIN issues ON issues.id = issue_id
                            LEFT JOIN teams ON teams.id = team_id";
@@ -166,6 +166,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             together: verdict.map_or(0, |v| v.issues.saturating_sub(usize::from(issue.is_some()))),
             undone: undone_by.is_some(),
             undone_by,
+            undoes: row.get(10)?,
             why_not: why_not.map(str::to_owned),
         });
     }
@@ -395,6 +396,14 @@ fn words(
             };
             format!("{}: {how}", chat_number(chat))
         }),
+        // The owner's own models. What was opened is in words of Nonlinear's own.
+        "mac_model.add" | "mac_model.away" | "mac_model.back" | "mac_model.change" => {
+            number("mac_model").map(own_model_number)
+        }
+        "mac_model.open" => number("mac_model")
+            .zip(text("opens"))
+            .map(|(model, opens)| format!("{} {opens}", own_model_number(model))),
+        "mac_engine.change" => text("engine"),
         // Which model stays out: its name can be anything.
         "tuning.usual" => side
             .as_object()
@@ -409,6 +418,11 @@ fn words(
 /// What the history calls a chat.
 fn chat_number(chat: i64) -> String {
     format!("Chat number {chat}")
+}
+
+/// What the history calls one of the owner's own models: a name can be anything.
+fn own_model_number(model: i64) -> String {
+    format!("Own model number {model}")
 }
 
 /// What was asked. Nonlinear's own notices can name files of several issues, and their

@@ -18,16 +18,6 @@ use uuid::Uuid;
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
-/// A bench that doesn't wait for the disk. Nothing in it outlives its test, and hours of
-/// ticks would take long.
-fn bench() -> Bench {
-    let b = Bench::new();
-    b.store
-        .with_writer(|c| Ok(c.pragma_update(None, "synchronous", "OFF")?))
-        .unwrap();
-    b
-}
-
 /// An agent with a session in a worktree, or in a folder without one.
 struct Agent {
     crew: i64,
@@ -215,7 +205,7 @@ fn history(b: &Bench) -> Vec<(String, Value, Value)> {
 
 #[test]
 fn only_a_worktree_with_a_live_claim_is_watched() {
-    let b = bench();
+    let b = Bench::quick();
     let (tree, plain) = (folder(&b, "tree"), folder(&b, "plain"));
     let a = in_worktree(&b, "agent-a", &tree);
     let z = signed_on(&b, "agent-b", &plain, None, |_| ());
@@ -237,7 +227,7 @@ fn only_a_worktree_with_a_live_claim_is_watched() {
 
 #[test]
 fn a_worktree_with_two_agents_in_it_is_not_watched() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     claim(&b, &a);
@@ -311,7 +301,7 @@ fn work_that_an_edit_ended_is_not_watched() {
         },
     ];
     for way in ways {
-        let b = bench();
+        let b = Bench::quick();
         b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
         let tree = folder(&b, "tree");
         let a = in_worktree(&b, "agent-a", &tree);
@@ -334,7 +324,7 @@ fn work_that_an_edit_ended_is_not_watched() {
 /// whether its agent is still there.
 #[test]
 fn an_issue_that_goes_to_another_team_is_still_watched() {
-    let b = bench();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
@@ -373,7 +363,7 @@ fn an_issue_that_goes_to_another_team_is_still_watched() {
 /// Nobody ends the session of an agent that was closed without a word.
 #[test]
 fn an_agent_that_is_long_gone_is_in_nobodys_way() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let gone = in_worktree(&b, "agent-a", &tree);
     b.pass(QUIET_UNSEEN);
@@ -392,7 +382,7 @@ fn an_agent_that_is_long_gone_is_in_nobodys_way() {
 /// There may not be room for all of them.
 #[test]
 fn whoever_shows_nothing_else_comes_first() {
-    let b = bench();
+    let b = Bench::quick();
     let mut places = Vec::new();
     for (name, hooked, wrapped) in [
         ("agent-a", true, false),
@@ -416,7 +406,7 @@ fn whoever_shows_nothing_else_comes_first() {
 
 #[test]
 fn a_change_is_a_sign_of_whoever_is_alone_there() {
-    let b = bench();
+    let b = Bench::quick();
     let (tree, other) = (folder(&b, "tree"), folder(&b, "other"));
     let a = in_worktree(&b, "agent-a", &tree);
     let z = in_worktree(&b, "agent-b", &other);
@@ -451,7 +441,7 @@ fn a_change_is_a_sign_of_whoever_is_alone_there() {
 
 #[test]
 fn a_change_that_comes_too_late_brings_nothing_back() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -467,7 +457,7 @@ fn a_change_that_comes_too_late_brings_nothing_back() {
 
 #[test]
 fn what_is_noted_is_what_is_watched_right_now() {
-    let b = bench();
+    let b = Bench::quick();
     let (tree, other) = (folder(&b, "tree"), folder(&b, "other"));
     let a = in_worktree(&b, "agent-a", &tree);
     let z = in_worktree(&b, "agent-b", &other);
@@ -508,7 +498,7 @@ fn what_is_noted_is_what_is_watched_right_now() {
 
 #[test]
 fn a_watch_that_starts_shortens_nothing() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -529,7 +519,7 @@ fn a_watch_that_starts_shortens_nothing() {
 
 #[test]
 fn a_watch_that_stops_gives_the_longer_limit_from_the_last_sign() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -561,7 +551,7 @@ fn a_watch_that_stops_gives_the_longer_limit_from_the_last_sign() {
 #[test]
 fn an_agent_that_shows_itself_in_another_way_keeps_its_limit() {
     for (hooked, wrapped) in [(true, false), (false, true)] {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let a = signed_on(&b, "agent-a", &tree, Some(&tree), |on| {
             (on.hooked, on.wrapped) = (hooked, wrapped);
@@ -592,7 +582,7 @@ fn an_agent_that_shows_itself_in_another_way_keeps_its_limit() {
 /// The next round may be a while off, and it only looks at sessions that go on.
 #[test]
 fn a_session_that_has_ended_is_not_watched() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     claim(&b, &a);
@@ -604,7 +594,7 @@ fn a_session_that_has_ended_is_not_watched() {
 /// Its claims have ended by themselves, and its name is free for another place.
 #[test]
 fn a_watch_that_stops_brings_nobody_back_who_has_run_out() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -625,7 +615,7 @@ fn a_watch_that_stops_brings_nobody_back_who_has_run_out() {
 #[test]
 fn a_watch_that_is_gone_after_a_sleep_gives_the_longer_limit_from_then() {
     for jump in [9 * HOUR, GAP + 1, -9 * HOUR] {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let a = in_worktree(&b, "agent-a", &tree);
         claim(&b, &a);
@@ -649,7 +639,7 @@ fn a_watch_that_is_gone_after_a_sleep_gives_the_longer_limit_from_then() {
         assert_eq!(runs_out(&b, &a), (long, long), "{jump}");
     }
     // The same if nothing else came first, as at the start of a server.
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     claim(&b, &a);
@@ -667,7 +657,7 @@ fn a_watch_that_is_gone_after_a_sleep_gives_the_longer_limit_from_then() {
 /// file for a while. So a command is always good for the longer limit.
 #[test]
 fn a_command_gives_the_longer_limit_also_where_files_are_watched() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -690,7 +680,7 @@ fn a_command_gives_the_longer_limit_also_where_files_are_watched() {
 /// takes nothing away from what a command gave before.
 #[test]
 fn a_file_that_changes_never_shortens_a_limit() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -717,7 +707,7 @@ fn a_file_that_changes_never_shortens_a_limit() {
 /// its commands that is the longer one, as after a command.
 #[test]
 fn waking_gives_an_agent_without_hooks_the_longer_limit() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = in_worktree(&b, "agent-a", &tree);
     claim(&b, &a);
@@ -735,7 +725,7 @@ fn waking_gives_an_agent_without_hooks_the_longer_limit() {
 /// not keep them for ever, and nobody waits for one that isn't there.
 #[test]
 fn files_keep_no_claim_of_a_run_that_has_ended() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = with_hooks(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -767,7 +757,7 @@ fn files_keep_no_claim_of_a_run_that_has_ended() {
 
 #[test]
 fn a_run_that_has_ended_is_no_second_one_in_a_worktree() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = with_hooks(&b, "agent-a", &tree);
     let (left, _) = claim(&b, &a);
@@ -790,7 +780,7 @@ fn a_run_that_has_ended_is_no_second_one_in_a_worktree() {
 /// So the owner can't give it something that nobody would work on.
 #[test]
 fn an_agent_whose_run_has_ended_isnt_on_shift() {
-    let b = bench();
+    let b = Bench::quick();
     let a = with_hooks(&b, "agent-a", &folder(&b, "a"));
     claim(&b, &a);
     let id = b.issue("Another");
@@ -817,7 +807,7 @@ fn an_agent_whose_run_has_ended_isnt_on_shift() {
 #[test]
 fn a_sleep_gives_a_run_that_has_ended_no_more_than_its_end_did() {
     for jump in [9 * HOUR, -9 * HOUR] {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let a = with_hooks(&b, "agent-a", &tree);
         let (id, _) = claim(&b, &a);
@@ -837,7 +827,7 @@ fn a_sleep_gives_a_run_that_has_ended_no_more_than_its_end_did() {
 /// of that one, they would keep it at work for ever.
 #[test]
 fn a_run_that_crashed_makes_way_for_the_next_start_though_files_change() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = with_hooks(&b, "agent-a", &tree);
     let (id, _) = claim(&b, &a);
@@ -875,7 +865,7 @@ fn a_run_that_crashed_makes_way_for_the_next_start_though_files_change() {
 /// What `non run` started isn't gone because its hooks are silent. Its companion says so.
 #[test]
 fn a_start_beside_a_wrapper_never_takes_its_place() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let a = with_hooks(&b, "agent-a", &tree);
     claim(&b, &a);
@@ -903,7 +893,7 @@ fn hooks_and_files_each_keep_a_claim_without_the_other() {
         (true, true, true),
     ] {
         let case = format!("hooks {hooks}, files {files}, sleeps {sleeps}");
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let a = with_hooks(&b, "agent-a", &tree);
         let (id, _) = claim(&b, &a);
@@ -939,7 +929,7 @@ fn hooks_and_files_each_keep_a_claim_without_the_other() {
 #[test]
 fn a_watch_that_stops_leaves_an_agent_with_hooks_as_it_is() {
     for asleep in [false, true] {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let a = with_hooks(&b, "agent-a", &tree);
         let (id, _) = claim(&b, &a);
@@ -966,7 +956,7 @@ fn a_watch_that_stops_leaves_an_agent_with_hooks_as_it_is() {
 /// changes then is still its work. Only at the end of all of it nobody is there.
 #[test]
 fn files_count_for_as_long_as_a_wrapper_goes_on() {
-    let b = bench();
+    let b = Bench::quick();
     let tree = folder(&b, "tree");
     let mut a = in_worktree(&b, "agent-a", &tree);
     b.store.sign_off(&a.ctx()).unwrap();
@@ -1012,7 +1002,7 @@ struct Goes {
 impl Goes {
     /// It has claimed something in a worktree, and its files are watched.
     fn from(tree: &str, change: impl FnOnce(&mut SignOn)) -> Goes {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, tree);
         let mut run = None;
         let agent = signed_on(&b, "agent-a", &tree, Some(&tree), |on| {
@@ -1381,7 +1371,7 @@ fn nobody_moves_into_a_worktree_where_somebody_else_has_a_claim() {
 #[test]
 fn a_run_that_goes_on_from_somebody_elses_worktree_stays_where_it_is() {
     for goes_on in ["a start", "a cleared conversation", "signing on by hand"] {
-        let b = bench();
+        let b = Bench::quick();
         let (main, tree) = (folder(&b, "main"), folder(&b, "tree"));
         let by_hand = goes_on == "signing on by hand";
         let a = match by_hand {
@@ -1482,7 +1472,7 @@ fn told(b: &Bench, crew: i64, tree: &Path) -> String {
 #[test]
 fn another_run_is_told_that_files_count() {
     for hooks in [false, true] {
-        let b = bench();
+        let b = Bench::quick();
         let tree = folder(&b, "tree");
         let agent = match hooks {
             true => with_hooks(&b, "agent-a", &tree),

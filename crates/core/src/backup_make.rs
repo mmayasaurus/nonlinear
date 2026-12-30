@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -15,9 +15,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use crate::backup_files::copy_files;
 use crate::backup_keep::{PARTIAL, name_of, take_away_partial, take_away_unfinished};
 use crate::disk::wait_for_the_disk;
-use crate::files::{StoredFile, files_in_use, look, remove_unfinished, write_failed};
+use crate::files::{PutBackWhy, StoredFile, files_in_use, look, remove_unfinished, write_failed};
 use crate::guarded;
-use crate::store::rename_in;
+use crate::store::{BeforePause, rename_in};
 use crate::{CoreError, Ms, Snapshot};
 
 pub(crate) const DATABASE: &str = "nonlinear.db";
@@ -26,15 +26,26 @@ pub(crate) const DATABASE: &str = "nonlinear.db";
 pub(crate) struct Order<'a> {
     /// The backup folder it goes in.
     pub top: &'a Path,
+    /// Only the first copy looks at the live files.
+    pub live: Option<&'a Path>,
+    /// Whether the folder with the live files can be looked into. If not, all of them seem to
+    /// be missing, and that says nothing about any one of them.
+    pub is_usable: bool,
     pub now: Ms,
     /// The version its database has to have.
     pub version: i64,
     /// Brings the attachment with a hash into the backup folder's files. Says no
     /// if it can't be had.
     pub fetch: &'a dyn Fn(&str) -> Result<bool, CoreError>,
+    /// Forget a download check as soon as damage is found, even if this backup stops.
+    pub forget: &'a dyn Fn(&str),
     /// The hashes of those that were bad before.
     pub doubted: &'a BTreeSet<String>,
-    /// Asked right before it counts. If this refuses, it never does.
+    /// When each of the 256 hash-prefix parts was last read whole for this folder.
+    pub read_parts: &'a [Option<Ms>; 256],
+    /// Whether this backup still has time budget left to read more periodic parts.
+    pub within_budget: &'a dyn Fn() -> bool,
+    /// Asked before writing, including right before the snapshot gets its name.
     pub may_count: &'a dyn Fn() -> Result<(), CoreError>,
 }
 
@@ -44,6 +55,16 @@ pub(crate) struct Made {
     pub version: i64,
     /// The hashes of the attachments that couldn't be copied.
     pub missing: BTreeSet<String>,
+    /// Live files to look for once the backup counts.
+    pub mend: BTreeSet<String>,
+    /// Why live files couldn't be put back, if any failed.
+    pub mend_why: Option<PutBackWhy>,
+    /// Whether the folder with the live files could be looked into.
+    pub is_usable: bool,
+    /// Which of the 256 hash-prefix parts were read whole in this backup.
+    pub read_parts: Vec<u8>,
+    /// Which doubted hashes this backup checked.
+    pub checked_doubted: BTreeSet<String>,
 }
 
 /// Makes a snapshot. `write` fills a new, empty file with the database, and
@@ -55,65 +76,85 @@ pub(crate) fn make(
     order: &Order,
     write: impl FnOnce(&Path) -> Result<(), CoreError>,
     written: &dyn Fn(&Path),
+    may_clear: &dyn Fn() -> bool,
 ) -> Result<Made, CoreError> {
     let top = order.top;
     // What a crash left.
-    take_away_unfinished(top);
-    remove_unfinished(top);
+    let keep_going = || (order.may_count)().is_ok();
+    (order.may_count)()?;
+    take_away_unfinished(top, &keep_going);
+    remove_unfinished(top, &keep_going);
 
     let at = order.now.div_euclid(1000).saturating_mul(1000);
-    let (dir, partial) = free_place(top, at)?;
+    let (dir, partial) = free_place(top, at, order.may_count)?;
     // Never with the folders above it. If those are gone, a disk isn't
     // connected, and it must not turn into a folder on this one.
+    (order.may_count)()?;
     DirBuilder::new()
         .mode(0o700)
         .create(&partial)
         .map_err(|error| write_failed(top, error))?;
-    let made = fill(order, &partial, write, written).and_then(|made| {
+    let mut mend = BTreeSet::new();
+    let made = fill(order, &partial, write, written, &mut mend).and_then(|made| {
         (order.may_count)()?;
         rename_in(top, &partial, &dir).map_err(|error| write_failed(top, error))?;
         Ok(made)
     });
-    if made.is_err() {
-        // What can't be removed now goes when the next backup starts.
-        let _ = take_away_partial(&partial);
+    if made.is_err() && may_clear() {
+        // Losing the log rules out a backup, but the unfinished copy is still ours.
+        let _ = take_away_partial(&partial, may_clear);
     }
-    let (bytes, missing) = made?;
+    let (bytes, missing, read_parts) = made?;
     Ok(Made {
         snapshot: Snapshot { at, dir, bytes },
         version: order.version,
         missing,
+        mend,
+        mend_why: None,
+        is_usable: order.is_usable,
+        read_parts,
+        checked_doubted: order.doubted.clone(),
     })
 }
 
 /// Everything but the name: the database, its check, and the attachments. Gives
-/// back the database's size, and the attachments that couldn't be copied.
+/// back the database's size, the attachments that couldn't be copied, and the
+/// hash-prefix parts read whole.
 fn fill(
     order: &Order,
     partial: &Path,
     write: impl FnOnce(&Path) -> Result<(), CoreError>,
     written: &dyn Fn(&Path),
-) -> Result<(u64, BTreeSet<String>), CoreError> {
+    mend: &mut BTreeSet<String>,
+) -> Result<(u64, BTreeSet<String>, Vec<u8>), CoreError> {
     let failed = |error| write_failed(order.top, error);
     let db = partial.join(DATABASE);
+    (order.may_count)()?;
     new_file(&db).map_err(failed)?;
+    (order.may_count)()?;
     write(&db)?;
     written(partial);
+    (order.may_count)()?;
     let copy = Checked::open(&db)
         .filter(|copy| copy.version == order.version)
         .ok_or_else(damaged)?;
-    let missing = copy_files(copy.files().map_err(|_| damaged())?, order)?;
+    let (missing, read_parts) = copy_files(copy.files().map_err(|_| damaged())?, order, mend)?;
     File::open(partial)
         .and_then(|folder| wait_for_the_disk(&folder))
         .map_err(failed)?;
-    Ok((fs::metadata(&db).map_err(failed)?.len(), missing))
+    Ok((
+        fs::metadata(&db).map_err(failed)?.len(),
+        missing,
+        read_parts,
+    ))
 }
 
 /// The first name for this time that nothing has, neither a snapshot nor one
 /// that isn't finished, and the name to use until it is.
-fn free_place(top: &Path, at: Ms) -> Result<(PathBuf, PathBuf), CoreError> {
+fn free_place(top: &Path, at: Ms, check: BeforePause<'_>) -> Result<(PathBuf, PathBuf), CoreError> {
     let mut number = 1;
     loop {
+        check()?;
         let name = name_of(at, number)?;
         let dir = top.join(&name);
         let partial = top.join(format!("{name}{PARTIAL}"));
@@ -154,13 +195,23 @@ pub(crate) fn new_file(path: &Path) -> io::Result<File> {
 
 /// Fills a new, empty file with what is in another, and waits until it is on the
 /// disk. `dir` is the folder to name if that fails.
-pub(crate) fn copy_file(from: &Path, to: &Path, dir: &Path) -> Result<(), CoreError> {
-    let copy = || {
-        let mut to = File::options().write(true).open(to)?;
-        io::copy(&mut File::open(from)?, &mut to)?;
-        wait_for_the_disk(&to)
-    };
-    copy().map_err(|error| write_failed(dir, error))
+pub(crate) fn copy_file(
+    from: &Path,
+    to: &Path,
+    dir: &Path,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    let failed = |error| write_failed(dir, error);
+    let mut to = File::options().write(true).open(to).map_err(failed)?;
+    let mut from = File::open(from).map_err(failed)?;
+    // A write can wait for the disk long after the store has let go.
+    loop {
+        check()?;
+        if io::copy(&mut (&mut from).take(1024 * 1024), &mut to).map_err(failed)? == 0 {
+            break;
+        }
+    }
+    wait_for_the_disk(&to).map_err(failed)
 }
 
 /// A copy of the database that passed its check. Looking at it changes neither
@@ -198,7 +249,7 @@ impl Checked {
         crate::shape::is_as_made(&self.conn, version, crate::store::MIGRATIONS)
     }
 
-    /// Every version of every attachment, in the trash or not.
+    /// Every file that this copy needs, in the trash or not.
     pub(crate) fn files(&self) -> rusqlite::Result<Vec<StoredFile>> {
         files_in_use(&self.conn)
     }

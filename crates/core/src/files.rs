@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 use nonlinear_wire::{MAX_FILE, is_hidden, name_key};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tempfile::{Builder, NamedTempFile};
@@ -19,7 +20,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
-use crate::issues::{find_issue, issue_name, one_line, touch};
+use crate::issues::{Found, find_issue, issue_name, one_line, touch};
+use crate::prefs::files_in_drafts;
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
 use crate::store::{BeforePause, sync_folder};
@@ -31,6 +33,100 @@ const NAME_LIMIT: usize = 255;
 const PIECE: usize = 64 * 1024;
 /// How the name of a copy starts until it is whole.
 const UNFINISHED: &str = "save-";
+/// Folder inside `files/` where replaced damaged files are kept.
+const DAMAGED_FOLDER: &str = "damaged";
+
+/// Where a kept file is on disk, along with the hash of what is actually in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobAt {
+    pub path: PathBuf,
+    pub sha: String,
+    pub damaged: bool,
+}
+
+/// What happened when a backup tried to put a live file back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PutBack {
+    /// Somebody else put it back while the backup was waiting.
+    Whole,
+    /// The live database no longer names this file (e.g. removed for good).
+    Unneeded,
+    /// Replaced a damaged live file after setting it aside in `files/damaged`.
+    Replaced,
+    /// Restored a missing live file.
+    Restored,
+}
+
+/// Why a live file couldn't be put back from a backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PutBackWhy {
+    Link,
+    NotAFolder,
+    NotAFile,
+    DiskFull,
+    SecondUnavailable,
+    FirstUnavailable,
+    Note,
+    CantWrite,
+    Stopped,
+}
+
+impl PutBackWhy {
+    pub(crate) fn from_core_error(error: &CoreError) -> PutBackWhy {
+        match error {
+            CoreError::Stopping | CoreError::GoingBack => PutBackWhy::Stopped,
+            CoreError::Invalid(message) if message.contains("is a link") => PutBackWhy::Link,
+            CoreError::Invalid(message) if message.contains("isn't a folder") => {
+                PutBackWhy::NotAFolder
+            }
+            CoreError::Internal(message) if message == crate::error::DISK_FULL => {
+                PutBackWhy::DiskFull
+            }
+            _ => PutBackWhy::CantWrite,
+        }
+    }
+
+    fn from_io(error: &io::Error) -> PutBackWhy {
+        match error.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => PutBackWhy::DiskFull,
+            _ => PutBackWhy::CantWrite,
+        }
+    }
+
+    pub(crate) fn advice(self) -> &'static str {
+        match self {
+            PutBackWhy::Link => {
+                "Keep the backup. Something in \"files\" is a link, and Nonlinear doesn't replace \
+                 or follow links. Move the real folder or file back into place, then back up again."
+            }
+            PutBackWhy::NotAFolder => {
+                "Keep the backup. A folder inside \"files\" isn't a folder. Move what is in its \
+                 place somewhere else, then back up again."
+            }
+            PutBackWhy::NotAFile => {
+                "Keep the backup. Something that isn't an ordinary file is in \"files\" where an \
+                 attached file belongs. Move it out of the way, then back up again."
+            }
+            PutBackWhy::DiskFull => {
+                "Keep the backup. Free up some space on the disk, then back up again."
+            }
+            PutBackWhy::SecondUnavailable => {
+                "Keep the backup. Connect the disk with your second backups, then back up again."
+            }
+            PutBackWhy::FirstUnavailable => {
+                "Keep the backup. Check that you're allowed to read the folder \"backups\", then \
+                 back up again."
+            }
+            PutBackWhy::Note => {
+                "Keep the backup. Nonlinear couldn't save a note in the database. Check that \
+                 there's room on the disk, then back up again."
+            }
+            PutBackWhy::CantWrite | PutBackWhy::Stopped => {
+                crate::backup_notices::NOT_PUT_BACK.advice
+            }
+        }
+    }
+}
 
 impl Store {
     /// Keeps a copy of what `from` gives, and gives back its hash and size. The
@@ -87,18 +183,53 @@ impl Store {
         sha: &str,
         from: Option<&str>,
     ) -> Result<Attached, CoreError> {
+        let named = file_name(name);
+        self.attach_as(
+            ctx,
+            &(issue, name, sha, from),
+            (issue, sha, from),
+            |tx, on| under_name(tx, on.id, named?),
+        )
+    }
+
+    /// The same as the newest version of one file, by its number: another one on the issue can
+    /// have the same name. If that file is in the trash or gone, this is refused, and nothing
+    /// new comes of it.
+    pub fn attach_to(
+        &self,
+        ctx: &Ctx,
+        issue: &str,
+        file: i64,
+        sha: &str,
+        from: Option<&str>,
+    ) -> Result<Attached, CoreError> {
+        self.attach_as(
+            ctx,
+            &(issue, file, sha, from),
+            (issue, sha, from),
+            |tx, on| by_number(tx, on, file),
+        )
+    }
+
+    /// `asked` is all that was asked for, by which a repeated request is known. `under` finds
+    /// where it goes.
+    fn attach_as(
+        &self,
+        ctx: &Ctx,
+        asked: &impl Serialize,
+        (issue, sha, from): (&str, &str, Option<&str>),
+        under: impl FnOnce(&Tx, &Found) -> Result<Under, CoreError>,
+    ) -> Result<Attached, CoreError> {
         may_attach(ctx)?;
         let fits = at_most_if_any(PATH, from, "The path of a file", "Move it somewhere else.");
         // Before the change, which makes everyone else wait.
         let checked = self.checked(sha);
-        let named = file_name(name);
-        let input = (issue, name, sha, from);
-        let attached = self.write_naming(ctx, "attach", &input, &[sha], |tx| {
+        let attached = self.write_naming(ctx, "attach", asked, &[sha], |tx| {
             fits?;
             let issue = find_to_change(tx, issue)?;
-            let name = named?;
+            let under = under(tx, &issue)?;
             let saved = whole(tx.conn, self.dir(), sha, checked)?;
-            add_version(tx, self.dir(), issue.id, &name, &saved, from)
+            add_version(tx, self.dir(), issue.id, under, &saved, from)
         })?;
         // Whoever attaches the newest version once more changes nothing, but has sent it again. It
         // is attached whatever comes of this. A note that stays goes a day later.
@@ -134,9 +265,11 @@ impl Store {
         if self.read(|conn| recorded(conn, &saved))? {
             return Ok(None);
         }
-        let file = File::open(&saved.path).map_err(|_| cant_look(self.dir()))?;
-        let (sha, size) = copy_and_hash(self.dir(), file, &mut io::sink(), u64::MAX)?;
-        Ok((sha == saved.sha).then_some(size))
+        let checked = saved.checked_size(self.dir())?;
+        if checked.is_none() {
+            self.note_doubted(&saved.sha);
+        }
+        Ok(checked)
     }
 
     /// The hash of every file that is attached somewhere, with each name that it has there.
@@ -238,7 +371,73 @@ impl Store {
 
     /// Where the saved file with this hash is.
     pub fn blob_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
-        Ok(saved(self.dir(), sha)?.path)
+        self.blob_for(Actor::System, sha, false)
+            .map(|blob| blob.path)
+    }
+
+    /// Where the saved file with this hash is, for this caller. A damaged file is noted so the
+    /// next backup reads it whole; the owner may ask for it `as_it_is`, while agents only hear
+    /// that it is damaged.
+    pub fn blob_for(&self, actor: Actor, sha: &str, as_it_is: bool) -> Result<BlobAt, CoreError> {
+        match saved(self.dir(), sha) {
+            Ok(saved) => {
+                let seen = stamp(&saved.found);
+                let known = self.checked_downloads().get(&saved.sha) == Some(&seen);
+                let actual = if known {
+                    saved.sha.clone()
+                } else {
+                    let (actual, _) = saved.actual_sha(self.dir())?;
+                    // Don't remember a check against a name that changed during the read.
+                    if actual == saved.sha
+                        && look(self.dir(), &saved.path)?.is_some_and(|now| stamp(&now) == seen)
+                    {
+                        self.checked_downloads().insert(saved.sha.clone(), seen);
+                    }
+                    actual
+                };
+                if actual == saved.sha {
+                    return Ok(BlobAt {
+                        path: saved.path,
+                        sha: actual,
+                        damaged: false,
+                    });
+                }
+                self.note_doubted(&saved.sha);
+                if actor == Actor::Owner && as_it_is {
+                    Ok(BlobAt {
+                        path: saved.path,
+                        sha: actual,
+                        damaged: true,
+                    })
+                } else if actor == Actor::Owner {
+                    Err(CoreError::DamagedFile(
+                        "This file is damaged. The next backup will look for a good copy. \
+                         Until then the damaged one stays as it is."
+                            .into(),
+                    ))
+                } else {
+                    Err(CoreError::Invalid(
+                        "This file is damaged. The next backup will look for a good copy. \
+                         Tell the owner if the file is still damaged then."
+                            .into(),
+                    ))
+                }
+            }
+            Err(CoreError::NotFound(_))
+                if self
+                    .read(|conn| Ok(crate::sent::is_named(conn, &sha.to_ascii_lowercase())?))? =>
+            {
+                let message = if actor == Actor::Owner {
+                    "This file is missing from the data folder. The next backup will look for a \
+                     good copy."
+                } else {
+                    "This file is missing from the data folder. The next backup will look for a \
+                     good copy. Tell the owner if the file is still missing then."
+                };
+                Err(CoreError::NotFound(message.into()))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -278,7 +477,8 @@ impl Brought {
         let name = self.name?;
         let saved = whole(tx.conn, &self.dir, &self.sha, self.checked)?;
         // It was sent by itself, from nowhere that the history would have to name.
-        add_version(tx, &self.dir, issue, &name, &saved, None).map(drop)
+        let under = under_name(tx, issue, name)?;
+        add_version(tx, &self.dir, issue, under, &saved, None).map(drop)
     }
 }
 
@@ -294,12 +494,35 @@ fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     ctx.actor.author().map(drop)
 }
 
+/// Size, time of the last write and file number on this disk.
+pub(crate) type Stamp = (u64, i64, u64);
+
+fn stamp(found: &Metadata) -> Stamp {
+    (found.len(), written(found), found.ino())
+}
+
 /// A file that is kept.
 struct Saved {
     /// In lowercase, as it is stored.
     sha: String,
-    size: u64,
+    found: Metadata,
     path: PathBuf,
+}
+
+impl Saved {
+    fn actual_sha(&self, dir: &Path) -> Result<(String, u64), CoreError> {
+        let file = File::open(&self.path).map_err(|_| cant_look(dir))?;
+        copy_and_hash(dir, file, &mut io::sink(), u64::MAX, &|| Ok(()))
+    }
+
+    fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
+        let (sha, size) = self.actual_sha(dir)?;
+        Ok((sha == self.sha).then_some(size))
+    }
+
+    fn is_whole(&self, dir: &Path) -> bool {
+        self.checked_size(dir).is_ok_and(|size| size.is_some())
+    }
 }
 
 /// Where the file with a hash belongs: in a folder for its first two characters,
@@ -336,11 +559,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
         real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
-        Some(found) if found.is_file() => Ok(Saved {
-            sha,
-            size: found.len(),
-            path,
-        }),
+        Some(found) if found.is_file() => Ok(Saved { sha, found, path }),
         _ => Err(missing_file()),
     }
 }
@@ -355,7 +574,7 @@ fn whole(
 ) -> Result<Saved, CoreError> {
     let saved = saved(dir, sha)?;
     // What is written down about a file is never edited, so a wrong size would stay for good.
-    if !recorded(conn, &saved)? && checked? != Some(saved.size) {
+    if !recorded(conn, &saved)? && checked? != Some(saved.found.len()) {
         return Err(CoreError::Invalid(
             "The stored file with that hash is damaged: what is in it no longer \
              matches the hash. Save the file again, then attach it."
@@ -374,7 +593,7 @@ pub(crate) fn whole_file(
     checked: Result<Option<u64>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
     let saved = whole(conn, dir, sha, checked)?;
-    Ok((saved.sha, saved.size))
+    Ok((saved.sha, saved.found.len()))
 }
 
 /// What is at a path, without following a link there. Nothing if nothing is.
@@ -433,7 +652,7 @@ fn save(
     naming: &Mutex<()>,
     note: impl FnOnce(&str, i64) -> Result<Option<SystemTime>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
-    let (copy, sha, size) = unfinished(dir, from, limit)?;
+    let (copy, sha, size) = unfinished(dir, from, limit, &|| Ok(()))?;
     // A crash in an earlier one left nothing in here to be wrong.
     let _one_at_a_time = naming.lock().unwrap_or_else(PoisonError::into_inner);
     is_later_than_the_one_there(copy.path(), dir, &sha)?;
@@ -441,7 +660,7 @@ fn save(
     if let Some(time) = note(&sha, written(&found.map_err(|e| write_failed(dir, e))?))? {
         set_time(copy.path(), time).map_err(|e| write_failed(dir, e))?;
     }
-    finish(dir, copy, &sha)?;
+    finish(dir, copy, &sha, &|| Ok(()))?;
     Ok((sha, size))
 }
 
@@ -450,18 +669,287 @@ fn save(
 /// comes from. If the folder there can't be looked into, or is a link, that goes
 /// for all of its files.
 pub(crate) fn copy_kept(from: &Path, to: &Path, sha: &str) -> Result<bool, CoreError> {
-    let Ok(source) = saved(from, sha) else {
+    copy_kept_while(from, to, sha, &|| Ok(()))
+}
+
+pub(crate) fn copy_kept_while(
+    from: &Path,
+    to: &Path,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<bool, CoreError> {
+    let Some(copy) = checked_copy(from, to, sha, check)? else {
         return Ok(false);
+    };
+    finish(to, copy, &sha.to_ascii_lowercase(), check)?;
+    Ok(true)
+}
+
+/// A replacement is checked before anything happens to the old file.
+pub(crate) fn checked_copy(
+    from: &Path,
+    to: &Path,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<Option<NamedTempFile>, CoreError> {
+    let Ok(source) = saved(from, sha) else {
+        return Ok(None);
     };
     let Ok(file) = File::open(&source.path) else {
-        return Ok(false);
+        return Ok(None);
     };
-    let (copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX)?;
+    let (mut copy, found, _) = unfinished(to, UntilTrouble(file), u64::MAX, check)?;
     if found != source.sha {
-        return Ok(false);
+        still_ours(&mut copy, check)?;
+        return Ok(None);
     }
-    finish(to, copy, &found)?;
-    Ok(true)
+    Ok(Some(copy))
+}
+
+impl Store {
+    /// Keep a damaged file under another name before the good copy takes its place.
+    /// If that cannot be done, leave it where it is. Never follow or replace a link,
+    /// and never bring back a file the live database no longer names.
+    pub(crate) fn put_file_back(
+        &self,
+        copy: NamedTempFile,
+        sha: &str,
+        seen: Option<Stamp>,
+    ) -> Result<PutBack, PutBackWhy> {
+        let dir = self.dir();
+        let sha = sha.to_ascii_lowercase();
+        let sha = sha.as_str();
+        let mut waiting = Some(copy);
+        let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        // A second upload may have replaced it since the check. Nobody can send
+        // another now, and the writer stays free while we read the changed file.
+        let whole = self.may_go_on()
+            && !self.is_going_back()
+            && saved(dir, sha)
+                .is_ok_and(|file| Some(stamp(&file.found)) != seen && file.is_whole(dir));
+        let outcome = self.while_nobody_writes(|conn| {
+            if !self.may_go_on() || self.is_going_back() {
+                return Ok(Err(PutBackWhy::Stopped));
+            }
+            if !crate::sent::is_named(conn, sha)? {
+                return Ok(Ok(PutBack::Unneeded));
+            }
+            if whole {
+                return Ok(Ok(PutBack::Whole));
+            }
+            let (folder, path) = place(dir, sha);
+            if let Err(error) = make_folder(dir, &folder) {
+                return Ok(Err(PutBackWhy::from_core_error(&error)));
+            }
+            let old = match look(dir, &path) {
+                Ok(old) => old,
+                Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
+            };
+            let mut set_aside = None;
+            if let Some(found) = &old {
+                if found.is_symlink() {
+                    return Ok(Err(PutBackWhy::Link));
+                }
+                if !found.is_file() {
+                    return Ok(Err(PutBackWhy::NotAFile));
+                }
+                let aside = dir.join("files").join(DAMAGED_FOLDER);
+                if let Err(error) = make_folder(dir, &aside) {
+                    return Ok(Err(PutBackWhy::from_core_error(&error)));
+                }
+                let ending = match crate::backup_make::random_ending() {
+                    Ok(ending) => ending,
+                    Err(error) => return Ok(Err(PutBackWhy::from_core_error(&error))),
+                };
+                let dest = aside.join(format!("{sha}-{ending}"));
+                match set_aside_with(dir, &path, &aside, &dest, |from, to| {
+                    fs::hard_link(from, to)
+                }) {
+                    Ok(_) => set_aside = Some((aside, dest)),
+                    Err(why) => return Ok(Err(why)),
+                }
+            }
+            if let Some(copy) = waiting.take()
+                && let Err(error) = finish(dir, copy, sha, &|| self.still_in_place())
+            {
+                if let Some((aside, dest)) = set_aside
+                    && self.may_go_on()
+                {
+                    back_from_aside(&path, &dest);
+                    let _ = sync_folder(&folder);
+                    let _ = sync_folder(&aside);
+                }
+                return Ok(Err(PutBackWhy::from_core_error(&error)));
+            }
+            Ok(Ok(if old.is_some() {
+                PutBack::Replaced
+            } else {
+                PutBack::Restored
+            }))
+        });
+        // Either lock could have kept us waiting until the folder changed hands.
+        if let Some(mut copy) = waiting {
+            copy.disable_cleanup(!self.may_go_on());
+        }
+        match outcome {
+            Ok(result) => result,
+            Err(error) => Err(PutBackWhy::from_core_error(&error)),
+        }
+    }
+}
+
+/// Takes back that a damaged file was set aside, because the good one didn't get its name.
+/// Otherwise each backup would leave one more copy. If the good one has the name after all, and
+/// only what came after that went wrong, the old copy is the last one and stays.
+fn back_from_aside(path: &Path, dest: &Path) {
+    let found = |path: &Path| fs::symlink_metadata(path).map(|found| (found.dev(), found.ino()));
+    match (found(path), found(dest)) {
+        // Two names of one file.
+        (Ok(here), Ok(there)) if here == there => {
+            let _ = fs::remove_file(dest);
+        }
+        (Err(error), Ok(_)) if error.kind() == ErrorKind::NotFound => {
+            let _ = fs::rename(dest, path);
+        }
+        _ => {}
+    }
+}
+
+/// Moves or links a damaged file into `files/damaged`. Uses a hard link where supported so the
+/// old file stays in place until the new one replaces it atomically, and falls back to renaming
+/// on disks without hard links (such as ExFAT). Returns `true` if it renamed.
+fn set_aside_with(
+    dir: &Path,
+    path: &Path,
+    aside: &Path,
+    dest: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<bool, PutBackWhy> {
+    let failed = |error: io::Error| PutBackWhy::from_io(&error);
+    let renamed = match link(path, dest) {
+        Ok(()) => false,
+        Err(error) if error.kind() == ErrorKind::Unsupported => {
+            if look(dir, dest)
+                .map_err(|error| PutBackWhy::from_core_error(&error))?
+                .is_some()
+            {
+                return Err(PutBackWhy::CantWrite);
+            }
+            fs::rename(path, dest).map_err(failed)?;
+            true
+        }
+        Err(error) => return Err(failed(error)),
+    };
+    let sync = || {
+        if renamed && let Some(parent) = path.parent() {
+            sync_folder(parent)?;
+        }
+        sync_folder(aside)?;
+        sync_folder(&dir.join("files"))
+    };
+    if let Err(error) = sync() {
+        back_from_aside(path, dest);
+        return Err(failed(error));
+    }
+    Ok(renamed)
+}
+
+/// The hash in the name of an old copy in `files/damaged`, if it is one.
+fn damaged_name(name: &std::ffi::OsStr) -> Option<&str> {
+    let (sha, ending) = name.to_str()?.split_once('-')?;
+    let is_hex = |text: &str| text.bytes().all(|b| b.is_ascii_hexdigit());
+    (sha.len() == 64 && is_hex(sha) && ending.len() == 8 && is_hex(ending)).then_some(sha)
+}
+
+/// The hashes of all that `files/damaged` holds old copies of. Fails if the folder is a link or
+/// can't be read, so emptying never reports finished while a copy may remain.
+pub(crate) fn damaged_copies(dir: &Path) -> Result<BTreeSet<String>, CoreError> {
+    let files = dir.join("files");
+    let aside = files.join(DAMAGED_FOLDER);
+    for folder in [&files, &aside] {
+        let Some(found) = look(dir, folder)? else {
+            return Ok(BTreeSet::new());
+        };
+        real_folder(dir, folder, &found)?;
+    }
+    let mut all = BTreeSet::new();
+    for entry in fs::read_dir(&aside).map_err(|_| cant_look(dir))? {
+        let entry = entry.map_err(|_| cant_look(dir))?;
+        if entry.file_type().map_err(|_| cant_look(dir))?.is_file()
+            && let Some(sha) = damaged_name(&entry.file_name())
+        {
+            all.insert(sha.to_owned());
+        }
+    }
+    Ok(all)
+}
+
+/// Whether the folder of the attached files can be looked into. One that isn't there at all is
+/// made again, so nothing is wrong with that.
+pub(crate) fn can_be_looked_into(dir: &Path) -> bool {
+    let files = dir.join("files");
+    match look(dir, &files) {
+        Ok(None) => true,
+        Ok(Some(found)) => real_folder(dir, &files, &found).is_ok() && fs::read_dir(&files).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// Takes away the set-aside copies in `files/damaged` for these hashes, and only those.
+/// Only for while nobody writes.
+pub(crate) fn take_away_damaged<'a>(
+    store: &Store,
+    shas: impl Iterator<Item = &'a str>,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
+    let shas: BTreeSet<String> = shas.map(str::to_ascii_lowercase).collect();
+    if shas.is_empty() {
+        return Ok(());
+    }
+    let dir = store.dir();
+    let failed = |error| write_failed(dir, error);
+    let files = dir.join("files");
+    let aside = files.join(DAMAGED_FOLDER);
+    for folder in [&files, &aside] {
+        let Some(found) = look(dir, folder)? else {
+            return Ok(());
+        };
+        real_folder(dir, folder, &found)?;
+    }
+    let entries = fs::read_dir(&aside).map_err(|_| cant_look(dir))?;
+    let mut removed = false;
+    let mut done = Ok(());
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                done = done.and(Err(cant_look(dir)));
+                continue;
+            }
+        };
+        if !store.is_in_place() {
+            break;
+        }
+        let name = entry.file_name();
+        let matches = damaged_name(&name).is_some_and(|sha| shas.contains(sha));
+        if matches && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            if let Err(why) = check() {
+                done = done.and(Err(why));
+                break;
+            }
+            match fs::remove_file(entry.path()) {
+                Ok(()) => {
+                    removed = true;
+                    crate::backup_let_go::take_the_macs_own(&entry.path(), &|| store.may_go_on());
+                }
+                Err(error) => done = done.and(Err(failed(error))),
+            }
+        }
+    }
+    if removed {
+        done = done.and(sync_folder(&aside).map_err(failed));
+    }
+    done
 }
 
 /// Where the files in a folder have the one with this hash, if they do. No link
@@ -471,21 +959,25 @@ pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
 }
 
 /// Whether the files in a folder have one with this hash, of the size it should
-/// be. Reading all of them each time would take too long.
-pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
-    saved(dir, sha).is_ok_and(|saved| saved.size == size)
+/// be, if that is known. Reading all of them each time would take too long.
+pub(crate) fn is_kept(dir: &Path, sha: &str, size: Option<u64>) -> bool {
+    saved(dir, sha).is_ok_and(|saved| size.is_none_or(|size| saved.found.len() == size))
 }
 
 /// Whether the files in a folder have one with this hash, and what is in it still
 /// fits. Reads all of it.
 pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
-    let Some(saved) = saved(dir, sha).ok() else {
-        return false;
-    };
-    File::open(&saved.path)
-        .ok()
-        .and_then(|file| copy_and_hash(dir, file, &mut io::sink(), u64::MAX).ok())
-        .is_some_and(|(found, _)| found == saved.sha)
+    check_kept(dir, sha).is_ok()
+}
+
+/// On a failed check, remember which file we looked at, if there was one.
+pub(crate) fn check_kept(dir: &Path, sha: &str) -> Result<(), Option<Stamp>> {
+    let file = saved(dir, sha).map_err(|_| None)?;
+    if file.is_whole(dir) {
+        Ok(())
+    } else {
+        Err(Some(stamp(&file.found)))
+    }
 }
 
 /// Ends where reading fails. The hash then shows that not all of it came, and
@@ -507,37 +999,80 @@ fn unfinished(
     dir: &Path,
     from: impl Read,
     limit: u64,
+    check: BeforePause<'_>,
 ) -> Result<(NamedTempFile, String, u64), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let tmp = files.join("tmp");
+    check()?;
     make_folder(dir, &files)?;
+    check()?;
     make_folder(dir, &tmp)?;
+    check()?;
     let mut copy = Builder::new()
         .prefix(UNFINISHED)
         .tempfile_in(&tmp)
         .map_err(failed)?;
+    still_ours(&mut copy, check)?;
     // Set here because the umask has a say in what a new file gets.
-    copy.as_file()
-        .set_permissions(Permissions::from_mode(0o600))
-        .map_err(failed)?;
-    let (sha, size) = copy_and_hash(dir, from, copy.as_file_mut(), limit)?;
-    wait_for_the_disk(copy.as_file()).map_err(failed)?;
+    let permissions = copy
+        .as_file()
+        .set_permissions(Permissions::from_mode(0o600));
+    still_ours(&mut copy, check)?;
+    permissions.map_err(failed)?;
+    let copied = copy_and_hash(dir, from, copy.as_file_mut(), limit, check);
+    still_ours(&mut copy, check)?;
+    let (sha, size) = copied?;
+    let waited = wait_for_the_disk(copy.as_file());
+    still_ours(&mut copy, check)?;
+    waited.map_err(failed)?;
     Ok((copy, sha, size))
 }
 
+/// The next backup clears unfinished files. Dropping this one by name could
+/// remove a file in another folder now.
+pub(crate) fn still_ours<E>(
+    copy: &mut NamedTempFile,
+    check: &dyn Fn() -> Result<(), E>,
+) -> Result<(), E> {
+    let result = check();
+    copy.disable_cleanup(result.is_err());
+    result
+}
+
+/// A failed rename gives the temporary file back, possibly after a long wait.
+pub(crate) fn persist_while(
+    copy: NamedTempFile,
+    path: &Path,
+    keep_going: &dyn Fn() -> bool,
+) -> io::Result<()> {
+    copy.persist(path).map(|_| ()).map_err(|mut error| {
+        error.file.disable_cleanup(!keep_going());
+        error.error
+    })
+}
+
 /// Gives a copy the name that its hash makes.
-fn finish(dir: &Path, copy: NamedTempFile, sha: &str) -> Result<(), CoreError> {
+fn finish(
+    dir: &Path,
+    mut copy: NamedTempFile,
+    sha: &str,
+    check: BeforePause<'_>,
+) -> Result<(), CoreError> {
     let failed = |error| write_failed(dir, error);
     let files = dir.join("files");
     let (folder, path) = place(dir, sha);
-    make_folder(dir, &folder)?;
+    still_ours(&mut copy, check)?;
+    let made = make_folder(dir, &folder);
+    still_ours(&mut copy, check)?;
+    made?;
     // Also over a file that is there already: by its hash the content is the
     // same, so this heals one that was damaged or had its mode changed.
-    copy.persist(&path).map_err(|error| failed(error.error))?;
+    persist_while(copy, &path, &|| check().is_ok()).map_err(failed)?;
     // A new name is only safe from a power cut once its folder is synced, and
     // so is each folder above that may be new.
     for folder in [folder.as_path(), &files, dir] {
+        check()?;
         File::open(folder)
             .and_then(|folder| wait_for_the_disk(&folder))
             .map_err(failed)?;
@@ -551,6 +1086,7 @@ fn copy_and_hash(
     from: impl Read,
     to: &mut impl Write,
     limit: u64,
+    check: BeforePause<'_>,
 ) -> Result<(String, u64), CoreError> {
     let mut from = from.take(limit.saturating_add(1));
     let mut piece = vec![0; PIECE];
@@ -576,6 +1112,7 @@ fn copy_and_hash(
             )));
         }
         hash.update(&piece[..read]);
+        check()?;
         to.write_all(&piece[..read])
             .map_err(|error| write_failed(dir, error))?;
     }
@@ -623,11 +1160,11 @@ pub(crate) fn opened_after_clearing<T>(
     mut open: impl FnMut() -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
     let mut opened = open();
-    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir) {
+    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir, &|| true) {
         opened = open();
     }
     let opened = opened?;
-    remove_unfinished(dir);
+    remove_unfinished(dir, &|| true);
     Ok(opened)
 }
 
@@ -636,22 +1173,31 @@ pub(crate) fn opened_after_clearing<T>(
 /// lock, and in a backup folder while a backup starts, because one runs at a
 /// time. What can't be removed stays: a save into a folder that is closed says
 /// so itself. Says whether anything was removed.
-pub(crate) fn remove_unfinished(dir: &Path) -> bool {
+pub(crate) fn remove_unfinished(dir: &Path, keep_going: &dyn Fn() -> bool) -> bool {
+    if !keep_going() {
+        return false;
+    }
     let files = dir.join("files");
     let tmp = files.join("tmp");
     // A link isn't followed.
     let real = |path: &Path| fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
-    real(&files) && real(&tmp) && remove_named(&tmp, UNFINISHED)
+    real(&files) && real(&tmp) && remove_named(&tmp, UNFINISHED, keep_going)
 }
 
 /// Removes the files in a folder whose names start like this. Says whether anything was
 /// removed.
-pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
+pub(crate) fn remove_named(folder: &Path, start: &str, keep_going: &dyn Fn() -> bool) -> bool {
+    if !keep_going() {
+        return false;
+    }
     let Ok(entries) = fs::read_dir(folder) else {
         return false;
     };
     let mut removed = false;
     for entry in entries.flatten() {
+        if !keep_going() {
+            break;
+        }
         let ours = entry
             .file_name()
             .as_encoded_bytes()
@@ -659,6 +1205,9 @@ pub(crate) fn remove_named(folder: &Path, start: &str) -> bool {
         // Says what the entry itself is, so a link isn't taken for a file.
         if ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
             // Nothing to do about a failure but to leave it.
+            if !keep_going() {
+                break;
+            }
             removed |= fs::remove_file(entry.path()).is_ok();
         }
     }
@@ -716,22 +1265,27 @@ pub(crate) fn take_away<'a>(
     done.and(paused)
 }
 
-/// What a kept file belongs to: an attachment, or a chat.
+/// What a kept file belongs to: an attachment, a chat, or a new issue that isn't filed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Of {
     Attachment(i64),
     Chat(i64),
+    Draft,
+    /// Something in a draft that looks like the hash of a file. If there is no such file,
+    /// nothing is missing: it was something else.
+    MaybeDraft,
 }
 
-/// One version of an attachment, or one file that went along in a chat, as a database has
-/// it.
+/// One version of an attachment, one file that went along in a chat, or one that a draft
+/// names, as a database has it.
 pub(crate) struct StoredFile {
     pub of: Of,
-    /// An attachment's name. For a file of a chat it is only which chat: its name is the
-    /// owner's own, and this one goes into notices.
+    /// An attachment's name. For a file of a chat it is only which chat, and for one of a draft
+    /// only that: its name is the owner's own, and this one goes into notices.
     pub name: String,
     pub sha: String,
-    pub size: u64,
+    /// Nothing if the database doesn't say it, as with a draft.
+    pub size: Option<u64>,
 }
 
 /// Each place a database can name a file it keeps. Backups need the rows. To decide
@@ -772,8 +1326,9 @@ pub(crate) fn file_tables(
     Ok(FILE_TABLES)
 }
 
-/// Every version of every attachment and every file of a chat, in the trash or not. A backup
-/// needs exactly these. For what may go there is `sent::needed`.
+/// Every version of every attachment and every file of a chat, in the trash or not, and every
+/// file that a draft names. A backup needs exactly these. For what may go there is
+/// `sent::needed`.
 pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile>> {
     let version = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let mut files = Vec::new();
@@ -803,12 +1358,23 @@ pub(crate) fn files_in_use(conn: &Connection) -> rusqlite::Result<Vec<StoredFile
                 name,
                 sha: row.get(1)?,
                 // No file has a size below nothing, so this fits none.
-                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX),
+                size: Some(u64::try_from(row.get::<_, i64>(2)?).unwrap_or(u64::MAX)),
             });
         }
     }
+    for (sha, is_file) in files_in_drafts(conn, "prefs")? {
+        files.push(StoredFile {
+            of: if is_file { Of::Draft } else { Of::MaybeDraft },
+            name: FILE_OF_A_DRAFT.into(),
+            sha,
+            size: None,
+        });
+    }
     Ok(files)
 }
+
+/// What a file that a draft names is called where others than the owner may read.
+pub(crate) const FILE_OF_A_DRAFT: &str = "a file in a draft";
 
 /// What a file that went along in a chat is called where others than the owner may read.
 pub(crate) fn file_of_chat(chat: i64) -> String {
@@ -837,6 +1403,41 @@ pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
     Ok(name)
 }
 
+/// Where a file goes that is attached.
+enum Under {
+    /// It becomes the newest version of this one, by its number and how it was first spelled.
+    File(i64, String),
+    /// It is the first one of this name.
+    New(String),
+}
+
+fn under_name(tx: &Tx, issue: i64, name: String) -> Result<Under, CoreError> {
+    let there = attachment_named(tx, issue, &name)?;
+    Ok(there.map_or(Under::New(name), |(id, first)| Under::File(id, first)))
+}
+
+fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
+    let found: Option<(String, bool, bool)> = tx
+        .conn
+        .query_row(
+            "SELECT name, trashed_at IS NOT NULL, emptied_at IS NOT NULL
+             FROM attachments WHERE id = ?1 AND issue_id = ?2",
+            [file, issue.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    Err(CoreError::NotFound(match found {
+        Some((name, false, false)) => return Ok(Under::File(file, name)),
+        Some((_, _, true)) => {
+            format!("File number {file} was removed for good, so it got no new version.")
+        }
+        Some(_) => format!(
+            "File number {file} is in the trash, so it got no new version. Put it back first."
+        ),
+        None => format!("There is no file number {file} on {}.", issue.name),
+    }))
+}
+
 /// The issue's attachment of this name, leaving out the trash: its number and
 /// how it was first spelled.
 fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, String)>, CoreError> {
@@ -857,7 +1458,7 @@ fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, Stri
 /// Whether this hash has been written down, and always with the size that the
 /// file has now.
 fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
-    let size = size_column(saved.size);
+    let size = size_column(saved.found.len());
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
@@ -873,18 +1474,18 @@ fn size_column(size: u64) -> i64 {
     i64::try_from(size).unwrap_or(i64::MAX)
 }
 
-/// Adds the file as the newest version under this name. If the newest version
+/// Adds the file as the newest version of what it goes under. If the newest version
 /// holds this already, nothing changes.
 fn add_version(
     tx: &Tx,
     dir: &Path,
     issue: i64,
-    name: &str,
+    under: Under,
     saved: &Saved,
     from: Option<&str>,
 ) -> Result<Attached, CoreError> {
-    let (id, name, version) = match attachment_named(tx, issue, name)? {
-        Some((id, first)) => {
+    let (id, name, version) = match under {
+        Under::File(id, first) => {
             let newest: Option<(u32, String)> = tx
                 .conn
                 .query_row(
@@ -907,19 +1508,19 @@ fn add_version(
             }
             (id, first, newest.map_or(1, |(version, _)| version + 1))
         }
-        None => {
+        Under::New(name) => {
             tx.conn.execute(
                 "INSERT INTO attachments(issue_id, name) VALUES(?1, ?2)",
                 params![issue, name],
             )?;
             let id = tx.conn.last_insert_rowid();
             // A file is found by its name, which stays as it was first spelled.
-            search::add_file(tx.conn, id, name)?;
-            (id, name.to_owned(), 1)
+            search::add_file(tx.conn, id, &name)?;
+            (id, name, 1)
         }
     };
     is_named_from_now(tx, dir, &saved.sha)?;
-    let size = size_column(saved.size);
+    let size = size_column(saved.found.len());
     tx.conn.execute(
         "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",

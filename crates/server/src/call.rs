@@ -142,6 +142,17 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
+            ChatOp::MacEngines => ("own engines", Shows),
+            ChatOp::MacModels => ("own models", Shows),
+            ChatOp::MacBefore { .. } => ("before own model", Shows),
+            ChatOp::MacKey { .. } => ("key of own model", Shows),
+            // What is chosen is kept for the next call, so not from a backup that is only
+            // looked into.
+            ChatOp::MacPick { .. } => ("pick own model", Sets),
+            ChatOp::MacAdd { .. } => ("add own model", Sets),
+            ChatOp::MacChange { .. } => ("change own model", Sets),
+            ChatOp::MacStart { .. } => ("start own model", Sets),
+            ChatOp::MacStop { .. } => ("stop own model", Sets),
             ChatOp::New { .. } => ("new chat", Sets),
             ChatOp::Say { .. } => ("send message", Sets),
             ChatOp::GoOn { .. } => ("go on", Sets),
@@ -164,6 +175,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ReadList { .. }) => ("read_list", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -197,6 +209,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
+        Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
+        Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
+        Op::Window(WindowOp::WorkStats { .. }) => ("work stats", Shows),
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
@@ -887,12 +904,16 @@ impl Asked<'_> {
                 issue,
                 name,
                 sha,
+                file,
                 from,
             } => {
                 if self.caller != Caller::Window {
                     store.outside_chats(&sha, Some(ctx.actor))?;
                 }
-                value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref()))
+                value(match file {
+                    Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                    None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+                })
             }
             Op::Prove {
                 id,

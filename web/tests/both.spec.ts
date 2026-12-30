@@ -58,7 +58,7 @@ const pairs = [
   (text: string) => ({ how: 'one sentence more', one: `${text}. And`, other: `${text}. Then one more` }),
 ]
 
-test('the window with both texts comes up fast, whatever they are', async ({ page }) => {
+test('the window with both texts comes up fast, whatever they are', { tag: '@clock' }, async ({ page }) => {
   const asked = process.env['BOTH']
   const most = Number(asked ?? 10)
   test.setTimeout(120_000 + most * 3_000)
@@ -106,7 +106,7 @@ test('all of both texts can be reached, and what differs is marked further down 
   await expect(other.locator('mark')).toHaveText(['The end of the other.'])
 })
 
-test('where the browser takes long for each letter, all of it comes in several parts', async ({ page }) => {
+test('where the browser takes long for each letter, all of it comes in several parts', { tag: '@clock' }, async ({ page }) => {
   await openGallery(page, { only: 'both' })
   const [text, another] = [many('\u05d0a'), many('\u05d1b')]
   await show(page, text, another)

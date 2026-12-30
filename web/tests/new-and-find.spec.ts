@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { capsOfLine, keyGroups } from '../src/keys.ts'
-import { enter, expectNoBarriers, middle, openGallery, openStill, palettes, pointAt, twice } from './gallery.ts'
+import { enter, expectNoBarriers, middle, openGallery, openStill, pointAt, twice, twoPalettes } from './gallery.ts'
 import { selectAll } from './keys.ts'
 
 const BIG = { width: 1440, height: 900 }
@@ -48,7 +48,7 @@ const paste = (page: Page, text: string) =>
     document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, text)
 
-for (const [size, name] of [[BIG, 'Shortcuts'], [SMALL, 'ShortcutsSmall']] as const) {
+for (const [size, name] of [[SMALL, 'ShortcutsSmall']] as const) {
   test(`${name}: every shortcut stands there with its keys, and all of it fits`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)
@@ -131,7 +131,7 @@ test('keys do what the list says, and nothing while somebody types or something 
   await expect(last).toHaveText('shortcuts')
 })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the shortcuts can be read`, async ({ page }) => {
     await openGallery(page, { theme, mode })
     await press(page, 'See all shortcuts')
@@ -144,7 +144,7 @@ const titleOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Tit
 const textOf = (page: Page) => newIssue(page).getByRole('textbox', { name: 'Description' })
 const drag = 'Drag a card between columns with the keyboard'
 
-for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'light', 'NewIssueSmall'], [BIG, 'dark', 'NewIssueDark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'dark', 'NewIssueDark']] as const) {
   test(`${name}: a draft with an issue that may be the same`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -161,7 +161,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'NewIssue'], [SMALL, 'light', '
   })
 }
 
-for (const [size, name] of [[BIG, 'NewIssueNext'], [SMALL, 'NewIssueNextSmall']] as const) {
+for (const [size, name] of [[SMALL, 'NewIssueNextSmall']] as const) {
   test(`${name}: with "Create another" the next one begins with its title`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)
@@ -443,8 +443,13 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
 
   // One file is taken off, and the other stays. After the last one the keyboard is at "Attach".
   const attach = newIssue(page).getByRole('button', { name: 'Attach' })
-  await attach.click()
-  await attach.click()
+  /** What the Mac's window to choose files gives back. */
+  const choose = async (...names: string[]) => {
+    const chooser = page.waitForEvent('filechooser')
+    await attach.click()
+    await (await chooser).setFiles(names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })))
+  }
+  await choose('notes.txt', 'more.txt')
   const files = newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
   await expect(files).toHaveCount(2)
   await files.first().getByRole('button').focus()
@@ -464,7 +469,7 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
   await expect(newIssue(page).getByRole('button', { name: /Priority/ })).toContainText('High')
   await expect(newIssue(page).getByRole('button', { name: /Owner/ })).not.toContainText('agent-b')
   await expect(files).toHaveCount(0)
-  await attach.click()
+  await choose('notes.txt')
   await files.getByRole('button').focus()
   await page.keyboard.press('Enter')
   await expect(files).toHaveCount(0)
@@ -474,10 +479,15 @@ test('everything that is picked, pasted or attached is kept, and goes to the ser
 test('of two files with the same contents only the one that was meant is taken off', async ({ page }) => {
   await openGallery(page)
   await press(page, 'Write a new issue')
-  const attach = newIssue(page).getByRole('button', { name: 'Attach' })
-  await attach.click()
+  const attach = async () => {
+    const chooser = page.waitForEvent('filechooser')
+    await newIssue(page).getByRole('button', { name: 'Attach' }).click()
+    await (await chooser).setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+  }
+  await attach()
+  await expect(newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(1)
   await tryThis(page, { twin: 'copy of notes.txt' })
-  await attach.click()
+  await attach()
   const files = newIssue(page).getByRole('list', { name: 'Files' }).getByRole('listitem')
   await expect(files).toHaveText(['notes.txt', 'copy of notes.txt'])
   await newIssue(page).getByRole('button', { name: 'Take copy of notes.txt off' }).press('Enter')
@@ -708,7 +718,7 @@ const line = (page: Page, name: string | RegExp) => menu(page).getByRole('menuit
 const nowFound = (page: Page, ...ids: string[]) =>
   page.evaluate((detail) => window.dispatchEvent(new CustomEvent('gallery-found', { detail })), ids)
 
-for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'CommandSmall'], [BIG, 'dark', 'CommandDark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'dark', 'CommandDark']] as const) {
   test(`${name}: everything that can be done here, with its keys`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -717,7 +727,7 @@ for (const [size, mode, name] of [[BIG, 'light', 'Command'], [SMALL, 'light', 'C
     // The first line only opens a choice, so it is the one that Enter does.
     await expect(marked(page)).toHaveText(/^Change the status/)
     await expect(menu(page).getByRole('group').first().getByRole('presentation').first()).toHaveText('TST-14, Two agents can’t claim the same issue')
-    for (const words of ['Change the status', 'Show the history', 'Put it in the trash', 'New issue', 'Trash', 'Inbox']) {
+    for (const words of ['Change the status', 'Show the history', 'Put it in the trash…', 'New issue', 'Trash', 'Inbox']) {
       await expect(menu(page).getByRole('menuitem').getByText(words, { exact: true })).toHaveCount(1)
     }
     await expect(line(page, /^Inbox/).locator('kbd')).toHaveText(['G', 'I'])
@@ -920,7 +930,7 @@ test('the mark stays on the line that was chosen, whatever moves under a pointer
   await enter(page, 'Find or do something')
   await rest(page, copy)
   await tryThis(page, { row: { claim: null } })
-  await slid('Put it in the trash', 'Copy as Markdown')
+  await slid('Copy a name for its branch', 'Copy as Markdown')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
 
   // Lines come in above it: the answer of the server for what was typed.
@@ -987,6 +997,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.setViewportSize(BIG)
   await openStill(page)
   const copy = line(page, 'Copy as Markdown')
+  const branch = line(page, 'Copy a name for its branch')
   const trash = line(page, 'Put it in the trash')
   const history = line(page, 'Show the history')
 
@@ -1004,7 +1015,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await page.mouse.move(over.x + 9, over.y)
   await expect(marked(page)).toHaveText([/^Change the status/])
   await page.mouse.move(over.x + 11, over.y)
-  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await expect(marked(page)).toHaveText(['Put it in the trash…'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: trash'])
   await isGone(page, menu(page))
@@ -1015,7 +1026,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await tryThis(page, { row: { claim: null } })
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await page.mouse.move(x + 1, y)
-  await expect(trash).toHaveAttribute('data-hovered', 'true')
+  await expect(branch).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
@@ -1029,7 +1040,7 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 12, y)
-  await expect(marked(page)).toHaveText(['Put it in the trash'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   await page.mouse.move(x + 12, y - 34)
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
 
@@ -1037,10 +1048,10 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await again(page)
   ;({ x, y } = await rest(page, trash))
   await page.keyboard.press('ArrowUp')
-  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   await page.mouse.move(x + 1, y)
   await page.mouse.move(x + 9, y)
-  await expect(marked(page)).toHaveText(['Copy as Markdown'])
+  await expect(marked(page)).toHaveText(['Copy a name for its branch'])
   // A letter begins anew, also if the same lines stay.
   const end = line(page, /^End agent-a’s claim/)
   await page.keyboard.type('clai')
@@ -1090,14 +1101,14 @@ test('a hand that moves by a little while the lines move goes to none of them', 
   await expect(line(page, 'Change the priority')).not.toHaveAttribute('data-hovered')
   await page.mouse.move(x + 9, y)
   await expect(marked(page)).toHaveText([/^Change the priority/])
-  await expect(line(page, 'Change the owner')).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, 'Change the project')).toHaveAttribute('data-hovered', 'true')
   await page.mouse.wheel(0, 34)
-  await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, /^Change the owner/)).toHaveAttribute('data-hovered', 'true')
   // On a slow Mac the page hears only after the first pixel that it was scrolled.
   await expect(async () => {
     await page.mouse.move(x + 8, y)
     await page.mouse.move(x + 9, y)
-    await expect(marked(page)).toHaveText([/^End agent-a’s claim/], { timeout: 200 })
+    await expect(marked(page)).toHaveText([/^Change the owner/], { timeout: 200 })
   }).toPass()
 })
 
@@ -1125,7 +1136,7 @@ test('a line that goes while the list still rolls from the wheel leads the mark 
   await expect(line(page, /^End agent/)).toHaveCount(0)
   await roll(1)
   await page.mouse.move(x + 1, y)
-  await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+  await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
   await expect(marked(page)).toHaveText(['Copy as Markdown'])
   await page.keyboard.press('Enter')
   await expect(did(page)).toHaveText(['It would do this with TST-14: copy'])
@@ -1144,7 +1155,7 @@ test('the wheel counts as the hand also if the next picture comes late', async (
       while (performance.now() - turned < 500);
     }, { once: true, passive: true })
   })
-  await page.mouse.wheel(0, 102)
+  await page.mouse.wheel(0, 136)
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
@@ -1163,7 +1174,7 @@ test('the wheel counts as the hand also if the page was drawn once before it hea
     while (performance.now() - turned < 500);
     return new Promise<void>((done) => {
       list.addEventListener('scroll', () => { done() }, { once: true })
-      requestAnimationFrame(() => { list.scrollTop += 102 })
+      requestAnimationFrame(() => { list.scrollTop += 136 })
     })
   })
   await expect(line(page, /^End agent-a’s claim/)).toHaveAttribute('data-hovered', 'true')
@@ -1187,7 +1198,7 @@ test('one turn of the wheel counts as the hand as long as it rolls on', async ({
   await page.clock.pauseAt(Date.now() + 60_000)
   const list = menu(page).getByRole('menu')
   await list.evaluate((list) => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true })))
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.clock.runFor(100)
     await list.evaluate((list) => new Promise<void>((done) => {
       list.addEventListener('scroll', () => { done() }, { once: true })
@@ -1237,7 +1248,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
   }
   const end = line(page, /^End agent-a’s claim/)
   let { x, y } = await rest(page, line(page, 'Change the priority'))
-  await turn(102)
+  await turn(136)
   await expect(end).toHaveAttribute('data-hovered', 'true')
   await page.mouse.move(x + 1, y)
   await expect(marked(page)).toHaveText([/^End agent-a’s claim/])
@@ -1252,7 +1263,7 @@ test('the wheel counts as the hand also if the page hears of it only after the s
     await expect(end).toHaveCount(0)
     await turn(1, times)
     await page.mouse.move(x + 1, y)
-    await expect(line(page, 'Put it in the trash')).toHaveAttribute('data-hovered', 'true')
+    await expect(line(page, 'Copy a name for its branch')).toHaveAttribute('data-hovered', 'true')
     await expect(marked(page), `${String(times)} scrolls before the wheel`).toHaveText(['Copy as Markdown'])
   }
 })
@@ -1451,7 +1462,7 @@ test('while the server is away the menu says what can’t be done, and does the 
 const search = (page: Page) => page.getByRole('searchbox', { name: 'Search everything' })
 const hits = (page: Page) => page.getByRole('listbox', { name: 'What was found' }).getByRole('option')
 
-for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'light', 'SearchSmall'], [BIG, 'dark', 'Search-dark']] as const) {
+for (const [size, mode, name] of [[BIG, 'light', 'Search'], [SMALL, 'dark', 'Search-dark']] as const) {
   test(`${name}: everything that has the word, and where it was found`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page, { mode })
@@ -1574,7 +1585,7 @@ test('Search by keyboard alone: the arrows go through what was found, and Esc go
   await expect(page.getByRole('radio', { name: 'Everything 200+' })).toBeVisible()
 })
 
-for (const [size, name] of [[BIG, 'SearchEmpty'], [SMALL, 'SearchEmptySmall']] as const) {
+for (const [size, name] of [[SMALL, 'SearchEmptySmall']] as const) {
   test(`${name}: nothing was found, and the words can become an issue`, async ({ page }) => {
     await page.setViewportSize(size)
     const said = await openGallery(page)

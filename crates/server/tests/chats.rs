@@ -788,13 +788,24 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Alike { .. }
                 | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
-                | WindowOp::AsText { .. } => "nothing",
+                | WindowOp::AsText { .. }
+                | WindowOp::InSettings { .. }
+                | WindowOp::Limits
+                | WindowOp::Tokens { .. }
+                | WindowOp::SessionFolders
+                | WindowOp::CountTokens { .. }
+                | WindowOp::WorkStats { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
                     | ChatOp::GoOn { .. }
                     | ChatOp::AskAgain { .. } => "starts",
                     ChatOp::Models => "asks",
+                    // Starts one of the owner's own models, and sends it nothing. The tests
+                    // in `talk_splash.rs` see that no other call starts one.
+                    ChatOp::MacStart { .. } => "starts a model",
+                    // Asks a program for its version, and how it is doing.
+                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -802,7 +813,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Model { .. }
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
-                    | ChatOp::WhoWorks => "nothing",
+                    | ChatOp::WhoWorks
+                    | ChatOp::MacPick { .. }
+                    | ChatOp::MacAdd { .. }
+                    | ChatOp::MacChange { .. }
+                    | ChatOp::MacStop { .. }
+                    | ChatOp::MacBefore { .. }
+                    | ChatOp::MacKey { .. } => "nothing",
                 },
             },
         }
@@ -810,6 +827,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let (s, page, fake) = talking();
     let mut starts = Vec::new();
     let mut asks = Vec::new();
+    let mut sent = 0;
     for op in common::window_ops::window_ops("word") {
         let op = Op::Window(op);
         let may = kind(&op);
@@ -822,6 +840,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             if !fake.sent().is_empty() {
                 ended(&s, 1).await;
             }
+            // Until the answer was there, nothing more has gone out.
+            assert_eq!(fake.sent().len(), sent, "before {op:?}");
             s.call(&page, chats(json!({"stop":{"chat":1}}))).await.ok();
         }
         let before = (fake.begun().len(), fake.sent().len(), fake.looks());
@@ -832,11 +852,15 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 answer.ok();
                 starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
+                // The page has its answer as soon as the words are saved. They go out after that.
+                until(|| fake.sent().len() > before.1 || !sends).await;
+                let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
                     (before.0 + 1, before.1 + usize::from(sends), before.2),
                     "{op:?}"
                 );
+                sent = after.1;
             }
             "asks" => {
                 answer.ok();
@@ -846,6 +870,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
+    ended(&s, 1).await;
+    assert_eq!(fake.sent().len(), sent, "after the last one");
     assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
     assert_eq!(asks, ["models"]);
 }
@@ -1860,6 +1886,36 @@ async fn the_sender_can_attach_the_same_bytes_as_a_chat() {
     s.call(&sender, attach).await.ok();
 }
 
+/// A new version of a file is no way around that.
+#[tokio::test]
+async fn nobody_attaches_a_file_of_a_chat_as_a_new_version_of_another() {
+    let (s, page) = window();
+    let chat = kept(&s);
+    let issue = s.issue("one").await;
+    let send = |who: &Agent, words: &'static str| {
+        s.send(
+            request(Method::PUT, "/v1/blobs", Some(&who.key))
+                .body(Body::from(words))
+                .unwrap(),
+        )
+    };
+    let agent = s.agent("agent-a").await;
+    let first = send(&agent, "first").await.ok()["sha"].clone();
+    let file = json!({"attach":{"issue":issue,"name":"two","sha":first}});
+    let file = s.call(&agent, file).await.ok()["id"].clone();
+    let sha = send(&page, "only in the chat").await.ok()["sha"].clone();
+    s.call(
+        &page,
+        chats(json!({"say":{"chat":chat,"words":"","files":[{"name":"one","sha":sha}]}})),
+    )
+    .await
+    .ok();
+    let again = json!({"attach":{"issue":issue,"name":"two","sha":sha,"file":file}});
+    s.call(&agent, again.clone()).await.refused(404);
+    s.call(&s.owner(), again.clone()).await.refused(404);
+    s.call(&page, again).await.ok();
+}
+
 #[tokio::test]
 async fn a_chat_keeps_its_files_until_the_trash_is_emptied() {
     use std::os::unix::fs::symlink;
@@ -2685,25 +2741,25 @@ fn a_busy_writer_leaves_the_list_of_chats_free() {
     let s = Open::with(|given| given.talk_with = Some(fake.clone()));
     let chat = start_one(&s);
     let (hold, held) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
     let store = s.store.clone();
     let writer = std::thread::spawn(move || {
         store
             .with_writer(|_| {
                 hold.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(1400));
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
                 Ok(())
             })
             .unwrap()
     });
     held.recv().unwrap();
     let _pending = send_without_waiting(&s, &say(chat, "begin"));
+    // Give the write time to reach the server. The list must return while it still waits.
     std::thread::sleep(Duration::from_millis(100));
-    let start = Instant::now();
     s.asks(&json!({"chats":{"list":{"words":"","limit":0}}}))
         .ok();
-    let took = start.elapsed();
+    release.send(()).unwrap();
     writer.join().unwrap();
-    assert!(took < Duration::from_millis(500), "{took:?}");
 }
 
 #[tokio::test]

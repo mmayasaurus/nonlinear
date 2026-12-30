@@ -504,7 +504,13 @@ fn only_these_files_start_programs() {
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             PROGRAMS,
+            // `Asked::start` starts Splash for the owner's own models.
+            "crates/server/src/talk/run.rs",
+            // Splash gives its version through `ask`.
+            "crates/server/src/talk/splash.rs",
             STAND_IN,
+            // The Mac's `/usr/sbin/lsof` says who has the other end of a connection.
+            "crates/server/src/talk/who.rs",
             PAID,
             // The Mac's own /bin/ps, to see which programs still run.
             "crates/wire/src/process.rs",
@@ -560,7 +566,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 18] = [
+    const MAY: [(&str, &str); 22] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
@@ -571,6 +577,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ),
         // How much of a plan is used, and tokens by day.
         ("limits.rs", "save_limits_in"),
+        ("mac_models.rs", "own_tokens_add"),
         (
             "tokens.rs",
             "save_tokens tokens_are_away tokens_are_only_in tokens_are_read",
@@ -579,13 +586,19 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("backup.rs", "note_second_copy"),
         // What the program notes for itself.
         ("accounts.rs", "note_what_became"),
+        (
+            "backup.rs",
+            "note_doubted note_what_was_read save_doubted tell",
+        ),
+        ("backup_files.rs", "begin_mending mend_files tell_mended"),
         ("chat_says.rs", "chat_started chat_take"),
         (
             "emptying.rs",
-            "clear_chat_folders finish_before_pause forget_folders note",
+            "clear_chat_folders finish_with forget_folders note",
         ),
-        ("files.rs", "attach_from"),
+        ("files.rs", "attach_as"),
         ("go_back.rs", "end_claims_in"),
+        ("mac_models.rs", "mac_model_started"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as"),
@@ -608,6 +621,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
     for (name, code) in code() {
         for what in [
             "before_housekeeping",
+            "try_without_history",
             "without_history",
             "without_history_untold",
         ] {
