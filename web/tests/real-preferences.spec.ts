@@ -2089,6 +2089,12 @@ test.describe('the first start', () => {
     expect(now.crew.find(({ name }) => name === 'agent-c')).toMatchObject({ portrait: 'sheep-brown', family: 'Claude' })
     // Nothing of what was typed is left as a draft.
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
+    // The same window knows the new team: its first issue belongs to it.
+    await page.keyboard.press('c')
+    const first = page.getByRole('dialog', { name: 'New issue' })
+    await expect(first.getByRole('button', { name: /Team$/ })).toContainText('Recipe book')
+    await page.keyboard.press('Escape')
+    await expect(first).toHaveCount(0)
     // It never comes back by itself.
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()

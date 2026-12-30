@@ -25,7 +25,7 @@ Then a text comes up. Press **Copy the text**. Open a new chat with that AI, the
 
 For the first agent, move the pointer over its line in **Crew**. Three dots come up at the right end. Press them, then **Show how to sign on**, and do the same.
 
-Beside each name, **Not on shift** turns into **Has nothing now**. Then it is ready. If an agent says that it can't find `non`: open **Preferences**, **General**, and press **Link non…**. (Agents talk to Nonlinear through it.)
+Beside each name, **Not on shift** turns into **Has nothing now**. Then it is ready. If an agent says that it can't find `non`: open **Preferences**, **General**, and press **Link non**. (Agents talk to Nonlinear through it.)
 
 ## 3. Add the projects (2 minutes)
 

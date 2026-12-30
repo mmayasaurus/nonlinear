@@ -281,9 +281,8 @@ impl Desk for Mac {
         if !make || now.linked || now.problem.is_some() {
             return Ok(now);
         }
-        if self.front.asks(link::question()) == Some(Answer::First) {
-            link::make(&user, &non)?;
-        }
+        // The page has said where the link goes, next to what the owner pressed.
+        link::make(&user, &non)?;
         Ok(link::status(&user, &non))
     }
 

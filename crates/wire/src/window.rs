@@ -285,7 +285,8 @@ pub enum WindowOp {
     AtLogin { on: Option<bool> },
     /// Only in the everyday app. Answers `NonLink` without changing anything.
     NonLink,
-    /// Offers to put the link at the app's own fixed location. Answers `NonLink`.
+    /// Puts the link at the app's own fixed location, and asks nothing: the page says where that
+    /// is before anybody presses. Answers `NonLink`.
     LinkNon,
     /// Whether the Mac shows notices of Nonlinear. Answers `MacShows`, and asks nobody. The
     /// app says it by itself whenever it changes, with the event `nonlinear:notices`.

@@ -746,6 +746,12 @@ impl Store {
         })
     }
 
+    /// Whether anybody was ever added to the crew. Until then the owner is still at the first
+    /// questions of Nonlinear.
+    pub fn has_had_crew(&self) -> Result<bool, CoreError> {
+        self.read(|conn| Ok(conn.query_row("SELECT EXISTS(SELECT 1 FROM crew)", [], |r| r.get(0))?))
+    }
+
     /// What is worth a notice on the Mac and came after the line with this number, the
     /// oldest first: of the kinds that the owner wants one for, unread, and still so.
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {

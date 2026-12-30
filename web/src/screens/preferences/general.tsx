@@ -142,7 +142,7 @@ function LinkButton({ onPress, pending, off, returnTo }: {
   onPress: () => void; pending: boolean; off: string | undefined; returnTo: ReturnTo
 }) {
   const button = useGoesAway<HTMLButtonElement>(returnTo)
-  return <Button ref={button} isPending={pending} onPress={onPress} off={off}>Link non…</Button>
+  return <Button ref={button} isPending={pending} onPress={onPress} off={off}>Link non</Button>
 }
 
 /** Key handling for "Your name": plain Enter saves a non-empty name, Esc resets when something
