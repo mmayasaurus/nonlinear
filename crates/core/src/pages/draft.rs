@@ -4,17 +4,16 @@
 //! Nothing here takes two parts for one because they say the same.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use super::aside::Posts;
 use super::compare::{
     Compared, Fate, Origin, Side, Step, only_line_end, plain_ends, property_name, quotes,
     says_enough, with_ends,
 };
-use super::join::{Deed, Joined, LONG, Place, Verdict, Work, numbers_of, version};
+use super::join::{Joined, LONG, Place, Verdict, Work, numbers_of, version};
 use super::numbers::{Lists, Point};
 use super::pieces::{Piece, PieceKind};
-use super::words::{runs_of, words_of};
+use super::words::runs_of;
 
 /// A part of the text to come, or where one stood.
 #[derive(Debug, Clone)]
@@ -31,7 +30,6 @@ struct Node<'a> {
     is_moved_in_first: bool,
     /// It has the second one's words, or stands where the second one put it.
     from_second: bool,
-    deed: Option<Deed>,
     next: Option<usize>,
 }
 
@@ -58,7 +56,6 @@ impl<'a> Chain<'a> {
         at
     }
 
-    /// Gives back the new spot and the node just before it.
     fn take_along(
         &mut self,
         twins: &mut Twins,
@@ -66,17 +63,14 @@ impl<'a> Chain<'a> {
         last: usize,
         was: usize,
         now: usize,
-        deed: Deed,
-    ) -> (usize, usize) {
+    ) -> usize {
         let stood = self.of_base[was];
         let mut node = self.nodes[stood].clone();
         self.nodes[stood].is_there = false;
-        self.nodes[stood].deed = Some(deed);
         node.second = Some(now);
         node.from_second = true;
         node.is_new_in_first = false;
         node.is_moved_in_first = false;
-        node.deed = Some(deed);
         let before = self.spot(last, &node);
         twins.know(last, &node);
         let at = self.put_behind(before, node);
@@ -87,7 +81,7 @@ impl<'a> Chain<'a> {
         for place in places.iter_mut().filter(|place| place.node == Some(stood)) {
             place.node = Some(at);
         }
-        (at, before)
+        at
     }
 
     fn in_order(&self) -> impl Iterator<Item = usize> {
@@ -121,10 +115,30 @@ pub(super) struct Draft<'a> {
 }
 
 impl<'a, 't> Work<'a, 't> {
-    pub fn draft(&'a self, left_out: &BTreeSet<Deed>) -> Draft<'a> {
+    pub fn draft(&'a self) -> Draft<'a> {
         let mut chain = self.first_as_chain();
         let mut places: Vec<DraftPlace> = Vec::new();
+        for [base, a, b] in self.sections.questions() {
+            let first = spoken(&self.sides.first, &a);
+            let second = spoken(&self.sides.second, &b);
+            if first.as_deref().map(plain_ends) == second.as_deref().map(plain_ends) {
+                for (x, y) in a.into_iter().zip(b) {
+                    chain.nodes[chain.of_first[x]].second = Some(y);
+                }
+                continue;
+            }
+            places.push(DraftPlace {
+                node: a.first().map(|&part| chain.of_first[part]),
+                was: spoken(&self.sides.base, &base),
+                first,
+                second,
+                parts: [a, b],
+            });
+        }
         for clash in &self.clashes {
+            if self.sections.asked(0, clash.base[0]) {
+                continue;
+            }
             let (first, second) = (
                 version(&self.by_first, &clash.base),
                 version(&self.by_second, &clash.base),
@@ -144,8 +158,8 @@ impl<'a, 't> Work<'a, 't> {
                 parts: [first, second],
             });
         }
-        let of_second = self.do_changes(&mut chain, left_out, &mut places);
-        self.put_new_ones(&mut chain, of_second, left_out, &mut places);
+        let of_second = self.do_changes(&mut chain);
+        self.put_new_ones(&mut chain, of_second, &mut places);
         let there: Vec<usize> = chain
             .in_order()
             .filter(|&at| chain.nodes[at].is_there)
@@ -189,6 +203,13 @@ impl<'a, 't> Work<'a, 't> {
         };
         let mut known: HashSet<usize> = places.iter().filter_map(|place| place.node).collect();
         for beginning in lists.beginnings(&points) {
+            if beginning.words.iter().any(|(point, _, _)| {
+                chain.nodes[there[*point]]
+                    .first
+                    .is_some_and(|n| self.sections.asked(1, n))
+            }) {
+                continue;
+            }
             for (point, words, is_second) in beginning.words {
                 let node = &mut chain.nodes[there[point]];
                 node.words = Cow::Owned(words);
@@ -222,7 +243,6 @@ impl<'a, 't> Work<'a, 't> {
             is_new_in_first: false,
             is_moved_in_first: false,
             from_second: false,
-            deed: None,
             next: None,
         };
         let mut chain = Chain {
@@ -283,6 +303,9 @@ impl<'a, 't> Work<'a, 't> {
     /// other line ends. If only the second one changed that, its way counts.
     fn words_of_first(&'a self, now: usize, origin: Origin) -> Cow<'a, str> {
         let words = self.sides.first.parts[now].words;
+        if self.sections.asked(1, now) {
+            return Cow::Borrowed(words);
+        }
         if let Origin::Same(was) | Origin::Moved(was) = origin
             && let Fate::Same(theirs) | Fate::Moved(theirs) = self.by_second.fates[was]
         {
@@ -296,15 +319,12 @@ impl<'a, 't> Work<'a, 't> {
     }
 
     /// The second one's changes. Gives back where each of its parts stands.
-    fn do_changes(
-        &'a self,
-        chain: &mut Chain<'a>,
-        left_out: &BTreeSet<Deed>,
-        places: &mut Vec<DraftPlace>,
-    ) -> Vec<Option<usize>> {
+    fn do_changes(&'a self, chain: &mut Chain<'a>) -> Vec<Option<usize>> {
         let mut of_second = vec![None; self.sides.second.parts.len()];
         for (was, fate) in self.by_second.fates.iter().enumerate() {
-            if let Fate::Same(now) = *fate {
+            if let Fate::Same(now) = *fate
+                && !self.sections.asked(0, was)
+            {
                 of_second[now] = Some(chain.of_base[was]);
                 let node = &mut chain.nodes[chain.of_base[was]];
                 node.second = Some(now);
@@ -312,50 +332,35 @@ impl<'a, 't> Work<'a, 't> {
             }
         }
         for (i, change) in self.by_second.changes.iter().enumerate() {
-            let deed = Deed::Change(i);
+            if self.sections.asked(0, change.was[0]) {
+                continue;
+            }
             let stood = chain.of_base[self.spot_of(&change.was)];
-            let is_left_out = left_out.contains(&deed);
-            if self.verdicts[i] != Verdict::Do || is_left_out {
+            if self.verdicts[i] != Verdict::Do {
                 for (j, &now) in change.now.iter().enumerate() {
                     let was = change.was[j.min(change.was.len() - 1)];
                     of_second[now] = Some(chain.of_base[was]);
                 }
-                if let Verdict::Mixed(words) = &self.verdicts[i]
-                    && !is_left_out
-                {
+                if let Verdict::Mixed(words) = &self.verdicts[i] {
                     let node = &mut chain.nodes[stood];
-                    node.deed = Some(deed);
                     if node.words != *words {
                         node.words = self.in_our_ends(words);
                         node.from_second = true;
                         node.second = change.now.first().copied();
                     }
-                } else if is_left_out {
-                    let first = version(&self.by_first, &change.was);
-                    ask(
-                        places,
-                        DraftPlace {
-                            node: first.first().map(|&part| chain.of_first[part]),
-                            was: spoken(&self.sides.base, &change.was),
-                            first: spoken(&self.sides.first, &first),
-                            second: spoken(&self.sides.second, &change.now),
-                            parts: [first, change.now.clone()],
-                        },
-                    );
                 }
                 continue;
             }
             for &was in &change.was {
                 let node = &mut chain.nodes[chain.of_base[was]];
                 node.is_there = false;
-                node.deed = Some(deed);
             }
             if self.goes_elsewhere(i) {
                 continue;
             }
             let mut last = stood;
             for &now in &change.now {
-                let mut node = self.node_of_second(now, deed);
+                let mut node = self.node_of_second(now);
                 if change.was.len() == 1 && change.now[0] == now {
                     node.base = Some(change.was[0]);
                     node.first = chain.nodes[stood].first;
@@ -401,7 +406,7 @@ impl<'a, 't> Work<'a, 't> {
             || self.only_second_moved(number)
     }
 
-    fn node_of_second(&'a self, now: usize, deed: Deed) -> Node<'a> {
+    fn node_of_second(&'a self, now: usize) -> Node<'a> {
         let part = &self.sides.second.parts[now];
         Node {
             words: self.in_our_ends(part.words),
@@ -413,7 +418,6 @@ impl<'a, 't> Work<'a, 't> {
             is_new_in_first: false,
             is_moved_in_first: false,
             from_second: true,
-            deed: Some(deed),
             next: None,
         }
     }
@@ -423,64 +427,52 @@ impl<'a, 't> Work<'a, 't> {
         &'a self,
         chain: &mut Chain<'a>,
         of_second: Vec<Option<usize>>,
-        left_out: &BTreeSet<Deed>,
         places: &mut Vec<DraftPlace>,
     ) {
         let without_heading = self.without_heading();
         let mut twins = Twins::of(self, chain);
-        twins.take_out(self, chain, &of_second, left_out);
-        let moves = |now, was| self.movable.contains(&was) && !left_out.contains(&Deed::Part(now));
-        // Even numbers are the lines already here, odd ones the gaps between them.
-        // A heading can then move without a walk over every line below it.
-        let mut section = vec![(0, None); chain.nodes.len()];
-        let mut headings = BTreeMap::new();
-        let mut shared = BTreeMap::new();
-        for (i, at) in chain.in_order().enumerate() {
-            let rank = 2 * (i + 1);
-            section[at].0 = rank;
+        twins.take_out(self, chain, &of_second);
+        // Only a neighbour that stayed in this section can take a new
+        // line along. A new heading can split it without moving its lines.
+        let mut homes = vec![(START, START); chain.nodes.len()];
+        let (mut home, mut shared) = (START, START);
+        for at in chain.in_order() {
             let node = &chain.nodes[at];
-            if node.is_there
-                && matches!(node.kind, PieceKind::Heading(_))
-                && !node.base.is_some_and(
-                    |was| matches!(self.by_second.fates[was], Fate::Moved(now) if moves(now, was)),
-                )
-            {
-                headings.insert(rank, at);
-                // A heading the first writer added can split a section
-                // without moving any of the lines that follow it.
+            if node.is_there && matches!(node.kind, PieceKind::Heading(_)) {
+                home = at;
                 if node.base.is_some_and(|was| {
                     matches!(self.sides.base.parts[was].kind, PieceKind::Heading(_))
                 }) {
-                    shared.insert(rank, at);
+                    shared = at;
                 }
             }
+            homes[at] = (home, shared);
         }
         let (mut here, mut heading) = (START, START);
         for (now, origin) in self.by_second.origins.iter().enumerate() {
             let kind = self.sides.second.parts[now].kind;
             // A neighbour that left this section can't take the next line along.
             let mut last = here;
-            let mut placed = None;
-            let deed = Deed::Part(now);
+            if self.sections.asked(2, now) {
+                continue;
+            }
             match *origin {
                 Origin::Changed(change) if of_second[now].is_none() => {
                     let was = self.by_second.changes[change].was[0];
-                    let mut node = self.node_of_second(now, Deed::Change(change));
+                    let mut node = self.node_of_second(now);
                     let is_one = self.by_second.changes[change].was.len() == 1;
-                    node.base =
-                        (is_one && self.by_second.changes[change].now[0] == now).then_some(was);
+                    node.base = (is_one
+                        && !self.sections.asked(0, was)
+                        && self.by_second.changes[change].now[0] == now)
+                        .then_some(was);
                     let before = chain.spot(last, &node);
                     twins.know(last, &node);
                     last = chain.put_behind(before, node);
-                    placed = Some(before);
                     chain.of_base[was] = last;
                 }
                 Origin::Moved(was) => {
-                    last = if moves(now, was) {
-                        let (at, before) =
-                            chain.take_along(&mut twins, places, last, was, now, deed);
-                        placed = Some(before);
-                        at
+                    last = if self.movable.contains(&was) {
+                        chain.take_along(&mut twins, places, last, was, now)
                     } else {
                         chain.of_base[was]
                     };
@@ -498,8 +490,8 @@ impl<'a, 't> Work<'a, 't> {
                     last = of_second[now].unwrap_or(last);
                 }
                 Origin::New => {
-                    let node = self.node_of_second(now, deed);
-                    let is_left_out = left_out.contains(&deed) || without_heading[now];
+                    let node = self.node_of_second(now);
+                    let is_left_out = without_heading[now];
                     if !is_left_out && let Some(twin) = twins.find(self, now, twins.tables[last]) {
                         let twin = chain.of_first[twin];
                         chain.nodes[twin].second = Some(now);
@@ -530,46 +522,21 @@ impl<'a, 't> Work<'a, 't> {
                         let before = chain.spot(last, &node);
                         twins.know(last, &node);
                         last = chain.put_behind(before, node);
-                        placed = Some(before);
                     }
                 }
             }
             let node = &chain.nodes[last];
-            let is_heading = node.is_there && matches!(node.kind, PieceKind::Heading(_));
-            let (rank, own) = section[placed.unwrap_or(last)];
-            let mut home = own.unwrap_or_else(|| {
-                headings
-                    .range(..=rank)
-                    .next_back()
-                    .map_or(START, |(_, &at)| at)
-            });
-            if placed.is_some() {
-                let gap = rank | 1;
-                // Only the last heading in a gap heads the old lines behind it.
-                // Each new line remembers which heading it actually followed.
-                if is_heading {
-                    if headings.get(&gap).is_none_or(|&at| at == home) {
-                        headings.insert(gap, last);
-                        shared.insert(gap, last);
-                    }
-                    home = last;
-                }
-                section.push((gap, Some(home)));
-            }
             if matches!(kind, PieceKind::Heading(_)) {
-                heading = if is_heading { last } else { home };
+                heading = if node.is_there && matches!(node.kind, PieceKind::Heading(_)) {
+                    last
+                } else {
+                    homes[last].0
+                };
                 here = last;
-            } else if home == heading
-                || (!node.is_new_in_first
-                    && !node.is_moved_in_first
-                    && (!is_heading
-                        || node.words.trim_start_matches('#').trim()
-                            == self.sides.second.parts[now].words.trim())
-                    && shared
-                        .range(..=rank)
-                        .next_back()
-                        .map_or(START, |(_, &at)| at)
-                        == heading)
+            } else if last >= homes.len()
+                || heading >= homes.len()
+                || homes[last].0 == heading
+                || homes[last].1 == heading && !node.is_new_in_first && !node.is_moved_in_first
             {
                 here = last;
             }
@@ -731,7 +698,7 @@ impl Twins {
         };
         let around = around(&work.by_first);
         for (now, origin) in work.by_first.origins.iter().enumerate() {
-            if !matches!(origin, Origin::New | Origin::Changed(_)) {
+            if work.sections.asked(1, now) || !matches!(origin, Origin::New | Origin::Changed(_)) {
                 continue;
             }
             let key = work.sides.keys[1][now];
@@ -800,20 +767,14 @@ impl Twins {
     }
 
     /// What the second one wrote in the stead of something, and the first one just wrote.
-    fn take_out(
-        &mut self,
-        work: &Work,
-        chain: &mut Chain,
-        of_second: &[Option<usize>],
-        left_out: &BTreeSet<Deed>,
-    ) {
+    fn take_out(&mut self, work: &Work, chain: &mut Chain, of_second: &[Option<usize>]) {
         for (now, origin) in work.by_second.origins.iter().enumerate() {
             let Origin::Changed(change) = *origin else {
                 continue;
             };
             let Some(at) = of_second[now] else { continue };
             let is_done = work.verdicts[change] == Verdict::Do
-                && !left_out.contains(&Deed::Change(change))
+                && !work.sections.asked(2, now)
                 && chain.nodes[at].second == Some(now);
             if is_done && let Some(twin) = self.find(work, now, self.tables[at]) {
                 chain.nodes[at].is_there = false;
@@ -927,7 +888,12 @@ impl<'a> Work<'a, '_> {
         if there.is_empty() {
             return text;
         }
-        let tail = if first.parts.is_empty() {
+        let tail = if nodes[before]
+            .first
+            .is_some_and(|n| self.sections.asked(1, n))
+        {
+            Cow::Borrowed(ends(first))
+        } else if first.parts.is_empty() {
             // Without words, there is no end that the first one chose.
             self.in_our_ends(ends(second))
         } else {
@@ -1033,35 +999,6 @@ impl Draft<'_> {
         wrong.or_else(|| too_many.then_some(self.there.len()))
     }
 
-    /// What the second one did closest to a part, first of all before it. What stands behind
-    /// a heading or a sentence that nobody touched has nothing to do with it.
-    pub fn nearest_deed(&self, wrong: usize, posts: Posts) -> Option<Deed> {
-        let wrong = self.there.get(wrong).copied();
-        let mut before = None;
-        let mut is_behind = false;
-        for at in self.chain.in_order() {
-            let node = &self.chain.nodes[at];
-            let deed = node.deed;
-            let says_enough = posts == Posts::Any && words_of(&node.words).nth(2).is_some();
-            let is_heading = matches!(node.kind, PieceKind::Heading(_));
-            let is_post = deed.is_none() && node.is_there && (says_enough || is_heading);
-            if is_behind && (before.is_some() || is_post) {
-                break;
-            }
-            if is_post && Some(at) != wrong {
-                before = None;
-            }
-            before = deed.or(before);
-            is_behind |= Some(at) == wrong;
-        }
-        before
-    }
-
-    /// What the second one did to a part of the first text.
-    pub fn deed_at(&self, part: usize) -> Option<Deed> {
-        self.chain.nodes[self.chain.of_first[part]].deed
-    }
-
     /// A move can leave one of the node's numbers behind. Take it from
     /// the comparison, before the list order and the removed nodes go away.
     pub fn sources(&self, work: &Work) -> super::law::Sources {
@@ -1078,34 +1015,31 @@ impl Draft<'_> {
                     }
                     _ => None,
                 };
-                old[sides[0].parts[base].original][i] =
-                    at.map(|at| sides[i + 1].parts[at].original);
+                old[sides[0].parts[base].original][i] = at
+                    .filter(|&at| work.sections.asked(0, base) == work.sections.asked(i + 1, at))
+                    .map(|at| sides[i + 1].parts[at].original);
             }
         }
-        let mut shared = vec![None; sides[1].parts.len()];
-        for (c, change) in work.by_second.changes.iter().enumerate() {
-            if work.verdicts[c] == Verdict::Done
-                && !change.now.is_empty()
-                && !change.is_one_for_one()
-            {
-                let ours = version(&work.by_first, &change.was);
-                for (a, &b) in ours.into_iter().zip(&change.now) {
-                    shared[a] = Some(b);
-                }
-            }
+        // A shared rewrite can be one change on one side and several
+        // on the other. Pair the results, not the individual changes.
+        for &was in &work.merged {
+            old[sides[0].parts[was].original] = [None; 2];
         }
         let rows = self
             .there
             .iter()
             .map(|&at| {
                 let node = &self.chain.nodes[at];
-                let base = node.base.map(|n| sides[0].parts[n].original);
+                let base = node
+                    .base
+                    .filter(|n| !work.merged.contains(n))
+                    .map(|n| sides[0].parts[n].original);
                 let [a, b] = base.map_or([None; 2], |n| old[n]);
                 [
                     base,
                     node.first.map(|n| sides[1].parts[n].original).or(a),
                     node.second
-                        .or_else(|| node.first.and_then(|n| shared[n]))
+                        .or_else(|| node.first.and_then(|n| work.shared[n]))
                         .map(|n| sides[2].parts[n].original)
                         .or(b),
                 ]
@@ -1144,30 +1078,14 @@ impl Draft<'_> {
 }
 
 impl Work<'_, '_> {
-    /// With which deed a part of the second text comes in.
-    pub fn deed_of(&self, part: usize) -> Option<Deed> {
-        match self.by_second.origins[part] {
-            Origin::New | Origin::Moved(_) => Some(Deed::Part(part)),
-            Origin::Changed(change) => Some(Deed::Change(change)),
-            Origin::Same(_) => None,
-        }
-    }
-
     /// If one of them cut a paragraph in two, or made one of two, and then moved a half or wrote
     /// a lot into it, nobody can tell where that half is from. It is taken for something new, and
     /// its words are there once from each, or are back though the first one took them out. Gives
-    /// back what the second one did there.
-    pub fn said_twice(
-        &self,
-        draft: &Draft,
-        left_out: &BTreeSet<Deed>,
-        texts: [&str; 3],
-    ) -> Vec<Deed> {
+    /// back the second writer’s part.
+    pub fn said_twice(&self, draft: &Draft, texts: [&str; 3]) -> Vec<usize> {
         let there = draft.there.iter().map(|&at| &draft.chain.nodes[at]);
         // What the first one wrote, and what is still there though the second one changed it.
-        let stayed = |change: usize| {
-            self.verdicts[change] == Verdict::Clash || left_out.contains(&Deed::Change(change))
-        };
+        let stayed = |change: usize| self.verdicts[change] == Verdict::Clash;
         let of_first =
             there.clone().filter(
                 |node| match node.first.map(|now| self.by_first.origins[now]) {
@@ -1184,7 +1102,7 @@ impl Work<'_, '_> {
         for was in changes.flat_map(|change| &change.was) {
             runs.extend(runs_of(self.sides.base.parts[*was].words));
         }
-        let mut found: Vec<(u64, Deed)> = Vec::new();
+        let mut found: Vec<(u64, usize)> = Vec::new();
         for node in there {
             let origin = node.second.map(|now| self.by_second.origins[now]);
             let is_new = match origin {
@@ -1195,9 +1113,9 @@ impl Work<'_, '_> {
                 }
                 other => other == Some(Origin::New),
             };
-            if let Some(deed) = node.deed.filter(|_| node.from_second && is_new) {
+            if let Some(at) = node.second.filter(|_| node.from_second && is_new) {
                 let both = runs_of(&node.words).filter(|run| runs.contains(run));
-                found.extend(both.map(|run| (run, deed)));
+                found.extend(both.map(|run| (run, at)));
             }
         }
         if found.is_empty() {
@@ -1215,6 +1133,6 @@ impl Work<'_, '_> {
             }
         }
         found.retain(|(run, _)| matches!(counts[run], [1, 0 | 1, 1]));
-        found.into_iter().map(|(_, deed)| deed).collect()
+        found.into_iter().map(|(_, at)| at).collect()
     }
 }

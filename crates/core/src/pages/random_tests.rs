@@ -583,6 +583,7 @@ fn nothing_is_ever_lost_or_doubled() {
     // How often nothing was joined, and how often a place was named though the two had touched
     // different pieces.
     let (mut given_up, mut needless) = (0, 0);
+    let (mut asked, mut questions) = (0, 0);
     let (mut required_whole, mut required) = (0, 0);
     for _ in 0..all {
         let mut writer = Writer {
@@ -595,6 +596,23 @@ fn nothing_is_ever_lost_or_doubled() {
         let touched = writer.change(&mut first);
         let also = writer.change(&mut second);
         let is_halved = writer.is_halved;
+        // The generator knows where each original line went, even after an edit.
+        let rearranged = |side: &[Line]| {
+            let headings = |lines: &[Line]| {
+                lines
+                    .iter()
+                    .filter(|l| l.text.starts_with("## "))
+                    .map(|l| l.text.clone())
+                    .collect::<Vec<_>>()
+            };
+            headings(side) != headings(&page)
+                || !side
+                    .iter()
+                    .filter(|line| page.iter().any(|old| old.id == line.id))
+                    .map(|line| line.id)
+                    .is_sorted()
+        };
+        let both_moved = rearranged(&first) && rearranged(&second);
         let (page, first, mut second) = (write(&page), write(&first), write(&second));
         if dice.one_in(10) {
             // From a program that writes other line ends.
@@ -602,6 +620,8 @@ fn nothing_is_ever_lost_or_doubled() {
         }
         let joined = join(&page, &first, &second);
         nothing_lost_doubled_or_mixed([&page, &first, &second], &joined, is_halved);
+        asked += usize::from(!joined.places.is_empty());
+        questions += joined.places.len();
         let is_whole = joined.places.len() == 1
             && joined.places[0].second.as_deref() == Some(second.as_str())
             && joined.places[0].first.as_deref() == Some(first.as_str());
@@ -623,7 +643,8 @@ fn nothing_is_ever_lost_or_doubled() {
             // Keep the old totals. Separate questions that the four texts
             // require even when the two writers touched different lines.
             let draft = super::join::proposal(&page, &first, &second);
-            if !points_agree([&page, &first, &second], &draft)
+            if both_moved
+                || !points_agree([&page, &first, &second], &draft)
                 || heading_or_order_dispute([&page, &first, &second], &draft)
             {
                 required += u64::from(disjoint);
@@ -632,7 +653,7 @@ fn nothing_is_ever_lost_or_doubled() {
         }
     }
     println!(
-        "{all} rounds, {given_up} given up ({required_whole} with a list, heading or order dispute), {needless} asked on separate edits ({required} required by the lists, headings or order)"
+        "{all} rounds, {asked} asked, {questions} questions, {given_up} given up ({required_whole} with a list, heading or order dispute), {needless} asked on separate edits ({required} required by the lists, headings or order)"
     );
     assert!(
         (given_up - required_whole) * 1_000 <= all,
@@ -1983,9 +2004,9 @@ fn the_beginning_of_a_paragraph_that_moves_is_there_once() {
 #[test]
 fn a_question_about_a_doubled_passage_shows_it_once_on_each_side() {
     let opening = "one two three four five six";
-    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n";
+    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\n## End\n\nBelow.\n\nEnd.\n";
     let edited = base.replace("away here", "away right here");
-    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\nBelow.\n\nEnd.\n";
+    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\n## End\n\nBelow.\n\nEnd.\n";
     let joined = join(base, &edited, split);
     assert_eq!(joined.text.matches(opening).count(), 1, "{joined:?}");
     let [place] = joined.places.as_slice() else {
@@ -2019,7 +2040,7 @@ fn counts_distinguish_unchanged_points_and_ticks_from_edits() {
             };
             let pages = [inputs[0], inputs[1], inputs[2], text].map(super::compare::Side::of);
             assert!(
-                super::places::unanswered(pages.each_ref(), &[]).is_some(),
+                !super::places::unanswered(pages.each_ref(), &[]).is_empty(),
                 "{inputs:?} -> {text:?}"
             );
             assert!(!points_agree(inputs, &joined), "{inputs:?} -> {text:?}");
@@ -2053,7 +2074,7 @@ fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
         }
         let pages = [line, a, b, now].map(super::compare::Side::of);
         let passes = [
-            super::places::unanswered(pages.each_ref(), &joined.places).is_none(),
+            super::places::unanswered(pages.each_ref(), &joined.places).is_empty(),
             points_agree([line, a, b], &joined),
         ];
         if passes != [false, false] {
@@ -2061,4 +2082,76 @@ fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn both_move_lines_in_one_section() {
+    let mut dice = Dice::new("both_move_lines_in_one_section");
+    let mut asked = 0;
+    let all = rounds(1_000);
+    for round in 0..all {
+        let n = 4 + dice.below(8);
+        let order: Vec<_> = (0..n).collect();
+        let mut moved = || {
+            let mut order = order.clone();
+            let from = dice.below(n);
+            let to = (from + 1 + dice.below(n - 1)) % n;
+            let line = order.remove(from);
+            order.insert(to, line);
+            order
+        };
+        let a = moved();
+        let b = moved();
+        let page = |lines: &[usize]| {
+            let mut text = String::new();
+            if round % 2 == 0 {
+                text.push_str("## Work\n\n");
+            }
+            for i in lines {
+                match round % 3 {
+                    0 => text += &format!("- [ ] task w{i}w\n"),
+                    1 => text += &format!("paragraph w{i}w goes here\n\n"),
+                    _ => text += &format!("## Heading w{i}w\n\n"),
+                }
+            }
+            text
+        };
+        let [base, a, b] = [&order, &a, &b].map(|s| page(s));
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let joined = join(&base, first, second);
+            nothing_lost_doubled_or_mixed([&base, first, second], &joined, false);
+            asked += usize::from(!joined.places.is_empty());
+            if round % 3 == 2 {
+                // Even when only headings move, a pair in the same order on
+                // both pages must stay in that order or be in the question.
+                for (i, line) in joined.text.lines().filter(|s| !s.is_empty()).enumerate() {
+                    for earlier in joined.text.lines().filter(|s| !s.is_empty()).take(i) {
+                        if [first, second]
+                            .iter()
+                            .all(|s| s.find(line) < s.find(earlier))
+                        {
+                            assert!(
+                                joined.places.iter().any(|p| p
+                                    .first
+                                    .as_ref()
+                                    .is_some_and(|s| s.contains(line) && s.contains(earlier))),
+                                "{base:?} {a:?} {b:?} {joined:?}"
+                            );
+                        }
+                    }
+                }
+            } else {
+                assert_eq!(
+                    joined.text, *first,
+                    "round {round}: {base:?} {a:?} {b:?} {joined:?}"
+                );
+                assert_eq!(joined.places.len(), usize::from(a != b), "{joined:?}");
+                if let [p] = joined.places.as_slice() {
+                    assert_eq!(p.first.as_deref(), Some(first.trim_end()));
+                    assert_eq!(p.second.as_deref(), Some(second.trim_end()));
+                }
+            }
+        }
+    }
+    println!("{all} rounds both ways, {asked} asked");
 }

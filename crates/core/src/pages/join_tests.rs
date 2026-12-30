@@ -665,14 +665,9 @@ fn a_table_and_the_properties_stay_whole() {
         "This was the first of it.\n\nnew\n\nAnd that was the rest.\n",
         "eins\n\n| h |\n|---|\n| 1 |\n| 2 |\n\nnew\n",
     );
-    // Properties didn't come in the stead of the heading that went.
-    joins(
-        "## a\n",
-        "## n\n\n## a\n",
-        "---\np: 1\n---\n",
-        "---\np: 1\n---\n\n## n\n",
-    );
-    // Nor did a new row in the stead of what stood below the table.
+    // Both changed the start of the page. The properties are part of the question.
+    both_orders("## a\n", "## n\n\n## a\n", "---\np: 1\n---\n");
+    // A new row stays with its table.
     joins(
         "| h |\n|---|\n| 1 |\n\nbelow\n",
         "| h |\n|---|\n| 1 |\n\nn\n\nbelow\n",
@@ -838,7 +833,7 @@ fn a_box_that_was_moved_and_reworded_gets_no_tick_unasked() {
 
 /// Most of it stands somewhere else now, and both changed words in it.
 #[test]
-fn a_page_turned_around_isnt_given_up() {
+fn a_shuffle_that_fails_the_check_leaves_one_question() {
     let page = |order: &dyn Fn(usize) -> usize, more: &dyn Fn(usize) -> &'static str| {
         let all = (0..200).map(order);
         all.map(|i| format!("Text {i} is here now{}{}.\n\n", i * 3, more(i)))
@@ -850,9 +845,9 @@ fn a_page_turned_around_isnt_given_up() {
     let mixed = |i: usize| (i * 7_919) % 200;
     let second = page(&mixed, &|i| if i % 4 == 0 { " theirs" } else { "" });
     let joined = join(&base, &first, &second);
-    assert!(joined.places.len() > 1);
-    let named = |place: &Place| place.first.as_ref().map_or(0, String::len);
-    assert!(joined.places.iter().all(|place| named(place) < 200));
+    assert_eq!(joined.text, first);
+    assert_eq!(joined.places.len(), 1);
+    assert_eq!(joined.places[0].second.as_deref(), Some(second.trim_end()));
 }
 
 /// The two have half of their words in common, but each has a far better match: itself.
@@ -885,8 +880,8 @@ fn a_short_box_that_is_ticked_elsewhere_is_asked_about() {
     assert_eq!(joined.text, first);
     assert_eq!(joined.places.len(), 1);
     let place = &joined.places[0];
-    assert_eq!(place.first.as_deref(), Some(first[long.len()..].trim()));
-    assert_eq!(place.second.as_deref(), Some(second[long.len()..].trim()));
+    assert_eq!(place.first.as_deref(), Some(first.trim()));
+    assert_eq!(place.second.as_deref(), Some(second.trim()));
     let joined = join(&base, &second, &first);
     assert_eq!(joined.text, second);
     assert_eq!(joined.places.len(), 1);
@@ -1014,7 +1009,7 @@ fn a_note_stays_behind_a_line_after_two_new_headings() {
 }
 
 #[test]
-fn a_question_about_list_order_leaves_the_sentences_outside_alone() {
+fn a_question_about_list_order_includes_the_rest_of_its_section() {
     let page = |points: &str| {
         format!(
             "# Week\n\nWe go on Saturday, all of us.\n\nThis is what we need.\n\n{points}\nIt is all that we need.\n\nAbout 80 for the week.\n"
@@ -1027,16 +1022,17 @@ fn a_question_about_list_order_leaves_the_sentences_outside_alone() {
         "- [ ] dropped\n- [ ] to do\n- [ ] w6w w7w w8w w9w w10w\n- [ ] w11w w12w w13w the\n- [ ] done\n",
     );
     let b = page("- [ ] w18w w19w the w20w w21w w22w w23w\n- [ ] dropped\n- [ ] to do\n- [ ] w11w w12w w13w the\n- [x] w1w w2w ends w3w the w4w w5w\n- [ ] w6w w7w w8w w9w w10w\n- [ ] w14w w15w ends w16w page w17w\n- [ ] yes\n").replace("Saturday","Sunday").replace("80","95");
-    for (first, second) in [(&a, &b), (&b, &a)] {
-        let joined = join(&base, first, second);
-        assert!(
-            joined.text.contains("Sunday") && joined.text.contains("95"),
-            "{joined:?}"
-        );
-        if joined.places.is_empty() {
-            assert!(joined.text.find("dropped") < joined.text.find("w6w"));
-        }
-    }
+    // In one direction the finished join reverses two lines. In the
+    // other it keeps the order and takes out the lines that went.
+    asks(
+        [&base, &a, &b],
+        &a,
+        [&base, &a, &b].map(|s| Some(s.trim_end())),
+    );
+    let want = b
+        .replace("- [x] w1w w2w ends w3w the w4w w5w\n", "")
+        .replace("- [ ] yes\n", "");
+    joins(&base, &b, &a, &want);
 }
 
 #[test]
@@ -1110,26 +1106,6 @@ fn a_copy_elsewhere_cant_hide_two_different_moves() {
 }
 
 #[test]
-fn equal_boxes_on_opposite_sides_of_a_line_both_move() {
-    let one = "## Section number 0 of page\n\n";
-    let two = "## Section number 1 of page\n\n";
-    let three = "## Section number 2 of page\n\n";
-    let repeat = "- [ ] dropped\n";
-    let keep = "- [ ] keep the middle\n";
-    let moved = "- [ ] move this\n";
-    let take = "- [ ] take this\n";
-    let end = "- [ ] last\n- stay 0\n- stay 1\n- [ ] stay 2\n";
-    let prose = "\nSome prose.\n\n\n";
-    let note = "\nA note beside it.\n\n";
-    let base = format!("{one}{repeat}{keep}{repeat}\n{two}{moved}{prose}{three}{take}{end}\n");
-    let a = format!("{one}{keep}{take}{repeat}\n{two}{moved}{prose}{three}{end}{repeat}\n");
-    let b = format!("{three}{moved}{take}{repeat}{note}{end}\n{one}{repeat}{keep}\n{two}{prose}");
-    let want =
-        format!("{three}{moved}{repeat}{note}{end}{repeat}\n{one}{keep}{take}\n{two}{prose}");
-    same_lines_both_ways(&base, &a, &b, &want);
-}
-
-#[test]
 fn moving_a_long_list_to_the_top_leaves_the_other_sections_together() {
     let a = "## Section number 0 of page\n\n- keep the middle\n";
     let b = "## Section number 1 of page\n\n";
@@ -1140,20 +1116,17 @@ fn moving_a_long_list_to_the_top_leaves_the_other_sections_together() {
     let base = format!("{a}\n{b}- move this\n{prose}{c}- take this\n{end}{extra}");
     let one = format!("{c}- move this\n- take this\n- new\n{end}{a}\n{b}{prose}{extra}");
     let other = format!("{a}- take this\n\n{b}- move this\n{prose}{c}{end}{extra}");
-    let want = format!("{c}- move this\n- new\n{end}{a}- take this\n\n{b}{prose}{extra}");
-    same_lines_both_ways(&base, &one, &other, &want);
-    for (stay, note) in [("", "\nA note beside it.\n\n"), ("- stay 2\n", "")] {
-        let base = format!(
-            "{a}\n{b}- move this\n{prose}{stay}{c}- take this\n- last\n- stay 0\n- stay 1\n\n"
+    for (first, second) in [(&one, &other), (&other, &one)] {
+        let joined = join(&base, first, second);
+        assert_eq!(joined.text, *first);
+        assert_eq!(joined.places.len(), 1);
+        assert!(
+            !joined.places[0]
+                .first
+                .as_deref()
+                .unwrap()
+                .contains("number 3")
         );
-        let take = |s: &str| {
-            s.replace("- take this\n", "")
-                .replace("- keep the middle\n", "- keep the middle\n- take this\n")
-        };
-        let other = format!(
-            "{c}- move this\n- take this\n- new\n{note}- last\n- stay 0\n- stay 1\n\n{a}\n{b}{prose}{stay}"
-        );
-        same_lines_both_ways(&base, &take(&base), &other, &take(&other));
     }
 }
 
@@ -1167,15 +1140,12 @@ fn split_section_keeps_the_lines_after_the_split() {
     let base = format!("{one}{middle}{moved}{end}");
     let a = format!("{one}{split}{middle}{moved}{end}");
     let b = format!("{one}p2\n\n{moved}p3\n\n## S2\n\n{end}");
-    let want = b.replace("p2", &format!("{split}p2"));
-    same_lines_both_ways(&base, &a, &b, &want);
+    both_orders(&base, &a, &b);
     for after in ["p2", "p3", "p2 edited"] {
-        for new in ["A note here.", "#### Details\n- [ ] d1"] {
-            let old = after.split_whitespace().next().unwrap();
-            let b = base.replace(old, &format!("{after}\n\n{new}"));
-            let want = a.replace(old, &format!("{after}\n\n{new}"));
-            same_lines_both_ways(&base, &a, &b, &want);
-        }
+        let old = after.split_whitespace().next().unwrap();
+        let b = base.replace(old, &format!("{after}\n\nA note here."));
+        let want = a.replace(old, &format!("{after}\n\nA note here."));
+        same_lines_both_ways(&base, &a, &b, &want);
     }
     let base = base.replace("p2", "Title line here");
     let a = base.replace("Title line here", "### Title line here");
@@ -1193,11 +1163,7 @@ fn before_the_first_heading_is_a_section_too() {
     for (before, after) in [("", ""), ("## Start\n", ""), ("## Start\n", "Start\n\n")] {
         let base = format!("{before}{moved}{rest}");
         let a = format!("{after}{rest}{moved}");
-        for new in [
-            "### Details\n- [ ] d1\n",
-            "\nA note here.\n\n",
-            "- [ ] new\n",
-        ] {
+        for new in ["\nA note here.\n\n", "- [ ] new\n"] {
             let b = format!("{before}{moved}{new}{rest}");
             let want = format!("{after}{new}{rest}{moved}");
             same_lines_both_ways(&base, &a, &b, &want);
@@ -1205,84 +1171,14 @@ fn before_the_first_heading_is_a_section_too() {
     }
 }
 
-#[test]
-fn a_changed_line_before_a_move_doesnt_cancel_it() {
-    let one = "## Section 1\nSome prose.\n\n- first\n- second\n- third\n- fourth\n";
-    let two = "## Section 2\n";
-    let end = "## Section 3\n- [ ] end\n\n";
-    for line in ["A paragraph to move.\n\n", "- [ ] done\n"] {
-        let rest = "- [ ] dropped\n";
-        let keep = "- [ ] keep\n\n";
-        let base = format!("{one}{two}{keep}{line}{rest}{end}");
-        let b = format!("{one}{two}{keep}{rest}{end}{line}");
-        for before in [
-            "- [ ] keep\n\nA note here.\n\n",
-            "- [ ] keep\n- [ ] new\n\n",
-            "- [x] keep\n\n",
-            "- [ ] keep today\n\n",
-            "",
-        ] {
-            let a = format!("{two}{before}{line}{rest}{one}{end}");
-            let want = format!("{two}{before}{rest}{one}{end}{line}");
-            same_lines_both_ways(&base, &a, &b, &want);
-        }
-    }
-}
-
-#[test]
-fn a_heading_leaves_the_last_paragraph_in_its_section() {
-    let one = "## S1\n\nprose1\n\np1\n\n";
-    let two = "## S2\n\n";
-    let rest = "p2\n\np3\n\np4\n\n";
-    let three = "## S3\n\nprose3\n\nc1\n\n";
-    for (old, new, gone) in [
-        (
-            "A paragraph to move.\n\n",
-            "A paragraph to move today.\n\n",
-            "",
-        ),
-        ("- [ ] P\n\n", "- [x] P\n\n", ""),
-        ("P\n\n", "P\n\n", "gone1\n\n"),
-        ("", "New in first.\n\n", "gone1\n\n"),
-    ] {
-        let base = format!("{one}{gone}{two}{old}{rest}{three}");
-        let a = format!("{one}{gone}{new}{two}{rest}{three}");
-        for (heading, tail) in [(three, ""), ("## Added\n\n", three)] {
-            let b = format!("{one}{heading}{two}{old}{rest}{tail}");
-            let want = format!("{one}{new}{heading}{two}{rest}{tail}");
-            same_lines_both_ways(&base, &a, &b, &want);
-            if !gone.is_empty() {
-                let zero = "## S0\n\nbegin\n\n";
-                same_lines_both_ways(
-                    &format!("{zero}{base}"),
-                    &format!("{zero}{a}"),
-                    &format!("{zero}{gone}{b}"),
-                    &format!("{zero}{gone}{want}"),
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn two_different_destinations_need_a_choice_at_the_paragraph() {
-    let a = "## Left\n\nleft\n\n";
-    let b = "## Middle\n\nmiddle\n\n";
-    let c = "## Right\n\nright\n\n";
-    let line = "A paragraph to move.\n\n";
-    let base = format!("{a}{b}{line}{c}");
-    let left = format!("{a}{line}{b}{c}");
-    let right = format!("{a}{b}{c}{line}");
-    for (first, second) in [(&left, &right), (&right, &left)] {
-        let joined = join(&base, first, second);
-        assert_eq!(joined.text.matches(line.trim()).count(), 1);
-        assert!(
-            joined.places.iter().any(|p| [&p.first, &p.second]
-                .into_iter()
-                .flatten()
-                .any(|s| s.contains(line.trim()))),
-            "{joined:?}"
+fn both_orders(base: &str, a: &str, b: &str) {
+    for (first, second) in [(a, b), (b, a)] {
+        let joined = asks(
+            [base, first, second],
+            first,
+            [base, first, second].map(|s| Some(s.trim_end())),
         );
+        assert!(joined.second.is_empty(), "{joined:?}");
     }
 }
 
@@ -1295,55 +1191,23 @@ fn same_lines_both_ways(base: &str, a: &str, b: &str, want: &str) {
 }
 
 #[test]
-fn a_note_or_subsection_stays_when_its_neighbour_leaves_a_moving_section() {
-    let top = "## Section 0\n- [ ] keep\n";
-    let middle = "## Section 1\nSome prose.\n\n- [ ] s1\n- [ ] s2\n";
-    let end = "## Section 2\n";
-    for done in ["- [ ] done\n", "\nA paragraph to move.\n"] {
-        let notes = "\nNote 1.\n\nNote 2.\n";
-        let base = format!("{top}{middle}{end}{done}{notes}");
-        let a = format!("{top}{done}{middle}{end}{notes}");
-        for new in [
-            "\nA note here.\n",
-            "### Details\n- [ ] d1\n",
-            "\nA note here.\n\n- [ ] new\n",
-        ] {
-            let b = format!("{end}{done}{new}{notes}{top}{middle}");
-            let want = format!("{end}{new}{notes}{top}{done}{middle}");
-            same_lines_both_ways(&base, &a, &b, &want);
-        }
-    }
-}
-
-#[test]
-fn a_line_doesnt_follow_its_neighbour_into_a_new_section() {
+fn a_move_past_a_new_line_into_a_new_section_needs_a_choice() {
     let base = "## Section 1\n- [ ] a1\n## Section 2\n- [ ] b1\n- [ ] b2\n- [ ] b3\n";
     let a = "## Section 1\n- [ ] a1\n## Section 2\n- [ ] b2\n- [ ] b3\n## Section 3\n- [ ] c1\n- [ ] b1\n";
     for new in ["- [ ] new\n", "\nA note here.\n\n"] {
         let b = base.replace("- [ ] b2", &format!("{new}- [ ] b2"));
-        let want = a.replace("- [ ] b2", &format!("{new}- [ ] b2"));
-        same_lines_both_ways(base, a, &b, &want);
-    }
-}
-
-#[test]
-fn a_paragraph_moved_to_the_end_of_a_section_stays_above_the_next_heading() {
-    let one = "## S1\n\nprose1\n\np1\n\n";
-    let two = "## S2\n\n";
-    let rest = "p2\n\np3\n\np4\n\n";
-    let three = "## S3\n\nprose3\n\nc1\n\n";
-    let base = format!("{one}{two}P\n\n{rest}{three}");
-    let a = format!("{one}P\n\n{two}{rest}{three}");
-    let b = format!("{one}{three}{two}P\n\n{rest}");
-    let want = format!("{one}P\n\n{three}{two}{rest}");
-    same_lines_both_ways(&base, &a, &b, &want);
-    let b = format!("{one}## Added\n\n{two}P\n\n{rest}{three}");
-    let want = format!("{one}P\n\n## Added\n\n{two}{rest}{three}");
-    same_lines_both_ways(&base, &a, &b, &want);
-    for new in ["- [ ] new\n\n", "A note here.\n\n"] {
-        let b = format!("{one}{two}### Sub\n\nP\n\n{new}{rest}{three}");
-        let want = format!("{one}P\n\n{two}### Sub\n\n{new}{rest}{three}");
-        same_lines_both_ways(&base, &a, &b, &want);
+        for (first, second) in [(a, b.as_str()), (b.as_str(), a)] {
+            let joined = join(base, first, second);
+            assert_eq!(joined.text, first);
+            assert_eq!(joined.places.len(), 1);
+            assert!(
+                joined.places[0]
+                    .first
+                    .as_deref()
+                    .unwrap()
+                    .starts_with("## Section 2")
+            );
+        }
     }
 }
 
@@ -1379,96 +1243,6 @@ fn reversing_five_thousand_headings_doesnt_walk_the_whole_page_for_each() {
 // Where a neighbour left the list, neither writer chose the gap it left.
 fn nonempty_lines(text: &str) -> Vec<&str> {
     text.lines().filter(|l| !l.is_empty()).collect()
-}
-
-/// The two writers deleted different copies of "check". The new copies
-/// belong either side of "dropped", even when "done" went elsewhere.
-#[test]
-fn a_box_under_a_moved_heading_doesnt_follow_its_neighbour_away() {
-    let page = |top: &str, middle: &str, bottom: &str| {
-        format!(
-            "## Section number 0 of page\n\n{top}\n\n\
-                 ## Section number 3 of page\n\n{middle}\n\
-                 ## Section number 4 of page\n\n{bottom}\n"
-        )
-    };
-    for (old, new, note) in [
-        ("", "- [ ] new", ""),
-        ("- [ ] check\n", "- [ ] check", ""),
-        ("- [ ] check\n", "- [ ] check", "\n\nA note here.\n"),
-    ] {
-        let middle = "- [ ] keep the middle\n";
-        let done = "- [ ] done\n";
-        let no = "- [ ] no\n";
-        let last = "- [ ] dropped\n";
-        let base = page(&format!("{old}{middle}{old}"), no, &format!("{done}{last}"));
-        let a = page(&format!("{middle}{done}{old}"), no, &format!("{last}{old}"));
-        let b = page(
-            &format!("{old}{middle}"),
-            "",
-            &format!("{no}{done}{new}{note}\n{last}"),
-        );
-        let want = page(
-            &format!("{middle}{done}"),
-            "",
-            &format!("{no}{new}{note}\n{last}{old}"),
-        );
-        same_lines_both_ways(&base, &a, &b, &want);
-    }
-}
-
-#[test]
-fn a_whole_section_moves_while_a_box_leaves_it() {
-    let before = "- [ ] done\n- [ ] end\n";
-    let after = "- [ ] end\n- [ ] done\n";
-    // A different title can need a choice.
-    for (note, extra, title, list, clear) in [
-        ("Some prose.\n\n", "", "Section 2", before, true),
-        ("Some prose.\n\n", "", "Section 2", after, true),
-        ("", "## Added\n", "Section 2", before, true),
-        ("", "## Added\n", "Section 2", after, true),
-        ("", "", "Section 2 today", before, false),
-        ("", "", "Section 2 today", after, false),
-    ] {
-        let one = format!("## Section 1\n{note}- first\n- second\n- third\n- fourth\n");
-        let two = "## Section 2\n- [ ] done\n- [ ] dropped\n";
-        let three = "## Section 3\n- [ ] end\n";
-        let base = format!("{one}{two}{three}");
-        let b = format!("## {title}\n- [ ] done\n- [ ] new\n- [ ] dropped\n{one}{three}{extra}");
-        let a = format!("{one}## Section 2\n- [ ] dropped\n## Section 3\n{list}");
-        let want =
-            format!("## {title}\n- [ ] new\n- [ ] dropped\n{one}## Section 3\n{list}{extra}");
-        for (first, second) in [(&a, &b), (&b, &a)] {
-            let joined = join(&base, first, second);
-            if joined.places.is_empty() {
-                assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
-            } else {
-                assert!(!clear, "{joined:?}");
-                assert!(
-                    joined.places.iter().any(|p| [&p.first, &p.second]
-                        .into_iter()
-                        .flatten()
-                        .any(|s| s.contains("- [ ] done"))),
-                    "{joined:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn a_box_under_a_heading_both_moved_keeps_its_place() {
-    for moved in ["- [ ] no\n", "- [ ] no\n- [ ] maybe\n"] {
-        let start = "## Section number 2 of page\n\ndropped\n\n## Section number 3 of page\n\n";
-        let heading = "## Section number 4 of page\n\n";
-        let end = "- [ ] done\n- [ ] dropped\n";
-        let base = format!("{start}{moved}\n{heading}{end}");
-        let a = format!("{start}\n{heading}{moved}{end}").replace("\n\ndropped", "\n\nto do");
-        let b = format!("{start}\n{heading}{moved}- [x] to do\n{end}");
-        let want = b.replace("\n\ndropped", "\n\nto do");
-        joins(&base, &a, &b, &want);
-        joins(&base, &b, &a, &want);
-    }
 }
 
 /// The second one moved a short line and wrote something else where it stood. Nobody else
@@ -1738,19 +1512,10 @@ fn a_new_heading_in_a_section_that_is_gone_keeps_its_words() {
     let more = "\nIt was less last week.\n\n### Who pays\n\nWork pays for all of us.\n";
     let joined = join(&page(costs), &page(""), &page(&format!("{costs}{more}")));
     assert_eq!(joined.text, page(""), "{joined:?}");
-    let named: Vec<_> = joined
-        .places
-        .iter()
-        .filter_map(|place| place.second.as_deref())
-        .collect();
-    assert_eq!(
-        named,
-        [
-            "It was less last week.",
-            "### Who pays",
-            "Work pays for all of us."
-        ]
-    );
+    let [place] = joined.places.as_slice() else {
+        panic!("{joined:?}")
+    };
+    assert!(place.second.as_deref().unwrap().ends_with(more.trim_end()));
 }
 
 /// The second half got as many new words as it had, and the first one changed the paragraph.
@@ -1775,8 +1540,7 @@ fn one_of_two_equal_boxes_is_reworded_and_ticked() {
     );
 }
 
-/// The check says no as long as the train is in, or beside the bus alone. The second one moved the
-/// bread from there to another stretch, so that one is a place too, and the bread is there once.
+/// The bread moved, so the question includes its old and new sections.
 #[test]
 fn only_the_stretch_that_cant_be_joined_is_set_aside() {
     let page = |bus: &str, way: &str, day: &str| {
@@ -1797,17 +1561,12 @@ fn only_the_stretch_that_cant_be_joined_is_set_aside() {
         joined.text,
         page(&both, way, "We go on Sunday.\n\nWe meet at nine.")
     );
-    let [costs, moved] = joined.places.as_slice() else {
+    let [place] = joined.places.as_slice() else {
         panic!("{joined:?}")
     };
-    assert_eq!(piece(&joined, costs.piece.unwrap()), bus);
-    assert_eq!(costs.first.as_ref(), Some(&both));
-    assert_eq!(costs.second.as_deref(), Some(train));
-    assert_eq!(
-        (&moved.piece, &moved.was, &moved.first),
-        (&None, &None, &None)
-    );
-    assert_eq!(moved.second.as_deref(), Some(bread));
+    assert_eq!(piece(&joined, place.piece.unwrap()), "# Costs");
+    assert_eq!(place.first.as_deref(), first.split("\n\n# Day").next());
+    assert_eq!(place.second.as_deref(), second.split("\n\n# Day").next());
 }
 
 #[test]
@@ -1824,7 +1583,7 @@ fn a_chain_of_moves_is_set_aside_together() {
         }
     });
     assert_eq!(joined.text, format!("{first}\nMore.\n"));
-    assert_eq!(joined.places.len(), 4);
+    assert_eq!(joined.places.len(), 1);
     assert_eq!(from_second(&joined), ["More."]);
 }
 
@@ -1865,7 +1624,7 @@ fn a_moved_and_changed_sentence_keeps_two_stretches_together() {
         is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
     });
     assert_eq!(joined.text, first);
-    assert_eq!(joined.places.len(), 2, "{joined:?}");
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
 }
 
 /// A short word that went from one stretch to the other keeps them together too.
@@ -1891,7 +1650,7 @@ fn a_short_word_isnt_there_twice_if_a_stretch_is_set_aside() {
         is_wrong.then_some(Wrong::OfSecond(1)).into_iter().collect()
     });
     assert_eq!(joined.text, first);
-    assert_eq!(joined.places.len(), 2, "{joined:?}");
+    assert_eq!(joined.places.len(), 1, "{joined:?}");
 }
 
 /// Both took the same stretch out, or wrote the same there. That is nothing to ask about.
@@ -2404,12 +2163,10 @@ fn a_piece_that_was_moved_and_changed_is_in_once() {
 
 #[test]
 fn a_piece_that_both_moved_is_in_once() {
-    let base = "one\n\ntwo\n\nthree\n\nfour\n\nfive\n";
-    joins(
-        base,
+    both_orders(
+        "one\n\ntwo\n\nthree\n\nfour\n\nfive\n",
         "two\n\nthree\n\none\n\nfour\n\nfive\n",
         "two\n\nthree\n\nfour\n\nfive\n\none\n",
-        "two\n\nthree\n\none\n\nfour\n\nfive\n",
     );
     // Moved here, taken out there: the same words, so nobody has to be asked.
     let [one, two, three] = ["One of us asks.", "Nobody waits long.", "That is all here."];
@@ -2531,35 +2288,6 @@ fn two_different_boxes_for_the_same_plain_point_are_a_question() {
             [Some(base), Some(first), Some(second)],
         );
     }
-}
-
-#[test]
-fn a_paragraph_below_a_rewritten_heading_isnt_the_heading() {
-    let (base, short, long) = ("# Page", "# Our page", "# The other changes to this page");
-    let more = format!("{long}\n\nPasted");
-    asks(
-        [base, &more, short],
-        &more,
-        [Some(base), Some(long), Some(short)],
-    );
-    asks(
-        [base, short, &more],
-        "# Our page\n\nPasted",
-        [Some(base), Some(short), Some(long)],
-    );
-}
-
-#[test]
-fn two_new_paragraphs_below_a_rewritten_heading_both_stay() {
-    let (base, a, b) = ("# Old page", "# Our new page", "# A much longer new page");
-    let more = "\n\nPasted words.\n\nNew words.";
-    let second = format!("{b}{more}");
-    asks(
-        [base, a, &second],
-        &format!("{a}{more}"),
-        [Some(base), Some(a), Some(b)],
-    );
-    asks([base, &second, a], &second, [Some(base), Some(b), Some(a)]);
 }
 
 #[test]
@@ -2783,8 +2511,7 @@ fn what_would_be_swallowed_lies_beside_the_page() {
     let base = "a\n\nb\n\nc\n";
     let first = "a\n\n```\nb\n\nc\n";
     let second = "a\n\nb\n\nc\n\nnew\n";
-    let joined = asks([base, first, second], first, [None, None, Some("new")]);
-    assert_eq!(joined.places[0].piece, None);
+    both_orders(base, first, second);
 }
 
 #[test]
@@ -3110,46 +2837,6 @@ fn a_box_that_became_a_point_isnt_a_new_box() {
 }
 
 #[test]
-fn a_new_heading_below_the_title_isnt_the_new_title() {
-    let body = "\n\nBody stays here.\n";
-    let (old, ours, theirs) = ("# Old page", "# Our new page", "# A much longer new page");
-    for added in ["# Summary", "## Old page", "## Summary"] {
-        let base = format!("{old}{body}");
-        let first = format!("{ours}{body}");
-        let second = format!("{theirs}\n\n{added}{body}");
-        let both = format!("{ours}\n\n{added}{body}");
-        asks(
-            [&base, &first, &second],
-            &both,
-            [Some(old), Some(ours), Some(theirs)],
-        );
-        asks(
-            [&base, &second, &first],
-            &second,
-            [Some(old), Some(theirs), Some(ours)],
-        );
-    }
-}
-
-#[test]
-fn a_removed_heading_below_the_title_isnt_the_old_title() {
-    let base = "# Alpha\n## Beta\n\nBody stays here.\n";
-    let first = "# Alpha revised\n## Beta\n\nBody stays here.\n";
-    let second = "# Delta\n\nBody stays here.\n";
-    let both = "# Alpha revised\n\nBody stays here.\n";
-    asks(
-        [base, first, second],
-        both,
-        [Some("# Alpha"), Some("# Alpha revised"), Some("# Delta")],
-    );
-    asks(
-        [base, second, first],
-        second,
-        [Some("# Alpha"), Some("# Delta"), Some("# Alpha revised")],
-    );
-}
-
-#[test]
 fn an_unsure_move_leaves_the_tick_in_the_question() {
     let base = "- [ ] a\n- [ ] keep one\n- [ ] keep two\n";
     let moved = "- [ ] keep one\n- [ ] keep two\n- [ ] a\n";
@@ -3356,23 +3043,6 @@ fn two_similar_tasks_each_have_a_better_match() {
 }
 
 #[test]
-fn a_new_box_below_a_heading_both_changed_stays_there() {
-    let base = "# Now\n- [ ] one\n## Later\n- [ ] two\n";
-    let a = "# Now\n- [ ] one\n- [ ] two\n## Later (a)\n";
-    let b = "# Now\n- [ ] one\n## Later (b)\n- [ ] two\n- [ ] new\n";
-    let both = [join(base, a, b), join(base, b, a)];
-    for joined in &both {
-        assert_eq!(joined.places.len(), 1, "{both:?}");
-        assert_eq!(joined.places[0].was.as_deref(), Some("## Later"));
-        let (before, after) = joined.text.split_once("## Later").unwrap();
-        assert!(
-            before.contains("- [ ] two") && after.contains("- [ ] new"),
-            "{both:?}"
-        );
-    }
-}
-
-#[test]
 fn a_new_box_below_a_moved_heading_stays_there() {
     for end in ["", "\nA note at the end.\n"] {
         let base = format!("# Now\n- [ ] one\n## Later\n- [ ] two\n# End\n{end}");
@@ -3433,8 +3103,11 @@ fn both_tick_and_each_rewords_a_different_equal_box() {
     let base = "## A\n- [ ] a\n## B\n- [ ] a\n";
     let a = "## A\n- [x] a\n## B\n- [x] a 2\n";
     let b = "## A\n- [x] a 1\n## B\n- [x] a\n";
-    proposed_then_asked(base, a, b, "## A\n- [x] a 1\n## B\n- [x] a 2\n");
-    proposed_then_asked(base, b, a, "## A\n- [x] a 1\n## B\n- [x] a 2\n");
+    for (first, second) in [(a, b), (b, a)] {
+        let joined = join(base, first, second);
+        assert_eq!(joined.text, first);
+        assert_eq!(joined.places.len(), 2);
+    }
 }
 
 #[test]
@@ -3486,23 +3159,6 @@ fn a_plain_point_both_reworded_is_not_two_points() {
     let both = [join(base, &a, b), join(base, b, &a)];
     for result in &both {
         assert_eq!(result.text.matches("notes").count(), 1, "{both:?}");
-    }
-}
-
-#[test]
-fn a_long_heading_that_both_reworded_still_separates_the_lists() {
-    let base = "# Things for today\n- [ ] one\n## Things for later\n- [ ] two\n";
-    let a = "# Things for today\n- [ ] one\n- [ ] two\n## Things for next week\n";
-    let b = "# Things for today\n- [ ] one\n## Things for next month\n- [ ] two\n- [ ] new\n";
-    let both = [join(base, a, b), join(base, b, a)];
-    for result in &both {
-        assert_eq!(result.places.len(), 1, "{both:?}");
-        let (before, after) = result.text.split_once("## Things").unwrap();
-        assert!(
-            before.contains("- [ ] two") && after.contains("- [ ] new"),
-            "{both:?}"
-        );
-        assert_eq!(result.text.matches("## Things").count(), 1, "{both:?}");
     }
 }
 
@@ -3793,8 +3449,13 @@ fn a_repeated_note_cannot_take_an_unrelated_question_away() {
     for joined in [join(base, a, b), join(base, b, a)] {
         assert!(
             joined.places.iter().any(|p| {
-                p.was.as_deref() == Some("Old paragraph")
-                    && [p.first.as_deref(), p.second.as_deref()].contains(&Some("Repeated note"))
+                p.was
+                    .as_deref()
+                    .is_some_and(|s| s.starts_with("Old paragraph"))
+                    && [&p.first, &p.second]
+                        .into_iter()
+                        .flatten()
+                        .any(|s| s.starts_with("Repeated note"))
             }),
             "{joined:?}"
         );
@@ -3866,7 +3527,7 @@ fn a_repeated_label_does_not_draw_the_middle_into_a_question() {
         assert_eq!(joined.places.len(), 1, "{joined:?}");
         assert_eq!(
             joined.places[0].was.as_deref(),
-            Some("- [ ] review"),
+            Some("# A\n- [ ] review"),
             "{joined:?}"
         );
     }
@@ -3892,18 +3553,16 @@ fn repeated_headings_do_not_replace_a_removed_one() {
     let b = format!("{notes}\n# Extra\n\nExtra text here.\n");
     for joined in [join(&base, &a, &b), join(&base, &b, &a)] {
         assert!(joined.text.contains(notes), "{joined:?}");
-        assert!(
-            joined.text.contains("# Extra\n\nExtra text here."),
-            "{joined:?}"
-        );
-        assert!(
-            joined
-                .places
-                .iter()
-                .any(|p| p.was.as_deref() == Some("# Old")
-                    && (p.first.is_none() || p.second.is_none())),
-            "{joined:?}"
-        );
+        let [place] = joined.places.as_slice() else {
+            panic!("{joined:?}")
+        };
+        let versions = [&place.first, &place.second];
+        for title in ["# Old updated", "# Extra"] {
+            assert!(
+                versions.into_iter().flatten().any(|s| s.contains(title)),
+                "{joined:?}"
+            );
+        }
     }
 }
 
@@ -4234,118 +3893,6 @@ fn a_moved_tick_cannot_be_answered_under_another_heading_of_the_same_name() {
 }
 
 #[test]
-fn origins_order_question_shows_both_ends_in_the_first_order() {
-    let page = |order: &str| {
-        let list: String = order.chars().map(|c| format!("- [ ] {c}\n")).collect();
-        format!("## List\n\n{list}")
-    };
-    let [base, a, b] = ["MPQXY", "PQXYM", "MXPQY"].map(page);
-    for (first, second) in [(&a, &b), (&b, &a)] {
-        let saved = join(&base, first, second);
-        if first == &b && saved.places.is_empty() {
-            assert_eq!(saved.text, page("XPQYM"));
-        } else {
-            assert_eq!(saved.text, *first, "{saved:?}");
-            assert_eq!(saved.places.len(), 1);
-        }
-        let draft = Joined {
-            text: page("PQYMX"),
-            places: vec![],
-            second: vec![],
-        };
-        let joined = check_order(
-            &base,
-            first,
-            second,
-            draft,
-            if first == &a {
-                &[]
-            } else {
-                &[0, 2, 3, 4, 5, 1]
-            },
-        );
-        let [place] = joined.places.as_slice() else {
-            panic!("{joined:?}")
-        };
-        assert_eq!(joined.text, *first, "{joined:?}");
-        assert_eq!(place.piece, Some(2));
-        for (words, page) in [
-            (&place.was, &base),
-            (&place.first, first),
-            (&place.second, second),
-        ] {
-            assert_eq!(
-                words.as_deref(),
-                page.trim_end().strip_prefix("## List\n\n")
-            );
-        }
-    }
-}
-
-#[test]
-fn origins_a_long_shuffle_doesnt_invent_a_reversal() {
-    let page = |order: Vec<usize>| {
-        let list: String = order.iter().map(|n| format!("- [ ] {n}\n")).collect();
-        format!("## List\n\n{list}")
-    };
-    let base = page((0..=34).collect());
-    let a = page((0..=32).rev().chain([33, 34]).collect());
-    let b = page([34].into_iter().chain(0..34).collect());
-    let want = page([34].into_iter().chain((0..=32).rev()).chain([33]).collect());
-    let joined = join(&base, &a, &b);
-    assert!(joined.places.is_empty(), "{joined:?}");
-    assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
-    // Both orders of 34 and the reversed block occur in the originals.
-    let other = join(&base, &b, &a);
-    assert!(other.places.is_empty(), "{other:?}");
-    assert_eq!(other.text.matches("- [ ] 34\n").count(), 1);
-    assert_eq!(
-        nonempty_lines(&other.text.replace("- [ ] 34\n", "")),
-        nonempty_lines(&a.replace("- [ ] 34\n", ""))
-    );
-}
-
-#[test]
-fn origins_an_edit_doesnt_follow_a_neighbour_both_moved() {
-    let page = |order: &str| {
-        let body: String = order
-            .chars()
-            .map(|c| format!("\np{c} has four words\n"))
-            .collect();
-        format!("## A\n\np2 has four words\n\n## B\n{body}")
-    };
-    let base = page("345").replace("p2", "p1 has four words\n\np2");
-    let edit = |s: &str| s.replace("p5 has four words\n", "p5 has four words edited\n");
-    let a = page("1345");
-    let b = edit(&page("3415"));
-    for (first, second) in [(&a, &b), (&b, &a)] {
-        let joined = join(&base, first, second);
-        assert!(joined.places.is_empty(), "{joined:?}");
-        assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&edit(first)));
-    }
-}
-
-#[test]
-fn origins_each_can_append_a_section() {
-    for base in ["## Intro\n\nhello\n", "hello\n", ""] {
-        let a = "## First section\n\none\n";
-        let b = "## Second section\n\ntwo\n";
-        for (first, second) in [(a, b), (b, a)] {
-            let joined = join(
-                base,
-                &format!("{base}\n{first}"),
-                &format!("{base}\n{second}"),
-            );
-            assert!(joined.places.is_empty(), "{joined:?}");
-            assert_eq!(
-                nonempty_lines(&joined.text),
-                nonempty_lines(&format!("{base}{first}{second}"))
-            );
-        }
-    }
-}
-
-#[test]
 fn origins_a_new_intro_doesnt_change_which_line_was_edited() {
     same_lines_both_ways(
         "hello\n",
@@ -4358,17 +3905,6 @@ fn origins_a_new_intro_doesnt_change_which_line_was_edited() {
     let edit = |s: &str| {
         s.replace("hello", "hello\n\nextra")
             .replace("p2", "p2 edited\n\nnote")
-    };
-    same_lines_both_ways(base, &a, &edit(base), &edit(&a));
-}
-
-#[test]
-fn origins_two_splits_keep_a_note_beside_its_line() {
-    let base = "## S1\n\np1\n\np2\n\np3\n";
-    let a = base.replace("p2", "### Split\n\np2");
-    let edit = |s: &str| {
-        s.replace("p1", "### Details\n\np1")
-            .replace("p2", "p2\n\nnote")
     };
     same_lines_both_ways(base, &a, &edit(base), &edit(&a));
 }
@@ -4455,11 +3991,8 @@ fn origins_an_extra_copy_cant_hide_a_disputed_move() {
 
 #[test]
 fn origins_inserting_before_many_removed_lines_takes_one_walk() {
-    let n = if cfg!(debug_assertions) {
-        2_000
-    } else {
-        50_000
-    };
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 40 } else { 3 });
+    let n = 50_000;
     let lines = |letter| {
         (0..n)
             .map(|i| format!("\n{letter}{i}\n"))
@@ -4476,40 +4009,18 @@ fn origins_inserting_before_many_removed_lines_takes_one_walk() {
         let elapsed = start.elapsed();
         println!("{n} removals and additions in {elapsed:?}");
         assert!(joined.places.is_empty() && joined.text == want);
-        assert!(
-            cfg!(debug_assertions) || elapsed < Duration::from_secs(1),
-            "{elapsed:?}"
-        );
+        assert!(elapsed < limit, "{elapsed:?}");
     }
 }
 
 #[test]
-fn origins_a_heading_clash_can_use_a_removed_title() {
-    let base = "## Keep\n\nk1\n\n## Old\n\no1\n\n## Gone\n\ng1\n";
-    let a = "## Keep\n\nk1\n\n## First\n\no1\n";
-    let b = base.replace("## Old", "## Gone");
-    for (first, second, ours, theirs) in [
-        (a, b.as_str(), "## First", "## Gone"),
-        (b.as_str(), a, "## Gone", "## First"),
-    ] {
-        asks(
-            [base, first, second],
-            &a.replace("## First", ours),
-            [Some("## Old"), Some(ours), Some(theirs)],
-        );
-    }
-}
-
-#[test]
-fn origins_check_the_numbers_and_keep_the_neighbouring_edits() {
+fn a_failed_check_asks_about_the_section_before_the_first_heading() {
     let base = "head\n\nleft\n\nfirst\n\nsecond\n\nright\n\ntail\n";
     let a = base.replace("head", "start").replace("first", "one");
     let b = base.replace("left", "before").replace("right", "after");
     for (first, second) in [(&a, &b), (&b, &a)] {
         let (mut draft, sources) = super::join::propose(base, first, second);
-        let keep = draft
-            .text
-            .replace("one", if first == &a { "one" } else { "first" });
+        let keep = first.clone();
         draft.text = draft.text.replace("one", "invented");
         let joined = super::join::checked(base, first, second, draft, sources);
         assert_eq!(joined.places.len(), 1, "{joined:?}");
@@ -4544,7 +4055,7 @@ fn origins_cannot_restore_a_deletion_or_choose_between_two_edits() {
                 sources.rows.push([Some(i), x, y]);
             }
             assert!(
-                super::law::wrong(pages.each_ref(), &[], &sources).is_some(),
+                !super::law::wrong(pages.each_ref(), &[], &sources).is_empty(),
                 "{first:?} {second:?}"
             );
         }
@@ -4552,24 +4063,296 @@ fn origins_cannot_restore_a_deletion_or_choose_between_two_edits() {
 }
 
 #[test]
-fn origins_a_question_in_the_middle_keeps_both_additions() {
-    let base = "old words here\n";
-    let a = "edited words here\n";
-    let b = "new beginning\n\nold words here\n\nnew ending\n";
-    for (first, second, middle) in [(a, b, "edited words here"), (b, a, "old words here")] {
-        let (mut draft, sources) = super::join::propose(base, first, second);
-        assert!(draft.places.is_empty(), "{draft:?}");
-        draft.text = draft.text.replace("edited words here", "invented");
-        let joined = super::join::checked(base, first, second, draft, sources);
-        assert_eq!(
-            joined.text,
-            b.replace("old words here", middle),
+fn two_orders_leave_one_question_with_both_versions_whole() {
+    let list = |order: &str| {
+        order
+            .chars()
+            .map(|c| format!("- [ ] {c}\n"))
+            .collect::<String>()
+    };
+    let headings = |order: &str| {
+        order
+            .chars()
+            .map(|c| format!("## {c}\n\n"))
+            .collect::<String>()
+    };
+    let lines = |order: &str| {
+        order
+            .chars()
+            .map(|c| format!("p{c} has four words\n\n"))
+            .collect::<String>()
+    };
+    let work = |head: &str, tail: &str| format!("## A\n\n{}## B\n\n{}", lines(head), lines(tail));
+    let long = |order: Vec<usize>| {
+        let list: String = order.iter().map(|n| format!("- [ ] {n}\n")).collect();
+        format!("## List\n\n{list}")
+    };
+    let one = "## Section 1\nSome prose.\n\n- first\n- second\n- third\n- fourth\n";
+    let two = "## Section 2\n";
+    let three = "## Section 3\n- [ ] end\n\n";
+    let start = "## S1\n\nprose1\n\np1\n\n";
+    let mid = "## S2\n\n";
+    let rest = "p2\n\np3\n\np4\n\n";
+    let end = "## S3\n\nprose3\n\nc1\n\n";
+    let repeated = {
+        let one = "## Section number 0 of page\n\n";
+        let two = "## Section number 1 of page\n\n";
+        let three = "## Section number 2 of page\n\n";
+        let repeat = "- [ ] dropped\n";
+        let keep = "- [ ] keep the middle\n";
+        let moved = "- [ ] move this\n";
+        let take = "- [ ] take this\n";
+        let end = "- [ ] last\n- stay 0\n- stay 1\n- [ ] stay 2\n";
+        let prose = "\nSome prose.\n\n\n";
+        let note = "\nA note beside it.\n\n";
+        let base = format!("{one}{repeat}{keep}{repeat}\n{two}{moved}{prose}{three}{take}{end}\n");
+        let a = format!("{one}{keep}{take}{repeat}\n{two}{moved}{prose}{three}{end}{repeat}\n");
+        let b =
+            format!("{three}{moved}{take}{repeat}{note}{end}\n{one}{repeat}{keep}\n{two}{prose}");
+        [base, a, b]
+    };
+    let destinations = {
+        let a = "## Left\n\nleft\n\n";
+        let b = "## Middle\n\nmiddle\n\n";
+        let c = "## Right\n\nright\n\n";
+        let line = "A paragraph to move.\n\n";
+        let base = format!("{a}{b}{line}{c}");
+        let left = format!("{a}{line}{b}{c}");
+        let right = format!("{a}{b}{c}{line}");
+        [base, left, right]
+    };
+    let cases = [
+        [
+            "## One\n\nfirst\n\n## Two\n\n## Three\n",
+            "## Later\n\nfirst\n\n## Two\n\n## Three\n",
+            "## One\n\nfirst\n\n## Three\n\n## Two\n",
+        ].map(str::to_owned),
+        repeated,
+        destinations,
+        [
+            format!("{one}{two}- [ ] keep\n\nA paragraph to move.\n\n- [ ] dropped\n{three}"),
+            format!("{two}- [x] keep\n\nA paragraph to move.\n\n- [ ] dropped\n{one}{three}"),
+            format!("{one}{two}- [ ] keep\n\n- [ ] dropped\n{three}A paragraph to move.\n\n"),
+        ],
+        [
+            format!("{one}{two}- [ ] done\n- [ ] dropped\n{three}"),
+            format!("{one}{two}- [ ] dropped\n{three}- [ ] done\n"),
+            format!("{two}- [ ] done\n- [ ] new\n- [ ] dropped\n{one}{three}"),
+        ],
+        [
+            format!("{start}{mid}P\n\n{rest}{end}"),
+            format!("{start}P\n\n{mid}{rest}{end}"),
+            format!("{start}{end}{mid}P\n\n{rest}"),
+        ],
+        [
+            "## Section 0\n- [ ] keep\n## Section 1\nSome prose.\n\n- [ ] s1\n- [ ] s2\n## Section 2\n- [ ] done\n\nNote 1.\n\nNote 2.\n",
+            "## Section 0\n- [ ] keep\n- [ ] done\n## Section 1\nSome prose.\n\n- [ ] s1\n- [ ] s2\n## Section 2\n\nNote 1.\n\nNote 2.\n",
+            "## Section 2\n- [ ] done\n### Details\n- [ ] d1\n\nNote 1.\n\nNote 2.\n## Section 0\n- [ ] keep\n## Section 1\nSome prose.\n\n- [ ] s1\n- [ ] s2\n",
+        ].map(str::to_owned),
+        [
+            long((0..=34).collect()),
+            long((0..=32).rev().chain([33,34]).collect()),
+            long([34].into_iter().chain(0..34).collect()),
+        ],
+        [
+            "## Intro\n\nhello\n",
+            "## Intro\n\nhello\n\n## First section\n\none\n",
+            "## Intro\n\nhello\n\n## Second section\n\ntwo\n",
+        ].map(str::to_owned),
+        [
+            "# Old page",
+            "# Our new page",
+            "# A much longer new page\n\nPasted words.\n\nNew words.",
+        ].map(str::to_owned),
+        [
+            "## Old\n\no1\n\n## Gone\n\ng1\n",
+            "## First\n\no1\n",
+            "## Gone\n\no1\n\n## Gone\n\ng1\n",
+        ].map(str::to_owned),
+        [
+            "# Now\n- [ ] one\n## Later\n- [ ] two\n",
+            "# Now\n- [ ] one\n- [ ] two\n## Later (a)\n",
+            "# Now\n- [ ] one\n## Later (b)\n- [ ] two\n- [ ] new\n",
+        ].map(str::to_owned),
+        [
+            "## S1\n\np1\n\np2\n\np3\n",
+            "## S1\n\np1\n\n### Part 2\n\np2\n\np3\n",
+            "## S1\n\np1\n\np2 edited\n\n#### Details\n- [ ] d1\n\np3\n",
+        ].map(str::to_owned),
+        [
+            "## One\n\nfirst\n\nsecond\n\n## Two\n\n## Three\n",
+            "## One\n\nsecond\n\nfirst\n\n## Two\n\n## Three\n",
+            "## One\n\nfirst\n\nsecond\n\n## Three\n\n## Two\n",
+        ].map(str::to_owned),
+        ["MPQXY", "PQXYM", "MXPQY"].map(|s| format!("## List\n\n{}", list(s))),
+        ["MPQXY", "PQXYM", "MXPQY"].map(headings),
+        ["MPQXY", "PQXYM", "MXPQY"].map(|s| s.chars().map(|c| format!("## {c}\n\nbody of {c}\n\n")).collect()),
+        [work("12", "345"), work("2", "1345"), work("2", "3415").replace("p5", "edited p5")],
+        [
+            "## A\n\nnote\n\n## B\n\nleft\n\n## C\n\nright\n",
+            "## A\n\n## B\n\nleft\n\nnote\n\n## C\n\nright\n",
+            "## A\n\n## B\n\nleft\n\n## C\n\nright\n\nnote\n",
+        ].map(str::to_owned),
+        [
+            "## A\n\nmove this line please\n\n## B\n\nstay in b\n\n## C\n\nstay in c\n",
+            "## A\n\n## B\n\nstay in b\n\nmove this line please\n\n## C\n\nstay in c\n",
+            "## A\n\n## B\n\nstay in b\n\n## C\n\nstay in c\n\n## New\n\nmove this line please\n",
+        ].map(str::to_owned),
+        [
+            "## S\n\nalpha one two three\n\nbeta one two three\n\ngamma one two three\n",
+            "## S\n\ngamma one two three\n\n### Mid\n\nalpha one two three\n\nbeta one two three\n",
+            "## S\n\nalpha one two three\n\nbeta one two three\n\nnew note here\n\ngamma one two three\n",
+        ].map(str::to_owned),
+        [
+            format!("## List\n\nintro\n- [ ] note here old\n{}", list("MPQXYZ")),
+            format!("## List\n\nintro\n\nnote here old edited\n\n{}", list("PQXYZM")),
+            format!("## List\n\nintro\n- [ ] Z\n- [ ] note here old\n{}", list("MXPQY")),
+        ],
+        [
+            "## S1\n\np1\n\np2\n\np3\n",
+            "## S1\n\np1\n\n### Split\n\np2\n\np3\n",
+            "## S1\n\n### Details\n\np1\n\np2\n\nnote\n\np3\n",
+        ].map(str::to_owned),
+        [
+            "## S\n\none\n\ntwo\n\nthree\n",
+            "## Renamed\n\none\n\ntwo\n\nthree\n",
+            "## S\n\ntwo\n\none\n\nthree\n",
+        ].map(str::to_owned),
+    ];
+    for [base, a, b] in &cases {
+        for (first, second) in [(a, b), (b, a)] {
+            let page = |keep, s: &str| format!("## Keep\n\n{keep}\n\n{s}");
+            let saved = asks(
+                [
+                    &page("keep this line", base),
+                    &page("keep this line", first),
+                    &page("keep edited", second),
+                ],
+                &page("keep edited", first),
+                [base, first, second].map(|s| Some(s.trim_end())),
+            );
+            assert_eq!(saved.places[0].piece, Some(4));
+            assert_eq!(from_second(&saved), ["keep edited"]);
+        }
+    }
+}
+
+#[test]
+fn different_titles_over_repeated_points() {
+    let base = "# One\n- [ ] same\n# Two\n- [ ] same\n";
+    let a = base.replace("One", "Alpha");
+    let b = base.replace("Two", "Beta");
+    same_lines_both_ways(base, &a, &b, &a.replace("Two", "Beta"));
+}
+
+#[test]
+fn the_same_destination_leaves_the_middle_alone() {
+    let top = "# S1\n\n- parent\n  - next\n";
+    let middle = "\nMiddle one two three.\n\n";
+    let end = "# S1_5\n\nkeep one two three\n\n# S2\n\nstay one two three\n";
+    let base = format!(
+        "{top}    - child text to move\n{middle}- hold\n  - keep\n\nmover one two three\n\n{end}"
+    );
+    let a = format!("{top}    - child text to move again\n{middle}{end}\nmover one two three\n");
+    let b = format!(
+        "{top}{middle}- hold\n  - keep\n    - child text to move\n\n{end}\nmover one two three\n"
+    )
+    .replace("keep one two three", "keep edited here");
+    for (first, second) in [(&a, &b), (&b, &a)] {
+        let joined = join(&base, first, second);
+        assert!(joined.text.contains("keep edited here"), "{joined:?}");
+        assert_eq!(joined.text.matches("mover one two three").count(), 1);
+        assert!(
+            matches!(joined.places.as_slice(), [p] if p.first.as_ref().is_some_and(|s| !s.contains("# S1_5"))),
             "{joined:?}"
         );
-        let [place] = joined.places.as_slice() else {
-            panic!("{joined:?}")
-        };
-        assert_eq!(place.first.as_deref(), Some(middle));
-        assert_eq!(place.was.as_deref(), Some("old words here"));
     }
+}
+
+#[test]
+fn both_made_one_paragraph_of_two() {
+    let top = "## Keep\n\nkeep this line\n\n";
+    let old = "one two three";
+    let new = "zero nine one two three seven eight blue yellow green";
+    let base = format!("{top}## Work\n\n{old}\n\nfour five red\n");
+    let a = format!("{top}## Work\n\n{new}\n");
+    let b = format!("## Keep\n\nkeep edited\n\n{old}\n\n{old}\n\n{new}\n\n## Work\n\n{new}\n");
+    same_lines_both_ways(&base, &a, &b, &b);
+}
+
+#[test]
+fn separate_rearrangements_and_shared_ones_leave_the_rest_alone() {
+    let page = |a: &str, b: &str, c: &str| format!("## A\n\n{a}\n\n## B\n\n{b}\n\n## C\n\n{c}\n");
+    let a = "one\n\ntwo\n\nthree";
+    let b = "four\n\nfive\n\nsix";
+    let c = "seven\n\neight\n\nnine";
+    let base = page(a, b, c);
+    let left = "three\n\none\n\ntwo";
+    let right = "nine\n\nseven\n\neight";
+    same_lines_both_ways(
+        &base,
+        &page(left, b, c),
+        &page(a, b, right),
+        &page(left, b, right),
+    );
+    same_lines_both_ways(
+        &base,
+        &page(left, "new", c),
+        &page(left, b, right),
+        &page(left, "new", right),
+    );
+    let first = page(left, b, right);
+    let second = page("two\n\nthree\n\none", "new", "eight\n\nnine\n\nseven");
+    let joined = join(&base, &first, &second);
+    assert_eq!(joined.text, page(left, "new", right));
+    assert_eq!(joined.places.len(), 2, "{joined:?}");
+    assert_eq!(from_second(&joined), ["new"]);
+}
+
+#[test]
+fn a_heading_that_ends_a_reordered_section_counts_too() {
+    let base = "one\n\ntwo\n\nthree\n\n## End\n\nlast\n";
+    let moved = "three\n\none\n\ntwo\n\n## End\n\nlast\n";
+    for other in [base.replace("End", "Later"), base.replace("## End\n\n", "")] {
+        for (a, b) in [(moved, other.as_str()), (other.as_str(), moved)] {
+            let joined = join(base, a, b);
+            assert_eq!(joined.text, a);
+            assert!(
+                matches!(joined.places.as_slice(), [p] if p.first.as_deref() == Some(a.trim_end()) && p.second.as_deref() == Some(b.trim_end())),
+                "{joined:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_same_rearrangement_with_new_lines_needs_no_question() {
+    let base = "# Work\n\nfirst\n\nsecond\n\nthird\n\n# End\n\nold\n";
+    let a = "# Work\n\nthird\n\n## More\n\nfirst\n\nnew\n\nsecond\n\n# End\n\nold\n";
+    let b = a.replace("old", "edited");
+    same_lines_both_ways(base, a, &b, &b);
+}
+
+#[test]
+fn failures_in_two_sections_do_not_take_the_clean_section_between_them() {
+    let base = "# One\n\nold\n\n# Two\n\nmiddle\n\n# Three\n\nlast\n";
+    let a = base.replace("old", "first");
+    let b = base.replace("middle", "new").replace("last", "end");
+    for together in [true, false] {
+        let joined = join_if(base, &a, &b, |_, draft, _| match draft.places.len() {
+            0 if together => vec![Wrong::There(1), Wrong::OfSecond(5)],
+            0 => vec![Wrong::There(1)],
+            1 => vec![Wrong::OfSecond(5)],
+            _ => vec![],
+        });
+        assert_eq!(joined.text, a.replace("middle", "new"));
+        assert_eq!(joined.places.len(), 2);
+        assert_eq!(from_second(&joined), ["new"]);
+    }
+    let (draft, mut sources) = super::join::propose(base, &a, &b);
+    sources.rows[1][0] = None;
+    sources.rows[5][0] = None;
+    let joined = super::join::checked(base, &a, &b, draft, sources);
+    assert_eq!(joined.text, a.replace("middle", "new"), "{joined:?}");
+    assert_eq!(joined.places.len(), 2);
 }

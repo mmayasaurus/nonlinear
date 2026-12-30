@@ -135,7 +135,7 @@ fn lines_stay_with_their_sections_as_both_move() {
 
     let mut dice = Dice::new("lines_stay_with_their_sections_as_both_move");
     let all = rounds(1_000);
-    let (mut wrong, mut asked, mut needless) = (0, 0, 0);
+    let (mut wrong, mut asked) = (0, 0);
     for round in 0..all {
         let shape = if dice.one_in(2) { 1 } else { 3 };
         let point = |words: &str| show(shape, &(words.to_owned(), false));
@@ -220,12 +220,6 @@ fn lines_stay_with_their_sections_as_both_move() {
         for (one, other) in [(&first, &second), (&second, &first)] {
             let joined = join(&base, one, other);
             asked += u64::from(!joined.places.is_empty());
-            if !rename && !joined.places.is_empty() {
-                needless += 1;
-                if needless <= 2 {
-                    println!("asked {round}\n{base:?}\n{one:?}\n{other:?}\n{joined:?}");
-                }
-            }
             let named = |line: &str| {
                 joined.places.iter().any(|p| {
                     [&p.first, &p.second]
@@ -262,14 +256,14 @@ fn lines_stay_with_their_sections_as_both_move() {
             }
         }
     }
-    println!("{all} rounds both ways, {wrong} wrong, {asked} asked, {needless} without a rename");
+    println!("{all} rounds both ways, {wrong} wrong, {asked} asked");
     assert_eq!(wrong, 0);
-    assert_eq!(needless, 0);
+    assert_eq!(asked, all * 2);
 }
 
 /// One ticks boxes of a list, and perhaps takes the ticked ones out. The other one sorts it, turns
 /// it around, or changes it in other ways, and writes into two sentences elsewhere. What becomes
-/// of the list can be a question, but the sentences have nothing to do with it.
+/// of the list can be a question. Only sentences in its own section can be part of it.
 #[test]
 fn a_list_that_both_work_on_doesnt_give_up_the_page() {
     let mut dice = Dice::new("a_list_that_both_work_on_doesnt_give_up_the_page");
@@ -319,12 +313,19 @@ fn a_list_that_both_work_on_doesnt_give_up_the_page() {
             let joined = join(&base, first, second);
             let is_in = ["We go on Sunday, all of us.", "About 95 for the week."]
                 .iter()
-                .all(|sentence| joined.text.contains(sentence));
+                .all(|sentence| {
+                    joined.text.contains(sentence)
+                        || !above.starts_with('#')
+                            && joined
+                                .places
+                                .iter()
+                                .any(|p| p.second.as_deref().is_some_and(|s| s.contains(sentence)))
+                });
             let is_whole = joined
                 .places
                 .iter()
                 .any(|place| place.second.as_ref() == Some(second));
-            if is_whole || !is_in {
+            if is_whole && above.starts_with('#') || !is_in {
                 given_up += 1;
                 println!(
                     "given up:\nbase {base:?}\nfirst {first:?}\nsecond {second:?}\n{joined:?}\n"
@@ -589,4 +590,69 @@ fn a_sorted_list_keeps_the_ticks_of_the_other() {
     }
     println!("{all} rounds, {wrong} wrong, {needless} asked without need");
     assert_eq!((wrong, needless), (0, 0), "of {all}");
+}
+
+#[test]
+fn everyday_pairs() {
+    let mut dice = Dice::new("everyday_pairs");
+    let all = rounds(1_000);
+    let mut asked = [0; 4];
+    let mut questions = 0;
+    for _ in 0..all {
+        let n = 3 + dice.below(6);
+        let at = dice.below(n);
+        let list: String = (0..n)
+            .map(|i| format!("- [ ] task {i} for today\n"))
+            .collect();
+        let one = format!("## Work\n\n{list}");
+        let two = "## Later\n\nLeave this here.\n";
+        let page = format!("{one}\n{two}");
+        let moved = format!("{two}\n{one}");
+        let tick = |s: &str| s.replace(&format!("[ ] task {at}"), &format!("[x] task {at}"));
+        let edit = |s: &str| s.replace(&format!("{at} for today"), &format!("{at} for tomorrow"));
+        let add = |s: &str, what| s.replace("\n## Later", &format!("- {what}\n\n## Later"));
+        let split = page.replace(
+            &format!("- [ ] task {at}"),
+            &format!("### Next\n\n- [ ] task {at}"),
+        );
+        for (i, (a, b, want)) in [
+            (tick(&page), moved.clone(), tick(&moved)),
+            (edit(&page), moved.clone(), edit(&moved)),
+            (
+                add(&page, "one"),
+                add(&page, "two"),
+                add(&add(&page, "one"), "two"),
+            ),
+            (edit(&page), split.clone(), edit(&split)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (first, second) in [(&a, &b), (&b, &a)] {
+                let joined = join(&page, first, second);
+                questions += joined.places.len();
+                asked[i] += usize::from(!joined.places.is_empty());
+                if joined.places.is_empty() {
+                    let want = if i == 2 && first == &b {
+                        add(&b, "one")
+                    } else {
+                        want.clone()
+                    };
+                    let lines = |s: &str| {
+                        s.lines()
+                            .filter(|s| !s.is_empty())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
+                    assert_eq!(
+                        lines(&joined.text),
+                        lines(&want),
+                        "{page:?} {first:?} {second:?}"
+                    );
+                }
+            }
+        }
+    }
+    println!("{all} rounds both ways, {asked:?} asked, {questions} questions");
+    assert_eq!(asked, [0; 4]);
 }

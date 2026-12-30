@@ -16,8 +16,15 @@ use super::words::words_of;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wrong {
     There(usize),
+    OfBase(usize),
     OfFirst(usize),
     OfSecond(usize),
+}
+
+impl Wrong {
+    pub fn at(page: usize, part: usize) -> Self {
+        [Self::OfBase, Self::OfFirst, Self::OfSecond, Self::There][page](part)
+    }
 }
 
 /// The words of a part and its tick. What kind of piece it is doesn't count: a row that became a
@@ -391,6 +398,15 @@ impl<'s, 't> Four<'s, 't> {
     fn known_by_place(&self, still: &Still, named: &Named) -> Vec<bool> {
         let is_right = |gap: usize| {
             let ranges = [BASE, FIRST, SECOND, NOW].map(|text| still.range(text, gap));
+            // If both made the same rewrite, count it here. Otherwise
+            // what they both took out can cancel a new copy elsewhere.
+            let words = |i: usize| &self.parts[i][ranges[i].clone()];
+            if !words(FIRST).is_empty()
+                && words(FIRST) == words(SECOND)
+                && words(NOW) == words(FIRST)
+            {
+                return true;
+            }
             let count = ranges[BASE].len();
             let part = |text: usize, i: usize| self.parts[text][ranges[text].start + i];
             ranges.iter().all(|range| range.len() == count)

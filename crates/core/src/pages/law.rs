@@ -1,8 +1,8 @@
 //! Check each line against its sources, in the original order of the three pages.
 use std::collections::BTreeMap;
 use std::mem::discriminant;
-use std::ops::Range;
 
+use super::check::Wrong;
 use super::compare::{Side, says, tick};
 use super::join::Place;
 use super::pieces::PieceKind;
@@ -15,19 +15,18 @@ pub(super) struct Sources {
     pub old: Vec<[Option<usize>; 2]>,
 }
 
-pub(super) fn wrong(
-    pages: [&Side; 4],
-    questions: &[Place],
-    sources: &Sources,
-) -> Option<[Range<usize>; 4]> {
+pub(super) fn wrong(pages: [&Side; 4], questions: &[Place], sources: &Sources) -> Vec<Wrong> {
     let [base, first, second, now] = pages;
-    let mut spans = pages.map(|page| page.parts.len()..0);
-    let mut mark = |i: usize, at: usize| {
-        spans[i].start = spans[i].start.min(at);
-        spans[i].end = spans[i].end.max(at + 1);
+    let mut wrong = Vec::new();
+    let mut mark = |i, at| wrong.push(Wrong::at(i, at));
+    let all = || {
+        (0..first.parts.len())
+            .map(Wrong::OfFirst)
+            .chain((0..second.parts.len()).map(Wrong::OfSecond))
+            .collect()
     };
     if sources.rows.len() != now.parts.len() || sources.old.len() != base.parts.len() {
-        return Some(pages.map(|p| 0..p.parts.len()));
+        return all();
     }
     let mut named = [first, second].map(|side| vec![false; side.parts.len()]);
     for q in questions {
@@ -42,7 +41,7 @@ pub(super) fn wrong(
         for (i, &at) in row.iter().enumerate() {
             if let Some(at) = at {
                 let Some(place) = saved[i].get_mut(at) else {
-                    return Some(pages.map(|p| 0..p.parts.len()));
+                    return all();
                 };
                 if let Some(other) = place.replace(n) {
                     mark(3, other);
@@ -108,6 +107,7 @@ pub(super) fn wrong(
     }
     let mut above = [None; 2];
     let mut order = Vec::new();
+    let mut headings = Vec::new();
     for (n, &[was, a, b]) in sources.rows.iter().enumerate() {
         let asked = a.is_some_and(|p| named[0][p]) || b.is_some_and(|p| named[1][p]);
         let part = &now.parts[n];
@@ -135,13 +135,18 @@ pub(super) fn wrong(
             mark(3, n);
         }
         if heading(3, n) {
-            crossed(&order, |at| mark(3, at));
+            if !asked {
+                headings.push((n, a, b));
+            }
             for (i, at) in [a, b].into_iter().enumerate() {
                 if at.is_some_and(|p| heading(i + 1, p)) || was.is_some_and(|w| heading(0, w)) {
                     above[i] = Some(n);
                 }
             }
-            order.clear();
+            if above == [Some(n); 2] {
+                crossed(&order, |at| mark(3, at));
+                order.clear();
+            }
             continue;
         }
         if asked {
@@ -158,34 +163,20 @@ pub(super) fn wrong(
         // Look past a heading only the other writer added. When a line
         // changed sections, the writer who moved it chooses its new home.
         let moved = homes.map(|h| h.is_some() && old.is_some() && h != old);
-        let split = homes.map(|h| {
-            h.flatten()
-                .and_then(|p| sources.rows.get(p))
-                .is_some_and(|row| row[0].is_none_or(|w| !heading(0, w)))
-        });
         let both_new = was.is_none() && a.is_some() && b.is_some();
         for i in 0..2 {
             if both_new && homes[1 - i] == Some(above[1 - i]) {
                 continue;
             }
-            if (!moved[1 - i] || moved[i] && (!split[i] || split[1 - i]))
-                && homes[i].is_some_and(|h| h != above[i])
-            {
+            if (!moved[1 - i] || moved[i]) && homes[i].is_some_and(|h| h != above[i]) {
                 mark(3, n);
             }
         }
         order.push((n, a, b));
     }
     crossed(&order, |at| mark(3, at));
-    for n in spans[3].clone() {
-        for (i, &at) in sources.rows[n].iter().enumerate() {
-            if let Some(at) = at {
-                spans[i].start = spans[i].start.min(at);
-                spans[i].end = spans[i].end.max(at + 1);
-            }
-        }
-    }
-    spans.iter().any(|s| !s.is_empty()).then_some(spans)
+    crossed(&headings, |at| mark(3, at));
+    wrong
 }
 
 /// In each direction keep only pairs that reach further in at least

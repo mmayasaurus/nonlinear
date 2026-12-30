@@ -3,8 +3,8 @@
 //! there is no way to follow that point through the two rewrites.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
+use super::check::Wrong;
 use super::compare::{Side, label, says};
 use super::join::Place;
 use super::pieces::PieceKind;
@@ -128,7 +128,7 @@ pub(super) fn bounds(old: usize, a: usize, b: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
-pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> Option<[Range<usize>; 4]> {
+pub(super) fn unanswered(pages: [&Side; 4], questions: &[Place]) -> Vec<Wrong> {
     // These tests supply an arbitrary fourth page, without a draft.
     // Compare it with each input to give the headings their numbers.
     use super::compare::{Fate, Names, compare};
@@ -154,13 +154,13 @@ pub(super) fn inspect(
     pages: [&Side; 4],
     questions: &[Place],
     sources: &super::law::Sources,
-) -> Option<[Range<usize>; 4]> {
+) -> Vec<Wrong> {
     if !pages.iter().any(|p| {
         p.parts
             .iter()
             .any(|part| matches!(part.kind, PieceKind::Item { .. }))
     }) {
-        return None;
+        return Vec::new();
     }
     let mut homes = [0, 1, 2, 3].map(|i| {
         pages[i]
@@ -179,9 +179,9 @@ pub(super) fn inspect(
         .filter(|p| matches!(p.kind, PieceKind::Item { .. }))
         .all(|p| labels.insert(words(p)));
     let title = |i: usize, n: usize| super::compare::title(&pages[i].parts[n]);
-    // When some lists have indistinguishable points, an edited title
-    // can carry their counts only if the headings still line up.
-    let matched = [0, 1, 2].map(|i| {
+    // With repeated labels a single changed title can still identify
+    // a list. The base can differ twice if each writer changed one.
+    let aligns = |i: usize, both: bool| {
         let mut headings = homes[i].iter().flatten();
         let mut edited = false;
         homes[3].iter().flatten().all(|&(_, n)| {
@@ -189,12 +189,14 @@ pub(super) fn inspect(
                 return false;
             };
             let changed = title(i, at) != title(3, n);
-            let same =
-                sources.rows.get(n).is_some_and(|row| row[i] == Some(at)) && !(edited && changed);
+            let same = sources.rows.get(n).is_some_and(|row| row[i] == Some(at))
+                && (both || !edited || !changed);
             edited |= changed;
             same
         }) && headings.next().is_none()
-    });
+    };
+    let [a, b] = [1, 2].map(|i| aligns(i, false));
+    let matched = [aligns(0, a && b), a, b];
     if distinct {
         for (n, &[a, b]) in sources.old.iter().enumerate() {
             if matches!(pages[0].parts[n].kind, PieceKind::Heading(_)) {
@@ -310,19 +312,15 @@ pub(super) fn inspect(
             wrong.insert((heading, words));
         }
     }
-    if wrong.is_empty() {
-        return None;
-    }
-    let mut spans = pages.map(|page| page.parts.len()..0);
-    for (span, page) in spans.iter_mut().zip(&lines) {
+    let mut bad = Vec::new();
+    for (i, page) in lines.iter().enumerate() {
         for point in page {
             if wrong.contains(&(point.heading, point.words.as_str())) {
-                span.start = span.start.min(point.at);
-                span.end = point.at + 1;
+                bad.push(Wrong::at(i, point.at));
             }
         }
     }
-    Some(spans)
+    bad
 }
 
 /// In some languages a word is one letter. Keep going until the
@@ -342,7 +340,7 @@ fn passages<'a, 't>(words: &'a [&'t str]) -> impl Iterator<Item = &'a [&'t str]>
 
 /// A passage that both writers kept once must not end up in two places.
 /// Look within each piece, including across line breaks in a paragraph.
-pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
+pub(super) fn doubled(pages: [&Side; 4]) -> Vec<[usize; 3]> {
     // For each writer, at least one copy must be in a piece that occurs
     // more often in the join. Usually those pieces share no runs at all.
     let mut copies = HashMap::new();
@@ -375,7 +373,7 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
     let mut words = Vec::new();
     for (i, page) in pages.iter().enumerate() {
         if found.is_empty() {
-            return None;
+            return Vec::new();
         }
         for (at, part) in page.parts.iter().enumerate() {
             words.clear();
@@ -394,21 +392,18 @@ pub(super) fn doubled(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
             }
         });
     }
-    let mut spans = pages.map(|page| page.parts.len()..0);
-    for places in found.values() {
-        for (span, at) in spans.iter_mut().zip(places) {
-            span.start = span.start.min(at[0]);
-            span.end = span.end.max(at[at.len() - 1] + 1);
-        }
-    }
-    (!found.is_empty()).then_some(spans)
+    // The two ends of a copied passage belong to the same question.
+    found
+        .values()
+        .map(|at| [at[0][0], at[1][0], at[2][0]])
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn check(pages: [&Side; 4]) -> Option<[Range<usize>; 4]> {
+    fn check(pages: [&Side; 4]) -> Vec<Wrong> {
         unanswered(pages, &[])
     }
 
@@ -427,7 +422,7 @@ mod tests {
                     for now in 0..=6 {
                         let rows = [old, a, b, now].map(|n| "- [x] same\n".repeat(n));
                         assert_eq!(
-                            check(rows.each_ref().map(|s| Side::of(s)).each_ref()).is_none(),
+                            check(rows.each_ref().map(|s| Side::of(s)).each_ref()).is_empty(),
                             (few..=many).contains(&now),
                             "{old} {a} {b} -> {now}"
                         );
@@ -440,7 +435,7 @@ mod tests {
     fn rejects([base, a, b]: [&str; 3], page: &str) {
         for (first, second) in [(a, b), (b, a)] {
             let sides = [base, first, second, page].map(Side::of);
-            assert!(check(sides.each_ref()).is_some(), "{page}");
+            assert!(!check(sides.each_ref()).is_empty(), "{page}");
         }
     }
 
@@ -449,12 +444,12 @@ mod tests {
         let once = "one two three four five six";
         let twice = "one two three\nfour five six and one two three four five six";
         let pages = [once, once, once, twice].map(Side::of);
-        assert_eq!(doubled(pages.each_ref()), Some([0..1, 0..1, 0..1, 0..1]));
+        assert_eq!(doubled(pages.each_ref()), [[0, 0, 0]]);
         for i in 0..3 {
             for other in [twice, "one two three\n\nfour five six"] {
                 let mut texts = [once, once, once, twice];
                 texts[i] = other;
-                assert!(doubled(texts.map(Side::of).each_ref()).is_none());
+                assert!(doubled(texts.map(Side::of).each_ref()).is_empty());
             }
         }
         for short in [
@@ -464,7 +459,7 @@ mod tests {
         ] {
             let both = format!("{short}\n\n{short}");
             let pages = [short, short, short, &both].map(Side::of);
-            assert!(doubled(pages.each_ref()).is_none());
+            assert!(doubled(pages.each_ref()).is_empty());
         }
     }
 
@@ -479,7 +474,7 @@ mod tests {
             let saved = moved.replace("old", "new");
             for (a, b) in [(&edit, &moved), (&moved, &edit)] {
                 let pages = [base, a, b, &saved].map(Side::of);
-                assert!(check(pages.each_ref()).is_none(), "{saved}");
+                assert!(check(pages.each_ref()).is_empty(), "{saved}");
             }
             rejects([base, &edit, &moved], &saved.replace("[x]", "[ ]"));
             rejects([base, &edit, &moved], &moved);
@@ -534,7 +529,7 @@ mod tests {
         let saved = edit.replace("[ ]", "[x]");
         for (first, second) in [(edit, ticked.as_str()), (ticked.as_str(), edit)] {
             let pages = [base, first, second, &saved].map(Side::of);
-            assert!(check(pages.each_ref()).is_none());
+            assert!(check(pages.each_ref()).is_empty());
         }
     }
 
@@ -603,7 +598,7 @@ mod tests {
         rejects([base, moved, &ticked], &moved.replacen("[ ]", "[x]", 1));
         let right = "## Tasks\n- [ ] same\n# Tasks\n- [x] same\n";
         let pages = [base, moved, &ticked, right].map(Side::of);
-        assert!(check(pages.each_ref()).is_none());
+        assert!(check(pages.each_ref()).is_empty());
     }
 
     #[test]
@@ -619,7 +614,7 @@ mod tests {
             first: Some("- [x] same".into()),
             second: None,
         };
-        assert!(unanswered(pages.each_ref(), &[place]).is_some());
+        assert!(!unanswered(pages.each_ref(), &[place]).is_empty());
     }
 
     #[test]
@@ -635,7 +630,7 @@ mod tests {
             first: Some("- [x] same".into()),
             second: None,
         };
-        assert!(unanswered(pages.each_ref(), &[place]).is_some());
+        assert!(!unanswered(pages.each_ref(), &[place]).is_empty());
     }
 
     #[test]
@@ -644,6 +639,6 @@ mod tests {
         let renamed = base.replace("# Before", "## Today");
         let code = format!("{renamed}\n```\n# Inside\n- [x] one\n```\n");
         let pages = [base, base, &renamed, &code].map(Side::of);
-        assert!(check(pages.each_ref()).is_none());
+        assert!(check(pages.each_ref()).is_empty());
     }
 }

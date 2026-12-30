@@ -1,15 +1,16 @@
 //! Two texts that come from one, joined piece by piece.
 //!
 //! The first text is what the page has afterwards, and what the second one did is done to it.
-//! Where both did something to the same piece, the first one's words stay and both are named.
+//! Where both rearranged a section, the first version stays and both are quoted.
+//! The same goes for a piece both edited in different ways.
 //! At the end the result is cut into pieces again and looked at (`check`). If something isn't in
 //! it, or is in it twice, or has become something else, what the second one did there isn't done
 //! but named. Here it is decided what happens with each change; `draft` writes the text.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
-use super::aside::{self, Aside, Posts, Stretches};
+use super::aside::Sections;
 use super::check::{self, Wrong};
 use super::compare::{
     Change, Compared, Fate, Names, Origin, Part, Side, compare, only_line_end, same_box, says,
@@ -46,10 +47,31 @@ pub struct Place {
 /// one's words. The page keeps the line ends that it has: a program that writes others didn't
 /// change every line.
 pub fn join(base: &str, first: &str, second: &str) -> Joined {
-    let (joined, sources) = propose(base, first, second);
-    checked(base, first, second, joined, sources)
+    join_if(base, first, second, check::look)
 }
 
+pub(super) fn join_if(
+    base: &str,
+    first: &str,
+    second: &str,
+    check: impl for<'t> Fn([&Side<'t>; 3], &Joined, &Side<'t>) -> Vec<Wrong>,
+) -> Joined {
+    if second == base || first == second {
+        return Joined {
+            text: first.to_owned(),
+            places: vec![],
+            second: vec![],
+        };
+    }
+    let texts = [base, first, second];
+    let sides = Sides::of(cut_all(texts));
+    if first == base {
+        return only_second(&sides, &with_ends(second, only_line_end(first)));
+    }
+    joining(&sides, texts, check, None)
+}
+
+#[cfg(test)]
 pub(super) fn checked(
     base: &str,
     first: &str,
@@ -57,207 +79,130 @@ pub(super) fn checked(
     joined: Joined,
     sources: Sources,
 ) -> Joined {
-    // The only change was copied verbatim, or the whole page is already a question.
-    if (second == base || first == second) && joined.text == first
-        || first == base && joined.text == with_ends(second, only_line_end(first))
-        || joined.places.len() == 1
-            && joined.places[0].second.as_deref() == Some(second)
-            && joined.text == first
-            && joined.places[0].first.as_deref() == Some(first)
-    {
-        return joined;
-    }
-    let [old, a, b] = &cut_all([base, first, second]);
-    let now = Side::of(&joined.text);
-    let pages = [old, a, b, &now];
-    let failures = [
-        places::inspect(pages, &joined.places, &sources),
-        law::wrong(pages, &joined.places, &sources),
-        places::doubled(pages),
-    ];
-    let Some(spans) = failures.into_iter().flatten().reduce(|mut spans, other| {
-        for (span, part) in spans.iter_mut().zip(other) {
-            span.start = span.start.min(part.start);
-            span.end = span.end.max(part.end);
-        }
-        spans
-    }) else {
-        return joined;
+    let texts = [base, first, second];
+    let sides = Sides::of(cut_all(texts));
+    joining(&sides, texts, check::look, Some((joined, sources)))
+}
+
+fn joining(
+    sides: &Sides,
+    texts: [&str; 3],
+    check: impl for<'t> Fn([&Side<'t>; 3], &Joined, &Side<'t>) -> Vec<Wrong>,
+    mut trial: Option<(Joined, Sources)>,
+) -> Joined {
+    let [base, first, second] = texts;
+    let mut work = Work::new(sides, [first, base, second]);
+    // Only put lists in a common order if nobody has to choose between
+    // orders. A question always quotes the original pages.
+    let ordered = if work.sections.ask.contains(&true) {
+        None
+    } else {
+        sides.in_list_order()
     };
-    // Putting the first lines back can bring a second copy of a
-    // point whose twin stood outside the question. In that case keep
-    // the list together, without taking in the paragraphs around it.
-    for in_list in [true, false] {
-        let mut repaired = sources.clone();
-        if let Some(asked) = aside::ask_about(pages, &joined, &spans, &mut repaired, in_list) {
-            let page = Side::of(&asked.text);
-            let pages = [old, a, b, &page];
-            if places::inspect(pages, &asked.places, &repaired).is_none()
-                && law::wrong(pages, &asked.places, &repaired).is_none()
-                && places::doubled(pages).is_none()
-                && check::look([old, a, b], &asked, &page).is_empty()
-            {
-                return asked;
+    let aligned = ordered
+        .as_ref()
+        .map(|s| Work::new(s, [first, base, second]))
+        .filter(|w| !w.sections.ask.contains(&true));
+    let mut attempt = aligned.as_ref().unwrap_or(&work);
+    // Check the text again after restoring a section. Continue only if
+    // another section or a link between two of them came to light.
+    loop {
+        // A supplied draft hasn't yet set the disputed sections aside.
+        let mut changed = trial.is_some();
+        let (joined, sources, mut wrong, cut) = match trial.take() {
+            Some((joined, sources)) => {
+                let cut = pieces(&joined.text);
+                (joined, sources, vec![], cut)
+            }
+            None => attempt.propose(texts),
+        };
+        let now = Side::from_pieces(&joined.text, &cut);
+        let pages = [&sides.base, &sides.first, &sides.second, &now];
+        if wrong.is_empty() {
+            wrong = check([pages[0], pages[1], pages[2]], &joined, &now);
+            wrong.extend(places::inspect(pages, &joined.places, &sources));
+            wrong.extend(law::wrong(pages, &joined.places, &sources));
+        }
+        let doubled = places::doubled(pages);
+        if wrong.is_empty() && doubled.is_empty() {
+            return joined;
+        }
+        let sections = &mut work.sections;
+        let mut ask = |i: usize, n: usize| {
+            let group = sections.group[i][n];
+            changed |= !sections.ask[group];
+            sections.ask[group] = true;
+        };
+        for w in wrong {
+            match w {
+                Wrong::OfBase(at) => ask(0, at),
+                Wrong::OfFirst(at) => ask(1, at),
+                Wrong::OfSecond(at) => ask(2, at),
+                Wrong::There(n) => {
+                    if let Some(row) = sources.rows.get(n) {
+                        for (i, &at) in row.iter().enumerate() {
+                            if let Some(at) = at {
+                                ask(i, at);
+                            }
+                        }
+                    }
+                }
             }
         }
+        if !doubled.is_empty() {
+            changed |= sections.link_copies(doubled);
+        }
+        if !changed {
+            break;
+        }
+        attempt = &work;
     }
     whole(base, first, second)
 }
 
+impl Work<'_, '_> {
+    fn propose(
+        &self,
+        texts: [&str; 3],
+    ) -> (Joined, Sources, Vec<Wrong>, Vec<super::pieces::Piece>) {
+        let draft = self.draft();
+        let cut = pieces(&draft.text);
+        let now = Side::from_pieces(&draft.text, &cut);
+        let wrong = match draft.first_wrong(&now) {
+            Some(at) => vec![Wrong::There(at)],
+            None => self
+                .said_twice(&draft, texts)
+                .into_iter()
+                .map(|at| Wrong::OfSecond(self.sides.second.parts[at].original))
+                .collect(),
+        };
+        let mut joined = draft.finish(&cut);
+        for place in &mut joined.places {
+            for (parts, side) in place
+                .parts
+                .iter_mut()
+                .zip([&self.sides.first, &self.sides.second])
+            {
+                for at in parts {
+                    *at = side.parts[*at].original;
+                }
+            }
+        }
+        (joined, draft.sources(self), wrong, cut)
+    }
+}
+
+#[cfg(test)]
 pub(super) fn propose(base: &str, first: &str, second: &str) -> (Joined, Sources) {
-    joining(base, first, second, |sides, joined, now| {
-        check::look(sides, joined, now)
-    })
+    let sides = Sides::of(cut_all([base, first, second]));
+    let work = Work::new(&sides, [first, base, second]);
+    let (joined, sources, _, _) = work.propose([base, first, second]);
+    (joined, sources)
 }
 
 #[cfg(test)]
 pub(super) fn proposal(base: &str, first: &str, second: &str) -> Joined {
     propose(base, first, second).0
-}
-
-#[cfg(test)]
-pub(super) fn join_if(
-    base: &str,
-    first: &str,
-    second: &str,
-    check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
-) -> Joined {
-    joining(base, first, second, check).0
-}
-
-/// How often it tries again with one thing less of the second one's.
-const TRIES: usize = 24;
-
-fn joining(
-    base: &str,
-    first: &str,
-    second: &str,
-    check: impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
-) -> (Joined, Sources) {
-    if second == base || first == second {
-        return (
-            Joined {
-                text: first.to_owned(),
-                places: vec![],
-                second: vec![],
-            },
-            Sources::default(),
-        );
-    }
-    if first == base {
-        let sides = Sides::of(cut_all([base, first, second]));
-        return (
-            only_second(&sides, &with_ends(second, only_line_end(first))),
-            Sources::default(),
-        );
-    }
-    // If a stretch can't be joined, only that one isn't. The longer they are, the surer it is.
-    'retry: for posts in [Posts::Any, Posts::Headings] {
-        let (rest, all_aside, original) = match try_to_join([base, first, second], posts, &check) {
-            Ok(joined) => return joined,
-            Err(Some(without)) => without,
-            Err(None) => continue,
-        };
-        if let Ok((mut joined, mut sources)) = try_to_join([base, first, &rest], posts, &check) {
-            // Parts put back from the base have no place on the second page.
-            for place in &mut joined.places {
-                for at in &mut place.parts[1] {
-                    let Some(&Some(source)) = original.get(*at) else {
-                        continue 'retry;
-                    };
-                    *at = source;
-                }
-            }
-            for row in &mut sources.rows {
-                row[2] = row[2].and_then(|at| original[at]);
-            }
-            for pair in &mut sources.old {
-                pair[1] = pair[1].and_then(|at| original[at]);
-            }
-            aside::name(&mut joined, all_aside);
-            let [base, first, second] = &cut_all([base, first, second]);
-            let now = Side::of(&joined.text);
-            if check([base, first, second], &joined, &now).is_empty() {
-                return (joined, sources);
-            }
-        }
-    }
-    (whole(base, first, second), Sources::default())
-}
-
-/// The second text without what can't be joined, and that.
-pub(super) type Without = (String, Vec<Aside>, Vec<Option<usize>>);
-
-/// If something stays wrong, gives back what to try instead, if there is something.
-fn try_to_join(
-    texts: [&str; 3],
-    posts: Posts,
-    check: &impl Fn([&Side; 3], &Joined, &Side) -> Vec<Wrong>,
-) -> Result<(Joined, Sources), Option<Without>> {
-    let [base, first, second] = texts;
-    let mut sides = Sides::of(cut_all(texts));
-    sides.order_lists();
-    let work = Work::new(&sides, [first, base, second]);
-    let mut left_out = BTreeSet::new();
-    // Where something was wrong at first. What comes later comes from leaving things out.
-    let mut without = None;
-    for _ in 0..TRIES {
-        let draft = work.draft(&left_out);
-        let cut = pieces(&draft.text);
-        let again = Side::from_pieces(&draft.text, &cut);
-        let first_wrong = draft.first_wrong(&again);
-        let mut found: Vec<Wrong> = first_wrong.map(Wrong::There).into_iter().collect();
-        let mut wrong: Vec<Deed> = match first_wrong {
-            Some(wrong) => draft.nearest_deed(wrong, posts).into_iter().collect(),
-            None => work.said_twice(&draft, &left_out, texts),
-        };
-        if wrong.is_empty() && first_wrong.is_none() {
-            let mut made = draft.finish(&cut);
-            found = check([&sides.base, &sides.first, &sides.second], &made, &again);
-            if found.is_empty() {
-                for place in &mut made.places {
-                    for (parts, side) in place.parts.iter_mut().zip([&sides.first, &sides.second]) {
-                        for at in parts {
-                            *at = side.parts[*at].original;
-                        }
-                    }
-                }
-                return Ok((made, draft.sources(&work)));
-            }
-            let deeds = found.iter().filter_map(|wrong| match *wrong {
-                Wrong::There(at) => draft.nearest_deed(at, posts),
-                Wrong::OfFirst(part) => draft.deed_at(part),
-                Wrong::OfSecond(part) => work.deed_of(part),
-            });
-            wrong = deeds.collect();
-        }
-        // Skipping a move leaves the old words in place, with nothing
-        // to show where they went. Ask about the two stretches together.
-        let count = found.len();
-        for &deed in &wrong {
-            if let Deed::Part(now) = deed
-                && matches!(work.by_second.origins[now], Origin::Moved(_))
-            {
-                found.push(Wrong::OfSecond(now));
-            }
-        }
-        let moved = found.len() != count;
-        if moved || without.is_none() && !found.is_empty() {
-            let stretches = Stretches::of(&sides, posts);
-            let here = stretches.around(&found, &again);
-            let compared = [&work.by_first, &work.by_second];
-            without = Some(stretches.set_aside(here, compared));
-        }
-        if moved {
-            break;
-        }
-        let before = left_out.len();
-        left_out.extend(wrong);
-        if left_out.len() == before {
-            break;
-        }
-    }
-    Err(without.flatten())
 }
 
 /// Nothing is joined: the first text stays, and the second one lies beside it, all of it.
@@ -336,7 +281,7 @@ impl<'t> Sides<'t> {
     // Compare the lists under their own headings, even if one side
     // put the sections in a different order. Otherwise an addition
     // on the other side can be left behind when its heading moves.
-    fn order_lists(&mut self) {
+    fn in_list_order(&self) -> Option<Self> {
         let headings = |side: &Side, keys: &[u32]| {
             side.parts
                 .iter()
@@ -356,7 +301,7 @@ impl<'t> Sides<'t> {
             || (old == a && old == b)
             || (old != a && old != b && a != b)
         {
-            return;
+            return None;
         }
         let wanted = if a == old { &b } else { &a };
         let rank: HashMap<_, _> = wanted
@@ -369,74 +314,27 @@ impl<'t> Sides<'t> {
             || old.iter().copied().collect::<HashSet<_>>().len() != old.len()
             || !old.iter().all(|key| rank.contains_key(key))
         {
-            return;
+            return None;
         }
         let pairs: Vec<_> = old.iter().enumerate().map(|(i, k)| (i, rank[k])).collect();
         let kept = super::compare::in_order(&pairs);
-        let mixed = base.iter().enumerate().any(|(i, &(key, start))| {
-            let end = base.get(i + 1).map_or(self.base.parts.len(), |h| h.1);
-            rank[&key] != i
-                && self.base.parts[start + 1..end]
-                    .iter()
-                    .any(|part| !matches!(part.kind, PieceKind::Item { .. }))
-        });
-        if mixed {
-            // A heading in prose can move on its own. Keep lists together
-            // if repeated points obscure a move or following individual
-            // points would move more headings than the writers did.
-            let mut seen = HashSet::new();
-            let repeated = self.base.parts.iter().enumerate().any(|(i, part)| {
-                matches!(part.kind, PieceKind::Item { .. }) && !seen.insert(self.keys[0][i])
-            });
-            if !repeated {
-                let (side, keys) = if a == old {
-                    (&self.second, &self.keys[2])
-                } else {
-                    (&self.first, &self.keys[1])
-                };
-                let by = compare(&self.base, &self.keys[0], side, keys);
-                if base
-                    .iter()
-                    .filter(|&&(_, at)| matches!(by.fates[at], Fate::Same(_)))
-                    .count()
-                    >= kept.len()
-                {
-                    return;
-                }
-            }
-            let prose = |side: &Side, keys: &[u32]| {
-                let mut heading = None;
-                let mut paragraphs = HashMap::new();
-                for (part, &key) in side.parts.iter().zip(keys) {
-                    match part.kind {
-                        PieceKind::Heading(_) => heading = Some(key),
-                        PieceKind::Item { .. } => {}
-                        _ => paragraphs.entry(heading).or_insert_with(Vec::new).push(key),
-                    }
-                }
-                paragraphs
-            };
-            let paragraphs = prose(&self.base, &self.keys[0]);
-            for (side, i) in [(&self.first, 1), (&self.second, 2)] {
-                let now = prose(side, &self.keys[i]);
-                if paragraphs
-                    .iter()
-                    .any(|(key, lines)| now.get(key) != Some(lines))
-                {
-                    return;
-                }
-            }
-        }
+        let mut sorted = Sides {
+            base: self.base.clone(),
+            first: self.first.clone(),
+            second: self.second.clone(),
+            keys: self.keys.clone(),
+            moved: HashSet::new(),
+        };
         if a == old {
-            self.moved.extend(second.iter().map(|&(_, at)| at));
+            sorted.moved.extend(second.iter().map(|&(_, at)| at));
             for (_, i) in kept {
-                self.moved.remove(&second[i].1);
+                sorted.moved.remove(&second[i].1);
             }
         }
         for (i, (side, heads)) in [
-            (&mut self.base, base),
-            (&mut self.first, first),
-            (&mut self.second, second),
+            (&mut sorted.base, base),
+            (&mut sorted.first, first),
+            (&mut sorted.second, second),
         ]
         .into_iter()
         .enumerate()
@@ -455,7 +353,7 @@ impl<'t> Sides<'t> {
             sections.sort_by_key(|s| s.0);
             let mut to = heads[0].1;
             let prior = side.clone();
-            let keys = self.keys[i].clone();
+            let keys = sorted.keys[i].clone();
             for ((_, range), (_, at)) in sections.into_iter().zip(heads) {
                 // The gap at the beginning of the page stays there.
                 side.gaps[to] = prior.gaps[at];
@@ -464,11 +362,12 @@ impl<'t> Sides<'t> {
                         side.gaps[to] = prior.gaps[from];
                     }
                     side.parts[to] = prior.parts[from].clone();
-                    self.keys[i][to] = keys[from];
+                    sorted.keys[i][to] = keys[from];
                     to += 1;
                 }
             }
         }
+        Some(sorted)
     }
 }
 
@@ -513,15 +412,6 @@ pub(super) fn numbers_of(cut: &[super::pieces::Piece]) -> Vec<u32> {
 /// short ones, such as "- yes" under two questions, are two.
 pub(super) const LONG: usize = 60;
 
-/// Something the second one did, which can be done or left out by itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Deed {
-    /// One of its changes.
-    Change(usize),
-    /// A part that it wrote or moved, by its number in the second text.
-    Part(usize),
-}
-
 /// What happens with one change of the second one's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Verdict {
@@ -545,6 +435,9 @@ pub(super) struct Work<'a, 't> {
     pub sides: &'a Sides<'t>,
     pub by_first: Compared,
     pub by_second: Compared,
+    pub sections: Sections,
+    pub shared: Vec<Option<usize>>,
+    pub merged: HashSet<usize>,
     pub verdicts: Vec<Verdict>,
     pub clashes: Vec<Clash>,
     /// Parts of the base that the second one moved, and that go along with it.
@@ -566,6 +459,9 @@ impl<'a, 't> Work<'a, 't> {
         );
         let mut work = Work {
             sides,
+            sections: Sections::of(sides, [&by_first, &by_second]),
+            shared: vec![None; first.len()],
+            merged: HashSet::new(),
             verdicts: vec![Verdict::Do; by_second.changes.len()],
             by_first,
             by_second,
@@ -589,30 +485,9 @@ impl<'a, 't> Work<'a, 't> {
         // Short words that one side took out here and wrote there can be the same or not. If the
         // other side made something else of them, somebody has to look.
         let mut unsure = HashSet::new();
-        let section = |side: &Side, start: usize| {
-            let from = start + 1;
-            let count = side.parts[from..]
-                .iter()
-                .take_while(|p| !matches!(p.kind, PieceKind::Heading(_)))
-                .count();
-            from..from + count
-        };
-        let mut with_heading = None;
         let fates = self.by_first.fates.iter().zip(&self.by_second.fates);
         for (was, fates) in fates.enumerate() {
             let part = &self.sides.base.parts[was];
-            // Moving a heading with its lines leaves them in their section.
-            // The other writer can still move a line out of it.
-            if matches!(part.kind, PieceKind::Heading(_)) {
-                with_heading = match fates {
-                    (Fate::Moved(a), Fate::Same(b)) => Some((
-                        section(&self.sides.first, *a),
-                        section(&self.sides.second, *b),
-                        *a,
-                    )),
-                    _ => None,
-                };
-            }
             let is_unsure = |side: &Side, change: &Change| {
                 if change.is_one_for_one() {
                     let other = &side.parts[change.now[0]];
@@ -660,16 +535,6 @@ impl<'a, 't> Work<'a, 't> {
                 {
                     unsure.insert(firsts + b);
                 }
-                (Fate::Moved(a), Fate::Moved(b)) => {
-                    if let Some((ours, theirs, last)) = &mut with_heading
-                        && ours.contains(a)
-                    {
-                        if !theirs.contains(b) || *a > *last {
-                            self.movable.insert(was);
-                        }
-                        *last = (*last).max(*a);
-                    }
-                }
                 (Fate::Same(_), Fate::Moved(_)) => {
                     self.movable.insert(was);
                 }
@@ -703,6 +568,16 @@ impl<'a, 't> Work<'a, 't> {
                 }
                 verdict => verdict,
             };
+            if verdict == Verdict::Done {
+                let ours = version(&self.by_first, &base);
+                let theirs = version(&self.by_second, &base);
+                if base.len() > 1 && ours.len() < base.len() {
+                    self.merged.extend(&base);
+                }
+                for (x, y) in ours.into_iter().zip(theirs) {
+                    self.shared[x] = Some(y);
+                }
+            }
             if verdict == Verdict::Clash {
                 let ticked = if is_unsure {
                     None
@@ -862,14 +737,14 @@ fn with_tick(words: &str, ticked: bool) -> String {
 }
 
 /// Which changes belong together.
-struct Groups(Vec<usize>);
+pub(super) struct Groups(Vec<usize>);
 
 impl Groups {
-    fn new(len: usize) -> Self {
+    pub(super) fn new(len: usize) -> Self {
         Groups((0..len).collect())
     }
 
-    fn top(&mut self, mut of: usize) -> usize {
+    pub(super) fn top(&mut self, mut of: usize) -> usize {
         while self.0[of] != of {
             self.0[of] = self.0[self.0[of]];
             of = self.0[of];
@@ -877,7 +752,7 @@ impl Groups {
         of
     }
 
-    fn unite(&mut self, a: usize, b: usize) {
+    pub(super) fn unite(&mut self, a: usize, b: usize) {
         let (a, b) = (self.top(a), self.top(b));
         // The smaller number is on top, so that the order never depends on chance.
         self.0[a.max(b)] = a.min(b);
