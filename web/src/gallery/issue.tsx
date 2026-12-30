@@ -126,8 +126,13 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
     window.addEventListener('gallery-agent-hears', onHears)
     window.addEventListener('gallery-answer-passed-on', onPassedOn)
     const madeUp: MadeUp = {
+      // This one, `off` and `show` are on the page before the test goes on. Else a key that comes right
+      // after a change still finds the page as it was. A test can also write into the page that is just
+      // going, or press Enter while the page still thinks that Nonlinear answers.
       change: (by) => {
-        change(by)
+        flushSync(() => {
+          change(by)
+        })
       },
       answers: (now) => {
         how.current = now
@@ -143,8 +148,6 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
-      // These two are on the page before the test goes on. Else it can write into the page that
-      // is just going, or press Enter while the page still thinks that Nonlinear answers.
       off: (why) => {
         flushSync(() => {
           setOff(why ?? undefined)
