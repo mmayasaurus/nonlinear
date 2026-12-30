@@ -20,6 +20,7 @@ import {
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
+import { toTalk } from './frame.tsx'
 import { Live, type IssuesHere } from './live.tsx'
 import type { BelowAll } from './made-of.ts'
 import { Asks, Offer, Rests, Step } from './offer.tsx'
@@ -103,6 +104,11 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
   // Whoever closes it did so here. Else the keys rest.
   const panel = useGoesAway<HTMLElement>(place.is === 'beside' ? place.returnTo : undefined)
   const field = () => panel.current?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
+  /** Where the focus goes from what hangs on the chat. A narrower window can have hidden the chat. */
+  const toLine = () => {
+    const line = field()
+    return line && isShown(line) ? line : toTalk()
+  }
   const issue = writing.drafts[ABOUT]?.text ?? null
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
@@ -190,7 +196,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
           <ol>
             {said.flatMap((one) => {
               const its = below[one.id]
-              const card = { lead, face, off, returnTo: field }
+              const card = { lead, face, off, returnTo: toLine }
               return [
                 <Said key={one.id} one={one} model={lead.start} waitsFor={waitsFor} isLast={one === last} pictureOf={pictureOf} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
@@ -220,7 +226,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
           </ol>
           <div role="status" className="chat-between">
             <AllOff value={off}>
-              <Trouble {...{ page, accounts, model, moreOfChat, saving, does }} returnTo={field} more={about} onOther={() => { setOpens('goes_on') }} />
+              <Trouble {...{ page, accounts, model, moreOfChat, saving, does }} returnTo={toLine} more={about} onOther={() => { setOpens('goes_on') }} />
             </AllOff>
           </div>
         </div>
@@ -277,7 +283,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
       </AllOff>
 
       {opens === 'fine' && model && (
-        <Fine {...{ model, tuner, saving, off }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={field} />
+        <Fine {...{ model, tuner, saving, off }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={toLine} />
       )}
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
@@ -299,7 +305,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
             setOpens(null)
           }}
           onClose={() => { setOpens(null) }}
-          returnTo={field}
+          returnTo={toLine}
         />
       )}
     </aside>

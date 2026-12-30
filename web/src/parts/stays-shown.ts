@@ -29,7 +29,10 @@ export function useStaysShown<E extends HTMLElement>(returnTo?: ReturnTo): RefOb
     }
     const sizes = new ResizeObserver(() => {
       if (!had || isShown(had)) return
+      const isHidden = had.isConnected
       had = null
+      // What was taken away wasn't hidden by the new size, and whoever took it away saw to the focus.
+      if (!isHidden) return
       const has = document.activeElement
       if (!has || has === document.body || !isShown(has)) (where() ?? document.querySelector('main'))?.focus()
     })

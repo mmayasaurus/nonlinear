@@ -94,6 +94,7 @@ interface FakeBox {
   addEventListener: (name: string, fn: () => void) => void
   removeEventListener: (name: string, fn: () => void) => void
   scroll: (to: number) => void
+  getBoundingClientRect: () => { top: number; bottom: number; height: number }
 }
 
 function makeBox(clientHeight: number, scrollHeight: number): FakeBox {
@@ -110,9 +111,15 @@ function makeBox(clientHeight: number, scrollHeight: number): FakeBox {
       box.scrollTop = to
       for (const fn of [...listeners]) fn()
     },
+    getBoundingClientRect: () => ({ top: 0, bottom: box.clientHeight, height: box.clientHeight }),
   }
   return box
 }
+
+/** The unfolded lines, whose last one ends so far below the top of what scrolls around them. */
+const linesIn = (box: FakeBox, end: number) => ({
+  lastElementChild: { getBoundingClientRect: () => ({ top: end - 20 - box.scrollTop, bottom: end - box.scrollTop, height: 20 }) },
+})
 
 function flushLayout() {
   for (const { index, start, deps } of pendingLayout.splice(0)) {
@@ -143,7 +150,7 @@ function findOne<P>(node: ReactNode, match: (el: ReactElement<P>) => boolean): R
 
 type BoxRef = { current: HTMLElement | null } | undefined
 
-function attachRef(next: BoxRef, box: FakeBox) {
+function attachRef(next: BoxRef, box: FakeBox | ReturnType<typeof linesIn>) {
   if (next) next.current = box as unknown as HTMLElement
 }
 
@@ -175,6 +182,7 @@ const manyMeans = (count: number): PlanShown => ({
 function inspectYes(tree: ReactNode) {
   const planDiv = findOne<{ className?: string; ref?: BoxRef }>(tree, (el) => el.props.className === 'lead-yes-plan')
   const coversDiv = findOne<{ className?: string; ref?: BoxRef }>(tree, (el) => el.props.className === 'lead-yes-covers')
+  const means = findOne<{ 'aria-label'?: string; ref?: BoxRef }>(tree, (el) => el.props['aria-label'] === 'Done means')
   const statusSpan = findOne<{ className?: string; children?: ReactNode }>(tree, (el) => el.props.className === 'lead-yes-first')
   const toggleBtn = findOne<{ 'aria-expanded'?: boolean; onPress?: () => void; children?: ReactNode }>(
     tree,
@@ -188,7 +196,7 @@ function inspectYes(tree: ReactNode) {
     tree,
     (el) => typeof el.props.set === 'function' && el.props.covers !== undefined,
   )
-  return { planDiv, coversDiv, status: statusSpan?.props.children, toggleBtn, yesBtn, coversList }
+  return { planDiv, coversDiv, means, status: statusSpan?.props.children, toggleBtn, yesBtn, coversList }
 }
 
 test('unfolding overflowing Done means never flashes Yes pressable before ResizeObserver, and closing or double-pressing does not bypass scrolling', () => {
@@ -214,11 +222,12 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
       onYes: (seal, covers) => { saidYes.push([seal, covers]) },
       onNo: () => undefined,
     })
-    const { planDiv, coversDiv, status, toggleBtn, yesBtn } = inspectYes(tree)
+    const { planDiv, coversDiv, means, status, toggleBtn, yesBtn } = inspectYes(tree)
     const isOpen = toggleBtn?.props['aria-expanded'] === true
     // Reflect the DOM height: folded fits (450 <= 500), unfolded overflows (900 > 500).
     stepsBox.scrollHeight = isOpen ? 900 : 450
     attachRef(planDiv?.props.ref, stepsBox)
+    attachRef(means?.props.ref, linesIn(stepsBox, stepsBox.scrollHeight - 40))
     attachRef(coversDiv?.props.ref, restBox)
 
     if (step === 0) {
@@ -246,8 +255,8 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
     } else if (step === 3) {
       // After layout effect, overflow is already detected before paint.
       expect(isOpen).toBe(true)
-      expect(status).toBe('Scroll to the end first.')
-      expect(yesBtn?.props.off).toBe('Scroll to the end first.')
+      expect(status).toBe('Scroll to the end of “Done means” first.')
+      expect(yesBtn?.props.off).toBe('Scroll to the end of “Done means” first.')
       // Close at once without scrolling!
       toggleBtn?.props.onPress?.()
       setStep(4)
@@ -297,7 +306,7 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
       stepsBox.scroll(0)
       setStep(11)
     } else if (step === 11) {
-      expect(status).toBe('Scroll to the end first.')
+      expect(status).toBe('Scroll to the end of “Done means” first.')
       flushLayout()
       vi.advanceTimersByTime(1000)
       stepsBox.scroll(400)
@@ -311,9 +320,20 @@ test('unfolding overflowing Done means never flashes Yes pressable before Resize
       expect(status).toBe('Read “Done means” first.')
       yesBtn?.props.onPress?.()
       expect(saidYes).toHaveLength(0)
+      // Scrolled away in the very moment in which the look is over, before the page has heard of it.
+      stepsBox.scrollTop = 0
       vi.advanceTimersByTime(1)
       setStep(14)
     } else if (step === 14) {
+      expect(status).toBe('Scroll to the end of “Done means” first.')
+      flushLayout()
+      stepsBox.scroll(400)
+      setStep(15)
+    } else if (step === 15) {
+      flushLayout()
+      vi.advanceTimersByTime(600)
+      setStep(16)
+    } else if (step === 16) {
       expect(status).toBeUndefined()
       expect(yesBtn?.props.off).toBeUndefined()
       yesBtn?.props.onPress?.()
@@ -350,10 +370,11 @@ test('in a small window where folded overflows, opening, closing, and scrolling 
       onYes: (seal, covers) => { saidYes.push([seal, covers]) },
       onNo: () => undefined,
     })
-    const { planDiv, coversDiv, status, toggleBtn, yesBtn } = inspectYes(tree)
+    const { planDiv, coversDiv, means, status, toggleBtn, yesBtn } = inspectYes(tree)
     const isOpen = toggleBtn?.props['aria-expanded'] === true
     stepsBox.scrollHeight = isOpen ? 900 : 500
     attachRef(planDiv?.props.ref, stepsBox)
+    attachRef(means?.props.ref, linesIn(stepsBox, stepsBox.scrollHeight - 40))
     attachRef(coversDiv?.props.ref, restBox)
 
     if (step === 0) {
@@ -390,8 +411,8 @@ test('in a small window where folded overflows, opening, closing, and scrolling 
       flushLayout()
       setStep(6)
     } else if (step === 6) {
-      expect(status).toBe('Scroll to the end first.')
-      expect(yesBtn?.props.off).toBe('Scroll to the end first.')
+      expect(status).toBe('Scroll to the end of “Done means” first.')
+      expect(yesBtn?.props.off).toBe('Scroll to the end of “Done means” first.')
       yesBtn?.props.onPress?.()
       expect(saidYes).toHaveLength(0)
       flushLayout()
@@ -440,11 +461,12 @@ test('when unfolded Done means fits in the window, it counts as read after a loo
       onYes: (seal, covers) => { saidYes.push([seal, covers]) },
       onNo: () => undefined,
     })
-    const { planDiv, coversDiv, status, toggleBtn, yesBtn } = inspectYes(tree)
+    const { planDiv, coversDiv, means, status, toggleBtn, yesBtn } = inspectYes(tree)
     const isOpen = toggleBtn?.props['aria-expanded'] === true
     // Fits both folded (350) and unfolded (450 <= 500).
     stepsBox.scrollHeight = isOpen ? 450 : 350
     attachRef(planDiv?.props.ref, stepsBox)
+    attachRef(means?.props.ref, linesIn(stepsBox, stepsBox.scrollHeight - 40))
     attachRef(coversDiv?.props.ref, restBox)
 
     if (step === 0) {
@@ -464,6 +486,7 @@ test('when unfolded Done means fits in the window, it counts as read after a loo
       expect(status).toBe('Read “Done means” first.')
       expect(yesBtn?.props.off).toBe('Read “Done means” first.')
       // Folded before a look is over: it wasn't read, however long somebody waits then.
+      flushLayout()
       vi.advanceTimersByTime(500)
       toggleBtn?.props.onPress?.()
       setStep(4)
@@ -477,6 +500,9 @@ test('when unfolded Done means fits in the window, it counts as read after a loo
       toggleBtn?.props.onPress?.()
       setStep(6)
     } else if (step === 6) {
+      flushLayout()
+      setStep(6.5)
+    } else if (step === 6.5) {
       flushLayout()
       vi.advanceTimersByTime(600)
       setStep(7)
@@ -532,10 +558,11 @@ test('reverting a displayed crew change (A -> B -> A) does not resurrect forgott
       },
       onNo: () => undefined,
     })
-    const { planDiv, coversDiv, status, toggleBtn, yesBtn, coversList } = inspectYes(tree)
+    const { planDiv, coversDiv, means, status, toggleBtn, yesBtn, coversList } = inspectYes(tree)
     const isOpen = toggleBtn?.props['aria-expanded'] === true
     stepsBox.scrollHeight = isOpen ? 450 : 350
     attachRef(planDiv?.props.ref, stepsBox)
+    attachRef(means?.props.ref, linesIn(stepsBox, stepsBox.scrollHeight - 40))
     attachRef(coversDiv?.props.ref, restBox)
 
     if (step === 0) {
@@ -550,6 +577,9 @@ test('reverting a displayed crew change (A -> B -> A) does not resurrect forgott
     } else if (step === 2) {
       flushLayout()
       fireResize()
+      setStep(2.5)
+    } else if (step === 2.5) {
+      flushLayout()
       vi.advanceTimersByTime(600)
       setStep(3)
     } else if (step === 3) {
@@ -597,6 +627,9 @@ test('reverting a displayed crew change (A -> B -> A) does not resurrect forgott
     } else if (step === 8) {
       flushLayout()
       fireResize()
+      setStep(8.5)
+    } else if (step === 8.5) {
+      flushLayout()
       vi.advanceTimersByTime(600)
       setStep(9)
     } else if (step === 9) {

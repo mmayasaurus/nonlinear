@@ -111,33 +111,39 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   const [unfolded, setUnfolded] = useState<{ of: number; isOpen: boolean; wasRead: boolean }>({ of: rev, isOpen: false, wasRead: false })
   const isMeansOpen = unfolded.of === rev && unfolded.isOpen
   const meansRead = !needsUnfold || (unfolded.of === rev && unfolded.wasRead)
-  /** The end of what is read is in sight right now, for this revision. */
+  const means = useRef<HTMLUListElement>(null)
+  /** The last of the unfolded lines is in sight right now, for this revision. */
   const [atEnd, setAtEnd] = useState<number | null>(null)
   const isReading = isMeansOpen && !meansRead && atEnd === rev
-  // The unfolded lines count as read once their end has been in sight for as long as a look takes.
-  // Whoever opens and folds them at once, or only scrolls past, hasn't read them.
+  const [stepsRead, stepsBox] = useRead(rev, isMeansOpen, (box) => { setAtEnd(isEndIn(box, means.current) ? rev : null) })
+  const [restRead, restBox] = useRead(rev)
+  // The unfolded lines count as read once their own end has been in sight for as long as a look
+  // takes, wherever the steps are. Whoever opens and folds them at once, or only scrolls past,
+  // hasn't read them.
   useEffect(() => {
     if (!isReading) return
     const timer = setTimeout(() => {
-      setUnfolded((now) => (now.of === rev && now.isOpen ? { ...now, wasRead: true } : now))
+      // They can have been scrolled away in this very moment.
+      if (isEndIn(stepsBox.current, means.current)) setUnfolded((now) => (now.of === rev && now.isOpen ? { ...now, wasRead: true } : now))
+      else setAtEnd(null)
     }, A_LOOK)
     return () => { clearTimeout(timer) }
-  }, [isReading, rev])
-  const [stepsRead, stepsBox] = useRead(rev, isMeansOpen, (isInSight) => { setAtEnd(isInSight ? rev : null) })
-  const [restRead, restBox] = useRead(rev)
+  }, [isReading, rev, stepsBox])
   const isRead = stepsRead && restRead && meansRead
   const needsOpen = !meansRead && !isMeansOpen
-  const needsScroll = !stepsRead || !restRead || (isMeansOpen && !meansRead && !isReading)
+  /** What is missing. The lines of "Done means" stand above the steps, so they come first. */
   const unread =
-    needsOpen && needsScroll
-      ? 'Open “Done means” and scroll to the end first.'
-      : needsOpen
-        ? 'Open “Done means” first.'
-        : needsScroll
-          ? 'Scroll to the end first.'
-          : isReading
-            ? 'Read “Done means” first.'
-            : undefined
+    needsOpen
+      ? stepsRead && restRead ? 'Open “Done means” first.' : 'Open “Done means” and scroll to the end first.'
+      : isReading
+        ? 'Read “Done means” first.'
+        : !meansRead
+          ? 'Scroll to the end of “Done means” first.'
+          : !stepsRead
+            ? 'Scroll to the end first.'
+            : !restRead
+              ? 'Scroll to the end of “What your yes covers” first.'
+              : undefined
   /** Which revision's yes counted. Anything else is another question. */
   const [taken, setTaken] = useState<number | null>(null)
   const isBusy = (sending?.isSaving ?? false) || taken === rev
@@ -203,30 +209,32 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
               ))}
             </p>
             {needsUnfold ? (
-              <Goes to={stepsBox} className="lead-yes-means">
-                <Button
-                  look="text"
-                  icon="chevron"
-                  aria-expanded={isMeansOpen}
-                  {...(isMeansOpen && { 'aria-controls': meansId })}
-                  onPress={() => {
-                    setUnfolded((now) => ({
-                      of: rev,
-                      isOpen: !(now.of === rev && now.isOpen),
-                      wasRead: now.of === rev && now.wasRead,
-                    }))
-                  }}
-                >
-                  {`Done means (${String(goal.done_means.length)} lines)`}
-                </Button>
+              <div className="lead-yes-means">
+                <Goes to={stepsBox}>
+                  <Button
+                    look="text"
+                    icon="chevron"
+                    aria-expanded={isMeansOpen}
+                    {...(isMeansOpen && { 'aria-controls': meansId })}
+                    onPress={() => {
+                      setUnfolded((now) => ({
+                        of: rev,
+                        isOpen: !(now.of === rev && now.isOpen),
+                        wasRead: now.of === rev && now.wasRead,
+                      }))
+                    }}
+                  >
+                    {`Done means (${String(goal.done_means.length)} lines)`}
+                  </Button>
+                </Goes>
                 {isMeansOpen && (
-                  <ul id={meansId} aria-label="Done means">
+                  <ul ref={means} id={meansId} aria-label="Done means">
                     {goal.done_means.map(({ id, text }) => (
                       <li key={id}><Words>{allInSight(text)}</Words></li>
                     ))}
                   </ul>
                 )}
-              </Goes>
+              </div>
             ) : goal.done_means.length > 0 && (
               <div className="lead-yes-means">
                 <p><span>Done means: </span><Words>{goal.done_means.map(({ text }) => allInSight(text)).join('; ')}</Words></p>
@@ -370,22 +378,29 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
   )
 }
 
+/** Whether the last line of a list is in sight in what scrolls around it. Of one that is too long
+    for that, its end. */
+function isEndIn(box: Element | null, list: Element | null): boolean {
+  if (!box || !list?.lastElementChild) return false
+  const [around, line] = [box.getBoundingClientRect(), list.lastElementChild.getBoundingClientRect()]
+  return around.height > 0 && line.bottom <= around.bottom + 2 && line.bottom - around.top >= Math.min(line.height, around.height / 2) - 2
+}
+
 /** Whether somebody has seen the end of something that scrolls. What fits has no end to look for.
     `of`: which revision is shown. If that changes, it has to be read anew.
     `expanded`: whether something folded inside is open right now. Opening measures before it is
-    drawn, so what is longer now is never marked read for a frame. `onEnd` hears whether the end is
-    in sight each time that this is looked at. */
-function useRead(of: number, expanded = false, onEnd?: (isInSight: boolean) => void): readonly [boolean, RefObject<HTMLDivElement | null>] {
+    drawn, so what is longer now is never marked read for a frame. `onLook` gets the box each
+    time that this is looked at: when it is scrolled, or has another size. */
+function useRead(of: number, expanded = false, onLook?: (box: HTMLElement) => void): readonly [boolean, RefObject<HTMLDivElement | null>] {
   const [read, setRead] = useState<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const highest = useRef(0)
   const look = useEffectEvent((resized: boolean) => {
     const one = box.current
     if (!one) return
-    const isInSight = one.clientHeight > 0 && one.scrollTop + one.clientHeight >= one.scrollHeight - 2
-    onEnd?.(isInSight)
+    onLook?.(one)
     if (one.clientHeight <= 0) return
-    if (isInSight) {
+    if (one.scrollTop + one.clientHeight >= one.scrollHeight - 2) {
       highest.current = Math.max(highest.current, one.scrollHeight)
       setRead(of)
     } else if (resized && one.scrollHeight > highest.current + 2) {

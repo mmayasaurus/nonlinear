@@ -339,7 +339,7 @@ test('Yes shows the goal’s own Done means with the goal, and folds them when t
     { id: 3, text: 'Line three' },
     { id: 4, text: 'Line four' },
   ])
-  const fourMeans = four.match(/ class="lead-yes-means">[\s\S]*?lead-yes-titles/)?.[0] ?? ''
+  const fourMeans = four.match(/<div class="lead-yes-means">[\s\S]*?<\/div>/)?.[0] ?? ''
   expect(fourMeans).toContain('aria-expanded="false"')
   expect(fourMeans).not.toContain('Line four')
   expect(fourMeans).toContain('Done means (4 lines)')
