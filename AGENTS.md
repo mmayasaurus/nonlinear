@@ -152,6 +152,7 @@ Read these before you change anything. The project owner is "the owner".
   `crates/server/src/gh.rs`: three addresses, only for looking.
 - Every message a person might read is plain English. All errors are handled.
   No debug printing.
+- For screen text, command help and the guide, follow [How Nonlinear talks](docs/how-the-app-talks.md).
 - Checks never run on the owner's Mac as a GitHub runner. Agents may build and
   test there.
 - Each task is one branch, one worktree and one pull request. The pull request

@@ -90,7 +90,7 @@ export function Markdown({ text: written, outside = false, names = nobody, place
   ) : (
     <>
       {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
-      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long for its format. What changed can’t be shown in it.</p>}
+      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long to format or highlight changes.</p>}
       <AsWritten key={text} text={text} />
     </>
   )

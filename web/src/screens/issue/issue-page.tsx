@@ -227,7 +227,7 @@ function OneIssue(props: IssuePageProps) {
                       text={issue.description}
                       outside={issue.outside}
                       writing={writing}
-                      none="Say what it is about"
+                      none="Add a description"
                       foot={<Attach onAttach={attach} />}
                       onSave={(from, now, then) => {
                         onEdit({ field: 'description', from, to: now }, then)

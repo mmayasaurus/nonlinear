@@ -72,22 +72,22 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
           </Section>
         )}
         <Section name={what === 'page' ? 'This page' : 'This note'} isClose>
-          <Fact name="Looked after by">
+          <Fact name="Owner">
             {/* Beside the button and not in it: the owner's mark is a letter, and that would be read as a
                 part of what the button says. */}
             {owner.value === 'owner' && face('owner', 20)}
             <Picker<string>
-              label="Looked after by"
+              label="Owner"
               look="plain"
               caret
               side="bottom end"
               off={off}
-              none="Nobody"
+              none="No owner"
               value={owner.value ?? NOBODY}
               choices={[
                 { id: 'owner', name: 'You' },
                 ...crew.map((name) => ({ id: name, name, icon: face(name, 20) })),
-                { id: NOBODY, name: 'Nobody', icon: 'nobody' },
+                { id: NOBODY, name: 'No owner', icon: 'nobody' },
               ]}
               onChange={(to) => {
                 owner.pick(to === NOBODY ? null : to)
@@ -97,12 +97,12 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
           <Fact name="Checked">
             <strong>{page.checked_at === null ? 'Not yet' : <When at={page.checked_at} form="line" />}</strong>
           </Fact>
-          <Fact name="Good until">
+          <Fact name="Review by">
             <GoodUntil value={until.value} onPick={until.pick} off={off} />
           </Fact>
           <li className="docs-about-switch">
-            <Switch label="Only I write here" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={off} />
-            <small>Agents can then only read it.</small>
+            <Switch label="Only I can edit" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={off} />
+            <small>Agents will have read-only access.</small>
           </li>
           {problem !== undefined && <li><Refused what="Nothing was changed.">{problem}</Refused></li>}
         </Section>
@@ -166,7 +166,7 @@ function GoodUntil({ value, onPick, off }: { value: string | null | undefined; o
   return (
     <span ref={around}>
       <Picker<GoodFor>
-        label="Good until"
+        label="Review by"
         look="plain"
         caret
         side="bottom end"
@@ -185,7 +185,7 @@ function GoodUntil({ value, onPick, off }: { value: string | null | undefined; o
         }}
       />
       <DayPick
-        label="Good until"
+        label="Review by"
         value={value ?? null}
         onChange={(day) => {
           if (day !== null) onPick(day)

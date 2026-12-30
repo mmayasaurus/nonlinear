@@ -23,6 +23,6 @@ A look shows what matters about an issue over its list or board, so you keep you
 - For a short glance, hold `key:look`. The look closes when you let go.
 - You can’t write in a look, but the keys of the list still work: `key:status`, `key:priority`, `key:label`, and `key:owner` change the issue that shows. While several issues are selected, they change those instead.
 - The clock beside the status says how long the issue has been in it.
-- If an issue leaves the list while you look at it, the look closes. It never changes to another issue by itself.
-- You also find `button:Look at it, without opening it` in the [command menu](guide:command-menu).
+- If an issue leaves the list while you look at it, the look closes. It never changes to another issue automatically.
+- You also find `button:Preview issue` in the [command menu](guide:command-menu).
 - The guide opens beside a look or over it, and the look is still there when you close the guide.

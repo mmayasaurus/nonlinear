@@ -78,11 +78,11 @@ export function onIssue(
     title: `${id}, ${title}`,
     icon: <StatusMark kind={status_kind} size={15} silent />,
     commands: [
-      opens('status', 'Change the status', <StatusMark kind={status_kind} size={17} silent />),
-      opens('priority', 'Change the priority', <PriorityMark level={priority} silent />),
+      opens('status', 'Change status', <StatusMark kind={status_kind} size={17} silent />),
+      opens('priority', 'Change priority', <PriorityMark level={priority} silent />),
       opens('label', 'Add a label', 'tag'),
-      one({ what: 'project', issue: id }, 'project', 'Change the project', <ProjectMark color={null} />),
-      opens('owner', 'Change the owner', 'person'),
+      one({ what: 'project', issue: id }, 'project', 'Change project', <ProjectMark color={null} />),
+      opens('owner', 'Change owner', 'person'),
       one({ what: 'starts_on', issue: id }, 'starts_on', 'Set start date…', 'calendar'),
       one({ what: 'due_on', issue: id }, 'due_on', 'Set due date…', 'calendar'),
       ...(claim
@@ -96,13 +96,13 @@ export function onIssue(
             ),
           ]
         : []),
-      one({ what: 'flag', issue: id, on: !isFlagged }, isFlagged ? 'flag off' : 'flag on', isFlagged ? 'Take your flag off' : 'Put your flag on it', 'flag', { changes: true }),
-      ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Look at it, without opening it', 'text', { off: undefined, caps: capsFor('look') })] : []),
-      ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show the history', 'away', { off: undefined })] : []),
-      ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move it to another team…', 'folder')] : []),
+      one({ what: 'flag', issue: id, on: !isFlagged }, isFlagged ? 'flag off' : 'flag on', isFlagged ? 'Remove flag' : 'Flag issue', 'flag', { changes: true }),
+      ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Preview issue', 'text', { off: undefined, caps: capsFor('look') })] : []),
+      ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show history', 'away', { off: undefined })] : []),
+      ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move to another team…', 'folder')] : []),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),
-      one({ what: 'branch', issue: id }, 'branch', 'Copy a name for its branch', 'pr', { off: undefined }),
-      one({ what: 'trash', issue: id }, 'trash', claim ? 'Put it in the trash…' : 'Put it in the trash', 'trash', { changes: true }),
+      one({ what: 'branch', issue: id }, 'branch', 'Copy branch name', 'pr', { off: undefined }),
+      one({ what: 'trash', issue: id }, 'trash', claim ? 'Move to Trash…' : 'Move to Trash', 'trash', { changes: true }),
     ],
   }
 }
@@ -112,11 +112,11 @@ export function onIssue(
 export type OnSeveral = Changing | 'trash' | 'move' | 'flag-on' | 'flag-off' | 'copy' | 'none'
 
 const changings: { what: Changing; words: string; icon: IconName | ReactElement; key?: Extract<Does, 'status' | 'priority' | 'label' | 'owner'> }[] = [
-  { what: 'status', words: 'Change the status', icon: <StatusMark kind="progress" size={17} silent />, key: 'status' },
-  { what: 'priority', words: 'Change the priority', icon: <PriorityMark level={2} silent />, key: 'priority' },
+  { what: 'status', words: 'Change status', icon: <StatusMark kind="progress" size={17} silent />, key: 'status' },
+  { what: 'priority', words: 'Change priority', icon: <PriorityMark level={2} silent />, key: 'priority' },
   { what: 'labels', words: 'Add a label', icon: 'tag', key: 'label' },
-  { what: 'project', words: 'Change the project', icon: <ProjectMark color={null} /> },
-  { what: 'owners', words: 'Change the owner', icon: 'person', key: 'owner' },
+  { what: 'project', words: 'Change project', icon: <ProjectMark color={null} /> },
+  { what: 'owners', words: 'Change owner', icon: 'person', key: 'owner' },
   { what: 'starts_on', words: 'Set start date…', icon: 'calendar' },
   { what: 'due_on', words: 'Set due date…', icon: 'calendar' },
 ]
@@ -153,11 +153,11 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
     title: `${counted(ids.length)} selected: ${few(ids)}`,
     commands: [
       ...changings.map(({ what, words, icon, key }) => one(what, words, icon, { note: what === 'status' ? claims : undefined, ...(key && { caps: capsFor(key) }) })),
-      one('trash', `Put ${them} in the trash`, 'trash', { note: claims ?? 'You’re asked first.' }),
+      one('trash', `Move ${them} to Trash…`, 'trash', { note: claims ?? 'You’re asked first.' }),
       ...(canMove ? [one('move', `Move ${them} to another team…`, 'folder')] : []),
-      one(putsFlagOn ? 'flag-on' : 'flag-off', putsFlagOn ? `Put your flag on ${them}` : 'Take your flag off', 'flag', { changes: true }),
+      one(putsFlagOn ? 'flag-on' : 'flag-off', putsFlagOn ? `Flag ${them}` : 'Remove flag', 'flag', { changes: true }),
       one('copy', 'Copy as Markdown', 'docs', { off: undefined }),
-      one('none', 'Select none', 'close', { off: undefined, caps: capsFor('back') }),
+      one('none', 'Deselect all', 'close', { off: undefined, caps: capsFor('back') }),
     ],
   }
 }
@@ -218,12 +218,34 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
   ].filter(({ commands }) => commands.length > 0)
 }
 
-const UNDO = 'Undo the last change'
+const previousNames = new Map([
+  ['Change status', 'Change the status'],
+  ['Change owner', 'Change the owner'],
+  ['Change priority', 'Change the priority'],
+  ['Change project', 'Change the project'],
+  ['Show history', 'Show the history'],
+  ['Preview issue', 'Look at it, without opening it'],
+  ['Flag issue', 'Put your flag on it'],
+  ['Remove flag', 'Take your flag off'],
+  ['Move to another team…', 'Move it to another team…'],
+  ['Copy branch name', 'Copy a name for its branch'],
+  ['Move to Trash…', 'Put it in the trash…'],
+  ['Move to Trash', 'Put it in the trash'],
+  ['Deselect all', 'Select none'],
+  ['Undo last change', 'Undo the last change'],
+  ['Open guide for this screen', 'Open the guide for this screen'],
+  ['Move them to Trash…', 'Put them in the trash'],
+  ['Flag them', 'Put your flag on them'],
+  ['Move it to Trash…', 'Put it in the trash'],
+  ['Flag it', 'Put your flag on it'],
+])
+
+const UNDO = 'Undo last change'
 const undoOf = (event?: number) => `undo of ${String(event)}`
 
 /** What can be done on every screen. `last`: `null` if there is nothing to undo, and `none` says why. Another change
     is another line, so the line goes when a newer one comes while the menu is open. */
-export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none = 'There is nothing to undo'): CommandGroup[] {
+export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none = 'Nothing to undo'): CommandGroup[] {
   const one = (what: Exclude<OnAnywhere, { what: 'undo' | 'go' }>['what'], words: string, icon: IconName): Command => ({
     id: what, words, icon, ...(what !== 'trash' && what !== 'pause' && { caps: capsFor(what) }),
     onDo: () => {
@@ -246,7 +268,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
         one('search', 'Search everything', 'search'),
         { ...one('pause', 'Pause new work…', 'pause'), off },
         undo,
-        one('guide', 'Open the guide for this screen', 'help'),
+        one('guide', 'Open guide for this screen', 'help'),
       ],
     },
     {
@@ -338,7 +360,7 @@ export function arrange(
     title,
     icon,
     lines: commands
-      .filter((one) => (replaced === undefined || title !== 'Go to' || !replaced.has(one.id)) && hasWords(one.words, words))
+      .filter((one) => (replaced === undefined || title !== 'Go to' || !replaced.has(one.id)) && hasWords(`${one.words} ${previousNames.get(one.words) ?? ''}`, words))
       .map((command): Line => ({ id: command.id, command })),
   }))
   const found: Line[] = words === '' ? [] : issues.map((issue) => ({ id: lineOfIssue(issue.id), issue }))

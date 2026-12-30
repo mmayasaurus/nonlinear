@@ -1,15 +1,15 @@
 /** What a notice on the Mac can be about, in the order of the page. */
 export const tellings = [
-  { id: 'asked', name: 'An agent asks me something', usual: true },
-  { id: 'finished', name: 'Somebody finished an issue', usual: false },
-  { id: 'stuck', name: 'An agent is stuck', usual: true },
-  { id: 'pull_merged', name: 'A pull request is merged', usual: false },
-  { id: 'needs_your_check', name: 'Something needs my check', usual: true },
-  { id: 'sent_back', name: 'Work was sent back', usual: false },
-  { id: 'from_nonlinear', name: 'Nonlinear itself has trouble', usual: true },
-  { id: 'needs_somebody', name: 'An issue needs somebody', usual: false },
-  { id: 'reported', name: 'An agent passed on my answer', usual: false },
-  { id: 'new_folder', name: 'An agent is in a new folder', usual: true },
+  { id: 'asked', name: 'Agent question', usual: true },
+  { id: 'finished', name: 'Issue completed', usual: false },
+  { id: 'stuck', name: 'Agent stuck', usual: true },
+  { id: 'pull_merged', name: 'Pull request merged', usual: false },
+  { id: 'needs_your_check', name: 'Work needs your review', usual: true },
+  { id: 'sent_back', name: 'Work sent back', usual: false },
+  { id: 'from_nonlinear', name: 'Nonlinear problem', usual: true },
+  { id: 'needs_somebody', name: 'An issue is unclaimed', usual: false },
+  { id: 'reported', name: 'Answer relayed', usual: false },
+  { id: 'new_folder', name: 'Agent in a new folder', usual: true },
 ] as const
 
 export type Telling = (typeof tellings)[number]['id']
@@ -36,15 +36,15 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'pull_merged':
       return 'A pull request was merged'
     case 'needs_your_check':
-      return 'Something needed your check'
+      return 'Work needed your review'
     case 'sent_back':
       return `${who} sent work back`
     case 'from_nonlinear':
-      return 'Nonlinear itself had trouble'
+      return 'Nonlinear reported a problem'
     case 'new_folder':
       return 'Nonlinear asked you about a new folder'
     case 'needs_somebody':
-      return 'An issue needed somebody'
+      return 'An issue was left unclaimed'
     case 'reported':
       return `${who} passed on your answer`
   }

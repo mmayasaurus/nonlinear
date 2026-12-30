@@ -361,7 +361,7 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
             onChange={(now) => {
               it.onChange(oneLine(now))
             }}
-            error={isEmpty && 'An issue needs a title. Write one, or press Take the old one back.'}
+            error={isEmpty && 'Enter a title or choose “Restore previous title.”'}
           />
           {isEmpty && (
             <Button
@@ -371,14 +371,14 @@ export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
                 it.stop()
               }}
             >
-              Take the old one back
+              Restore previous title
             </Button>
           )}
         </div>
       ) : (
         <h1 className="issue-title">
           <StillWrites>
-            <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Press to change it">
+            <MayBeOff ref={back} className="issue-title-words" onPress={it.start} aria-description="Click to edit">
               <Words>{it.shown}</Words>
             </MayBeOff>
           </StillWrites>
@@ -446,7 +446,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
           )}
           <div className="issue-text-foot">
             {/* While Nonlinear is away the field says itself where it is kept. */}
-            <span>{off === undefined && 'It is saved when you leave this field.'}</span>
+            <span>{off === undefined && 'Changes save when you leave this field.'}</span>
             {foot}
             {/* One button for both ways, pressed again and again. */}
             <Button
@@ -458,7 +458,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
                 setPreview(!isPreview)
               }}
             >
-              {isPreview ? 'Write on' : 'Preview'}
+              {isPreview ? 'Write' : 'Preview'}
             </Button>
           </div>
         </div>
@@ -506,7 +506,7 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
                   begin()
                 }}
               >
-                Edit it
+                Edit
               </MenuItem>
             )}
             <MenuItem
@@ -517,14 +517,14 @@ export function TextInPlace({ place, label, text, outside, writing, onSave, none
                 comment.onTrash()
               }}
             >
-              Put it in the trash
+              Move to Trash
             </MenuItem>
           </Menu>
         )}
         {comment === undefined && (
           <StillWrites>
             <Button ref={back} look="secondary" size="small" icon="write" label={`Change the ${label.toLowerCase()}`} onPress={start}>
-              Change it
+              Edit
             </Button>
           </StillWrites>
         )}

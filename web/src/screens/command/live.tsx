@@ -128,7 +128,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         copy([row.id])
         return
       case 'branch':
-        copyLater('The name of its branch', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
+        copyLater('Branch name', store.call({ view: { id: row.id } }).then(({ branch_name: name }) => name))
         return
       case 'flag':
         edit(toFlagged([row], does.on))
@@ -195,7 +195,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
     if (items.length === 0) return []
     return [
       {
-        title: 'Lately',
+        title: 'Recent',
         onlyEmpty: true,
         commands: items.map(({ address, words, note, icon, caps, replaces }): Command => ({
           id: `lately ${address}`,

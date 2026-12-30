@@ -93,9 +93,9 @@ export function useThrowAway(writing: Throwing): (name: string) => void {
     thrown.current = mine
     close?.()
     mine.close = toast({
-      text: texts.length === 1 ? 'Your words were thrown away' : `${String(texts.length)} texts were thrown away`,
+      text: texts.length === 1 ? 'Draft discarded' : `Discarded ${String(texts.length)} drafts`,
       action: {
-        name: 'Undo that',
+        name: 'Undo',
         icon: 'undo',
         onPress: () => {
           undo(texts)

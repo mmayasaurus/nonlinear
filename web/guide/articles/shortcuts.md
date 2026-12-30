@@ -11,7 +11,7 @@ Every screen in Nonlinear can be navigated from the keyboard. Shortcuts adapt to
 
 ## Seeing the full list
 
-Press `key:shortcuts` anywhere outside a text field—or press `button:All shortcuts` at the bottom of the [command menu](guide:command-menu)—to open **Shortcuts**. The list shows only keys for screens available in your window. At its bottom, `button:Open the guide` (`key:guide`) closes the list and opens this guide for the screen behind it.
+Press `key:shortcuts` anywhere outside a text field—or press `button:All shortcuts` at the bottom of the [command menu](guide:command-menu)—to open **Shortcuts**. The list shows only keys for screens available in your window. At its bottom, `button:Open guide` (`key:guide`) closes the list and opens this guide for the screen behind it.
 
 ## How shortcuts are grouped
 

@@ -63,14 +63,14 @@ const all = [
     title: 'Anywhere',
     side: 'left',
     lines: [
-      { words: 'Do something, or find an issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
+      { words: 'Find a command or issue', does: [{ id: 'command', area: 'anywhere', keys: ['⌘K'], typing: true }] },
       { words: 'New issue', does: [{ id: 'new', area: 'anywhere', keys: ['C'] }] },
       { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
       // While somebody types, this is the field's own: it takes back what was typed.
-      { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
-      { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
-      { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
-      { words: 'Close, or leave a page that you opened', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
+      { words: 'Undo last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
+      { words: 'Show shortcuts', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Open guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
+      { words: 'Close or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
   },
   {
@@ -89,11 +89,11 @@ const all = [
     side: 'left',
     waits: true,
     lines: [
-      { words: 'Fill the page with a chat, or go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
+      { words: 'Expand or restore a chat', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
     ],
   },
   {
-    title: 'In a list and on the board',
+    title: 'In lists and on boards',
     side: 'right',
     lines: [
       {
@@ -103,9 +103,9 @@ const all = [
           { id: 'down', area: 'list', keys: ['↓', 'J'], held: true },
         ],
       },
-      { words: 'Open it', does: [{ id: 'open', area: 'list', keys: ['Enter'] }] },
-      { words: 'Look at it, without opening it', does: [{ id: 'look', area: 'list', keys: ['Space'] }] },
-      { words: 'Select it', does: [{ id: 'select', area: 'list', keys: ['X'] }] },
+      { words: 'Open the issue', does: [{ id: 'open', area: 'list', keys: ['Enter'] }] },
+      { words: 'Preview issue', does: [{ id: 'look', area: 'list', keys: ['Space'] }] },
+      { words: 'Select the issue', does: [{ id: 'select', area: 'list', keys: ['X'] }] },
       { words: 'Select all', does: [{ id: 'select-all', area: 'list', keys: ['⌘A'] }] },
       // A card moves for as long as ⌥ is held, and stays where it is when that is let go.
       {
@@ -122,14 +122,14 @@ const all = [
     ],
   },
   {
-    title: 'On an issue, or on those you selected',
+    title: 'On the current issue or selection',
     side: 'right',
     lines: [
       { words: 'Status', does: [{ id: 'status', area: 'issue', keys: ['S'] }] },
       { words: 'Priority', does: [{ id: 'priority', area: 'issue', keys: ['P'] }] },
       { words: 'Label', does: [{ id: 'label', area: 'issue', keys: ['L'] }] },
       { words: 'Owner', does: [{ id: 'owner', area: 'issue', keys: ['A'] }] },
-      { words: 'Send, or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
+      { words: 'Send or create', does: [{ id: 'send', area: 'issue', keys: ['⌘Enter'], typing: true }] },
     ],
   },
   {
@@ -138,7 +138,7 @@ const all = [
     waits: true,
     lines: [
       {
-        words: 'Take, decline, duplicate, put away',
+        words: 'Accept, decline, duplicate, defer',
         does: [
           { id: 'take', area: 'triage', keys: ['1'] },
           { id: 'decline', area: 'triage', keys: ['2'] },
@@ -366,4 +366,4 @@ export const sendKeyCaps = (sendWith: SendKey): string => (sendWith === 'enter' 
 
 /** The small line under each send field, from one place so every field says the same. */
 export const sendKeyHint = (sendWith: SendKey): string =>
-  sendWith === 'enter' ? 'Enter sends. ⇧Enter begins a new line.' : '⌘Enter sends.'
+  sendWith === 'enter' ? 'Enter sends. Press ⇧Enter for a new line.' : '⌘Enter sends.'

@@ -39,7 +39,7 @@ export function sayInbox({ kind, by, pull, count, checked, circle }: Pick<NewsLi
     case 'went_in_circles': return `Went back and forth ${circle?.rounds === 1 ? 'once' : `${String(circle?.rounds ?? 'several')} times`}`
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })
     case 'pull_merged': return pull === null ? happenedInWords({ what: kind, by }) : `Pull request ${String(pull)} was merged`
-    case 'other': return 'Something that this version doesn’t know'
+    case 'other': return 'This version of Nonlinear doesn’t recognize this activity.'
     default: return `${happenedInWords({ what: kind, by })}${often}`
   }
 }
@@ -50,5 +50,5 @@ export function sayNow({ kind, by }: Pick<NewsLine, 'kind' | 'by'>, row: IssueRo
   if (finishes(row.status_kind)) return row.status_kind === 'done' ? 'Finished since' : 'Closed since'
   // Two agents talk about an issue whoever has it.
   if (kind === 'went_in_circles') return null
-  return row.claim && row.claim.crew !== by ? `${row.claim.crew} has it now` : null
+  return row.claim && row.claim.crew !== by ? `Claimed by ${row.claim.crew}` : null
 }

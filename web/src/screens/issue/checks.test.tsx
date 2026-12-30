@@ -72,9 +72,9 @@ describe('Checked by and agent-check copy', () => {
       waiting_check_by: 'agent-b',
     }
     const html = renderFacts(waiting)
-    expect(html).not.toContain('As its team has it (You)')
+    expect(html).not.toContain('Team default (You)')
     const checkedBy = captured.get('Checked by')
-    expect(checkedBy?.[0]?.name).toBe('As its team has it')
+    expect(checkedBy?.[0]?.name).toBe('Team default')
   })
 
   test('Facts, Holder and Means say another agent when a check is needed', () => {
@@ -89,25 +89,25 @@ describe('Checked by and agent-check copy', () => {
       waiting_check_by: null,
     }
     const facts = text(renderFacts(otherAgent))
-    expect(facts).toContain('As its team has it (Another agent)')
+    expect(facts).toContain('Team default (Another agent)')
     const agentChoice = captured.get('Checked by')?.find(({ id }) => id === 'agent')
     expect(agentChoice?.name).toBe('Another agent')
-    expect(agentChoice?.note).toContain('One that didn’t work on it')
+    expect(agentChoice?.note).toContain('An agent who didn’t work on this issue')
 
     const holder = text(renderToStaticMarkup(
       <Holder issue={otherAgent} people={people} statuses={choices.statuses} writing={writing} onEndClaim={nothing} onGive={nothing} />,
     ))
-    expect(holder).toContain('An agent that didn’t work on it finds it when it asks what it could do.')
+    expect(holder).toContain('An agent who didn’t work on this issue will see it when asking for work.')
 
     const waiting = { ...otherAgent, owner_accepts: true, comments: [] }
     const owner = text(renderToStaticMarkup(
       <Holder issue={waiting} people={people} statuses={choices.statuses} writing={writing} onEndClaim={nothing} onGive={nothing} />,
     ))
-    expect(owner).toContain('It waits for you')
+    expect(owner).toContain('Needs your review')
     for (const who of ['owner', 'nobody'] as const) {
       renderFacts({ ...otherAgent, who_checks: { ...otherAgent.who_checks, who } })
       const note = captured.get('Checked by')?.find(({ id }) => id === 'agent')?.note
-      expect(note).toContain(who === 'owner' ? 'Only you' : 'Nobody')
+      expect(note).toContain(who === 'owner' ? 'Only you' : 'No one')
     }
 
     const working: IssueView = { ...otherAgent, status: 'In progress', status_kind: 'progress' }

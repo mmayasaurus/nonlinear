@@ -25,18 +25,18 @@ test('a menu: arrows, a menu beside it, Esc, and back to its button', async ({ p
   const more = page.getByRole('region', { name: 'Menus' }).getByRole('button', { name: 'More' })
   await more.focus()
   await keys(page, 'Enter')
-  await expect(page.getByRole('menuitem', { name: 'Change its name' })).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeFocused()
   await keys(page, 'ArrowDown', 'ArrowDown', 'ArrowRight')
   await expect(page.getByRole('menuitem', { name: 'Area' })).toBeFocused()
   await keys(page, 'ArrowLeft')
-  await expect(page.getByRole('menuitem', { name: 'Move it to a group' })).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: 'Move to group' })).toBeFocused()
   // What can't be used is passed by, and says why.
   await keys(page, 'ArrowDown', 'ArrowDown')
-  await expect(page.getByRole('menuitem', { name: 'Put it in the trash' })).toBeFocused()
+  await expect(page.getByRole('menuitem', { name: 'Move to Trash' })).toBeFocused()
   await expect(page.getByRole('menuitem', { name: 'Give it to a team' })).toContainText('It has only one place already')
   // Letters lead to a line.
-  await page.keyboard.type('join')
-  await expect(page.getByRole('menuitem', { name: 'Join it with another label…' })).toBeFocused()
+  await page.keyboard.type('merge')
+  await expect(page.getByRole('menuitem', { name: 'Merge labels…' })).toBeFocused()
   await keys(page, 'Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(more).toBeFocused()
@@ -86,7 +86,7 @@ test('the buttons that close, and the third way, do what they say', async ({ pag
   await expect(button(page, 'A dialog')).toBeFocused()
 
   await enter(page, 'Both values, long')
-  await button(page, 'Put both in, and I’ll tidy it up').focus()
+  await button(page, 'Keep both and let me edit').focus()
   await keys(page, 'Enter')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(page.getByRole('status')).toHaveText('Both are in')
@@ -150,7 +150,7 @@ test('a menu with a line to search with, and one beside it with several to tick'
   await page.keyboard.type('prio')
   await expect(page.getByRole('menuitem')).toHaveText(['Priority'])
   await page.keyboard.type('zzz')
-  await expect(page.getByRole('menu', { name: 'Filter' })).toHaveText('Nothing has this name.')
+  await expect(page.getByRole('menu', { name: 'Filter' })).toHaveText('No matches.')
   // Backspace takes back a letter. It doesn't lead back to the page before.
   await keys(page, ...Array<string>(7).fill('Backspace'))
   await expect(search).toHaveValue('')
@@ -341,7 +341,7 @@ test('ticks, switches, segments and answers go by the keys', async ({ page }) =>
   await onOff.focus()
   await keys(page, 'Space')
   await expect(onOff).toBeChecked()
-  await expect(page.getByRole('switch', { name: 'Only I write here' })).toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Only I can edit' })).toBeChecked()
 
   await page.getByRole('radio', { name: 'Board' }).focus()
   await keys(page, 'ArrowRight', 'Space')
@@ -354,10 +354,10 @@ test('ticks, switches, segments and answers go by the keys', async ({ page }) =>
 
 test('a field says what is wrong with it', async ({ page }) => {
   await openGallery(page)
-  const wrong = page.getByRole('textbox', { name: 'And a name' })
+  const wrong = page.getByRole('textbox', { name: 'Agent name' })
   await expect(wrong).toHaveAttribute('aria-invalid', 'true')
   await expect(wrong).toHaveAccessibleDescription('Somebody has this name already. Take another one.')
-  await expect(page.getByRole('textbox', { name: 'What do its issues begin with?' })).toHaveAccessibleDescription(
+  await expect(page.getByRole('textbox', { name: 'Issue ID prefix' })).toHaveAccessibleDescription(
     /^The first one will be called TST-1/,
   )
   // Several lines grow with what is written.
@@ -418,9 +418,9 @@ test.describe('with a clock of our own', () => {
     // With something to press there is more time, and none runs while the focus is there.
     await enter(page, 'With something to press')
     await page.clock.runFor(6_100)
-    await button(page, 'Undo that').focus()
+    await button(page, 'Undo').focus()
     await page.clock.runFor(60_000)
-    await expect(button(page, 'Undo that')).toBeFocused()
+    await expect(button(page, 'Undo')).toBeFocused()
     await keys(page, 'Enter')
     await expect(toasts).toHaveText('It is back.')
     // The toast is gone, and the focus is back where it was before.
@@ -508,10 +508,10 @@ test.describe('with a clock of our own', () => {
     await openGallery(page)
     const more = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-toasts')))
     await enter(page, 'With something to press')
-    await button(page, 'Undo that').focus()
+    await button(page, 'Undo').focus()
     await more()
     await more()
-    await expect(button(page, 'Undo that')).toBeFocused()
+    await expect(button(page, 'Undo')).toBeFocused()
     await expect(page.locator('.toast')).toHaveCount(3)
     await keys(page, 'Enter')
     await expect(button(page, 'With something to press')).toBeFocused()
@@ -529,7 +529,7 @@ test.describe('with a clock of our own', () => {
     await expect(page.getByRole('dialog', { name: 'Add an account' })).toBeVisible()
     // By its role, so this is what VoiceOver finds too.
     await expect(page.getByRole('status')).toContainText('The label “Database” is off again.')
-    await button(page, 'Undo that').click()
+    await button(page, 'Undo').click()
     await expect(page.getByRole('status')).toHaveText('It is back.')
     await expect(page.getByRole('dialog', { name: 'Add an account' })).toBeVisible()
   })

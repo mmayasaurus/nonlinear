@@ -18,13 +18,13 @@ export function BeforePage({ walk, beside = [], onOther, onPage, onLater }: Walk
     'Guided setup',
     steps.length === 1 ? '1 step' : `${String(steps.length)} steps`,
     ...(minutes === null ? [] : [`about ${String(minutes)} ${minutes === 1 ? 'minute' : 'minutes'}`]),
-    ...(wentThrough === null ? ['Not tried yet'] : []),
+    ...(wentThrough === null ? ['Not tested yet'] : []),
   ]
   return (
     <Page
       name={walk.title}
       foot={
-        <Foot note="Nothing starts before you press." onLater={onLater}>
+        <Foot note="Setup starts when you choose “Begin step 1”." onLater={onLater}>
           {first && (
             <Button look="primary" size="tall" onPress={() => { onPage({ on: 'step', step: first.id }) }}>
               Begin step 1
@@ -34,13 +34,13 @@ export function BeforePage({ walk, beside = [], onOther, onPage, onLater }: Walk
       }
     >
       <Head over={<strong>{over.join(' · ')}</strong>} name={walk.title} action={<KnowHow onPage={onPage} />}>
-        <p className="walk-lead" data-quiet>One thing at a time. You can stop anywhere and go on later.</p>
+        <p className="walk-lead" data-quiet>Stop at any step and resume later.</p>
       </Head>
       <ul className="walk-card" aria-label="Before you begin">
         <Row icon="cloud" color="acc" name="What you get"><Paragraphs>{walk.gets}</Paragraphs></Row>
         <Row icon="tag" name="What it costs"><Paragraphs isLoud>{walk.costs}</Paragraphs></Row>
         {walk.have_ready.length > 0 && (
-          <Row icon="person" name="What you need ready">
+          <Row icon="person" name="What you need">
             <ul className="walk-ready">{walk.have_ready.map((one) => <li key={one}><Say explain>{one}</Say></li>)}</ul>
           </Row>
         )}
@@ -49,7 +49,7 @@ export function BeforePage({ walk, beside = [], onOther, onPage, onLater }: Walk
         <div className="walk-well" role="note">
           <Icon name="key" size={18} color="acc" />
           <p>
-            <strong>Nobody sees what you paste.</strong> Step {steps.indexOf(secret) + 1} asks for something secret. It goes into a box of this Mac’s own, and this page never has it.
+            <strong>Nobody sees what you paste.</strong> Step {steps.indexOf(secret) + 1} asks for a secret. Enter it in the Mac dialog. This page never receives it.
           </p>
         </div>
       )}

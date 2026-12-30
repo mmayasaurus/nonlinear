@@ -27,7 +27,7 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, off, onMov
             onFlag(!isFlagged)
           }}
         >
-          {isFlagged ? 'Take your flag off' : 'Put your flag on it'}
+          {isFlagged ? 'Remove flag' : 'Flag issue'}
         </MenuItem>
         {onSnooze && (
           <MenuItem icon="moon" off={off} right={<Keys press={['H']} />} onAction={onSnooze}>
@@ -36,12 +36,12 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, off, onMov
         )}
         {history !== null && (
           <MenuItem icon="away" href={history}>
-            Show the history
+            Show history
           </MenuItem>
         )}
         {onMoveTeam && (
           <MenuItem icon="folder" off={off} onAction={onMoveTeam}>
-            Move it to another team…
+            Move to another team…
           </MenuItem>
         )}
         <MenuRule />
@@ -49,11 +49,11 @@ export function IssueMenu({ id, history, isFlagged, onFlag, onSnooze, off, onMov
           Copy as Markdown
         </MenuItem>
         <MenuItem icon="pr" onAction={onCopyBranch}>
-          Copy a name for its branch
+          Copy branch name
         </MenuItem>
         <MenuRule />
         <MenuItem icon="trash" off={off} onAction={onTrash}>
-          {asksTrash ? 'Put it in the trash…' : 'Put it in the trash'}
+          {asksTrash ? 'Move to Trash…' : 'Move to Trash'}
         </MenuItem>
       </Menu>
     </AllOff>

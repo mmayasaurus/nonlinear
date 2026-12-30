@@ -42,7 +42,7 @@ export function Buttons() {
         <IconButton icon="write" label="New issue" iconSize={18} framed />
         <IconButton icon="close" label="Close" size={28} iconSize={15} />
         <IconButton icon="more" label="More" size={32} iconSize={18} />
-        <IconButton icon="close" label="Select none" size={34} />
+        <IconButton icon="close" label="Deselect all" size={34} />
         <IconButton icon="trash" label="Trash" isDisabled />
       </Row>
     </Part>

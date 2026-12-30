@@ -107,26 +107,26 @@ export function Backups({
               {unread !== null
                 ? 'Nonlinear can’t read your backups.'
                 : failed !== null
-                ? 'The last backup didn’t work.'
+                ? 'The last backup failed.'
                 : newest === null
-                  ? 'There is no backup yet.'
+                  ? 'No backups yet.'
                   : warned
                     ? 'Backups on this Mac are working.'
                     : 'Backups are working.'}
             </strong>{' '}
             {unread !== null ? (
-              'So it can’t say which there are.'
+              'The list of backups is unavailable.'
             ) : failed !== null ? (
-              newest === null ? 'There is no earlier one either.' : 'Your earlier ones are still there.'
+              newest === null ? 'No previous backups are available.' : 'Your previous backups are still available.'
             ) : newest === null ? (
-              'The first one is made within the hour.'
+              'Nonlinear makes the first backup within an hour.'
             ) : second?.state === 'same_disk' ? (
-              'But the second folder is on the same disk.'
+              'Both folders are on the same disk.'
             ) : second?.state === 'failed' ? (
-              'But the last copy in the second folder didn’t work.'
+              'The last copy to the second folder failed.'
             ) : (
               <>
-                The last one is from <When at={newest} form="at" />.
+                Latest backup <When at={newest} form="at" />.
               </>
             )}
           </p>
@@ -136,7 +136,7 @@ export function Backups({
         </div>
 
         {/* It can have the focus, for the moment after what is left over went. */}
-        <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Where your backups are">
+        <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Backup locations">
           <Place
             mark={<StatusMark kind={failed === null && unread === null ? 'done' : 'stuck'} silent />}
             name="On this Mac"
@@ -210,9 +210,9 @@ export function Backups({
         )}
 
         {groups.length > 0 && (
-          <section className="backups-times" data-setting="earlier-time" aria-label="Go back to an earlier time">
-            <h2>Go back to an earlier time</h2>
-            <p>Look inside first. Nothing changes until you say so.</p>
+          <section className="backups-times" data-setting="earlier-time" aria-label="Restore from a backup">
+            <h2>Restore from a backup</h2>
+            <p>Preview a backup first. Nothing changes until you confirm.</p>
             <div className="backups-box">
               {groups.map((group) => (
                 <Times key={group.often} {...group} opening={opening} onLookInside={onLookInside} off={off} />
@@ -242,18 +242,17 @@ function Leftover({ bytes, at, onTakeAway, isTakingAway, returnTo, off }: Leftov
     <ul className="backups-box backups-left" ref={box}>
       <Place
         mark={<Icon name="folder" size={20} color="mut" />}
-        name="Something is left over"
+        name="Incomplete restore"
         says={sizeInWords(bytes)}
         tone="quiet"
         because={
           <>
-            Nonlinear was cut off on <When at={at} form="plain" /> while it put a backup back. What it had begun is of
-            no use any more. You lose nothing if you take it away.
+            Nonlinear stopped on <When at={at} form="plain" /> during a restore. You can safely remove the unfinished copy.
           </>
         }
       >
         <Button onPress={onTakeAway} isPending={isTakingAway} off={off}>
-          Take it away
+          Remove unfinished copy
         </Button>
       </Place>
     </ul>
@@ -315,17 +314,17 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
       <Place
         rowRef={row}
         mark={<StatusMark kind="todo" silent />}
-        name="Nowhere else yet"
+        name="No second folder"
         says="If this Mac is lost, your backups are lost with it."
         tone="soon"
         because={
           stoppedPlace !== null ? (
             <>
-              <Words>{`The copies in ${stoppedPlace} stay where they are.`}</Words> Choose a folder on another disk, or
-              one that is copied to the internet by itself.
+              <Words>{`The copies in ${stoppedPlace} stay where they are.`}</Words> Choose a folder on another disk or one that automatically
+              syncs over the internet.
             </>
           ) : (
-            'Choose a folder on another disk, or one that is copied to the internet by itself.'
+            'Choose a folder on another disk or one that automatically syncs over the internet.'
           )
         }
       >
@@ -337,7 +336,7 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
   }
   const { kind, name, lastCopy, state, why } = second
   const where = { cloud: `In ${name}`, disk: `On the disk “${name}”`, folder: `In the folder “${name}”` }[kind]
-  const last = lastCopy === null ? 'There is no copy in it yet.' : (
+  const last = lastCopy === null ? 'No copies here yet.' : (
     <>
       The last copy is from <When at={lastCopy} form="at" />.
     </>
@@ -345,7 +344,7 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
   const stop = onStop && (
     <GoesAway returnTo={focusAfterStop}>
       <Button look="quiet" onPress={onStop} isPending={isStopping} off={off}>
-        Stop copying there
+        Stop copying here
       </Button>
     </GoesAway>
   )
@@ -357,7 +356,7 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
         name={where}
         says={
           <>
-            {state === 'away' && 'It isn’t connected now. '}
+            {state === 'away' && 'The disk is disconnected. '}
             {last}
           </>
         }
@@ -375,17 +374,17 @@ function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace
   const said = {
     same_disk: {
       mark: 'progress',
-      says: 'It is on the same disk',
-      because: 'If this disk breaks, both are gone. Choose a folder on another disk, or one that is copied to the internet by itself.',
+      says: 'Both folders are on the same disk',
+      because: 'If this disk fails, you’ll lose both copies. Choose a folder on another disk or one that automatically syncs over the internet.',
     },
     away: {
       mark: 'todo',
-      says: 'It can’t be reached',
+      says: 'Folder unavailable',
       because: <>Connect the disk it’s on, or choose another folder. {last}</>,
     },
     failed: {
       mark: 'stuck',
-      says: 'The last copy didn’t work',
+      says: 'The last copy failed',
       because: (
         <>
           {why !== undefined && <Words>{`${why} `}</Words>}
@@ -503,14 +502,14 @@ function Time({ snapshot, form, withTime, isOpening, onLookInside, off }: TimePr
       <span>{words}</span>
       <Button
         look="text"
-        label={`Look inside, ${words}`}
+        label={`Preview backup, ${words}`}
         isPending={isOpening}
         onPress={() => {
           onLookInside(snapshot)
         }}
         off={off}
       >
-        {isOpening ? 'Opening…' : 'Look inside'}
+        {isOpening ? 'Opening…' : 'Preview backup'}
       </Button>
     </li>
   )

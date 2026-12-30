@@ -17,9 +17,9 @@ interface NoWay {
   instead?: string
 }
 
-const isNew = (instead?: string): NoWay => ({ last: 'was added last.', why: 'What is new can’t be taken back.', ...(instead !== undefined && { instead }) })
-const wentOn = (instead: string): NoWay => ({ last: 'came last.', why: 'It can’t be taken back, because an agent went on from there.', instead })
-const isGone: NoWay = { last: 'came last.', why: 'It can’t be taken back.' }
+const isNew = (instead?: string): NoWay => ({ last: 'was added last.', why: 'You can’t undo creating it.', ...(instead !== undefined && { instead }) })
+const wentOn = (instead: string): NoWay => ({ last: 'came last.', why: 'You can’t undo this change because an agent has already continued the work.', instead })
+const isGone: NoWay = { last: 'came last.', why: 'You can’t undo this action.' }
 
 /** `goes back`: the core takes it back. `passed over`: ⌘Z is no way to it, and goes on to the change
     before. A setting is set back where it was set, and the rest are calls of agents. A call that
@@ -113,7 +113,7 @@ export function saysNoWayBack(op: Op, basics: SharedBasics | undefined, calledNo
   const way = noWay(op)
   if (!way) return undefined
   // Nobody went on from a notice of Nonlinear's own.
-  if (insideOf(op)['answer'] === CLOSED) return 'You closed a notice last. There is nothing to take back.'
+  if (insideOf(op)['answer'] === CLOSED) return 'Your last action was closing a notice. There’s nothing to undo.'
   const { last, why, instead } = way
   return [basics && `${nameOfChange(op, basics, calledNow)} ${last}`, why, instead].filter((one) => one !== undefined).join(' ')
 }

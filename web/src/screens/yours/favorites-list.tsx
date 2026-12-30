@@ -138,7 +138,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         items={lines}
         dependencies={[here, portraitOf]}
         dragAndDropHooks={dragAndDropHooks}
-        renderEmptyState={() => <p className="favorites-none">A star at the top of a page puts it here.</p>}
+        renderEmptyState={() => <p className="favorites-none">Select the star at the top of a page to add it here.</p>}
         onAction={(key) => {
           const line = lines.find((one) => one.key === key)
           if (line?.is === 'folder') {
@@ -240,7 +240,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   }
   return (
     <FieldAsk
-      title="What is the folder called?"
+      title="Folder name"
       side="bottom end"
       width={280}
       isOpen={isOpen}
@@ -248,7 +248,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
       button={<IconButton icon="plus" iconSize={15} size={26} label="New folder" off={off} />}
       answers={(close) => (
         <>
-          <Button look="primary" isDisabled={name.trim() === '' || isTwice} isPending={isSaving} onPress={add}>Add it</Button>
+          <Button look="primary" isDisabled={name.trim() === '' || isTwice} isPending={isSaving} onPress={add}>Add folder</Button>
           <Button look="quiet" onPress={close}>Cancel</Button>
         </>
       )}
@@ -260,7 +260,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
           add()
         }}
       >
-        <Field label="Name of the folder" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You have a folder with this name.' })} />
+        <Field label="Folder name" hideLabel look="medium" autoFocus value={name} onChange={setName} {...(isTwice && name.trim() !== '' && { error: 'You already have a folder with this name.' })} />
         <Refused what="Not saved." isKept>{refused}</Refused>
       </div>
     </FieldAsk>

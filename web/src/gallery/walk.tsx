@@ -155,7 +155,7 @@ function Tried({ start }: { start: Start }) {
   const [talk, setTalk] = useState(start.asking)
   const [question, setQuestion] = useState('')
   const [model, setModel] = useState('big')
-  const [off, setOff] = useState(from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined)
+  const [off, setOff] = useState(from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : undefined)
 
   const [set, setSet] = useState<Partial<WalkProps>>({})
   const number = useRef(0)
@@ -197,7 +197,7 @@ function Tried({ start }: { start: Start }) {
       answeredNow.current('key')
     }
     const onSet = (event: Event) => { setSet((now) => ({ ...now, ...(event as CustomEvent<Partial<WalkProps>>).detail })) }
-    const onAway = () => { flushSync(() => { setOff('Not while Nonlinear doesn’t answer') }) }
+    const onAway = () => { flushSync(() => { setOff('Unavailable while Nonlinear isn’t responding') }) }
     window.addEventListener('gallery-said', onSaid)
     window.addEventListener('gallery-box', onBox)
     window.addEventListener('gallery-set', onSet)
@@ -398,7 +398,7 @@ function Connects() {
     window.addEventListener('gallery-works', onWorks)
     return () => { window.removeEventListener('gallery-works', onWorks) }
   }, [])
-  const off = from.has('off') ? 'Not while Nonlinear doesn’t answer' : undefined
+  const off = from.has('off') ? 'Unavailable while Nonlinear isn’t responding' : undefined
   return (
     <main className="walk-window" tabIndex={-1}>
       <div className="walk-beside-it">

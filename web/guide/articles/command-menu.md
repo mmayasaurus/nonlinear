@@ -11,10 +11,10 @@ The command menu lets you run actions, switch screens, or jump straight to an is
 
 ## What appears in it
 
-- **Lately:** with nothing typed, up to eight places you opened recently, newest first, without the screen you are on. Press Enter on the first line to return to the last place.
-- **Issue actions** let you edit the focused or selected issues, including their start and due dates. You can also end a claim, open history, move or trash issues, copy Markdown or a `word:branch` name, and quote selected text with `button:Quote in a comment`.
-- **Switch issue views** lets you choose a [view](guide:issues) for this team or project.
-- **Anywhere:** `button:New issue`, adding a team or project, `button:Search everything`, `button:Undo the last change` (showing the exact change it will take back), and `button:Open the guide for this screen`.
+- **Recent** shows up to eight places you opened, newest first. It excludes the current page. Before typing, press Enter to return to the last place.
+- **Issue actions** apply to the open, focused, or selected issues. You can preview an issue, change fields (including its start and due dates), flag it, end a claim, view history, move it to another team, copy Markdown or a `word:branch` name, or move it to Trash. Select text in a description or comment to use `button:Quote in a comment`.
+- **Switch view** opens another [view](guide:issues) of this team or project.
+- **Anywhere:** `button:New issue`, adding a team or project, `button:Search everything`, `button:Undo last change` (showing the exact change it will take back), and `button:Open guide for this screen`.
 - **Go to:** every screen you can jump to directly, including `screen:/history` and `screen:/drafts`, which do not appear in the sidebar.
 - **Issues:** start typing to match up to 30 open or recently finished issues by number or title.
 - **Not there?:** below the issues while typing, jump to `screen:/search` with your words or start a new issue titled with them.
@@ -23,7 +23,7 @@ The command menu lets you run actions, switch screens, or jump straight to an is
 ## Navigating safely
 
 - Use the up and down arrow keys (or a mouse or trackpad) to highlight a line, and press Enter (or click) to run it.
-- Actions that change something immediately without a second step—such as `button:Undo the last change`, putting on or taking off a flag, ending a claim, or trashing an issue—are never highlighted by typing alone. Move to the line with an arrow key or click it so a stray Enter cannot trigger it by mistake.
+- Actions that change something immediately without a second step—such as `button:Undo last change`, putting on or taking off a flag, ending a claim, or trashing an issue—are never highlighted by typing alone. Move to the line with an arrow key or click it so a stray Enter cannot trigger it by mistake.
 - Commands that cannot run right now (for example, while Nonlinear does not answer, or when nothing can be undone) stay visible and say why.
 
 ## Seeing all shortcuts

@@ -7,13 +7,13 @@ export function copyLater(what: string, text: Promise<string>) {
   const blob = text.then((words) => new Blob([words], { type: 'text/plain' }))
   navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]).then(
     () => {
-      toast({ text: `${what} is copied.` })
+      toast({ text: `Copied ${what}.` })
     },
     () => {
       // The clipboard only says that it got nothing. Why, the words themselves know.
       text.then(
         () => {
-          toast({ text: `${what} wasn’t copied.`, note: 'The Mac didn’t let this window write to the clipboard. Click into the window and try again.', wrong: true })
+          toast({ text: `Couldn’t copy ${what}.`, note: 'This window couldn’t access the clipboard. Click in the window and try again.', wrong: true })
         },
         (why: unknown) => {
           toast({ text: `${what} wasn’t copied.`, note: why instanceof Error ? why.message : String(why), wrong: true })

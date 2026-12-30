@@ -84,7 +84,7 @@ export async function readSheet(page: Page) {
 export const inGroup = (page: Page, name: string) => page.locator(`xpath=//li[@data-key][preceding-sibling::li[h2][1][starts-with(normalize-space(.), "${name}")]]`)
 
 /** Words whose own field has gone. */
-export const wereWriting = (page: Page) => page.getByRole('region', { name: 'You were writing' })
+export const wereWriting = (page: Page) => page.getByRole('region', { name: 'Unsent draft' })
 
 /** Everything that can be pressed has 44 by 44 pixels, and a press on the edge of those lands on
     it. Links within a text that somebody wrote may be as low as their line. */

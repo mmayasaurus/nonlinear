@@ -22,7 +22,7 @@ import { AskWhatIsMissing } from './take.tsx'
 import { hasGiven, TAKE, takingIn, textOfTaking, type Taking } from './taking.ts'
 
 /** A team can hide both statuses that an issue could go to from here. */
-const NOWHERE = 'This team shows neither To do nor Backlog. Show one of them in the settings of the team.'
+const NOWHERE = 'This team hides both To do and Backlog. Show one in team settings.'
 
 /** What is open for an answer. `day`: the calendar behind "Pick a day…". */
 type Asking = 'take' | 'decline' | 'duplicate' | 'away' | 'day' | 'back'
@@ -107,7 +107,7 @@ export function Answers(props: ShownProps) {
   return (
     <>
       <div role="group" aria-label="Your answer" className="triage-answers">
-        <Button ref={takeButton} look="primary" keys="1" off={off ?? (to ? undefined : NOWHERE)} onPress={take}>Take it</Button>
+        <Button ref={takeButton} look="primary" keys="1" off={off ?? (to ? undefined : NOWHERE)} onPress={take}>Accept</Button>
         <Say
           {...opens('decline')}
           title={`Why not ${id}?`}
@@ -118,30 +118,30 @@ export function Answers(props: ShownProps) {
           isSaving={isSaving}
           returnTo={() => declineButton.current ?? returnTo()}
           hint={`${reader === null ? 'It is kept on the issue.' : `${reader} reads this at its next step.`} If somebody finds the same again, they get this answer.`}
-          act="Decline it"
-          button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Go on declining…' : 'Decline…'}</Button>}
+          act="Decline"
+          button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Resume declining…' : 'Decline…'}</Button>}
           onSay={(why, then) => {
             onAnswer({ decline: { why } }, isAnswered(then))
           }}
         />
         <Menu
           {...opens('duplicate')}
-          label={`${id} is the same as`}
+          label={`${id} is a duplicate of`}
           side="top start"
           width={470}
           returnTo={() => sameButton.current ?? returnTo()}
           button={<Button ref={sameButton} keys="3" off={off}>Duplicate…</Button>}
-          search="Number or words"
+          search="Issue ID or text"
           onSearch={(now) => {
             setTyped(now)
             onSearch(now)
           }}
           filter={false}
-          nothing={found === null ? 'Searching…' : 'No issue has this number or these words.'}
-          foot="Its text and its files stay, and the two link to each other."
+          nothing={found === null ? 'Searching…' : 'No issues match that number or text.'}
+          foot="The text and files stay with the issue. Both issues link to each other."
         >
           {similar.length > 0 && (
-            <MenuSection {...(typed.trim() === '' ? { title: 'Most similar' } : { label: 'What was found' })}>
+            <MenuSection {...(typed.trim() === '' ? { title: 'Similar issues' } : { label: 'What was found' })}>
               {similar.map((one) => (
                 <MenuItem
                   key={one.id}
@@ -159,12 +159,12 @@ export function Answers(props: ShownProps) {
         </Menu>
         <Menu
           {...opens('away')}
-          label={`Put ${id} away until`}
+          label={`Defer ${id} until`}
           side="top start"
           width={310}
           returnTo={() => awayButton.current ?? returnTo()}
-          button={<Button ref={awayButton} keys="H" off={off}>Put away…</Button>}
-          foot="It comes back that day, or as soon as somebody writes something on it."
+          button={<Button ref={awayButton} keys="H" off={off}>Defer…</Button>}
+          foot="The issue returns to Triage that day or sooner if someone comments."
         >
           {awayDays(today).map(({ name, day }) => (
             <MenuItem
@@ -207,7 +207,7 @@ export function Answers(props: ShownProps) {
           returnTo={() => askButton.current ?? returnTo()}
           hint={`${reader === null ? 'It is kept on the issue as a comment.' : `${reader} hears it at its next step.`} Until you take it or decline it, it stays in Triage.`}
           act={reader === null ? 'Ask' : `Ask ${reader}`}
-          button={<Button ref={askButton} off={off}>{isWritten(QUESTION) ? 'Go on asking…' : 'Ask back…'}</Button>}
+          button={<Button ref={askButton} off={off}>{isWritten(QUESTION) ? 'Resume question…' : 'Ask a question…'}</Button>}
           onSay={(question, then) => {
             onAnswer({ ask_back: { question } }, isOver(then), [], seenAway)
           }}
@@ -215,7 +215,7 @@ export function Answers(props: ShownProps) {
       </div>
       <DayPick
         {...opens('day')}
-        label={`Put ${id} away until`}
+        label={`Defer ${id} until`}
         side="top start"
         today={today}
         isLater
@@ -245,12 +245,12 @@ export function Answers(props: ShownProps) {
           }}
         />
       )}
-      <Refused what="Your answer didn’t get there." isKept={isWritten(WHY) || isWritten(QUESTION)}>{refused}</Refused>
+      <Refused what="Couldn’t deliver your answer." isKept={isWritten(WHY) || isWritten(QUESTION)}>{refused}</Refused>
       {to && (
         <div className="triage-to">
-          If you take it, it goes to
+          If accepted, move to
           <Picker
-            label="Where it goes"
+            label="Destination"
             none="To do"
             caret
             width={300}

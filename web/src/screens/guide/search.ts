@@ -59,9 +59,9 @@ export function findArticles(all: readonly Article[], typed: string, { inBody = 
     const heading = headings.find((one) => matches(one, words))
     if (word) hit(2, `Matches “${word}”`)
     else if (other) hit(3, `Called “${other}” in other apps`)
-    else if (matches(terms, words)) hit(4, 'In the title and search words')
+    else if (matches(terms, words)) hit(4, 'In the title and keywords')
     else if (heading) hit(5, `In “${heading}”`)
-    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the title, search words and headings')
+    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the title, keywords, and headings')
     else if (inBody) {
       if (matches(terms + ' ' + first, words)) hit(7, 'In the first paragraph')
       else if (matches([terms, first, rest].join(' '), words)) hit(8, 'In the article')

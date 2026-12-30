@@ -134,7 +134,7 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
                 )}</OnlyWhileOn>
               )}
             </OnlyWhileOn>
-            {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
+            {isShared && <p className="plan-quiet">The agent may accept an issue you would have declined.</p>}
           </>
         )}
         {no}
@@ -161,7 +161,7 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   return (
     <SettingsLine
       name="Estimates"
-      beside={<About what="What an estimate is">An estimate says how big an issue is beside the others. It says nothing about hours.</About>}
+      beside={<About what="What an estimate is">Estimates compare the size of issues. They don’t measure hours.</About>}
     >
       <Segments label="Estimates" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
       {scale !== 'off' && (
@@ -246,8 +246,8 @@ function More({ templates, rules, repeats, claim, trash }: TeamMore) {
       href: rules.href,
     }] : []),
     ...(repeats ? [{ name: 'Recurring issues', says: number(repeats.count), href: repeats.href }] : []),
-    ...(claim ? [{ name: 'A claim ends after', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
-    ...(trash ? [{ name: 'Trash', says: 'Put this team in the trash…', href: trash.href }] : []),
+    ...(claim ? [{ name: 'Claim timeout with activity updates', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
+    ...(trash ? [{ name: 'Trash', says: 'Move team to Trash…', href: trash.href }] : []),
   ]
   if (all.length === 0) return null
   return (

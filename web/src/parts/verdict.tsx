@@ -37,10 +37,10 @@ export function linesLeft(lines: readonly Pick<DoneMeans, 'met_at'>[]): string |
   const shown = lines.filter(({ met_at }) => met_at !== null).length
   const left = all - shown
   if (left === 0) return null
-  if (all === 1) return 'Its one line wasn’t shown. Accepting counts it too.'
-  if (shown === 0) return `None of its ${String(all)} lines was shown. Accepting counts all of them too.`
-  const were = `${String(shown)} of ${String(all)} lines ${shown === 1 ? 'was' : 'were'} shown.`
-  return `${were} Accepting counts the other ${left === 1 ? 'one' : String(left)} too.`
+  if (all === 1) return 'The only requirement hasn’t been marked as met. Accepting the work marks it as met too.'
+  if (shown === 0) return `None of the ${String(all)} requirements are marked as met. Accepting marks them all as met.`
+  const were = `${String(shown)} of ${String(all)} requirements ${shown === 1 ? 'is' : 'are'} marked as met.`
+  return `${were} Accepting marks the remaining ${left === 1 ? 'one' : String(left)} as met too.`
 }
 
 /** Why nobody else can say that it is done. Nothing if somebody else can. */
@@ -181,13 +181,13 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
         />
         <div className="verdict-row">
           <p className="verdict-note">
-            <Words>{`It goes back to ${names?.todo ?? 'To do'} with these words, for whoever takes it next.`}</Words>
+            <Words>{`The issue returns to ${names?.todo ?? 'To do'} with your feedback for the next person or agent.`}</Words>
           </p>
           <Button isDisabled={isBusy} onPress={cancel}>
             Cancel
           </Button>
           <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys={sendKeyCaps(sendWith)} onPress={sendBack}>
-            Send it back
+            Send back
           </Button>
         </div>
         {said}
@@ -201,7 +201,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
         <Field
           label="What you saw"
           hideLabel
-          placeholder="Say what you saw, if you like"
+          placeholder="Describe what you saw (optional)"
           look="medium"
           off={whileAway(off)}
           value={seen}
@@ -218,12 +218,12 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
             size="tall"
             icon="undo"
             isDisabled={isBusy}
-            label={lacks === '' ? undefined : 'Go on writing what is missing'}
+            label={lacks === '' ? undefined : 'Resume feedback'}
             onPress={() => {
               setBack('opened')
             }}
           >
-            {lacks === '' ? 'Send back…' : 'Go on writing'}
+            {lacks === '' ? 'Send back…' : 'Resume draft'}
           </Button>
         </StillWrites>
         <Button look="primary" size="tall" icon="check" isPending={isBusy} off={off} onPress={accept}>
@@ -232,7 +232,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
       </div>
       {said}
       <p className="verdict-note">
-        <Words>{`Accept puts it in ${names?.done ?? 'Done'}, with or without words from you.${left === null ? '' : ` ${left}`}`}</Words>
+        <Words>{`Accepting moves the issue to ${names?.done ?? 'Done'}. Feedback is optional.${left === null ? '' : ` ${left}`}`}</Words>
       </p>
     </div>
   )

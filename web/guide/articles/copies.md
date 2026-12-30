@@ -18,7 +18,7 @@ Nonlinear keeps all your work on your Mac and marks any non-everyday window with
 ## Backups and looking inside one
 
 - Nonlinear backs up your data folder every hour, and when it starts if the newest one is at least an hour old. It keeps the newest 24 hourly, 30 daily, and 12 monthly backups, plus everything from the last two days. You can also copy backups to a second folder on another disk or cloud drive on `screen:/preferences/backups`.
-- Pressing `button:Look inside` opens a backup in a separate read-only window with a top bar saying **Backup from … You can look at everything in it, and change nothing.** Attached files you open from that window go into its temporary `copies` folder; anything you unpack or edit there stays on disk when the window closes.
+- Pressing `button:Preview backup` opens a backup in a separate read-only window with a top bar saying **Backup from … You can view everything in this backup. It’s read-only.** Attached files you open from that window go into its temporary `copies` folder; anything you unpack or edit there stays on disk when the window closes.
 - When you [go back to a backup](guide:go-back-to-a-backup), Nonlinear saves a backup of your current state first (unless the database is damaged) and keeps your previous data folder beside the active one as **Nonlinear before …**.
 
 ## The test copy

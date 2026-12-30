@@ -65,7 +65,7 @@ function One({ goal, lead, face, project, useField, writing, drop, saving, saved
   const asking = saving[ASK_FOR_PLAN]
   // What is only written here isn't what the plan would be made for.
   const isUnsaved = saved !== 'saved' || Object.entries(writing.drafts).some(([name, draft]) => name.startsWith(`goal ${String(goal.id)} `) && draft.text.trim() !== '')
-  const lacks = text.value.trim() === '' ? 'Say first what you want in the end' : goal.done_means.length === 0 ? 'Say first what “Done” means, in at least one line' : isUnsaved ? 'Not before all that you wrote is saved' : undefined
+  const lacks = text.value.trim() === '' ? 'Enter a goal first' : goal.done_means.length === 0 ? 'Add at least one requirement under “Done means” first' : isUnsaved ? 'Wait for your changes to save' : undefined
   return (
     <Sheet
       bar={
@@ -78,24 +78,24 @@ function One({ goal, lead, face, project, useField, writing, drop, saving, saved
             </>
           }
         >
-          <p><strong>Nobody starts yet.</strong> <Words>{lead.start}</Words> reads the project and writes a plan.</p>
-          <p>You look at it, and say yes or no.</p>
+          <p><strong>No work starts yet.</strong> <Words>{lead.start}</Words> reads the project and writes a plan.</p>
+          <p>You can review the plan and approve or reject it.</p>
         </Bar>
       }
     >
-      <SheetHead {...{ lead, face, onTalk }} over={<Words>{project}</Words>} title="A new goal">
+      <SheetHead {...{ lead, face, onTalk }} over={<Words>{project}</Words>} title="New goal">
         <span role="status" className="lead-saved">{states[saved]}</span>
       </SheetHead>
       <section>
-        <h3>What you want in the end</h3>
+        <h3>Goal</h3>
         <div className="lead-want" onKeyDown={keysOf(text, goal.text, off, () => { drop(wanted) })}>
-          <Field label="What you want in the end" hideLabel lines={1} off={off} value={text.value} onChange={(now) => { text.onChange(oneLine(now)) }} onBlur={leaving(text, off)} />
+          <Field label="Goal" hideLabel lines={1} off={off} value={text.value} onChange={(now) => { text.onChange(oneLine(now)) }} onBlur={leaving(text, off)} />
         </div>
       </section>
       <Means {...{ goal, useField, writing, drop, saving, off, onAddLine, onTakeLine }} />
       {goal.wishes.length > 0 && (
         <section>
-          <h3>Your words <small>Everybody who works on it gets them just as you wrote them.</small></h3>
+          <h3>Your words <small>Everyone who works on this goal receives your exact words.</small></h3>
           <ul ref={wishes} className="lead-wishes">
             {goal.wishes.map(({ said, text: words, at }) => (
               <li key={said} data-key={said}>
@@ -104,7 +104,7 @@ function One({ goal, lead, face, project, useField, writing, drop, saving, saved
                   <p className="lead-wish-when">You, in the chat, <When at={at} /></p>
                   <Refused what="Not taken out.">{saving[takeWishPlace(said)]?.refused}</Refused>
                 </div>
-                <IconButton icon="close" iconSize={14} label={`Take these words out: ${words}`} size={28} off={off} isPending={saving[takeWishPlace(said)]?.isSaving ?? false} onPress={() => { onTakeWish(said) }} />
+                <IconButton icon="close" iconSize={14} label={`Remove instructions: ${words}`} size={28} off={off} isPending={saving[takeWishPlace(said)]?.isSaving ?? false} onPress={() => { onTakeWish(said) }} />
               </li>
             ))}
           </ul>
@@ -113,7 +113,7 @@ function One({ goal, lead, face, project, useField, writing, drop, saving, saved
       <div className="lead-fold">
         <Button look="plain" off="Comes later">
           <Icon name="chevron" size={13} color="mut" />
-          <span>More options <span>2</span> <small>How big the plan may get, and a second opinion on it</small></span>
+          <span>More options <span>2</span> <small>Plan size and second opinion</small></span>
         </Button>
       </div>
     </Sheet>
@@ -176,7 +176,7 @@ function Means({ goal, useField, writing, drop, saving, off, onAddLine, onTakeLi
   }
   return (
     <section>
-      <h3>Done means <small>At the end you see each line with its proof.</small></h3>
+      <h3>Done means <small>When work ends, you’ll see proof for each requirement.</small></h3>
       <ul ref={lines} className="lead-lines" aria-label="Done means">
         {goal.done_means.map(({ id, text }) => (
           <Line key={id} {...{ id, text, useField, drop, off }} name={goalDraft(goal.id, 'line', id)} taking={saving[takeLinePlace(id)]} onTake={() => { onTakeLine(id) }} />
@@ -206,11 +206,11 @@ function Means({ goal, useField, writing, drop, saving, off, onAddLine, onTakeLi
                   <p className="lead-line-going"><Words>{text}</Words></p>
                 ) : (
                   <Field
-                    label="A new line of Done means"
+                    label="New requirement under “Done means”"
                     hideLabel
                     look="bare"
                     lines={1}
-                    placeholder="How one sees that it is reached"
+                    placeholder="How to tell when the goal is met"
                     autoFocus={name === entry}
                     off={off}
                     value={text}
@@ -228,7 +228,7 @@ function Means({ goal, useField, writing, drop, saving, off, onAddLine, onTakeLi
           )
         })}
         <li className="lead-line-add">
-          <Button ref={adds} look="quiet" icon="plus" off={off} onPress={() => { setEntry(free()) }}>Add a line</Button>
+          <Button ref={adds} look="quiet" icon="plus" off={off} onPress={() => { setEntry(free()) }}>Add requirement</Button>
         </li>
       </ul>
     </section>
@@ -249,10 +249,10 @@ function Line({ id, text, name, useField, drop, taking, off, onTake }: LineProps
     <li data-key={id}>
       <StatusMark kind="todo" size={18} silent />
       <div className="lead-line-words" onKeyDown={keysOf(field, text, off, () => { drop(name) })}>
-        <Field label="A line of Done means" hideLabel look="bare" lines={1} off={off} value={field.value} onChange={(now) => { field.onChange(oneLine(now)) }} onBlur={leaving(field, off)} />
+        <Field label="Requirement under “Done means”" hideLabel look="bare" lines={1} off={off} value={field.value} onChange={(now) => { field.onChange(oneLine(now)) }} onBlur={leaving(field, off)} />
         <Refused what="Not taken away.">{taking?.refused}</Refused>
       </div>
-      <IconButton icon="close" iconSize={14} label={`Take this line away: ${text}`} size={28} off={off} isPending={taking?.isSaving ?? false} onPress={onTake} />
+      <IconButton icon="close" iconSize={14} label={`Remove requirement: ${text}`} size={28} off={off} isPending={taking?.isSaving ?? false} onPress={onTake} />
     </li>
   )
 }

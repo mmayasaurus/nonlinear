@@ -51,7 +51,7 @@ export const rules: readonly Rule[] = [
 
   // The line of what is done in a graph is the blue with some of the text's color, and lies at the edge
   // of its own band, 34% of the blue over the page.
-  { what: 'the line of what is done on its band', needs: 3, text: 'rev', share: 0.5, textOver: 'ink', on: 'rev', onShare: 0.34, over: 'panel' },
+  { what: 'the completed portion of the progress bar', needs: 3, text: 'rev', share: 0.5, textOver: 'ink', on: 'rev', onShare: 0.34, over: 'panel' },
 
   // A project's bar in the calendar is 16% of its color over the page, with the project's mark and
   // its name on it. In the timeline it is 12%, and has an edge of the full color.

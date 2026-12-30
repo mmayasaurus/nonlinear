@@ -45,7 +45,7 @@ export const screens: readonly Line[] = [
   {
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
-    name: ({ team }) => `Settings of ${team?.name ?? 'a team'}`,
+    name: ({ team }) => team ? `${team.name} settings` : 'Settings of a team',
     pages: teamPages,
     screen: SettingsOfTeam,
   },
@@ -57,13 +57,13 @@ export const screens: readonly Line[] = [
     pages: { issues: 'Issues', brain: 'Shared brain' },
     screen: Project,
   },
-  { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },
+  { address: '/project/:project/settings', name: ({ project }) => `${project?.name ?? 'Project'} settings`, screen: SettingsOfProject },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: NewProject },
 
   // One issue.
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
-  { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}`, screen: IssueHistory },
-  { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}`, screen: FileScreen },
+  { address: '/issue/:issue/history', name: ({ issue }) => issue ? `History for ${issue}` : 'History of an issue', screen: IssueHistory },
+  { address: '/issue/:issue/file/:file', name: ({ issue }) => `Attachment on ${issue ?? 'this issue'}`, screen: FileScreen },
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },

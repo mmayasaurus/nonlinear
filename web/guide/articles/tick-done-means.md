@@ -1,26 +1,26 @@
 ---
-title: Tick a line of “Done means”
+title: Mark a requirement as met
 chapter: Issues and the board
-words: [checklist, criteria, proof, verify, done means, untick]
+words: [checklist, criteria, proof, verify, done means, untick, tick, mark as unmet, requirement]
 files: [web/src/screens/issue/means.tsx, web/src/screens/issue/means-changes.ts, crates/core/src/proof.rs]
 gallery: [issue?show=page, issue?show=check]
 checked: 2026-12-30 2d388c0f10
 tried: not yet
 ---
-**Done means** is the checklist of what must be true for an issue to count as done. You can tick off any line yourself—with a short note, a file as proof, or without proof—and add, reword, reorder, or untick lines on the issue’s page.
+**Done means** lists the requirements for completing an issue. You can mark a requirement as met with or without proof.
 
 ## Steps
 
 1. Open `screen:/issue/:issue` and find **Done means** below the description.
-2. To tick off an unfinished line, press the empty ring on its left. **What shows that it works?** opens.
-3. To add proof, type what you saw, optionally press `button:Attach a file` (or paste a picture), and press `button:Tick it`.
-4. To tick the line without attaching words or a file, press `button:Tick it without proof`.
-5. To add a new line, press `button:Add a line`, type what has to be true, and press Enter.
-6. To reword, reorder, untick, or remove a line, open the three-dots menu on its right and choose `button:Change its words`, `button:Move it up`, `button:Move it down`, `button:It has to be shown again`, or `button:Take it away`.
+2. Select the empty ring next to a requirement. **What shows that you met this requirement?** opens.
+3. Describe what you verified, choose `button:Attach a file`, or paste a picture. Choose `button:Mark as met`.
+4. To skip the note and file, choose `button:Mark as met without proof` instead.
+5. To add a requirement, choose `button:Add requirement`, enter what must be true, and press Enter.
+6. Open the menu next to a requirement to choose `button:Edit requirement`, `button:Move up`, `button:Move down`, `button:Mark as unmet`, or `button:Remove requirement`.
 
 ## Good to know
 
-- If you reword a line that was already shown to work, Nonlinear asks whether the earlier proof still counts: choose `button:Yes, it still counts` or `button:No, show it again`.
-- A **Done means** line takes at most one attached file; attach extra files to the issue itself—see [Add a picture or a file as proof](guide:add-proof-file).
-- Closing the dialog with `button:Cancel` keeps any words you typed as a draft on that line.
-- Editing, adding, moving, unticking, or removing lines can be undone with `key:undo`; proof attached to a line stays in the history—use `button:It has to be shown again` if it needs to be re-checked.
+- If you edit a requirement that’s already met, Nonlinear asks whether the proof still applies. Choose `button:Yes, it still counts` or `button:No, show it again`.
+- Each requirement can have one file. [Attach other files to the issue](guide:add-proof-file).
+- `button:Cancel` keeps your note as a draft on that requirement.
+- Use `key:undo` to undo changes to the list. Proof stays in the history. Choose `button:Mark as unmet` to require another check.

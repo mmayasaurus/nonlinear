@@ -15,7 +15,7 @@ Flags are short marks on cards and rows that point out why an issue needs attent
 2. To see hidden flags and a one-sentence reason for each, press the **+1** or **+2** button beside them.
 3. To take off your own mark inside that popup, press `button:Take it off` beside `flag:flagged`.
 4. To read the full details—such as why an agent marked the issue stuck—open the issue and check **Why it needs a look** near the top.
-5. To clear a stuck flag once the problem is fixed, press `button:It isn’t stuck any more` on the issue’s page.
+5. To clear a stuck flag once the problem is fixed, press `button:Clear stuck flag` on the issue’s page.
 
 ## Good to know
 

@@ -133,7 +133,7 @@ export interface WalkProps extends SoFar {
 export type Saving = { what: 'said'; step: string } | { what: 'over' | 'deleted' | 'ended' }
 
 /** Why something else can't be said meanwhile. */
-export const SAVING = 'Not while this is being saved'
+export const SAVING = 'Saving…'
 
 export interface OtherWalk {
   id: string

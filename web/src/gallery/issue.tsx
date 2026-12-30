@@ -38,7 +38,7 @@ const talked: Partial<IssuePageProps> = {
   underComment: ({ author }: CommentView) => author === 'owner' && <HowFar names={[{ who: 'holder', to: 1, state: { read: began - 10 * 60_000 } }]} crew={everybody} issue="TST-14" onCopyLine={() => undefined} />,
 }
 const refusal = 'agent-a changed the priority just before you. Look at it again.'
-const AWAY = 'Not while Nonlinear doesn’t answer'
+const AWAY = 'Unavailable while Nonlinear isn’t responding'
 const refused = (sent: string | null): Saving => ({ state: 'refused', sent, says: refusal })
 const stays: Record<string, (sent: string | null) => Saving> = {
   saving: (sent) => ({ state: 'saving', sent }),

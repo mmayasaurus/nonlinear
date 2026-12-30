@@ -94,8 +94,8 @@ describe('the sentence at the top', () => {
       expect(said(has('A', { used })), String(used)).toBe('prog: Of A nothing is known now.')
       expect(isKnown(limit({ used }), now)).toBe(false)
     }
-    expect(percent(NaN)).toBe('Not known')
-    expect(percent(-3)).toBe('Not known')
+    expect(percent(NaN)).toBe('Unknown')
+    expect(percent(-3)).toBe('Unknown')
   })
   test('an answer that used a model', () => {
     expect(said(has('A'), account('B', { kind: 'used_model', at: now, shows: '/usage', last: null }))).toBe('prog: Nonlinear has stopped asking B. The others have room.')
@@ -108,7 +108,7 @@ describe('the sentence at the top', () => {
   })
   test('nobody says there is room when nobody knows', () => {
     expect(said(has('A'), has('B'))).toBe('done: Your plans have room.')
-    expect(said(account('A', { kind: 'cannot_ask' }))).toBe('mut: Nobody can say how much is left.')
+    expect(said(account('A', { kind: 'cannot_ask' }))).toBe('mut: Remaining usage unknown.')
     expect(said(account('A', { kind: 'asking' }))).toBe('mut: Asking how much is left.')
     expect(said(account('A', silent), account('B', { kind: 'cannot_ask' }))).toBe('prog: A didn’t answer.')
   })

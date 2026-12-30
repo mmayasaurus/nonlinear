@@ -27,14 +27,14 @@ export function PracticeSetting(props: PracticeProps) {
       {look && look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
       <div className="practice-line">
         {look && <Open {...props} />}
-        <Button href={practice}>{running ? 'See progress' : look ? 'See the report' : 'Fill it from Linear…'}</Button>
+        <Button href={practice}>{running ? 'See progress' : look ? 'View report' : 'Copy from Linear…'}</Button>
         {look && <Button look="quiet" off={off ?? (running ? 'Finish the copy first.' : undefined)}
-          isPending={pending} onPress={() => { ask(true) }}>Throw it away…</Button>}
+          isPending={pending} onPress={() => { ask(true) }}>Discard practice copy…</Button>}
       </div>
       {look && <>
-        <Switch label="Agents may work in it, too" isSelected={look.agents} off={off ?? (pending ? 'Wait for the answer.' : undefined)}
+        <Switch label="Allow agents to edit this copy" isSelected={look.agents} off={off ?? (pending ? 'Wait for the answer.' : undefined)}
           onChange={(on) => { send({ practice_agents: { since: look.since, on } }) }} />
-        <p className="prefs-hint">Off at first. Agents can only look. Their changes are lost when you fill Practice anew.</p>
+        <p className="prefs-hint">Off by default. Agents have read-only access. Replacing the practice copy discards any changes agents made.</p>
       </>}
       {!away && <Problem error={props.error} />}
       {away && look && <Loss {...props} look={look} again={false} close={() => { ask(false) }}
@@ -48,7 +48,7 @@ function Open({ look, pending, off, send }: PracticeProps) {
     isPending={pending} onPress={() => { send('practice_open') }}>Open Practice</Button>
 }
 
-const steps = ['Linear key', 'Choose teams', 'Who is who', 'Copy and count', 'The report']
+const steps = ['Linear key', 'Choose teams', 'Match people', 'Copy and count', 'Report']
 
 export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; question?: 'again' | 'away' }) {
   const { progress, saved, look, pending, off, send, error, report } = props
@@ -94,8 +94,8 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
   }
   const wrong = !saved && error?.theirs !== undefined
   const key = <>
-    <h2 tabIndex={-1}>Connect to Linear, only to read</h2>
-    <p>Make a personal key with Read permission only. Nonlinear only ever reads with it. Nobody checks what else the key may do.</p>
+    <h2 tabIndex={-1}>Connect to Linear with read-only access</h2>
+    <p>Create a personal key with Read permission only. Nonlinear only reads data with this key. It doesn’t check for extra permissions.</p>
     <section className="practice-box">
       <div className="practice-line">
         <h3>How to make a read-only key</h3>
@@ -119,12 +119,12 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
         }) }}>{saved || wrong ? 'Paste another key…' : 'Paste the key…'}</Button>
         {saved && <Button look="quiet" off={off} isPending={pending} onPress={() => {
           send('forget_linear_key', () => { setFocus({ target: 'paste' }) })
-        }}>Forget the key</Button>}
+        }}>Forget key on this Mac</Button>}
       </div>
       <Problem error={error} />
-      <p>The key goes from the Mac’s own window to Keychain, the Mac’s safe for passwords. No page or agent sees it.</p>
-      <p>Forgetting the key leaves Practice in place. The key stays in Linear until you remove it there.</p>
-      <Button href={security} look="text">Remove it at Linear</Button>
+      <p>Enter the key in the Mac dialog. It goes directly to Keychain, your Mac’s password store. No page or agent sees it.</p>
+      <p>Forgetting the key keeps the practice copy. Remove the key in Linear to revoke it there.</p>
+      <Button href={security} look="text">Remove key in Linear</Button>
     </section>
     <Foot>
       {look || stopped ? <Button onPress={() => { showKey(false) }}>Back</Button> : <Button href={general}>Cancel</Button>}
@@ -132,7 +132,7 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
         onPress={() => {
           if (stopped) resume()
           else props.teams((list) => { setTeams(list); showKey(false) })
-        }}>{stopped ? 'Go on' : 'Choose teams'}</Button>
+        }}>{stopped ? 'Resume' : 'Choose teams'}</Button>
     </Foot>
   </>
   return (
@@ -146,7 +146,7 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
               {name}
             </li>)}
           </ol>
-          <p>Fills Practice with a copy from Linear. Nothing changes in Linear or on your real board.</p>
+          <p>Copy data from Linear into Practice. Linear and your real board won’t change.</p>
         </aside>
         <Scroller key={step} label={steps[step] ?? 'Practice'} className="practice-scroll" place={'practice-' + String(step)}>
           <div className="practice-stack" ref={page}>
@@ -156,14 +156,14 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
             {step === 2 && choose && <Who {...props} choose={choose} />}
             {step === 3 && progress && <Running {...props} progress={progress} resume={resume} keyPage={() => { showKey(true) }} />}
             {step === 4 && look && <>
-              <h2 tabIndex={-1}>Practice is filled from Linear</h2>
+              <h2 tabIndex={-1}>Copied from Linear</h2>
               {look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
               <div className="practice-line">
                 <Button off={off} onPress={() => {
                   if (saved && previousTeams.length) start(previousTeams)
                   else showKey(true)
                 }}>Run again…</Button>
-                <Button off={off} onPress={() => { ask('away') }}>Throw it away…</Button>
+                <Button off={off} onPress={() => { ask('away') }}>Discard practice copy…</Button>
                 <Button look="text" onPress={() => { showKey(true) }}>Linear key</Button>
               </div>
               <p>Copied <When at={look.since} form="at" />. Linear and your real board weren’t changed. Agents in Practice can {look.agents ? 'work' : 'only look'}.</p>
@@ -171,7 +171,7 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
               <Foot note="Open Practice, then choose Compare 20 in Preferences, General.">
                 {report && <Button off={off} isPending={pending} onPress={() => {
                   send({ practice_save_report: { since: look.since } })
-                }}>Save the report…</Button>}
+                }}>Save report…</Button>}
                 <Open {...props} />
               </Foot>
             </>}
@@ -187,8 +187,8 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
   )
 }
 
-const stages = ['Teams, projects, labels and people', 'Issues and ties between them', 'Comments and history',
-  'Files and turning into Nonlinear issues', 'Count both sides anew']
+const stages = ['Teams, projects, labels and people', 'Issues and issue links', 'Comments and history',
+  'Files and turning into Nonlinear issues', 'Recount both copies']
 
 function Running({ progress: run, saved, pending, off, send, resume, keyPage }: PracticeProps & {
   progress: PracticeProgress; resume: () => void; keyPage: () => void
@@ -197,17 +197,17 @@ function Running({ progress: run, saved, pending, off, send, resume, keyPage }: 
   const stopped = run.phase === 'stopped'
   const until = stopped ? null : run.waits_until
   return <>
-    <h2 tabIndex={-1} aria-live="polite">{stopped ? 'Practice stopped' : until !== null ?
-      <>Waiting for Linear until <When at={until} form="at" /></> : 'Filling Practice from Linear'}</h2>
+    <h2 tabIndex={-1} aria-live="polite">{stopped ? 'Copy stopped' : until !== null ?
+      <>Waiting for Linear until <When at={until} form="at" /></> : 'Copying from Linear'}</h2>
     {run.problem && <div className="practice-error" role="alert"><Words>{run.problem}</Words></div>}
     <div className="practice-box">
       {until !== null ? <>
         <strong className="practice-time"><When at={until} form="time" /></strong>
-        <p>All your keys and tools share Linear’s allowance. The copy goes on by itself when Linear allows more.</p>
-      </> : stopped ? <p>What arrived is saved. Go on with the same teams.</p> :
+        <p>All your keys and tools share Linear’s limit. Copying resumes automatically when Linear allows more requests.</p>
+      </> : stopped ? <p>Progress saved. Resume with the same teams.</p> :
         <strong role="status">{run.phase === 'fetching' && 'Fetching '}{run.doing && <Words>{run.doing}</Words>}</strong>}
-      {run.phase === 'fetching' && <p>After the records arrive, check who is who and what the statuses mean.</p>}
-      <p>You can leave this page. After a restart, come back here and press Go on.</p>
+      {run.phase === 'fetching' && <p>After copying, check the matches for people and statuses.</p>}
+      <p>You can leave this page. After restarting, come back and choose Resume.</p>
     </div>
     <ol className="practice-list">
       {run.steps.map(({ counts, done }, i) => (
@@ -223,17 +223,17 @@ function Running({ progress: run, saved, pending, off, send, resume, keyPage }: 
     <Foot note="Each page is saved as it arrives.">
       {stopped ? <>
         <Button onPress={keyPage}>Linear key</Button>
-        <Button off={off} isPending={pending} onPress={() => { ask(true) }}>Throw it away…</Button>
-        <Button look="primary" off={off ?? (!saved ? 'Paste a Linear key first.' : undefined)} isPending={pending} onPress={resume}>Go on</Button>
+        <Button off={off} isPending={pending} onPress={() => { ask(true) }}>Discard practice copy…</Button>
+        <Button look="primary" off={off ?? (!saved ? 'Paste a Linear key first.' : undefined)} isPending={pending} onPress={resume}>Resume</Button>
       </> : <Button off={off} isPending={pending} onPress={() => { send('practice_stop') }}>Stop</Button>}
       <Button href={general}>Back to General</Button>
     </Foot>
-    {stopped && discard && <Dialog isOpen title="Throw the unfinished copy away?" onClose={() => { ask(false) }}
+    {stopped && discard && <Dialog isOpen title="Discard the unfinished copy?" onClose={() => { ask(false) }}
       actions={<>
         <Button autoFocus onPress={() => { ask(false) }}>Cancel</Button>
-        <Button look="danger" off={off} onPress={() => { ask(false); send('practice_discard') }}>Throw it away</Button>
+        <Button look="danger" off={off} onPress={() => { ask(false); send('practice_discard') }}>Discard copy</Button>
       </>}>
-      <p>The unfinished copy goes to your Mac’s Trash. You’ll need to start it again. Any finished copy stays in place.</p>
+      <p>The unfinished copy moves to your Mac’s Trash. You’ll need to start over. Any completed copy stays in place.</p>
     </Dialog>}
   </>
 }

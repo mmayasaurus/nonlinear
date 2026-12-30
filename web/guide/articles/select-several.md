@@ -14,7 +14,7 @@ You can select several issues in List, Board, Table, or Calendar and update thei
 1. Open `screen:/team/:team/issues`, a project’s issues, or `screen:/mine`.
 2. Select issues by focusing a row or card and pressing `key:select`, or by holding Command or Shift while clicking. You can also hold Shift with the up and down arrows, or press `key:select-all` to select everything shown.
 3. To change a field on all selected issues, press `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, or `button:Owner` (`key:owner`) in the bar at the bottom.
-4. To put them in the trash, press `button:Trash`. To set a start or due date, choose `button:Set start date…` or `button:Set due date…` in `button:More`. To move them to another team (when you have more than one), put your flag on them or take it off, or copy them as Markdown, press `button:More`.
+4. Choose `button:Trash` to move the selection to Trash. Choose `button:More` to set a start or due date, move issues to another team, change your flags, or copy the issues as Markdown.
 5. If any selected issue is held by an agent and the change would end its `word:claim`, read the warning and confirm before anything changes.
 6. To clear the selection, press `key:back` or the close button on the right end of the bar. If a [look at an issue](guide:look-quickly) is open, `key:back` closes that first.
 
@@ -23,4 +23,4 @@ You can select several issues in List, Board, Table, or Calendar and update thei
 - While issues are selected, `key:select-all` selects only what is currently visible—folded columns and filtered-out issues are left untouched.
 - A change to several issues is recorded as one step in `screen:/history`, so `key:undo` takes all of them back together.
 - **Markdown** is plain text with simple marks (like `#` for headings) that pastes cleanly into notes or chats.
-- In `button:More` (and in the [command menu](guide:command-menu)), if some selected issues have your flag and others do not, Nonlinear offers to put your flag on first; once all selected issues have it, the same line offers `button:Take your flag off`.
+- If some selected issues lack your flag, you can flag them all. Once all are flagged, choose `button:Take your flag off` under `button:More` or `button:Remove flag` in the [command menu](guide:command-menu).

@@ -72,8 +72,8 @@ function Inside(props: BrainProps) {
             <div className="brain-head"><h2>How to work here</h2></div>
             <p className="brain-sub">Every agent reads this before it starts.</p>
             <Agreement {...props} />
-            <Adding {...props} there={rules ?? []} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent has it in its next brief." />
-            <Lines {...props} lines={rules ?? []} nothing="There is no rule yet." />
+            <Adding {...props} there={rules ?? []} kind="rule" head={<h3>Rules</h3>} words="Add a rule" does="Every agent gets this in its next brief." />
+            <Lines {...props} lines={rules ?? []} nothing="No rules yet." />
           </section>
           <section>
             <Adding
@@ -82,15 +82,15 @@ function Inside(props: BrainProps) {
               kind="decision"
               head={<h2>Decisions</h2>}
               words="Add one"
-              does="Agents get it in the brief of an issue that it fits."
-              sub="Settled, so that nobody asks again."
+              does="Agents get this in the brief for each relevant issue."
+              sub="Saved answers help agents avoid repeating questions."
             />
-            <Lines {...props} lines={decisions ?? []} nothing="Nothing is settled yet. Each answer that you give an agent is kept here." />
+            <Lines {...props} lines={decisions ?? []} nothing="No decisions yet. Your answers to agents are saved here." />
           </section>
           <section>
             <div className="brain-head"><h2>What agents have learned</h2></div>
-            <p className="brain-sub">Written by one, used by all.</p>
-            <Lines {...props} lines={learned ?? []} nothing="Nobody has written anything down yet." />
+            <p className="brain-sub">One agent’s notes are available to all.</p>
+            <Lines {...props} lines={learned ?? []} nothing="No notes yet." />
           </section>
         </div>
       </Scroller>
@@ -217,7 +217,7 @@ function Agreement({ project, off, useField }: All) {
         onChange={writing.onChange}
         lines={4}
         press="Save"
-        does="The next brief has the new words."
+        does="The next brief will include your edits."
         isSame={writing.value.trim() === project.agreement.trim()}
         onSave={(closes) => {
           writing.saveShown()
@@ -235,7 +235,7 @@ function Agreement({ project, off, useField }: All) {
   return (
     <>
       {project.agreement.trim() === '' ? (
-        <Empty title="Nothing is written down yet.">Say what counts for everybody here: who decides, how to write, what never to do.</Empty>
+        <Empty title="No instructions yet.">Set ground rules for everyone. Who makes decisions? How should agents write? What should they never do?</Empty>
       ) : (
         // With the keyboard there is the button below.
         <div
@@ -251,9 +251,9 @@ function Agreement({ project, off, useField }: All) {
       )}
       <p className="brain-hint">
         <Button ref={button} look="text" size="small" off={offToWrite(off)} onPress={open}>
-          {writing.isWritten ? 'Go on writing' : project.agreement.trim() === '' ? 'Write it' : 'Change it'}
+          {writing.isWritten ? 'Resume draft' : project.agreement.trim() === '' ? 'Write' : 'Edit'}
         </Button>
-        {writing.isWritten ? 'What you wrote isn’t saved yet.' : 'The next brief has the new words.'}
+        {writing.isWritten ? 'Changes aren’t saved yet.' : 'The next brief will include your edits.'}
       </p>
     </>
   )
@@ -307,12 +307,12 @@ function Adding({ kind, there, head, sub, words, does, project, off, useSend, us
           size="small"
           icon="plus"
           off={offToWrite(off)}
-          label={isBegun ? `Go on writing: ${words.toLowerCase()}` : undefined}
+          label={isBegun ? `Resume draft: ${words.toLowerCase()}` : undefined}
           onPress={() => {
             setOpen(true)
           }}
         >
-          {isBegun ? 'Go on writing' : words}
+          {isBegun ? 'Resume draft' : words}
         </Button>
       </div>
       {sub && <p className="brain-sub">{sub}</p>}
@@ -402,8 +402,8 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
           onChange={writing.onChange}
           lines={2}
           press="Save"
-          does="Briefs have the new words from now on."
-          why={writing.value.trim() === '' ? 'A line needs words. To take it away, put it in the trash.' : undefined}
+          does="Future briefs will include your edits."
+          why={writing.value.trim() === '' ? 'Enter text or move this entry to Trash.' : undefined}
           isSame={writing.value.trim() === line.text.trim()}
           onSave={(closes) => {
             writing.saveShown()
@@ -428,7 +428,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
         <div className={line.kind === 'learned' ? 'brain-text' : 'brain-text brain-text-ours'}><Markdown text={shortText(line)} /></div>
         <div className="brain-by"><By line={line} hrefOf={hrefOf} /></div>
         <Checked line={line} today={today} />
-        {writing.isWritten && <p className="brain-state">You wrote new words for it. They aren’t saved yet.</p>}
+        {writing.isWritten && <p className="brain-state">Your edits haven’t been saved yet.</p>}
         <Refused what="It is still here.">{refused}</Refused>
       </div>
       <span ref={more} className="brain-more">
@@ -437,9 +437,9 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
           width={252}
           button={<IconButton ref={button} icon="more" label={`More about: ${shortText(line).slice(0, 60)}`} size={26} iconSize={17} />}
         >
-          <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Go on writing its words' : 'Change its words'}</MenuItem>
-          <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>I checked it: still right</MenuItem>
-          <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check it again by…</MenuItem>
+          <MenuItem icon="write" off={offToWrite(off)} onAction={() => { setOpen(true) }}>{writing.isWritten ? 'Resume editing' : 'Edit text'}</MenuItem>
+          <MenuItem icon="check" off={off} onAction={() => { change('checked_by', 'owner') }}>Confirm still accurate</MenuItem>
+          <MenuItem icon="calendar" off={off} onAction={() => { setPicking(true) }}>Check again by…</MenuItem>
           {line.asked?.href !== undefined && <MenuItem icon="waiting" href={line.asked.href}>Show the question</MenuItem>}
           {onTrash && (
             <>
@@ -454,7 +454,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
                   })
                 }}
               >
-                Put it in the trash
+                Move to Trash
               </MenuItem>
             </>
           )}
@@ -462,7 +462,7 @@ function Line({ project, line, crew, today, off, hrefOf, useField, edit, onTrash
         {/* What hangs on a line without a button is off as what is around it. */}
         <AllOff value={off}>
           <DayPick
-            label="Check it again by"
+            label="Check again by"
             anchor={more}
             side="bottom end"
             isOpen={isPicking}
@@ -514,7 +514,7 @@ function Checked({ line, today }: { line: BrainLine; today: string }) {
       {day !== null && (
         <p className={isDue ? 'brain-state brain-state-due' : 'brain-state'}>
           <Icon name="calendar" size={15} />
-          <span>{isDue ? (day === today ? 'Due for a new check ' : 'Due for a new check since ') : 'Check again by '}<Day on={day} form="on" /></span>
+          <span>{isDue ? (day === today ? 'Due for review ' : 'Due for review since ') : 'Check again by '}<Day on={day} form="on" /></span>
         </p>
       )}
     </>

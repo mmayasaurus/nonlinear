@@ -60,7 +60,7 @@ export function snoozeChoices(now: Ms, zone: string): SnoozeChoice[] {
 
 /** "until Monday, December 21" where there is room, and "until December 21" where there isn't. */
 export function untilWords(until: Ms | null, now: Ms): { long: string; short: string } {
-  if (until === null) return { long: 'until you wake it', short: 'until you wake it' }
+  if (until === null) return { long: 'until you unsnooze', short: 'until you unsnooze' }
   if (when(until, now, 'day') === 'Today') {
     const time = when(until, now, 'time')
     return { long: `until ${time} today`, short: `until ${time}` }
@@ -70,12 +70,12 @@ export function untilWords(until: Ms | null, now: Ms): { long: string; short: st
 
 /** What is asked before a claim ends for it. */
 export function asked(id: string, until: Ms | null, now: Ms): string {
-  return `Snooze ${id} until ${until === null ? 'you wake it' : byName(until, now)}?`
+  return `Snooze ${id} until ${until === null ? 'you unsnooze it' : byName(until, now)}?`
 }
 
 /** When agents find it again, for the page of the issue. */
 export function againFrom(until: Ms | null, now: Ms): string {
-  return `${until === null ? 'Once you wake it' : `From ${byName(until, now)} on`}, agents find it again when they ask what they could do.`
+  return `${until === null ? 'Once you unsnooze it' : `From ${byName(until, now)} on`}, agents find it again when they ask what they could do.`
 }
 
 /** "5:00 PM", "tomorrow", "Monday" or "January 4": the shortest that means one day only. Days are

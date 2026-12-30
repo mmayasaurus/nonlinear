@@ -214,8 +214,8 @@ export function Templates(props: TemplatesProps) {
         ) : (
           <article className="template">
             {templates.length === 0
-              ? <Empty title="There is no template yet">A template gives each issue the same parts, so that whoever writes one forgets nothing.</Empty>
-              : <Empty title="This isn’t here any more.">Choose something else at the left.</Empty>}
+              ? <Empty title="No templates yet">A template gives issues a consistent structure and helps you include everything.</Empty>
+              : <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>}
           </article>
         )}
       </div>
@@ -297,7 +297,7 @@ function useRemovedParts(props: TemplatesProps) {
       const ofTemplate = batches.filter((one) => one.id === id)
       const its = templates.find((one) => one.id === id)
       if (!its || !('issue' in its.body)) {
-        no(ofTemplate, 'This template isn’t there any more.')
+        no(ofTemplate, 'This template is no longer available.')
         continue
       }
       const put: Change = (one) => {
@@ -344,13 +344,13 @@ function NewTemplate(props: TemplatesProps) {
   }
   return (
     <NameAsk
-      title="What is the new template called?"
-      act="Add it"
+      title="Template name"
+      act="Create template"
       {...{ name, isOpen, isSending, problem, off }}
       onName={(now) => { writing.write(NAME, now) }}
       onOpenChange={setOpen}
       onDone={make}
-      button={<Button look="quiet" icon="plus" off={off}>{called === '' || isSending ? 'New template' : <Words>{`Go on with “${called}”`}</Words>}</Button>}
+      button={<Button look="quiet" icon="plus" off={off}>{called === '' || isSending ? 'New template' : <Words>{`Resume “${called}”`}</Words>}</Button>}
     />
   )
 }
@@ -484,7 +484,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   }
   // Somebody took the template away while its new name was asked for. What was typed stands above.
   const tellIfGone = useEffectEvent(() => {
-    if (isRenaming && isNew && !isThere()) toast({ text: `“${name}” wasn’t renamed.`, note: 'It isn’t there any more. What you wrote is still here, above the templates.', wrong: true, stays: true })
+    if (isRenaming && isNew && !isThere()) toast({ text: `“${name}” wasn’t renamed.`, note: 'The template is gone. Your draft is still above the templates.', wrong: true, stays: true })
   })
   useEffect(() => () => {
     tellIfGone()
@@ -495,12 +495,12 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
         <h3><Words>{name}</Words></h3>
         <small>{usedSays(used)}</small>
         <Menu label={`More about “${name}”`} width={190} returnTo={returnTo} button={<IconButton ref={more} icon="more" label={`More about “${name}”`} off={off} />}>
-          <MenuItem icon="write" onAction={() => { setRenaming(true) }}>{isNew ? 'Go on renaming it…' : 'Rename it…'}</MenuItem>
-          <MenuItem icon="trash" onAction={onTrash}>Put it in the trash</MenuItem>
+          <MenuItem icon="write" onAction={() => { setRenaming(true) }}>{isNew ? 'Resume renaming…' : 'Rename…'}</MenuItem>
+          <MenuItem icon="trash" onAction={onTrash}>Move to Trash</MenuItem>
         </Menu>
         <NameAsk
-          title="What is it called?"
-          act="Rename it"
+          title="Template name"
+          act="Rename"
           anchor={more}
           isOpen={isRenaming}
           onOpenChange={setRenaming}
@@ -521,16 +521,16 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       </header>
       {isNew && !isRenaming && !isNaming && (
         <Renamed returnTo={() => more.current}>
-          You were calling this <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Go on renaming it</Button>
+          You were calling this <Words>{`“${newName.text.trim()}”`}</Words>. <Button look="text" off={off} onPress={() => { setRenaming(true) }}>Resume renaming</Button>
         </Renamed>
       )}
       <Refused what="It isn’t in the trash.">{problem}</Refused>
       {kind === 'issue' && (
         <div className="template-who">
           <div>
-            <strong>Used by itself for</strong>
+            <strong>Default for</strong>
             <Segments<DefaultFor>
-              label="Used by itself for"
+              label="Default for"
               size="medium"
               off={off}
               choices={[{ id: 'nobody', name: 'Nobody' }, { id: 'owner', name: 'Me' }, { id: 'agents', name: 'My agents' }, { id: 'both', name: 'Both' }]}
@@ -563,7 +563,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       {'form' in body && <Questions asks={body.form.asks} />}
       {'project' in body && <Steps shape={body.project} />}
       <p className="template-foot">
-        {kind === 'issue' && 'What stands in a dashed box is filled in each time. Until then it says “Still to fill in”. '}
+        {kind === 'issue' && 'Fill in the dashed boxes each time you use the template. Until then, they say “Still to fill in”. '}
         A change here changes no {kind === 'project' ? 'project' : 'issue'} that is there already.
       </p>
     </article>
@@ -588,7 +588,7 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
   onChange: (place: string, change: InShape, then?: (from: IssueShape) => void, seen?: InShape, isDraftField?: boolean) => void
 }
 
-const HOLES = 'What stands in [square brackets] is filled in each time.'
+const HOLES = 'Fill in the [square brackets] each time you use the template.'
 
 /** What an issue begins with, as it will look. */
 function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, onGone, ...given }: ShapeProps) {
@@ -612,18 +612,18 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
   return (
     <div className="template-shape">
       <div className="template-title">
-        <InPlace {...place('Title')} text={shape.title} isLine none="A title to begin with" hint={HOLES} onSave={(from, title, then) => { onChange('Title', (one) => ({ ...one, title }), then, (one) => ({ ...one, title: from }), true) }}>
+        <InPlace {...place('Title')} text={shape.title} isLine none="Default title" hint={HOLES} onSave={(from, title, then) => { onChange('Title', (one) => ({ ...one, title }), then, (one) => ({ ...one, title: from }), true) }}>
           {(text) => <WithHoles>{text}</WithHoles>}
         </InPlace>
       </div>
       <div className="template-description">
-        <InPlace {...place('Text')} text={shape.description} none="A text to begin with" hint={HOLES} onSave={(from, description, then) => { onChange('Text', (one) => ({ ...one, description }), then, (one) => ({ ...one, description: from }), true) }}>
+        <InPlace {...place('Text')} text={shape.description} none="Default description" hint={HOLES} onSave={(from, description, then) => { onChange('Text', (one) => ({ ...one, description }), then, (one) => ({ ...one, description: from }), true) }}>
           {(text) => <WithHoles>{text}</WithHoles>}
         </InPlace>
       </div>
       <section>
         <h4>Done means</h4>
-        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="Add what has to be so for it to be done" hint="One below the other." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) }), true) }}>
+        <InPlace {...place('Done means')} text={shape.done_means.join('\n')} none="List the requirements for completing this issue" hint="One below the other." onSave={(from, to, then) => { onChange('Done means', (one) => ({ ...one, done_means: linesOf(to) }), then, (one) => ({ ...one, done_means: linesOf(from) }), true) }}>
           {(text) => list(text, todo)}
         </InPlace>
       </section>

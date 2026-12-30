@@ -87,7 +87,7 @@ export function usualRepeat(today: string): RepeatDraft {
 /** "agent-a gets the first one, agent-b the second." */
 export function turnWords(turns: readonly string[]): string {
   const [first, ...others] = turns
-  if (first === undefined) return 'Whoever is free takes it.'
+  if (first === undefined) return 'Any available agent can claim it.'
   const gets = `${whoName(first)} ${first === 'owner' ? 'get' : 'gets'}`
   if (others.length === 0) return `${gets} each of them.`
   const name = (who: string) => (who === 'owner' ? 'you' : who)

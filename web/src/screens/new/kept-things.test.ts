@@ -24,7 +24,7 @@ test('what was written in one form is one thing, and anything else stands for it
 
 test('each says what it belongs to, and where it is written on', () => {
   expect(said(draft('new-a', 'description', 'More words'), draft('new-a', 'done_means', '- It is blue'))).toEqual([
-    { title: 'A new issue without a title', words: 'More words\nIt is blue', at: { screen: '/new' } },
+    { title: 'Untitled issue', words: 'More words\nIt is blue', at: { screen: '/new' } },
   ])
   expect(said(draft('TST-1', 'title', 'Spin'), draft('TST-1', 'comment', 'So'), draft('TST-1', 'answer 4', 'Yes'), draft('TST-1', 'something', 'x')).map(({ title }) => title)).toEqual([
     'The title of TST-1', 'A comment on TST-1', 'An answer to a question about TST-1', 'Something about TST-1',
@@ -47,7 +47,7 @@ test('what was written in the first start says in which step, and leads back the
   expect(keptThings([draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'agent', 'agent-x')]).map(({ id }) => id)).toEqual(['welcome team', 'welcome agent'])
   const at = { screen: '/welcome' }
   expect(said(draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old'), draft('welcome', 'agent', 'agent-x'))).toEqual([
-    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'A second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
+    { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'Second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
   ])
   // Once the first start has moved on or ended, /welcome can't show an earlier step's words.
   const atStep = (step: 'team' | 'backup' | 'agent' | 'over') =>

@@ -7,7 +7,7 @@ import './files.css'
 export function NoFile({ file: { removed } }: { file: GoneFile }) {
   return (
     <span className="file-gone">
-      <Icon name="trash" size={15} /> a file that {removed ? 'was removed for good' : 'is in the trash'}
+      <Icon name="trash" size={15} /> a file that {removed ? 'was permanently removed' : 'is in Trash'}
     </span>
   )
 }

@@ -54,7 +54,7 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
   const isGoing = state === 'goes'
   return (
     <Dialog
-      title={`Go back to ${at}?`}
+      title={`Restore the backup from ${at}?`}
       width={520}
       isOpen={isOpen}
       // Nothing can stop it halfway.
@@ -63,7 +63,7 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
       }}
       // A press beside it is no answer to this.
       stays
-      note={isGoing ? 'Nonlinear starts again in a moment.' : 'Nonlinear then starts again.'}
+      note={isGoing ? 'Nonlinear will restart shortly.' : 'Nonlinear will then restart.'}
       actions={
         <>
           <Button onPress={onClose} isDisabled={isGoing}>
@@ -79,7 +79,7 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
             isDisabled={since === null}
             off={off}
           >
-            {isGoing ? 'Going back…' : `Go back to ${at}`}
+            {isGoing ? 'Restoring…' : `Restore backup from ${at}`}
           </Button>
         </>
       }
@@ -87,23 +87,23 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
       <ul className="go-back">
         <Line icon="undo">
           {since === null ? (
-            <strong>{notCounted === undefined ? 'Counting what happened since then…' : 'What happened since then couldn’t be counted.'}</strong>
+            <strong>{notCounted === undefined ? 'Counting changes since this backup…' : 'Couldn’t count changes since this backup.'}</strong>
           ) : (
             <Lost since={since} />
           )}
         </Line>
         <Line icon="check">
-          <strong>You can come back, unless the database is damaged.</strong> Nonlinear first makes a backup of how
-          it is now, and there can be none of a damaged one.
+          <strong>You can restore your current data unless the database is damaged.</strong> Nonlinear backs up your current database first. It can’t
+          back up a damaged database.
         </Line>
         <Line icon="folder">
-          The folder with everything as it is now is kept too
+          Nonlinear also keeps your current data folder
           {keptAs !== null && <>, as <Words>{`“${keptAs}”`}</Words></>}. Files that you opened from an issue and changed
           are in there, too, in <code>copies</code>.
         </Line>
         {working === null && (
           <Line icon="crew">
-            <strong>Nobody can tell how many agents are working now.</strong> Their claims end, and Nonlinear tells them
+            <strong>The number of active agents is unknown.</strong> Their claims end, and Nonlinear tells them
             why.
           </Line>
         )}
@@ -118,7 +118,7 @@ export function GoBack({ isOpen, to, since, notCounted, keptAs, working, state, 
       </ul>
       {notCounted !== undefined && since === null && <Refused>{notCounted}</Refused>}
       {typeof state === 'object' && (
-        <Refused what={state.changed === true ? 'It didn’t work, and it had begun already.' : 'It didn’t work, and nothing was changed.'}>
+        <Refused what={state.changed === true ? 'The restore failed after it started.' : 'Restore failed. Nothing changed.'}>
           {state.failed}
         </Refused>
       )}
@@ -130,7 +130,7 @@ function Lost({ since }: { since: SinceThen }) {
   if (since === 'unknown') {
     return (
       <>
-        <strong>What happened since then isn’t in it,</strong> and Nonlinear can’t count how much that is.
+        <strong>This backup doesn’t include later changes,</strong> and Nonlinear can’t count them.
       </>
     )
   }
@@ -138,13 +138,13 @@ function Lost({ since }: { since: SinceThen }) {
   const what = [
     issues > 0 && counted(issues, 'new issue'),
     comments > 0 && counted(comments, 'comment'),
-    messages > 0 && counted(messages, 'message of yours in chats', 'messages of yours in chats'),
+    messages > 0 && counted(messages, 'chat message from you', 'chat messages from you'),
     others > 0 && counted(others, issues + comments + messages > 0 ? 'other change' : 'change'),
   ].filter((one) => one !== false)
-  if (what.length === 0) return <strong>Nothing has happened since then, so nothing is lost.</strong>
+  if (what.length === 0) return <strong>Nothing has changed since this backup. You won’t lose any changes.</strong>
   return (
     <>
-      <strong>What happened since then isn’t in it:</strong> {listed(what)}.
+      <strong>This backup doesn’t include these later changes:</strong> {listed(what)}.
     </>
   )
 }
