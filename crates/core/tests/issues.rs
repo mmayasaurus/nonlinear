@@ -246,7 +246,7 @@ fn an_issue_in_the_trash_says_so() {
     b.issue("one");
     seed(&b, "UPDATE issues SET trashed_at = 1");
     let message = not_found(b.store.view_issue("TST-1").unwrap_err());
-    assert!(message.contains("in the trash"), "{message}");
+    assert!(message.contains("in Trash"), "{message}");
     let error = b.store.comment(&owner_ctx(), "TST-1", "hello").unwrap_err();
     not_found(error);
     assert!(all(&b).is_empty());
@@ -257,7 +257,7 @@ fn an_issue_in_the_trash_says_so() {
         "UPDATE issues SET trashed_at = NULL; UPDATE teams SET trashed_at = 1",
     );
     let message = not_found(b.store.view_issue("TST-1").unwrap_err());
-    assert!(message.contains("in the trash"), "{message}");
+    assert!(message.contains("in Trash"), "{message}");
     assert!(all(&b).is_empty());
     assert!(b.store.areas(None).unwrap().is_empty());
 }
@@ -744,7 +744,8 @@ fn an_issue_that_holds_too_much_is_refused_before_anything_else() {
     news[2].touches = many(501);
     for new in news {
         let statements = listen(&b);
-        assert!(invalid(refused(&b, new)).contains("at most"));
+        let message = invalid(refused(&b, new));
+        assert!(message.contains("at most") || message.contains("up to"));
         let statements = statements.lock().unwrap();
         let of_the_issue = |sql: &&String| {
             ["labels", "teams", "INTO issues"]
@@ -2038,13 +2039,13 @@ fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     let b = Bench::empty();
     let anywhere = working_in(&b, &[]);
     let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
-    assert!(none.contains("no team yet"), "{none}");
+    assert!(none.contains("No teams yet"), "{none}");
     // One that is in the trash was there, and can come back.
     b.store.add_team(&owner_ctx(), "OLD", "Old").unwrap();
     b.store
         .trash(&owner_ctx(), nonlinear_core::TrashKind::Team, "OLD")
         .unwrap();
-    let in_the_trash = "Every team is in the trash. The owner has to put one back, or add one.";
+    let in_the_trash = "All teams are in Trash. The owner must restore a team or add one.";
     for ctx in [&anywhere, &owner_ctx()] {
         assert_eq!(invalid(without_a_team(&b, ctx).unwrap_err()), in_the_trash);
     }
@@ -2056,7 +2057,7 @@ fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     let seen = nonlinear_core::testing::shown(&b.store, &[old]);
     assert!(b.store.empty_trash(&owner_ctx(), &seen).unwrap().finished);
     let none = invalid(without_a_team(&b, &anywhere).unwrap_err());
-    assert!(none.contains("no team yet"), "{none}");
+    assert!(none.contains("No teams yet"), "{none}");
 
     b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     assert_eq!(without_a_team(&b, &owner_ctx()).unwrap(), "TST-1");
@@ -2081,5 +2082,5 @@ fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     seed(&b, "UPDATE teams SET trashed_at = 1 WHERE prefix = 'TSV'");
     assert_eq!(without_a_team(&b, &in_two).unwrap(), "TSU-1");
     let gone = invalid(without_a_team(&b, &in_one).unwrap_err());
-    assert!(gone.contains("in the trash"), "{gone}");
+    assert!(gone.contains("in Trash"), "{gone}");
 }

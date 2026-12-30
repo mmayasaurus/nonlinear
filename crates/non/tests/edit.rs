@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 /// The number of the texts as `non view` shows it, which is what somebody would read.
 fn seen(agent: &Agent, id: &str) -> String {
     let view = agent.does(&["view", id]);
-    let begins = "The number of its title and description: ";
+    let begins = "Title and description number: ";
     let number = view.lines().find_map(|line| line.strip_prefix(begins));
     let number = number.unwrap_or_else(|| panic!("{view}")).to_owned();
     assert_eq!(agent.ok(&["view", id])["seen"].to_string(), number);
@@ -111,7 +111,7 @@ fn everything_that_a_command_says_changes_in_one_step() {
         "old",
     ];
     let said = a.does(&words);
-    assert_eq!(said, "TST-1 is changed. To see it: non view TST-1\n");
+    assert_eq!(said, "Updated TST-1. View it with non view TST-1\n");
     let expected = json!({
         "title": "Another", "description": "# How\n\nLike this.", "type": null,
         "area": "voice input", "priority": 2, "estimate": 2.5, "due_on": "2027-01-15",
@@ -124,10 +124,7 @@ fn everything_that_a_command_says_changes_in_one_step() {
     // The very same once more, with the number of texts that aren't there any more.
     let before = events(&team);
     let said = a.does(&words);
-    assert_eq!(
-        said,
-        "TST-1 is like that already, so nothing was changed.\n"
-    );
+    assert_eq!(said, "TST-1 already has those values. Nothing changed.\n");
     assert_eq!(a.ok(&words), json!([]));
     assert_eq!(events(&team), before);
 
@@ -241,9 +238,8 @@ fn a_text_that_somebody_changed_since_is_never_written_over() {
         let said = a.fails(1, &["edit", &id, text[0], text[1], "--priority", "1"]);
         assert_eq!(
             said,
-            "Others can change the title and the description of TST-1 too, so say which ones \
-             you read. Nothing was done. Read them, and give their number after --seen: non \
-             view TST-1\n"
+            "Others can change the title or description of TST-1. Nothing changed. Run non view \
+             TST-1, read both and pass their number with --seen.\n"
         );
     }
 
@@ -255,9 +251,9 @@ fn a_text_that_somebody_changed_since_is_never_written_over() {
     let new = seen(&a, &id);
     assert_ne!(old, new);
     let expected = format!(
-        "TST-1 has another title or description than the ones you read, so nothing was done. \
-         What is there now has the number {new}.\nThe title:\n> One\nThe description:\n> \
-         Theirs\n> --seen 1\nPut what you want to say into these, and change them with: --seen \
+        "The title or description of TST-1 changed since you read it. Your edits weren't applied. \
+         The current number is {new}.\nThe title:\n> One\nThe description:\n> \
+         Theirs\n> --seen 1\nApply your edits to the current text and retry with --seen \
          {new}\n"
     );
     for text in [["--desc", "Mine"], ["--title", "Mine"]] {
@@ -371,8 +367,8 @@ fn a_text_that_changes_in_the_last_moment_isnt_written_over_either() {
     let said = a.fails(1, &words);
     let new = seen(&a, &id);
     let begins = format!(
-        "TST-1 has another title or description than the ones you read, so nothing was done. \
-         What is there now has the number {new}.\n"
+        "The title or description of TST-1 changed since you read it. Your edits weren't applied. \
+         The current number is {new}.\n"
     );
     assert!(said.starts_with(&begins), "{said}");
     assert!(said.contains("\n> Theirs\n"), "{said}");
@@ -397,9 +393,12 @@ fn without_an_answer_it_says_whether_something_can_have_changed() {
     for (lost, says) in [
         (
             "view",
-            "This only looks, so nothing was changed. Try again in a moment.\n",
+            "This was a read-only request. Nothing changed. Try again in a moment.\n",
         ),
-        ("edit_issue", "Look before you repeat it: non view TST-1\n"),
+        (
+            "edit_issue",
+            "Before retrying, check the result using non view TST-1\n",
+        ),
     ] {
         let between = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut file = real.clone();
@@ -433,13 +432,13 @@ fn a_changed_text_on_a_retry_doesnt_say_the_first_edit_did_nothing() {
         Some(Answer::Json(
             409,
             json!({
-                "message": "TST-1 has another title by now, so nothing was saved. Look at what is there now, then decide.",
+                "message": "TST-1 now has a different title. Nothing was saved. Review the current value before deciding.",
                 "detail": {"field": "title"}
             }),
         ))
     });
     let why = a.fails(1, &["edit", &id, "--title", "Mine", "--seen", &old]);
-    assert!(why.contains("isn't known whether that was done"), "{why}");
+    assert!(why.contains("outcome is unknown"), "{why}");
     assert!(
         why.starts_with("This answer is only about the last try."),
         "{why}"
@@ -506,8 +505,7 @@ fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
     assert_eq!(said.code, Some(1));
     assert_eq!(
         said.err,
-        "You neither have TST-1 nor filed it, so you can't change it. Claim it first, or leave \
-         a comment.\n"
+        "You didn't file TST-1 or claim it. Claim it before editing, or leave a comment.\n"
     );
     a.does(&["claim", &id]);
     // Somebody else has it: that one is to stand down.
@@ -529,7 +527,7 @@ fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
     a.does(&["done", &id, "It is there"]);
     let said = edit(&a, &id);
     assert_eq!(said.code, Some(2));
-    let what_next = "Nobody has it now. It needs a check.\nTo say what should change: non comment \
+    let what_next = "The issue is unclaimed. It needs a check.\nTo say what should change: non comment \
                      TST-1 TEXT\nWhat else there is: non next\n";
     assert!(said.err.ends_with(what_next), "{said:?}");
     // Whoever only let go of one can claim it again.
@@ -552,7 +550,8 @@ fn only_an_issue_that_somebody_has_or_filed_is_theirs_to_change() {
     let said = edit(&team.nobody(), &id);
     assert_eq!(said.code, Some(1));
     assert!(
-        said.err.starts_with("I don't know which agent you are."),
+        said.err
+            .starts_with("Nonlinear couldn't identify your agent."),
         "{said:?}"
     );
 }
@@ -627,43 +626,42 @@ fn what_cant_be_meant_is_refused_before_anybody_is_asked() {
     a.does(&["claim", &id]);
     fs::write(a.folder.join("odd.md"), [0xff, 0xfe]).unwrap();
     for (words, why) in [
-        (&[][..], "That doesn't say what to change. "),
+        (&[][..], "Specify what to change. "),
         (
             &["--seen", "1"],
-            "--seen goes with --title, --desc or --description-file, ",
+            "Use --seen with --title, --desc or --description-file.",
         ),
         (
             &["--due", "2027-01-15", "--clear", "due"],
-            "--due and --clear due can't both be so. ",
+            "--due and --clear due conflict. ",
         ),
         (
             &["--label", "UI", "--no-label", "ui"],
-            "--label and --no-label can't both be so. Nothing was done. Say one of them with \
-             this:\n> UI\n",
+            "--label and --no-label conflict. Nothing was done. Choose one for this value:\n> UI\n",
         ),
         (
             &["--area", "x", "--clear", "area"],
-            "--area and --clear area can't both be so. ",
+            "--area and --clear area conflict. ",
         ),
         (
             &["--estimate", "1", "--clear", "estimate"],
-            "--estimate and --clear estimate can't ",
+            "--estimate and --clear estimate conflict. ",
         ),
         (
             &["--parent", "TST-2", "--clear", "parent"],
-            "--parent and --clear parent can't ",
+            "--parent and --clear parent conflict. ",
         ),
         (
             &["--project", "1", "--clear", "project"],
-            "--project and --clear project can't ",
+            "--project and --clear project conflict. ",
         ),
         (
             &["--blocked-by", "TST-2", "--no-blocked-by", "TST-2"],
-            "--blocked-by and --no-blocked-by can't both be so. ",
+            "--blocked-by and --no-blocked-by conflict. ",
         ),
         (
             &["--description-file", "odd.md"],
-            "What is in this file isn't text in UTF-8, so nothing was done. ",
+            "The input from this file isn't UTF-8 text. Nothing was done. ",
         ),
         (
             &["--description-file", "nowhere.md"],
@@ -764,7 +762,7 @@ fn a_path_is_the_same_however_it_is_written() {
     a.does(&["edit", &id, "--no-touches", "src/old"]);
     let said = a.fails(1, &["edit", &id, "--touches", "x", "--no-touches", "./x/"]);
     assert!(
-        said.starts_with("--touches and --no-touches can't both be so."),
+        said.starts_with("--touches and --no-touches conflict."),
         "{said}"
     );
     // Capitals count in a path, so one can be put right.
@@ -789,7 +787,7 @@ fn nothing_to_read_is_no_text() {
     fs::write(a.folder.join("empty.md"), "\n\n").unwrap();
     fs::write(a.folder.join("text.md"), "Out of a file\n").unwrap();
     let number = seen(&a, &id);
-    let nothing = "There was no text to read, so nothing was done.";
+    let nothing = "No text was provided. Nothing was done.";
     for text in [
         ["--description-file", "empty.md"],
         ["--desc", "-"],
@@ -868,7 +866,7 @@ fn what_it_says_fits_what_was_typed() {
     let said = a.fails(1, &["edit", &id, "--blocked-by", &id]);
     assert_eq!(said, "TST-1 can't block itself.\n");
     let said = a.fails(1, &["edit", &id, "--due", "2027-01-15", "--clear", "due"]);
-    assert!(said.ends_with(" Say one of them.\n"), "{said}");
+    assert!(said.ends_with(" Choose one.\n"), "{said}");
     for command in [&["edit", id.as_str()][..], &["create", "A title"]] {
         let said = a.fails(1, &[command, &["--project", "One"]].concat());
         assert!(
@@ -877,7 +875,8 @@ fn what_it_says_fits_what_was_typed() {
         );
     }
     let said = a.does(&["create", "It waits", "--blocked-by", &id]);
-    let then = "TST-2\nIt is filed. To take it once what blocks it is finished: non claim TST-2\n";
+    let then =
+        "TST-2\nIssue filed. Once the blocking work is done, claim it with non claim TST-2\n";
     assert_eq!(said, then);
 }
 
@@ -923,7 +922,7 @@ fn a_label_that_somebody_put_on_in_the_last_moment_isnt_taken_off() {
         let words = ["edit", &id, "--label", mine.unwrap_or("Size › Huge")];
         let said = a.non(&words);
         if mine.is_none() {
-            let why = "TST-1 has another list of labels by now, so nothing was saved.";
+            let why = "TST-1 now has a different list of labels. Nothing was saved.";
             assert!(said.err.starts_with(why), "{said:?}");
         }
         assert_eq!(said.code, Some(i32::from(mine.is_none())), "{said:?}");
@@ -948,7 +947,8 @@ fn a_file_that_is_too_long_is_to_be_attached() {
         let way = |id: &str| {
             let path = name.replace('\'', "'\\''");
             format!(
-                "It is too long for a description, so nothing was done. Attach it: non attach {id} \
+                "The file is too long for a description. Nothing changed. Attach it instead: non \
+                 attach {id} \
                  '{path}'\n"
             )
         };
@@ -968,7 +968,7 @@ fn a_file_that_is_too_long_is_to_be_attached() {
             "--description-file=-dash.md",
         ],
     );
-    let line = why.trim().split_once("Attach it: ").unwrap().1;
+    let line = why.trim().split_once("Attach it instead: ").unwrap().1;
     assert_eq!(line, "non attach TST-1 -- -dash.md");
     a.does(&line.split_whitespace().skip(1).collect::<Vec<_>>());
     // The longest that fits, of letters that take two bytes each.
@@ -1002,7 +1002,7 @@ fn a_label_takes_the_place_of_the_other_one_in_its_group() {
 fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
     let team = alone();
     let a = team.agent("agent-a");
-    let nothing = "There is no project in your teams. Only the owner adds one.\n";
+    let nothing = "Your teams have no projects. Only the owner can add one.\n";
     assert_eq!(a.does(&["projects"]), nothing);
     team.server
         .store
@@ -1033,8 +1033,8 @@ fn the_projects_of_ones_teams_are_listed_with_their_numbers() {
         a.does(&["projects"]),
         format!(
             "Project {alpha} of TST, planned, 0 open issues. It is called:\n> alpha\n\nProject \
-             {beta} of TST, started, 2 open issues. It is called:\n> Beta\n\nTo put an issue into \
-             one: non edit ID --project NUMBER\n"
+             {beta} of TST, started, 2 open issues. It is called:\n> Beta\n\nAssign an issue to a \
+             project with non edit ID --project NUMBER\n"
         )
     );
     let line = json!({ "id": beta, "team": "TST", "name": "Beta", "state": "started", "open": 2, "outside": false });
@@ -1189,7 +1189,7 @@ fn a_title_with_spaces_around_it_is_the_same_the_second_time() {
     a.does(&words);
     assert_eq!(
         a.does(&words),
-        "TST-1 is like that already, so nothing was changed.\n"
+        "TST-1 already has those values. Nothing changed.\n"
     );
 }
 

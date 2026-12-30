@@ -318,17 +318,17 @@ fn a_start_that_fails_says_why_and_shows_its_last_lines() {
     for (prints, says) in [
         (
             "error: not enough free memory to start",
-            "There is too little memory",
+            "Not enough memory",
         ),
         (
             "error: local model preparation failed",
-            "A file of this model is missing",
+            "A model file is missing",
         ),
         (
             "error: unrecognized arguments: --x",
             "This version of Splash can't run it",
         ),
-        ("nothing in ~/a", "Splash ended before the model was there."),
+        ("nothing in ~/a", "Splash stopped before the model loaded."),
     ] {
         let many: String = (0..30).map(|nth| format!("line {nth}\n")).collect();
         // Where the owner's home folder is stays here too.
@@ -551,7 +551,7 @@ fn what_opens_something_needs_the_macs_own_yes_and_shows_the_whole_line() {
     b.mac(None, None, false);
     let before = b.s.desk.asked().len();
     let refused = b.set_start(model, open("48K")).refused(400);
-    assert!(refused.starts_with("Nothing was changed"), "{refused}");
+    assert!(refused.starts_with("Nothing changed"), "{refused}");
     assert_eq!(b.model(model)["start"], json!({}));
     let asked = b.s.desk.asked()[before..].to_vec();
     let [AskedOfMac::Yes { words, button }] = &asked[..] else {
@@ -646,7 +646,7 @@ fn the_page_cant_push_the_warning_out_of_sight() {
     .ok();
     let words = b.question();
     let first = "It lets other programs use it at port 8123.\nIt lets other computers in:\n\
-                 \"0.0.0.0\"\nIt uses options that nobody has looked at yet. They may not work:\n\
+                 \"0.0.0.0\"\nIt uses unreviewed options. They may not work:\n\
                  \"--new-0\"\n\nIt uses:\n";
     assert!(words.starts_with(first), "{words}");
     assert!(!words.contains("It is safe") && !words.contains(&"y".repeat(200)));
@@ -774,7 +774,7 @@ fn a_model_whose_files_have_gone_says_so_in_the_chat() {
     until("the reason", || {
         let why = b.state(chat)["waits"]["problem"].clone();
         why.as_str()
-            .is_some_and(|why| why.contains("aren't where they were"))
+            .is_some_and(|why| why.contains("missing from their original location"))
     });
     // What was written waits, and goes once they are back.
     assert_eq!(b.last(chat), ("Hello?".into(), SaidState::Waits));
@@ -798,7 +798,7 @@ fn an_option_that_nobody_looked_at_needs_that_yes_too() {
     let AskedOfMac::Yes { words, .. } = asked.last().unwrap() else {
         panic!("{asked:?}");
     };
-    let says = "It uses options that nobody has looked at yet. They may not work:\n\
+    let says = "It uses unreviewed options. They may not work:\n\
                 \"--brand-new=3\"\n";
     assert!(words.starts_with(says), "{words}");
     // With another value it is asked again.

@@ -63,7 +63,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("keep_raw", Err(IMPORTED)),
     (
         "add_link",
-        Err("A new link can't be taken back. Put it in the trash instead."),
+        Err("You can't undo adding a link. Move it to Trash instead."),
     ),
     ("add_label", Ok(())),
     ("add_team_like", Ok(())),
@@ -92,90 +92,87 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "answer",
         Err(
-            "An answer can't be taken back, because an agent went on from there. Leave a comment \
+            "An answer can't be undone, because an agent has already acted on it. Leave a comment \
              if something else is right.",
         ),
     ),
     (
         "ask",
-        Err("A question can't be taken back, because an agent waits for its answer."),
+        Err("A question can't be undone, because an agent waits for its answer."),
     ),
     (
         "claim",
         Err(
-            "A claim can't be taken back, because an agent went on from there. End the claim \
+            "A claim can't be undone, because an agent has already acted on it. End the claim \
              instead.",
         ),
     ),
     (
         "done",
         Err(
-            "That something is done can't be taken back, because an agent went on from there. \
+            "Marking an issue done can't be undone, because an agent has already acted on it. \
              Give the issue another status instead.",
         ),
     ),
     (
         "end_claim",
         Err(
-            "The end of a claim can't be taken back, because an agent went on from there. Give \
+            "The end of a claim can't be undone, because an agent has already acted on it. Give \
              the issue to somebody instead.",
         ),
     ),
     (
         "handoff",
-        Err("A handoff can't be taken back, because an agent went on from there."),
+        Err("A handoff can't be undone, because an agent has already acted on it."),
     ),
     // ---- What the owner has seen ----
     (
         "mark_read",
-        Err(
-            "That you have read something can't be taken back. It stays in the inbox, where \
-             you find it again.",
-        ),
+        Err("You can’t undo marking an item as read. You can still find it in Inbox."),
     ),
     (
         "prove",
         Err(
-            "What was shown to work can't be taken back, because an agent went on from there. \
+            "Proof can't be undone, because an agent has already acted on it. \
              Change what \"done\" means instead.",
         ),
     ),
     (
         "reject_report",
-        Err("This can't be taken back, because an agent went on from there. Answer its question."),
+        Err("This can't be undone, because an agent has already acted on it. Answer its question."),
     ),
     (
         "report_answer",
         Err(
-            "An answer can't be taken back, because an agent went on from there. If you never \
+            "An answer can't be undone, because an agent has already acted on it. If you never \
              said that, reject it.",
         ),
     ),
     (
         "unclaim",
         Err(
-            "The end of a claim can't be taken back, because an agent went on from there. Give \
+            "The end of a claim can't be undone, because an agent has already acted on it. Give \
              the issue to somebody instead.",
         ),
     ),
     (
         "saw_pulls",
         Err(
-            "This can't be taken back, because it came from GitHub. Give the issue another status \
+            "This can't be undone, because it came from GitHub. Give the issue another status \
              instead.",
         ),
     ),
     // ---- What is new ----
     (
         "add_crew",
-        Err("Somebody new can't be taken back. Retire them instead."),
+        Err("You can’t undo adding a crew member. Retire them instead."),
     ),
     ("add_label_to_team", Err(NEW)),
     ("add_account", Err(ACCOUNT)),
     ("add_project", Err(NEW)),
     (
         "add_status",
-        Err("A new status can't be taken back. Hide it instead."),
+        Err("You can't undo adding a status. Hide it instead."),
     ),
     ("add_team", Err(NEW)),
     ("attach", Err(NEW)),
@@ -187,14 +184,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "chat_say",
         Err(
-            "What was said in a chat can't be taken back, because a model may have read it. \
-             Put the chat in the trash if it should go.",
+            "You can't undo sending a chat message, because a model may have read it. \
+             To remove the chat, move it to Trash.",
         ),
     ),
     (
         "chat_again",
         Err(
-            "Asking again can't be taken back, because a model may have begun to answer. Stop \
+            "You can't undo regenerating a reply, because a model may have begun to answer. Stop \
              the answer if it shouldn't come.",
         ),
     ),
@@ -210,32 +207,29 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     (
         "mac_model_add",
-        Err("A new model can't be taken back. Put it away instead."),
+        Err("You can't undo adding a model. Put it away instead."),
     ),
     (
         "mac_model_change",
-        Err("A change to a model can't be taken back. Set the model as it was instead."),
+        Err("A change to a model can't be undone. Set the model as it was instead."),
     ),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
-    (
-        "empty_trash",
-        Err("What was removed for good can't be taken back."),
-    ),
+    ("empty_trash", Err("Permanent removal can't be undone.")),
     // What is said of it goes by what has become of it since.
     ("remove_account", Err(GONE_ACCOUNT)),
     // ---- Settings ----
     (
         "answer_name_folder",
-        Err("This can't be taken back. Give the folder the other answer instead."),
+        Err("This can't be undone. Give the folder the other answer instead."),
     ),
     ("ask_about_folders", Err(SETTING)),
     ("count_tokens", Err(SETTING)),
     ("set_pref", Err(SETTING)),
     (
         "set_draft",
-        Err("A draft can't be taken back. Edit the draft instead."),
+        Err("A draft can't be undone. Edit the draft instead."),
     ),
     ("set_second_backup_folder", Err(SETTING)),
     // ---- What agents and Nonlinear do for themselves ----
@@ -269,26 +263,25 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("trouble", Err(OWN)),
 ];
 
-const CLOSED: &str = "This only closed a notice, so there is nothing to take back.";
-const NEW: &str = "Something new can't be taken back. Put it in the trash instead.";
-const ACCOUNT: &str =
-    "A new account can't be taken back. Remove it on the page \"AI accounts\" instead.";
-const GONE_ACCOUNT: &str = "The end of an account can't be taken back.";
-const HOOKS: &str = "This can't be taken back here, because it is in the settings of another program. Add or take \
-     away the hooks on the page about the crew instead.";
+const CLOSED: &str = "Closing a notice can't be undone.";
+const NEW: &str = "You can't undo creating an item. Move it to Trash instead.";
+const ACCOUNT: &str = "You can’t undo adding an account. Remove it in \"AI accounts\" instead.";
+const GONE_ACCOUNT: &str = "Removing an account can't be undone.";
+const HOOKS: &str = "You can't undo changes to another program’s settings here. Add or remove \
+                     hooks in Crew and accounts.";
 pub(crate) const IMPORTED: &str =
-    "An import can't be taken back. Check the original and make another copy.";
-const SETTING: &str = "A setting can't be taken back. Set it to what it was instead.";
-const OF_A_CHAT: &str = "This can't be taken back, because the history keeps no word of a chat, and so \
-                         not how it was called or set before. Set it to what it was instead.";
-const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
-const UNKNOWN: &str = "This can't be taken back.";
-const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
-const CHECKED: &str = "A check can't be taken back, because an agent went on from there. Give the issue \
+    "An import can't be undone. Check the original and make another copy.";
+const SETTING: &str = "Undo doesn't apply to settings. Choose the previous value again.";
+const OF_A_CHAT: &str = "History doesn't store chat text, including previous names and settings. \
+                         Restore the previous value manually.";
+const OWN: &str = "This can't be undone, because it wasn't a change to anything of yours.";
+const UNKNOWN: &str = "This can't be undone.";
+const REMOVED: &str = "This can't be undone, because what it was about was permanently removed.";
+const CHECKED: &str = "A check can't be undone, because an agent has already acted on it. Give the \
+                       issue \
              another status instead.";
-const UNDONE: &str = "This was taken back already, so nothing changed.";
-const CAME_ALONG: &str =
-    "This only came with another change. Take that one back, and this goes with it.";
+const UNDONE: &str = "This was already undone. Nothing changed.";
+const CAME_ALONG: &str = "This was part of another change. Undo that change to undo both.";
 
 /// What `events` have for a row that was emptied from the trash.
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
@@ -524,7 +517,7 @@ impl Verdict {
         {
             filing = Some(first);
         }
-        let remove_one = "To remove this issue, put it in the trash.";
+        let remove_one = "To remove this issue, move it to Trash.";
         let not_offered = if filed {
             Some(remove_one)
         } else if refused.is_none()
@@ -535,11 +528,11 @@ impl Verdict {
             Some(if issues.len() == 1 {
                 remove_one
             } else {
-                "To remove these issues, put them in the trash."
+                "To remove these issues, move them to Trash."
             })
         } else if joined && latest != step {
             // A repeated join can affect different issues. Only its latest count describes Undo.
-            Some("Use the newest entry for this join.")
+            Some("Use the newest entry for this merge.")
         } else {
             None
         };

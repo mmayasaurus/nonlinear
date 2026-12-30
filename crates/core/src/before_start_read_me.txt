@@ -1,17 +1,16 @@
-Copies of Nonlinear's database from before a start
+Database copies saved before Nonlinear started
 
-Take your time. Nothing gets worse if you wait, as long as Nonlinear is stopped.
+You can take your time as long as Nonlinear stays closed.
 
 If Nonlinear doesn't start, do what it says. If it sends you here, go straight
 to WHAT TO DO.
 
-If Nonlinear starts, and all you want is to go back to a backup, don't do it by
-hand. In Nonlinear, open Preferences, choose Backups, press "Look inside" beside
-the backup that you want, and then "Go back to this backup…". Nonlinear takes
-the attached files from the backup too, and keeps everything as it is now in a
-folder beside its data folder. The rest of this text is the way by hand. It is
-for when Nonlinear doesn't start, and for when the newest work is in a folder
-in here and in no backup.
+If Nonlinear starts and you only need to restore a backup, use the app. In
+Nonlinear, open Preferences, choose Backups, press "Preview backup" beside the
+backup that you want, and then "Restore this backup…". Nonlinear also restores
+attachments and keeps all your current data in a folder next to its data
+folder. Use the manual steps below if Nonlinear won’t start or your latest
+work is here but missing from every backup.
 
 If it starts, first look whether anything is missing in it. If not, leave
 everything as it is. The rest is for when somebody swapped nonlinear.db or
@@ -46,9 +45,9 @@ It is in the data folder and already has the changes from the log in it.
 Never put nonlinear.db-wal beside that copy or a backup. If a missing log turns
 up, use WHICH FOLDER TO TAKE below.
 
-Nonlinear clears unfinished update copies when it starts or needs room to update.
-If there isn't enough room for the update, free up space on the disk and try
-again. Keep the copies and backups.
+Nonlinear clears unfinished update copies when it starts or needs room to
+update. If there isn't enough room for the update, free up space on the disk
+and try again. Keep the copies and backups.
 
 
 WHICH FOLDER TO TAKE
@@ -119,12 +118,12 @@ what you lost, leave everything as it is.
    it is there. If it is, you're done. If Nonlinear sent you here, what came
    after that is gone, and no older folder has it.
 
-If you took nonlinear.db from a backup, a notice in Nonlinear says from when
-the last thing in it is. No agent has an issue any more then, and each one
-signs on again before it goes on.
+If you took nonlinear.db from a backup, Nonlinear shows the time of the last
+change in that backup. All claims have ended. Each agent must sign on again
+before resuming work.
 
 If an attached file is missing after that, look into the folder "backups": the
-folder "files" in there has the attached files. It has the files of chats too.
+folder "files" in there has the attached files. It also contains chat files.
 If you took it from a second backup folder, the folder "files" is beside the
 backups there too, in the folder whose name begins with nonlinear-backup-. Stop
 Nonlinear. Move the folder "files" out of the data folder, if it is there, and
@@ -146,8 +145,8 @@ if nothing had happened since then: agents that you have retired can be back,
 what you removed for good can be there again, and a new issue can get an ID that
 another one had.
 
-Don't empty the trash in Nonlinear until you know that you stay with what you
-see there now. The attached files are all in the one folder "files", whichever
+Don’t empty Trash in Nonlinear until you’re sure you want to keep the restored
+data. The attached files are all in the one folder "files", whichever
 nonlinear.db is beside it. One that you remove for good now can be missing
 later, if you go back to what you moved out.
 
@@ -171,13 +170,13 @@ A backup has the lists of saved work folders. Their files are in "states" in
 the original data folder. Keep that folder if you still have it.
 
 The backups are in the folder "backups" of the data folder, and in the second
-backup folder, in the folder whose name begins with nonlinear-backup-. If there
-is more than one of those, each has the time in its name at which it was made,
-and one without a time is older. Take the newest one that has a backup in it.
+backup folder, in the folder whose name begins with nonlinear-backup-. If
+there are several folders, use the newest one that contains a backup. The name
+gives the creation time. Folders without a time are older.
 
-Each backup is a folder that is named after its time. When they are sorted by
-name, the newest is the last one whose name begins with a year. Leave out any
-whose name ends in .partial: it was cut off.
+Each backup folder is named for the time it was created. Sort the folders by
+name. The last one starting with a year is the newest. Skip folders ending in
+.partial. Those backups are incomplete.
 
 1. Quit Nonlinear, if it runs. Click its icon in the menu bar, which looks like
    an N, choose "Quit Nonlinear", and wait until the icon is gone. If it runs in
@@ -189,14 +188,14 @@ whose name ends in .partial: it was cut off.
    it. Then make a new, empty folder that is called Nonlinear.
 3. Copy nonlinear.db from the newest backup into the new folder. Nothing else
    from that backup is needed.
-4. Copy the whole folder "files" too, which is beside the backups. It has the
-   attached files, under names that only Nonlinear knows. It has the files of
-   chats too.
-5. Start Nonlinear, and look whether your issues are there. If they aren't, do
-   this again with the backup before, or with an older folder: somebody may have
-   begun with an empty database first. Open an attached file. If one is missing,
-   stop Nonlinear and do step 4 again.
-6. If Nonlinear says that there is no second backup folder, choose it again.
-   That makes a new folder beside the old one.
+4. Find the "files" folder next to the backups. Copy the entire folder into
+   the new data folder. It contains your attachments under names only
+   Nonlinear recognizes. It also contains chat files.
+5. Start Nonlinear and check for your issues. If issues are missing, try the
+   previous backup or an older folder. The database may have been empty when
+   the backup was made. Open an attached file. If one is missing, stop
+   Nonlinear and do step 4 again.
+6. If Nonlinear reports that the second backup folder is missing, select it
+   again. That makes a new folder beside the old one.
 
-Leave the backups where they are. Each agent gets a new key by itself.
+Leave the backups where they are. Each agent gets a new key automatically.

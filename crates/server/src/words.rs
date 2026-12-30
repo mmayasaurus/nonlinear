@@ -37,9 +37,7 @@ pub(crate) fn follow(
     query: Option<&str>,
     link: Option<&Link>,
 ) -> Result<Response, Refusal> {
-    let invalid = || {
-        Refusal::invalid("Give the numbers of the chats once each, as in /v1/words?chats=12,15.")
-    };
+    let invalid = || Refusal::invalid("List each chat ID once, as in /v1/words?chats=12,15.");
     let mut ids = BTreeSet::new();
     for number in query
         .and_then(|q| q.strip_prefix("chats="))

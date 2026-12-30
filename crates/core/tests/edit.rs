@@ -45,8 +45,7 @@ fn an_edit_that_finds_something_else_changes_nothing() {
     let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &mine));
     assert_eq!(
         error.to_string(),
-        "TST-1 has another title by now, so nothing was saved. Look \
-         at what is there now, then decide."
+        "TST-1 now has a different title. Nothing was saved. Review the current value before deciding."
     );
     assert_eq!(
         changed::<()>(Err(error)),
@@ -767,7 +766,7 @@ fn done_means_lines_keep_their_proof_when_moved_or_reworded() {
     let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &asked));
     assert_eq!(
         error.to_string(),
-        "This line was met before you changed it. Say whether it is still met.\n> Second."
+        "This requirement was met before your edit. Specify whether it’s still met.\n> Second."
     );
     let (_, events) = left(&b, || to(reworded(json!({ "still_met": true }))).unwrap());
     assert_eq!(texts(&b)[1], ("Second, and well.".into(), proof()));
@@ -1181,7 +1180,7 @@ fn repeated_drags_in_one_place_renumber_the_board_and_can_be_undone() {
             .store
             .place(&owner_ctx(), &last, todo, todo, Some(&first), None)
             .unwrap();
-        assert_eq!(done.len(), 1, "only the drag itself can be taken back");
+        assert_eq!(done.len(), 1, "only the drag itself can be undone");
         wanted.insert(1, last);
         if drag % 97 == 0 {
             assert_eq!(column(&b, todo), wanted, "drag {drag}");
@@ -1337,7 +1336,7 @@ fn a_parent_cant_be_its_own_child() {
         "UPDATE issues SET trashed_at = 1 WHERE number = 4",
     );
     let gone = parent("TST-2", json!(null), json!("TST-4")).unwrap_err();
-    assert_eq!(gone.to_string(), "TST-4 is in the trash.");
+    assert_eq!(gone.to_string(), "TST-4 is in Trash.");
 }
 
 // ---- Who may ----
@@ -1378,15 +1377,14 @@ fn agents_change_only_what_they_may() {
             "nobody has it, and it isn't its own",
             b.agent("agent-d", "two"),
             None,
-            "You neither have TST-1 nor filed it, so you can't change it. Claim it first, or \
-             leave a comment.",
+            "You didn't file TST-1 or claim it. Claim it before editing, or leave a comment.",
         ),
         (
             "another team's",
             away,
             None,
-            "You don't work in the team TST, so you can't change TST-1. Pick an issue from a team \
-             of yours.",
+            "You don't work in the team TST, so you can't change TST-1. Choose an issue from one \
+             of your teams.",
         ),
     ];
     seed(
@@ -1488,7 +1486,7 @@ fn agents_change_only_what_they_may() {
     );
     for ctx in [z.ctx(), owner_ctx()] {
         let error = nothing_changes(&b, &ctx, |ctx| b.store.edit(ctx, &two));
-        assert_eq!(error.to_string(), "TST-2 is in the trash.");
+        assert_eq!(error.to_string(), "TST-2 is in Trash.");
     }
     // One of several is enough to refuse all.
     let mixed = [
@@ -1616,8 +1614,8 @@ fn an_agent_holds_up_nothing_in_a_team_where_it_doesnt_work() {
     let refused = |from: &str, kind: &str, to: &str| {
         nothing_changes(&b, &a.ctx(), |ctx| b.store.relate(ctx, from, kind, to)).to_string()
     };
-    let why = "You don't work in the team OTH, so you can't change OTH-1. Pick an issue from a \
-               team of yours.";
+    let why = "You don't work in the team OTH, so you can't change OTH-1. Choose an issue from one \
+               of your teams.";
     assert_eq!(refused(&mine, "blocks", &theirs), why);
     assert_eq!(refused(&theirs, "duplicate", &mine), why);
     // What its own issue waits for, and what its own is a duplicate of, can be anywhere.
@@ -1676,11 +1674,15 @@ fn what_is_checked_stays_as_it_is() {
     claim(&b, &z, &id).unwrap();
     assert_eq!(
         less(&z.ctx()),
-        "You have TST-1 to check it, so leave it as it is. Say in your verdict what should \
-         change."
+        "You claimed TST-1 for review. Leave it unchanged and describe any needed changes in your \
+         verdict."
     );
     let label = nothing_changes(&b, &z.ctx(), |ctx| b.store.add_label(ctx, &id, "Red"));
-    assert!(label.to_string().starts_with("You have TST-1 to check it"));
+    assert!(
+        label
+            .to_string()
+            .starts_with("You claimed TST-1 for review")
+    );
     b.store
         .comment(&a.ctx(), &id, "One step is enough.")
         .unwrap();

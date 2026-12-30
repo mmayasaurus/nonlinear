@@ -175,7 +175,7 @@ const RULES: &[Rule] = &[
         Field::Order,
         "issue.order",
         May::Owner(
-            "Only the owner puts issues in order. Set the priority instead, or leave a comment.",
+            "Only the owner can reorder issues. Set the priority instead, or leave a comment.",
         ),
     ),
     rule(

@@ -3,14 +3,14 @@
 use crate::{ChecksIt, Handoff, IssueView, WhoChecks};
 
 /// What the files are called that an issue is said to change.
-pub const FILES: &str = "Files it changes";
+pub const FILES: &str = "Affected files";
 
 /// What the name is called that Nonlinear makes for a branch. Nobody has to have made
 /// a branch of that name.
-pub const BRANCH_NAME: &str = "A git branch for it could be called";
+pub const BRANCH_NAME: &str = "Suggested Git branch name";
 
 /// What the reason is called that an agent gave when it let go of an issue.
-pub const LET_GO: &str = "Why it was let go";
+pub const LET_GO: &str = "Reason for releasing the claim";
 
 /// The kind of status in which finished work waits to be checked.
 pub const NEEDS_CHECK: &str = "needs_check";
@@ -44,22 +44,23 @@ impl IssueView {
         Some(if self.proof_level == "owner" {
             "Only the owner can accept the work.".into()
         } else if alone && self.done_means.is_empty() {
-            "Saying done finishes it, and nobody has to check it.".into()
+            "Marking the issue done finishes it without review.".into()
         } else if alone {
-            "Once every line is met, saying done finishes it, and nobody has to check it.".into()
+            "Once every requirement is met, marking the issue done finishes it without review."
+                .into()
         } else if *who == WhoChecks::Nobody && self.proof_level == "agent" && !waits {
-            format!("Nobody checks this: saying done finishes it {set}.")
+            format!("Marking the issue done finishes it without review {set}.")
         } else {
             match who.of_waiting() {
-                WhoChecks::Owner => format!("Only the owner checks this {set}."),
-                WhoChecks::AnyOther => format!("Any other agent checks this {set}."),
+                WhoChecks::Owner => format!("Only the owner can review this work {set}."),
+                WhoChecks::AnyOther => format!("Any other agent can review this work {set}."),
                 // The line says "Nobody", and this waits for a check all the same.
                 _ if *who == WhoChecks::Nobody => {
-                    "Another agent has to check the work before it is done.".into()
+                    "Another agent must review the work before the issue is done.".into()
                 }
                 _ => format!(
-                    "An agent of another kind of model checks this, or any other agent if none is \
-                     on shift {set}."
+                    "An agent using a different model family reviews this work. If none is on \
+                     shift, any other agent can review it {set}."
                 ),
             }
         })

@@ -1273,7 +1273,7 @@ fn a_finished_issue_cannot_be_claimed() {
     );
     assert_eq!(
         message,
-        "The work on TST-1 is finished and only needs a check."
+        "Work on TST-1 is finished. Only the review remains."
     );
     let unknown = b.store.claim(&a.ctx(), "TST-99", false, &[]);
     assert!(matches!(unknown, Err(CoreError::NotFound(_))));
@@ -1818,7 +1818,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
         // taken back without a word to them, whichever way they took it.
         let advice = message.contains("claim it again first.");
         assert_eq!(advice, to_do == "claim", "{message}");
-        let ask = message.ends_with(" To go on, ask the owner first.");
+        let ask = message.ends_with(" Ask the owner before continuing.");
         assert_eq!(detail["can_claim"], to_do == "claim", "{message}");
         assert_eq!(ask, to_do == "ask", "{message}");
         // In all of these but "claim" it was the owner who ended it.
@@ -1876,12 +1876,7 @@ fn an_agent_is_told_how_its_last_claim_ended() {
     b.store
         .put_back(&owner_ctx(), nonlinear_core::TrashKind::Issue, &id)
         .unwrap();
-    told(
-        &back.ctx(),
-        "trash",
-        "the owner put it in the trash",
-        "claim",
-    );
+    told(&back.ctx(), "trash", "the owner moved it to Trash", "claim");
     // And so does somebody whom the owner has brought back.
     claim(&back.ctx());
     let crew = a.id.to_string();
@@ -2035,7 +2030,7 @@ fn the_owner_cannot_move_a_finished_issue() {
         ("done", "already done"),
         ("canceled", "already canceled"),
         ("duplicate", "duplicate"),
-        ("needs_check", "is finished and only needs a check"),
+        ("needs_check", "is finished. Only the review remains"),
     ] {
         set_status(&b, &id, kind);
         let message =

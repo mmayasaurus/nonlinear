@@ -775,11 +775,11 @@ fn the_trash_and_an_undo_look_like_this() {
     let file = |removed| GoneFile { id: 3, removed };
     assert_eq!(
         file(false).to_string(),
-        "It came with file number 3, which is in the trash now."
+        "It came with file number 3, which is now in Trash."
     );
     assert_eq!(
         file(true).to_string(),
-        "It came with file number 3, which was removed for good."
+        "It came with file number 3, which was permanently removed."
     );
 }
 

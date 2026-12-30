@@ -59,7 +59,7 @@ fn practice_never_falls_back_to_the_real_board() {
     assert_eq!(no.code, Some(1));
     assert_eq!(
         no.err.trim(),
-        "This is the practice copy. Work on the real board: leave out --practice."
+        "You're using the practice copy. Omit --practice to work on the real board."
     );
     assert!(copy.close());
     assert!(try_it(&["list"]).err.contains("open"));

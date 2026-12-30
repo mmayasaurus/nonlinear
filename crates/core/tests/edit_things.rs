@@ -379,23 +379,23 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         (
             What::Project(1),
             Field::Name,
-            "The project \"A project\" is in the trash.",
+            "The project \"A project\" is in Trash.",
         ),
         (
             What::Label(1),
             Field::Name,
-            "The label \"Red\" is in the trash.",
+            "The label \"Red\" is in Trash.",
         ),
         (
             What::Crew(1),
             Field::Name,
             "\"agent-a\" isn't in the crew any more.",
         ),
-        (What::Fact(1), Field::Text, "Fact number 1 is in the trash."),
+        (What::Fact(1), Field::Text, "Fact number 1 is in Trash."),
         (
             What::Comment(1),
             Field::Body,
-            "Comment number 1 is in the trash.",
+            "Comment number 1 is in Trash.",
         ),
     ] {
         assert_eq!(find(what, field), says);
@@ -774,8 +774,8 @@ fn a_group_that_becomes_pick_one_leaves_one_label_each() {
     });
     assert_eq!(
         error.to_string(),
-        "2 issues and 1 project have several labels of that group, and would keep only the one \
-         that was put on last. So nothing was saved yet. Say that you know it, then try again."
+        "2 issues and 1 project have multiple labels in this group. Only the last label added \
+         would be kept. Nothing was saved. Confirm this change and try again."
     );
     let (what, field, now) = changed::<()>(Err(error));
     assert_eq!(
@@ -1366,7 +1366,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
     let gone = body("Seals swim.", "Seals sleep.").unwrap_err();
     assert_eq!(
         gone.to_string(),
-        format!("Comment number {comment} is in the trash.")
+        format!("Comment number {comment} is in Trash.")
     );
     trash("NULL");
 
@@ -1391,7 +1391,7 @@ fn a_changed_fact_or_comment_is_found_by_its_new_words() {
         };
         trash("1");
         let gone = to("Be nice.", "Be kind.").unwrap_err().to_string();
-        assert_eq!(gone, format!("Fact number {of_project} is in the trash."));
+        assert_eq!(gone, format!("Fact number {of_project} is in Trash."));
         trash("NULL");
     }
 

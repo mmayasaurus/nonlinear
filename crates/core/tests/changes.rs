@@ -1207,7 +1207,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             "owner",
             "check.wait",
             "Waiting for the owner",
-            "Check taken back",
+            "Check undone",
         )],
     );
     // A finished issue isn't stuck.
@@ -1868,7 +1868,7 @@ fn the_names_of_files_and_branches_are_outside_text_too() {
         .iter()
         .find(|line| line.what == "comment.add")
         .unwrap();
-    let shown = "I saw it. (a file that is in the trash)";
+    let shown = "I saw it. (a file that is in Trash)";
     assert_eq!(comment.after.as_deref(), Some(shown));
     assert!(!comment.outside);
 }

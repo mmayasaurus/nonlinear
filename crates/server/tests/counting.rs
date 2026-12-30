@@ -497,7 +497,7 @@ fn too_many_days_are_refused_in_plain_words() {
             WindowOp::WorkStats { days: Some(days) },
         ] {
             let why = w.s.window(&json!({ "window": op })).refused(400);
-            let most = "3,660 days are the most that can be asked for.";
+            let most = "The limit is 3,660 days.";
             assert!(why.starts_with(most), "{days}: {why}");
         }
     }

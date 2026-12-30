@@ -628,7 +628,7 @@ fn a_parent_does_not_hide_an_unknown_or_incompatible_choice() {
     let before = newest_event(&b);
     for (team, project, why) in [
         ("BAD", None, "no team"),
-        ("OTH", None, "another team"),
+        ("OTH", None, "different team"),
         ("TST", Some(999), "project"),
         ("TST", Some(other), "another team"),
     ] {
@@ -1007,7 +1007,7 @@ fn history_explains_a_changed_one_issue_list_in_the_singular() {
     assert!(!history[0].can_undo);
     assert_eq!(
         history[0].why_not.as_deref(),
-        Some("To remove this issue, put it in the trash.")
+        Some("To remove this issue, move it to Trash.")
     );
 }
 

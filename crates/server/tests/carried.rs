@@ -1522,7 +1522,7 @@ async fn what_is_changed() {
         json!({ "what": id, "field": "title", "now": "A new one", "changed": { "issue": id } })
     );
     let why = answer.refused(409);
-    let words = format!("{id} has another title by now, so nothing was saved.");
+    let words = format!("{id} now has a different title. Nothing was saved.");
     assert!(why.starts_with(&words), "{why}");
 
     // An agent only on an issue that it has.
@@ -1806,8 +1806,9 @@ async fn a_card_that_is_dragged() {
     assert_eq!(answer.status, 409, "{}", answer.body);
     assert_eq!(
         answer.body["message"],
-        "agent-a has TST-2 by now, and this would end that claim. So nothing was saved. Look at \
-         who has it now, then decide."
+        "agent-a now holds the claim on TST-2. This change would end that claim. Nothing was \
+         saved. Check who \
+         holds the claim before deciding."
     );
     let now = &answer.body["detail"]["now"];
     assert_eq!(now["status"], json!(status("progress")));
@@ -1962,7 +1963,7 @@ async fn who_works_here() {
     let late = json!({ "owner": { "call_owner": { "name": "Mate", "from": null } } });
     let why = s.call(&s.owner(), late).await.refused(409);
     assert!(
-        why.starts_with("The owner has another name by now"),
+        why.starts_with("The owner now has a different name"),
         "{why}"
     );
     let seen = json!({ "owner": { "call_owner": { "name": null, "from": "Skipper" } } });
@@ -1992,10 +1993,7 @@ async fn what_is_taken_back() {
     let undone: Undone = owner(&s, undo(first, None)).await;
     let title = async || view(&s, &id).await.title;
     assert_eq!(title().await, "As it was");
-    assert_eq!(
-        undone.message,
-        "Took back the change to the title of TST-1."
-    );
+    assert_eq!(undone.message, "Undid the change to the title of TST-1.");
     assert_eq!(undone.over, []);
 
     // Something came after it, and that is only written over if somebody insists.
@@ -2261,7 +2259,7 @@ async fn what_the_window_shows() {
         .unwrap();
     assert_eq!(
         new.why_not.as_deref(),
-        Some("To remove this issue, put it in the trash.")
+        Some("To remove this issue, move it to Trash.")
     );
     let all = history(None, None, 100).await;
     assert_eq!(all[0].event, basics.at);
@@ -2735,7 +2733,10 @@ async fn what_the_screens_read() {
     // The whole issue as a text to copy.
     let id = ids[0].clone();
     let text: String = ask(&s, &window, Op::Window(WindowOp::AsText { id })).await;
-    let expected = format!("{}: In progress. \"agent-a\" has it, since ", ids[0]);
+    let expected = format!(
+        "{}: In progress. \"agent-a\" has held the claim since ",
+        ids[0]
+    );
     assert!(text.starts_with(&expected), "{text}");
     assert!(text.contains("\n> Fix the login page\n"), "{text}");
 
@@ -2842,7 +2843,7 @@ async fn what_the_screens_read() {
         let op = serde_json::to_value(Op::Window(op)).unwrap();
         for who in [&agent, &s.reader()] {
             let why = s.call(who, op.clone()).await.refused(403);
-            let only = "Only Nonlinear's own window can do that.";
+            let only = "Only Nonlinear's own window can do this.";
             assert!(why.starts_with(only), "{op}: {why}");
         }
     }
@@ -3005,7 +3006,10 @@ fn the_backups_and_going_back_to_one() {
     let name = "Nonlinear before".to_owned();
     let show = serde_json::to_value(Op::Window(WindowOp::ShowFromBefore { name })).unwrap();
     let none = everyday.call(&show).refused(404);
-    assert!(none.starts_with("That isn't one of the folders"), "{none}");
+    assert!(
+        none.starts_with("Nonlinear didn't keep that folder"),
+        "{none}"
+    );
     assert_eq!(asks(WindowOp::TakeAwayLeftover), json!(0));
 
     let backup = snapshot.dir.clone();
@@ -3102,7 +3106,7 @@ async fn what_was_used_and_what_was_done() {
         let op = serde_json::to_value(Op::Window(op)).unwrap();
         for who in [&agent, &s.reader()] {
             let why = s.call(who, op.clone()).await.refused(403);
-            let only = "Only Nonlinear's own window can do that.";
+            let only = "Only Nonlinear's own window can do this.";
             assert!(why.starts_with(only), "{op}: {why}");
         }
     }

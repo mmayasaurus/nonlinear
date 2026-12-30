@@ -410,7 +410,7 @@ fn an_account_that_goes_leaves_nobody_behind() {
     assert_eq!((end.before.as_deref(), &end.after), (Some("Second"), &None));
     for line in lines.iter().filter(|line| line.what != "crew.bring_back") {
         assert!(!line.can_undo, "{line:?}");
-        assert!(invalid(undo(&b, line.event)).contains("The end of an account can't"));
+        assert!(invalid(undo(&b, line.event)).contains("Removing an account can't"));
     }
 
     // Its folder is noted in the same step, for whoever takes it away.

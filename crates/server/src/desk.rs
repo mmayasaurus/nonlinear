@@ -259,7 +259,7 @@ impl Busy {
     /// Begins one thing of a kind, unless the last one isn't over.
     pub(crate) fn with(&self, kind: &'static str) -> Result<AtIt, Refusal> {
         self.begin(kind).ok_or_else(|| {
-            busy("The Mac is still busy with the last one of these. Try again in a moment.")
+            busy("Your Mac is still handling the previous request. Try again in a moment.")
         })
     }
 
@@ -267,9 +267,8 @@ impl Busy {
     pub(crate) fn with_dialog(&self, kind: &'static str) -> Result<AtIt, Refusal> {
         self.begin(kind).ok_or_else(|| {
             busy(
-                "The Mac is still busy with the last one of these. If it waits for you, there is \
-                 a dialog of Nonlinear's somewhere on the screen. Finish that first, then try \
-                 again.",
+                "Your Mac is still handling the previous request. Check for a Nonlinear dialog and \
+                 respond if needed, then try again.",
             )
         })
     }
@@ -573,8 +572,8 @@ impl Desk for StandIn {
         // Nobody was asked whether something else may be written over.
         let mut copy = File::create_new(&to).map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists => format!(
-                "There is already something called \"{name}\" in that folder, so the copy wasn't \
-                 saved. Choose another folder, or give that one another name."
+                "\"{name}\" already exists in that folder. The copy wasn't saved. Choose another \
+                 folder or rename the existing item."
             ),
             _ => failed(error),
         })?;

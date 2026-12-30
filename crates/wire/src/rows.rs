@@ -363,10 +363,10 @@ impl WhoChecks {
     /// What the page calls it.
     pub fn called(self) -> &'static str {
         match self {
-            WhoChecks::OtherKind => "Another kind of model",
+            WhoChecks::OtherKind => "Different model if available",
             WhoChecks::AnyOther => "Any other agent",
             WhoChecks::Owner => "Only me",
-            WhoChecks::Nobody => "Nobody",
+            WhoChecks::Nobody => "No review",
         }
     }
 }

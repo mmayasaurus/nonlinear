@@ -550,7 +550,7 @@ fn clean_choices(given: &[String]) -> Result<Vec<String>, CoreError> {
         }
         if choices.len() == CHOICES {
             return Err(CoreError::Invalid(format!(
-                "A question can have {CHOICES} choices at most. Offer the best of them."
+                "Offer up to {CHOICES} choices. Include the best options."
             )));
         }
         choices.push(choice);
@@ -802,7 +802,7 @@ fn asked_here(tx: &Tx, ask: i64) -> Result<Option<Vec<AskedHere>>, CoreError> {
 /// can't land on another.
 fn meant(tx: &Tx, given: &str, crew: i64) -> Result<Question, CoreError> {
     let given = given.trim();
-    let instead = "Give a question's number or an issue's ID.";
+    let instead = "Enter a question number or an issue ID.";
     at_most(NAME, given, "The number of a question", instead)?;
     if !given.is_empty() && given.bytes().all(|b| b.is_ascii_digit()) {
         return find(tx, given.parse().map_err(|_| no_question(given))?);

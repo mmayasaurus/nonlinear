@@ -29,7 +29,7 @@ fn no_call_is_there_twice_and_each_refusal_says_something() {
 /// that one back" if that one has no Undo there either.
 #[test]
 fn what_came_along_leads_where_the_history_has_a_way() {
-    let place = "Use the newest entry for this join.";
+    let place = "Use the newest entry for this merge.";
     let says = |not_offered, refused, event| {
         let verdict = Verdict {
             ways: vec![(1, Way::Joined), (2, Way::None)],

@@ -560,7 +560,7 @@ fn what_stays_says_which_ties_the_emptying_took() {
         .unwrap();
     assert_eq!(
         line.before.as_deref(),
-        Some("a label that was removed for good")
+        Some("a label that was permanently removed")
     );
     // Nobody can bring any of it back.
     assert!(
@@ -916,12 +916,12 @@ fn a_fact_for_a_project_in_the_trash_is_refused_in_the_same_words() {
         refused.unwrap_err().to_string()
     };
     trash(&b, TrashKind::Project, project);
-    assert_eq!(learn(), "The project \"Goes\" is in the trash.");
+    assert_eq!(learn(), "The project \"Goes\" is in Trash.");
     assert_eq!(learn(), choose());
     put_back(&b, TrashKind::Project, project);
     trash(&b, TrashKind::Team, "TST");
     let said = learn();
-    assert!(said.contains("is in the trash"), "{said}");
+    assert!(said.contains("is in Trash"), "{said}");
 }
 
 /// Undo confirmation for a `done_means` edit hides trashed proof filenames and never renders
@@ -967,7 +967,7 @@ fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
         "leaked trashed name: {also}"
     );
     assert!(
-        also.contains("version 1 of a file that is in the trash"),
+        also.contains("version 1 of a file that is in Trash"),
         "unexpected trashed text: {also}"
     );
 
@@ -984,7 +984,7 @@ fn an_undo_confirmation_hides_trashed_and_emptied_proof_files() {
     let also = changed[0].also.as_deref().unwrap_or_default();
     assert!(!also.contains("\"\""), "empty filename rendered: {also}");
     assert!(
-        also.contains("version 1 of a file that was removed for good"),
+        also.contains("version 1 of a file that was permanently removed"),
         "unexpected emptied text: {also}"
     );
 }
@@ -1013,7 +1013,7 @@ fn removed_names_never_stand_as_empty_text() {
         .expect("issue.project detach event");
     assert_eq!(
         detached.before.as_deref(),
-        Some("a project that was removed for good")
+        Some("a project that was permanently removed")
     );
 
     // Attachment-only proof comment whose attachment is removed for good:
@@ -1043,7 +1043,7 @@ fn removed_names_never_stand_as_empty_text() {
         .expect("proof.add line");
     assert_eq!(
         proof_line.after.as_deref(),
-        Some("a file that was removed for good")
+        Some("a file that was permanently removed")
     );
 
     trash(&b, TrashKind::Comment, comment_id);
@@ -1053,7 +1053,7 @@ fn removed_names_never_stand_as_empty_text() {
         .iter()
         .find(|item| item.kind == TrashKind::Comment && item.id == comment_id.to_string())
         .expect("trashed comment");
-    assert_eq!(item.title, "a file that was removed for good");
+    assert_eq!(item.title, "a file that was permanently removed");
 }
 
 /// With 10,000 `comment.body` edits in the history, `said_until_later` must seek by target ID

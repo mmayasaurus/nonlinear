@@ -77,12 +77,12 @@ pub(crate) fn from_before(app: &App, name: &str) -> Result<PathBuf, Refusal> {
         Some(one) if one.is_there => Ok(one.folder),
         Some(_) => Err(Refusal::new(
             StatusCode::NOT_FOUND,
-            "That folder isn't beside Nonlinear's data folder any more. It may have been moved \
-             or given another name.",
+            "That folder is no longer next to Nonlinear's data folder. It may have moved or been \
+             renamed.",
         )),
         None => Err(Refusal::new(
             StatusCode::NOT_FOUND,
-            "That isn't one of the folders that Nonlinear kept when it went back to a backup.",
+            "Nonlinear didn't keep that folder as part of a backup restore.",
         )),
     }
 }
@@ -205,8 +205,7 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
     let Some(to) = to else {
         return Err(Refusal::new(
             StatusCode::NOT_FOUND,
-            "That isn't one of the backups in Nonlinear's data folder. Choose one from the list \
-             of backups.",
+            "That backup isn't in Nonlinear's data folder. Choose a backup from the list.",
         ));
     };
     let working = match store.agents_at_work() {

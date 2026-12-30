@@ -35,12 +35,12 @@ pub(crate) fn without_a_key_with_a_wrong_one_and_with_anothers_the_answer_is_the
     let before = kit.exchange(Up::default())?.strangers;
     for key in [&stranger, &other.key] {
         let got = kit.carrier.after(key, &one.name, from, &how);
-        refused("taking with a wrong key", got, &NOT_OURS)?;
+        refused("reading with an incorrect key", got, &NOT_OURS)?;
         let got = kit.carrier.put(key, &one.name, &one.mail(1)?);
-        refused("putting with a wrong key", got, &NOT_OURS)?;
+        refused("writing with an incorrect key", got, &NOT_OURS)?;
     }
     let got = kit.carrier.after(&one.key, &nowhere, from, &how);
-    refused("taking from a place that isn't there", got, &NOT_OURS)?;
+    refused("reading from a missing place", got, &NOT_OURS)?;
     refused(
         "about, for a stranger",
         kit.carrier.about(&stranger),
@@ -235,7 +235,7 @@ pub(crate) fn two_puts_of_the_same_number_leave_one(kit: &Kit) -> Seen {
         for (call, mail) in all.into_iter().zip(&tries) {
             if call
                 .join()
-                .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))??
+                .map_err(|_| Stop::Wrong("The test kit stopped unexpectedly.".into()))??
                 == Taken::New
             {
                 new.push(mail.clone());
@@ -291,7 +291,7 @@ pub(crate) fn fifty_puts_and_exchanges_at_once_lose_none(kit: &Kit) -> Seen {
         || limits.waiting.is_some_and(|n| n < waiting)
         || limits.stored.is_some_and(|n| n < stored)
     {
-        return not_looked_at("there isn't room for fifty frames each way");
+        return not_looked_at("insufficient space for 50 frames in each direction");
     }
     thread::scope(|scope| {
         let mut all = Vec::new();
@@ -353,7 +353,7 @@ pub(crate) fn fifty_puts_and_exchanges_at_once_lose_none(kit: &Kit) -> Seen {
 fn joined(thread: thread::ScopedJoinHandle<'_, Seen>) -> Seen {
     thread
         .join()
-        .unwrap_or_else(|_| wrong("The kit itself broke off."))
+        .unwrap_or_else(|_| wrong("The test kit stopped unexpectedly."))
 }
 
 pub(crate) fn fresh_takes_the_older_ones_away_only_once_its_last_piece_is_there(kit: &Kit) -> Seen {
@@ -439,7 +439,7 @@ pub(crate) fn a_closed_place_gives_only_its_last_frame(kit: &Kit) -> Seen {
             &got.frames,
             &vec![last.clone()],
         )?;
-        waited.check(6, "the place closed and the request went on waiting")?;
+        waited.check(6, "the request kept waiting after the place closed")?;
     }
     // The home asks again if an answer got lost.
     empty(Some(&last))?;
@@ -528,7 +528,7 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
                 .after(&goes.key, &goes.name, Mark::default(), &how);
             refused("waiting past until", got, &NOT_OURS)?;
             if since.elapsed() > Duration::from_millis(soon as u64 + 4000) {
-                return wrong("the place expired and the request went on waiting");
+                return wrong("the request kept waiting after the place expired");
             }
         }
         until("a place to go by itself", || match goes.after(0, 0) {
@@ -542,7 +542,7 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
         if limits.piece.is_some_and(|n| n < last.len())
             || limits.stored.is_some_and(|n| n < last.len())
         {
-            return not_looked_at("there isn't room for a last frame");
+            return not_looked_at("insufficient space for a final frame");
         }
         let end = kit.exchange(Up::default())?.now + soon;
         let mut closes = now;
@@ -563,7 +563,7 @@ pub(crate) fn an_unpaired_place_goes_by_itself(kit: &Kit) -> Seen {
         })?;
         return refused("a closed box at its end", stays.after(0, 0), &NOT_OURS);
     }
-    not_looked_at("it takes too long to answer")
+    not_looked_at("the response took too long")
 }
 
 pub(crate) fn the_doors_as_they_are_now_shut_out_whoever_isnt_among_them(kit: &Kit) -> Seen {
@@ -645,7 +645,7 @@ impl Waited {
         }
         // A reader that slept to the end could have found the change on its last look.
         if self.full {
-            return not_looked_at("the answer came only after the full wait. Try again");
+            return not_looked_at("the response arrived only after the full wait. Try again");
         }
         Ok(())
     }
@@ -675,7 +675,7 @@ fn while_waiting(
         let changed = Instant::now();
         let (got, started, ended) = waiting
             .join()
-            .map_err(|_| Stop::Wrong("The kit itself broke off.".into()))?;
+            .map_err(|_| Stop::Wrong("The test kit stopped unexpectedly.".into()))?;
         let nothing = matches!(&got, Ok(reply) if reply.frames.is_empty());
         let times = [started, changing, changed, ended];
         let waited = waited(times, Duration::from_secs(wait), nothing)?;
@@ -689,11 +689,11 @@ fn waited(times: [Instant; 4], wait: Duration, nothing: bool) -> Result<Waited, 
     let [started, changing, changed, ended] = times;
     // Whatever the reader was given. A carrier called directly may have no timeout of its own.
     if changing.duration_since(started) > LONG || changed.duration_since(changing) > LONG {
-        return wrong("the home couldn't get through while a request waited");
+        return wrong("the home couldn't connect while a request was pending");
     }
     let full = !wait.is_zero() && ended.duration_since(started) >= wait;
     if full && nothing && changed.duration_since(started) >= wait {
-        return not_looked_at("the wait may have ended before the change. Try again");
+        return not_looked_at("the wait may have ended before the change occurred. Try again");
     }
     Ok(Waited {
         after_change: ended.duration_since(changed),
@@ -742,7 +742,7 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
         &false,
     )?;
     if !kit.has(CarrierPart::Wait)? {
-        return not_looked_at("it doesn't name the part `wait`");
+        return not_looked_at("the carrier doesn't list `wait`");
     }
     let since = Instant::now();
     same(
@@ -759,7 +759,7 @@ pub(crate) fn a_request_that_waits_ends_with_the_first_frame(kit: &Kit) -> Seen 
         kit.send(vec![step.clone()])
     })?;
     same("what it was given", &got?.frames, &vec![step])?;
-    waited.check(15, "the frame was there, and the request went on waiting")
+    waited.check(15, "the request kept waiting after the frame arrived")
 }
 
 pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Seen {
@@ -798,7 +798,7 @@ pub(crate) fn nothing_it_answers_says_what_kind_of_piece_it_was(kit: &Kit) -> Se
         kit.send(vec![of(Way::ToPhone, 9)?])?;
         let took = web.send("GET", &format!("{place}/after/0/0"), &headers, b"")?;
         let (mut said, frames) = unbundle::<Value>(&took.body)
-            .ok_or(Stop::Wrong("the answer to `after` isn't a bundle".into()))?;
+            .ok_or(Stop::Wrong("the response to `after` isn't a bundle".into()))?;
         same("how many frames came", &frames.len(), &1)?;
         for time in ["now", "home_at"] {
             said[time] = Value::Null;

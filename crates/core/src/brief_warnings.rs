@@ -72,20 +72,20 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
         ));
     }
     if view.waiting {
-        warnings.push("It waits for the owner's answer to a question.".into());
+        warnings.push("Waiting for the owner to answer a question.".into());
     }
     if view.stuck.is_some() {
-        warnings.push("It is stuck. The reason is under Issue.".into());
+        warnings.push("Stuck. See Issue for the reason.".into());
     }
     if !view.blocked_by.is_empty() {
         let ids = view.blocked_by.iter().map(String::as_str);
         warnings.push(format!(
-            "It is blocked until these are finished: {}.",
+            "Blocked until all listed issues are finished: {}.",
             a_few(ids)
         ));
     }
     if view.status_kind == NEEDS_CHECK {
-        warnings.push("The work is finished and only needs a check.".into());
+        warnings.push("The work is finished. Only the review remains.".into());
     }
     let own = claimed_by(about, reader)?;
     let others: Vec<&str> = overlaps
@@ -95,7 +95,7 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
         .collect();
     if !others.is_empty() {
         warnings.push(format!(
-            "Live work touches the same files: {}.",
+            "Work in progress affects the same files: {}.",
             a_few(others.into_iter())
         ));
     }

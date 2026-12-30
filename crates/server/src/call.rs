@@ -276,11 +276,10 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
         | (Caller::ReadOnly, Needs::Looks) => Ok(()),
         (Caller::Companion(_), _) => Err(CoreError::UnknownKey.into()),
         (Caller::Crew(_), Needs::Owner) => Err(Refusal::forbidden(
-            "Only the owner can do that. If you need it, ask the owner.",
+            "Only the owner can do this. Ask the owner if you need it.",
         )),
         (Caller::ReadOnly, Needs::Works | Needs::Shift | Needs::Owner) => Err(Refusal::forbidden(
-            "This key can only look, not change anything. To change something, use the key of \
-                 a crew member.",
+            "This key is read-only. Use a crew member's key to make changes.",
         )),
         (
             Caller::Owner | Caller::Crew(_) | Caller::ReadOnly,
@@ -290,7 +289,7 @@ pub(crate) fn allowed(caller: Caller, needs: Needs) -> Result<(), Refusal> {
 }
 
 pub(crate) fn only_the_window() -> Refusal {
-    Refusal::forbidden("Only Nonlinear's own window can do that. If you need it, ask the owner.")
+    Refusal::forbidden("Only Nonlinear's own window can do this. Ask the owner if you need it.")
 }
 
 /// Refuses every change to a backup that was opened to look into, whoever asks. And every
@@ -303,8 +302,7 @@ pub(crate) fn can_change(app: &App, needs: Needs) -> Result<(), Refusal> {
     }
     if app.is_only_looked_at() {
         return Err(Refusal::forbidden(
-            "This is a backup that was opened to look into, so nothing in it can be changed. Make \
-             the change in the Nonlinear that is used every day.",
+            "Backup previews are read-only. Make changes in your regular Nonlinear window.",
         ));
     }
     Ok(app.store.takes_changes()?)
@@ -654,13 +652,13 @@ pub(crate) async fn visitor(
     match timeout(LOOK_UP, looked).await {
         Ok(spot) => Ok(Some(Visitor { crew, spot: spot?? })),
         Err(_) if others.load(Ordering::SeqCst) => Err(Refusal::invalid(
-            "Nonlinear couldn't look at the folder that this comes from, so nothing was done. That \
-             isn't about your folder: too many others are on a disk that doesn't answer. Carry on \
-             with your work and try again later. The owner can wake that disk or take it out.",
+            "Nonlinear couldn't check your folder. Nothing was done. Too many other folders are on \
+             an unresponsive disk. Carry on with your work and try again later. The owner can wake \
+             or eject that disk.",
         )),
         Err(_) => Err(Refusal::invalid(
-            "The folder that this comes from doesn't answer, so nothing was done. The disk it is \
-             on may be asleep, or gone. Try again in a moment, or work in another folder.",
+            "Your working folder didn't respond. Nothing was done. The disk may be asleep or \
+             disconnected. Try again in a moment or work in another folder.",
         )),
     }
 }
@@ -1088,9 +1086,7 @@ impl Asked<'_> {
                 if open {
                     return Ok(Value::Null);
                 }
-                Err(Refusal::invalid(
-                    "There's no session here to keep going. Sign on first.",
-                ))
+                Err(Refusal::invalid("No active session here. Sign on first."))
             }
             Op::Run(report) => {
                 let Some(who) = &self.visitor else {

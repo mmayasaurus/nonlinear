@@ -58,7 +58,7 @@ const NAP: Ms = 2_000;
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
 /// What a person reads about a repository that GitHub gives an error for.
-const TROUBLE: &str = "GitHub can't answer for this one at the moment. Nonlinear goes on asking.";
+const TROUBLE: &str = "GitHub isn't responding for this repository. Nonlinear will keep trying.";
 /// The same about one of which something was left out.
 const MISSING: &str = "Nonlinear couldn't read all pull requests of this repository, so some may be \
                        missing. A missing one is read again when something changes on it.";
@@ -519,15 +519,13 @@ impl GitHub {
     fn why_not(&self, app: &App) -> Refusal {
         let went = *self.went.borrow();
         let why = if lock(&self.limits).until(app.store.now()).is_some() {
-            "GitHub wants to be left alone for a while, because too much was asked. Try again in \
-             a few minutes."
+            "GitHub's request limit was reached. Try again in a few minutes."
         } else {
             match went {
                 Went::NoProgram => {
-                    "GitHub's own program, gh, isn't on this Mac. Install it from cli.github.com, \
-                     then try again."
+                    "GitHub CLI (gh) isn't on this Mac. Install it from cli.github.com and try again."
                 }
-                Went::NotSignedIn => "Nobody is signed in to GitHub. Sign in, then try again.",
+                Went::NotSignedIn => "Sign in to GitHub and try again.",
                 _ => {
                     "GitHub didn't answer. Check that this Mac is on the internet, then try again."
                 }

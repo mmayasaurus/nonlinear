@@ -57,8 +57,8 @@ pub(crate) fn restore(
     copied: &dyn Fn(&Path),
     extra: Option<&Extra>,
 ) -> Result<Restored, CoreError> {
-    let target = outside(new_home, real, DATA_FOLDER, "Choose a different folder.")?;
-    let instead = "Give the folder of one backup.";
+    let target = outside(new_home, real, DATA_FOLDER, "Choose another folder.")?;
+    let instead = "Choose the folder for a single backup.";
     at_most(
         PATH,
         &snapshot.to_string_lossy(),
@@ -269,7 +269,7 @@ pub(crate) fn build_beside(
 fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
     if is_inside(target, top) {
         return Err(CoreError::Invalid(about_path(
-            "The folder below is among the backups, and restoring there could spoil them. Choose \
+            "Restoring to the folder below could damage the backups stored there. Choose \
              a folder somewhere else.",
             target,
         )));
@@ -278,8 +278,8 @@ fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
     let taken = |folder: &&Path| is_own(folder) || (*folder != target && has_data(folder));
     if let Some(folder) = target.ancestors().find(taken) {
         return Err(CoreError::Invalid(about_path(
-            "The folder below has Nonlinear's data or backups in it, and what is restored would \
-             get mixed up with them. Choose a folder somewhere else.",
+            "Restoring to the folder below would mix the restored files with Nonlinear's existing \
+             data or backups. Choose a folder somewhere else.",
             folder,
         )));
     }
@@ -288,7 +288,7 @@ fn can_take_it(target: &Path, top: &Path) -> Result<(), CoreError> {
     };
     if !found.is_dir() {
         return Err(CoreError::Invalid(about_path(
-            "What is below isn't a folder. Choose a new folder, or an empty one.",
+            "The path below isn't a folder. Choose a new folder, or an empty one.",
             target,
         )));
     }
@@ -376,7 +376,7 @@ impl For {
     fn to_do(self) -> &'static str {
         match self {
             For::Restoring => "restore it",
-            For::GoingBack => "go back to it",
+            For::GoingBack => "restore it",
         }
     }
 }

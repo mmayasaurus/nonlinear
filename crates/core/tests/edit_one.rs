@@ -160,7 +160,7 @@ fn an_agent_says_what_blocks_only_an_issue_that_it_may_change() {
     claim(&b, &z, &theirs);
     let tries = [
         (&theirs, "\"agent-b\" has TST-2, so only"),
-        (&nobodys, "You neither have TST-3 nor filed it"),
+        (&nobodys, "You didn't file TST-3 or claim it"),
     ];
     for (id, why) in tries {
         for ties in [
@@ -199,7 +199,7 @@ fn a_tie_to_an_issue_in_the_trash_can_be_taken_away() {
     let error = nothing_changes(&b, &a.ctx(), |ctx| {
         waits(&b, ctx, &mine, &[], [&[&gone], &[]])
     });
-    assert_eq!(error.to_string(), "TST-2 is in the trash.");
+    assert_eq!(error.to_string(), "TST-2 is in Trash.");
     waits(&b, &a.ctx(), &mine, &urgent(), [&[], &[&gone]]).unwrap();
     assert_eq!((view(&b, &mine).priority, ties()), (1, 0));
 
@@ -226,7 +226,7 @@ fn a_tie_to_an_issue_in_the_trash_can_be_taken_away() {
     assert!(
         error
             .to_string()
-            .starts_with("You neither have TST-3 nor filed it"),
+            .starts_with("You didn't file TST-3 or claim it"),
         "{error}"
     );
 }
@@ -272,7 +272,7 @@ fn a_tie_goes_back_also_if_the_other_issue_is_in_the_trash() {
                 trash(id, "1");
             }
             let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.undo(ctx, off[0], None));
-            assert_eq!(error.to_string(), "TST-1 is in the trash.");
+            assert_eq!(error.to_string(), "TST-1 is in Trash.");
             for id in [&one, &two] {
                 trash(id, "NULL");
             }
@@ -317,7 +317,7 @@ fn an_agent_puts_its_issue_into_a_project_of_its_team() {
     let error = nothing_changes(&b, &a.ctx(), |ctx| {
         waits(&b, ctx, &id, &put(None, Some(project)), [&[], &[]])
     });
-    let why = "You neither have TST-1 nor filed it";
+    let why = "You didn't file TST-1 or claim it";
     assert!(error.to_string().starts_with(why), "{error}");
     claim(&b, &a, &id);
     for to in [Some(project), None] {

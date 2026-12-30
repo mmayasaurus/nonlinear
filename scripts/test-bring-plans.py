@@ -277,7 +277,7 @@ class Reading(unittest.TestCase):
         read = self.read(done=DONE + "| 2/7 | finished | #1 | |\n", fourth="# A new plan\n",
                          first=FIRST + "\n### Task 3: Core: milk\n- [ ] **Step 1:** There is enough milk for all.\n")
         self.assertEqual(len(read.problems), 3, read.problems)
-        self.assertIn("fourth.md is in no project", read.problems[0])
+        self.assertIn("fourth.md isn't assigned to a project", read.problems[0])
         self.assertIn("Task 3 is in no project", read.problems[1])
         self.assertIn("done.md names 2/7", read.problems[2])
 

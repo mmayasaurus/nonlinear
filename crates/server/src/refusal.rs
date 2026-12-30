@@ -44,12 +44,12 @@ impl Refusal {
     pub(crate) fn too_slow() -> Refusal {
         Refusal::new(
             StatusCode::REQUEST_TIMEOUT,
-            "Nothing more arrived for a while, so nothing was done. Send it again.",
+            "The transfer timed out. Nothing changed. Send the request again.",
         )
     }
 
     pub(crate) fn cut_off() -> Refusal {
-        Refusal::invalid("Not all of it arrived, so nothing was done. Send it again.")
+        Refusal::invalid("The request was incomplete. Nothing changed. Send it again.")
     }
 
     /// The data folder, its database or the log of that isn't what it was, so

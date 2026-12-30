@@ -141,8 +141,8 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
         .optional()?;
     Err(CoreError::NotFound(match found {
         Some((id, _, false, _)) => return Ok(id),
-        Some((_, prefix, true, false)) => format!("The team {prefix} is in the trash."),
-        Some((_, prefix, ..)) => format!("The team {prefix} was removed for good."),
+        Some((_, prefix, true, false)) => format!("The team {prefix} is in Trash."),
+        Some((_, prefix, ..)) => format!("The team {prefix} was permanently removed."),
         None => format!("There is no team with the prefix \"{prefix}\"."),
     }))
 }
@@ -179,11 +179,11 @@ pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreErro
                 |r| r.get(0),
             )?;
             if any {
-                "Every team you work in is in the trash. Name another one.".into()
+                "Every team you work in is in Trash. Name another one.".into()
             } else if had_one {
-                "Every team is in the trash. The owner has to put one back, or add one.".into()
+                "All teams are in Trash. The owner must restore a team or add one.".into()
             } else {
-                "There is no team yet. The owner has to add one first.".into()
+                "No teams yet. The owner must add a team first.".into()
             }
         }
         several => {
@@ -453,7 +453,7 @@ pub(crate) fn clean_prefix(prefix: &str) -> Result<String, CoreError> {
         || !prefix.chars().all(|c| c.is_ascii_alphanumeric())
     {
         return Err(CoreError::Invalid(
-            "A team's prefix is 1 to 7 letters or digits, and starts with a letter.".into(),
+            "Use 1 to 7 letters or digits for the issue ID prefix. Start with a letter.".into(),
         ));
     }
     Ok(prefix.to_ascii_uppercase())
@@ -473,8 +473,8 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
     if let Some(holder) = holder {
         let place = match holder {
             // The history still has the IDs of its issues.
-            (_, true) => ", which was removed for good",
-            (true, _) => ", which is in the trash",
+            (_, true) => ", which was permanently removed",
+            (true, _) => ", which is in Trash",
             _ => "",
         };
         return Err(CoreError::Invalid(format!(

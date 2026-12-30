@@ -40,8 +40,7 @@ impl Store {
     ) -> Result<Next, CoreError> {
         let Actor::Crew(crew) = ctx.actor else {
             return Err(CoreError::Invalid(
-                "Only an agent is offered what to do next. To see the open issues, list them."
-                    .into(),
+                "Only agents can request work. List open issues instead.".into(),
             ));
         };
         let area = area_key(area)?;
@@ -49,9 +48,7 @@ impl Store {
             // As a claim asks it, so that the two can't disagree.
             let Some((session, waits_for_me)) = own_session(conn, ctx, true)? else {
                 return Err(CoreError::Invalid(
-                    "You're only offered work while you're on shift. Sign on first, then try \
-                     again."
-                        .into(),
+                    "You must be on shift to get work. Sign on first, then try again.".into(),
                 ));
             };
             let waiting = crate::waits_for_me::held(conn, waits_for_me)?;

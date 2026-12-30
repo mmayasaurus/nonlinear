@@ -468,7 +468,8 @@ impl Ready {
             match why {
                 Unnamed::Missing => {
                     let how = if self.show.by_a_tool {
-                        "Give the whole path of your folder in `folder`, with your name in .fleet-agent there or above it."
+                        "Set `folder` to the full path of your working folder. Put your name in \
+                         .fleet-agent there or in a parent folder."
                     } else {
                         "Give your name with --agent NAME."
                     };
@@ -558,8 +559,7 @@ impl Ready {
         match command {
             Command::SignOn { take_over } => self.sign_on(command, *take_over),
             Command::SignOff => self.change(command, Op::SignOff, |_, (): ()| {
-                "You're off shift. If you still had issues, others can take them now. What you \
-                 wrote on them stays there."
+                "You're off shift. Any claims you held are released. Your notes stay on the issues."
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
@@ -587,7 +587,7 @@ impl Ready {
                             return nothing_next(area.is_some());
                         }
                         format!(
-                            "{}\n\nTo take one: non claim ID. To read about it first: non brief ID",
+                            "{}\n\nClaim an issue with non claim ID. To read it first: non brief ID",
                             show.next(&items)
                         )
                     },
@@ -622,11 +622,9 @@ impl Ready {
                     |show, issues: Vec<IssueView>, _| match (issues.is_empty(), narrowed) {
                         (false, _) => show.list(&issues),
                         (true, true) => {
-                            "No open issue is like that. To see every open one: non list".into()
+                            "No open issues match. List all open issues with non list".into()
                         }
-                        (true, false) => {
-                            "There are no open issues. To file one: non create TITLE".into()
-                        }
+                        (true, false) => "No open issues. Create one with non create TITLE".into(),
                     },
                 )
             }
@@ -634,10 +632,11 @@ impl Ready {
                 let op = Op::Areas { team: team.clone() };
                 self.look(command, op, |show, areas: Vec<(String, u32)>| {
                     if areas.is_empty() {
-                        return "No open issue is in an area. To see them all: non list".into();
+                        return "No open issues have an area. List all open issues with non list"
+                            .into();
                     }
                     format!(
-                        "{}\n\nTo see the issues of one: non list --area AREA",
+                        "{}\n\nList issues in an area with non list --area AREA",
                         show.areas(&areas)
                     )
                 })
@@ -645,20 +644,17 @@ impl Ready {
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {
-                        return "There is no project in your teams. Only the owner adds one."
-                            .into();
+                        return "Your teams have no projects. Only the owner can add one.".into();
                     }
                     format!(
-                        "{}\n\nTo put an issue into one: non edit ID --project NUMBER",
+                        "{}\n\nAssign an issue to a project with non edit ID --project NUMBER",
                         show.projects(&projects)
                     )
                 })
             }
             Command::Mine => self.look(command, Op::Mine, |show, issues: Vec<IssueView>| {
                 if issues.is_empty() {
-                    return "You have claimed nothing and own nothing. What you could do now: \
-                            non next"
-                        .into();
+                    return "You have no claims or assigned issues. Find work with non next".into();
                 }
                 show.list(&issues)
             }),
@@ -693,8 +689,7 @@ impl Ready {
                 };
                 self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>, _| {
                     if hits.is_empty() {
-                        return "Nothing was found. Every word has to be there, so try fewer, or \
-                                other ones."
+                        return "No matches. All words must match. Try fewer or different words."
                             .into();
                     }
                     show.hits(&hits)
@@ -724,8 +719,8 @@ impl Ready {
                 };
                 self.change(command, op, |_, (): ()| {
                     format!(
-                        "You let go of {id}, and others can take it. What you wrote on it stays \
-                         there. What you could do now: non next"
+                        "You released {id}. Others can claim it now. Your notes stay on the issue. \
+                         Find work with non next"
                     )
                 })
             }
@@ -736,7 +731,7 @@ impl Ready {
                     body: text.join(" "),
                 };
                 self.change(command, op, |_, _: i64| {
-                    format!("Your comment is on {id}. Everything on it: non comments {id}")
+                    format!("Comment added to {id}. Read all comments with non comments {id}")
                 })
             }
             Command::Resolve { id, text } => {
@@ -746,8 +741,8 @@ impl Ready {
                 };
                 self.change(command, op, |_, (): ()| {
                     format!(
-                        "It is written down on {id} how it was resolved. The issue is still open, \
-                         and yours if you had it. When the work is finished: non done {id} TEXT"
+                        "Resolution recorded on {id}. The issue stays open. Any claim you held \
+                         still applies. When the work is finished: non done {id} TEXT"
                     )
                 })
             }
@@ -766,12 +761,12 @@ impl Ready {
                 };
                 self.change(command, op, |_, _: Vec<i64>| {
                     if *clear {
-                        return format!("{id} isn't marked as stuck any more.");
+                        return format!("{id} is no longer marked as stuck.");
                     }
                     format!(
-                        "{id} is marked as stuck, with your reason. If you had it, you still do. \
-                         If only the owner can help: non ask {id} QUESTION. When it goes on: \
-                         non stuck {id} --clear"
+                        "{id} is marked as stuck with your reason. Any claim you held still applies. \
+                         If only the owner can help: non ask {id} QUESTION. When work resumes: non \
+                         stuck {id} --clear"
                     )
                 })
             }
@@ -887,10 +882,10 @@ impl Ready {
                 });
                 self.change(command, op, |_, number: i64| {
                     format!(
-                        "Question {number} waits for the owner. Don't wait for it: go on with \
-                         what you can do. If you have {id} and claim something else meanwhile, \
-                         you let go of {id}. Once there is an answer, the end of whatever \
-                         `non` says will tell you.\nIf the owner answers you in chat: non ask \
+                        "Question {number} is waiting for the owner. Keep working where you can. \
+                         Claiming another issue while you wait releases your claim on {id}, if \
+                         any. When the owner answers, `non` adds a notice at the end of its \
+                         output.\nIf the owner answers you in chat: non ask \
                          answered {number} ANSWER"
                     )
                 })
@@ -914,8 +909,8 @@ impl Ready {
                 };
                 self.change(command, op, |_, number: i64| {
                     format!(
-                        "It is kept as fact {number}. Others find it with non search, and in the \
-                         briefs of issues that it fits."
+                        "Saved as fact {number}. Others can find it with non search and in \
+                         relevant issue briefs."
                     )
                 })
             }
@@ -935,7 +930,7 @@ impl Ready {
             format!(
                 "You're on shift as \"{name}\", here:\n{here}\nUse `non` in this folder or one \
                  below it. A git worktree or another repository in here is a place of its own: if \
-                 you work in one, sign on there. What you could do now: non next"
+                 you work in one, sign on there. Find work with non next"
             )
         })
     }
@@ -1013,7 +1008,7 @@ impl Ready {
             }
             if issues.is_empty() {
                 return Err(Failed::new(
-                    "There are no unticked lines. Give a list with at least one issue to file.",
+                    "All lines are checked. Include at least one unchecked issue to file.",
                 ));
             }
             let op = Op::CreateMany {
@@ -1055,11 +1050,11 @@ impl Ready {
         };
         self.change(command, op, |_, id: String| {
             if blocked_by.is_empty() {
-                return format!(
-                    "{id}\nIt is filed, and nobody has it yet. To take it: non claim {id}"
-                );
+                return format!("{id}\nIssue filed and unclaimed. Claim it with non claim {id}");
             }
-            format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
+            format!(
+                "{id}\nIssue filed. Once the blocking work is done, claim it with non claim {id}"
+            )
         })
     }
 
@@ -1099,9 +1094,7 @@ impl Ready {
         let name = match name.map(Into::into).or_else(own) {
             Some(name) => name.into_owned(),
             None => {
-                return Err(Failed::new(
-                    "That path doesn't end with the name of a file. Give one that does.",
-                ));
+                return Err(Failed::new("Include the filename at the end of the path."));
             }
         };
         let sent = self.client.send_file(&self.place, &file, WAIT);
@@ -1117,14 +1110,13 @@ impl Ready {
         self.change(command, op, |_, attached: Attached| {
             let Attached { id: number, .. } = attached;
             let what = match attached.version {
-                1 => format!("The file is on {id} now, as file number {number}."),
+                1 => format!("Attached file number {number} to {id}."),
                 version => format!(
-                    "The file is on {id} now, as version {version} of file number {number}, which \
-                     had this name before."
+                    "Attached version {version} of file number {number} to {id} using the same filename."
                 ),
             };
             format!(
-                "{what} It is called:\n{}\nTo show with it that the work does what it should: \
+                "{what} It is called:\n{}\nTo use it as proof: \
                  non prove {id} TEXT --file {number}",
                 quoted_from(&attached.name, attached.outside)
             )
@@ -1244,7 +1236,7 @@ impl Ready {
             }
         }
         for id in left {
-            let why = Failed::new("This one wasn't tried, because Nonlinear went away before.");
+            let why = Failed::new("This request wasn't attempted because Nonlinear disconnected.");
             results.push(json!({ "id": id, "error": why.json() }));
             untried.push(id);
             failures = true;

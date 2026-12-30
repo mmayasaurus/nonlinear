@@ -26,14 +26,13 @@ pub fn at_login(app: &AppHandle, on: Option<bool>) -> Result<bool, String> {
     Ok(env::home_dir().is_some_and(|home| names(&home.join(FILE), &me)))
 }
 
-const PASSING: &str = "Nonlinear runs from a place that the Mac made for this one time, so it \
-                       couldn't be started from there later. Quit Nonlinear, move it into your \
-                       Applications folder, and open it from there.";
+const PASSING: &str = "Nonlinear can’t open at login from a temporary location. Quit Nonlinear, \
+                       move it to your Applications folder and reopen it there.";
 
 fn refused(error: &dyn std::fmt::Display) -> String {
     format!(
-        "The Mac didn't take that, so nothing was changed. You can do it by hand in System \
-         Settings, under General, Login Items. Details: {error}"
+        "Your Mac couldn’t change this setting. Nothing changed. Open System Settings and choose \
+         General > Login Items to change it manually. Details: {error}"
     )
 }
 

@@ -2151,7 +2151,7 @@ fn a_trashed_label_and_project_are_tried_again_after_put_back() {
         assert!(
             r.warnings
                 .iter()
-                .any(|w| w.contains(kind) && w.contains("trash")),
+                .any(|w| w.contains(kind) && w.contains("Trash")),
             "{r:?}"
         );
     }
@@ -2203,7 +2203,7 @@ fn a_trashed_endpoint_waits_for_both_ties() {
     trash(&b, TrashKind::Issue, "TST-8");
     let r = s.import(&owner_ctx(), ties()).unwrap();
     assert_eq!((r.changed, r.warnings.len()), (0, 2), "{r:?}");
-    assert!(r.warnings.iter().all(|w| w.contains("trash")));
+    assert!(r.warnings.iter().all(|w| w.contains("Trash")));
     common::bin::put_back(&b, TrashKind::Issue, "TST-8");
     assert_eq!(s.import(&owner_ctx(), ties()).unwrap().changed, 2);
     assert_eq!(s.view_issue(ID).unwrap().parent.as_deref(), Some("TST-8"));
@@ -2646,7 +2646,7 @@ fn a_trashed_file_waits_for_put_back() {
     d.files[0].name = "new".into();
     let r = s.import(&owner_ctx(), d.clone()).unwrap();
     assert_eq!(r.changed, 0);
-    assert!(r.warnings.iter().any(|w| w.contains("trash")));
+    assert!(r.warnings.iter().any(|w| w.contains("Trash")));
     common::bin::put_back(&b, TrashKind::File, id);
     assert_eq!(s.view_issue(ID).unwrap().attachments[0].name, "file");
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);
@@ -3223,7 +3223,7 @@ fn a_handover_invalidates_the_old_trash_list() {
         empty(&b, &[(TrashKind::Team, &leaves)]);
         let time = newest_event(&b);
         let why = s.empty_trash(&owner_ctx(), &old).unwrap_err().to_string();
-        assert!(why.contains("Look at the trash again"), "{why}");
+        assert!(why.contains("Review Trash again"), "{why}");
         assert_eq!(why.matches(stays).count(), 1, "{why}");
         assert_eq!(newest_event(&b), time);
         let now = &s.trashed().unwrap().items[0];
@@ -3286,7 +3286,7 @@ fn a_shared_project_missing_from_the_list_stops_emptying() {
     assert!(
         why.contains("project number 1")
             && !why.contains("Shared")
-            && why.contains("Look at the trash again"),
+            && why.contains("Review Trash again"),
         "{why}"
     );
     assert_eq!(before, newest_event(&b));
@@ -3548,7 +3548,7 @@ fn emptying_a_waiting_reference_does_not_change_the_copy() {
                 trash(&b, kind, id);
                 let first = s.import(&owner_ctx(), d.clone()).unwrap();
                 assert!(
-                    first.warnings.iter().any(|w| w.contains("trash")),
+                    first.warnings.iter().any(|w| w.contains("Trash")),
                     "{first:?}"
                 );
                 if edited {
@@ -3803,7 +3803,7 @@ fn joining_into_an_imported_label_marks_both_history_lines() {
         .filter(|l| matches!(l.what.as_str(), "label.join" | "label.unjoin"))
         .collect();
     assert_eq!(lines.len(), 2);
-    assert!(!why.contains("Small") && why.contains("trash"), "{why}");
+    assert!(!why.contains("Small") && why.contains("Trash"), "{why}");
     assert!(lines.iter().all(|l| l.outside), "{lines:?}");
     assert!(!undone.message.contains("Small"), "{undone:?}");
 }
@@ -4305,7 +4305,7 @@ fn a_changed_issue_waits_in_the_trash_until_put_back() {
     d.issues[0].title = "Changed".into();
     let r = s.import(&owner_ctx(), d.clone()).unwrap();
     assert_eq!(r.changed, 0);
-    assert!(r.warnings.iter().any(|w| w.contains("trash")), "{r:?}");
+    assert!(r.warnings.iter().any(|w| w.contains("Trash")), "{r:?}");
     common::bin::put_back(&b, TrashKind::Issue, ID);
     assert_eq!(s.view_issue(ID).unwrap().title, "Vanishingtitle");
     assert_eq!(s.import(&owner_ctx(), d).unwrap().changed, 1);

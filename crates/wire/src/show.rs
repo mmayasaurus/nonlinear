@@ -178,14 +178,14 @@ impl Show {
             let issue = &item.issue;
             let why = match item.why {
                 NextKind::Answered => format!(
-                    " A question{} on it was answered since. To read the answer: non view {}",
+                    " A question{} was answered. Read the answer with non view {}",
                     item.asked_by
                         .as_ref()
                         .map(|name| format!(" {} asked", self.who(name)))
                         .unwrap_or_default(),
                     issue.id
                 ),
-                NextKind::Check => " Somebody finished it. Claiming it means checking it.".into(),
+                NextKind::Check => " Work is finished. A claim now reserves the review.".into(),
                 NextKind::Work => String::new(),
             };
             let mut lines = vec![
@@ -197,7 +197,7 @@ impl Show {
             }
             for overlap in &item.overlaps {
                 let label = format!(
-                    "{} is being worked on at the moment, and it changes the same files",
+                    "{} is in progress and affects the same files",
                     overlap.issue
                 );
                 lines.push(field(&label, &overlap.files.join("\n"), overlap.outside));
@@ -249,25 +249,25 @@ impl Show {
         match &issue.claim {
             Some(claim) => line.push_str(&format!(" {}", self.claim(claim))),
             None if finished => {}
-            None => line.push_str(" Nobody has it."),
+            None => line.push_str(" Unclaimed."),
         }
         if issue.claim.is_none() && issue.owners.iter().any(|owner| self.is_me(owner)) {
             line.push_str(" You own it.");
         }
         if !issue.blocked_by.is_empty() && !finished {
             line.push_str(&format!(
-                " It is blocked until this is finished: {}.",
+                " Blocked until all listed issues are finished: {}.",
                 issue.blocked_by.join(", ")
             ));
         }
         if issue.waiting {
-            line.push_str(" It waits for the owner's answer to a question.");
+            line.push_str(" Waiting for the owner to answer a question.");
         }
         if issue.stuck.is_some() {
             line.push_str(" It is stuck.");
         }
         if issue.needs_owner {
-            line.push_str(" It is in review and needs somebody to look after it.");
+            line.push_str(" This issue is in review and has no active claim.");
         }
         if issue.status_outside {
             line.push('\n');
@@ -280,15 +280,26 @@ impl Show {
         let (since, heard) = (self.at(claim.since), self.at(claim.last_heard));
         let check = claim.kind == "check";
         let mut line = if self.is_me(&claim.crew) {
-            let what = if check { "have it to check" } else { "have it" };
-            format!("You {what}, since {since}.")
+            let what = if check {
+                "held the review claim"
+            } else {
+                "held the claim"
+            };
+            format!("You've {what} since {since}.")
         } else {
-            let what = if check { "is checking it" } else { "has it" };
+            let what = if check {
+                "held the review claim"
+            } else {
+                "held the claim"
+            };
             let who = self.who(&claim.crew);
-            format!("{who} {what}, since {since}, last heard from {heard}.")
+            format!("{who} has {what} since {since}. Last heard from {heard}.")
         };
         if claim.running_quiet {
-            line.push_str(" Its program runs, but nothing else has moved for a long time.");
+            line.push_str(
+                " The program is running, but there's been no other activity for a long \
+                           time.",
+            );
         }
         line
     }
@@ -404,7 +415,7 @@ impl Show {
         // An edit of the two has to say it. Whoever pastes a copy somewhere edits nothing.
         if !self.pasted {
             lines.push(format!(
-                "The number of its title and description: {}",
+                "Title and description number: {}",
                 number_of(&issue.title, &issue.description)
             ));
         }
@@ -457,7 +468,7 @@ impl Show {
         let who = issue.who_checks().map(|who| format!(" {who}"));
         let who = who.unwrap_or_default();
         if issue.done_means.is_empty() {
-            return format!("## Done means\nNo lines are written.{who}");
+            return format!("## Done means\nNo requirements listed.{who}");
         }
         let met = issue
             .done_means
@@ -489,7 +500,7 @@ impl Show {
             lines.push(field(&label, &line.text, issue.outside));
             if let Some(proof) = &line.proof {
                 let by = line.by.as_deref().unwrap_or("owner");
-                lines.push(self.said("What shows it", proof, false, by));
+                lines.push(self.said("Proof", proof, false, by));
             }
             if let Some(file) = &line.attachment {
                 lines.push(self.shown_file(file));
@@ -578,7 +589,7 @@ impl Show {
                 self.by(crew, ask.asked_at)
             ),
             None => format!(
-                "Notice {} from Nonlinear itself to the owner, {}",
+                "Notice {} from Nonlinear to the owner, {}",
                 ask.id,
                 self.at(ask.asked_at)
             ),
@@ -611,10 +622,9 @@ impl Show {
                 let by = ask.reported_by.as_deref().unwrap_or("owner");
                 lines.push(self.said(&label, answer, false, by));
             }
-            _ if ask.reopened_at.is_some() => lines.push(
-                "It is open again: the owner says that the answer it had isn't what they said."
-                    .into(),
-            ),
+            _ if ask.reopened_at.is_some() => {
+                lines.push("Question reopened. The owner disputed the reported answer.".into())
+            }
             _ => {}
         }
         lines.join("\n")
@@ -623,7 +633,7 @@ impl Show {
     fn handoff(&self, handoff: &Handoff, outside: bool) -> String {
         let mut line = format!("Left {}.", self.by(&handoff.by, handoff.at));
         if handoff.automatic {
-            line.push_str(" Nonlinear wrote it when the claim ended.");
+            line.push_str(" Nonlinear wrote this when the claim ended.");
         }
         let mut lines = vec![line];
         // Once for all of it.

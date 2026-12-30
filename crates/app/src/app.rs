@@ -65,7 +65,7 @@ const INBOX: &str = "/inbox";
 const AN_ISSUE: &str = "/issue/";
 
 /// What a notice of a copy for tests says of itself.
-const A_COPY: &str = "A copy for tests";
+const A_COPY: &str = "Test copy";
 
 /// What of a window's place is remembered. Not whether it was in sight: it was hidden with the
 /// red button, and has to come back all the same.
@@ -446,7 +446,7 @@ impl Nonlinear {
                 let what_now = reasons::after_failed_exchange(running);
                 me.log.line("didn't go back to the backup");
                 me.say(
-                    "Nonlinear didn’t go back to the backup",
+                    "Nonlinear couldn’t restore the backup",
                     format!("{why}\n\n{what_now}"),
                 );
             }
@@ -881,7 +881,7 @@ impl Nonlinear {
             Now::Running(running) => self.page(running, address),
             _ => None,
         };
-        let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
+        let shows = shows.ok_or("That page isn’t part of Nonlinear. No window opened.")?;
         let there = self.app.webview_windows();
         if let Shows::Page { ours, url, .. } = &shows
             && let Some(window) = there.values().find(|one| {
@@ -955,7 +955,7 @@ impl Nonlinear {
             Ok(silent) => silent,
             Err(why) => {
                 ready.give_up();
-                self.say("Nonlinear didn’t go back to the backup", why);
+                self.say("Nonlinear couldn’t restore the backup", why);
                 return;
             }
         };
@@ -981,7 +981,7 @@ impl Nonlinear {
         let (Some(held), Ok(given)) = (held, &self.given) else {
             ready.give_up();
             return Err(format!(
-                "Nonlinear didn’t stop in time, so it couldn’t go back to the backup. \
+                "Nonlinear didn’t stop in time to restore the backup. \
                  {unchanged} Try again."
             ));
         };
@@ -1051,8 +1051,8 @@ impl Nonlinear {
             thread::spawn(move || {
                 me.say(
                     "Licenses",
-                    "This is a build for tests, and the licenses of what is inside aren't in it. \
-                     scripts/build-app.sh makes one that has them.",
+                    "This test build doesn’t include licenses. Run scripts/build-app.sh to build \
+                     the app with licenses.",
                 );
             });
             return;
@@ -1480,8 +1480,7 @@ impl Nonlinear {
         let told = match (self.is_everyday(), env::home_dir(), link::program()) {
             (true, Some(user), Some(non)) => match link::look(&user, &non) {
                 Link::There => Some(format!(
-                    "The link at {} is there, and it leads to this Nonlinear. There is nothing to \
-                     do.",
+                    "The link at {} already points to this copy of Nonlinear. There’s nothing to do.",
                     link::SHOWN
                 )),
                 _ => {
@@ -1490,14 +1489,13 @@ impl Nonlinear {
                 }
             },
             (false, ..) => Some(
-                "This is a copy for tests. Only the Nonlinear that you use every day puts a link \
-                 for your agents there."
+                "This is a test copy. Only the app you use every day can link non for your agents."
                     .into(),
             ),
             _ => None,
         };
         if let Some(text) = told {
-            self.say("Let your agents find Nonlinear", text);
+            self.say("Link non", text);
         }
     }
 
@@ -1604,7 +1602,7 @@ impl Front for Windows {
         // says that it is there.
         begun.map(drop).map_err(|error| {
             format!(
-                "Nonlinear couldn't begin to go back, and nothing was changed. Details: {error}"
+                "Nonlinear couldn’t start restoring the backup. Nothing changed. Details: {error}"
             )
         })
     }

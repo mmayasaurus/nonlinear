@@ -97,7 +97,7 @@ fn a_lock_in_two_folders_is_said_in_words_and_nobody_is_asked() {
     let Err(NoServer::Unclear(why)) = ServerFile::find(dir.path(), never) else {
         panic!("nobody can tell which folder is meant");
     };
-    assert!(why.contains("is in another folder too"), "{why}");
+    assert!(why.contains("is shared by multiple folders"), "{why}");
 }
 
 #[test]

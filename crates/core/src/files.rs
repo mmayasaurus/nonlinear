@@ -302,12 +302,12 @@ impl Store {
             find_issue(conn, &issue)?;
             if removed {
                 return Err(CoreError::NotFound(format!(
-                    "File number {id} was removed for good."
+                    "File number {id} was permanently removed."
                 )));
             }
             if trashed {
                 return Err(CoreError::NotFound(format!(
-                    "File number {id} is in the trash."
+                    "File number {id} is in Trash."
                 )));
             }
             let newest: Option<u32> = conn.query_row(
@@ -1422,7 +1422,7 @@ fn copy_and_hash(
             Err(error) if error.kind() == ErrorKind::Interrupted => continue,
             Err(_) => {
                 return Err(CoreError::Invalid(
-                    "The file couldn't be read to its end, so nothing was saved. Try again.".into(),
+                    "Couldn't read the entire file. Nothing was saved. Try again.".into(),
                 ));
             }
         };
@@ -1734,7 +1734,7 @@ pub(crate) fn file_name(given: &str) -> Result<String, CoreError> {
         return refuse("A file needs a name, and \".\" and \"..\" aren't names.");
     }
     if name.len() > NAME_LIMIT {
-        return refuse("A file name can be 255 bytes at most. Give the file a shorter one.");
+        return refuse("Choose a shorter filename. The limit is 255 bytes.");
     }
     one_line(&name, "A file name")?;
     if name.chars().any(is_hidden) {
@@ -1771,11 +1771,11 @@ fn by_number(tx: &Tx, issue: &Found, file: i64) -> Result<Under, CoreError> {
     Err(CoreError::NotFound(match found {
         Some((name, false, false)) => return Ok(Under::File(file, name)),
         Some((_, _, true)) => {
-            format!("File number {file} was removed for good, so it got no new version.")
+            format!("File {file} was permanently removed. No new version was added.")
         }
-        Some(_) => format!(
-            "File number {file} is in the trash, so it got no new version. Put it back first."
-        ),
+        Some(_) => {
+            format!("File {file} is in Trash. No new version was added. Restore the file first.")
+        }
         None => format!("There is no file number {file} on {}.", issue.name),
     }))
 }

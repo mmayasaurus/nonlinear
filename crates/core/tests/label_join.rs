@@ -284,7 +284,7 @@ fn the_name_of_the_label_that_went_is_found_no_more() {
     );
     assert_eq!(
         invalid(by_number),
-        "The label \"Old\" is in the trash. Put it back first."
+        "The label \"Old\" is in Trash. Restore it first."
     );
     // Whoever writes that name gets a new label, not the one that went.
     let by_name = json!({ "add": ["Old"], "remove": [] });
@@ -320,7 +320,7 @@ fn one_undo_gives_back_exactly_what_was_and_one_more_joins_them_again() {
     assert_eq!(names(b), ["New", "Other"]);
     assert_eq!(
         again.message,
-        "\"Old\" is joined into \"New\" again. The label \"Old\" is in the trash again."
+        "\"Old\" is merged into \"New\" again. The label \"Old\" is in Trash again."
     );
     // And so on.
     undo(b, again.events[0]).unwrap();
@@ -368,8 +368,8 @@ fn joining_again_takes_along_what_got_the_first_label_since() {
     let again = undo_anyway(b, apart.events[0]).unwrap();
     assert_eq!(
         again.message,
-        "\"Old\" is joined into \"New\" again. TST-4, TST-6, TST-7 got \"Old\" since then, and \
-         have \"New\" instead. The label \"Old\" is in the trash again."
+        "\"Old\" is merged into \"New\" again. TST-4, TST-6, TST-7 got \"Old\" since then, and \
+         have \"New\" instead. The label \"Old\" is in Trash again."
     );
     // The old one has nothing on it, as after any join.
     assert_eq!(rows_with(b, old), 0);
@@ -437,8 +437,8 @@ fn where_the_other_label_allows_no_second_one_of_its_group_the_owner_is_asked_fi
     let refused = join(&b, old, big);
     assert_eq!(
         refused.as_ref().unwrap_err().to_string(),
-        "2 issues have several labels of that group, and would keep only the one that was put \
-         on last. So nothing was saved yet. Say that you know it, then try again."
+        "2 issues have multiple labels in this group. Only the last label added would be kept. \
+         Nothing was saved. Confirm this change and try again."
     );
     let (what, field, now) = changed(refused);
     assert_eq!(
@@ -621,24 +621,20 @@ fn what_cant_be_joined_is_refused_and_says_why() {
     let own_look = *row(&b, &id).labels.iter().max().unwrap();
     let at = newest_event(&b);
     let own = "The label \"I want to see it\" means that you check the work in person, so it \
-               can't be joined with another one.";
+               can't be merged with another one.";
     for (from, into, why) in [
-        (
-            old,
-            old,
-            "A label can't be joined with itself. Name two labels.",
-        ),
+        (old, old, "Choose two different labels to merge."),
         (old, 999, "There is no label number 999."),
         (999, new, "There is no label number 999."),
-        (gone, new, "The label \"Gone\" is in the trash."),
-        (old, gone, "The label \"Gone\" is in the trash."),
+        (gone, new, "The label \"Gone\" is in Trash."),
+        (old, gone, "The label \"Gone\" is in Trash."),
         (own_look, new, own),
         (old, own_look, own),
         (
             old,
             theirs,
-            "\"Old\" and \"Theirs\" are labels of two teams, so no issue can have both. Nothing \
-             was joined.",
+            "\"Old\" and \"Theirs\" are labels of two teams, so no issue can have both. No labels \
+             were merged.",
         ),
         (
             everywhere,
@@ -680,8 +676,7 @@ fn only_the_owner_joins_labels() {
         };
         assert_eq!(
             why,
-            "Only the owner joins labels. Leave a comment on an issue if two of them mean the \
-             same."
+            "Only the owner can merge labels. Leave a comment if two labels mean the same thing."
         );
     }
     assert_eq!((w.all(), newest_event(b)), (before, at));
@@ -731,7 +726,7 @@ fn the_same_request_once_more_joins_nothing_again() {
     // Another request finds the label in the trash.
     assert_eq!(
         join(b, w.old, w.new).unwrap_err().to_string(),
-        "The label \"Old\" is in the trash."
+        "The label \"Old\" is in Trash."
     );
 }
 
@@ -789,9 +784,7 @@ fn the_way_back_for_something_in_the_trash_goes_by_the_groups_rules_too() {
     );
     assert_eq!(
         asked.also.as_deref(),
-        Some(
-            "TST-1 is in the trash. It would lose another label, because a group allows only one."
-        )
+        Some("TST-1 is in Trash. It would lose another label, because a group allows only one.")
     );
     assert_eq!(worn(&b, &id), set_of(&[new, small]));
     assert_eq!(newest_event(&b), at);
@@ -843,7 +836,7 @@ fn a_join_isnt_taken_back_while_its_second_label_is_joined_on() {
     let joined = (all(), newest_event(&b));
     assert_eq!(
         invalid(undo(&b, one[0])),
-        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+        "The label \"B\" was merged into \"C\" since then. Undo that merge first, then this one."
     );
     assert_eq!((all(), newest_event(&b)), joined);
     // In the right order all is as it was.
@@ -863,7 +856,7 @@ fn a_join_isnt_taken_back_while_its_second_label_is_in_the_trash() {
     let there = (worn(&b, &id), newest_event(&b));
     assert_eq!(
         invalid(undo(&b, events[0])),
-        "The label \"New\" is in the trash. Put it back first, then take this back."
+        "The label \"New\" is in Trash. Restore it first, then undo this change."
     );
     assert_eq!((worn(&b, &id), newest_event(&b)), there);
     put_back(&b, TrashKind::Label, new);
@@ -874,7 +867,7 @@ fn a_join_isnt_taken_back_while_its_second_label_is_in_the_trash() {
     let there = (worn(&b, &id), newest_event(&b));
     let again = undo(&b, apart.events[0]).unwrap_err();
     assert!(matches!(again, CoreError::NotFound(_)), "{again:?}");
-    assert_eq!(again.to_string(), "The label \"New\" is in the trash.");
+    assert_eq!(again.to_string(), "The label \"New\" is in Trash.");
     assert_eq!((worn(&b, &id), newest_event(&b)), there);
 }
 
@@ -1012,7 +1005,7 @@ fn only_the_latest_join_offers_to_take_back_the_issues_it_changed() {
     for line in all.iter().filter(|line| line.step == Some(first)) {
         assert_eq!(
             line.why_not.as_deref(),
-            Some("Use the newest entry for this join."),
+            Some("Use the newest entry for this merge."),
             "{line:?}"
         );
     }
@@ -1152,11 +1145,12 @@ fn putting_a_label_back_by_hand_doesnt_take_back_its_join() {
     put_back(&b, TrashKind::Label, middle);
     assert_eq!(
         invalid(undo(&b, first)),
-        "The label \"B\" was joined into \"C\" since then. Put \"B\" in the trash again, then take that join back first."
+        "The label \"B\" was merged into \"C\" since then. Move \"B\" to Trash again, then undo \
+         that merge first."
     );
     assert_eq!(
         invalid(undo(&b, second)),
-        "Put the label \"B\" in the trash again, then take this join back."
+        "Move the label \"B\" to Trash again, then undo this merge."
     );
     assert_eq!(worn(&b, &id), set_of(&[c]));
     trash(&b, TrashKind::Label, middle);
@@ -1182,7 +1176,8 @@ fn joins_replayed_in_order_still_go_back_in_reverse_order() {
     let at = newest_event(&b);
     assert_eq!(
         invalid(undo(&b, first_again)),
-        "The label \"Size › small\" was joined into \"Everywhere\" since then. Take that back first, then this."
+        "The label \"Size › small\" was merged into \"Everywhere\" since then. Undo that merge \
+         first, then this one."
     );
     assert_eq!(
         (worn(&b, &id), newest_event(&b)),
@@ -1227,7 +1222,8 @@ fn the_last_join_into_the_same_label_goes_back_first() {
     let id = issue(&b, "One", &[a, c]);
     let first = join(&b, a, into).unwrap()[0];
     let second = join(&b, c, into).unwrap()[0];
-    let why = "The label \"C\" was joined into \"B\" since then. Take that back first, then this.";
+    let why =
+        "The label \"C\" was merged into \"B\" since then. Undo that merge first, then this one.";
     assert_eq!(invalid(undo(&b, first)), why);
     assert_eq!(worn(&b, &id), set_of(&[into]));
     let back = undo(&b, second).unwrap().events[0];
@@ -1276,10 +1272,10 @@ fn emptying_the_trash_doesnt_undo_a_later_join() {
     let second = join(&b, c, into).unwrap()[0];
     empty(&b, &[(TrashKind::Label, &c)]);
     let at = newest_event(&b);
-    assert!(invalid(undo(&b, second)).contains("removed for good"));
+    assert!(invalid(undo(&b, second)).contains("permanently removed"));
     assert_eq!(
         invalid(undo(&b, first)),
-        "A later join used a label that was removed for good. Neither join can be taken back."
+        "A later merge used a permanently removed label. Neither merge can be undone."
     );
     assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[into]), at));
 }
@@ -1298,7 +1294,7 @@ fn the_history_keeps_both_sides_of_a_join_and_its_undo_after_emptying() {
         let line = lines.iter().find(|line| line.what == kind).unwrap();
         assert_eq!(
             line.before.as_deref(),
-            Some("a label that was removed for good")
+            Some("a label that was permanently removed")
         );
         assert_eq!(line.after.as_deref(), Some("B"));
         assert!(!line.can_undo);
@@ -1315,13 +1311,13 @@ fn a_join_into_a_label_removed_for_good_cant_go_back() {
     empty(&b, &[(TrashKind::Label, &c)]);
     assert_eq!(
         invalid(undo(&b, second)),
-        "The second label was removed for good. This join can't be taken back."
+        "The second label was permanently removed. This merge can't be undone."
     );
-    assert!(invalid(undo(&b, first)).contains("removed for good"));
+    assert!(invalid(undo(&b, first)).contains("permanently removed"));
     let lines = lines_after(&b, second - 1);
     assert_eq!(
         lines[0].after.as_deref(),
-        Some("a label that was removed for good")
+        Some("a label that was permanently removed")
     );
 }
 
@@ -1341,7 +1337,8 @@ fn a_later_join_that_took_off_the_second_label_goes_back_first() {
     let at = newest_event(&b);
     assert_eq!(
         invalid(undo(&b, first)),
-        "The label \"X\" was joined into \"Size › Small\" since then. Take that back first, then this."
+        "The label \"X\" was merged into \"Size › Small\" since then. Undo that merge first, then \
+         this one."
     );
     assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[small]), at));
     undo(&b, second).unwrap();
@@ -1363,7 +1360,8 @@ fn a_repeated_join_that_took_off_a_newer_joins_label_goes_back_first() {
     let at = newest_event(&b);
     assert_eq!(
         invalid(undo(&b, second)),
-        "The label \"A\" was joined into \"Size › Big\" since then. Take that back first, then this."
+        "The label \"A\" was merged into \"Size › Big\" since then. Undo that merge first, then \
+         this one."
     );
     assert_eq!((worn(&b, &id), newest_event(&b)), (set_of(&[big]), at));
     undo(&b, first).unwrap();
@@ -1561,7 +1559,8 @@ fn a_join_isnt_done_again_while_another_one_has_taken_its_label() {
         assert_eq!(
             invalid(undo(&b, first_back)),
             format!(
-                "The label \"{name}\" was joined into \"C\" since then. Take that back first, then this."
+                "The label \"{name}\" was merged into \"C\" since then. Undo that merge first, \
+                 then this one."
             )
         );
         assert_eq!((worn(&b, &id), newest_event(&b)), there);
@@ -1576,7 +1575,7 @@ fn a_join_isnt_done_again_while_another_one_has_taken_its_label() {
             // "A" is joined into "B" now, so it can't be joined into "C" too.
             assert_eq!(
                 invalid(undo(&b, other_back)),
-                "The label \"A\" was joined into \"B\" since then. Take that back first, then this."
+                "The label \"A\" was merged into \"B\" since then. Undo that merge first, then this one."
             );
             back(&b, first);
             back(&b, other_back);
@@ -1599,7 +1598,7 @@ fn a_join_is_done_again_once_its_label_is_back_from_a_join_that_stays() {
     empty(&b, &[(TrashKind::Label, &c)]);
     let there = (worn(&b, &id), newest_event(&b));
     let why = undo(&b, first_back).unwrap_err();
-    assert_eq!(why.to_string(), "The label \"B\" is in the trash.");
+    assert_eq!(why.to_string(), "The label \"B\" is in Trash.");
     assert_eq!((worn(&b, &id), newest_event(&b)), there);
     put_back(&b, TrashKind::Label, into);
     back(&b, first_back);
@@ -1609,7 +1608,7 @@ fn a_join_is_done_again_once_its_label_is_back_from_a_join_that_stays() {
     trash(&b, TrashKind::Label, into);
     empty(&b, &[(TrashKind::Label, &into)]);
     let why = undo(&b, first_back).unwrap_err();
-    assert_eq!(why.to_string(), "Label number 2 was removed for good.");
+    assert_eq!(why.to_string(), "Label number 2 was permanently removed.");
 }
 
 /// While "B" and "C" are apart, "A" is joined into "B". That only puts more into "B", so "B" can
@@ -1635,7 +1634,7 @@ fn a_join_is_done_again_after_its_first_label_got_another_one() {
     // It was done last, so it goes back first. What each refusal says works.
     assert_eq!(
         invalid(undo(&b, first)),
-        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+        "The label \"B\" was merged into \"C\" since then. Undo that merge first, then this one."
     );
     let later_back = back(&b, later);
     let first_back = back(&b, first);
@@ -1644,7 +1643,7 @@ fn a_join_is_done_again_after_its_first_label_got_another_one() {
     back(&b, later_back);
     assert_eq!(
         invalid(undo(&b, first_back)),
-        "The label \"B\" was joined into \"C\" since then. Take that back first, then this."
+        "The label \"B\" was merged into \"C\" since then. Undo that merge first, then this one."
     );
     let later_back = back(&b, later);
     back(&b, first_back);
@@ -1669,7 +1668,7 @@ fn a_join_is_done_again_once_its_taken_label_is_back_by_hand() {
         back(&b, older_back);
         assert_eq!(
             invalid(undo(&b, newer_back)),
-            "The label \"A\" was joined into \"B\" since then. Take that back first, then this."
+            "The label \"A\" was merged into \"B\" since then. Undo that merge first, then this one."
         );
         put_back(&b, TrashKind::Label, a);
         back(&b, newer_back);
@@ -1695,7 +1694,7 @@ fn a_join_isnt_done_again_while_the_opposite_one_holds() {
     let opposite = join(&b, other, a).unwrap()[0];
     assert_eq!(
         invalid(undo(&b, first_back)),
-        "The label \"B\" was joined into \"A\" since then. Take that back first, then this."
+        "The label \"B\" was merged into \"A\" since then. Undo that merge first, then this one."
     );
     back(&b, opposite);
     back(&b, first_back);

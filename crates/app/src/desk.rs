@@ -109,7 +109,7 @@ fn in_its_folder(to: SignInTo, words: &str, folder: &Path) -> Result<String, Str
         variable.ok_or_else(|| format!("This program has only one sign-in. {NOT_OPENED}"))?;
     let folder = folder.to_str().filter(|folder| is_readable_line(folder));
     let folder = folder.ok_or_else(|| {
-        format!("The path of the account's folder can't stand in a command. {NOT_OPENED}")
+        format!("The account folder’s path can’t be used in a command. {NOT_OPENED}")
     })?;
     let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
     let folder = for_a_shell(folder);
@@ -173,8 +173,8 @@ impl Desk for Mac {
         };
         if self.is_its_own(&to) {
             return Err(
-                "That is Nonlinear's own folder, and a file there could take the place of your \
-                 issues. So nothing was saved. Choose another folder."
+                "Saving in Nonlinear’s data folder could overwrite your issues. Nothing was saved. \
+                 Choose another folder."
                     .into(),
             );
         }
@@ -215,7 +215,10 @@ impl Desk for Mac {
 
     fn tell(&self, notice: &MacNotice) -> Result<Told, String> {
         self.notices.tell(notice).map_err(|error| {
-            format!("The Mac couldn't show a notice. Nonlinear itself has it. Details: {error}")
+            format!(
+                "Your Mac couldn’t show the notification. Open Nonlinear to read it. Details: \
+                     {error}"
+            )
         })
     }
 
@@ -233,15 +236,15 @@ impl Desk for Mac {
 
     fn mac_shows(&self) -> Result<MacShows, String> {
         self.notices.look().map_err(|error| {
-            format!("The Mac didn't say whether it shows notices. Try again. Details: {error}")
+            format!("Your Mac couldn’t check notification settings. Try again. Details: {error}")
         })
     }
 
     fn ask_for_notices(&self) -> Result<MacShows, String> {
         self.notices.ask().map_err(|error| {
             format!(
-                "The Mac couldn't ask you. Open System Settings, then Notifications, and turn \
-                 them on for Nonlinear there. Details: {error}"
+                "Your Mac couldn’t request permission. In System Settings, choose Notifications \
+                 and turn them on for Nonlinear. Details: {error}"
             )
         })
     }
@@ -287,7 +290,7 @@ impl Desk for Mac {
 
     fn non_link(&self, make: bool) -> Result<NonLink, String> {
         if !self.everyday {
-            return Err("Only the Nonlinear you use every day can check or make the link.".into());
+            return Err("Only the app you use every day can check or create the link.".into());
         }
         let (Some(user), Some(non)) = (std::env::home_dir(), link::program()) else {
             return Err(
@@ -309,8 +312,8 @@ impl Desk for Mac {
             return match on {
                 None | Some(false) => Ok(false),
                 Some(true) => Err(
-                    "This is a copy for tests, and only the Nonlinear that you use every day can \
-                     start when you log in. Nothing was changed."
+                    "This is a test copy. Only the app you use every day can open at login. \
+                     Nothing changed."
                         .into(),
                 ),
             };

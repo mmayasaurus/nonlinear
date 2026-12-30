@@ -87,7 +87,7 @@ fn the_tools_say_what_they_need() {
             "{name}"
         );
     }
-    for (name, one, other) in [("check", "pass", "fail"), ("stuck", "why", "clear")] {
+    for (name, one, other) in [("check", "Pass", "fail"), ("stuck", "why", "clear")] {
         let says = tool(name).says;
         assert!(
             says.contains(one) && says.contains(other) && says.contains(" or "),

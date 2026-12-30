@@ -678,8 +678,8 @@ pub struct Newest {
 }
 
 /// What the server says of a crash of its own. Then nobody knows what was done.
-pub const CRASHED: &str = "Something went wrong inside Nonlinear, and it carries on. Look \
-                           whether what you asked for was done before you ask again.";
+pub const CRASHED: &str = "Nonlinear encountered an error but is still running. Check whether the \
+                           request went through before trying again.";
 
 /// The answer to one that didn't.
 #[derive(Debug, Clone, Serialize, Deserialize)]
