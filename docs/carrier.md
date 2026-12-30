@@ -30,7 +30,7 @@ hand it out too. These settings also work in the Rust program.
 | `CARRIER_STRANGER_BYTES` | 4194304 | Bytes held together by connections that haven't shown a key yet. At least 16384. The first message of a home can be up to 1048576 long, so less than that keeps out homes with very many devices |
 | `CARRIER_ANSWER` | 600 | Seconds in which somebody without a key may take no byte of an answer, such as a file of the app |
 | `CARRIER_MESSAGE` | 3600 | Seconds to finish one message, even if bytes keep coming |
-| `CARRIER_SLOW` | 10 | Seconds a write may be blocked since the last byte went out |
+| `CARRIER_SLOW` | 600 | Seconds a write to a line may be blocked since the last byte went out |
 | `CARRIER_QUIET` | 90 | Seconds without a byte from the device |
 | `CARRIER_PIECE` | 614400 | Bytes per frame, including the head |
 | `CARRIER_WAITING` | 6291456 | Bytes of mail waiting in one place |
@@ -481,7 +481,9 @@ of a blocked send still ends the line. After the last receipt allow 90
 seconds again.
 
 Every incoming byte counts on both sides. A slow piece may take more than
-90 seconds. The first list still has to arrive within `CARRIER_PATIENCE`.
+90 seconds. While the other side takes it in, it may look for minutes as if it had
+stopped, for the same reason as with a file below: so a blocked write has
+`CARRIER_SLOW` seconds. Who says nothing in the meantime goes after 90. The first list still has to arrive within `CARRIER_PATIENCE`.
 After admission, give an unfinished message that long to make progress and
 at most `CARRIER_MESSAGE` in all. A ping on its own leaves no message open.
 A ping between fragments doesn't restart the hour. Keep a finite deadline

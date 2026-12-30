@@ -94,9 +94,10 @@ impl Settings {
             message: Some(std::time::Duration::from_secs(
                 nonlinear_wire::carry::MESSAGE_SECONDS,
             )),
-            slow: Some(std::time::Duration::from_secs(10)),
             // The system reports progress only in steps of hundreds of kilobytes. In between, a
-            // slow reader looks the same as one that has stopped.
+            // slow reader looks the same as one that has stopped. Whoever says nothing at all
+            // goes by `quiet`, long before that.
+            slow: Some(std::time::Duration::from_secs(600)),
             answer: Some(std::time::Duration::from_secs(600)),
             quiet: Some(std::time::Duration::from_secs(90)),
             strangers: Some(128),

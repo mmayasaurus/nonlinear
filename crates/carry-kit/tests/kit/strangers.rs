@@ -807,11 +807,12 @@ fn whoever_has_begun_a_head_stays_before_those_who_say_nothing() {
 /// minutes in between, although it never stops reading.
 #[test]
 fn a_slow_reader_has_ten_minutes_for_each_step_and_the_page_says_so() {
-    let answer = Settings::new(vec![]).answer;
-    assert_eq!(answer, Some(Duration::from_secs(600)));
+    let Settings { answer, slow, .. } = Settings::new(vec![]);
+    assert_eq!([answer, slow], [Some(Duration::from_secs(600)); 2]);
     let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/carrier.md");
     let page = std::fs::read_to_string(page).unwrap();
     assert!(page.contains("\n| `CARRIER_ANSWER` | 600 |"));
+    assert!(page.contains("\n| `CARRIER_SLOW` | 600 |"));
 }
 
 /// With a body, hyper may already hold what comes after it. Then it reads no more, and only the
