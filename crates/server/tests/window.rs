@@ -308,6 +308,14 @@ fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
         let s = Open::at(dir, "back", copy, desk.clone(), desk, |_| ());
         // One that isn't only looked into makes its keys anew.
         let key = if only_looks { key } else { s.crew_key() };
+        if !only_looks {
+            // What was open in the backup has ended there, so it is given something new.
+            assert_eq!(s.call(&key, &on).status, 200);
+            let id = s.issue("two");
+            s.store
+                .end_claim(&nonlinear_core::testing::owner_ctx(), &id, Some(1), None)
+                .unwrap();
+        }
         let answer = s.call(&key, &json!("whoami"));
         if only_looks {
             answer.refused(401);
@@ -315,7 +323,7 @@ fn what_an_agent_is_told_isnt_noted_in_a_backup_that_is_looked_into() {
             let words = answer.all();
             assert!(words.contains("The owner gave you"), "{words}");
         }
-        let noted = common::one::<i64>(&s.store, "SELECT given FROM claims");
+        let noted = common::one::<i64>(&s.store, "SELECT max(given) FROM claims");
         assert_eq!(noted, if only_looks { 0 } else { 2 }, "{copy:?}");
         s.leave();
     }
@@ -1683,4 +1691,87 @@ fn a_file_goes_in_and_out_with_the_windows_key() {
     let who = "SELECT actor FROM events ORDER BY id DESC LIMIT 1";
     assert_eq!(common::one::<String>(&s.store, who), "owner");
     assert_eq!(s.store.view_issue(&id).unwrap().attachments.len(), 1);
+}
+
+// ---- What the Mac tells the owner ----
+
+/// Each line is told once, what is over takes its notice along, and a kind that is chosen later
+/// says nothing of what was there already.
+#[test]
+fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
+    let s = open();
+    s.desk.prepare(Answers {
+        mac_shows: MacShows::Allowed,
+        ..Answers::default()
+    });
+    let key = s.crew_key();
+    let on = json!({ "sign_on": { "hooked": false, "wrapped": false, "take_over": false } });
+    assert_eq!(s.call(&key, &on).status, 200);
+    let id = s.issue("Dye the wool");
+    let ok = |op: Value| assert_eq!(s.call(&key, &op).status, 200, "{op}");
+    let told = || -> Vec<(nonlinear_wire::InboxKind, Option<String>, Option<String>)> {
+        let asked = s.desk.told().into_iter();
+        asked
+            .filter_map(|one| match one {
+                // A new folder has a notice of Nonlinear's own.
+                AskedOfMac::Tell(one) => one.issue.map(|_| (one.kind, one.by, one.title)),
+                _ => None,
+            })
+            .collect()
+    };
+    let badge = || {
+        let asked = s.desk.told().into_iter().rev();
+        asked
+            .filter_map(|one| match one {
+                AskedOfMac::Badge { waiting } => Some(waiting),
+                _ => None,
+            })
+            .next()
+    };
+    ok(json!({ "claim": { "id": id, "anyway": false, "with": [] } }));
+    ok(json!({ "stuck": { "id": id, "why": "No dye." } }));
+    until("the Mac is told that it is stuck", || told().len() == 1);
+    let by = Some("agent-a".to_owned());
+    let title = Some("Dye the wool".to_owned());
+    let stuck = (nonlinear_wire::InboxKind::Stuck, by, title);
+    assert_eq!(told(), [stuck]);
+
+    let ask = |question: &str, issue: &str| {
+        json!({ "ask": { "issue": issue, "question": question, "choices": [],
+            "pick": null, "reason": null, "meanwhile": null } })
+    };
+    ok(ask("Red or blue?", &id));
+    until("the question is on the icon", || badge() == Some(2));
+    assert_eq!(told().len(), 2, "the first one isn't told again");
+    let question = s.store.open_asks().unwrap().pop().unwrap().id;
+    let owner = nonlinear_core::testing::owner_ctx;
+    s.store.answer(&owner(), question, "Red").unwrap();
+    until("its notice goes with the answer", || badge() == Some(1));
+    let over = s.desk.told().into_iter().filter_map(|one| match one {
+        AskedOfMac::NoticesOver { lines } => Some(lines),
+        _ => None,
+    });
+    let line = s
+        .store
+        .inbox(nonlinear_wire::InboxFilter::Everything, None, 1);
+    assert_eq!(
+        over.collect::<Vec<_>>(),
+        [vec![line.unwrap().lines[0].id]],
+        "and the other one stays"
+    );
+
+    // Nobody wanted to hear until now that an issue needs somebody. The next question shows that
+    // the choice has arrived.
+    let lets_go = |id: &str| ok(json!({ "unclaim": { "id": id, "reason": null } }));
+    lets_go(&id);
+    let kind = "mac_notices.needs_somebody";
+    s.store.set_pref(&owner(), kind, json!(true)).unwrap();
+    let another = s.issue("Card the fleece");
+    ok(json!({ "claim": { "id": another, "anyway": false, "with": [] } }));
+    ok(ask("Long or short?", &another));
+    until("the next question is told", || told().len() == 3);
+    lets_go(&another);
+    until("the kind is told from now on", || told().len() == 4);
+    let last = told().pop().unwrap();
+    assert_eq!(last.2.as_deref(), Some("Card the fleece"));
 }

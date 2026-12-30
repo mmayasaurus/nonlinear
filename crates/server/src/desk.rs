@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use nonlinear_core::GoingBack;
-use nonlinear_wire::{MacShows, Ms, SignInTo};
+use nonlinear_wire::{InboxKind, MacShows, Ms, SignInTo, WorthNotice};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
@@ -147,7 +147,7 @@ pub struct MacNotice {
     /// The number of its line in the Inbox. No two notices have the same.
     pub line: i64,
     pub at: Ms,
-    pub kind: NoticeKind,
+    pub kind: InboxKind,
     /// The name of the agent who did it, if that is known.
     pub by: Option<String>,
     /// The issue, such as `ABC-12`.
@@ -156,28 +156,27 @@ pub struct MacNotice {
     pub title: Option<String>,
 }
 
-/// What a notice can be about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NoticeKind {
-    /// An agent asked the owner something.
-    Asked,
-    /// An agent passed on what the owner said in chat.
-    Reported,
-    /// An agent said why an issue is stuck.
-    Stuck,
-    /// An agent's work is finished, and only the owner can accept it.
-    NeedsYourCheck,
-    /// Whoever had an issue has it no more, and it isn't finished.
-    NeedsSomebody,
-    /// Nonlinear itself has trouble.
-    FromNonlinear,
-    /// An agent checked the work and found that it isn't done.
-    SentBack,
-    /// An agent finished an issue.
-    Finished,
-    /// A pull request was merged.
-    PullMerged,
+impl From<WorthNotice> for MacNotice {
+    fn from(worth: WorthNotice) -> MacNotice {
+        // Whoever wrote the title: the app takes out what could mislead, for every one.
+        let WorthNotice {
+            line,
+            at,
+            kind,
+            by,
+            issue,
+            title,
+            outside: _,
+        } = worth;
+        MacNotice {
+            line,
+            at,
+            kind,
+            by,
+            issue,
+            title,
+        }
+    }
 }
 
 /// What became of a notice.
@@ -276,11 +275,15 @@ impl Drop for AtIt {
 #[derive(Default)]
 pub struct StandIn {
     asked: Mutex<Vec<AskedOfMac>>,
+    /// What the server tells by itself, whatever a page does.
+    told: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
     hear: Option<Box<Hear>>,
     /// The copies of backups that it was asked to open a window for, and whose window is
     /// still there.
     copies: Mutex<Vec<Opened>>,
+    /// The lines whose notice stands there.
+    standing: Mutex<BTreeSet<i64>>,
     /// What was ready the last time it was asked to go back to a backup.
     ready: Mutex<Option<GoingBack>>,
 }
@@ -339,7 +342,6 @@ pub enum AskedOfMac {
         folder: PathBuf,
     },
     Tell(MacNotice),
-    NoticesThere,
     NoticesOver {
         lines: Vec<i64>,
     },
@@ -391,10 +393,17 @@ impl StandIn {
         *self.answers.lock().unwrap_or_else(PoisonError::into_inner) = answers;
     }
 
-    /// Everything that it was asked until now, in that order.
+    /// Everything that it was asked until now, in that order, but what is in `told`.
     pub fn asked(&self) -> Vec<AskedOfMac> {
         let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         asked.clone()
+    }
+
+    /// The notices, those that are over, and the number on the icon, in that order. The server
+    /// says those by itself.
+    pub fn told(&self) -> Vec<AskedOfMac> {
+        let told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+        told.clone()
     }
 
     /// The copies of backups that have a window, in the order in which they were opened.
@@ -419,6 +428,10 @@ impl StandIn {
         kept.take()
     }
 
+    fn standing(&self) -> MutexGuard<'_, BTreeSet<i64>> {
+        self.standing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn copies(&self) -> MutexGuard<'_, Vec<Opened>> {
         self.copies.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -427,7 +440,12 @@ impl StandIn {
         if let Some(hear) = &self.hear {
             hear(&asked);
         }
-        let mut all = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_told = matches!(
+            asked,
+            AskedOfMac::Tell(_) | AskedOfMac::NoticesOver { .. } | AskedOfMac::Badge { .. }
+        );
+        let all = if is_told { &self.told } else { &self.asked };
+        let mut all = all.lock().unwrap_or_else(PoisonError::into_inner);
         all.push(asked);
         drop(all);
         let answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
@@ -506,7 +524,10 @@ impl Desk for StandIn {
         match answers.fails {
             Some(why) => Err(why),
             None => Ok(match answers.mac_shows {
-                MacShows::Allowed => Told::Shown,
+                MacShows::Allowed => {
+                    self.standing().insert(notice.line);
+                    Told::Shown
+                }
                 MacShows::Unasked => Told::Unasked,
                 MacShows::Off => Told::Off,
                 MacShows::Unable => Told::Unable,
@@ -515,11 +536,11 @@ impl Desk for StandIn {
     }
 
     fn notices_there(&self) -> Vec<i64> {
-        self.note(AskedOfMac::NoticesThere);
-        Vec::new()
+        self.standing().iter().copied().collect()
     }
 
     fn notices_over(&self, lines: &[i64]) {
+        self.standing().retain(|line| !lines.contains(line));
         self.note(AskedOfMac::NoticesOver {
             lines: lines.into(),
         });

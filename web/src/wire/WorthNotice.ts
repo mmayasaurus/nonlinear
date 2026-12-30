@@ -8,7 +8,11 @@ export type WorthNotice = {
 /**
  * The number of its line.
  */
-line: number, at: number, kind: InboxKind, issue: string | null, 
+line: number, at: number, kind: InboxKind, 
+/**
+ * Who did it, by the name of today. Nobody if it was Nonlinear itself.
+ */
+by: string | null, issue: string | null, 
 /**
  * The issue's title.
  */

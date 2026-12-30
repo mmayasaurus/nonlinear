@@ -1,9 +1,10 @@
-use nonlinear_server::{MacNotice, NoticeKind};
+use nonlinear_server::MacNotice;
+use nonlinear_wire::InboxKind;
 use nonlinear_wire::is_readable_line;
 
 use super::{Card, clean};
 
-pub fn notice(line: i64, kind: NoticeKind) -> MacNotice {
+pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     MacNotice {
         line,
         at: 1_000 + line,
@@ -14,16 +15,16 @@ pub fn notice(line: i64, kind: NoticeKind) -> MacNotice {
     }
 }
 
-const ALL: [NoticeKind; 9] = [
-    NoticeKind::Asked,
-    NoticeKind::Reported,
-    NoticeKind::Stuck,
-    NoticeKind::NeedsYourCheck,
-    NoticeKind::NeedsSomebody,
-    NoticeKind::FromNonlinear,
-    NoticeKind::SentBack,
-    NoticeKind::Finished,
-    NoticeKind::PullMerged,
+const ALL: [InboxKind; 9] = [
+    InboxKind::Asked,
+    InboxKind::Reported,
+    InboxKind::Stuck,
+    InboxKind::NeedsYourCheck,
+    InboxKind::NeedsSomebody,
+    InboxKind::FromNonlinear,
+    InboxKind::SentBack,
+    InboxKind::Finished,
+    InboxKind::PullMerged,
 ];
 
 #[test]
@@ -31,7 +32,7 @@ fn a_notice_says_what_happened_and_the_issue() {
     let titles = ALL.map(|kind| {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
-        assert_eq!(card.address, "/issues/TST-4");
+        assert_eq!(card.address, "/issue/TST-4");
         assert_eq!(
             (&*card.name, &*card.lines),
             ("one-4-4-4037027726", &[4][..])
@@ -56,7 +57,7 @@ fn a_notice_says_what_happened_and_the_issue() {
 
 #[test]
 fn what_isnt_known_is_left_out() {
-    let mut bare = notice(4, NoticeKind::Stuck);
+    let mut bare = notice(4, InboxKind::Stuck);
     (bare.by, bare.title) = (None, None);
     let card = Card::of(std::slice::from_ref(&bare), "one", None);
     assert_eq!((&*card.title, &*card.text), ("An agent is stuck", "TST-4"));
@@ -64,7 +65,7 @@ fn what_isnt_known_is_left_out() {
     bare.by = Some(" \u{200b}".into());
     bare.title = Some("\u{202e}\n".into());
     assert_eq!(Card::of(std::slice::from_ref(&bare), "one", None), card);
-    let mut own = notice(5, NoticeKind::FromNonlinear);
+    let mut own = notice(5, InboxKind::FromNonlinear);
     (own.by, own.issue, own.title) = (None, None, None);
     let card = Card::of(&[own], "one", None);
     assert_eq!(card.text, "Open Nonlinear to see what it is.");
@@ -73,7 +74,7 @@ fn what_isnt_known_is_left_out() {
 
 #[test]
 fn several_are_a_number_and_no_titles() {
-    let of = |all: &[(i64, NoticeKind)]| {
+    let of = |all: &[(i64, InboxKind)]| {
         let all: Vec<_> = all.iter().map(|&(line, kind)| notice(line, kind)).collect();
         let card = Card::of(&all, "one", None);
         (card.title, card.text, card.address, card.lines)
@@ -81,7 +82,7 @@ fn several_are_a_number_and_no_titles() {
     let four = |title: &str, text: &str, address: &str, lines: &[i64]| {
         (title.into(), text.into(), address.into(), lines.to_vec())
     };
-    use NoticeKind::{Asked, Finished, PullMerged, Stuck};
+    use InboxKind::{Asked, Finished, PullMerged, Stuck};
     assert_eq!(
         of(&[(4, Asked), (5, Stuck), (9, Stuck)]),
         four(
@@ -114,14 +115,14 @@ fn several_are_a_number_and_no_titles() {
     // All about one issue: there it is.
     let mut same = [notice(4, Asked), notice(5, Stuck)];
     same[1].issue = same[0].issue.clone();
-    assert_eq!(Card::of(&same, "one", None).address, "/issues/TST-4");
+    assert_eq!(Card::of(&same, "one", None).address, "/issue/TST-4");
 }
 
 /// Else the second would take the place of the first, and the Mac couldn't tell them apart.
 #[test]
 fn two_that_stand_for_other_lines_have_other_names() {
     let name = |lines: [i64; 3]| {
-        let all = lines.map(|line| notice(line, NoticeKind::Asked));
+        let all = lines.map(|line| notice(line, InboxKind::Asked));
         Card::of(&all, "one", None).name
     };
     // Written out, so that it can't change unnoticed: a later start of the app has to make it again.
@@ -141,7 +142,7 @@ fn an_issue_that_is_none_leads_nowhere_else() {
         "TST-1?a",
         "TST-é",
     ] {
-        let mut one = notice(4, NoticeKind::Asked);
+        let mut one = notice(4, InboxKind::Asked);
         one.issue = Some(odd.into());
         assert_eq!(Card::of(&[one], "one", None).address, "/waiting", "{odd}");
     }
@@ -151,10 +152,10 @@ fn an_issue_that_is_none_leads_nowhere_else() {
 #[test]
 fn without_an_issue_the_kind_says_where_a_notice_leads() {
     let waits = [
-        NoticeKind::Asked,
-        NoticeKind::Reported,
-        NoticeKind::NeedsYourCheck,
-        NoticeKind::FromNonlinear,
+        InboxKind::Asked,
+        InboxKind::Reported,
+        InboxKind::NeedsYourCheck,
+        InboxKind::FromNonlinear,
     ];
     for kind in ALL {
         let mut one = notice(4, kind);
@@ -242,7 +243,7 @@ fn no_title_gets_around_that() {
 #[test]
 fn the_name_of_a_notice_doesnt_grow() {
     let all: Vec<_> = (1_000..3_000)
-        .map(|line| notice(line, NoticeKind::Asked))
+        .map(|line| notice(line, InboxKind::Asked))
         .collect();
     let card = Card::of(&all, "one", None);
     assert_eq!(card.name, "one-1000-2999-3904027875");
@@ -251,7 +252,7 @@ fn the_name_of_a_notice_doesnt_grow() {
 
 #[test]
 fn a_copy_for_tests_says_so() {
-    let one = [notice(4, NoticeKind::Asked)];
+    let one = [notice(4, InboxKind::Asked)];
     assert_eq!(Card::of(&one, "one", None).above, None);
     let above = Some("A copy for tests");
     assert_eq!(Card::of(&one, "one", above).above, above);
@@ -260,7 +261,7 @@ fn a_copy_for_tests_says_so() {
 /// The Mac shows much less of it, and whoever wrote it can write as much as they like.
 #[test]
 fn neither_a_title_nor_a_name_takes_more_than_its_place() {
-    let mut one = notice(4, NoticeKind::Stuck);
+    let mut one = notice(4, InboxKind::Stuck);
     one.title = Some("a".repeat(10_000));
     one.by = Some("b".repeat(10_000));
     let card = Card::of(&[one], "one", None);
@@ -272,15 +273,15 @@ fn neither_a_title_nor_a_name_takes_more_than_its_place() {
 #[test]
 fn several_lead_to_the_list_that_has_them() {
     for (kind, address) in [
-        (NoticeKind::Asked, "/waiting"),
-        (NoticeKind::Reported, "/waiting"),
-        (NoticeKind::NeedsYourCheck, "/waiting"),
-        (NoticeKind::FromNonlinear, "/waiting"),
-        (NoticeKind::Stuck, "/inbox"),
-        (NoticeKind::NeedsSomebody, "/inbox"),
-        (NoticeKind::SentBack, "/inbox"),
-        (NoticeKind::Finished, "/inbox"),
-        (NoticeKind::PullMerged, "/inbox"),
+        (InboxKind::Asked, "/waiting"),
+        (InboxKind::Reported, "/waiting"),
+        (InboxKind::NeedsYourCheck, "/waiting"),
+        (InboxKind::FromNonlinear, "/waiting"),
+        (InboxKind::Stuck, "/inbox"),
+        (InboxKind::NeedsSomebody, "/inbox"),
+        (InboxKind::SentBack, "/inbox"),
+        (InboxKind::Finished, "/inbox"),
+        (InboxKind::PullMerged, "/inbox"),
     ] {
         let card = Card::of(&[notice(4, kind), notice(5, kind)], "one", None);
         assert_eq!(card.address, address, "{kind:?}");

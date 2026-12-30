@@ -442,7 +442,8 @@ const LINES: &str = "
         iif(l.kind = 'reported' AND e.kind = 'ask.report' AND json_valid(e.after),
             substr(e.after ->> 'answer', 1, ?1), NULL),
         i.title, coalesce(i.outside, 0),
-        iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL)
+        iif(l.kind = 'pull_merged' AND json_valid(e.after), e.after ->> 'number', NULL),
+        l.kind = 'finished' AND e.op IS 'check'
     FROM inbox l
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -495,6 +496,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         outside: outside && text.is_some(),
         text: text.filter(|text| !text.is_empty()).map(beginning),
         pull: r.get(18)?,
+        checked: r.get(19)?,
         count: r.get(5)?,
         read_at: r.get(6)?,
         done_at: r.get(7)?,
@@ -738,6 +740,7 @@ impl Store {
                     line: line.id,
                     at: line.at,
                     kind: line.kind,
+                    by: line.by,
                     issue: line.issue,
                     outside: outside && title.is_some(),
                     title,

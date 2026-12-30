@@ -39,6 +39,11 @@ outside: boolean,
  */
 pull: number | null, 
 /**
+ * Of finished work: it was done once `by` had checked it, and somebody else may have
+ * done the work.
+ */
+checked: boolean, 
+/**
  * How often it happened within ten minutes. Those are one line, as long as that line
  * is unread and what it says still waits. After that it is a new line.
  */

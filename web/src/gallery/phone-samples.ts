@@ -94,7 +94,7 @@ export const answered: Waits = { id: 'w2', is: 'answer', thing: 'ask-15', issue:
 export const made: Waits = { id: 'w3', is: 'new', issue: null, says: 'Show the time of the last backup in the menu bar', at: NOW - 2 * MIN }
 
 const news = (id: number, at: number, kind: NewsLine['kind'], issue: string, by: string | null, more: Partial<NewsLine> = {}): NewsLine => ({
-  id, at: NOW - at, kind, issue, by, text: null, pull: null, count: 1, read_at: null, ...more,
+  id, at: NOW - at, kind, issue, by, text: null, pull: null, checked: false, count: 1, read_at: null, ...more,
 })
 export const away = {
   since: NOW - 4 * HOUR,
@@ -104,7 +104,7 @@ export const away = {
     news(29, 100 * MIN, 'needs_somebody', 'TST-9', null),
   ],
   well: [
-    news(28, 50 * MIN, 'finished', 'TST-29', 'agent-a'), news(27, 90 * MIN, 'checked', 'TST-24', 'agent-c'),
+    news(28, 50 * MIN, 'finished', 'TST-29', 'agent-a'), news(27, 90 * MIN, 'finished', 'TST-24', 'agent-c', { checked: true }),
     news(26, 95 * MIN, 'pull_merged', 'TST-29', null, { pull: 26 }), news(25, 200 * MIN, 'finished', 'TST-22', 'agent-h'),
   ],
 }

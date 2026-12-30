@@ -25,6 +25,7 @@ mod listen;
 mod live;
 mod log;
 mod look;
+mod mac_notices;
 mod owner;
 mod pages;
 pub mod phone;
@@ -60,7 +61,7 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, NoticeKind, Opened, StandIn, Told};
+pub use desk::{Answers, AskedOfMac, Desk, MacNotice, Opened, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
@@ -193,6 +194,7 @@ pub async fn serve_until(
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
     let counting = task::spawn(usage::follow(Arc::clone(&app)));
+    let telling = task::spawn(mac_notices::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -226,6 +228,7 @@ pub async fn serve_until(
     working.abort();
     watching.abort();
     asking.abort();
+    telling.abort();
     // First, so that nobody new is sent here. Not even for this is a disk waited
     // for that doesn't answer.
     let tidied = Arc::clone(&store);

@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use nonlinear_server::{Log, NoticeKind, Told};
+use nonlinear_server::{Log, Told};
+use nonlinear_wire::InboxKind;
 use nonlinear_wire::MacShows;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -242,7 +243,7 @@ fn on(mac: Arc<MadeUp>, sign: &str) -> Bench {
 }
 
 impl Bench {
-    fn tell(&self, line: i64, kind: NoticeKind) -> Told {
+    fn tell(&self, line: i64, kind: InboxKind) -> Told {
         self.notices.tell(&notice(line, kind)).unwrap()
     }
 
@@ -289,10 +290,10 @@ const HALF_A_MINUTE: Duration = Duration::from_secs(30);
 #[test]
 fn the_first_one_comes_at_once_and_the_others_become_one_with_it() {
     let b = bench();
-    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
     assert_eq!(b.there(), ["agent-a asks you something"]);
-    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::WithOthers);
-    assert_eq!(b.tell(3, NoticeKind::Stuck), Told::WithOthers);
+    assert_eq!(b.tell(2, InboxKind::Stuck), Told::WithOthers);
+    assert_eq!(b.tell(3, InboxKind::Stuck), Told::WithOthers);
     assert_eq!(b.there(), ["agent-a asks you something"]);
     assert_eq!(b.notices.there(), [1, 2, 3]);
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
@@ -304,10 +305,10 @@ fn the_first_one_comes_at_once_and_the_others_become_one_with_it() {
 #[test]
 fn one_after_the_time_is_one_of_its_own() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
     assert!(b.nothing_waits());
-    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::Shown);
+    assert_eq!(b.tell(2, InboxKind::Stuck), Told::Shown);
     assert_eq!(
         b.there(),
         ["agent-a asks you something", "agent-a is stuck"]
@@ -318,10 +319,10 @@ fn one_after_the_time_is_one_of_its_own() {
 #[test]
 fn as_long_as_more_come_there_is_one_for_all_of_them() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
-    assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+    assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["3 things need you"]);
     b.time_goes_by();
@@ -337,7 +338,7 @@ fn as_long_as_nobody_looks_the_next_one_takes_longer() {
     let mut line = 0;
     let mut tell = || {
         line += 1;
-        b.tell(line, NoticeKind::Asked)
+        b.tell(line, InboxKind::Asked)
     };
     tell();
     for wait in [HALF_A_MINUTE, minutes(2), minutes(10), minutes(10)] {
@@ -373,8 +374,8 @@ fn as_long_as_nobody_looks_the_next_one_takes_longer() {
 #[test]
 fn a_wait_that_is_short_already_doesnt_begin_anew() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.notices.came_to_the_front();
     b.notices.was_clicked();
     assert_eq!(b.later.lock().unwrap().len(), 1);
@@ -386,13 +387,13 @@ fn a_wait_that_is_short_already_doesnt_begin_anew() {
 #[test]
 fn a_line_that_comes_again_counts_once() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
 }
@@ -400,8 +401,8 @@ fn a_line_that_comes_again_counts_once() {
 #[test]
 fn what_the_owner_has_clicked_isnt_counted_again() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Stuck);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Stuck);
     b.mac.there.lock().unwrap().clear();
     b.time_goes_by();
     assert_eq!(b.there(), ["agent-a is stuck"]);
@@ -417,14 +418,14 @@ fn nothing_is_shown_while_the_mac_shows_none() {
     ] {
         let b = bench();
         b.mac_says(says);
-        assert_eq!(b.tell(1, NoticeKind::Asked), told);
+        assert_eq!(b.tell(1, InboxKind::Asked), told);
         assert_eq!((b.how_often_shown(), b.nothing_waits()), (0, true));
         assert_eq!(*b.mac.asked.lock().unwrap(), 0);
     }
     // Turned off while some wait to become one.
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.mac_says(MacShows::Off);
     b.time_goes_by();
     assert_eq!(b.how_often_shown(), 1);
@@ -435,10 +436,10 @@ fn nothing_is_shown_while_the_mac_shows_none() {
 fn what_goes_wrong_is_said_and_the_next_one_comes() {
     let b = bench();
     b.mac.refuses.store(true, Ordering::SeqCst);
-    let one = notice(1, NoticeKind::Asked);
+    let one = notice(1, InboxKind::Asked);
     assert_eq!(b.notices.tell(&one), Err("no".into()));
     b.mac.refuses.store(false, Ordering::SeqCst);
-    assert_eq!(b.tell(2, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.tell(2, InboxKind::Asked), Told::Shown);
     *b.mac.says.lock().unwrap() = Err("gone".into());
     assert_eq!(b.notices.tell(&one), Err("gone".into()));
 }
@@ -447,17 +448,17 @@ fn what_goes_wrong_is_said_and_the_next_one_comes() {
 fn while_the_window_is_in_front_the_page_says_it() {
     let b = bench();
     b.in_front(true);
-    assert_eq!(b.tell(7, NoticeKind::Stuck), Told::InThePage);
+    assert_eq!(b.tell(7, InboxKind::Stuck), Told::InThePage);
     let words = json!({
-        "title": "agent-a is stuck", "text": "TST-7, The issue 7", "address": "/issues/TST-7",
+        "title": "agent-a is stuck", "text": "TST-7, The issue 7", "address": "/issue/TST-7",
     });
     assert_eq!(b.heard(), [(TOLD.to_owned(), words)]);
     assert_eq!(b.how_often_shown(), 0);
     // The owner comes to the window before several became one.
     b.in_front(false);
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(3, InboxKind::Asked);
     b.in_front(true);
     b.time_goes_by();
     let heard = b.heard();
@@ -469,11 +470,11 @@ fn while_the_window_is_in_front_the_page_says_it() {
 #[test]
 fn what_is_over_goes_away_from_the_mac() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.time_goes_by();
-    b.tell(2, NoticeKind::Asked);
-    b.tell(3, NoticeKind::Asked);
-    b.tell(4, NoticeKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(3, InboxKind::Asked);
+    b.tell(4, InboxKind::Asked);
     b.notices.over(&[1, 4]);
     // One that hasn't come yet never does.
     assert_eq!(b.notices.there(), [2, 3]);
@@ -489,11 +490,11 @@ fn what_is_over_goes_away_from_the_mac() {
 #[test]
 fn what_is_over_isnt_counted_in_the_next_one() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
     b.notices.over(&[1]);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(3, InboxKind::Asked);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
     assert_eq!(b.notices.there(), [2, 3]);
@@ -504,7 +505,7 @@ fn what_is_over_isnt_counted_in_the_next_one() {
 fn one_from_an_earlier_start_goes_away_too() {
     let b = bench();
     let old = |lines: &[i64]| {
-        let all = lines.iter().map(|&line| notice(line, NoticeKind::Asked));
+        let all = lines.iter().map(|&line| notice(line, InboxKind::Asked));
         Card::of(&all.collect::<Vec<_>>(), "one", None)
     };
     let mut other = old(&[9]);
@@ -595,13 +596,13 @@ fn the_offer_comes_once_and_only_after_something_was_missed() {
     b.in_front(true);
     b.notices.came_to_the_front();
     // What the owner saw in the window wasn't missed.
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.notices.came_to_the_front();
     assert!(b.heard().iter().all(|(event, _)| event != OFFER));
 
     b.in_front(false);
-    b.tell(2, NoticeKind::Stuck);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(2, InboxKind::Stuck);
+    b.tell(3, InboxKind::Asked);
     b.in_front(true);
     // A page that doesn't know the event, or isn't there yet.
     b.windows.is_deaf.store(true, Ordering::SeqCst);
@@ -613,7 +614,7 @@ fn the_offer_comes_once_and_only_after_something_was_missed() {
 
     // "Not now". That holds for later starts too.
     b.in_front(false);
-    b.tell(4, NoticeKind::Asked);
+    b.tell(4, InboxKind::Asked);
     b.in_front(true);
     b.notices.came_to_the_front();
     assert_eq!(b.heard(), []);
@@ -626,7 +627,7 @@ fn the_offer_comes_once_and_only_after_something_was_missed() {
 fn nobody_is_offered_what_the_mac_does_already() {
     let b = bench();
     b.mac_says(MacShows::Unasked);
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.in_front(true);
     b.mac_says(MacShows::Allowed);
     b.notices.came_to_the_front();
@@ -639,10 +640,10 @@ fn what_the_page_doesnt_take_the_mac_shows() {
     let b = bench();
     b.in_front(true);
     b.windows.is_deaf.store(true, Ordering::SeqCst);
-    assert_eq!(b.tell(1, NoticeKind::Stuck), Told::Shown);
+    assert_eq!(b.tell(1, InboxKind::Stuck), Told::Shown);
     assert_eq!(b.there(), ["agent-a is stuck"]);
     // The same for those that were to become one.
-    assert_eq!(b.tell(2, NoticeKind::Stuck), Told::WithOthers);
+    assert_eq!(b.tell(2, InboxKind::Stuck), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
 }
@@ -664,8 +665,8 @@ fn what_waits_is_kept_when_the_mac_doesnt_answer() {
                 *b.mac.says.lock().unwrap() = says;
             }
         };
-        b.tell(1, NoticeKind::Asked);
-        b.tell(2, NoticeKind::Asked);
+        b.tell(1, InboxKind::Asked);
+        b.tell(2, InboxKind::Asked);
         hangs(true);
         for _ in 0..3 {
             assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
@@ -676,7 +677,7 @@ fn what_waits_is_kept_when_the_mac_doesnt_answer() {
         assert_eq!(b.said.lock().unwrap().len(), 1);
         // What comes meanwhile waits with it.
         hangs(false);
-        assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+        assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
         b.time_goes_by();
         assert_eq!(b.there(), ["3 things need you"]);
     }
@@ -687,8 +688,8 @@ fn what_waits_is_kept_when_the_mac_doesnt_answer() {
 fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
     let b = bench();
     b.mac.is_late.store(true, Ordering::SeqCst);
-    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
-    assert_eq!(b.tell(2, NoticeKind::Asked), Told::WithOthers);
+    assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
+    assert_eq!(b.tell(2, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
     b.time_goes_by();
@@ -699,10 +700,10 @@ fn what_the_mac_took_and_said_so_too_late_counts_as_shown() {
 #[test]
 fn what_the_page_took_doesnt_come_again() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.in_front(true);
-    assert_eq!(b.tell(2, NoticeKind::Asked), Told::InThePage);
+    assert_eq!(b.tell(2, InboxKind::Asked), Told::InThePage);
     b.time_goes_by();
     let heard = b.heard();
     assert_eq!(
@@ -717,8 +718,8 @@ fn what_the_page_took_doesnt_come_again() {
 #[test]
 fn what_waited_at_the_end_never_comes_after_all() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.notices.the_app_ends();
     let said = b.said.lock().unwrap().clone();
     assert!(said[0].contains("so 1 thing stands only"), "{said:?}");
@@ -731,7 +732,7 @@ fn what_waited_at_the_end_never_comes_after_all() {
 fn what_is_over_before_it_stands_there_is_taken_away_too() {
     let b = bench();
     b.mac.is_slow.store(true, Ordering::SeqCst);
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.notices.over(&[1]);
     let pending = std::mem::take(&mut *b.mac.pending.lock().unwrap());
     b.mac.there.lock().unwrap().extend(pending);
@@ -741,9 +742,9 @@ fn what_is_over_before_it_stands_there_is_taken_away_too() {
 #[test]
 fn what_waited_when_notices_were_turned_off_is_in_the_log() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(3, InboxKind::Asked);
     b.mac_says(MacShows::Off);
     b.time_goes_by();
     let said = b.said.lock().unwrap().clone();
@@ -755,9 +756,9 @@ fn what_waited_when_notices_were_turned_off_is_in_the_log() {
 #[test]
 fn it_isnt_tried_for_ever() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
+    b.tell(3, InboxKind::Asked);
     *b.mac.says.lock().unwrap() = Err("it hangs".into());
     for _ in 0..10 {
         b.time_goes_by();
@@ -768,7 +769,7 @@ fn it_isnt_tried_for_ever() {
     assert!(said[1].contains("it hangs"), "{said:?}");
     assert!(said[1].contains("2 things"), "{said:?}");
     b.mac_says(MacShows::Allowed);
-    assert_eq!(b.tell(4, NoticeKind::Asked), Told::Shown);
+    assert_eq!(b.tell(4, InboxKind::Asked), Told::Shown);
 }
 
 /// They never come on the Mac then, and a later start doesn't know of them.
@@ -777,11 +778,11 @@ fn at_the_end_the_log_says_how_many_still_waited() {
     let b = bench();
     let said = || std::mem::take(&mut *b.said.lock().unwrap());
     b.notices.the_app_ends();
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     b.notices.the_app_ends();
     assert!(said().is_empty());
     for (line, stand) in [(2, "1 thing stands"), (3, "1 thing stands")] {
-        b.tell(line, NoticeKind::Asked);
+        b.tell(line, InboxKind::Asked);
         b.notices.the_app_ends();
         let said = said();
         assert_eq!(said.len(), 1, "{said:?}");
@@ -832,7 +833,7 @@ fn an_old_answer_of_the_mac_never_comes_last() {
 fn two_windows_that_come_to_the_front_together_offer_it_once() {
     let b = bench();
     b.mac_says(MacShows::Unasked);
-    b.tell(1, NoticeKind::Stuck);
+    b.tell(1, InboxKind::Stuck);
     b.in_front(true);
     let notices = Arc::clone(&b.notices);
     let the_other = move || notices.came_to_the_front();
@@ -848,9 +849,9 @@ fn two_windows_that_come_to_the_front_together_offer_it_once() {
 fn two_copies_of_the_app_leave_each_others_notices_alone() {
     let one = bench();
     let other = on(Arc::clone(&one.mac), "one-more");
-    one.tell(4, NoticeKind::Asked);
-    other.tell(4, NoticeKind::Stuck);
-    other.tell(5, NoticeKind::Stuck);
+    one.tell(4, InboxKind::Asked);
+    other.tell(4, InboxKind::Stuck);
+    other.tell(5, InboxKind::Stuck);
     assert_eq!(one.there().len(), 2);
     assert_eq!(one.notices.there(), [4]);
     other.time_goes_by();
@@ -865,10 +866,10 @@ fn two_copies_of_the_app_leave_each_others_notices_alone() {
 #[test]
 fn a_list_that_the_mac_doesnt_give_leaves_nothing_behind() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
-    b.tell(3, NoticeKind::Asked);
+    b.tell(3, InboxKind::Asked);
     b.notices.over(&[1]);
     b.mac.keeps_it_to_itself.store(true, Ordering::SeqCst);
     b.time_goes_by();
@@ -883,15 +884,15 @@ fn a_list_that_the_mac_doesnt_give_leaves_nothing_behind() {
 #[test]
 fn a_line_that_comes_again_right_away_isnt_shown_again() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    assert_eq!(b.tell(1, NoticeKind::Asked), Told::Shown);
+    b.tell(1, InboxKind::Asked);
+    assert_eq!(b.tell(1, InboxKind::Asked), Told::Shown);
     b.time_goes_by();
     assert_eq!((b.how_often_shown(), b.nothing_waits()), (1, true));
     // Later it is something new, and so it is once the owner has clicked the first one.
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     assert_eq!(b.how_often_shown(), 2);
     b.mac.there.lock().unwrap().clear();
-    assert_eq!(b.tell(1, NoticeKind::Asked), Told::WithOthers);
+    assert_eq!(b.tell(1, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["agent-a asks you something"]);
 }
@@ -903,19 +904,19 @@ fn a_window_in_front_of_nobody_doesnt_count() {
     b.in_front(true);
     let away = |seconds| *b.last_input.lock().unwrap() = Duration::from_secs(seconds);
     away(119);
-    assert_eq!(b.tell(1, NoticeKind::Asked), Told::InThePage);
+    assert_eq!(b.tell(1, InboxKind::Asked), Told::InThePage);
     away(120);
-    assert_eq!(b.tell(2, NoticeKind::Asked), Told::Shown);
-    assert_eq!(b.tell(3, NoticeKind::Asked), Told::WithOthers);
+    assert_eq!(b.tell(2, InboxKind::Asked), Told::Shown);
+    assert_eq!(b.tell(3, InboxKind::Asked), Told::WithOthers);
     b.time_goes_by();
     assert_eq!(b.there(), ["2 things need you"]);
     b.time_goes_by();
     // Whoever is told in the page is there again, so what comes later doesn't wait for long.
     away(0);
-    assert_eq!(b.tell(4, NoticeKind::Asked), Told::InThePage);
+    assert_eq!(b.tell(4, InboxKind::Asked), Told::InThePage);
     b.in_front(false);
-    b.tell(5, NoticeKind::Asked);
-    b.tell(6, NoticeKind::Asked);
+    b.tell(5, InboxKind::Asked);
+    b.tell(6, InboxKind::Asked);
     assert_eq!(b.time_goes_by(), HALF_A_MINUTE);
 }
 
@@ -923,14 +924,14 @@ fn a_window_in_front_of_nobody_doesnt_count() {
 #[test]
 fn the_old_one_goes_when_the_new_one_is_there() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
     b.notices.over(&[1]);
-    b.tell(3, NoticeKind::Asked);
+    b.tell(3, InboxKind::Asked);
     b.time_goes_by();
     let name = |lines: &[i64]| {
-        let all = lines.iter().map(|&line| notice(line, NoticeKind::Asked));
+        let all = lines.iter().map(|&line| notice(line, InboxKind::Asked));
         Card::of(&all.collect::<Vec<_>>(), "one", None).name
     };
     let (first, both, last) = (name(&[1]), name(&[1, 2]), name(&[2, 3]));
@@ -956,7 +957,7 @@ fn a_yes_from_preferences_needs_no_offer_any_more() {
     // The owner looks away from the Mac's question, and it is still open.
     *b.mac.answer.lock().unwrap() = Ok(MacShows::Unasked);
     b.notices.ask().unwrap();
-    b.tell(1, NoticeKind::Stuck);
+    b.tell(1, InboxKind::Stuck);
     b.in_front(true);
     b.notices.came_to_the_front();
     assert_eq!(b.heard(), []);
@@ -969,7 +970,7 @@ fn a_yes_from_preferences_needs_no_offer_any_more() {
 fn the_name_in_the_offer_is_clean_too() {
     let b = bench();
     b.mac_says(MacShows::Unasked);
-    let mut one = notice(1, NoticeKind::Stuck);
+    let mut one = notice(1, InboxKind::Stuck);
     one.by = Some(format!("a\u{202e}\n{}", "b".repeat(100)));
     b.notices.tell(&one).unwrap();
     b.in_front(true);
@@ -982,16 +983,16 @@ fn the_name_in_the_offer_is_clean_too() {
 #[test]
 fn a_line_that_comes_again_much_later_takes_nothing_else_away() {
     let b = bench();
-    b.tell(1, NoticeKind::Asked);
-    b.tell(2, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
+    b.tell(2, InboxKind::Asked);
     b.time_goes_by();
     b.time_goes_by();
     assert!(b.nothing_waits());
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     assert_eq!(b.notices.there(), [1, 2]);
     assert_eq!(b.there().len(), 2);
     // The same one alone does.
     b.time_goes_by();
-    b.tell(1, NoticeKind::Asked);
+    b.tell(1, InboxKind::Asked);
     assert_eq!(b.there().len(), 2);
 }

@@ -133,6 +133,9 @@ pub struct InboxLine {
     pub outside: bool,
     /// The number of the pull request.
     pub pull: Option<u32>,
+    /// Of finished work: it was done once `by` had checked it, and somebody else may have
+    /// done the work.
+    pub checked: bool,
     /// How often it happened within ten minutes. Those are one line, as long as that line
     /// is unread and what it says still waits. After that it is a new line.
     pub count: u32,
@@ -216,6 +219,8 @@ pub struct WorthNotice {
     pub line: i64,
     pub at: Ms,
     pub kind: InboxKind,
+    /// Who did it, by the name of today. Nobody if it was Nonlinear itself.
+    pub by: Option<String>,
     pub issue: Option<String>,
     /// The issue's title.
     pub title: Option<String>,

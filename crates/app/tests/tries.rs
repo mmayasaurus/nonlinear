@@ -1273,7 +1273,7 @@ fn a_page_opens_no_window_by_itself() {
          setTimeout(() => setInterval(() => {
              // One time the page itself, one time an empty frame in it.
              const who = window.tries++ % 2 ? frame.contentWindow : window
-             who.open('/issues/TST-1')
+             who.open('/issue/TST-1')
          }, 100), 3000)
          1",
     );
@@ -3250,13 +3250,13 @@ fn more_windows_open_and_each_has_its_own_connections() {
     };
     // The web view gives six connections to all windows that share a store.
     for number in 0..8 {
-        let answer = new(&format!("/issues/TST-{number}"));
+        let answer = new(&format!("/issue/TST-{number}"));
         assert_eq!(answer["status"], 200, "{answer}");
         let label = format!("more-{number}");
         app.loaded(&label);
         assert_eq!(
             app.js(&label, "location.pathname"),
-            format!("/issues/TST-{number}")
+            format!("/issue/TST-{number}")
         );
         app.key(&label);
         app.js(
@@ -3330,7 +3330,7 @@ fn a_chat_has_one_small_window() {
     app.js("more-0", "window.mark = 'the same page'");
 
     // Behind another one, and in the Dock: it is the same window that comes.
-    open("/issues/TST-1");
+    open("/issue/TST-1");
     app.loaded("more-1");
     app.with("more-0", "minimize");
     until("a window in the Dock", || {
@@ -3346,7 +3346,7 @@ fn a_chat_has_one_small_window() {
 
     // Another chat has another one, and an issue can be open twice.
     open("/chat/13");
-    open("/issues/TST-1");
+    open("/issue/TST-1");
     assert_eq!(more(), 4);
 
     // Once it is closed, it opens anew.
@@ -3462,7 +3462,7 @@ fn a_notice_comes_while_nobody_looks_and_several_are_one() {
         one,
         json!({
             "name": one["name"], "lines": [1], "title": "agent-a is stuck", "above": "A copy for tests",
-            "text": "TST-1, Some issue", "address": "/issues/TST-1",
+            "text": "TST-1, Some issue", "address": "/issue/TST-1",
         })
     );
     assert_eq!(told(2, "asked"), "with_others");
@@ -3488,16 +3488,16 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
     };
     let click = |address: Value| app.send(json!({ "click_notice": address }));
     for (before, address, opens) in [
-        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
-        ("red", json!("/issues/TST-2"), "/issues/TST-2"),
+        ("in sight", json!("/issue/TST-1"), "/issue/TST-1"),
+        ("red", json!("/issue/TST-2"), "/issue/TST-2"),
         ("minimize", json!("/inbox"), "/inbox"),
         // Gone, never there, and nothing that we ever wrote into a notice.
-        ("red", json!("/issues/TST-99"), "/waiting"),
-        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("red", json!("/issue/TST-99"), "/waiting"),
+        ("in sight", json!("/issue/TST-1"), "/issue/TST-1"),
         ("in sight", json!("https://example.com/"), "/waiting"),
-        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
-        ("in sight", json!("/issues/../v1/call"), "/waiting"),
-        ("in sight", json!("/issues/TST-1"), "/issues/TST-1"),
+        ("in sight", json!("/issue/TST-1"), "/issue/TST-1"),
+        ("in sight", json!("/issue/../v1/call"), "/waiting"),
+        ("in sight", json!("/issue/TST-1"), "/issue/TST-1"),
         ("in sight", Value::Null, "/waiting"),
     ] {
         if before != "in sight" {
@@ -3513,9 +3513,9 @@ fn a_click_on_a_notice_opens_the_window_at_that_place() {
         (app.js(&page, "typeof window.went") == "undefined").then_some(())
     });
     app.loaded(&page);
-    click(json!("/issues/TST-2"));
+    click(json!("/issue/TST-2"));
     until("the issue", || {
-        (app.js(&page, "location.pathname") == "/issues/TST-2").then_some(())
+        (app.js(&page, "location.pathname") == "/issue/TST-2").then_some(())
     });
 }
 
@@ -3525,7 +3525,7 @@ fn of_two_clicks_the_last_one_counts() {
     let (_mac, app) = with_notices(false);
     let page = app.page();
     listen(&app, &page);
-    let both = ["/issues/TST-1", "/waiting"];
+    let both = ["/issue/TST-1", "/waiting"];
     for (first, last) in [(both[0], both[1]), (both[1], both[0])].repeat(5) {
         app.tell(&json!({ "click_notice": first }));
         app.send(json!({ "click_notice": last }));
@@ -3542,7 +3542,7 @@ fn a_click_that_comes_in_that_moment_counts() {
     let (_mac, app) = with_notices(false);
     let page = app.page();
     listen(&app, &page);
-    app.send(json!({ "click_notice": "/issues/TST-1", "then": "/waiting" }));
+    app.send(json!({ "click_notice": "/issue/TST-1", "then": "/waiting" }));
     hears(&app, &page, &json!(["go", "/waiting"]));
     // The first one would have been there before it.
     assert_eq!(app.js(&page, "window.went"), json!([["go", "/waiting"]]));
@@ -3558,8 +3558,8 @@ fn a_click_doesnt_wait_for_a_mac_that_hangs() {
     app.send(json!({ "mac_hangs": true }));
     app.send(json!({ "tell": notice(1, "stuck"), "dont_wait": true }));
     app.asked("a_mac_that_hangs");
-    app.send(json!({ "click_notice": "/issues/TST-2" }));
-    hears(&app, &page, &json!(["go", "/issues/TST-2"]));
+    app.send(json!({ "click_notice": "/issue/TST-2" }));
+    hears(&app, &page, &json!(["go", "/issue/TST-2"]));
     assert!(app.asked_nothing("notice"));
     app.send(json!({ "mac_hangs": false }));
     assert_eq!(app.asked("notice")["lines"], json!([1]));
@@ -3569,8 +3569,8 @@ fn a_click_doesnt_wait_for_a_mac_that_hangs() {
 #[test]
 fn a_click_that_starts_the_app_opens_that_place_too() {
     for (clicked, opens) in [
-        ("/issues/TST-2", "/issues/TST-2"),
-        ("/issues/TST-99", "/waiting"),
+        ("/issue/TST-2", "/issue/TST-2"),
+        ("/issue/TST-99", "/waiting"),
     ] {
         let mac = Mac::new();
         mac.fill(|bench| {
@@ -3605,7 +3605,7 @@ fn while_a_window_is_in_front_the_page_says_it() {
     assert_eq!(told["Ok"], "in_the_page");
     let words = json!({
         "title": "Something needs your check", "text": "TST-1, Some issue",
-        "address": "/issues/TST-1",
+        "address": "/issue/TST-1",
     });
     hears(&app, &page, &json!(["told", words]));
     assert!(app.asked_nothing("notice"));
@@ -3898,9 +3898,9 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
     let mac = Mac::new();
     let app = mac.start();
     let page = app.page();
-    app.js(&page, "location.href = '/issues/TST-1'");
+    app.js(&page, "location.href = '/issue/TST-1'");
     until("the second page", || {
-        (app.js(&page, "location.pathname") == "/issues/TST-1").then_some(())
+        (app.js(&page, "location.pathname") == "/issue/TST-1").then_some(())
     });
     app.loaded(&page);
     app.js(
@@ -3925,7 +3925,7 @@ fn backspace_never_leaves_a_page_and_still_works_in_a_field() {
         thread::sleep(A_MOMENT);
         assert_eq!(
             app.js(&page, "location.pathname"),
-            "/issues/TST-1",
+            "/issue/TST-1",
             "{field}"
         );
     }
@@ -4206,7 +4206,7 @@ fn what_a_page_saves_while_its_window_closes_gets_there() {
     let mac = Mac::new();
     let app = mac.start();
     let page = app.page();
-    let new = json!({ "window": { "new_window": { "address": "/issues/TST-1" } } });
+    let new = json!({ "window": { "new_window": { "address": "/issue/TST-1" } } });
     assert_eq!(app.call(&page, &new)["status"], 200);
     app.loaded("more-0");
     app.key("more-0");
