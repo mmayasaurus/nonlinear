@@ -334,6 +334,8 @@ Every answer to a carrier call has the headers `nonlinear: 1` and `cache-control
 - [ ] **Step 2: Run them** (`npm test` in `online/`; they fail), **implement** in under 300 lines with no library that ships, **run again.** Expected: all pass. **Commit:** `git commit -m "online: add the small program that passes sealed bundles"`
 
 ### Task 7: Core: what the phone gets, and what it asks for
+*Also see [Watching agents](2026-12-29-watching-agents.md): its Task 10 adds the lines of what works for an agent, `PhoneOp::StopRunning` from "The daily work" on, and `PhoneOp::PagePicture`, the newest picture of a page that an agent has.*
+
 **Files:** Create: `crates/core/src/{devices,phone_copy,phone_mail}.rs`. Modify: `phone.sql`, `crates/wire/src/phone.rs`, `events.rs`, `asks.rs`. Test: `crates/core/tests/{phone_copy,phone_mail}.rs`. **Interfaces — Produces:** tables `devices(id, name, mailbox UNIQUE, public_key, sign_key, may, paired_at, cancelled_at, forgotten_at, series, mail_n, zone)` and `phone_answers(device_id, n, request_id, answer, PRIMARY KEY(device_id, n))`; a column `events.device_id`, which the trigger `events_no_update` has to name too; `Ctx.mail: Option<MailNo { device: i64, n: u64 }>`; the history says "you, on your iPhone".
 ```rust
 pub enum PhoneOp { Answer { ask: i64, answer: String }, NotWhatISaid { ask: i64 }, Comment { issue: String, body: String },

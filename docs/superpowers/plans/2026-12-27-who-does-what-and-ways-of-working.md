@@ -677,6 +677,8 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 ### Task 34: Web: the page "Rules", and "Custom instructions"
 
+*Also see [Watching agents](2026-12-29-watching-agents.md): its Task 3b puts the part "Browser and websites" on this page, beside "What protects you".*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 takes "Look for contradictions" on to pages, with candidates from the search by meaning.*
 
 **Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/OwnPart.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the list of "Crew and accounts", `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`
