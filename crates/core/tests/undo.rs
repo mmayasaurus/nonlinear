@@ -46,6 +46,16 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
 }
 
 #[test]
+fn the_event_and_call_checks_read_files_below_the_source_folder() {
+    let root = tempfile::TempDir::new().unwrap();
+    let inner = root.path().join("one/two");
+    std::fs::create_dir_all(&inner).unwrap();
+    let file = inner.join("change.rs");
+    std::fs::write(&file, r#"self.write(ctx, "change", &(), save)"#).unwrap();
+    assert_eq!(common::kinds::source_files(root.path()), [file]);
+}
+
+#[test]
 fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
     let calls = all_calls();
     assert!(calls.contains("set_pref"));
