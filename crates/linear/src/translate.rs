@@ -6,8 +6,8 @@ use crate::{
     text::{Links, Text},
 };
 use nonlinear_core::{
-    Actor, Batch, By, CommentIn, Ctx, FileIn, IssueIn, LINEAR, LabelIn, LinkIn, ParentIn, PastIn,
-    ProjectIn, RelationIn, StatusIn, Store, TeamIn,
+    Actor, Batch, By, CommentIn, Ctx, FileIn, ImportEffect, IssueIn, LINEAR, LabelIn, LinkIn,
+    ParentIn, PastIn, ProjectIn, RelationIn, StatusIn, Store, TeamIn,
 };
 use nonlinear_wire::{hex, is_readable_line, name_key, pasted::TITLE_LIMIT, stripped};
 use serde_json::Value;
@@ -77,6 +77,7 @@ pub struct Translated {
     pub kept_only: BTreeMap<Kind, u32>,
     pub odd: Vec<Odd>,
     // The window groups equal notes. Comparison needs every source ID.
+    pub(crate) kept_here: BTreeSet<(Kind, String)>,
     pub(crate) refused: BTreeMap<(Kind, String), String>,
     pub(crate) kept: BTreeSet<(Kind, String)>,
     pub(crate) uploads: BTreeMap<String, String>,
@@ -160,11 +161,12 @@ impl Translated {
         }
         let time = word(v, key).parse::<jiff::Timestamp>().ok();
         if time.is_none() {
-            self.note(
+            self.record_note(
                 kind,
                 id,
                 key,
                 "The time is missing or unreadable. Check the original record.",
+                !v[key].is_null(),
             );
         }
         time.map(|t| t.as_millisecond())
@@ -206,11 +208,12 @@ struct Copy<'a> {
     states: BTreeMap<String, String>,
     projects: BTreeMap<String, (String, Vec<String>)>,
     labels: BTreeMap<String, (String, String)>,
+    trashed_projects: BTreeMap<String, String>,
     trash: BTreeSet<String>,
     archived: BTreeSet<String>,
     file_names: BTreeMap<String, BTreeSet<String>>,
     previous_files: BTreeMap<i64, String>,
-    partial: BTreeMap<(Kind, String), BTreeSet<String>>,
+    partial: BTreeMap<(Kind, String, String), BTreeSet<String>>,
     edited: BTreeSet<String>,
     since: BTreeMap<String, (i64, String)>,
 }
@@ -246,15 +249,6 @@ impl Copy<'_> {
         batch.source = LINEAR.into();
         let saved = self.store.import(&OWNER, batch).map_err(|_| Error::Save)?;
         for note in saved.notes {
-            // Both passes can report the same omission. Either pass can be
-            // the only one to notice it, especially when the text stays as it was.
-            if !note.left_out && matches!(note.kind.as_str(), "issue" | "project") {
-                self.partial
-                    .entry((kind, note.why))
-                    .or_default()
-                    .insert(note.theirs);
-                continue;
-            }
             let mut id = note.theirs.as_str();
             let synthetic =
                 note.kind == "person" && !id.starts_with("external:") && !id.starts_with("user:");
@@ -265,6 +259,17 @@ impl Copy<'_> {
             };
             if note.kind == "person" || (kind == Kind::Relation && note.kind == "link") {
                 id = id.split_once(':').map_or(id, |(_, tail)| tail);
+            }
+            if note.effect == ImportEffect::KeptHere {
+                self.report.kept_here.insert((source, id.to_owned()));
+            }
+            // Both passes can notice the same omission, or just one can.
+            if !note.left_out && note.effect != ImportEffect::Notice {
+                self.partial
+                    .entry((source, note.kind, note.why))
+                    .or_default()
+                    .insert(id.to_owned());
+                continue;
             }
             let refused = note.left_out && note.kind != "parent";
             let what = if refused {
@@ -335,6 +340,7 @@ pub fn translate_with_files(
         states: BTreeMap::new(),
         projects: BTreeMap::new(),
         labels: BTreeMap::new(),
+        trashed_projects: BTreeMap::new(),
         trash: BTreeSet::new(),
         archived: BTreeSet::new(),
         file_names: BTreeMap::new(),
@@ -433,16 +439,21 @@ pub fn translate_with_files(
             copy.links.issues.insert(id.clone(), name);
             true
         } else {
-            let why = if *number == 0 {
-                "The issue needs a valid number. Check it in Linear."
+            let (what, why) = if *number == 0 {
+                (
+                    "number",
+                    "The issue needs a valid number. Check it in Linear.",
+                )
             } else {
-                "The team was not copied. Check its name and prefix."
+                (
+                    "team",
+                    "The team was not copied. Check its name and prefix.",
+                )
             };
             copy.report
                 .refused
                 .insert((Kind::Issue, id.clone()), why.into());
-            copy.report
-                .record_note(Kind::Issue, id, "number", why, true);
+            copy.report.record_note(Kind::Issue, id, what, why, true);
             false
         }
     });
@@ -582,17 +593,12 @@ pub fn translate_with_files(
             );
         }
     }
-    for ((kind, why), ids) in copy.partial {
+    for ((kind, what, why), ids) in copy.partial {
         if let Some(id) = ids.first() {
             copy.report.odd.push(Odd {
                 kind,
                 id: id.clone(),
-                what: if kind == Kind::Issue {
-                    "issue"
-                } else {
-                    "project"
-                }
-                .into(),
+                what,
                 why,
                 count: u32::try_from(ids.len()).unwrap_or(u32::MAX),
                 incomplete: true,
@@ -671,11 +677,12 @@ impl Copy<'_> {
                     "completed" => "done",
                     other @ ("backlog" | "triage" | "duplicate" | "canceled") => other,
                     _ => {
-                        self.report.note(
+                        self.report.record_note(
                             Kind::State,
                             &id,
                             "type",
                             "This type is unknown. Check the status under To do.",
+                            true,
                         );
                         "todo"
                     }
@@ -735,11 +742,12 @@ impl Copy<'_> {
                         Some("multiSelect") => false,
                         None | Some("singleSelect") => true,
                         _ => {
-                            self.report.note(
+                            self.report.record_note(
                                 kind,
                                 id,
                                 "groupType",
                                 "The group type is unknown. Check the labels in this group.",
+                                true,
                             );
                             false
                         }
@@ -856,11 +864,12 @@ impl Copy<'_> {
             Some(n @ 0..=4) => n as u8,
             _ if row["priority"].is_null() => 0,
             _ => {
-                self.report.note(
+                self.report.record_note(
                     kind,
                     id,
                     "priority",
                     "The priority was outside the range 0 to 4. Choose a priority.",
+                    true,
                 );
                 0
             }
@@ -877,6 +886,8 @@ impl Copy<'_> {
                 "name teams description startDate targetDate status priority labelIds lead color trashed",
             );
             if v["trashed"] == true {
+                self.trashed_projects
+                    .insert(id.clone(), word(&v, "name").into());
                 self.report
                     .kept(kind, &id, "trash", "The project is in Linear's trash.");
                 continue;
@@ -925,11 +936,12 @@ impl Copy<'_> {
                 "backlog" | "planned" => "planned",
                 other @ ("started" | "paused" | "completed" | "canceled") => other,
                 _ => {
-                    self.report.note(
+                    self.report.record_note(
                         kind,
                         &id,
                         "status",
                         "The status is unknown. Check the project under Planned.",
+                        true,
                     );
                     "planned"
                 }
@@ -982,11 +994,12 @@ impl Copy<'_> {
             title = self.links.issues[id].clone();
         }
         if v["identifier"].is_string() && v["identifier"] != self.links.issues[id] {
-            self.report.note(
+            self.report.record_note(
                 kind,
                 id,
                 "identifier",
                 "The ID differs from the team's prefix and number. Check the original issue.",
+                true,
             );
         }
         let project = reference(v, "project").and_then(|p| {
@@ -996,6 +1009,14 @@ impl Copy<'_> {
                 .is_some_and(|(_, teams)| teams.iter().any(|t| t == team))
             {
                 Some(p.into())
+            } else if let Some(name) = self.trashed_projects.get(p) {
+                self.report.note(
+                    kind,
+                    id,
+                    &format!("Project “{name}”"),
+                    "This project is in Linear's trash. Check it there.",
+                );
+                None
             } else {
                 self.report.record_note(
                     kind,
@@ -1051,11 +1072,12 @@ impl Copy<'_> {
         let mut aliases = Vec::new();
         for old in ids(v, "previousIdentifiers") {
             let Some(alias) = nonlinear_core::import_alias(old) else {
-                self.report.note(
+                self.report.record_note(
                     kind,
                     id,
                     "invalid old ID",
                     "An old number is not a valid issue ID. Check the original issue.",
+                    true,
                 );
                 continue;
             };
@@ -1066,11 +1088,12 @@ impl Copy<'_> {
                     .get(&alias)
                     .is_some_and(|other| other != id)
             {
-                self.report.note(
+                self.report.record_note(
                     kind,
                     id,
                     "old ID in use",
                     "An old number belongs to another issue. Use this issue's current number.",
+                    true,
                 );
                 continue;
             }
@@ -1495,6 +1518,8 @@ impl Copy<'_> {
                         authors.get(parent).filter(|(place, _, _)| place == issue)
                     {
                         self.people.name(who)
+                    } else if self.report.kept.contains(&(kind, parent.into())) {
+                        "an earlier comment"
                     } else {
                         self.report.record_note(
                             kind,

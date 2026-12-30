@@ -22,6 +22,8 @@ fn the_copy_and_what_linear_says_afterwards() {
         "Private words [link](https://linear.app/test/issue/private-part) ![here](https://uploads.linear.app/one) ![gone](https://uploads.linear.app/two)"
     );
     team.data["issues"][0]["history"][0]["trashed"] = json!(true);
+    team.data["issues"][0]["updatedAt"] = json!("2026-01-02T00:00:00.001Z");
+    team.data["projectLabels"][0]["color"] = json!("bad");
     team.data["issues"][1]["archivedAt"] = json!("2026-01-02T00:00:00Z");
     team.data["issues"][2]["trashed"] = json!(true);
     let mut invalid = team.data["issues"][1].clone();
@@ -138,7 +140,8 @@ fn the_copy_and_what_linear_says_afterwards() {
     );
     assert!(report.missing.iter().any(|m| m.id == "child"));
     assert_eq!(report.files, (1, 3));
-    assert_eq!(report.missing.len(), 7, "{:?}", report.missing);
+    assert!(report.missing.iter().any(|m| m.kind == Kind::ProjectLabel));
+    assert_eq!(report.missing.len(), 8, "{:?}", report.missing);
     for id in ["comment-0", "comment-1", "comment-162", "comment-164"] {
         let item = report.missing.iter().find(|m| m.id == id).unwrap();
         assert_eq!(item.kind, Kind::Comment);
@@ -165,7 +168,7 @@ fn the_copy_and_what_linear_says_afterwards() {
     }
     assert!(!report.all_there());
     let markdown = report.markdown();
-    assert!(markdown.contains("7 items are missing"));
+    assert!(markdown.contains("8 items are missing"));
     assert!(markdown.contains("comment-162") && markdown.contains("comment-1"));
     for private in [
         "Private words",
@@ -192,9 +195,11 @@ fn the_copy_and_what_linear_says_afterwards() {
     team.lock().unwrap().data["teams"][0]["issueCount"] = json!(4);
     let remote = team.clone();
     let restricted = Server::new(move |r| match r.name.as_str() {
-        "CountProjects" | "CountTeamMemberships" | "CountCustomers" | "CountSharedComments" => {
-            Reply::error(403, "FORBIDDEN")
-        }
+        "CountProjects"
+        | "CountProjectLabels"
+        | "CountTeamMemberships"
+        | "CountCustomers"
+        | "CountSharedComments" => Reply::error(403, "FORBIDDEN"),
         _ => remote.lock().unwrap().answer(r),
     })
     .unwrap();
@@ -211,6 +216,7 @@ fn the_copy_and_what_linear_says_afterwards() {
         Kind::Customer,
         Kind::TeamMembership,
         Kind::Project,
+        Kind::ProjectLabel,
         Kind::ProjectLink,
         Kind::ProjectRelation,
         Kind::Comment,

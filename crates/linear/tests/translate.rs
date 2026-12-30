@@ -513,7 +513,9 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
     }
     let mut shared = project();
     let url = "https://linear.app/test/issue/TST-2/test";
-    shared["description"] = json!(format!("[Issue 2]({url}) [{url}]({url}) [the bug]({url})"));
+    shared["description"] = json!(format!(
+        "[Issue 2]({url}) [{url}]({url}) [the bug]({url}) <https://uploads.linear.app/a/goal>"
+    ));
     keep(&raw, Kind::Project, vec![shared]);
     let mut i = issue("TST", 1);
     i["description"] = json!(
@@ -569,7 +571,7 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
     }
     assert_eq!(
         s.basics(CopyKind::Test).unwrap().projects[0].goal,
-        "TST-2 TST-2 [the bug](/issue/TST-2)"
+        "TST-2 TST-2 [the bug](/issue/TST-2) <https://uploads.linear.app/a/goal>"
     );
     assert_eq!(report.made[&Kind::File], 3);
     let full = s.view_issue("TST-3").unwrap();
@@ -622,7 +624,12 @@ fn a_project_can_come_alone_and_a_file_can_be_missing() {
             .iter()
             .any(|o| o.kind == Kind::Project && o.what == "lead")
     );
-    assert!(report.odd.iter().any(|o| o.what == "file"));
+    assert!(
+        report
+            .odd
+            .iter()
+            .any(|o| o.kind == Kind::Project && o.what == "file" && o.incomplete)
+    );
     let before = s.basics(CopyKind::Test).unwrap();
     assert_eq!(
         i.comments[0].body,

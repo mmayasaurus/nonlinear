@@ -33,6 +33,8 @@ pub struct Missing {
 pub struct Report {
     pub lines: Vec<Line>,
     pub missing: Vec<Missing>,
+    /// Records protected by a local change or claim, once per source ID.
+    pub kept_here: usize,
     pub changed_meanwhile: Vec<String>,
     pub odd: Vec<Odd>,
     /// Files on copied issues and their size in bytes.
@@ -193,6 +195,12 @@ impl Linear {
                                     (Kind::History, Query::CountHistory, "history"),
                                 ]
                             }
+                            Kind::Label => {
+                                if let Some(group) = row["parent"]["id"].as_str() {
+                                    labels.insert(group.to_owned());
+                                }
+                                &[]
+                            }
                             Kind::Project => &[
                                 (Kind::ProjectLink, Query::CountProjectLinks, "externalLinks"),
                                 (
@@ -237,9 +245,10 @@ impl Linear {
                 if kind == Kind::Issue && issues.len() as u64 != total {
                     let active = issues.values().filter(|&&trashed| !trashed).count();
                     if active as u64 != total {
+                        let noun = if total == 1 { "issue" } else { "issues" };
                         odd.push(Odd {
                             kind, id: team.clone(), what: "Issue counts differ".into(),
-                            why: format!("Linear reports {total} issues. Its list has {active} without the trash and {} with it. Check the team in Linear.", issues.len()),
+                            why: format!("Linear reports {total} {noun}. Its list has {active} without the trash and {} with it. Check the team in Linear.", issues.len()),
                             count: 1, incomplete: true,
                         });
                     }
@@ -248,8 +257,14 @@ impl Linear {
         }
         // A team can use a parent team's label without listing it.
         let listed = all.entry(Kind::Label).or_default();
-        for id in labels {
+        while let Some(id) = labels.pop_first() {
             if let std::collections::btree_map::Entry::Vacant(entry) = listed.entry(id) {
+                if hidden
+                    .iter()
+                    .any(|h| h.kind == Kind::Label && h.id.as_ref() == Some(entry.key()))
+                {
+                    continue;
+                }
                 let result = self
                     .ask(
                         Query::CountLabel,
@@ -263,6 +278,9 @@ impl Linear {
                         let label = &data["issueLabel"];
                         if label["id"] != *entry.key() {
                             return Err(Error::Answer);
+                        }
+                        if let Some(group) = label["parent"]["id"].as_str() {
+                            labels.insert(group.to_owned());
                         }
                         Stamp::of(Kind::Label, label)
                     });
@@ -412,6 +430,7 @@ pub fn compare(
     let start = Instant::now();
     let mut report = Report {
         odd: translated.odd.clone(),
+        kept_here: translated.kept_here.len(),
         ..Report::default()
     };
     let mut gaps = Vec::new();
@@ -432,12 +451,12 @@ pub fn compare(
         counted_issues.extend(issues.keys().cloned());
     }
     let mut seen = BTreeSet::new();
-    for (hidden, what) in gaps.iter().map(|h| (h, "Could not count")).chain(
-        fetched
-            .hidden
-            .iter()
-            .map(|h| (h, "Could not read during the copy")),
-    ) {
+    for (hidden, what) in fetched
+        .hidden
+        .iter()
+        .map(|h| (h, "Could not read during the copy"))
+        .chain(gaps.iter().map(|h| (h, "Could not count")))
+    {
         if !seen.insert((hidden.kind, &hidden.team, &hidden.id)) {
             continue;
         }
@@ -446,6 +465,7 @@ pub fn compare(
             id: hidden
                 .id
                 .clone()
+                .or_else(|| hidden.team_key.clone())
                 .or_else(|| hidden.team.clone())
                 .unwrap_or_default(),
             what: what.into(),
@@ -467,11 +487,13 @@ pub fn compare(
             here: 0,
             kept_only: 0,
         };
-        for stamp in now.values() {
-            if stamp.trash {
-                *report.trash.entry(kind).or_default() += 1;
-            } else if let Some(total) = &mut line.linear {
-                *total += 1;
+        if let Some(total) = &mut line.linear {
+            for stamp in now.values() {
+                if stamp.trash {
+                    *report.trash.entry(kind).or_default() += 1;
+                } else {
+                    *total += 1;
+                }
             }
         }
         // A group is shown on its labels. There is no group row in the copy.
@@ -503,9 +525,7 @@ pub fn compare(
                     {
                         Some("No longer listed")
                     }
-                    Some(ref stamp) if *stamp != old || stamp.since(fetched.started_ms) => {
-                        Some("Changed")
-                    }
+                    Some(ref stamp) if *stamp != old => Some("Changed"),
                     _ => None,
                 };
                 if let Some(why) = changed {
@@ -527,7 +547,10 @@ pub fn compare(
                             && translated.kept_only.contains_key(&kind)))
                 {
                     line.kept_only += 1;
-                } else if live.as_ref().is_some_and(|stamp| !stamp.trash) {
+                } else if live
+                    .as_ref()
+                    .map_or(changed.is_none(), |stamp| !stamp.trash)
+                {
                     report.missing.push(Missing {
                         kind,
                         name: name(kind, &id, &row, &old),
@@ -596,6 +619,7 @@ impl Report {
     pub fn all_there(&self) -> bool {
         !self.lines.is_empty()
             && self.missing.is_empty()
+            && self.kept_here == 0
             && self.changed_meanwhile.is_empty()
             && !self.odd.iter().any(|note| note.incomplete)
             && self.lines.iter().all(|line| {
@@ -629,8 +653,19 @@ impl Report {
                 1 => out.push_str("1 item is missing. "),
                 n => out.push_str(&format!("{n} items are missing. ")),
             }
+            match self.kept_here {
+                0 => {}
+                1 => out.push_str(
+                    "1 record stayed as it was here because someone changed or claimed it. ",
+                ),
+                n => out.push_str(&format!(
+                    "{n} records stayed as they were here because someone changed or claimed them. "
+                )),
+            }
             match unknown {
-                0 if self.missing.is_empty() => out.push_str("The copy could not be verified. "),
+                0 if self.missing.is_empty() && self.kept_here == 0 => {
+                    out.push_str("The copy could not be verified. ")
+                }
                 0 => {}
                 1 => out.push_str("1 kind of record could not be counted. "),
                 n => out.push_str(&format!("{n} kinds of records could not be counted. ")),

@@ -1,5 +1,5 @@
 //! A name is for reading. Only the owner's choices connect IDs to the crew.
-use crate::{Choices, Error, Kind, Translated, text::Links};
+use crate::{Choices, Error, Kind, Odd, Translated, text::Links};
 use nonlinear_core::{By, PersonIn, Store};
 use nonlinear_wire::{name_key, stripped};
 use serde_json::Value;
@@ -67,12 +67,11 @@ impl People {
         report: &mut Translated,
     ) {
         let name = shown(row, "displayName").unwrap_or_else(|| {
-            report.record_note(
+            report.note(
                 kind,
                 id,
                 "name",
-                "The name is missing. Check the original record.",
-                true,
+                "Linear gave no name. Check the original record.",
             );
             "Unknown person"
         });
@@ -106,17 +105,19 @@ impl People {
     fn other(&mut self, prefix: &str, id: &str, report: &mut Translated) -> By {
         let key = format!("{prefix}:{id}");
         if !self.names.contains_key(&key) {
-            report.record_note(
-                if prefix == "user" {
+            // A deleted person may still be named on many records.
+            report.odd.push(Odd {
+                kind: if prefix == "user" {
                     Kind::User
                 } else {
                     Kind::ExternalUser
                 },
-                id,
-                "name",
-                "The person was not in the list. Check the original record.",
-                true,
-            );
+                id: id.into(),
+                what: "person".into(),
+                why: "This ID was not in the list of people. Check the original record.".into(),
+                count: 1,
+                incomplete: false,
+            });
         }
         self.add(key, "Unknown person")
     }
@@ -152,12 +153,11 @@ impl People {
         {
             return self.user(user, report);
         }
-        report.record_note(
+        report.note(
             kind,
             id,
             "author",
-            "The author is missing. Check the original record.",
-            true,
+            "Linear gave no author. Check the original record.",
         );
         self.add("unknown".into(), "Unknown author")
     }
