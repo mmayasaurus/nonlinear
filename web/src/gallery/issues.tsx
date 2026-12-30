@@ -4,12 +4,14 @@ import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Issues as Screen } from '../screens/issues/issues.tsx'
+import { LookInside, type LookedAt } from '../screens/issues/look-inside.tsx'
 import { usualView, type Known, type View } from '../screens/issues/view.ts'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { Edit } from '../wire/Edit.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { howMany } from './asked.ts'
+import { samples } from './issue-samples.ts'
 import { known as usuallyKnown, madeUp, many, today } from './made-up.ts'
 import './issues.css'
 
@@ -33,6 +35,14 @@ function asRow(row: IssueRow, field: string, to: JsonValue): Partial<IssueRow> {
   return { [field]: to }
 }
 
+/** What a look shows: the issue of that number from the page of an issue, or one that nobody has. */
+export function MadeUpLook(props: LookedAt) {
+  const { id, title } = props.row
+  const its = Object.values(samples).find(({ issue }) => issue.id === id)?.issue
+  const issue = its ?? (samples['free'] && { ...samples['free'].issue, id, title })
+  return <LookInside {...props} issue={issue} />
+}
+
 /** What the tests read here and give to the screen, as `window.gallery`. */
 interface Gallery {
   /** What the screen sent, one entry for each time. */
@@ -53,7 +63,7 @@ interface Given {
 /** The screen with the list and the board, as big as the window: `gallery.html?only=issues`.
     `layout=board` begins with the board, `rows=5000` has so many issues, with `all` it is
     a place that has the issues of several projects, and with `finished=none` what is finished
-    is out of sight from the start. Changes happen here only. The tests make
+    is out of sight from the start. With `hand` cards can be moved. Changes happen here only. The tests make
     some with the event `gallery-edit`, as agents would. With `slow` nothing answers yet, so
     what is changed or put in the trash by hand is only sent. */
 export function Issues() {
@@ -104,6 +114,7 @@ export function Issues() {
           showsProject={from.has('all')}
           {...(off !== null && { off })}
           empty={<Empty title="There is nothing here yet" icon="list" />}
+          looks={MadeUpLook}
           onSearchEverything={(typed) => {
             tests.searched.push(typed)
             say(`This would search everything for ${typed}`)
@@ -118,6 +129,11 @@ export function Issues() {
             say(`This would open ${id}`)
           }}
           onEdit={edit}
+          {...(from.has('hand') && {
+            onPlace: ({ id, from: was, status }) => {
+              edit([{ what: { issue: id }, changes: [{ field: 'status', from: was, to: status }] }])
+            },
+          })}
           onTrash={(ids) => {
             tests.trashed.push(ids)
             if (from.has('slow')) return

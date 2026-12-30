@@ -1,5 +1,8 @@
 @layer screens {
   /* The rows and the heads of the groups are those of every list of issues. */
+  .mine-around {
+    display: contents;
+  }
   .mine {
     flex: 1;
     min-height: 0;

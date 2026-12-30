@@ -21,6 +21,7 @@ import { MovingTeam } from '../team/moving.tsx'
 import { useWithFinished } from './finished.ts'
 import { Issues } from './issues.tsx'
 import { useKeptView } from './kept-view.ts'
+import { LiveLook } from './look-inside.tsx'
 import { usualView } from './view.ts'
 
 // "All issues" of a team, and the issues of a project, with what the store has.
@@ -111,6 +112,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
         {...{ label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off }}
         usual={usualView}
         showsProject={project === undefined}
+        looks={LiveLook}
         onOpen={(id) => {
           go.to(addressOf('/issue/:issue', { issue: id }))
         }}

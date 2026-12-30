@@ -913,6 +913,12 @@ What the window does for a screen, and what the screen does itself:
   ⌘] and ⌘Z for a message are the window's, and so is the letter after G. A letter never
   changes a `Picker` that is closed. On a screen that stands alone no key leads away. **The number
   beside an entry** is its `useCount`.
+- **A look at an issue** with Space, from `web/src/screens/issues/look.tsx`: the list, the board and
+  "My issues" have it. `Issues` takes `looks={LiveLook}`, and another list takes `useLooking` and
+  `LookPanel`, as `mine.tsx` does. The focus stays on the row, so every key there is for the issue that
+  shows. Never make a `Popup` of it: that takes the focus, and no shortcut counts while one is open.
+- **A card moves by keyboard** for as long as ⌥ is held, and is put down when that is let go. So a way
+  over three columns is one change, and only the last column asks about a claim.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
 **Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as
@@ -1075,7 +1081,7 @@ When you build a screen:
     seconds.
   - **These always go through:** the arrows, Home, End and the page keys inside a list, and on a
     button with `data-more` that is a line itself, such as "3 more" on a day of the calendar;
-    with Shift too, but not with ⌥, which moves a bar of the timeline; Tab and Esc; keys with ⌘ or
+    with Shift too, but not with ⌥, which moves a bar of the timeline or a card; Tab and Esc; keys with ⌘ or
     Control; Shift, Alt and Caps Lock by themselves; a key that an input method takes; and what is
     typed into a field. Enter in a field of one line is the
     exception: it chooses a line of a menu, or leads to a card, so it waits. `keepBack`

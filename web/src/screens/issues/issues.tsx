@@ -18,6 +18,7 @@ import { canCarry, withCarried, type Carried } from './carry.ts'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
+import { LookPanel, useLooking, type Looks } from './look.tsx'
 import { cardLook, type RowsLook } from './row.tsx'
 import type { RowKey } from './rows.ts'
 import { search } from './search.ts'
@@ -65,6 +66,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   empty: ReactNode
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
+  /** What shows an issue in a look at it, for Space in the list and on the board: `LiveLook`. */
+  looks?: Looks | undefined
   /** Opens the big search, with what was typed in the one inside this view. Without it nothing
       offers that. */
   onSearchEverything?: ((typed: string) => void) | undefined
@@ -221,6 +224,8 @@ export function Issues(props: IssuesProps) {
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, takes: another?.takes })
+  const looks = another ? undefined : props.looks
+  const looking = useLooking({ looks, rows: shown, isAway: carried !== null })
   useEffect(() => {
     const { sent, trashed, placed } = mine.current
     for (const [id, { edits }] of sent) {
@@ -312,6 +317,7 @@ export function Issues(props: IssuesProps) {
       wasChosen.current = true
       choose(ids)
     },
+    onLookKey: looking.onKey,
     onChange: (what: RowKey, row: IssueRow) => {
       setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
@@ -441,6 +447,19 @@ export function Issues(props: IssuesProps) {
           </div>
           {beside && <aside className="issues-strip">{beside}</aside>}
         </div>
+        {looks && looking.row && (
+          <LookPanel
+            {...{ looks, known, today, line, returnTo }}
+            row={looking.row}
+            words={looking.words}
+            around={place}
+            isCard={isBoard}
+            onGo={looking.lookAt}
+            onClose={() => {
+              looking.lookAt(null)
+            }}
+          />
+        )}
         {open?.what === 'snooze' && single && snoozing && (
           <SnoozeRow
             row={single}

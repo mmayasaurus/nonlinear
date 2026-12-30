@@ -7,6 +7,7 @@ import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
 import { arrange } from '../issues/arrange.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { useKeptView } from '../issues/kept-view.ts'
+import { LiveLook } from '../issues/look-inside.tsx'
 import { OWNER } from '../issues/words.tsx'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
@@ -60,6 +61,7 @@ export function Mine() {
     <MyIssues
       {...groups}
       {...{ known, today, off }}
+      looks={LiveLook}
       onEdit={(edits) => { edit(edits).catch(() => undefined) }}
       hrefOf={(id) => (hasPage ? addressOf('/issue/:issue', { issue: id }) : undefined)}
       onNew={isBuilt('/new') ? () => { go.to('/new') } : undefined}
