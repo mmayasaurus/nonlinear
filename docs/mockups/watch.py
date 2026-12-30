@@ -274,7 +274,7 @@ def _browser_tabs(p, active_idx=0, tab2_label="Rust docs · doc.rust-lang.exampl
             f'{p.av(face_who, 17)}'
             f'<span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{label}</span>'
             f'{wait_dot}'
-            f'<button aria-label="Close tab" style="flex: none; width: 22px; height: 22px; display: grid; place-items: center; '
+            f'<button aria-label="Close {label}" style="flex: none; width: 22px; height: 22px; display: grid; place-items: center; '
             f'border: 0; border-radius: 5px; background: none; {MUT}">{p.ic("close", 11)}</button></div>'
         )
     tabs_html = (
@@ -299,7 +299,7 @@ def _browser_tabs(p, active_idx=0, tab2_label="Rust docs · doc.rust-lang.exampl
 def _address_bar(p, addr, local=True, show_proof=True):
     """Address and browser controls bar."""
     nav_btn = lambda inner, label, dim=False: (
-        f'<button aria-label="{label}" title="{label}" style="flex: none; width: 28px; height: 28px; display: grid; '
+        f'<button aria-label="{label}" title="{label}"{" aria-disabled=\"true\"" if dim else ""} style="flex: none; width: 28px; height: 28px; display: grid; '
         f'place-items: center; border: 0; border-radius: 7px; background: none; {MUT}{"; opacity: .4" if dim else ""}">{inner}</button>'
     )
     lead = (
@@ -1231,8 +1231,10 @@ def WatchPhone():
     def ph_helper(title_t, sub_html, mark_h, right_h="", first=False, tint=False):
         bg = "; background: var(--soft); --ko: var(--soft)" if tint else ""
         top_b = "" if first else "; border-top: 1px solid var(--line)"
+        # What has an arrow leads somewhere.
+        leads = "" if right_h.count("<svg") != 1 or "<button" in right_h else ' role="link" tabindex="0"'
         return (
-            f'<div style="display: flex; align-items: center; gap: 11px; min-height: 58px; box-sizing: border-box; '
+            f'<div{leads} style="display: flex; align-items: center; gap: 11px; min-height: 58px; box-sizing: border-box; '
             f'padding: 8px 13px{top_b}{bg}">'
             f'<span style="display: flex; flex: none">{mark_h}</span>'
             f'<div style="flex: 1; min-width: 0; line-height: 1.34">'
