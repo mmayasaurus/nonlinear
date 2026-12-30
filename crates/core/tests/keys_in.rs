@@ -13,6 +13,7 @@ fn make(template: &str, dice: &mut StdRng) -> String {
     RUN.replace_all(template, |run: &Captures| {
         let letters = match &run[1] {
             "A" => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+            "P" => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^*-_+=?",
             "a" => "abcdefghijklmnopqrstuvwxyz",
             "L" => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
             "U" => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",

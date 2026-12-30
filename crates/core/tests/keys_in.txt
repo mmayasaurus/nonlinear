@@ -457,3 +457,35 @@ key	|sk-proj-{A50}\n{A24}T3BlbkFJ{A18}\n{A56}|
 key	password: |ghp_{A36}|#note
 key	token=|ghp_{A36}|:comment
 no	secret=path/to/secrets
+key	os.environ["SERVICE_API_KEY"] = "|{P16}|"
+password	$config['db_password'] = '|{P16}|';
+password	config.password.value = "|{P16}|"
+key	opts["client_secret"]["value"] = "|{P16}|"
+password	<password>|{P16}|</password>
+key	<add key="ApiKey" value="|{P16}|"/>
+password	<entry key="password">|{P16}|</entry>
+key	<api-key><![CDATA[|{P16}|]]></api-key>
+password	The staging password is |{A7}{d1}{A8}|, please don't share it.
+key	The token was |{A7}{d1}{A8}|.
+password	password for the server: |{A7}{d1}{A8}|
+password	Password for staging is “|{A7}{d1}{A8}|”.
+password	redis://:|{P16}|@host:6379/0
+password	mysql -p'|{P16}|' db
+password	mysql -p|{P16}| db
+password	Set-Item -Name Password -Value "|{P16}|"
+password	password=|={A12}=?|
+password	password: |?{A12}=ab|
+password	MYSQL_ROOT_PASSWORD=|+{A12}==?|
+password	Server=host;User Id=app;Password=|{A12}=+?x|;Database=db;
+no	jwt.sign(payload, "{P16}")
+no	<password>${PASSWORD}</password>
+password	--password |aB4!{+}MrZ|
+password	Password for this account was: |{A7}{d1}{A8}|
+password	db://|user:{A12}@#?=|@host
+no	The token was rejected!
+no	docker --password-stdin <pass.txt
+no	redis://:${REDIS_PASSWORD}@host
+no	Set-Item -Name Password -Value $env:DB_PASSWORD
+password	<key>password</key><string>|{P16}|</string>
+password	password=|$aB{A5}{d2}{A6}|
+password	postgres://|app:^pwd={A11}|@host:6379/0
