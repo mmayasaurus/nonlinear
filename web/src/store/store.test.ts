@@ -1217,6 +1217,13 @@ test('an agent whose session ran out leaves shift without an event, once a minut
   expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore)
   store.watch({ window: 'accounts' }, { parts: ['crew'] })
   await until('accounts refreshed on return', () => server.names().filter((name) => name === 'accounts').length === sentBefore + 1)
+  // Each time that would start the owner's AI programs. So the clock alone never does it.
+  for (let i = 0; i < 5; i++) {
+    server.beat()
+    pass(15_000)
+  }
+  await settled()
+  expect(server.names().filter((name) => name === 'accounts').length).toBe(sentBefore + 1)
 })
 
 test('without a crew nothing is asked each minute', async () => {

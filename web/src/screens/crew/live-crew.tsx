@@ -40,7 +40,7 @@ export function LiveCrew() {
   const { crew, retired, teams } = useBasics()
   const off = useNotNow()
   const links = useCrewLinks()
-  // The list of the settings, beside this page, asks for it anew each minute.
+  // Who is on shift changes with the time alone, so the store asks for it anew each minute.
   const { answer, problem } = useAnswer(CREW, byWork)
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])

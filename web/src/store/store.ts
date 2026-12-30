@@ -564,10 +564,11 @@ export class Store {
       this.#isOfLongAgo(row)
     }
     // Also when nobody is on shift: whoever is heard from again is back without an event.
+    // What the server asks other programs for is left out: none of them knows who is on shift.
     if ((this.#basics?.crew.length ?? 0) > 0) {
       this.#old.basics = true
       for (const asked of this.#asked.values()) {
-        asked.isOld ||= asked.watchers.size === 0 || (!isView(asked.op) && [...asked.watchers].some((by) => by.parts?.includes('crew') === true))
+        asked.isOld ||= asked.watchers.size === 0 || (!isView(asked.op) && !asksOthers(asked.op) && [...asked.watchers].some((by) => by.parts?.includes('crew') === true))
       }
     }
     this.#reloadSoon()

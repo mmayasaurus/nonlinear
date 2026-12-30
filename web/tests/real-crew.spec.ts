@@ -1433,15 +1433,19 @@ test.describe('in the list of the settings', () => {
     await expect(title(page, 'General')).toBeVisible()
     // The server for tests has two agents, and both have just begun.
     await expect(onShift(page)).toHaveText([/agent-aOn shift$/, /agent-bOn shift$/])
-    // Five seconds before a new minute the clock stands still. An event says after that that the
-    // server is still there: else the page would connect anew, and ask for everything.
-    await page.clock.pauseAt(await page.evaluate(() => Math.ceil((Date.now() + 10_000) / 60_000) * 60_000 - 5_000))
+    // The store asks each minute. After it has, the clock stands still, and goes on to shortly before
+    // the next time. An event says each time that the server is still there: else the page would
+    // connect anew, and ask for everything.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 61_000))
+    await file(nonlinear.call, 'Card the fleece')
+    await rested(page)
+    await page.clock.fastForward(40_000)
     const sent = sentBy(page)
     const wool = await file(nonlinear.call, 'Dye the wool')
     await expect.poll(() => sent.count('crew')).toBeGreaterThan(0)
     await rested(page)
     // Nobody says when an agent goes off shift: it is only not heard from any more. And nobody has
-    // a claim. The store itself asks each minute only for the issues that have one.
+    // a claim.
     const isOff = (one: CrewMember) => one.crew.name === 'agent-b'
     await page.route('**/v1/call', async (route) => {
       if (callName((route.request().postDataJSON() as Call).op) !== 'crew') return route.fallback()
@@ -1450,7 +1454,7 @@ test.describe('in the list of the settings', () => {
       return route.fulfill({ response, json: { ...all, ok: all.ok.map((one) => (isOff(one) ? { ...one, crew: { ...one.crew, on_shift: false } } : one)) } })
     })
     await expect(onShift(page)).toHaveCount(2)
-    await page.clock.fastForward(10_000)
+    await page.clock.fastForward(25_000)
     await expect(onShift(page)).toHaveText([/agent-aOn shift$/])
     await claim(await nonlinear.asAgent('agent-a'), wool)
     await expect(onShift(page)).toHaveText([/agent-aWorking$/])
