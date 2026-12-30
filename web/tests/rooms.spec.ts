@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, sayHeld, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, sayHeld, twoPalettes, until } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectWellMade } from './well-made.ts'
 
@@ -58,7 +58,7 @@ const settled = async (page: Page) => {
 
 const rooms = ['room-everyone', 'room-project-1', 'room-project-2', 'TST-21', 'TST-34', 'TST-14', 'room-pair-1-5']
 // One light and one dark palette. `PALETTES=all` looks at every one.
-const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 for (const { theme, mode } of looked) {
   test(`${theme}, ${mode}: every room can be read, and has nothing to complain about`, async ({ page }) => {
     test.slow() // axe looks many times
@@ -1460,13 +1460,13 @@ async function measure(page: Page, count: number, more: Record<string, string> =
   return took
 }
 
-test('a room with 10,000 messages opens within a second', async ({ page }) => {
+test('a room with 10,000 messages opens within a second', { tag: '@clock' }, async ({ page }) => {
   let took = await measure(page, 10_000)
   if (took.opens >= 1000) took = await measure(page, 10_000)
   expect(took.opens).toBeLessThan(1000)
 })
 
-test('a letter in the field shows at once, also with 10,000 messages, each an answer to the one before', async ({ page }) => {
+test('a letter in the field shows at once, also with 10,000 messages, each an answer to the one before', { tag: '@clock' }, async ({ page }) => {
   // If a letter had all messages drawn anew before it shows, it would take longer than this.
   let took = await measure(page, 10_000, { chain: '1' })
   if (took.letter >= 100) took = await measure(page, 10_000, { chain: '1' })

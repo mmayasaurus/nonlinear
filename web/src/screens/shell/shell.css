@@ -820,10 +820,10 @@
     }
 
     /* The heads that have their own controls leave the last place to the window. */
-    :is(.page-head, .past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+    :is(.page-head, .past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line, .room-head) {
       margin-right: calc(-1 * var(--guide-space, 0px));
     }
-    :is(.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line) {
+    :is(.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line, .room-head) {
       padding-right: calc(var(--guide-edge) + 42px);
     }
     > [data-guide-sign] {

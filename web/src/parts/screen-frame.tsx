@@ -19,7 +19,7 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
     const box = outside.current
     if (!main || !box || !open) return
     let head: Element | null = null
-    const headNow = () => main.querySelector('.page-head') ?? main.querySelector('.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line')
+    const headNow = () => main.querySelector('.page-head') ?? main.querySelector('.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line, .room-head')
     const sizes = new ResizeObserver(measure)
     function measure() {
       if (!main || !box) return
