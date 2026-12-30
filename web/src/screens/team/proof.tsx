@@ -208,9 +208,11 @@ function Other({ line, name, color, level, off, onChange }: OtherProps) {
       <span className="who-line-where">
         <strong><Words>{name}</Words></strong>
         <span>{abouts[kindOf(line)]}</span>{' '}
-        {line.issues === 'nobody' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
+        {line.issues === 'nobody' && level?.id !== 'checks' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
         {/* The choice is for the level "Another agent". Whoever set another one for this type hears it. */}
-        {level?.id === 'checks' && <span>This type is at “Checks”. Counts only if a line of “Done means” isn’t shown to work.</span>}
+        {level?.id === 'checks' && (
+          <span>This type is at “Checks”. {line.issues === 'nobody' ? 'If a line of “Done means” isn’t shown to work, another agent looks.' : 'Counts only if a line of “Done means” isn’t shown to work.'}</span>
+        )}
         {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
       <Picker

@@ -1189,7 +1189,7 @@ test.describe('teams', () => {
     await expect(elseList(page).getByRole('listitem')).toHaveCount(2)
     await expect(elseList(page).getByRole('listitem').last()).toContainText('Docs in Website')
     // Docs are at "Checks" in this team, and the line says when it counts there.
-    await expect(elseList(page).getByRole('listitem').last()).toContainText('Counts only if a line of “Done means” isn’t shown to work.')
+    await expect(elseList(page).getByRole('listitem').last()).toContainText('This type is at “Checks”. If a line of “Done means” isn’t shown to work, another agent looks.')
 
     // Each window takes back its own change, and the history has both in words.
     await page.locator('main').focus()

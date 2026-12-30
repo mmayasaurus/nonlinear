@@ -656,17 +656,20 @@ fn no_way_of_an_agent_leads_to_another_choice() {
     assert_eq!(checks(), WhoChecks::Owner);
     edits(&[to(&id, Field::Parent, json!(above), json!(null))]).unwrap();
 
-    // Filing the same work anew, also with a yes to the copy, below the first one, with
-    // another type, and in another team.
+    // Filing the same work anew where a looser choice counts, also with a yes to the copy,
+    // below another issue, with another type, and in another team.
     let docs = line(Some(strict), Some("docs"), Some("nobody"));
     set(&b, line(Some(strict), Some("docs"), None), docs).unwrap();
-    let mut below = new("Dye the wool", Some(loose), "feature");
-    below.parent = Some(id.clone());
+    let mut part = new("Dye the wool", Some(loose), "feature");
+    part.parent = Some(id.clone());
+    let mut below = part.clone();
+    below.parent = Some(above.clone());
     let mut elsewhere = new("Dye the wool", None, "feature");
     elsewhere.team = Some("OTH".into());
     let looks = "TST-1 looks like the same work";
     for again in [
         new("Dye the wool", Some(loose), "feature"),
+        new("Dye the wool", Some(pulls), "feature"),
         new("Dye the wool", None, "feature"),
         new("Dye the wool", Some(strict), "docs"),
         below,
@@ -681,6 +684,18 @@ fn no_way_of_an_agent_leads_to_another_choice() {
         forbidden(made.map(drop), looks);
     }
     assert_eq!(checks(), WhoChecks::Owner);
+
+    // A part may be called like what is above it, also where nobody checks it, and in a list.
+    b.store.create_issue(&a.ctx(), part, false).unwrap();
+    let list = ["feature", "docs", "docs"].map(|kind| new("Spin the yarn", Some(strict), kind));
+    b.store
+        .create_many(&a.ctx(), list.into(), vec![None, Some(0), Some(1)], true)
+        .unwrap();
+    // A stricter place is no way around a check.
+    let docs = new("Wind the skeins", Some(strict), "docs");
+    b.store.create_issue(&a.ctx(), docs, false).unwrap();
+    let stricter = new("Wind the skeins", Some(strict), "feature");
+    b.store.create_issue(&a.ctx(), stricter, true).unwrap();
 
     // The same choice: it moves, and it files a copy that it says is other work.
     edits(&[moves(Some(same))]).unwrap();

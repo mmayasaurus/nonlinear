@@ -304,6 +304,17 @@ impl WhoChecks {
         WhoChecks::ALL.into_iter().find(|who| who.word() == word)
     }
 
+    /// Whether less has to happen with this choice than with the other before work is done.
+    pub fn is_looser_than(self, other: WhoChecks) -> bool {
+        let looseness = |who| match who {
+            WhoChecks::Owner => 0,
+            WhoChecks::OtherKind => 1,
+            WhoChecks::AnyOther => 2,
+            WhoChecks::Nobody => 3,
+        };
+        looseness(self) > looseness(other)
+    }
+
     /// Who looks at work that waits for a check. With "Nobody" an agent's own word is enough
     /// when it says done at the level "Another agent". What waits for a check all the same,
     /// because it waited already or because a line of "Done means" wasn't met at the level

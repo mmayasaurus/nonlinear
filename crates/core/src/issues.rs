@@ -19,7 +19,7 @@ use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
-use crate::proof::same_choice;
+use crate::proof::looser_choice;
 use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
@@ -616,7 +616,7 @@ fn insert_issue(
     if !anyway {
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
-    not_filed_around(tx, team, new.project, kind.as_deref(), title)?;
+    not_filed_around(tx, team, new.project, kind.as_deref(), title, parent)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
@@ -679,21 +679,34 @@ fn insert_issue(
     Ok((issue, event))
 }
 
-/// Refuses an agent that files an issue anew where somebody else would check it. What it may
-/// not do by moving the issue, it may not do by filing the same work a second time: see
-/// `proof::same_choice`. It goes by the titles, as `refuse_copy` does, but neither `anyway` nor
-/// a parent lets it pass. In another team only the agent's own issues count, those that it has,
+/// Refuses an agent that files the same work anew where a looser choice of who checks counts:
+/// see `proof::looser_choice`. It goes by the titles, as `refuse_copy` does, but `anyway`
+/// doesn't let it pass. In another team only the agent's own issues count, those that it has,
 /// worked on or filed: the same work is often wanted in two teams.
+///
+/// A part is often called much like what it is a part of, and that never counts, however far
+/// up it is: what is above stays open, has to be done, and is checked by its own choice.
 fn not_filed_around(
     tx: &Tx,
     team: i64,
     project: Option<i64>,
     kind: Option<&str>,
     title: &str,
+    parent: Option<i64>,
 ) -> Result<(), CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
         return Ok(());
     };
+    let mut above = tx.conn.prepare(
+        "WITH RECURSIVE above(id) AS (
+             VALUES(?1)
+             UNION SELECT issues.parent_id FROM above JOIN issues USING(id)
+             WHERE issues.parent_id IS NOT NULL)
+         SELECT id FROM above WHERE id IS NOT NULL",
+    )?;
+    let above: Vec<i64> = above
+        .query_map([parent], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
     let mut teams = tx
         .conn
         .prepare("SELECT id FROM teams WHERE trashed_at IS NULL ORDER BY id")?;
@@ -701,7 +714,10 @@ fn not_filed_around(
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     for its_team in teams {
-        for issue in alike(tx.conn, tx.now, its_team, title, None)? {
+        for issue in alike(tx.conn, tx.now, its_team, title, parent)? {
+            if above.contains(&issue) {
+                continue;
+            }
             // What is finished was checked, or didn't have to be.
             let counts: bool = tx.conn.query_row(
                 "SELECT finished_at IS NULL AND (team_id = ?2 OR created_by = 'crew:' || ?3
@@ -710,7 +726,7 @@ fn not_filed_around(
                 [issue, team, crew],
                 |r| r.get(0),
             )?;
-            if counts && !same_choice(tx.conn, issue, team, project, kind)? {
+            if counts && looser_choice(tx.conn, issue, team, project, kind)? {
                 return Err(CoreError::Forbidden(format!(
                     "{} looks like the same work, and the owner chose somebody else there to \
                      check it. So only the owner can file it here too, and nothing was saved. \

@@ -945,9 +945,9 @@ pub(crate) fn checks_issue(conn: &Connection, issue: i64) -> Result<ChecksIt, Co
 /// Whether the same choice of who checks counts for an issue as would for one of this team,
 /// project and type, for finished issues and for pull requests.
 ///
-/// Who checks its work isn't an agent's to choose. So an agent neither puts an issue into
-/// another place nor files it anew there if this says no: see `edit_issue::set` and
-/// `issues::not_filed_around`. The type and the team of an issue are the owner's to change.
+/// Who checks its work isn't an agent's to choose. So an agent doesn't put an issue into
+/// another place if this says no: see `edit_issue::set`. The type and the team of an issue are
+/// the owner's to change.
 pub(crate) fn same_choice(
     conn: &Connection,
     issue: i64,
@@ -955,18 +955,46 @@ pub(crate) fn same_choice(
     project: Option<i64>,
     kind: Option<&str>,
 ) -> Result<bool, CoreError> {
+    let choices = here_and_there(conn, issue, team, project, kind)?;
+    Ok(choices.iter().all(|(here, there)| here == there))
+}
+
+/// Whether a looser choice would count for one of this team, project and type than for an
+/// issue, for finished issues or for pull requests. An agent doesn't file the same work anew
+/// there: see `issues::not_filed_around`. A stricter place is no way around a check.
+pub(crate) fn looser_choice(
+    conn: &Connection,
+    issue: i64,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+) -> Result<bool, CoreError> {
+    let choices = here_and_there(conn, issue, team, project, kind)?;
+    Ok(choices
+        .iter()
+        .any(|(here, there)| there.is_looser_than(*here)))
+}
+
+/// Who checks an issue, and who would check one of this team, project and type: for finished
+/// issues, and then for pull requests.
+fn here_and_there(
+    conn: &Connection,
+    issue: i64,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+) -> Result<[(WhoChecks, WhoChecks); 2], CoreError> {
     let (its_team, its_project, its_kind): (i64, Option<i64>, Option<String>) = conn.query_row(
         "SELECT team_id, project_id, type FROM issues WHERE id = ?1",
         [issue],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    for what in [What::Issue, What::Pull] {
-        let its = who_checks(conn, its_team, its_project, its_kind.as_deref(), what)?;
-        if its.0 != who_checks(conn, team, project, kind, what)?.0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let both = |what| -> Result<_, CoreError> {
+        let (here, _) = who_checks(conn, its_team, its_project, its_kind.as_deref(), what)?;
+        let (there, _) = who_checks(conn, team, project, kind, what)?;
+        Ok((here, there))
+    };
+    Ok([both(What::Issue)?, both(What::Pull)?])
 }
 
 /// The line that says who checks, as it follows a sentence about that: " (set for the team
