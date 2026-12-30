@@ -72,6 +72,10 @@ function useSpaceForBoth(): [boolean, (screen: HTMLElement | null) => (() => voi
 
 /** One room without its list: the tab "Room" of a project. */
 export function Room(props: RoomProps) {
+  return <RoomOf key={roomKey(props.here.room)} {...props} />
+}
+
+function RoomOf(props: RoomProps) {
   const [agent, setAgent] = useState<number | null>(null)
   // It goes if nobody chose it and the window gets too narrow for it, also while somebody writes.
   const room = useGoesAway<HTMLDivElement>()

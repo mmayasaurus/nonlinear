@@ -667,7 +667,7 @@ test('a message becomes a decision or a fact, with words of one’s own', async 
   await open(page, 'TST-21')
   const dialog = page.locator('.dialog-frame').getByRole('dialog')
   await enter(page, 'More about the message of agent-g')
-  await expect(page.getByRole('menuitem')).toHaveText([/^An issue…/, /^A decision…/, /^A fact…/, /^Copy a link to it/])
+  await expect(page.getByRole('menuitem')).toHaveText([/^An issue…/, /^A decision…/, /^A fact…/, /^Settle it/, /^Copy a link to it/])
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(dialog.getByRole('heading', { name: 'Make it a decision' })).toBeVisible()
@@ -718,6 +718,175 @@ test('a message becomes an issue in “New issue”, with the words as they are 
   await page.keyboard.press('Enter')
   await expect(page.getByText('Copied a link to c816')).toBeVisible()
   await expect(button(page, 'More about the message of agent-a')).toBeFocused()
+})
+
+test('an open talk that was never settled can be settled from its menu, and an answer cannot', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await expect(page.getByRole('switch', { name: 'Hide settled' })).toHaveCount(0)
+
+  // An answer inside a talk cannot be settled alone.
+  await line(page, 'm4').getByRole('button', { name: 'More about the message of agent-e' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // A refusal shows below the talk and keeps focus on the menu button.
+  await meanwhile(page, 'fails')
+  await line(page, 'm3').getByRole('button', { name: 'More about the message of agent-f' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Settle it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(line(page, 'm3')).toContainText('Not settled.')
+  await expect(line(page, 'm3').getByRole('button', { name: 'More about the message of agent-f' })).toBeFocused()
+
+  // Settling folds the talk, moves focus to the folded line, and shows "Hide settled".
+  await meanwhile(page, 'works')
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Settle it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).last()).toHaveText(JSON.stringify({ settle: { talk: { message: 3 }, settled: true } }))
+  const folded = line(page, 'm3').getByRole('button', { name: /^Settled by you, 1 answer/ })
+  await expect(folded).toBeFocused()
+  await expect(page.getByRole('switch', { name: 'Hide settled' })).toBeVisible()
+
+  // Once settled and unfolded, its menu does not offer "Settle it".
+  await page.clock.runFor(600)
+  await page.keyboard.press('Enter')
+  await line(page, 'm3').getByRole('button', { name: 'More about the message of agent-f' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // Before the page reflects the server's confirmation, "Settle it" cannot be sent a second time.
+  await open(page, 'room-everyone', { late: '1' })
+  const more = line(page, 'm2').getByRole('button', { name: 'More about the message of agent-b' })
+  await more.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Settle it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page)).toHaveCount(1)
+  await expect(more).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Settle it' })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await expect(more).toBeFocused()
+  await meanwhile(page, 'shows')
+  await expect(line(page, 'm2').getByRole('button', { name: /^Settled by you, no answers/ })).toBeFocused()
+})
+
+test('attached files go along with a message, stay until answered, and stay in their own room', async ({ page }) => {
+  await open(page, 'room-everyone')
+  const along = page.getByRole('list', { name: 'Goes along' })
+  await page.locator('.room-write input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(along).toContainText('notes.txt')
+
+  // Selecting a file in one room does not show it in another.
+  await page.getByRole('link', { name: 'Phone app' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Phone app')
+  await expect(along).toHaveCount(0)
+  await page.getByRole('link', { name: 'Everyone' }).click()
+  await expect(along).toContainText('notes.txt')
+
+  // A refusal keeps the file in "Goes along".
+  await meanwhile(page, 'fails')
+  await field(page).fill('Look at this')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.room-write').getByText('What you wrote is still here.')).toBeVisible()
+  await expect(along).toContainText('notes.txt')
+
+  // While sending, the file stays until confirmed, and completing does not clear another room's files.
+  await meanwhile(page, 'works')
+  await meanwhile(page, 'holds')
+  await field(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).last()).toHaveText(JSON.stringify({ say: { room: 'everyone', text: 'Look at this', names: [], answers: null }, files: ['notes.txt'] }))
+  await expect(along).toContainText('notes.txt')
+
+  await page.getByRole('link', { name: 'Phone app' }).click()
+  await page.locator('.room-write input[type=file]').setInputFiles({ name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('other') })
+  await expect(along).toContainText('other.txt')
+
+  await page.clock.runFor(100)
+  await meanwhile(page, 'answers')
+  await page.getByRole('link', { name: 'Everyone' }).click()
+  await expect(along).toHaveCount(0)
+  await expect(lines(page).last()).toContainText('Look at this')
+  await expect(lines(page).last().locator('.room-files')).toContainText('notes.txt')
+
+  // Phone app still has its own file; sending it with no text sends a file-only message without an empty text bubble.
+  await page.getByRole('link', { name: 'Phone app' }).click()
+  await expect(field(page)).toHaveValue('')
+  await expect(along).toContainText('other.txt')
+  await enter(page, 'Send')
+  await expect(sent(page).last()).toHaveText(JSON.stringify({ say: { room: { project: 2 }, text: '', names: [], answers: null }, files: ['other.txt'] }))
+  await expect(along).toHaveCount(0)
+  await expect(lines(page).last().locator('.room-files')).toContainText('other.txt')
+  await expect(lines(page).last().locator('.room-own-ground')).toHaveCount(0)
+  await expectWellMade(page)
+})
+
+test('“Hide settled” applies only to the room where it was switched on', async ({ page }) => {
+  await open(page, 'room-everyone')
+  await line(page, 'm2').getByRole('button', { name: 'More about the message of agent-b' }).focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: 'Settle it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.room-settled')).toHaveCount(1)
+
+  await page.getByRole('link', { name: /^Claims and status/ }).click()
+  await expect(page.locator('.room-settled')).toHaveCount(2)
+  const hide = page.getByRole('switch', { name: 'Hide settled' })
+  await hide.focus()
+  await page.keyboard.press('Space')
+  await expect(hide).toBeChecked()
+  await expect(page.locator('.room-settled')).toHaveCount(0)
+
+  await page.getByRole('link', { name: 'Everyone' }).click()
+  await expect(hide).not.toBeChecked()
+  await expect(page.locator('.room-settled')).toHaveCount(1)
+
+  await page.getByRole('link', { name: /^Claims and status/ }).click()
+  await expect(hide).toBeChecked()
+  await expect(page.locator('.room-settled')).toHaveCount(0)
+})
+
+test('typing letters after a name reuses the same resize observer instead of recreating it', async ({ page }) => {
+  await open(page, 'room-everyone', {}, async () => {
+    await page.addInitScript(() => {
+      const Real = window.ResizeObserver
+      const counts = { observe: 0, disconnect: 0 }
+      Object.assign(window, { textareaObservers: counts })
+      window.ResizeObserver = class extends Real {
+        #hasTextarea = false
+        override observe(target: Element, options?: ResizeObserverOptions) {
+          if (target.tagName === 'TEXTAREA') {
+            this.#hasTextarea = true
+            counts.observe++
+          }
+          super.observe(target, options)
+        }
+        override disconnect() {
+          if (this.#hasTextarea) {
+            this.#hasTextarea = false
+            counts.disconnect++
+          }
+          super.disconnect()
+        }
+      }
+    })
+  })
+  const getCounts = () => page.evaluate(() => (window as unknown as { textareaObservers: { observe: number; disconnect: number } }).textareaObservers)
+  await field(page).pressSequentially('@agent-a')
+  await page.keyboard.press('Enter')
+  await expect(counts(page)).toHaveText(['@agent-a'])
+  const before = await getCounts()
+  expect(before.observe).toBeGreaterThanOrEqual(1)
+
+  await field(page).pressSequentially('hello world')
+  const after = await getCounts()
+  expect(after).toEqual(before)
+  const wide = await field(page).evaluate((one) => `${String(one.clientWidth)}px`)
+  expect(await page.locator('.room-marked').evaluate((one: HTMLElement) => one.style.width)).toBe(wide)
 })
 
 test('settled talks are one line, and opened and folded with the keyboard', async ({ page }) => {

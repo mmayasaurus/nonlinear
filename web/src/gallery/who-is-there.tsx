@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -81,8 +81,9 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   const [talk, setTalk] = useState<TalkView>(usualTalk)
   const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
   const [open, setOpen] = useState<Open | null>(null)
-  const [looks, setLooks] = useState<{ all?: typeof allBack; trouble?: string }>({})
+  const [looks, setLooks] = useState<{ ready?: true; trouble?: string }>({})
   const [list, setList] = useState(asked.has('quiet') ? { back: [], moved_on: [], cant: [], left: 0 } : allBack)
+  const looking = useRef(0)
   const { all: sendings, send } = useSendings(store)
   const writing = store.useDrafts('crew')
   const crew = useMemo(() => members.map((one) => one.crew), [members])
@@ -92,7 +93,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     'agent-comes-back': () => { setThere((now) => ({ ...now, f: { ...now.f, shift: { working: ['TST-33'] }, used_up: null } })) },
     'agent-gone': () => { setMembers((now) => now.filter((one) => one.crew.id !== 1)) },
     'pause-ends': () => { setPauses((now) => now.slice(1)) },
-    'changes-more': () => { setList((now) => ({ ...now, back: now.back.slice(1) })); setLooks((now) => (now.all ? { all: { ...now.all, back: now.all.back.slice(1) } } : now)) },
+    'changes-more': () => { setList((now) => ({ ...now, back: now.back.slice(1) })) },
     'talk-changes': () => { setTalk((now) => ({ ...now, talk: 'more', numbers: { ...now.numbers, an_hour: 20, rounds: 6 } })) },
     away: () => { setOff(AWAY) },
     fails: () => { store.fail(true) },
@@ -101,12 +102,16 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     answers: () => { store.hold(false) },
   })
 
-  const close = () => { setOpen(null) }
+  const close = () => {
+    looking.current++
+    setOpen(null)
+  }
   const look = (one: CrewView, since: Ms) => {
+    const id = ++looking.current
     setLooks({})
     store.ask(JSON.stringify({ look: one.name, since }), () => undefined).then(
-      () => { setLooks({ all: list }) },
-      (why: unknown) => { setLooks({ trouble: why instanceof Error ? why.message : String(why) }) },
+      () => { if (looking.current === id) setLooks({ ready: true }) },
+      (why: unknown) => { if (looking.current === id) setLooks({ trouble: why instanceof Error ? why.message : String(why) }) },
     )
   }
   const goOn = (one: PauseView) => {
@@ -145,9 +150,10 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
       )}
       {open?.what === 'back' && (
         <TakeBack
+          key={open.crew.id}
           crew={open.crew}
           since={open.since}
-          all={looks.all}
+          all={looks.ready ? list : undefined}
           trouble={looks.trouble}
           off={off}
           returnTo={open.returnTo}

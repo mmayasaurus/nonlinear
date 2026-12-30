@@ -300,6 +300,13 @@
     justify-content: flex-end;
     max-width: 74%;
     padding-left: 34px;
+
+    > .room-files {
+      margin-top: 0;
+    }
+  }
+  .room-own .room-files {
+    justify-content: flex-end;
   }
   .room-own-ground {
     min-width: 0;

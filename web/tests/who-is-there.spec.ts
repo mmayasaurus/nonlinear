@@ -569,6 +569,37 @@ test.describe('taking back', () => {
     await expect(dialog(page).getByRole('alert')).toBeVisible()
     await expect(button(page, 'Take back 5 changes')).toBeFocused()
   })
+
+  test('a delayed rollback preview neither restores removed changes nor overwrites a newer time', async ({ page }) => {
+    // Removing a change while the preview request is in flight shows the latest list once it arrives.
+    await open(page)
+    await meanwhile(page, 'holds')
+    await choose(page, 1, 'Take back since…')
+    await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
+    await page.clock.runFor(100)
+    await meanwhile(page, 'changes-more')
+    await meanwhile(page, 'answers')
+    await expect(dialog(page)).toContainText('Goes back, 4')
+    await expect(button(page, 'Take back 4 changes')).toBeEnabled()
+
+    // An older preview response finishing while a newer time is still loading is discarded.
+    await open(page, 'who', { slow: '1500' })
+    await meanwhile(page, 'holds')
+    await choose(page, 1, 'Take back since…')
+    await expect(sent(page)).toHaveCount(1)
+    await page.clock.runFor(1600)
+    await page.getByRole('button', { name: /Since when/ }).focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: /3 hours ago/ }).focus()
+    await page.keyboard.press('Enter')
+    await expect(sent(page)).toHaveCount(2)
+    await meanwhile(page, 'answers')
+    await page.clock.runFor(200)
+    await expect(dialog(page).getByRole('status')).toHaveText('Looking at what agent-a changed…')
+    await expect(button(page, 'Take back')).toBeDisabled()
+    await page.clock.runFor(1500)
+    await expect(button(page, 'Take back 5 changes')).toBeEnabled()
+  })
 })
 
 test.describe('stopping everything', () => {
