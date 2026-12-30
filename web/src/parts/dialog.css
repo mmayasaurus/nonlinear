@@ -19,6 +19,11 @@
       opacity: 0;
     }
 
+    /* Also if somebody closes it while it still comes up, as `.pop`. */
+    &[data-exiting] {
+      transition: none;
+    }
+
     /* Beside the guide it moves to the left, but only as far as it has to: 16 px stay between
        them. In a window without that room the guide lies over it. A narrow one has room in every
        window, and gets up to 20 px narrower in the smallest. */
