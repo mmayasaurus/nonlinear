@@ -1096,16 +1096,22 @@ fn nobody_gets_an_account_that_isnt_there_any_more() {
         };
         b.store.add_crew(&owner_ctx(), new).map(|(id, _)| id)
     };
-    // The names are compared as everywhere, also what somebody has seen.
+    // The names are compared as everywhere, also what somebody has seen. What is saved is the
+    // name as the list spells it.
     edit(json!("SECOND"), "codex").unwrap();
-    is_on(&b, &one, "codex");
+    is_on(&b, &one, "Codex");
     let words = "There is no account called \"Second\" any more, so nothing was saved. Look at the \
                  list again, and choose one.";
     rename(&b, second, "Third").unwrap();
     assert_eq!(invalid(edit(json!("codex"), "Second")), words);
     assert_eq!(invalid(new_crew("agent-x", "Second")), words);
-    new_crew("agent-x", "third").unwrap();
-    is_on(&b, &one, "codex");
+    let new = new_crew("agent-x", "third").unwrap();
+    let sql = "SELECT account_label FROM crew WHERE id = ?1";
+    let read = |conn: &rusqlite::Connection| {
+        Ok(conn.query_row(sql, [new], |row| row.get::<_, String>(0))?)
+    };
+    assert_eq!(b.store.read(read).unwrap(), "Third");
+    is_on(&b, &one, "Codex");
 
     // One from an old list, that nobody has, is no way back either. Not even if there is an
     // account by that name now: that is another one.
