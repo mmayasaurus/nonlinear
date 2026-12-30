@@ -376,6 +376,72 @@ fn why_somebody_let_go_is_there_for_the_next_one() {
     }
 }
 
+/// The owner's setting "Who checks an agent's work", as an agent meets it: what it reads
+/// before it begins, what it hears when it says done, and why a check isn't its to take.
+#[test]
+fn an_agent_reads_who_checks_its_work_and_by_which_line() {
+    let team = Team::new();
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let project = json!({ "team": "TST", "name": "Website" });
+    let project = team.owner(json!({ "owner": { "add_project": project } }));
+    let id = team.issue_with(json!({ "title": "One", "project": project }));
+    let other = team.issue("Two");
+    let line = |project: &Value, issues: Value| json!({ "project": project, "type": null, "issues": issues, "pulls": null });
+    let set = |from: Value, to: Value| {
+        let change = json!({ "field": "who_checks", "from": from, "to": to });
+        team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [change] }] }))
+    };
+    let reads = |id: &str, sentence: &str| {
+        for words in [&["view", id][..], &["brief", id]] {
+            let shown = a.does(words);
+            assert!(shown.contains(sentence), "{words:?}: {shown}");
+        }
+    };
+    // At first, and for whatever no nearer line is about.
+    let first = "An agent of another kind of model checks this (set for the team TST).";
+    reads(&id, first);
+    let none = json!(null);
+    set(line(&project, json!(null)), line(&project, json!("owner")));
+    reads(
+        &id,
+        "Only the owner checks this (set for the project Website).",
+    );
+    reads(&other, first);
+
+    a.does(&["claim", &id]);
+    let said = a.does(&["done", &id, "Built it"]);
+    let waits = "It waits until the owner checks it. Only they can do that.";
+    assert!(said.contains(waits), "{said}");
+    // No other agent takes the check or gives a verdict, and each hears which line says so.
+    let why = "Only the owner checks TST-1 (set for the project Website), so it waits for the \
+               owner.";
+    for words in [&["claim", &id][..], &["check", &id, "--pass", "Good"]] {
+        let refused = b.fails(1, words);
+        assert!(refused.contains(why), "{words:?}: {refused}");
+    }
+
+    // "Nobody": saying done is all, where another agent would have had to look.
+    set(
+        line(&none, json!("other_kind")),
+        line(&none, json!("nobody")),
+    );
+    reads(
+        &other,
+        "Nobody checks this: saying done finishes it (set for the team TST).",
+    );
+    a.does(&["claim", &other]);
+    let said = a.does(&["done", &other, "Built it"]);
+    assert!(
+        said.starts_with("TST-2 is done, and nobody has to check it."),
+        "{said}"
+    );
+    // The nearer line still counts for the first one.
+    reads(
+        &id,
+        "Only the owner checks this (set for the project Website).",
+    );
+}
+
 #[test]
 fn view_says_who_checks_as_the_issue_stands() {
     let team = Team::new();
@@ -384,8 +450,9 @@ fn view_says_who_checks_as_the_issue_stands() {
         "title": "One", "kind": "docs", "done_means": ["It is clear"],
     }));
     let both = |met: &str| {
-        let line =
-            format!("\n{met} of 1 met. Another agent has to check the work before it is done.\n");
+        let line = format!(
+            "\n{met} of 1 met. An agent of another kind of model checks this (set for the team TST).\n"
+        );
         for reader in [&a, &b] {
             let view = reader.does(&["view", &id]);
             assert!(view.contains(&line), "{view}");

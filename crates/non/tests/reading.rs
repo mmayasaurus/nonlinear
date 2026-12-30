@@ -185,7 +185,7 @@ fn one_thing_has_one_name_in_view_and_brief() {
         for line in [
             "Files it changes:\n> src/a.rs\n",
             &format!("A git branch for it could be called:\n> {branch}\n"),
-            "Another agent has to check the work before it is done.\n",
+            "An agent of another kind of model checks this (set for the team TST).\n",
         ] {
             assert!(shown.contains(line), "{line} isn't in {shown}");
         }

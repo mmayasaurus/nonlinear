@@ -4034,3 +4034,121 @@ async fn an_old_key_of_a_backup_is_dead_every_way_in_and_locks_no_account() {
         }
     }
 }
+
+/// "Who checks an agent's work" through the door: the owner sets it line by line, a change
+/// that crosses another one comes back with what is there, and an agent can only read it.
+#[tokio::test]
+async fn who_checks_an_agents_work_is_the_owners_to_set_line_by_line() {
+    let s = Server::new();
+    let (a, b) = (s.agent("agent-a").await, s.agent("agent-b").await);
+    let owner = s.owner();
+    let project = json!({ "team": "TST", "name": "Website" });
+    let project = s.call(&owner, json!({ "owner": { "add_project": project } }));
+    let project = project.await.ok();
+    let line = |project: Value, kind: Option<&str>, issues: Option<&str>| json!({ "project": project, "type": kind, "issues": issues, "pulls": null });
+    let edit = |from: Value, to: Value| {
+        let change = json!({ "field": "who_checks", "from": from, "to": to });
+        json!({ "edit": [{ "what": { "team": "TST" }, "changes": [change] }] })
+    };
+    let lines = || {
+        let basics = s.store.basics(nonlinear_core::CopyKind::Test).unwrap();
+        serde_json::to_value(&basics.teams[0].who_checks).unwrap()
+    };
+    let none = || json!(null);
+    assert_eq!(lines(), json!([line(none(), None, Some("other_kind"))]));
+
+    // No agent changes it, in whichever line.
+    let nobody = edit(
+        line(none(), None, Some("other_kind")),
+        line(none(), None, Some("nobody")),
+    );
+    let refused = s.call(&a, nobody.clone()).await.refused(403);
+    assert!(
+        refused.starts_with("Only the owner changes a team"),
+        "{refused}"
+    );
+    assert_eq!(lines(), json!([line(none(), None, Some("other_kind"))]));
+
+    // The owner does: a project, and a type of work.
+    let site = edit(
+        line(project.clone(), None, None),
+        line(project.clone(), None, Some("owner")),
+    );
+    let events = s.call(&owner, site.clone()).await.ok();
+    assert_eq!(events.as_array().unwrap().len(), 1, "{events}");
+    let docs = edit(
+        line(none(), Some("docs"), None),
+        line(none(), Some("Docs"), Some("any_other")),
+    );
+    s.call(&owner, docs).await.ok();
+    assert_eq!(
+        lines(),
+        json!([
+            line(none(), None, Some("other_kind")),
+            line(none(), Some("docs"), Some("any_other")),
+            line(project.clone(), None, Some("owner")),
+        ])
+    );
+    // A second window that saw the page before: nothing is written over, and it hears what
+    // is there, so that it can ask.
+    let late = edit(
+        line(project.clone(), None, None),
+        line(project.clone(), None, Some("nobody")),
+    );
+    let crossed = s.call(&owner, late).await;
+    assert_eq!(crossed.status, 409, "{}", crossed.body);
+    assert_eq!(
+        crossed.body["message"],
+        "The team TST has another setting for who checks by now, so nothing was saved. Look at \
+         what is there now, then decide."
+    );
+    let detail = &crossed.body["detail"];
+    assert_eq!(detail["now"], line(project.clone(), None, Some("owner")));
+    assert_eq!(detail["field"], "who_checks");
+    assert_eq!(detail["changed"], json!({ "team": "TST" }));
+    // What can't be kept is refused in words.
+    let odd = edit(
+        line(none(), None, Some("other_kind")),
+        line(none(), None, Some("anybody")),
+    );
+    let refused = s.call(&owner, odd).await.refused(400);
+    assert!(
+        refused.contains("other_kind, any_other, owner or nobody"),
+        "{refused}"
+    );
+
+    // An agent reads it on the issue, and is refused by the line that says so.
+    let new = json!({ "title": "one", "team": "TST", "project": project });
+    let new = json!({ "create": { "issue": new, "anyway": true } });
+    let id = s.call(&owner, new).await.ok();
+    let id = id.as_str().unwrap().to_owned();
+    let view = s.call(&a, json!({ "view": { "id": id } })).await.ok();
+    assert_eq!(
+        view["who_checks"],
+        json!({ "who": "owner", "from": "project", "set_for": "the project Website" })
+    );
+    s.call(&a, json!({ "claim": { "id": id } })).await.ok();
+    let done = s.call(&a, json!({ "done": { "id": id, "text": "Built it." } }));
+    assert_eq!(
+        done.await.ok(),
+        json!({ "needs_check": { "level": "owner" } })
+    );
+    let refused = s
+        .call(&b, json!({ "claim": { "id": id } }))
+        .await
+        .refused(400);
+    assert_eq!(
+        refused,
+        format!(
+            "Only the owner checks {id} (set for the project Website), so it waits for the owner."
+        )
+    );
+    // The history has each change in words.
+    let said = s.store.history(None, None, 50).unwrap();
+    let about: Vec<&str> = said
+        .iter()
+        .filter(|one| one.what == "team.who_checks")
+        .filter_map(|one| one.after.as_deref())
+        .collect();
+    assert_eq!(about, ["docs: Any other agent", "Website: Only me"]);
+}
