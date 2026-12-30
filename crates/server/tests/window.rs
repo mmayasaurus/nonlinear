@@ -139,7 +139,13 @@ fn only_a_test_copy_has_a_key_of_the_owners_in_a_file() {
         (CopyKind::Test, true),
         (CopyKind::Everyday, false),
         (CopyKind::Backup { of: day }, false),
-        (CopyKind::Practice { since: day }, false),
+        (
+            CopyKind::Practice {
+                since: day,
+                filled: nonlinear_wire::PracticeFrom::Linear,
+            },
+            false,
+        ),
     ] {
         // One that lies there from before opens nothing either.
         let dir = open().leave();

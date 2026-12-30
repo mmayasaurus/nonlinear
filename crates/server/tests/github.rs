@@ -1433,7 +1433,10 @@ fn what_can_be_linked_comes_with_all_pages_and_without_what_is_archived() {
 fn a_backup_that_is_looked_into_asks_nobody() {
     let all = [
         CopyKind::Backup { of: 1 },
-        CopyKind::Practice { since: 1 },
+        CopyKind::Practice {
+            since: 1,
+            filled: nonlinear_wire::PracticeFrom::Linear,
+        },
         CopyKind::Test,
     ];
     for copy in all {

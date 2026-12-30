@@ -56,6 +56,9 @@ import type { Numbers } from '../wire/Numbers.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
+import type { PracticeLook } from '../wire/PracticeLook.ts'
+import type { PracticeProgress } from '../wire/PracticeProgress.ts'
+import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
@@ -236,6 +239,16 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   ask_linear_key: LinearKey | null
   linear_key: LinearKey | null
   forget_linear_key: null
+  practice_teams: PracticeTeam[]
+  practice_start: null
+  practice_choose: null
+  practice_stop: null
+  practice_progress: PracticeProgress | null
+  practice_report: { theirs: string } | null
+  practice_look: PracticeLook | null
+  practice_open: null
+  practice_agents: null
+  practice_throw_away: null
   sign_in: null
   limits: AccountLimits[]
   tokens: Tokens
@@ -436,6 +449,16 @@ const windowKinds = {
   ask_linear_key: 'once',
   linear_key: 'looks',
   forget_linear_key: 'once',
+  practice_teams: 'looks',
+  practice_start: 'once',
+  practice_choose: 'once',
+  practice_stop: 'once',
+  practice_progress: 'looks',
+  practice_report: 'looks',
+  practice_look: 'looks',
+  practice_open: 'once',
+  practice_agents: 'once',
+  practice_throw_away: 'once',
   sign_in: 'once',
   limits: 'looks',
   tokens: 'looks',
@@ -489,6 +512,8 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'ask_linear_key', 'linear_key', 'forget_linear_key',
+  'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
+  'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])

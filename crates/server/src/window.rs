@@ -38,8 +38,9 @@ pub struct Window {
     pub key: String,
     pub desk: Arc<dyn Desk>,
     pub copy: CopyKind,
-    #[cfg(test)]
-    pub(crate) linear_port: Option<u16>,
+    pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
+    /// Only the build with the Linear stand-in accepts a port, always on this Mac.
+    pub linear_port: Option<u16>,
 }
 
 impl Window {
@@ -49,7 +50,7 @@ impl Window {
             key: new_key(STARTS)?,
             desk,
             copy,
-            #[cfg(test)]
+            server: Default::default(),
             linear_port: None,
         })
     }
@@ -73,7 +74,61 @@ pub(crate) async fn answer(
     newest: &mut Option<nonlinear_wire::Newest>,
 ) -> Result<Value, Refusal> {
     let app = Arc::clone(app);
+    if app.is_practice()
+        && !matches!(
+            &op,
+            WindowOp::Rows(_)
+                | WindowOp::WaitingOnYou
+                | WindowOp::Basics
+                | WindowOp::NamedIn { .. }
+                | WindowOp::History { .. }
+                | WindowOp::CanGoBack { .. }
+                | WindowOp::HistoryTexts { .. }
+                | WindowOp::HasEvent(_)
+                | WindowOp::ChangesSince { .. }
+                | WindowOp::Brain { .. }
+                | WindowOp::Alike { .. }
+                | WindowOp::ReadList { .. }
+                | WindowOp::InStatuses { .. }
+                | WindowOp::TimeSpent { .. }
+                | WindowOp::AsText { .. }
+                | WindowOp::InSettings { .. }
+                | WindowOp::Trash
+                | WindowOp::BeforeTrash(_)
+                | WindowOp::Waiting
+                | WindowOp::Inbox { .. }
+                | WindowOp::Numbers
+                | WindowOp::AddLink { .. }
+                | WindowOp::BeforeJoin { .. }
+                | WindowOp::SetPref { .. }
+                | WindowOp::SetDraft { .. }
+                | WindowOp::Drafts
+                | WindowOp::DraftsNamed { .. }
+                | WindowOp::GitHub
+                | WindowOp::ReposToChoose
+                | WindowOp::Crew
+                | WindowOp::WorkOf { .. }
+                | WindowOp::WorkStats { .. }
+                | WindowOp::CloseCopy
+        )
+    {
+        return Err(crate::practice::everyday_only());
+    }
     match op {
+        WindowOp::PracticeTeams
+        | WindowOp::PracticeStart { .. }
+        | WindowOp::PracticeChoose(_)
+        | WindowOp::PracticeProgress
+        | WindowOp::PracticeStop
+        | WindowOp::PracticeReport
+        | WindowOp::PracticeLook
+        | WindowOp::PracticeOpen
+        | WindowOp::PracticeThrowAway
+        | WindowOp::PracticeAgents(_) => {
+            takes_its_time(link);
+            let desk = window.desk.clone();
+            blocking(move || crate::practice::answer(&app, &desk, op)).await?
+        }
         WindowOp::Chats(ChatOp::MacPick { engine, what }) => {
             let by = ctx.clone();
             let previous = at_the_store(Arc::clone(&app), move |app| {
@@ -612,7 +667,9 @@ pub(crate) async fn answer(
             Ok(Value::Null)
         }
         WindowOp::CloseCopy => {
-            only_in_a_copy(&app)?;
+            if !app.is_practice() {
+                only_in_a_copy(&app)?;
+            }
             let (desk, port) = (Arc::clone(&window.desk), app.here.port);
             // Nobody waits for it: this server ends with its window, and whoever asked gets
             // the answer first.

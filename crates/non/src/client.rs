@@ -176,6 +176,25 @@ pub(crate) fn home() -> Result<PathBuf, String> {
     }
 }
 
+pub(crate) const REAL_BOARD: &str =
+    "This is the practice copy. Work on the real board: leave out --practice.";
+pub(crate) const CLOSED: &str =
+    "The practice copy isn't open. Open it in Preferences, then try again.";
+
+pub(crate) fn practice_home() -> Result<(PathBuf, bool), String> {
+    let data = home()?.canonicalize().map_err(|_| CLOSED)?;
+    let folder = nonlinear_wire::practice_folder(&data);
+    if !folder.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err("There is no practice copy. Fill it in Preferences, then open it.".into());
+    }
+    if ServerFile::read(&folder).is_none() {
+        return Err(CLOSED.into());
+    }
+    let note = std::fs::read(folder.join(nonlinear_wire::PRACTICE_NOTE)).map_err(|_| CLOSED)?;
+    let note: nonlinear_wire::PracticeNote = serde_json::from_slice(&note).map_err(|_| CLOSED)?;
+    Ok((folder, note.agents))
+}
+
 /// Whether `non` needs `NONLINEAR_HOME` to find the data folder.
 pub(crate) fn needs_a_named_home() -> bool {
     usual_home().is_err()

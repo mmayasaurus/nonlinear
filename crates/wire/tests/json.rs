@@ -39,6 +39,16 @@ fn a_call_reads_as_it_is_written() {
         } }),
         json!({ "window": "ask_linear_key" }),
         json!({ "window": "linear_key" }),
+        json!({"window":"practice_teams"}),
+        json!({"window":{"practice_start":{"teams":["TST"]}}}),
+        json!({"window":{"practice_choose":{"me":null,"crew":{},"started":{},"type_group":null,"area_group":null}}}),
+        json!({"window":"practice_progress"}),
+        json!({"window":"practice_stop"}),
+        json!({"window":"practice_report"}),
+        json!({ "window": "practice_look" }),
+        json!({ "window": "practice_open" }),
+        json!({ "window": "practice_throw_away" }),
+        json!({ "window": {"practice_agents":true} }),
         json!({ "window": "forget_linear_key" }),
         json!({ "window": "name_folders" }),
         json!({ "window": "waiting_on_you" }),
@@ -396,11 +406,14 @@ fn rows_and_what_they_come_with_look_like_this() {
         CopyKind::Everyday,
         CopyKind::Test,
         CopyKind::Backup { of: 1 },
-        CopyKind::Practice { since: 2 },
+        CopyKind::Practice {
+            since: 2,
+            filled: nonlinear_wire::PracticeFrom::Linear,
+        },
     ];
     assert_eq!(
         to_value(copies).unwrap(),
-        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2 } }])
+        json!(["everyday", "test", { "backup": { "of": 1 } }, { "practice": { "since": 2, "filled":"linear" } }])
     );
     assert_eq!(
         to_value(Part::ALL).unwrap(),

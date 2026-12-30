@@ -3366,6 +3366,12 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ChangeHooks { .. }
         | WindowOp::AskLinearKey
         | WindowOp::ForgetLinearKey
+        | WindowOp::PracticeOpen
+        | WindowOp::PracticeThrowAway
+        | WindowOp::PracticeAgents(_)
+        | WindowOp::PracticeStart { .. }
+        | WindowOp::PracticeChoose(_)
+        | WindowOp::PracticeStop
         | WindowOp::SignIn { .. }
         | WindowOp::LinkNon
         | WindowOp::AtLogin { on: Some(_) }
@@ -3392,6 +3398,10 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
+        | WindowOp::PracticeLook
+        | WindowOp::PracticeTeams
+        | WindowOp::PracticeReport
+        | WindowOp::PracticeProgress
         | WindowOp::LinearKey
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
@@ -3640,7 +3650,11 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
-            WindowOp::LinearKey => 403,
+            WindowOp::PracticeLook
+            | WindowOp::PracticeTeams
+            | WindowOp::PracticeReport
+            | WindowOp::PracticeProgress
+            | WindowOp::LinearKey => 403,
             WindowOp::NonLink => 400,
             WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }

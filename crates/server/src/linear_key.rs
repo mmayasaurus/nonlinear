@@ -143,9 +143,7 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
     };
     let (turn, checked) = if op == WindowOp::AskLinearKey {
         let desk = window.desk.clone();
-        #[cfg(not(test))]
         let everyday = window.copy == CopyKind::Everyday && app.safe.is_keychain();
-        #[cfg(test)]
         let port = window.linear_port;
         // The dialog and the connection may outlive this call. Neither holds the store
         // or has any way to save a key if the call ends before the answer arrives.
@@ -171,14 +169,7 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
             };
             let text = std::str::from_utf8(typed.open()).map_err(|_| broken())?;
             let key = Secret::new(text.into()).map_err(|_| broken())?;
-            #[cfg(test)]
-            let linear = Linear::testing(port.ok_or_else(no_linear)?, key);
-            #[cfg(not(test))]
-            let linear = if everyday {
-                Linear::new(key)
-            } else {
-                return Err(no_linear());
-            };
+            let linear = Linear::for_board(key, everyday, port).ok_or_else(no_linear)?;
             let names = linear.check_key().map_err(check_failed)?;
             Ok(Some((turn, typed, names)))
         });
@@ -237,7 +228,7 @@ pub(crate) async fn answer(app: Arc<App>, window: &Window, op: WindowOp) -> Resu
     .await?
 }
 
-fn no_linear() -> Refusal {
+pub(crate) fn no_linear() -> Refusal {
     Refusal::invalid("This test copy can't contact Linear. Use the everyday window.")
 }
 

@@ -31,6 +31,7 @@ mod mac_notices;
 mod owner;
 mod pages;
 pub mod phone;
+mod practice;
 mod program;
 mod programs;
 mod refusal;
@@ -68,8 +69,7 @@ pub use desk::{Answers, AskFor, AskedOfMac, Desk, MacNotice, NotTyped, Opened, S
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;
-// A second server in this program, for a copy that is only looked into. The practice copy
-// will use the same.
+// A second server in this program, for a backup or for Practice.
 pub use inside::{Looked, open as look_into};
 pub use jobs::{Folder, Jobs};
 pub use listen::{STRANGE, listen};
@@ -168,6 +168,11 @@ pub async fn serve_until(
     let (at_work, not_there) = (Arc::clone(&app.at_work), Arc::clone(&app.moved));
     let live = Arc::clone(&app.live);
     let app = Arc::new(app);
+    if let Some(window) = &app.settings.window
+        && app.is_practice()
+    {
+        let _ = window.server.set(Arc::downgrade(&app));
+    }
     let router = Arc::clone(&app).router();
     let serving = axum::serve(
         Few::new(listener, patience),
@@ -184,7 +189,9 @@ pub async fn serve_until(
     let clearing = {
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
-            inside::take_away_what_was_left(&app);
+            if !app.is_practice() {
+                inside::take_away_what_was_left(&app);
+            }
             app.clear_copies(When::Start);
         })
     };
@@ -231,6 +238,7 @@ pub async fn serve_until(
         let app = Arc::clone(&app);
         task::spawn_blocking(move || {
             let desk = app.settings.window.as_ref().map(|window| &window.desk);
+            app.practice.end(desk);
             app.inside
                 .end_with_the_server(desk, &app.settings.log, CLOSING);
         })
@@ -360,6 +368,9 @@ async fn work(app: Arc<App>, every: Duration) {
 /// Follows the files where agents work. On its own, because it looks far more often
 /// than the regular jobs need to run, and at once when a file has changed.
 async fn watch_files(app: Arc<App>, every: Duration) {
+    if app.is_practice() {
+        return;
+    }
     let look = app.settings.watching.look;
     let mut watches = Watches::new(Arc::clone(&app));
     loop {

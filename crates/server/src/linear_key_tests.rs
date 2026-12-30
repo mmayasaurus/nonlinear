@@ -88,7 +88,13 @@ fn a_new_run_of_the_copy_keeps_the_key() {
     app.linear_keys().unwrap().keep(&key).unwrap();
     for since in [1, 2] {
         let copy_dir = TempDir::new().unwrap();
-        let copy = start(copy_dir.path(), CopyKind::Practice { since });
+        let copy = start(
+            copy_dir.path(),
+            CopyKind::Practice {
+                since,
+                filled: nonlinear_wire::PracticeFrom::Linear,
+            },
+        );
         assert!(copy.linear_keys().is_none());
         assert!(copy.store.linear_key_name().unwrap().is_none());
     }
@@ -143,6 +149,17 @@ async fn call(app: &Arc<App>, op: impl serde::Serialize) -> (u16, serde_json::Va
 async fn the_window_checks_before_it_replaces_a_key() {
     use nonlinear_linear::stand_in::{KEY, Reply, Server};
     use serde_json::json;
+
+    // Without the stand-in, even a saved key has nowhere to go in a test.
+    let alone = TempDir::new().unwrap();
+    let board = Arc::new(start(alone.path(), CopyKind::Everyday));
+    board
+        .linear_keys()
+        .unwrap()
+        .keep(&Secret::new(KEY.into()).unwrap())
+        .unwrap();
+    let (_, refused) = call(&board, "practice_teams").await;
+    assert!(refused.to_string().contains("can't contact Linear"));
 
     let mut count = 0;
     let linear = Server::new(move |request| {

@@ -44,7 +44,7 @@ impl Stop {
         (until != 0).then_some(until)
     }
 
-    pub(crate) fn check(&self) -> Result<(), Error> {
+    pub fn check(&self) -> Result<(), Error> {
         if self.stopped.load(Ordering::Relaxed) {
             Err(Error::Stopped)
         } else {
@@ -63,6 +63,22 @@ pub struct Linear {
 }
 
 impl Linear {
+    /// A build with the stand-in can only use its loopback port. In the app
+    /// only the everyday board with the owner's Keychain can ask Linear.
+    pub fn for_board(key: Secret, everyday: bool, port: Option<u16>) -> Option<Self> {
+        #[cfg(feature = "testing")]
+        {
+            if everyday {
+                return None;
+            }
+            Some(Self::testing(port?, key))
+        }
+        #[cfg(not(feature = "testing"))]
+        {
+            (everyday && port.is_none()).then(|| Self::new(key))
+        }
+    }
+
     pub fn new(key: Secret) -> Self {
         let agent = Agent::config_builder()
             .proxy(None)

@@ -772,6 +772,16 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AskLinearKey
                 | WindowOp::LinearKey
                 | WindowOp::ForgetLinearKey
+                | WindowOp::PracticeOpen
+                | WindowOp::PracticeThrowAway
+                | WindowOp::PracticeAgents(_)
+                | WindowOp::PracticeStart { .. }
+                | WindowOp::PracticeChoose(_)
+                | WindowOp::PracticeStop
+                | WindowOp::PracticeLook
+                | WindowOp::PracticeTeams
+                | WindowOp::PracticeReport
+                | WindowOp::PracticeProgress
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
                 | WindowOp::OpenLink { .. }

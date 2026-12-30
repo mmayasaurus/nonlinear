@@ -87,9 +87,11 @@ impl Jobs {
             app.store.tick()
         });
         end_what_has_gone(&self.app);
-        attempt(&self.app, LOOKING, true, still_runs::look_again);
-        let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
-        attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
+        if !app.is_practice() {
+            attempt(&self.app, LOOKING, true, still_runs::look_again);
+            let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
+            attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
+        }
         self.job("saving the agents' keys", Trouble::AgentKeys, |app| {
             app.keys.save_what_is_owed(&app.store)
         });
@@ -98,7 +100,9 @@ impl Jobs {
             Err(_) => return Folder::InPlace,
         };
         self.finish_emptying(now);
-        self.look_at_the_backups(now, &check);
+        if !app.is_practice() {
+            self.look_at_the_backups(now, &check);
+        }
         if is_due(self.last_clearing, now, DAY) && check().is_ok() {
             self.job("clearing old replies", Trouble::OldReplies, |app| {
                 app.store.forget_old_replies()
@@ -387,7 +391,7 @@ fn tell_then_settle(app: &App, say_so: bool) -> bool {
 /// belong to a program whose end nobody has asked for. A failed look is due again next round.
 pub(crate) fn end_what_has_gone(app: &App) {
     // Nobody works in a backup that is looked into, and it stays as it was.
-    if !app.is_only_looked_at() {
+    if !app.is_only_looked_at() && !app.is_practice() {
         attempt(app, LOOKING, true, |store| {
             let last = app.last_look.load(Ordering::SeqCst);
             let now = store.elapsed().1;
@@ -408,7 +412,8 @@ pub(crate) fn end_what_has_gone(app: &App) {
 /// goes on, and each regular round tries again until it succeeds once.
 fn try_after_going_back(app: &App, say_so: bool) {
     // A backup that is looked into is a copy of its own, and nobody goes back in there.
-    if app.is_only_looked_at() || app.settled_going_back.load(Ordering::SeqCst) {
+    if app.is_only_looked_at() || app.is_practice() || app.settled_going_back.load(Ordering::SeqCst)
+    {
         return;
     }
     let log = &app.settings.log;

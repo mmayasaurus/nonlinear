@@ -228,7 +228,7 @@ impl Open {
         };
         // On a new folder it makes a backup at once, and that is news. A test that waits for
         // news of its own begins after that.
-        if is_new && !matches!(copy, CopyKind::Backup { .. }) {
+        if is_new && matches!(copy, CopyKind::Everyday | CopyKind::Test) {
             until_it_answers("the first backup", || {
                 let since = json!({ "changes_since": { "at": 0 } });
                 names(&s.asks(&since).ok(), "parts").contains(&"backups".to_owned())

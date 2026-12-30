@@ -203,6 +203,8 @@ pub struct App {
     pub(crate) copies: Copies,
     /// The backup that is open to look into, if one is.
     pub(crate) inside: Inside,
+    pub(crate) practice: crate::practice::Practice,
+    pub(crate) practice_calls: tokio::sync::RwLock<()>,
     /// The link to GitHub.
     pub(crate) github: GitHub,
     /// What the AI programs said last.
@@ -255,7 +257,9 @@ impl App {
         let mut interrupted_through = 0;
         if !matches!(
             settings.window.as_ref().map(|w| w.copy),
-            Some(nonlinear_wire::CopyKind::Backup { .. })
+            Some(
+                nonlinear_wire::CopyKind::Backup { .. } | nonlinear_wire::CopyKind::Practice { .. }
+            )
         ) {
             let kept = &store.found().kept_chat_folders;
             if !kept.is_empty() {
@@ -308,6 +312,8 @@ impl App {
             busy: Busy::default(),
             copies: Copies::default(),
             inside: Inside::default(),
+            practice: Default::default(),
+            practice_calls: Default::default(),
             asked: Asked::default(),
             counting: Counting::default(),
             talks: crate::chats::Talks::default(),
@@ -416,6 +422,12 @@ impl App {
         auth::at_the_right_door(request, self.here.port)?;
         let address = Address::of(request.uri.path(), self.settings.window.is_some());
         let from = auth::from(headers, self.here.port);
+        // Switching off waits for calls already allowed, including files, to finish.
+        let _practice = if self.is_practice() && matches!(from, Source::Program) {
+            Some(self.practice_calls.read().await)
+        } else {
+            None
+        };
         // Another page is nobody, whatever it brings along.
         let who = if address.needs_a_key() && matches!(from, Source::Program | Source::OurPage) {
             self.whose(headers, from).await.map(Some)
@@ -636,7 +648,10 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
             json(StatusCode::OK, &reply)
         }
         Err(refusal) => {
-            if refusal.status == StatusCode::INTERNAL_SERVER_ERROR {
+            if refusal.status == StatusCode::INTERNAL_SERVER_ERROR
+                && !app.is_practice()
+                && !seen.name.starts_with("practice ")
+            {
                 trouble = format!(": {}", without_folder(&app.store, &refusal.message));
             }
             read_the_rest(&request.headers, body);

@@ -1,7 +1,7 @@
 Find, claim and finish issues in Nonlinear, an issue tracker and workspace for
 agentic AI work.
-
 Usage: non [--agent NAME] [--json] COMMAND     For help: non COMMAND --help
+  non --practice COMMAND  Use the open practice copy. At first you can only look.
 What to do first:
   1. non sign-on           Start your shift in the folder you'll work in.
   2. non next              See what you could do now, the best first.

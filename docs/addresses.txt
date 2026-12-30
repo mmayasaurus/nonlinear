@@ -26,7 +26,7 @@ github.com | nonlinear-server via local gh --hostname github.com; when a reposit
 http://127.0.0.1 | nonlinear-server, non, and nonlinear-app; on every local command, window load, and owner call; sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
-https://api.linear.app/graphql | nonlinear-server when the owner checks a Linear key for Practice. Sends the key and a query for the account and workspace names. Change the address in crates/linear/src/ask.rs if Linear moves its API.
+https://api.linear.app/graphql | crates/linear/src/ask.rs sends the owner’s key and read-only queries when the owner checks the key, lists teams or fills Practice. Stop the copy and forget the key to stop requests. Change the address there if Linear moves its API.
 
 # Nonlinear: only text, never called
 
@@ -53,7 +53,7 @@ https://linear.app/test/profiles/guest | only text, never called (crates/linear/
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
 https://uploads.linear.app/ | only text, never called by the translator (crates/linear/src/text.rs: match a link to a file already saved in the copy)
 https://uploads.linear.app/a/* | only text, never called (crates/linear/tests/translate.rs: invented picture links with local test bytes or a missing file)
-https://api.linear.app/graphql | crates/linear/src/ask.rs; only while the owner copies from Linear, which no page starts yet; sends the owner's own Linear key and questions that only read; remove the key or never start a copy to stop
+# The same read-only API listed above counts the records again for the comparison.
 uploads.linear.app | crates/linear/src/files.rs: only this HTTPS host may receive the Linear key when the owner copies an upload. Change the host check there if Linear moves its files.
 webhook.office.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 

@@ -397,7 +397,7 @@ const screens: Record<string, () => ReactElement> = {
   StartAgentLate: () => <Late />,
   StartNon: () => <FirstAgent {...quiet} programs={programs} nonAt="~/.local/bin/non" onGo={goesOn} onLater={leaves} />,
   BarTest: () => <Copy copy="test" />,
-  BarPractice: () => <Copy copy={{ practice: { since: now - 5 * HOUR } }} />,
+  BarPractice: () => <Copy copy={{ practice: { filled: 'linear', since: now - 5 * HOUR } }} />,
 }
 
 /** What the address asks for: `&theme=` and `&mode=`. */

@@ -15,6 +15,7 @@ mod paid;
 pub mod pasted;
 mod path;
 pub mod phone;
+mod practice;
 mod process;
 mod pulls;
 mod quote;
@@ -67,6 +68,7 @@ pub use own_models::{
 };
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
+pub use practice::*;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{

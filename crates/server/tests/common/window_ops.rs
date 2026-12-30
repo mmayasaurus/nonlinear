@@ -28,6 +28,21 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::AskLinearKey,
         WindowOp::LinearKey,
         WindowOp::ForgetLinearKey,
+        WindowOp::PracticeTeams,
+        WindowOp::PracticeStart {
+            teams: vec![word.into()],
+        },
+        WindowOp::PracticeChoose(nonlinear_wire::Choices {
+            me: Some(word.into()),
+            ..Default::default()
+        }),
+        WindowOp::PracticeProgress,
+        WindowOp::PracticeStop,
+        WindowOp::PracticeReport,
+        WindowOp::PracticeLook,
+        WindowOp::PracticeOpen,
+        WindowOp::PracticeThrowAway,
+        WindowOp::PracticeAgents(true),
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,

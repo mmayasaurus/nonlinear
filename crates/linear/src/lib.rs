@@ -19,7 +19,8 @@ pub use kinds::{Kind, Mark, Page, Pages, Raw, RawRead};
 #[cfg(feature = "testing")]
 pub use stand_in::memory::Memory;
 pub use translate::{
-    Choices, Odd, PersonId, StatusKind, Translated, suggest, translate, translate_with_files,
+    Choices, Odd, PersonId, StatusKind, Translated, suggest, translate, translate_until,
+    translate_with_files,
 };
 
 /// No server message, address, or underlying error may travel with an answer.

@@ -49,8 +49,18 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     };
     let mut command = read.cli.command;
     let changes = changes(&command);
-    let ending = Ending::new(json, changes);
+    let mut ending = Ending::new(json, changes);
     let agent = read.cli.agent.as_deref();
+    let practice = read.cli.practice;
+    ending.practice = practice;
+    if practice
+        && matches!(
+            command,
+            Command::Run { .. } | Command::Hooks { .. } | Command::Hook { .. } | Command::Mcp
+        )
+    {
+        return ending.end(Err(Failed::new(crate::client::REAL_BOARD)), None);
+    }
     match &command {
         Command::Run {
             stdin,
@@ -83,7 +93,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         Command::Mcp => return mcp::run(agent),
         _ => {}
     }
-    let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json);
+    let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json, practice);
     let mut ready = match ready {
         Ok(ready) => ready,
         Err(failed) => return ending.end(Err(failed), None),
@@ -95,11 +105,17 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
         // Each as soon as it is known. In JSON it is one document, at the end.
         let claims = ready.claim_each(ids, *anyway, |to, text| {
             if !json {
+                if practice {
+                    ending.print(to, What::Text("Practice"));
+                }
                 ending.print(to, What::Text(text));
             }
         });
         if json {
-            let document = json!({ "ok": claims.results, "notice": claims.notice });
+            let mut document = json!({ "ok": claims.results, "notice": claims.notice });
+            if practice {
+                document["practice"] = json!(true);
+            }
             ending.print(To::Output, What::Json(&document));
         }
         return ending.last_words(claims.code, claims.notice, Some(&ready));
@@ -252,16 +268,34 @@ impl Ready {
         agent: Option<&str>,
         dash_is_text: bool,
         json: bool,
+        practice: bool,
     ) -> Result<Ready, Failed> {
-        let home = home()?;
+        let (home, may_work) = if practice {
+            crate::client::practice_home()?
+        } else {
+            (home()?, true)
+        };
+        if !may_work && needs_somebody(command) {
+            return Err(Failed::new(crate::client::REAL_BOARD));
+        }
         let place = place::here()?;
-        let named = who(command, agent, &place, nobody)?;
+        let named = if may_work {
+            who(command, agent, &place, nobody)?
+        } else {
+            None
+        };
         // Before anything goes out.
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
         let from = input::fill(command, &home, dash_is_text, json)?;
-        let (mut ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        let (mut ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)
+            .map_err(|mut why| {
+                if practice && why.message == crate::words::NOT_RUNNING {
+                    why.message = crate::client::CLOSED.into();
+                }
+                why
+            })?;
         if let Some(from) = from {
             let (works, _) = ready.works_in()?;
             from.must_be_below(&works)?;
