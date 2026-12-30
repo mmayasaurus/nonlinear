@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use crate::claims;
 use crate::edit_events::Said;
 use crate::issues::{find_issue, issue_name};
-use crate::proof;
 use crate::store::{SYSTEM, newest_event};
 use crate::teams::{Status, Way, put_in, status_to_choose};
 use crate::undo_rules::events_of_step;
@@ -75,6 +74,7 @@ impl Store {
                 set_order(tx, issue.id, order)?;
             } else {
                 let way = Way {
+                    by_hand: true,
                     order: Some(order),
                     ..Way::default()
                 };
@@ -105,9 +105,6 @@ pub(crate) fn by_hand(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), 
     }
     // Before the move, so that ending the claim can't move it again.
     claims::end_by_a_move(tx, issue, to)?;
-    if !way.back {
-        proof::moved_by_hand(tx, issue, &to.kind)?;
-    }
     put_in(tx, issue, to, way)
 }
 

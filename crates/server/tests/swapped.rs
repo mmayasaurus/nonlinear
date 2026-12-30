@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, stands_alone};
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -48,7 +49,7 @@ fn it_stops_before_it_saves_into_a_database_that_isnt_there_any_more() {
         assert_eq!(status, 503, "{what}: {refused}");
         let (code, said) = server.ends();
         assert_eq!(code, Some(1), "{what}: {said}");
-        assert!(!top.join("data/server.json").exists(), "{what}");
+        assert!(!top.join("data").join(SERVER_FILE).exists(), "{what}");
         // Whoever asked and whoever started it are told the same.
         for words in [refused["message"].as_str().unwrap(), &said] {
             assert!(words.contains("the database in it"), "{what}: {words}");
@@ -239,7 +240,7 @@ fn nothing_is_saved_into_a_log_that_is_gone_after_the_last_step() {
         thread::sleep(Duration::from_millis(300));
         server.ask_to_stop();
         let since = Instant::now();
-        while data.join("server.json").exists() {
+        while data.join(SERVER_FILE).exists() {
             assert!(since.elapsed() < LONG, "it doesn't stop");
             thread::sleep(Duration::from_millis(5));
         }
@@ -829,7 +830,7 @@ fn keys_that_are_made_before_a_start_is_refused_stay_in_the_log() {
     let top = top.path();
     let data = top.join("data");
     let (db, log) = (data.join("nonlinear.db"), data.join(LOG));
-    let (keys, place) = (data.join("keys.json"), data.join("server.json"));
+    let (keys, place) = (data.join("keys.json"), data.join(SERVER_FILE));
     let mut server = Running::start(top);
     server.is_quiet();
     let id = server.add_issue();
@@ -861,7 +862,10 @@ fn keys_that_are_made_before_a_start_is_refused_stay_in_the_log() {
 
     let (code, said) = Running::begin(top).ends();
     assert_eq!(code, Some(1), "{said}");
-    assert!(said.contains("can't save the file server.json"), "{said}");
+    assert!(
+        said.contains(&format!("can't save the file {SERVER_FILE}")),
+        "{said}"
+    );
     assert!(keys.exists(), "it was refused earlier");
     assert!(fs::read(&db).unwrap() == before.0, "the database");
     let now = fs::read(&log).unwrap();

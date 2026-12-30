@@ -1,5 +1,6 @@
 //! What a change to a field reads like in the history, one side of it at a time.
 
+use nonlinear_wire::WhoChecks;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
@@ -93,14 +94,41 @@ pub(crate) fn field_words(
             there.then(|| "Flagged".to_owned())
         }
         Field::Hidden => either("Hidden", "Shown"),
-        Field::AgentsCheck => either(
-            "Agents check each other's work",
-            "The owner does the checks",
-        ),
+        Field::WhoChecks => who_checks_words(conn, value)?,
         Field::PickOne => either("One label at most", "Any number of labels"),
         // The status has its name beside it, and a place in a column says nothing.
         Field::Status | Field::Order => None,
     })
+}
+
+/// One line of who checks an agent's work, as the history keeps it: where it is set, and
+/// the choice as the page calls it. Nothing for a line that isn't there.
+fn who_checks_words(conn: &Connection, line: &Value) -> Result<Option<String>, CoreError> {
+    let choice = |side: &str| line[side].as_str().and_then(WhoChecks::of);
+    let Some(issues) = choice("issues") else {
+        return Ok(None);
+    };
+    let project = match line["project"].as_i64() {
+        Some(id) => one(
+            conn,
+            "SELECT iif(emptied_at IS NULL, name, 'a project that was removed for good')
+             FROM projects WHERE id = ?1",
+            id,
+        )?,
+        None => None,
+    };
+    let place = match (line["type"].as_str(), project) {
+        (Some(kind), Some(project)) => format!("{kind} in {project}: "),
+        (Some(kind), None) => format!("{kind}: "),
+        (None, Some(project)) => format!("{project}: "),
+        (None, None) => String::new(),
+    };
+    let pulls = choice("pulls").map(|pulls| format!(", pull requests: {}", pulls.called()));
+    Ok(Some(format!(
+        "{place}{}{}",
+        issues.called(),
+        pulls.unwrap_or_default()
+    )))
 }
 
 /// The names of people as the history keeps them.

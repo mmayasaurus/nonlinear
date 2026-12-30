@@ -5,7 +5,7 @@ import { crewOf, emptyDraft, intoTeam, isEmpty, oneLine, pastedLines, toNewIssue
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
 const team = (id: number, prefix: string, statuses: TeamView['statuses']): TeamView => ({
-  id, prefix, name: prefix, statuses, proof_rules: {}, agents_check: true, repos: [],
+  id, prefix, name: prefix, statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [],
 })
 const label = (id: number, of: string | null, group: string | null = null): LabelView => ({
   id, team: of, group, pick_one: false, name: `label ${String(id)}`, color: null,

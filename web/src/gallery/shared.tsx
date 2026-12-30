@@ -45,6 +45,7 @@ const ask: AskView = {
   answered_at: null,
   reported_by: null,
   reopened_at: null,
+  closed_itself: false,
 }
 const next: AskView = { ...ask, id: 13, question: 'Merge it now?', choices: ['Yes, merge it', 'No, wait'], pick: null, reason: null }
 const beside: AskView = { ...next, id: 14, crew: 'agent-b', question: 'Delete the old backups?', choices: ['Yes, delete them', 'No, keep them'] }
@@ -398,7 +399,7 @@ export function Shared() {
           <Empty title="This doesn’t wait for you any more." />
         ) : (
           <div className="gallery-shared-box">
-            <OnlyYou issue={{ owner_accepts: true, own_proof_level: 'owner' }} />
+            <OnlyYou issue={{ owner_accepts: true, own_proof_level: null, waiting_check_by: 'agent-b' }} />
             <Checking
               key={isPlain ? 'the same' : checkKey(checked, finishedAt)}
               issue={checked}

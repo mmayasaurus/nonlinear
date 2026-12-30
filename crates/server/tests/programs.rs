@@ -209,15 +209,13 @@ fn claude_looks_for_profiles_where_there_are_none() {
     add(&s, "Second", "claude", false);
     accounts(&s);
     let notes = fs::read_to_string(seen).unwrap();
-    let mut lines: Vec<_> = notes.lines().collect();
-    lines.sort_unstable();
-    assert_eq!(
-        lines,
-        [
-            "--version [/var/empty]",
-            "auth status [/var/empty]",
-            "auth status [/var/empty]",
-        ]
+    // How full the plans are is asked meanwhile, so there can be more starts than these.
+    for asked in ["--version [/var/empty]", "auth status [/var/empty]"] {
+        assert!(notes.lines().any(|line| line == asked), "{notes}");
+    }
+    assert!(
+        notes.lines().all(|line| line.ends_with(" [/var/empty]")),
+        "{notes}"
     );
 }
 

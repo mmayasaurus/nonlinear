@@ -182,7 +182,7 @@ function Thrown({ at }: { at: number }) {
 }
 
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
-  comment: 'comment', file: 'file', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
+  comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
 }
 
 function Mark({ kind }: { kind: TrashKind }) {
@@ -316,7 +316,7 @@ function Emptying({ trash, onClose, onRemove, isRemoving, drafts: asked, error =
             isPending={isRemoving}
             onPressStart={begins}
             onPress={() => {
-              if (isStill()) onRemove(chosen.map(({ kind, id, event }) => ({ kind, id, event })), drafts)
+              if (isStill()) onRemove(chosen.map(({ kind, id, event, shared_projects }) => ({ kind, id, event, shared_projects })), drafts)
             }}
             off={off}
           >

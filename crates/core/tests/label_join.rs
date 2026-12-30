@@ -143,6 +143,29 @@ impl World {
 }
 
 #[test]
+fn joining_labels_and_undoing_it_leave_the_owners_check_in_place() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "One", &[old]);
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Done.").unwrap();
+    let waiting = b.store.numbers().unwrap();
+    assert_eq!(waiting.waiting, 1);
+    let notices = b.store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(notices.len(), 1);
+    let joined = join(&b, old, new).unwrap();
+    assert_eq!(b.store.numbers().unwrap(), waiting);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), notices);
+    undo(&b, joined[0]).unwrap();
+    assert_eq!(b.store.numbers().unwrap(), waiting);
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap(), notices);
+}
+
+#[test]
 fn everything_with_the_one_label_has_the_other_afterwards_once() {
     let w = World::new();
     let (b, old, new, other) = (&w.b, w.old, w.new, w.other);
@@ -552,6 +575,34 @@ fn a_group_that_allows_several_keeps_them_all() {
     let id = issue(&b, "Old and blue", &[old, blue]);
     join(&b, old, red).unwrap();
     assert_eq!(worn(&b, &id), set_of(&[red, blue]));
+}
+
+#[test]
+fn joining_and_parting_other_labels_leave_a_waiting_check_alone() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "To look at", &[old]);
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let joined = join(&b, old, new).unwrap();
+    let waiting = || {
+        let issue = b.store.view_issue(&id).unwrap();
+        assert_eq!(issue.own_proof_level, None);
+        assert_eq!(issue.waiting_check_by.as_deref(), Some("agent-b"));
+        assert!(issue.owner_accepts);
+    };
+    waiting();
+    undo(&b, joined[0]).unwrap();
+    waiting();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    let issue = b.store.view_issue(&id).unwrap();
+    assert_eq!(issue.own_proof_level, None);
+    assert_eq!(issue.waiting_check_by, None);
 }
 
 #[test]

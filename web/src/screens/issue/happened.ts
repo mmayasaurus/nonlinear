@@ -45,10 +45,15 @@ export function whatHappened(
   history: readonly HistoryLine[],
   talks: readonly PairView[] = [],
 ): OneDay[] {
-  const checks = new Map(history.filter(({ what }) => what.startsWith('check.')).map((line) => [line.at, line.what]))
+  // An imported line or an undo can share a time with a comment without being its verdict.
+  const checks = new Map(history.filter(({ what, imported }) => !imported && (what === 'check.pass' || what === 'check.fail')).map((line) => [line.at, line]))
+  const verdictOf = (comment: CommentView) => {
+    const check = checks.get(comment.at)
+    return !comment.author_is_person && check?.by === comment.author ? check : undefined
+  }
   const withFile = new Set(comments.filter(({ attachment, gone_file: gone }) => attachment ?? gone).map(({ at }) => at))
   // Sending an issue back leaves the same words as a comment and as a handoff.
-  const left = handoffs.filter(({ at }) => checks.get(at) !== 'check.fail')
+  const left = handoffs.filter(({ at }) => checks.get(at)?.what !== 'check.fail')
   const leftAt = new Set(handoffs.map(({ at }) => at))
 
   const all: Happened[] = [
@@ -58,7 +63,7 @@ export function whatHappened(
       at: comment.at,
       by: comment.author,
       comment,
-      title: titleOf(comment, checks.get(comment.at)),
+      title: titleOf(comment, verdictOf(comment)?.what),
     })),
     ...asks.map((ask): Happened => ({
       is: 'ask',
@@ -86,7 +91,7 @@ export function whatHappened(
       if (showsItself.has(what) || booksOnly.has(what)) return []
       if (what === 'attachment.add' && withFile.has(at)) return []
       if ((what === 'handoff.add' || what === 'claim.end') && leftAt.has(at)) return []
-      if (what.startsWith('check.') && comments.some((comment) => comment.at === at)) return []
+      if (what.startsWith('check.') && comments.some((comment) => verdictOf(comment) === line)) return []
       // Without a line it is what somebody said when they finished, and that is a comment.
       if (what === 'proof.add' && !line.after?.startsWith('Line ')) return []
       return [{ is: 'change', key: `event ${String(event)}`, at, by, says: sentence(line), outside }]
@@ -106,7 +111,8 @@ export function whatHappened(
 const whoseBegins = (by: string) => (by === 'owner' ? 'Your' : whose(by))
 
 /** What stands beside the name of whoever wrote it. `null`: only the name. */
-function titleOf({ author, kind }: CommentView, check: string | undefined): string | null {
+function titleOf({ author, kind, check_mark: mark }: CommentView, check: string | undefined): string | null {
+  if (mark !== null) return `${called(author)} ${kind === 'proof' ? 'checked it' : 'sent it back'} (${mark})`
   if (check === 'check.pass') return `${called(author)} accepted it`
   if (check === 'check.fail') return `${called(author)} sent it back`
   if (kind === 'resolution') return `${called(author)} finished it`
@@ -132,16 +138,23 @@ const levels: Record<string, string> = { checks: 'the checks', agent: 'another a
 export function sentence(line: HistoryLine): string {
   const { what, by, before, after, at } = line
   const who = called(by)
-  const field = fields[what]
+  if (line.imported && what === 'assigned') {
+    if (after) return by === 'system' ? `Assigned to ${after} before the import` : `${who} assigned it to ${after}`
+    return by === 'system' ? 'Assigned before the import' : `${who} assigned it`
+  }
+  const field = fields[what] ?? (line.imported ? fields[`issue.${what}`] : undefined)
   if (field) {
     const [from, to] = [before, after].map((value) =>
-      value !== null && what === 'issue.due_on' ? dayInWords(value, dayAt(at), 'plain') || value : value,
+      value !== null && (what === 'issue.due_on' || (line.imported && what === 'due_on'))
+        ? dayInWords(value, dayAt(at), 'plain') || value
+        : value,
     )
     if (from && to) return `${who} changed the ${field} from ${from} to ${to}`
     if (to) return `${who} set the ${field} to ${to}`
     return from ? `${who} took away the ${field}, which was ${from}` : `${who} changed the ${field}`
   }
-  switch (what) {
+  const kind = line.imported && (what === 'title' || what === 'description') ? `issue.${what}` : what
+  switch (kind) {
     case 'issue.create':
       return `${who} filed it`
     case 'claim.start':
@@ -187,10 +200,6 @@ export function sentence(line: HistoryLine): string {
       return `${who} changed a comment`
     case 'handoff.add':
       return `${who} left a handoff`
-    case 'check.pass':
-      return `${who} accepted it`
-    case 'check.fail':
-      return `${who} sent it back`
     case 'ask.reopen':
       return `${who} said that this wasn’t ${by === 'owner' ? 'your' : 'the'} answer, so the question is open again`
     default:

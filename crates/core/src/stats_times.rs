@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 
 use crate::edit_events::name_of;
+use crate::undo_rules::held_after;
 use crate::{CoreError, Field, Ms};
 
 /// From one moment to another.
@@ -237,26 +238,36 @@ pub(crate) struct Verdict {
     /// Written as a comment's author is.
     pub by: String,
     pub passed: bool,
+    pub waits: bool,
 }
 
-/// Every verdict that there ever was, in order.
+/// Every verdict still on record, in order.
 pub(crate) fn verdicts(conn: &Connection) -> Result<Vec<Verdict>, CoreError> {
+    // Emptying the comment takes the verdict's words. Only a deciding pass moved the issue.
     let mut statement = conn.prepare(
-        "SELECT id, at, issue_id, actor, kind = 'check.pass' FROM events
+        "SELECT id, at, issue_id, actor, kind = 'check.pass',
+                kind = 'check.pass' AND step IS NOT NULL AND NOT EXISTS(
+                    SELECT 1 FROM events moved WHERE moved.issue_id = events.issue_id
+                      AND moved.step = events.step AND moved.kind = 'issue.status'), step FROM events
          WHERE kind IN ('check.fail', 'check.pass', 'issue.stuck') AND kind IN ('check.fail', 'check.pass')
          ORDER BY id",
     )?;
-    let verdicts = statement
-        .query_map([], |r| {
-            Ok(Verdict {
-                event: r.get(0)?,
-                at: r.get(1)?,
-                issue: r.get(2)?,
-                by: r.get(3)?,
-                passed: r.get(4)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
+    let mut rows = statement.query([])?;
+    let mut verdicts = Vec::new();
+    while let Some(r) = rows.next()? {
+        let waits = r.get::<_, bool>(5)?;
+        if waits && !held_after(conn, r.get(6)?, i64::MAX)? {
+            continue;
+        }
+        verdicts.push(Verdict {
+            event: r.get(0)?,
+            at: r.get(1)?,
+            issue: r.get(2)?,
+            by: r.get(3)?,
+            passed: r.get(4)?,
+            waits,
+        });
+    }
     Ok(verdicts)
 }
 

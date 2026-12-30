@@ -189,7 +189,7 @@ fn a_doubled_quote_and_two_texts_are_not_the_same() {
             r#"CREATE TABLE t("a""b")"#,
         ),
     ] {
-        let made = |sql: &'static str| super::fingerprints(&[TableFile::new(sql)]).unwrap();
+        let made = |sql: &'static str| super::mark_after(&[TableFile::new(sql)]).unwrap();
         assert_ne!(made(two), made(one), "{two}");
     }
 }
@@ -218,23 +218,26 @@ fn a_backup_of_another_shape_is_not_put_back() {
 /// gets its line in `FROZEN`. From then on this fails if one of them is changed.
 #[test]
 fn a_frozen_table_file_never_changes() {
-    let now = super::fingerprints(MIGRATIONS).unwrap();
-    for (at, frozen) in super::FROZEN.iter().enumerate() {
+    let shapes = super::Shape::after_each(MIGRATIONS).unwrap();
+    let mut steps = MIGRATIONS.iter().zip(shapes);
+    for (at, &(sql, shape)) in super::FROZEN.iter().enumerate() {
         let number = at + 1;
+        let now = steps
+            .next()
+            .map(|(file, made)| (file.checksum(), made.mark()));
         assert_eq!(
-            now.get(at).map(String::as_str),
-            Some(*frozen),
-            "Table file number {number} was released, and it makes another database now. Put it \
+            now,
+            Some((sql.to_owned(), shape.to_owned())),
+            "Step number {number} was released and has changed. Put it \
              back as it was, and add a new numbered file with the change."
         );
     }
-    // It would notice.
-    let other = [TableFile::new(
-        "CREATE TABLE settings(key TEXT PRIMARY KEY)",
-    )];
-    assert_ne!(super::fingerprints(&other).unwrap()[0], now[0]);
-    // And it says the same each time.
-    assert_eq!(super::fingerprints(MIGRATIONS).unwrap(), now);
+    // The same tables with different starting data are a different file too.
+    let other = TableFile::new("CREATE TABLE settings(key TEXT PRIMARY KEY);");
+    let changed = TableFile::new(
+        "CREATE TABLE settings(key TEXT PRIMARY KEY); INSERT INTO settings VALUES('more');",
+    );
+    assert_ne!(other.checksum(), changed.checksum());
 }
 
 // ---- What an upgrade may do ----
@@ -254,7 +257,7 @@ fn an_upgrade_can_build_a_table_anew() {
         1,
     );
     assert_ne!(anew, sql);
-    let columns = "id, prefix, name, next_number, proof_rules, agents_check, repos, trashed_at, \
+    let columns = "id, prefix, name, next_number, proof_rules, repos, trashed_at, \
                    emptied_at";
     let step = format!(
         "{anew};
@@ -307,6 +310,36 @@ fn a_step_in_rust_that_would_break_a_tie_changes_nothing() {
     assert_eq!(version(&dir), MIGRATIONS.len());
     let store = open(&dir, MIGRATIONS);
     assert_eq!(store.view_issue("TST-1").unwrap().title, "One");
+}
+
+/// A rule in the database can still run when we write down which files built it.
+#[test]
+fn the_check_comes_after_the_last_write_of_the_upgrade() {
+    let dir = with_an_issue();
+    change(
+        &dir,
+        "CREATE TRIGGER when_marked AFTER INSERT ON settings
+        WHEN new.key = 'shape' BEGIN UPDATE issues SET team_id = 99; END",
+    );
+    let steps = with(TableFile::new("CREATE TABLE extra(x TEXT) STRICT"));
+    let why = refused(&dir, &steps).to_string();
+    assert!(why.contains("pointed to nothing"), "{why}");
+    assert_eq!(version(&dir), MIGRATIONS.len());
+    assert_eq!(
+        open(&dir, MIGRATIONS).view_issue("TST-1").unwrap().title,
+        "One"
+    );
+}
+
+#[test]
+fn the_same_step_runs_with_foreign_keys_off_in_memory_and_on_disk() {
+    let dir = with_an_issue();
+    let steps = with(TableFile::and("CREATE TABLE extra(x TEXT) STRICT", |tx| {
+        let on: bool = tx.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        assert!(!on, "foreign keys on in {:?}", tx.path());
+        Ok(())
+    }));
+    drop(open(&dir, &steps));
 }
 
 /// Stopped hard in the last step, or right after everything of it was saved and before the

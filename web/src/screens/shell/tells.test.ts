@@ -8,9 +8,10 @@ import { waysBack } from './way-back.ts'
 // finds every place that sends something the core can take back and tells nobody.
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), 'utf8')
-/** What the core can take back. `undo` itself goes on to the change before, see `undoing.tsx`. */
+/** What the core can take back. `undo` itself goes on to the change before, see `undoing.tsx`. Of the
+    checks it is only one that waits for the owner, and those of this window are the owner's own. */
 const canGoBack = [...read('../../../../crates/core/src/undo_rules.rs').matchAll(/\("(\w+)", Ok\(\(\)\)\)/g)]
-  .flatMap(([, name = '']) => (name === 'undo' ? [] : name === 'create_issue' ? ['create', 'file_issue'] : [name]))
+  .flatMap(([, name = '']) => (name === 'undo' || name === 'check' ? [] : name === 'create_issue' ? ['create', 'file_issue'] : [name]))
 /** What a screen may send by itself, because it tells ⌘Z right there or belongs to what does. */
 const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts', 'issue/sent.ts']
 
@@ -70,6 +71,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const words = new Map([...rules.matchAll(/const (\w+): &str\s*=\s*"((?:[^"\\]|\\.)*)"/g)].map(([, name = '', text = '']) => [name, text]))
   const whys = new Map([...rules.matchAll(/\(\s*"([\w.]+)",\s*(?:Ok\(\(\)\)|Err\(\s*(?:"((?:[^"\\]|\\.)*)"|(\w+)),?\s*\)),?\s*\)/g)]
     .map(([, name = '', text, its]) => [name, text ?? (its === undefined ? '' : words.get(its) ?? '?')]))
+  whys.set('check', words.get('CHECKED') ?? '?')
   expect(whys.size).toBeGreaterThan(80)
   const said = Object.entries(waysBack).map(([name, way]) => ({ name, way, why: whys.get(inTheCore[name] ?? name) }))
   expect(said.filter(({ why }) => why === undefined || why === '?')).toEqual([])
@@ -79,7 +81,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^(?:Something|Somebody|A) new\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'chat mac_add', 'chat new', 'comment', 'learn', 'resolve',
+    'add_account', 'add_crew', 'add_label_to_team', 'add_link', 'add_project', 'add_status', 'add_team', 'attach', 'chat mac_add', 'chat new', 'comment', 'learn', 'resolve',
   ])
 })
 

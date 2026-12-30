@@ -54,7 +54,7 @@ vi.mock('./history.tsx', () => ({ History: (props: HistoryProps) => { shown = pr
 
 const about = (issues: number): HistoryLine[] =>
   Array.from({ length: issues }, (_, i) => ({
-    event: issues - i, step: issues - i, at: 1, by: 'owner', issue: `TST-${String(i + 1)}`, what: 'issue.title', before: null, after: null,
+    event: issues - i, step: issues - i, at: 1, by: 'owner', by_person: false, imported: false, issue: `TST-${String(i + 1)}`, what: 'issue.title', before: null, after: null,
     together: 0, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null,
   }))
 function draw() {

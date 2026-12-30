@@ -104,7 +104,7 @@ export function Dialog({
               )}
             </header>
           )}
-          {(close || guide) && (
+          {(close ?? guide) && (
             <div className="dialog-close">
               {guide && <GuideButton />}
               {close && <IconButton icon="close" label={close} onPress={onClose} />}

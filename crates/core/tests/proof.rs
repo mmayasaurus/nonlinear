@@ -3,11 +3,15 @@
 
 mod common;
 
+use common::edits::{basics, new_project, set};
+use common::{AGENTS_CHECK, OWNER_CHECKS};
+
+use nonlinear_core::proof::{From, What as Checked};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Handoff, IssueView, NewAsk, NewCrew, NewHandoff,
     NewIssue, Outcome, ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start, TrashKind,
-    What,
+    What, WhoChecks, WhoChecksLine,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -237,6 +241,40 @@ fn an_agent_cannot_check_its_own_work() {
     work(&b, &id, &alone);
     let message = own_work(b.store.claim(&alone.ctx(), &id, false, &[]));
     assert!(message.contains("You worked on"), "{message}");
+
+    // A part that nobody checked counts as work on the whole.
+    let (b, whole, a, z) = two();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Loose"))
+        .unwrap();
+    set_line(
+        &b,
+        &owner_ctx(),
+        Some(project),
+        None,
+        (Some("nobody"), None),
+    )
+    .unwrap();
+    let mut part = common::new_issue("An issue");
+    part.parent = Some(whole.clone());
+    part.project = Some(project);
+    let part = b.store.create_issue(&a.ctx(), part, false).unwrap();
+    assert_eq!(work(&b, &part, &a), Outcome::Done);
+    assert_eq!(work(&b, &whole, &z), needs_check("agent"));
+    own_work(takes(&b, &a, &whole));
+    // Once somebody else has checked the part, its worker may check the whole.
+    set_status(&b, &part, "needs_check");
+    b.store.claim(&z.ctx(), &part, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &part, true, "Good.").unwrap();
+    b.store.claim(&a.ctx(), &whole, false, &[]).unwrap();
+    // Work further down can finish while the check is in hand.
+    let mut below = common::new_issue("Another part");
+    below.parent = Some(part);
+    below.project = Some(project);
+    let below = b.store.create_issue(&a.ctx(), below, false).unwrap();
+    assert_eq!(work(&b, &below, &a), Outcome::Done);
+    own_work(b.store.check(&a.ctx(), &whole, true, "Good."));
 }
 
 #[test]
@@ -822,7 +860,9 @@ fn saying_done_twice_says_who_it_waits_for() {
     work(&b, &id, &a);
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(message.contains("another agent"), "{message}");
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    let named = "to check it (set for the team TST).";
+    assert!(message.ends_with(named), "{message}");
+    seed(&b, OWNER_CHECKS);
     let message = invalid(b.store.done(&a.ctx(), &id, "Again."));
     assert!(!message.contains("another agent"), "{message}");
     assert!(message.contains("owner"), "{message}");
@@ -909,7 +949,7 @@ fn a_call_that_changes_nothing_records_nothing() {
 fn a_team_can_keep_its_checks_for_the_owner() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     let message = invalid(b.store.claim(&z.ctx(), &id, false, &[]));
     assert!(message.contains("owner"), "{message}");
 }
@@ -1491,12 +1531,12 @@ fn sleep_before_a_claim_began_never_counts_against_it() {
 #[test]
 fn with_agent_checks_off_done_says_it_waits_for_the_owner() {
     let (b, id, a, z) = two();
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     assert_eq!(work(&b, &id, &a), needs_check("owner"));
     // And asking for a verdict says the same as claiming the check would.
     let message = invalid(b.store.check(&z.ctx(), &id, true, "Good."));
     assert!(
-        message.contains("owner does this team's checks"),
+        message.contains("Only the owner checks TST-1 (set for the team TST)"),
         "{message}"
     );
 }
@@ -1555,16 +1595,16 @@ fn the_reasons_to_refuse_a_check_come_in_order() {
     assert_eq!(code, StandDownCode::Claimed);
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     // The level, before the team's setting and before having worked on it.
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     forbidden(b.store.claim(&a.ctx(), &id, false, &[]));
     // The team's setting, before having worked on it.
     let other = b.issue("Another");
-    seed(&b, "UPDATE teams SET agents_check = 1");
+    seed(&b, AGENTS_CHECK);
     work(&b, &other, &a);
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     invalid(b.store.claim(&a.ctx(), &other, false, &[]));
     // Having worked on it, before the family.
-    seed(&b, "UPDATE teams SET agents_check = 1");
+    seed(&b, AGENTS_CHECK);
     let message = own_work(b.store.claim(&a.ctx(), &other, false, &[]));
     assert!(message.contains("You worked on"), "{message}");
 }
@@ -2125,7 +2165,7 @@ fn trashed_crew_who_worked_on_it_still_count() {
 #[test]
 fn a_finished_chore_needs_no_check_where_the_owner_does_them() {
     let (b, _, a, _) = two();
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     let proven = issue_of(&b, "chore", &["only"]);
     b.store.claim(&a.ctx(), &proven, false, &[]).unwrap();
     b.store
@@ -2144,11 +2184,11 @@ fn turning_agent_checks_off_stops_a_check_already_started() {
     let (b, id, a, z) = two();
     work(&b, &id, &a);
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     for pass in [true, false] {
         let message = forbidden(b.store.check(&z.ctx(), &id, pass, "Good."));
         assert!(
-            message.contains("owner does this team's checks"),
+            message.contains("Only the owner checks TST-1 (set for the team TST)"),
             "{message}"
         );
         assert!(message.ends_with("Let it go."), "{message}");
@@ -2275,19 +2315,20 @@ fn ended_by(b: &Bench) -> Option<String> {
 /// An issue is finished, or a check gets its failing verdict, by whoever has the claim or
 /// by somebody else. The claim ends in the same way both times. Only who did it tells an
 /// agent that went on with its own doing from one that lost its claim and may still be at
-/// work. That one hears it with its next comment.
+/// work. That one hears it with its next answer.
 #[test]
 fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
     let (b, id, a, z) = two();
-    let hears = |agent: &Agent, id: &str| b.store.lost_claim(&agent.ctx(), id).unwrap();
-    let ended = |id: &str, how: &str| {
-        format!("Your claim on {id} ended less than a minute ago: {how}. Nobody has it now.")
+    let hears = |agent: &Agent| {
+        let notice = b.store.notice_for(agent.id).unwrap()?;
+        b.store.told(agent.id, &notice).unwrap();
+        Some(notice.line)
     };
     // The agent says that it is done. That is its own doing.
     assert_eq!(work(&b, &id, &a), needs_check("agent"));
     assert_eq!(last_reason(&b).as_deref(), Some("finished"));
     assert_eq!(ended_by(&b), Some(format!("crew:{}", a.id)));
-    assert_eq!(hears(&a, &id), None);
+    assert_eq!(hears(&a), None);
     // Another agent checks it, and the owner gives the verdict in its place.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store
@@ -2295,39 +2336,1595 @@ fn a_claim_that_somebody_else_finished_or_checked_was_lost() {
         .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("checked"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
-    let said = hears(&z, &id).unwrap();
-    assert_eq!(said, ended(&id, "the owner gave the verdict"));
+    let said = hears(&z).unwrap();
+    assert_eq!(
+        said,
+        format!(
+            "Your claim on {id} ended less than a minute ago: the work was sent back by the \
+             owner. Nobody has to check it now."
+        )
+    );
     // The verdict of the one that checks is its own doing.
     assert_eq!(work(&b, &id, &a), needs_check("agent"));
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.check(&z.ctx(), &id, false, "No").unwrap();
     assert_eq!(ended_by(&b), Some(format!("crew:{}", z.id)));
-    assert_eq!(hears(&z, &id), None);
+    assert_eq!(hears(&z), None);
     // The owner finishes what an agent is at work on.
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
-    b.store.done(&owner_ctx(), &id, "It is fine.").unwrap();
+    b.store
+        .mark_done(&owner_ctx(), &id, "It is fine.", b.shown(&id).as_ref())
+        .unwrap();
     assert_eq!(last_reason(&b).as_deref(), Some("finished"));
     assert_eq!(ended_by(&b).as_deref(), Some("owner"));
-    assert_eq!(hears(&a, &id).unwrap(), ended(&id, "the owner finished it"));
-    assert_eq!(hears(&z, &id), None);
+    assert_eq!(
+        hears(&a).unwrap(),
+        format!(
+            "Your claim on {id} ended less than a minute ago: the owner finished it. Stop \
+             working on it."
+        )
+    );
+    assert_eq!(hears(&z), None);
     // The one that passes a check finishes the issue itself.
     let other = b.issue("Another");
     assert_eq!(work(&b, &other, &a), needs_check("agent"));
     b.store.claim(&z.ctx(), &other, false, &[]).unwrap();
     b.store.check(&z.ctx(), &other, true, "Yes").unwrap();
     assert_eq!(ended_by(&b), Some(format!("crew:{}", z.id)));
-    assert_eq!((hears(&z, &other), hears(&a, &other)), (None, None));
+    assert_eq!((hears(&z), hears(&a)), (None, None));
     // A row from before doesn't say who did it. Then nobody knows whether it was the agent
     // itself, and it hears only what is true either way.
     seed(&b, "UPDATE claims SET ended_by = NULL");
-    let said = hears(&a, &id).unwrap();
-    assert_eq!(said, ended(&id, "the issue was finished"));
-    let said = hears(&z, &id).unwrap();
-    assert!(said.contains(": the check got its verdict. "), "{said}");
+    // An old row alone makes no new notice. A refusal still explains the ending.
+    let (_, said) = stood_down(b.store.unclaim(&a.ctx(), &id, None));
+    assert!(said.contains(": the issue was finished. "), "{said}");
+    let (_, said) = stood_down(b.store.unclaim(&z.ctx(), &id, None));
+    assert!(said.contains(": the work was sent back. "), "{said}");
     // What Nonlinear ends by itself is nobody's doing.
     let third = b.issue("A third");
     b.store.claim(&a.ctx(), &third, false, &[]).unwrap();
     b.pass(QUIET + MINUTE);
     b.store.tick().unwrap();
     assert_eq!(ended_by(&b).as_deref(), Some("system"));
+}
+
+// ---- Who checks an agent's work ----
+
+/// One line of who checks an agent's work, as an edit writes it.
+fn line(
+    project: Option<i64>,
+    kind: Option<&str>,
+    issues: Option<&str>,
+    pulls: Option<&str>,
+) -> Value {
+    json!({ "project": project, "type": kind, "issues": issues, "pulls": pulls })
+}
+
+/// What the team TST has in that line now, as its page shows it.
+fn line_now(b: &Bench, project: Option<i64>, kind: Option<&str>) -> Value {
+    let team = basics(b)
+        .teams
+        .into_iter()
+        .find(|team| team.prefix == "TST");
+    let lines = team.unwrap().who_checks;
+    let there = |one: &&WhoChecksLine| one.project == project && one.kind.as_deref() == kind;
+    match lines.iter().find(there) {
+        Some(found) => serde_json::to_value(found).unwrap(),
+        None => line(project, kind, None, None),
+    }
+}
+
+/// Sets a line as the page does it: from what is there.
+fn set_line(
+    b: &Bench,
+    ctx: &Ctx,
+    project: Option<i64>,
+    kind: Option<&str>,
+    choice: (Option<&str>, Option<&str>),
+) -> Result<Vec<i64>, CoreError> {
+    let change = Change {
+        field: Field::WhoChecks,
+        from: line_now(b, project, kind),
+        to: line(project, kind, choice.0, choice.1),
+    };
+    let edit = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![change],
+    };
+    b.store.edit(ctx, &[edit])
+}
+
+/// The owner's choice for the whole team.
+fn choose(b: &Bench, issues: &str) {
+    set_line(b, &owner_ctx(), None, None, (Some(issues), None)).unwrap();
+}
+
+fn asked(
+    b: &Bench,
+    team: &str,
+    project: Option<i64>,
+    kind: Option<&str>,
+    what: Checked,
+) -> (WhoChecks, From) {
+    b.store.who_checks(team, project, kind, what).unwrap()
+}
+
+/// Whether an agent may take the check of an issue. It lets go of it again at once.
+fn takes(b: &Bench, agent: &Agent, id: &str) -> Result<(), CoreError> {
+    b.store.claim(&agent.ctx(), id, false, &[])?;
+    b.store.unclaim(&agent.ctx(), id, None).unwrap();
+    Ok(())
+}
+
+#[test]
+fn each_of_the_four_decides_who_may_take_a_check() {
+    let (b, id, a, z) = two();
+    // Of the same kind of model as the one that did the work.
+    let same = b.agent("agent-c", "family-x");
+    assert_eq!(work(&b, &id, &a), needs_check("agent"));
+    let another_kind = |choice: &str, set_for: &str| {
+        takes(&b, &z, &id).unwrap();
+        // Whoever is refused by the choice hears which line it is.
+        let message = own_work(takes(&b, &same, &id));
+        let wanted = format!(
+            "Your model family worked on {id}, and an agent of another one is on shift to check \
+             it{set_for}. It waits for one of these families: family-y. Pick something else."
+        );
+        assert_eq!(message, wanted, "{choice}");
+        let message = own_work(takes(&b, &a, &id));
+        assert!(message.contains("You worked on"), "{choice}: {message}");
+    };
+    // At first it is another kind of model, as long as one of those is on shift.
+    assert_eq!(view(&b, &id).who_checks.who, WhoChecks::OtherKind);
+    another_kind("at first", " (set for the team TST)");
+    choose(&b, "any_other");
+    takes(&b, &z, &id).unwrap();
+    takes(&b, &same, &id).unwrap();
+    // Never the one that did the work.
+    let message = own_work(takes(&b, &a, &id));
+    assert!(message.contains("You worked on"), "{message}");
+    choose(&b, "owner");
+    for agent in [&z, &same, &a] {
+        assert_eq!(
+            invalid(takes(&b, agent, &id)),
+            format!(
+                "Only the owner checks {id} (set for the team TST), so it waits for the owner."
+            )
+        );
+    }
+    // "Nobody" is about saying done. What waits for a check already goes by the first choice.
+    choose(&b, "nobody");
+    // The line says "Nobody", so it isn't named as the reason.
+    another_kind("nobody", "");
+    choose(&b, "other_kind");
+    another_kind("other_kind", " (set for the team TST)");
+}
+
+#[test]
+fn nobody_lets_the_agents_own_word_be_enough_only_at_the_level_another_agent() {
+    let (b, id, a, z) = two();
+    choose(&b, "nobody");
+    // At "Another agent", saying done is all.
+    assert_eq!(view(&b, &id).proof_level, "agent");
+    assert_eq!(
+        view(&b, &id).who_checks().as_deref(),
+        Some("Nobody checks this: saying done finishes it (set for the team TST).")
+    );
+    assert_eq!(work(&b, &id, &a), Outcome::Done);
+    assert_eq!(status(&b, &id), "done");
+    assert_eq!(last_reason(&b).as_deref(), Some("finished"));
+    // Also with a line of "Done means" that nobody showed to work.
+    let lines = issue_of(&b, "feature", &["It works"]);
+    assert_eq!(work(&b, &lines, &a), Outcome::Done);
+
+    // At "Checks" the checks have to pass. A line that isn't met still needs a look, and
+    // somebody else takes it.
+    let unmet = issue_of(&b, "docs", &["It reads well"]);
+    assert_eq!(view(&b, &unmet).proof_level, "checks");
+    assert_eq!(work(&b, &unmet, &a), needs_check("agent"));
+    assert_eq!(status(&b, &unmet), "needs_check");
+    assert!(!view(&b, &unmet).owner_accepts);
+    assert_eq!(
+        view(&b, &unmet).who_checks().as_deref(),
+        Some("Another agent has to check the work before it is done.")
+    );
+    own_work(b.store.claim(&a.ctx(), &unmet, false, &[]));
+    b.store.claim(&z.ctx(), &unmet, false, &[]).unwrap();
+    b.store
+        .check(&z.ctx(), &unmet, false, "Try again.")
+        .unwrap();
+    assert_eq!(work(&b, &unmet, &a), needs_check("agent"));
+    set_status(&b, &unmet, "todo");
+    assert_eq!(work(&b, &unmet, &a), needs_check("agent"));
+    b.store.claim(&z.ctx(), &unmet, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &unmet, true, "It does.").unwrap(),
+        Outcome::Done
+    );
+    // With every line met it is done, as ever.
+    let met = issue_of(&b, "docs", &["It reads well"]);
+    b.store.claim(&a.ctx(), &met, false, &[]).unwrap();
+    b.store
+        .prove(&a.ctx(), &met, Some(1), "Read it.", None)
+        .unwrap();
+    assert_eq!(
+        b.store.done(&a.ctx(), &met, "Wrote it.").unwrap(),
+        Outcome::Done
+    );
+
+    // At "You" it is the owner.
+    let mine = b.issue("Mine");
+    change_requirements(&b, &mine, Field::ProofLevel, json!(null), json!("owner"));
+    assert_eq!(work(&b, &mine, &a), needs_check("owner"));
+    assert!(view(&b, &mine).owner_accepts);
+    forbidden(b.store.claim(&z.ctx(), &mine, false, &[]));
+
+    // With every other choice, saying done at "Another agent" is never enough.
+    for choice in ["other_kind", "any_other", "owner"] {
+        choose(&b, choice);
+        let id = b.issue("Another");
+        assert_ne!(work(&b, &id, &a), Outcome::Done, "{choice}");
+        assert_eq!(status(&b, &id), "needs_check", "{choice}");
+    }
+}
+
+/// Work that the checks alone would have passed needs a look once a line isn't met. Who
+/// looks goes by the same choice, and "Nobody" never lets it pass.
+#[test]
+fn an_unmet_line_at_the_level_checks_waits_for_whoever_the_choice_names() {
+    for (choice, level) in [
+        ("other_kind", "agent"),
+        ("any_other", "agent"),
+        ("owner", "owner"),
+        ("nobody", "agent"),
+    ] {
+        let (b, _, a, z) = two();
+        let same = b.agent("agent-c", "family-x");
+        choose(&b, choice);
+        let id = issue_of(&b, "docs", &["It reads well"]);
+        assert_eq!(work(&b, &id, &a), needs_check(level), "{choice}");
+        assert_eq!(status(&b, &id), "needs_check", "{choice}");
+        assert_eq!(view(&b, &id).owner_accepts, choice == "owner", "{choice}");
+        let others = (takes(&b, &z, &id).is_ok(), takes(&b, &same, &id).is_ok());
+        let expected = match choice {
+            "any_other" => (true, true),
+            "owner" => (false, false),
+            _ => (true, false),
+        };
+        assert_eq!(others, expected, "{choice}");
+        // Never the one that did the work.
+        assert!(takes(&b, &a, &id).is_err(), "{choice}");
+    }
+}
+
+#[test]
+fn only_me_sends_it_to_the_owner() {
+    let (b, id, a, z) = two();
+    choose(&b, "owner");
+    assert_eq!(
+        view(&b, &id).who_checks().as_deref(),
+        Some("Only the owner checks this (set for the team TST).")
+    );
+    assert_eq!(work(&b, &id, &a), needs_check("owner"));
+    assert!(view(&b, &id).owner_accepts);
+    // No agent takes the check, and none gives a verdict.
+    let waits =
+        format!("Only the owner checks {id} (set for the team TST), so it waits for the owner.");
+    assert_eq!(invalid(b.store.claim(&z.ctx(), &id, false, &[])), waits);
+    assert_eq!(invalid(b.store.check(&z.ctx(), &id, true, "Good.")), waits);
+    let again = invalid(b.store.done(&a.ctx(), &id, "Again."));
+    let waits = format!("{id} already waits for the owner to check it (set for the team TST).");
+    assert_eq!(again, waits);
+    assert_eq!(status(&b, &id), "needs_check");
+    // The owner's word finishes it.
+    assert_eq!(
+        b.store.check(&owner_ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(status(&b, &id), "done");
+}
+
+#[test]
+fn the_nearest_choice_counts() {
+    // The farthest first: the team, a type in it, a project, the type in that project.
+    let places = [
+        (From::Team, false, None, WhoChecks::AnyOther),
+        (From::Type, false, Some("bug"), WhoChecks::Owner),
+        (From::Project, true, None, WhoChecks::Nobody),
+        (From::TypeInProject, true, Some("bug"), WhoChecks::AnyOther),
+    ];
+    // With and without each of the four.
+    for with in 0..16_u8 {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let add = |name: &str| {
+            b.store
+                .add_project(&owner_ctx(), new_project(name))
+                .unwrap()
+        };
+        let (project, other) = (add("Website"), add("Another one"));
+        for (bit, (_, in_project, kind, choice)) in places.iter().enumerate() {
+            if with & (1 << bit) != 0 {
+                let choice = (Some(choice.word()), None);
+                let project = in_project.then_some(project);
+                set_line(&b, &owner_ctx(), project, *kind, choice).unwrap();
+            }
+        }
+        // The nearest of those that are there, among the ones that somebody can have at all.
+        let nearest = |among: u8| {
+            let there = |bit: &usize| with & among & (1 << bit) != 0;
+            let nearest = (0..4)
+                .rev()
+                .find(there)
+                .map(|bit| (places[bit].3, places[bit].0));
+            nearest.unwrap_or((WhoChecks::OtherKind, From::Team))
+        };
+        let of = |project, kind| asked(&b, "TST", project, kind, Checked::Issue);
+        let says = format!("{with:04b}");
+        assert_eq!(of(Some(project), Some("bug")), nearest(0b1111), "{says}");
+        // In whichever letters the type is written.
+        assert_eq!(of(Some(project), Some(" Bug ")), nearest(0b1111), "{says}");
+        // Another type in the project, or none: the project, the team.
+        assert_eq!(of(Some(project), Some("docs")), nearest(0b0101), "{says}");
+        assert_eq!(of(Some(project), None), nearest(0b0101), "{says}");
+        // The type in another project, or in none: the type in the team, the team.
+        assert_eq!(of(Some(other), Some("bug")), nearest(0b0011), "{says}");
+        assert_eq!(of(None, Some("bug")), nearest(0b0011), "{says}");
+        // Neither: the team.
+        assert_eq!(of(Some(other), Some("docs")), nearest(0b0001), "{says}");
+        assert_eq!(of(None, None), nearest(0b0001), "{says}");
+        // Another team has none of it.
+        let first = (WhoChecks::OtherKind, From::Team);
+        assert_eq!(
+            asked(&b, "OTH", Some(project), Some("bug"), Checked::Issue),
+            first
+        );
+
+        // An issue goes by the same, and says which line it is.
+        let mut new = common::new_issue("A bug of the website");
+        (new.kind, new.project) = (Some("bug".into()), Some(project));
+        let id = common::create(&b, new);
+        let checks = view(&b, &id).who_checks;
+        assert_eq!((checks.who, checks.from), nearest(0b1111), "{says}");
+        let set_for = match checks.from {
+            From::TypeInProject => "the type bug in the project Website",
+            From::Project => "the project Website",
+            From::Type => "the type bug",
+            From::Team => "the team TST",
+        };
+        assert_eq!(checks.set_for, set_for, "{says}");
+    }
+}
+
+#[test]
+fn pull_requests_go_by_the_same_choice_until_they_have_their_own() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Website"))
+        .unwrap();
+    let both = |project: Option<i64>| {
+        let of = |what| asked(&b, "TST", project, Some("bug"), what);
+        (of(Checked::Issue), of(Checked::Pull))
+    };
+    let set = |project, kind, choice| set_line(&b, &owner_ctx(), project, kind, choice);
+    // Nothing chosen: both by the first choice.
+    let first = (WhoChecks::OtherKind, From::Team);
+    assert_eq!(both(None), (first, first));
+    // The same choice for both, as long as pull requests have none of their own.
+    choose(&b, "owner");
+    let team = (WhoChecks::Owner, From::Team);
+    assert_eq!(both(None), (team, team));
+    // Their own.
+    set(None, None, (Some("owner"), Some("nobody"))).unwrap();
+    assert_eq!(both(None), (team, (WhoChecks::Nobody, From::Team)));
+    assert_eq!(
+        line_now(&b, None, None),
+        line(None, None, Some("owner"), Some("nobody"))
+    );
+    // The nearest line decides for both. One without a choice for pull requests means the
+    // same as for its issues there, and not what a line further away says for them.
+    set(Some(project), None, (Some("any_other"), None)).unwrap();
+    let nearer = (WhoChecks::AnyOther, From::Project);
+    assert_eq!(both(Some(project)), (nearer, nearer));
+    set(Some(project), None, (Some("any_other"), Some("owner"))).unwrap();
+    assert_eq!(
+        both(Some(project)),
+        (nearer, (WhoChecks::Owner, From::Project))
+    );
+    // And the same once more.
+    set(Some(project), None, (Some("any_other"), None)).unwrap();
+    assert_eq!(both(Some(project)), (nearer, nearer));
+    // Finished issues never go by what is chosen for pull requests.
+    let id = b.issue("An issue");
+    assert_eq!(view(&b, &id).who_checks.who, WhoChecks::Owner);
+    // A line can't be for pull requests alone.
+    let alone = set(Some(project), Some("bug"), (None, Some("owner")));
+    assert!(invalid(alone).contains("pull requests alone"));
+}
+
+#[test]
+fn only_the_owner_changes_it() {
+    let (b, id, a, _) = two();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("Website"))
+        .unwrap();
+    let before = basics(&b).teams;
+    let at = common::newest_event(&b);
+    // No agent, for no line, in no way: neither to another choice, nor a new line.
+    let tries = [
+        (None, None, Some("nobody")),
+        (None, Some("feature"), Some("nobody")),
+        (Some(project), None, Some("any_other")),
+    ];
+    for (project, kind, choice) in tries {
+        let refused = forbidden(set_line(&b, &a.ctx(), project, kind, (choice, None)));
+        assert_eq!(
+            refused,
+            "Only the owner changes a team and its statuses and labels. Leave a comment on an \
+             issue if something should change."
+        );
+    }
+    // Nor whoever may only look, or Nonlinear itself.
+    for actor in [Actor::ReadOnly, Actor::System] {
+        let ctx = Ctx {
+            actor,
+            ..owner_ctx()
+        };
+        assert!(set_line(&b, &ctx, None, None, (Some("nobody"), None)).is_err());
+    }
+    assert_eq!(basics(&b).teams, before);
+    assert_eq!(common::newest_event(&b), at);
+    assert_eq!(work(&b, &id, &a), needs_check("agent"));
+
+    // The owner does, and the history has it.
+    let events = set_line(&b, &owner_ctx(), None, None, (Some("nobody"), None)).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(history(&b, "team.who_checks").len(), 1);
+    let (was, is) = history(&b, "team.who_checks").remove(0);
+    assert_eq!(
+        was["fields"]["who_checks"],
+        line(None, None, Some("other_kind"), None)
+    );
+    assert_eq!(
+        is["fields"]["who_checks"],
+        line(None, None, Some("nobody"), None)
+    );
+    let other = b.issue("Another");
+    assert_eq!(work(&b, &other, &a), Outcome::Done);
+    // What can't be kept is refused in words.
+    let odd = line(None, None, Some("anybody"), None);
+    let change = Change {
+        field: Field::WhoChecks,
+        from: line_now(&b, None, None),
+        to: odd,
+    };
+    let edit = Edit {
+        what: What::Team("TST".into()),
+        changes: vec![change],
+    };
+    let message = invalid(b.store.edit(&owner_ctx(), &[edit]));
+    assert!(
+        message.contains("other_kind, any_other, owner or nobody"),
+        "{message}"
+    );
+    // The team's own line is always there.
+    let gone = set_line(&b, &owner_ctx(), None, None, (None, None));
+    assert!(invalid(gone).contains("is always there"));
+}
+
+// ---- Where a check came from ----
+
+fn sign_in(b: &Bench, a: &Agent, folder: &std::path::Path, run: Option<&str>) -> Agent {
+    let on = SignOn {
+        program: "test".into(),
+        folder: folder.into(),
+        worktree: None,
+        external_id: run.map(Into::into),
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    Agent {
+        session,
+        ..a.clone()
+    }
+}
+
+fn mark(v: &IssueView) -> Option<&str> {
+    v.comments.last().unwrap().check_mark.as_deref()
+}
+
+fn same_run(b: &Bench, id: &str, a: &Agent, z: &Agent) -> Agent {
+    let a = sign_in(b, a, b.dir.path(), Some("one"));
+    work(b, id, &a);
+    let z = sign_in(b, z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+    z
+}
+
+#[test]
+fn a_check_from_the_same_run_waits_for_the_owner() {
+    let (b, _, a, z) = two();
+    let id = issue_of(&b, "feature", &["Look here"]);
+    let z = same_run(&b, &id, &a, &z);
+    let at = one(&b, "SELECT max(id) FROM events");
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Looks good.").unwrap(),
+        needs_check("owner")
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts && v.claim.is_none());
+    assert_eq!(last_reason(&b).as_deref(), Some("checked"));
+    assert!(v.done_means[0].met_at.is_none());
+    assert_eq!(v.comments.last().unwrap().body, "Looks good.");
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+    assert_eq!(
+        b.store.changes_since(at).unwrap().issues,
+        std::slice::from_ref(&id)
+    );
+    let lines = b.store.history(Some(&id), None, 10).unwrap();
+    let line = lines.iter().find(|l| l.what == "check.pass").unwrap();
+    assert!(
+        line.after
+            .as_deref()
+            .unwrap()
+            .contains("from the same run as the work")
+    );
+    assert_eq!(
+        b.store.check(&owner_ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert!(mark(&view(&b, &id)).is_none());
+}
+
+#[test]
+fn a_check_from_the_same_run_can_send_work_back() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, false, "Try again.").unwrap(),
+        Outcome::SentBack
+    );
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "todo");
+    assert!(v.claim.is_none());
+    assert_eq!(mark(&v), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_pass_waits_when_only_an_earlier_run_was_shared() {
+    let (b, id, a, z) = two();
+    let folder = b.dir.path();
+    let a = sign_in(&b, &a, folder, Some("shared"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, folder, Some("shared"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    let place = |run: &str| {
+        Spot::look_up(&Place {
+            program: "test".into(),
+            folder: folder.into(),
+            worktree: None,
+            session: Some(run.into()),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap()
+    };
+    let said = b
+        .store
+        .report(&a.ctx(), "test", &place("shared"), Report::Cleared)
+        .unwrap();
+    assert!(said.known);
+    assert_eq!(
+        b.store.session_for(z.id, &place("checking")).unwrap(),
+        Some(z.session.clone())
+    );
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_check_from_the_same_run_remembers_earlier_claims_and_sessions() {
+    let (b, id, a, z) = two();
+    let mut a = sign_in(&b, &a, b.dir.path(), Some("first"));
+    for run in ["second", "third"] {
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.unclaim(&a.ctx(), &id, None).unwrap();
+        b.store.sign_off(&a.ctx()).unwrap();
+        a = sign_in(&b, &a, b.dir.path(), Some(run));
+    }
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("first"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+    assert_eq!(mark(&view(&b, &id)), Some("from the same run as the work"));
+}
+
+#[test]
+fn a_takeover_and_another_worker_keep_the_runs_of_both_workers() {
+    for run in ["first", "last", "elsewhere"] {
+        let (b, id, a, z) = two();
+        let other = b.agent("agent-c", "family-z");
+        let folder = b.dir.path();
+        let a = sign_in(&b, &a, folder, Some("first"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        let next = sign_in(&b, &a, folder, Some("replacement"));
+        assert_ne!(next.session, a.session);
+        assert_eq!(last_reason(&b).as_deref(), Some("taken over"));
+        let other = sign_in(&b, &other, folder, Some("last"));
+        work(&b, &id, &other);
+        for worker in [&next, &other] {
+            own_work(b.store.claim(&worker.ctx(), &id, false, &[]));
+        }
+        let z = sign_in(&b, &z, folder, Some(run));
+        let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert_eq!(claim.pass_waits, run != "elsewhere");
+        let got = b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        if run == "elsewhere" {
+            assert_eq!(got, Outcome::Done);
+            assert_eq!(
+                mark(&view(&b, &id)),
+                Some("from the same folder as the work")
+            );
+        } else {
+            assert_eq!(got, needs_check("owner"));
+        }
+    }
+}
+
+#[test]
+fn a_check_from_the_same_folder_counts_through_a_link_too() {
+    let (b, id, a, z) = two();
+    let link = b.dir.path().join("link");
+    std::os::unix::fs::symlink(b.dir.path(), &link).unwrap();
+    let a = sign_in(&b, &a, &link, Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+#[test]
+fn a_check_from_an_unknown_run_and_folder_has_no_mark() {
+    let (b, id, a, z) = two();
+    seed(&b, "UPDATE sessions SET folder = ''");
+    work(&b, &id, &a);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    let v = view(&b, &id);
+    assert_eq!(mark(&v), None);
+}
+
+#[test]
+fn a_check_already_waiting_still_needs_somebody_else() {
+    let (b, id, a, _) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    choose(&b, "nobody");
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    own_work(b.store.claim(&a.ctx(), &id, false, &[]));
+    choose(&b, "owner");
+    invalid(b.store.claim(&a.ctx(), &id, false, &[]));
+    choose(&b, "other_kind");
+    seed(&b, "UPDATE issues SET proof_level = 'owner'");
+    forbidden(b.store.claim(&a.ctx(), &id, false, &[]));
+}
+
+#[test]
+fn taking_back_a_check_from_the_same_run_restores_the_level_and_hides_the_mark() {
+    for level in [None, Some("agent"), Some("checks")] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        if let Some(level) = level {
+            seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
+        }
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+        let undone = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.own_proof_level.as_deref(), level);
+        assert_eq!(v.status_kind, "needs_check");
+        assert!(v.claim.is_none());
+        assert_eq!(v.comments.len(), 1);
+        assert!(mark(&v).is_none());
+        b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.proof_level, "owner");
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn a_check_from_a_run_that_ended_and_started_elsewhere_still_waits() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().into(),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    let ctx = Ctx {
+        session: None,
+        ..a.ctx()
+    };
+    assert!(
+        b.store
+            .report(&ctx, "test", &place, Report::Ended)
+            .unwrap()
+            .known
+    );
+    let left: i64 = one(
+        &b,
+        "SELECT count(*) FROM sessions WHERE external_id = 'one'",
+    );
+    assert_eq!(left, 0);
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}
+
+#[test]
+fn a_check_from_a_run_first_named_during_the_work_still_waits() {
+    let (b, id, a, z) = two();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let place = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: b.dir.path().join("crew-1"),
+        worktree: None,
+        session: Some("one".into()),
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    assert_eq!(
+        b.store.session_for(a.id, &place).unwrap(),
+        Some(a.session.clone())
+    );
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = sign_in(&b, &z, &b.dir.path().join("crew-2"), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        needs_check("owner")
+    );
+}
+
+#[test]
+fn work_without_a_claim_keeps_its_run_and_folder() {
+    for how in ["done", "resolve", "handoff"] {
+        for same in [true, false] {
+            let (b, id, a, z) = two();
+            let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+            match how {
+                "done" => {
+                    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+                }
+                "resolve" => b.store.resolve(&a.ctx(), &id, "So.").unwrap(),
+                _ => b.store.handoff(&a.ctx(), &id, notes("Next")).unwrap(),
+            }
+            if how != "done" {
+                set_status(&b, &id, "needs_check");
+            }
+            let run = if same { "one" } else { "two" };
+            let z = sign_in(&b, &z, b.dir.path(), Some(run));
+            b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+            let got = b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+            let (expected, where_from) = if same {
+                (needs_check("owner"), "from the same run as the work")
+            } else {
+                (Outcome::Done, "from the same folder as the work")
+            };
+            assert_eq!(got, expected, "{how}");
+            assert_eq!(mark(&view(&b, &id)), Some(where_from), "{how}");
+        }
+    }
+}
+
+#[test]
+fn a_run_given_only_by_a_hook_leaves_the_claim_with_the_shift() {
+    check_after_a_hook_guessed_wrong(false, false);
+}
+
+#[test]
+fn a_run_given_only_by_a_hook_leaves_an_ended_claim_too() {
+    check_after_a_hook_guessed_wrong(true, false);
+}
+
+#[test]
+fn a_takeover_forgets_a_guess_on_the_ended_shift() {
+    check_after_a_hook_guessed_wrong(true, true);
+}
+
+fn check_after_a_hook_guessed_wrong(ended: bool, take_over: bool) {
+    let (b, id, a, z) = two();
+    b.store.sign_off(&a.ctx()).unwrap();
+    b.store.sign_off(&z.ctx()).unwrap();
+    let folder = b.dir.path();
+    let hook = |run: &str, report| {
+        let place = Spot::look_up(&Place {
+            program: "test".into(),
+            folder: folder.into(),
+            worktree: None,
+            session: Some(run.into()),
+            program_run: None,
+            settings: None,
+        })
+        .unwrap();
+        let ctx = Ctx {
+            session: None,
+            ..z.ctx()
+        };
+        assert!(b.store.report(&ctx, "test", &place, report).unwrap().known);
+        place
+    };
+    let first = hook("zero", Report::Started(Start::New));
+    let session = b.store.session_for(z.id, &first).unwrap().unwrap();
+    let worker = Agent {
+        session,
+        ..z.clone()
+    };
+    b.store.claim(&worker.ctx(), &id, false, &[]).unwrap();
+    hook("zero", Report::Ended);
+    hook("one", Report::Started(Start::New));
+    if ended {
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).claim.is_none());
+    }
+    if take_over {
+        let next = sign_in(&b, &z, folder, Some("other"));
+        assert_ne!(next.session, worker.session);
+    }
+    let a = sign_in(&b, &a, folder, Some("one"));
+    if !ended {
+        hook("two", Report::Started(Start::New));
+        b.store.done(&worker.ctx(), &id, "Built.").unwrap();
+    }
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&a.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+#[test]
+fn accepting_a_verdict_ends_the_loan() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn adding_the_owners_label_during_the_wait_keeps_the_owners_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store
+        .add_label(&owner_ctx(), &id, "I want to see it")
+        .unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
+}
+
+#[test]
+fn moving_to_done_ends_the_loan_and_keeps_checks() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    seed(&b, "UPDATE issues SET proof_level = 'checks'");
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    set_status(&b, &id, "done");
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("checks"));
+}
+
+#[test]
+fn choosing_owner_during_the_loan_keeps_that_level() {
+    for times in 0..=2 {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let owner = || {
+            let from = view(&b, &id).own_proof_level;
+            set(
+                &b,
+                &id,
+                Field::ProofLevel,
+                serde_json::json!(from),
+                "owner".into(),
+            )
+            .unwrap()
+        };
+        let mut events = owner();
+        assert_eq!(events.len(), 1);
+        assert!(owner().is_empty());
+        for _ in 0..times {
+            events = b.store.undo(&owner_ctx(), events[0], None).unwrap().events;
+        }
+        set_status(&b, &id, "todo");
+        let expected = (times != 1).then_some("owner");
+        assert_eq!(view(&b, &id).own_proof_level.as_deref(), expected);
+    }
+}
+
+#[test]
+fn taking_back_the_verdict_leaves_the_owners_later_choice() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+    set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    let v = view(&b, &id);
+    assert!(mark(&v).is_none());
+    assert_eq!(v.own_proof_level.as_deref(), Some("owner"));
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    set_status(&b, &id, "todo");
+    assert_eq!(view(&b, &id).own_proof_level.as_deref(), Some("owner"));
+}
+
+#[test]
+fn sending_work_back_ends_only_the_wait_for_that_verdict() {
+    for again in [false, true] {
+        for by_hand in [false, true] {
+            for level in [None, Some("agent"), Some("checks")] {
+                let (b, id, a, z) = two();
+                let c = b.agent("agent-c", "family-w");
+                let z = same_run(&b, &id, &a, &z);
+                if let Some(level) = level {
+                    seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
+                }
+                b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+                if again {
+                    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+                    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+                    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+                }
+                let at: i64 = one(&b, "SELECT max(id) FROM events");
+                if by_hand {
+                    set_status(&b, &id, "todo");
+                } else {
+                    b.store
+                        .check(&owner_ctx(), &id, false, "Try again.")
+                        .unwrap();
+                }
+                let v = view(&b, &id);
+                assert_eq!(
+                    v.own_proof_level.as_deref(),
+                    level.map(|_| "agent"),
+                    "{again} {by_hand}"
+                );
+                assert_eq!(
+                    b.store
+                        .history(Some(&id), None, 20)
+                        .unwrap()
+                        .iter()
+                        .any(|l| l.event > at && l.what == "issue.proof_level"),
+                    by_hand && level == Some("checks")
+                );
+                let a = sign_in(&b, &a, b.dir.path(), Some("two"));
+                work(&b, &id, &a);
+                b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn any_other_lets_the_workers_family_check() {
+    let (b, id, a, _z) = two();
+    let c = b.agent("agent-c", "family-x");
+    work(&b, &id, &a);
+    own_work(b.store.claim(&c.ctx(), &id, false, &[]));
+    choose(&b, "any_other");
+    assert!(!b.store.next(&c.ctx(), None, 0).unwrap().is_empty());
+    b.store.claim(&c.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&c.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn a_worker_in_another_folder_is_still_the_worker() {
+    let (b, id, a, _) = two();
+    choose(&b, "any_other");
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let a = sign_in(&b, &a, &b.dir.path().join("crew-2"), Some("two"));
+    own_work(b.store.claim(&a.ctx(), &id, false, &[]));
+}
+
+#[test]
+fn a_pass_that_waits_for_the_owner_has_one_line_until_taken_back() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    let waiting = || {
+        let lines = b
+            .store
+            .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+            .unwrap()
+            .lines;
+        assert_eq!(b.store.numbers().unwrap().waiting as usize, lines.len());
+        lines
+    };
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+    let first = waiting();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, nonlinear_core::InboxKind::NeedsYourCheck);
+    assert_eq!(first[0].by.as_deref(), Some("agent-b"));
+    assert_eq!(first[0].text.as_deref(), Some("Seen."));
+    assert_eq!(b.store.worth_a_notice(0, 10).unwrap().len(), 1);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(waiting().is_empty());
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(waiting()[0].id, first[0].id);
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    assert!(b.store.worth_a_notice(0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn undo_names_the_waiting_verdict_and_leaves_the_status_alone() {
+    for finished in [false, true] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = one(&b, "SELECT id FROM events WHERE kind = 'check.pass'");
+        if finished {
+            b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+        }
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let mut expected = format!("Took back agent-b's check of {id}.");
+        if !finished {
+            expected.push_str(" It waits for a check as before.");
+        }
+        assert_eq!(back.message, expected);
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert_eq!(again.message, format!("Put back agent-b's check of {id}."));
+    }
+}
+
+#[test]
+fn a_later_owner_rule_still_belongs_to_the_team() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    b.store
+        .check(&owner_ctx(), &id, false, "Try again.")
+        .unwrap();
+    seed(&b, r#"UPDATE teams SET proof_rules = '{"*":"owner"}'"#);
+    let a = sign_in(&b, &a, b.dir.path(), Some("two"));
+    assert_eq!(work(&b, &id, &a), needs_check("owner"));
+    b.store
+        .check(&owner_ctx(), &id, false, "Try again.")
+        .unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+}
+
+#[test]
+fn waiting_ends_when_the_move_to_a_check_is_undone() {
+    use common::edits::{drag, status};
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    b.store.resolve(&a.ctx(), &id, "Built.").unwrap();
+    let moved = drag(&b, &id, status(&b, "TST", "needs_check"), None).unwrap();
+    let z = sign_in(&b, &z, b.dir.path(), Some("one"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), moved[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn putting_a_verdict_back_only_lends_the_level_while_waiting() {
+    for kind in ["todo", "done"] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let back = b
+            .store
+            .undo(&owner_ctx(), common::newest_event(&b), None)
+            .unwrap();
+        set_status(&b, &id, kind);
+        b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        let v = view(&b, &id);
+        assert_eq!(v.status_kind, kind);
+        assert_eq!(v.own_proof_level, None);
+        assert_eq!(mark(&v), Some("from the same run as the work"));
+    }
+}
+
+#[test]
+fn taking_back_both_the_verdict_and_the_choice_restores_the_old_level() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let choice = set(&b, &id, Field::ProofLevel, Value::Null, "owner".into()).unwrap();
+    b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    let back = b.store.undo(&owner_ctx(), choice[0], None).unwrap();
+    assert_eq!(view(&b, &id).own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn a_workers_proof_without_a_claim_keeps_its_new_run() {
+    for line in [None, Some(1)] {
+        let (b, _, a, z) = two();
+        let id = issue_of(&b, "feature", &["One"]);
+        let a = sign_in(&b, &a, b.dir.path(), Some("first"));
+        work(&b, &id, &a);
+        let a = sign_in(&b, &a, b.dir.path(), Some("next"));
+        b.store
+            .prove(&a.ctx(), &id, line, "It works.", None)
+            .unwrap();
+        let z = sign_in(&b, &z, b.dir.path(), Some("next"));
+        let check = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        assert!(check.pass_waits);
+        assert_eq!(
+            b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+            needs_check("owner")
+        );
+    }
+}
+
+#[test]
+fn undoing_a_move_cannot_put_back_a_verdict_taken_back_since() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    set_status(&b, &id, "todo");
+    let moved = common::newest_event(&b);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    b.store.undo(&owner_ctx(), moved, None).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.status_kind, "needs_check");
+    assert!(!v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn unclaimed_proof_from_somebody_else_is_not_work() {
+    let (b, id, a, z) = two();
+    let a = sign_in(&b, &a, b.dir.path(), Some("one"));
+    work(&b, &id, &a);
+    let z = sign_in(&b, &z, b.dir.path(), Some("two"));
+    b.store.prove(&z.ctx(), &id, None, "Seen.", None).unwrap();
+    let claim = b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert!(!claim.pass_waits);
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Good.").unwrap(),
+        Outcome::Done
+    );
+}
+
+#[test]
+fn a_waiting_verdict_leaves_the_chosen_level_alone() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let v = view(&b, &id);
+    assert!(v.owner_accepts);
+    assert_eq!(v.own_proof_level, None);
+    assert!(history(&b, "issue.proof_level").is_empty());
+    set(&b, &id, Field::ProofLevel, Value::Null, "agent".into()).unwrap();
+    let v = view(&b, &id);
+    assert_eq!(v.own_proof_level.as_deref(), Some("agent"));
+    assert_eq!(v.proof_level, "owner");
+    assert!(v.owner_accepts);
+    assert_eq!(history(&b, "issue.proof_level").len(), 1);
+}
+
+#[test]
+fn moving_back_by_hand_restores_a_waiting_verdict() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    for kind in ["todo", "done"] {
+        set_status(&b, &id, kind);
+        assert!(!view(&b, &id).owner_accepts);
+        set_status(&b, &id, "needs_check");
+        assert!(view(&b, &id).owner_accepts);
+    }
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    set_status(&b, &id, "needs_check");
+    assert!(!view(&b, &id).owner_accepts);
+}
+
+#[test]
+fn a_waiting_check_and_its_undo_stay_put_in_the_trash() {
+    use common::bin::{put_back, trash};
+    use nonlinear_core::TrashKind;
+
+    for (comment_in_trash, again) in [(true, false), (true, true), (false, true), (false, false)] {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut event = common::newest_event(&b);
+        if comment_in_trash {
+            trash(
+                &b,
+                TrashKind::Comment,
+                view(&b, &id).comments.last().unwrap().id,
+            );
+        }
+        if again {
+            event = b.store.undo(&owner_ctx(), event, None).unwrap().events[0];
+        }
+        let line = || {
+            b.store
+                .history(None, None, 20)
+                .unwrap()
+                .into_iter()
+                .find(|line| line.event == event)
+                .unwrap()
+        };
+        assert!(line().can_undo);
+        trash(&b, TrashKind::Issue, &id);
+        let at = common::newest_event(&b);
+        let shown = line();
+        let result = b.store.undo(&owner_ctx(), event, None);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!("{id} is in the trash.")
+        );
+        assert!(!shown.can_undo);
+        assert_eq!(shown.why_not, Some(format!("{id} is in the trash.")));
+        assert_eq!(common::newest_event(&b), at);
+        put_back(&b, TrashKind::Issue, &id);
+        assert!(line().can_undo);
+        b.store.undo(&owner_ctx(), event, None).unwrap();
+        assert_eq!(line().undone_by.as_deref(), Some("owner"));
+        assert_eq!(view(&b, &id).owner_accepts, again);
+    }
+}
+
+#[test]
+fn a_waiting_check_names_the_checker_even_after_emptying() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    let checker = || view(&b, &id).waiting_check_by;
+    assert_eq!(checker(), None);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    assert_eq!(checker().as_deref(), Some("agent-b"));
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert_eq!(checker(), None);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    b.store.rename_crew(&owner_ctx(), z.id, "agent-c").unwrap();
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    set_status(&b, &id, "todo");
+    assert_eq!(checker(), None);
+    set_status(&b, &id, "needs_check");
+    assert_eq!(checker().as_deref(), Some("agent-c"));
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    assert_eq!(checker(), None);
+}
+
+#[test]
+fn the_comment_of_a_waiting_check_still_came_along_in_the_trash() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let comment = one(&b, "SELECT max(id) FROM events WHERE kind = 'comment.add'");
+    common::bin::trash(&b, nonlinear_core::TrashKind::Issue, &id);
+    let why = b.store.undo(&owner_ctx(), comment, None).unwrap_err();
+    assert_eq!(
+        why.to_string(),
+        "This only came with another change. Take that one back, and this goes with it."
+    );
+}
+
+#[test]
+fn undo_and_redo_of_a_waiting_check_hold_after_moving_its_comment_by_hand() {
+    use common::bin::put_back;
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case A: redo after manually restoring the comment from the trash.
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let comment = view(&b, &id).comments.last().unwrap().id;
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(!view(&b, &id).owner_accepts);
+    put_back(&b, TrashKind::Comment, comment);
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(line(&b, back.events[0]).can_undo);
+    let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(again.message, format!("Put back agent-b's check of {id}."));
+    assert!(view(&b, &id).owner_accepts);
+    assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+    // Taking back that redo leaves the comment outside, where the owner put it.
+    assert!(line(&b, again.events[0]).can_undo);
+    let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+    assert_eq!(
+        back_again.message,
+        format!("Took back agent-b's check of {id}. It waits for a check as before.")
+    );
+    assert!(!view(&b, &id).owner_accepts);
+    assert!(view(&b, &id).comments.iter().any(|c| c.id == comment));
+}
+
+#[test]
+fn undoing_a_redone_waiting_check_holds_after_trashing_its_comment_by_hand() {
+    use common::bin::{empty, trash};
+    use nonlinear_core::TrashKind;
+
+    let line = |b: &Bench, event| {
+        b.store
+            .history(None, None, 30)
+            .unwrap()
+            .into_iter()
+            .find(|line| line.event == event)
+            .unwrap()
+    };
+
+    // Case B: undo after redo and then manually trashing the comment.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        let again = b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+        assert!(view(&b, &id).owner_accepts);
+        trash(&b, TrashKind::Comment, comment);
+        assert!(view(&b, &id).owner_accepts);
+        assert!(line(&b, again.events[0]).can_undo);
+        let back_again = b.store.undo(&owner_ctx(), again.events[0], None).unwrap();
+        assert_eq!(
+            back_again.message,
+            format!("Took back agent-b's check of {id}. It waits for a check as before.")
+        );
+        assert!(!view(&b, &id).owner_accepts);
+        assert!(view(&b, &id).waiting_check_by.is_none());
+        assert!(view(&b, &id).comments.iter().all(|c| c.id != comment));
+        // Redoing that keeps the comment in the trash and restores the wait.
+        assert!(line(&b, back_again.events[0]).can_undo);
+        let once_more = b
+            .store
+            .undo(&owner_ctx(), back_again.events[0], None)
+            .unwrap();
+        assert_eq!(
+            once_more.message,
+            format!("Put back agent-b's check of {id}.")
+        );
+        assert!(view(&b, &id).owner_accepts);
+        assert_eq!(view(&b, &id).waiting_check_by.as_deref(), Some("agent-b"));
+    }
+
+    // Emptying the comment out of the trash takes the offer away too.
+    {
+        let (b, id, a, z) = two();
+        let z = same_run(&b, &id, &a, &z);
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let pass = common::newest_event(&b);
+        let comment = view(&b, &id).comments.last().unwrap().id;
+        let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+        empty(&b, &[(TrashKind::Comment, &comment)]);
+        assert!(!line(&b, back.events[0]).can_undo);
+        assert!(b.store.undo(&owner_ctx(), back.events[0], None).is_err());
+    }
+}
+
+#[test]
+fn moving_to_another_worktree_during_a_claim_marks_a_later_check_from_there() {
+    let (b, id, a, z) = two();
+    let work_a = b.dir.path().join("wt-a");
+    let work_b = b.dir.path().join("wt-b");
+    std::fs::create_dir_all(&work_a).unwrap();
+    std::fs::create_dir_all(&work_b).unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: work_a.clone(),
+        worktree: Some(work_a),
+        external_id: None,
+        hooked: false,
+        wrapped: false,
+        take_over: true,
+    };
+    let session = b
+        .store
+        .sign_on(
+            &Ctx {
+                session: None,
+                ..a.ctx()
+            },
+            on,
+        )
+        .unwrap();
+    let a = Agent { session, ..a };
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let moved = Spot::look_up(&Place {
+        program: "test".into(),
+        folder: work_b.clone(),
+        worktree: Some(work_b.clone()),
+        session: None,
+        program_run: None,
+        settings: None,
+    })
+    .unwrap();
+    b.store.asked_from(&a.session, &moved).unwrap();
+    b.store.handoff(&a.ctx(), &id, notes("Moved here")).unwrap();
+    b.store.unclaim(&a.ctx(), &id, Some("Done here")).unwrap();
+    set_status(&b, &id, "needs_check");
+    let z = sign_in(&b, &z, &work_b, Some("check-run"));
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    assert_eq!(
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    assert_eq!(
+        mark(&view(&b, &id)),
+        Some("from the same folder as the work")
+    );
+}
+
+/// Work on one issue, and a look after another one from another folder in between. The first
+/// one was only worked on where it was.
+#[test]
+fn a_folder_counts_only_for_the_issue_that_the_agent_spoke_about_there() {
+    // What the agent says of the first issue while it is in the other folder.
+    for said in ["nothing", "handoff", "proof"] {
+        let (b, first, a, z) = two();
+        let second = b.issue("Another");
+        let (work_a, work_b) = (b.dir.path().join("wt-a"), b.dir.path().join("wt-b"));
+        for folder in [&work_a, &work_b] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let goes_to = |a: &Agent, folder: &std::path::Path| {
+            let place = Spot::look_up(&Place {
+                program: "test".into(),
+                folder: folder.into(),
+                worktree: Some(folder.into()),
+                session: None,
+                program_run: None,
+                settings: None,
+            });
+            b.store.asked_from(&a.session, &place.unwrap()).unwrap();
+        };
+        let on = SignOn {
+            program: "test".into(),
+            folder: work_a.clone(),
+            worktree: Some(work_a.clone()),
+            external_id: None,
+            hooked: false,
+            wrapped: false,
+            take_over: true,
+        };
+        let ctx = Ctx {
+            session: None,
+            ..a.ctx()
+        };
+        let session = b.store.sign_on(&ctx, on).unwrap();
+        let a = Agent { session, ..a };
+        b.store.claim(&a.ctx(), &first, false, &[]).unwrap();
+        goes_to(&a, &work_b);
+        b.store.claim(&a.ctx(), &second, false, &[]).unwrap();
+        match said {
+            "handoff" => b.store.handoff(&a.ctx(), &first, notes("Next")).unwrap(),
+            "proof" => {
+                b.store
+                    .prove(&a.ctx(), &first, None, "It works.", None)
+                    .unwrap();
+            }
+            _ => {}
+        }
+        b.store
+            .unclaim(&a.ctx(), &second, Some("Not mine"))
+            .unwrap();
+        goes_to(&a, &work_a);
+        b.store.done(&a.ctx(), &first, "Built it.").unwrap();
+        set_status(&b, &first, "needs_check");
+        let z = sign_in(&b, &z, &work_b, Some("check-run"));
+        b.store.claim(&z.ctx(), &first, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &first, true, "Seen.").unwrap();
+        let expected = (said != "nothing").then_some("from the same folder as the work");
+        assert_eq!(mark(&view(&b, &first)), expected, "{said}");
+    }
+}
+
+/// A check taken back twice, by two of its lines: the second one finds nothing to do.
+#[test]
+fn an_undo_that_finds_the_check_as_it_wants_it_changes_nothing() {
+    let (b, id, a, z) = two();
+    let z = same_run(&b, &id, &a, &z);
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = common::newest_event(&b);
+    let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap();
+    let back = undo(pass);
+    let again = undo(back.events[0]);
+    assert!(view(&b, &id).owner_accepts);
+    let back_again = undo(pass);
+    assert!(!view(&b, &id).owner_accepts);
+    // The line that put it back still offers Undo.
+    let offered = b.store.history(None, None, 30).unwrap();
+    assert!(
+        offered
+            .iter()
+            .any(|line| line.event == again.events[0] && line.can_undo)
+    );
+    let at = common::newest_event(&b);
+    let said = undo(again.events[0]);
+    assert_eq!(
+        said.message,
+        "It is as it was before already, so nothing changed."
+    );
+    assert!(said.events.is_empty() && said.had.is_empty());
+    assert_eq!(common::newest_event(&b), at);
+    assert!(!view(&b, &id).owner_accepts);
+    // The newest line still puts it back.
+    undo(back_again.events[0]);
+    assert!(view(&b, &id).owner_accepts);
 }

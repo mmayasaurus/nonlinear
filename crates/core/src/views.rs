@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use nonlinear_wire::{is_invisible, name_key};
+use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, is_invisible, name_key};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -10,8 +10,8 @@ use unicode_normalization::char::is_combining_mark;
 use crate::asks::of_issue;
 use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
-use crate::issues::{area_key, find_issue, proof_level};
-use crate::proof::HAD_THE_WORK;
+use crate::issues::{area_key, find_issue, level_and_checker};
+use crate::proof::{HAD_THE_WORK, checks_issue};
 use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
 use crate::{
@@ -148,11 +148,13 @@ pub(crate) fn issue_view(
     issue: i64,
     quiet_before: Ms,
 ) -> Result<IssueView, CoreError> {
-    let (mut view, touches, created_by, agents_check) = conn.query_row(
+    let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
-             i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level
+             i.updated_at, i.finished_at, i.stuck_by, i.proof_level,
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -170,6 +172,10 @@ pub(crate) fn issue_view(
                 description: r.get(3)?,
                 kind: r.get(4)?,
                 area: r.get(5)?,
+                status_outside: r.get(23)?,
+                project_outside: r.get(24)?,
+                creator_is_person: r.get::<_, String>(17)?.starts_with("person:"),
+                labels_outside: Vec::new(),
                 status: r.get(6)?,
                 status_kind: r.get(7)?,
                 stuck: r.get(8)?,
@@ -193,8 +199,14 @@ pub(crate) fn issue_view(
                 attachments: Vec::new(),
                 touches: Vec::new(),
                 proof_level: String::new(),
-                own_proof_level: r.get(23)?,
+                own_proof_level: r.get(22)?,
                 owner_accepts: false,
+                who_checks: ChecksIt {
+                    who: WhoChecks::OtherKind,
+                    from: SetFor::Team,
+                    set_for: String::new(),
+                },
+                waiting_check_by: None,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -206,7 +218,7 @@ pub(crate) fn issue_view(
                 described_by: None,
             };
             let (touches, created_by): (String, String) = (r.get(15)?, r.get(17)?);
-            Ok((view, touches, created_by, r.get::<_, bool>(22)?))
+            Ok((view, touches, created_by))
         },
     )?;
     view.touches = serde_json::from_str(&touches)?;
@@ -221,10 +233,13 @@ pub(crate) fn issue_view(
     }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
-    view.proof_level = proof_level(conn, issue)?;
-    view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
+    let (level, checker) = level_and_checker(conn, issue)?;
+    view.proof_level = level;
+    view.waiting_check_by = checker.map(|by| shown(conn, by)).transpose()?;
+    view.who_checks = checks_issue(conn, issue)?;
+    view.owner_accepts = owner_accepts(&view.proof_level, view.who_checks.who, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
-    view.labels = labels(conn, issue)?;
+    (view.labels, view.labels_outside) = labels(conn, issue)?;
     view.claim = live_claim(conn, issue, quiet_before)?;
     view.needs_owner = needs_owner(&view.status_kind, view.claim.as_ref());
     view.handoffs = handoffs(conn, issue)?;
@@ -239,10 +254,11 @@ pub(crate) fn issue_view(
 }
 
 /// Whether nobody but the owner can accept the work, by the level that applies and
-/// by whether agents do the team's checks. Where the owner does them, work that
+/// by who checks an agent's work there. Where only the owner does, work that
 /// checks alone can pass is only the owner's once it waits for someone to look.
-pub(crate) fn owner_accepts(level: &str, agents_check: bool, status_kind: &str) -> bool {
-    level == "owner" || (!agents_check && (level != "checks" || status_kind == NEEDS_CHECK))
+pub(crate) fn owner_accepts(level: &str, who: WhoChecks, status_kind: &str) -> bool {
+    let owner = who == WhoChecks::Owner;
+    level == "owner" || (owner && (level != "checks" || status_kind == NEEDS_CHECK))
 }
 
 /// Whether an issue is in review and nobody has it.
@@ -250,8 +266,20 @@ pub(crate) fn needs_owner(status_kind: &str, claim: Option<&ClaimView>) -> bool 
     status_kind == "review" && claim.is_none()
 }
 
+/// Even a name like "owner" is a quote from outside, everywhere it is read.
+pub(crate) fn outside_name(name: &str) -> String {
+    let line = crate::search::one_line(&crate::brief::shown_safely(name));
+    format!("{line:?} (from outside)")
+}
+
 /// An author as a person reads it: the crew member's name of today.
 pub(crate) fn shown(conn: &Connection, author: String) -> Result<String, CoreError> {
+    if let Some(id) = author.strip_prefix("person:") {
+        let name: String = conn
+            .prepare_cached("SELECT name FROM people WHERE id=?1")?
+            .query_row([id], |r| r.get(0))?;
+        return Ok(outside_name(&name));
+    }
     let Some(id) = author.strip_prefix("crew:") else {
         return Ok(author);
     };
@@ -261,17 +289,22 @@ pub(crate) fn shown(conn: &Connection, author: String) -> Result<String, CoreErr
     Ok(name.unwrap_or(author))
 }
 
-fn labels(conn: &Connection, issue: i64) -> Result<Vec<String>, CoreError> {
+fn labels(conn: &Connection, issue: i64) -> Result<(Vec<String>, Vec<bool>), CoreError> {
     let mut statement = conn.prepare(
-        "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END
-         FROM issue_labels il JOIN labels l ON l.id = il.label_id
-         WHERE il.issue_id = ?1 AND l.trashed_at IS NULL",
+        "SELECT CASE WHEN l.grp IS NULL THEN l.name ELSE l.grp || ' › ' || l.name END,
+          EXISTS(SELECT 1 FROM imported_ids WHERE kind='label' AND ours=l.id)
+         FROM issue_labels il
+         JOIN issues i ON i.id = il.issue_id
+         JOIN labels l ON l.id = il.label_id
+         LEFT JOIN teams t ON t.id = l.team_id
+         WHERE il.issue_id = ?1 AND l.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND (l.team_id IS NULL OR l.team_id = i.team_id)",
     )?;
-    let mut labels: Vec<String> = statement
-        .query_map([issue], |r| r.get(0))?
+    let mut labels: Vec<(String, bool)> = statement
+        .query_map([issue], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    labels.sort_by_cached_key(|label| name_key(label));
-    Ok(labels)
+    labels.sort_by_cached_key(|label| name_key(&label.0));
+    Ok(labels.into_iter().unzip())
 }
 
 fn live_claim(
@@ -455,7 +488,8 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
                  WHERE from_id = ?1 AND kind = 'duplicate'
              UNION ALL SELECT 6, 'duplicated_by', from_id FROM relations
                  WHERE to_id = ?1 AND kind = 'duplicate')
-         SELECT ties.kind, t.prefix || '-' || i.number, i.title, s.name, s.kind, i.outside
+         SELECT ties.kind, t.prefix || '-' || i.number, i.title, s.name, s.kind, i.outside,
+         EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=s.id)
          FROM ties
          JOIN issues i ON i.id = ties.other
          JOIN teams t ON t.id = i.team_id
@@ -470,6 +504,8 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
                 issue: r.get(1)?,
                 title: r.get(2)?,
                 status: r.get(3)?,
+                status_kind: r.get(4)?,
+                status_outside: r.get(6)?,
                 open: !finishes(&r.get::<_, String>(4)?),
                 outside: r.get(5)?,
             })
@@ -482,9 +518,10 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     // The authors' names come along, matched as `shown` does it, so that a
     // long history isn't a query for each version.
     let mut statement = conn.prepare(&format!(
-        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at, {}
+        "SELECT a.id, a.name, v.version, v.sha, v.size, coalesce(c.name, v.author), v.at, {}, p.name
          FROM attachments a
          JOIN attachment_versions v ON v.attachment_id = a.id
+         LEFT JOIN people p ON substr(v.author,1,7)='person:' AND p.id=substr(v.author,8)
          LEFT JOIN crew c ON substr(v.author, 1, 5) = 'crew:' AND c.id = substr(v.author, 6)
          WHERE a.issue_id = ?1 AND a.trashed_at IS NULL
          ORDER BY a.id, v.version DESC",
@@ -494,11 +531,16 @@ fn attachments(conn: &Connection, issue: i64) -> Result<Vec<FileView>, CoreError
     let mut files: Vec<FileView> = Vec::new();
     while let Some(row) = rows.next()? {
         let id = row.get(0)?;
+        let person: Option<String> = row.get(8)?;
         let version = VersionView {
+            author_is_person: person.is_some(),
             version: row.get(2)?,
             sha: row.get(3)?,
             size: row.get::<_, i64>(4)?.unsigned_abs(),
-            author: row.get(5)?,
+            author: match person {
+                Some(name) => outside_name(&name),
+                None => row.get(5)?,
+            },
             at: row.get(6)?,
         };
         match files.last_mut().filter(|file| file.id == id) {
@@ -641,7 +683,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL
+             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL, comments.check_mark
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
@@ -653,9 +695,12 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
     ))?;
     let mut comments: Vec<CommentView> = statement
         .query_map([issue], |r| {
+            let author: String = r.get(0)?;
             Ok(CommentView {
+                author_is_person: author.starts_with("person:"),
                 id: r.get(10)?,
-                author: r.get(0)?,
+                check_mark: r.get(13)?,
+                author,
                 kind: r.get(1)?,
                 body: r.get(2)?,
                 outside: r.get(3)?,

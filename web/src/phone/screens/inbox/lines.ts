@@ -1,9 +1,12 @@
-import { sayInbox, type InboxKind, type InboxLine } from '../../../screens/inbox/lines.ts'
+import { sayInbox } from '../../../screens/inbox/lines.ts'
+import type { InboxKind } from '../../../wire/InboxKind.ts'
+import type { InboxLine } from '../../../wire/InboxLine.ts'
 
 /** A line of the Inbox. On the phone an answer to what the owner wrote stands there too, as the
     plan has it for both. */
-export interface NewsLine extends Omit<InboxLine, 'kind'> {
+export interface NewsLine extends Omit<InboxLine, 'kind' | 'issue' | 'ask' | 'outside' | 'done_at'> {
   kind: InboxKind | 'answered_you'
+  issue: string
 }
 
 export function sayNews(line: NewsLine): string {

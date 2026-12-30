@@ -30,10 +30,15 @@ fn issue(with: Value) -> Value {
         "project": null, "parent": null, "labels": [], "claim": null, "needs_owner": false,
         "owners": [], "blocked_by": [], "done_means": [], "attachments": [], "touches": [],
         "proof_level": "agent", "owner_accepts": false, "outside": false, "comments": [], "handoffs": [], "asks": [],
+        "who_checks": { "who": "other_kind", "from": "team", "set_for": "the team TST" },
         "waiting": false, "branch_name": "tst-1-a-title", "links": [], "pulls": [], "created_by": "owner",
         "described_by": null,
         "created_at": NOW - DAY, "updated_at": NOW, "finished_at": null,
     });
+    issue["status_outside"] = json!(false);
+    issue["project_outside"] = json!(false);
+    issue["labels_outside"] = json!([]);
+    issue["creator_is_person"] = json!(false);
     for (field, value) in with.as_object().unwrap() {
         assert!(issue.get(field).is_some(), "there is no {field}");
         issue[field] = value.clone();
@@ -77,7 +82,7 @@ fn full() -> Value {
     let file = |version: u32| json!({ "id": 3, "name": "log.txt", "version": version, "newest": 2, "outside": false });
     let comment = |body: &str, kind: &str| {
         json!({
-            "id": 8, "author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
+            "id": 8, "author_is_person":false,"author": "agent-b", "kind": kind, "body": body, "outside": false, "at": NOW,
             "attachment": null,
         })
     };
@@ -90,7 +95,7 @@ fn full() -> Value {
     });
     let link = |kind: &str| {
         json!({
-            "kind": kind, "issue": "TST-2", "title": "Another", "status": "Done", "open": false,
+            "kind": kind, "issue": "TST-2", "title": "Another", "status": "Done","status_kind":"done","status_outside":false, "open": false,
             "outside": false,
         })
     };
@@ -118,8 +123,8 @@ fn full() -> Value {
               "attachment": null },
         ],
         "attachments": [{ "id": 3, "name": "log.txt", "outside": false, "versions": [
-            { "version": 2, "sha": "00", "size": 2048, "author": "agent-a", "at": NOW },
-            { "version": 1, "sha": "00", "size": 1, "author": "agent-a", "at": NOW - DAY },
+            { "version": 2, "sha": "00", "size": 2048, "author_is_person":false,"author": "agent-a", "at": NOW },
+            { "version": 1, "sha": "00", "size": 1, "author_is_person":false,"author": "agent-a", "at": NOW - DAY },
         ] }],
         "touches": ["src/a.rs", "src/b.rs"],
         "comments": [
@@ -169,7 +174,7 @@ A git branch for it could be called:
 > # Another
 
 ## Done means
-2 of 3 met. Another agent has to check the work before it is done.
+2 of 3 met. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).
 1. Met, as shown by you, 5:30 PM. It says:
 > It is quick
 What shows it:
@@ -272,7 +277,7 @@ fn a_description_and_its_lines_say_which_agent_wrote_them() {
     };
     let its_text = format!("## Description\n{BY_B}\n> Do it\n> so.\n");
     let its_lines =
-        |said: &str| format!("before it is done.\n{said}1. Not met. It says:\n> One\n2.");
+        |said: &str| format!("(set for the team TST).\n{said}1. Not met. It says:\n> One\n2.");
     let (none, all) = (its_lines(""), its_lines(&format!("{BY_B}\n")));
     let one = |which: &str| its_lines(&format!("Line {which} was {}\n", BY_B.replace('W', "w")));
     let null = || json!(null);
@@ -321,12 +326,118 @@ fn an_issue_with_nothing_in_it_says_so() {
     let expected = "TST-1: To do. Nobody has it.\n> A title\nFiled by the owner, Dec 24, 5:30 PM. \
                     Last changed 5:30 PM.\n\
                     The number of its title and description: 3550847268\nA git branch for it could be called:\n\
-                    > tst-1-a-title\n\n## Done means\nNo lines are written. Another agent has to \
-                    check the work before it is done.\n\n## Comments\nThere are none.";
+                    > tst-1-a-title\n\n## Done means\nNo lines are written. An agent of another \
+                    kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);
-    // Where the owner does the checks, no other agent can.
-    let owners = view_of(issue(json!({ "owner_accepts": true })));
-    assert!(owners.contains("No lines are written. Only the owner can accept the work.\n"));
+}
+
+/// Who checks the work is one short sentence, and it names the line that says so.
+#[test]
+fn an_issue_says_who_checks_it_and_by_which_line() {
+    let says = |who: &str, level: &str, status: &str, set_for: &str| {
+        let from = json!({ "who": who, "from": "project", "set_for": set_for });
+        let with = json!({ "who_checks": from, "proof_level": level, "status_kind": status });
+        let shown = view_of(issue(with));
+        let (_, rest) = shown.split_once("No lines are written. ").unwrap();
+        rest.split_once("\n").unwrap().0.to_owned()
+    };
+    let website = "the project Website";
+    for (who, level, status, sentence) in [
+        (
+            "other_kind",
+            "agent",
+            "todo",
+            "An agent of another kind of model checks this, or any other agent if none is on shift (set for the project Website).",
+        ),
+        (
+            "any_other",
+            "agent",
+            "todo",
+            "Any other agent checks this (set for the project Website).",
+        ),
+        (
+            "owner",
+            "agent",
+            "todo",
+            "Only the owner checks this (set for the project Website).",
+        ),
+        (
+            "nobody",
+            "agent",
+            "todo",
+            "Nobody checks this: saying done finishes it (set for the project Website).",
+        ),
+        // What waits for a check all the same goes by the first choice.
+        (
+            "nobody",
+            "agent",
+            "needs_check",
+            "Another agent has to check the work before it is done.",
+        ),
+        (
+            "nobody",
+            "checks",
+            "needs_check",
+            "Another agent has to check the work before it is done.",
+        ),
+        (
+            "owner",
+            "checks",
+            "needs_check",
+            "Only the owner checks this (set for the project Website).",
+        ),
+        (
+            "any_other",
+            "checks",
+            "needs_check",
+            "Any other agent checks this (set for the project Website).",
+        ),
+        // At "Checks" nobody has to look as long as every line is met, whatever is chosen.
+        (
+            "owner",
+            "checks",
+            "todo",
+            "Saying done finishes it, and nobody has to check it.",
+        ),
+        (
+            "nobody",
+            "checks",
+            "todo",
+            "Saying done finishes it, and nobody has to check it.",
+        ),
+        // At "You" it is the owner, whatever is chosen.
+        (
+            "nobody",
+            "owner",
+            "todo",
+            "Only the owner can accept the work.",
+        ),
+        (
+            "any_other",
+            "owner",
+            "needs_check",
+            "Only the owner can accept the work.",
+        ),
+    ] {
+        assert_eq!(
+            says(who, level, status, website),
+            sentence,
+            "{who} {level} {status}"
+        );
+    }
+    let team = says(
+        "owner",
+        "agent",
+        "todo",
+        "the type docs in the project Website",
+    );
+    assert_eq!(
+        team,
+        "Only the owner checks this (set for the type docs in the project Website)."
+    );
+    // Once it is finished, nobody has to do anything.
+    let finished = json!({ "finished_at": NOW, "status_kind": "done" });
+    assert!(view_of(issue(finished)).contains("## Done means\nNo lines are written.\n"));
 }
 
 #[test]
@@ -356,7 +467,8 @@ fn a_handoff_that_nonlinear_wrote_is_shown_only_if_it_says_something() {
 }
 
 /// Where somebody's text can be. The rest are words that the server chooses from, IDs,
-/// and names of crew members, which stand in sentences on purpose.
+/// and names of crew members, which stand in sentences on purpose. So does the line of the
+/// team's setting that says who checks the work: the owner wrote it, on one line.
 fn is_ours(path: &str) -> bool {
     let field = path.rsplit('/').find(|part| part.parse::<usize>().is_err());
     matches!(
@@ -376,6 +488,9 @@ fn is_ours(path: &str) -> bool {
             | "stuck_by"
             | "owners"
             | "parent"
+            | "who"
+            | "from"
+            | "set_for"
     )
 }
 
@@ -592,6 +707,19 @@ fn an_answer_says_who_gave_it() {
     assert_eq!(own, expected);
 }
 
+/// What explains a choice stands further in than the choices, also when it is a list
+/// itself. So `non view` and `non ask list` never show more choices than there are.
+#[test]
+fn an_explanation_stands_further_in_than_the_choices() {
+    let choices = json!({ "choices": ["Bell\n- loud\n- cheap", "Drum"], "pick": "Bell" });
+    let ask: AskView = serde_json::from_value(ask(choices)).unwrap();
+    assert_eq!(
+        show().question(&ask),
+        "Question 7 on TST-1, asked by you, 5:30 PM:\n> Which?\n> - Bell\n>   - loud\n\
+         >   - cheap\n> - Drum\nWhat you would choose:\n> Bell"
+    );
+}
+
 #[test]
 fn many_answers_are_cut_short_with_a_way_to_the_rest() {
     let answered = |number: i64| {
@@ -637,7 +765,7 @@ fn for_nobody(issue: &Value, pasted: bool) -> String {
 fn a_copy_to_paste_has_every_comment_and_no_command() {
     let comment = |number: i64| {
         json!({
-            "id": number, "author": "agent-b", "kind": "comment", "body": format!("C{number}"),
+            "id": number, "author_is_person":false,"author": "agent-b", "kind": "comment", "body": format!("C{number}"),
             "outside": true, "at": NOW + number, "attachment": null,
         })
     };
@@ -705,7 +833,7 @@ fn what_was_found_says_what_it_is() {
     let hit = |with: Value| -> String {
         let mut hit = json!({
             "kind": "issue", "id": "TST-1", "title": "A title", "snippet": "in it",
-            "outside": false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
+            "outside": false,"by_person":false, "by": "agent-b", "authors": ["agent-b"], "reported": false,
         });
         for (field, value) in with.as_object().unwrap() {
             hit[field] = value.clone();
@@ -783,6 +911,21 @@ fn what_was_found_says_what_it_is() {
 }
 
 #[test]
+fn a_file_is_named_even_when_its_name_is_the_issues_title() {
+    let hit: Hit = serde_json::from_value(json!({
+        "kind": "file", "id": "TST-1", "title": "crash.log", "snippet": "crash.log",
+        "outside": false, "by": "agent-b", "by_person": false, "authors": ["agent-b"], "reported": false,
+        "file": 7, "versions": 1,
+    }))
+    .unwrap();
+    assert_eq!(
+        show().hits(&[hit]),
+        "File number 7 on TST-1, added by \"agent-b\". The issue is called:\n> crash.log\n\
+         The file is called:\n> crash.log"
+    );
+}
+
+#[test]
 fn areas_are_counted() {
     let areas = [(FAKE.to_owned(), 1), ("web".to_owned(), 12)];
     let shown = show().areas(&areas);
@@ -810,6 +953,14 @@ fn a_size_is_short() {
     ] {
         assert_eq!(size(bytes), expected);
     }
+}
+
+#[test]
+fn a_verdict_says_where_it_came_from() {
+    let mut issue = full();
+    issue["comments"][3]["check_mark"] = json!("from the same run as the work");
+    let words = view_of(issue);
+    assert!(words.contains("from the same run as the work"), "{words}");
 }
 
 #[test]

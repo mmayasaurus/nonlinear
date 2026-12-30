@@ -66,7 +66,7 @@ export function Forms() {
         <Row name="On or off">
           <Switch label="Create another" />
           <Switch label="Create another" defaultSelected />
-          <Switch label="Agents check each other’s work" defaultSelected>
+          <Switch label="Only I write here" defaultSelected>
             On
           </Switch>
           <Switch label="Can’t now" isDisabled />

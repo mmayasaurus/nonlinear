@@ -106,7 +106,7 @@ pub(crate) fn parts(
             "related",
             "Related",
             "No other issue is tied to this one.",
-            about.related(),
+            about.related()?,
         ),
         part(
             "nearby",
@@ -143,6 +143,10 @@ pub(crate) fn who(name: &str) -> String {
     }
 }
 
+pub(crate) fn author(name: &str, person: bool) -> String {
+    if person { name.to_owned() } else { who(name) }
+}
+
 impl About<'_> {
     /// An author, if that is another agent than the one that reads. What the owner says
     /// counts, and nobody has to be told of their own words.
@@ -162,7 +166,7 @@ impl About<'_> {
         // Without this, an agent's description reads like the owner's.
         lines.push(format!(
             "Filed by {}, {}.",
-            who(&view.created_by),
+            author(&view.created_by, view.creator_is_person),
             self.ago(view.created_at)
         ));
         // Whoever writes to the owner here can call them by it.
@@ -174,7 +178,12 @@ impl About<'_> {
             lines.push(OUTSIDE.into());
         }
         lines.push(field("Title", &view.title, outside));
-        lines.push(format!("Status: {}", view.status));
+        let project = view.project_outside;
+        lines.push(if view.status_outside {
+            field("Status", &view.status, true)
+        } else {
+            format!("Status: {}", view.status)
+        });
         if let Some(kind) = &view.kind {
             lines.push(field("Type", kind, outside));
         }
@@ -192,13 +201,16 @@ impl About<'_> {
             lines.push(format!("Priority: {priority}"));
         }
         if !view.labels.is_empty() {
-            // Never from outside: such an issue only gets labels that its team has.
-            lines.push(field("Labels", &view.labels.join("\n"), false));
+            lines.push(field(
+                "Labels",
+                &view.labels.join("\n"),
+                view.labels_outside.contains(&true),
+            ));
         }
         if let Some((name, goal, _)) = self.project()? {
-            lines.push(field("Project", &name, false));
+            lines.push(field("Project", &name, project));
             if !goal.trim().is_empty() {
-                lines.push(field("Project goal", &goal, false));
+                lines.push(field("Project goal", &goal, project));
             }
         }
         if let Some(due) = &view.due_on {
@@ -264,7 +276,7 @@ impl About<'_> {
                     "File number {}, {}, {versions} version{s}, the newest by {}. Its name",
                     file.id,
                     nonlinear_wire::size(newest.size),
-                    who(&newest.author)
+                    author(&newest.author, newest.author_is_person)
                 );
                 Some(field(&label, &file.name, file.outside))
             })
@@ -308,7 +320,7 @@ impl About<'_> {
             .filter(|attachment| attachment.id == file)
             .flat_map(|attachment| &attachment.versions)
             .find(|one| one.version == version && Some(one.author.as_str()) != prover)
-            .map(|one| format!(", added by {}", who(&one.author)))
+            .map(|one| format!(", added by {}", author(&one.author, one.author_is_person)))
             .unwrap_or_default()
     }
 
@@ -329,7 +341,8 @@ impl About<'_> {
     fn done_means(&self) -> Vec<Entry> {
         let none = "No \"done means\" lines are written.";
         let none = self.view.done_means.is_empty().then_some(none);
-        let first: Vec<&str> = none.into_iter().chain(self.view.who_checks()).collect();
+        let checks = self.view.who_checks();
+        let first: Vec<&str> = none.into_iter().chain(checks.as_deref()).collect();
         let first = (!first.is_empty()).then(|| first.join(" "));
         // Once for all the lines, which have the line for outside each.
         let by = self.view.done_means.iter().map(|line| {
@@ -436,8 +449,9 @@ impl About<'_> {
             .collect::<Result<_, _>>()?;
         let mut entries = Vec::new();
         for (author, body, outside, at) in found {
+            let person = author.starts_with("person:");
             let author = shown(self.conn, author)?;
-            let by = who(&author);
+            let by = if person { author.clone() } else { who(&author) };
             let label = format!("How it was resolved, by {by}, {}", self.ago(at));
             let text = field_by(&label, &body, outside, self.another(&author));
             entries.push(Entry::whole(text));
@@ -445,8 +459,12 @@ impl About<'_> {
         Ok(entries)
     }
 
-    fn related(&self) -> Vec<Entry> {
-        self.view
+    fn related(&self) -> Result<Vec<Entry>, CoreError> {
+        if self.view.links.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self
+            .view
             .links
             .iter()
             .map(|link| {
@@ -459,15 +477,19 @@ impl About<'_> {
                     "duplicated_by" => "Duplicated by",
                     _ => "Related to",
                 };
-                let entry = format!(
-                    "- {tie} {}, whose status is {}:\n{}",
-                    link.issue,
-                    link.status,
-                    quoted_from(&link.title, link.outside)
-                );
+                let title = quoted_from(&link.title, link.outside);
+                let entry = if link.status_outside {
+                    let status = field("Status", &link.status, true);
+                    format!("- {tie} {}:\n{title}\n{status}", link.issue)
+                } else {
+                    format!(
+                        "- {tie} {}, whose status is {}:\n{title}",
+                        link.issue, link.status
+                    )
+                };
                 Entry::shared(Share::Related, entry)
             })
-            .collect()
+            .collect())
     }
 
     /// Other agents' work in the same team: first what touches the same files,
