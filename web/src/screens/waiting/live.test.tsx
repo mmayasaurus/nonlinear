@@ -151,6 +151,7 @@ test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, 
       return (state.props?.checks.length ?? 0) === 1
     })
     await until('thumbnail fetched', () => createUrl.mock.calls.length === 1)
+    expect(state.props?.fileHref(stale)).toBe('/issue/TST-2/file/13?version=1')
     expect(fetchFile).toHaveBeenCalledTimes(1)
     expect(fetchFile).toHaveBeenCalledWith('sha-png-2', expect.objectContaining({ until: expect.any(AbortSignal) as unknown }))
     for (const end of cleanups.splice(0)) end()

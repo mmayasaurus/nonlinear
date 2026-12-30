@@ -363,6 +363,14 @@ function build() {
   })
 }
 
+test('the built page cannot include the Liberation fonts that come with PDF.js, even outside the list of parts', () => {
+  lock({})
+  for (const style of ['Regular', 'Italic', 'Bold', 'BoldItalic']) {
+    write(`dist/assets/standard_fonts/LiberationSans-${style}.ttf`, 'font')
+  }
+  expect(check(folder).filter((problem) => problem.includes('LiberationSans'))).toHaveLength(4)
+})
+
 test('a real build: tools are found in workers, styles, fonts and files', { timeout: 60_000 }, () => {
   const some = page(
     '@import \'style/style.css\'; @font-face { font-family: c; src: url(\'style/a.svg?inline\') }',

@@ -20,6 +20,7 @@ import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
+import { playerFor } from '../files/player.tsx'
 import { useHistoryUndo } from '../history/history.tsx'
 import { useTakingBack } from '../history/live.tsx'
 import { useKeptHistory } from '../history/reader.ts'
@@ -287,6 +288,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onAllMentions={() => { setAllNames(true) }}
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
+        underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         history={past}
         onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}

@@ -113,6 +113,9 @@ class FakeElement extends FakeTarget {
   hasAttribute(): boolean {
     return false
   }
+  matches(selector: string): boolean {
+    return findClosest(this, selector) === this
+  }
   closest(selector: string): FakeElement | null {
     return findClosest(this, selector)
   }
