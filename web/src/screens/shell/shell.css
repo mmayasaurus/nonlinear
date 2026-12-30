@@ -808,7 +808,7 @@
   .screen-frame > .main {
     position: relative;
     --guide-edge: 18px;
-    --guide-corner: calc(var(--guide-middle, 28px) - 16px);
+    --guide-corner: 12px;
 
     @media (max-width: 1100px), (max-height: 700px) {
       --guide-edge: 14px;
@@ -834,6 +834,13 @@
     }
     &:has(.page-head) > [data-guide-sign] {
       display: none;
+    }
+    /* Lower heads than the others: the sign stands in line with what is in them. */
+    &:has(:is(.issue-head, .file-top)) {
+      --guide-corner: 8px;
+    }
+    &:has(.chats-head) {
+      --guide-corner: 10px;
     }
     &:has(> .start) {
       --guide-corner: calc(9px + var(--guide-edge));
