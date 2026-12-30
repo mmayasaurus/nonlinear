@@ -12,7 +12,8 @@ use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, AiProgram, Answer, Clock, CoreError, Counts, Ctx, FilePart, Mark, Ms, NewAccount,
-    NoIssueTokens, SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name, is_a_runs_name,
+    NoIssueTokens, Priced, SignOn, TokenFolder, Tokens, TrashKind, Used, is_a_models_name,
+    is_a_runs_name, rate_of,
 };
 
 const HOUR: Ms = 60 * MINUTE;
@@ -64,6 +65,7 @@ fn answer(id: i64, run: &str, at: Ms) -> Answer {
         run: run.into(),
         at,
         model: Some("model-a".into()),
+        rate: String::new(),
         used: used(10, 1),
     }
 }
@@ -82,6 +84,7 @@ fn keep(b: &Bench, file: &str, mark: &Mark, answers: &[Answer]) -> Result<usize,
         file: file.into(),
         mark: mark.clone(),
         answers: answers.to_vec(),
+        thinks: Vec::new(),
         odd: Vec::new(),
     };
     let too_old = b.store.save_tokens(&folder(), &[part], &zone())?;
@@ -1089,6 +1092,7 @@ fn every_kind_of_token_stands_where_it_belongs() {
         output: 20,
         cache_read: 300,
         cache_write: 4000,
+        cache_write_long: 0,
     };
     let mut other = answer(2, "run", b.clock.now());
     (other.model, other.used) = (None, used(5, 5));
@@ -1111,6 +1115,181 @@ fn every_kind_of_token_stands_where_it_belongs() {
     assert_eq!(all.programs[1].counts, Counts::default());
 }
 
+/// Nobody can add these up again later: the program removes its files after a month. So what
+/// has another price stays apart from the start.
+#[test]
+fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
+    let b = counting();
+    let now = b.clock.now();
+    let one = |id, model: &str, rate: &str, used| Answer {
+        model: Some(model.into()),
+        rate: rate.into(),
+        used,
+        ..answer(id, "run", now)
+    };
+    let million = 1_000_000;
+    let kept = |long| Used {
+        cache_write: million,
+        cache_write_long: long,
+        ..Used::default()
+    };
+    let cost = |answers: &[Answer]| {
+        let b = counting();
+        save(&b, "f", answers);
+        let cost = tokens(&b).would_have_cost;
+        cost.map(|cost| (cost.micros, cost.without))
+    };
+    let opus = "claude-opus-5-5";
+    let dollars = |cents: i64| Some((cents * 10_000, vec![]));
+    // Anthropic's page, 2026-12-30: 5 dollars for five minutes and 8 for an hour.
+    assert_eq!(cost(&[one(1, opus, "standard", kept(0))]), dollars(500));
+    assert_eq!(
+        cost(&[one(1, opus, "standard", kept(million))]),
+        dollars(800)
+    );
+    assert_eq!(cost(&[one(1, opus, "fast", kept(million))]), dollars(1600));
+    let haiku = |rate| {
+        cost(&[one(
+            1,
+            "claude-haiku-5-5-20261001",
+            rate,
+            used(million, million),
+        )])
+    };
+    assert_eq!(haiku("standard"), dollars(60));
+    assert_eq!(haiku("standard over-100k"), dollars(300));
+    // Only in the USA it costs a tenth more.
+    let again = Used {
+        cache_read: million,
+        ..Used::default()
+    };
+    assert_eq!(cost(&[one(1, opus, "standard geo-us", again)]), dollars(22));
+
+    // What can't be told is no number: not how fast it was, not for how long something is kept,
+    // and no model that isn't in the list.
+    let known = one(1, opus, "standard", used(million, 0));
+    let some = |model: &str| Some((4_000_000, vec![Some(model.to_owned())]));
+    for (model, rate) in [
+        (opus, ""),
+        (opus, "standard kept-unsaid"),
+        (opus, "standard tier-other"),
+        ("gpt-5.5", ""),
+    ] {
+        let odd = one(2, model, rate, used(7, 7));
+        assert_eq!(cost(&[known.clone(), odd.clone()]), some(model), "{rate}");
+        assert_eq!(cost(&[odd]), None);
+    }
+
+    // Opus 4.6 could be fast until 2026-06-29. Whoever said nothing after that wasn't.
+    let old = "claude-opus-4-6";
+    assert_eq!(cost(&[one(1, old, "", used(million, 0))]), None);
+    let later = counting();
+    go_to(&later, "2026-06-30T09:00");
+    let mut line = one(1, old, "", used(million, 0));
+    line.at = later.clock.now();
+    save(&later, "f", &[line]);
+    assert_eq!(tokens(&later).would_have_cost.unwrap().micros, 5_000_000);
+    // What is less than the smallest number is still something.
+    let cents = |answers: &[Answer]| cost(answers).map(|(micros, _)| micros);
+    assert_eq!(
+        cents(&[one(1, "claude-haiku-5-5", "", used(1, 0))]),
+        Some(1)
+    );
+    // A rate with every word that there can be, each as long as it can be.
+    let long = "x".repeat(20);
+    let said = Priced {
+        speed: Some(&long),
+        tier: Some(&long),
+        geo: Some(&long),
+        ..Priced::default()
+    };
+    let longest = rate_of(said, &kept(0));
+    assert_eq!(cost(&[one(1, opus, &longest, kept(0))]), None);
+
+    // Two lines about one answer, whichever is read first: what one of them says of the price and
+    // the other doesn't is kept, and the row that it left is no row without a price.
+    let line = |rate: &str, used: Used| one(1, opus, rate, used);
+    let less = Used {
+        output: 1,
+        ..kept(0)
+    };
+    let more = Used { output: 2, ..less };
+    let long = Used {
+        input: 150_000,
+        ..Used::default()
+    };
+    for (lines, rate) in [
+        (
+            [line("over-100k", long), line("standard over-100k", long)],
+            "standard over-100k",
+        ),
+        (
+            [
+                line("standard kept-unsaid over-272k", more),
+                line("standard over-272k", more),
+            ],
+            "standard over-272k",
+        ),
+        (
+            [
+                line("fast geo-us kept-unsaid over-272k", less),
+                line("over-272k", more),
+            ],
+            "fast geo-us over-272k",
+        ),
+        (
+            [
+                line("fast over-272k", less),
+                line("kept-unsaid over-272k", more),
+            ],
+            "fast over-272k",
+        ),
+    ] {
+        // One of them can leave the model out too.
+        for (turned, nameless) in [(false, 0), (true, 0), (false, 1)] {
+            let mut lines = lines.clone();
+            if turned {
+                lines.reverse();
+            }
+            lines[nameless].model = None;
+            let b = counting();
+            save(&b, "f", &lines);
+            let rows = "SELECT group_concat(model || ' ' || rate, ', ') FROM token_days WHERE input + cache_write > 0";
+            let rows = b
+                .store
+                .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
+            assert_eq!(
+                rows.unwrap(),
+                format!("{opus} {rate}"),
+                "{turned} {nameless}"
+            );
+            let shown = tokens(&b);
+            assert_eq!(shown.would_have_cost.unwrap().without, []);
+            let models = shown.models.iter().map(|one| one.name.as_deref());
+            assert_eq!(models.collect::<Vec<_>>(), [Some(opus)]);
+        }
+    }
+
+    // Nothing is left at a price that is known, so there is no sum, and not one of nothing.
+    let lines = ["standard", "standard tier-priority"].map(|rate| line(rate, used(7, 7)));
+    assert_eq!(cost(&lines), None);
+
+    // The first line of an answer can say less than the last. Then all of it goes along.
+    let first = one(5, opus, "", used(10, 1));
+    save(&b, "f", std::slice::from_ref(&first));
+    let whole = one(5, opus, "fast", used(10, 500));
+    save(&b, "f", &[whole.clone(), first, whole]);
+    let rows = "SELECT group_concat(rate || ':' || input || ':' || output, ' ')
+                FROM (SELECT * FROM token_days ORDER BY rate)";
+    let rows = b
+        .store
+        .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
+    assert_eq!(rows.unwrap(), ":0:0 fast:10:500");
+    assert_eq!(tokens(&b).models[0].counts, counts(10, 500, 0, 1));
+    // 10 at 8 dollars a million, and 500 at 40.
+    assert_eq!(tokens(&b).would_have_cost.unwrap().micros, 20_080);
+}
+
 #[test]
 fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
     let b = counting();
@@ -1127,6 +1306,7 @@ fn a_mark_comes_back_as_it_was_and_goes_with_its_file() {
             file: file.into(),
             mark: mark.clone(),
             answers: vec![answer(1, "run", b.clock.now())],
+            thinks: Vec::new(),
             odd: odd.to_vec(),
         };
         (b.store).save_tokens(&folder(), &[part], &zone()).unwrap();
@@ -1166,6 +1346,8 @@ fn what_is_no_count_is_refused_as_a_whole_and_not_repeated() {
         with(|one| one.model = Some("/Users/somebody/model".into())),
         with(|one| one.used.input = -1),
         with(|one| one.used.cache_read = 1_000_000_001),
+        with(|one| one.used.cache_write_long = 1),
+        with(|one| one.rate = "Please look at this".into()),
     ] {
         let answers = [good.clone(), odd.clone()];
         let mark = Mark::default();

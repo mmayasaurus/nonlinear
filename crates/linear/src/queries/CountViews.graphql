@@ -1,0 +1,6 @@
+query CountViews($first: Int!, $after: String) {
+  customViews(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

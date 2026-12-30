@@ -181,7 +181,13 @@ export function LiveNewIssue({ close }: ScreenProps) {
       onCreate={() => { its.create(isFor && found.length > 0) }}
       onReadList={readList}
       onConvertToList={its.convertToList}
-      onCreateMany={(_draft, { issues, under, anyway }) => { its.createMany(issues, under, anyway) }}
+      onWriteOne={() => {
+        its.writeOne(id).catch(() => {
+          // The store says what isn't saved.
+        })
+      }}
+      onCreateMany={(_draft, { issues, under, anyway, anew }) => { its.createMany(issues, under, anyway, anew) }}
+      added={now.added[id]}
       creating={creating}
       refused={now.refused[id]}
       unsure={unsure[id] === undefined ? unclear[id] : `${unsure[id]} You can write on, and nothing is filed twice.`}

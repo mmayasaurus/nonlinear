@@ -11,12 +11,13 @@ pub use tokens::{Counted, Source, read_session_files};
 
 use sha2::{Digest, Sha256};
 
-use nonlinear_core::{Answer, is_a_models_name};
+use nonlinear_core::{Answer, Thinks, is_a_models_name};
 
 /// What a line of a session file says. Mostly nothing that is counted.
 #[derive(Default)]
 struct Said {
     answers: Vec<Answer>,
+    thinks: Option<Thinks>,
     /// It looks like something that is counted, and it or a part of it has a form that isn't
     /// known. What it says is never passed on: there can be words of a conversation in it.
     is_odd: bool,
@@ -37,7 +38,7 @@ impl Said {
     fn answer(answer: Answer) -> Said {
         Said {
             answers: vec![answer],
-            is_odd: false,
+            ..Said::default()
         }
     }
 }
@@ -46,7 +47,7 @@ impl Said {
 trait Lines {
     fn read(&mut self, line: &[u8]) -> Said;
     /// What the next lines go by, for whoever reads on from here later. Only names of runs and
-    /// models, and numbers.
+    /// models, words that a price goes by, and numbers.
     fn state(&self) -> String;
 }
 

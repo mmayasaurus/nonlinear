@@ -42,6 +42,8 @@ export interface IssueDraft {
   list?: 'title' | 'description' | undefined
   /** Saved tick choices for a pasted list, keyed by each line's words rather than its position. */
   listTicks?: ListTicks | undefined
+  /** How often the owner has wanted the list once more after it was added. See `listRequest`. */
+  round?: number | undefined
 }
 
 /** One line in the list of drafts. */

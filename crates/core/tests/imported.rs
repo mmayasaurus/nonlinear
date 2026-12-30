@@ -1291,6 +1291,7 @@ fn a_claim_stops_an_import_from_finishing_work() {
     b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
     assert_eq!(b.store.view_issue(ID).unwrap().status, "Doing there");
     let r = b.store.import(&owner_ctx(), doing("done")).unwrap();
+    assert_eq!(r.notes[0].effect, ImportEffect::KeptHere);
     let v = b.store.view_issue(ID).unwrap();
     assert!(
         v.finished_at.is_none()
@@ -1513,6 +1514,7 @@ fn past_lines_are_shortened_at_the_comment_limit() {
         .unwrap();
     assert_eq!(sizes, [nonlinear_wire::MAX_TEXT as i64; 3]);
     assert!(r.warnings.iter().any(|w| w.contains("shortened")));
+    assert_eq!(r.notes[0].effect, ImportEffect::Notice);
 }
 
 #[test]
@@ -2780,12 +2782,13 @@ fn an_id_skipped_for_good_stays_away_under_another_team_too() {
     assert!(s.view_issue("TST2-7").is_err());
 }
 
-fn quiet_copy(b: &Bench, d: &Batch) {
+fn quiet_copy(b: &Bench, d: &Batch) -> Imported {
     let before = newest_event(b);
     let r = b.store.import(&owner_ctx(), d.clone()).unwrap();
     assert_eq!(r.changed, 0, "{r:?}");
     assert!(r.warnings.is_empty(), "{r:?}");
     assert_eq!(newest_event(b), before);
+    r
 }
 
 #[test]
@@ -3326,6 +3329,7 @@ fn removed_labels_are_reported_once_on_issues_and_projects() {
             .labels
             .is_empty()
     );
+    assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().notes.len(), 2);
     quiet_copy(&b, &d);
 }
 
@@ -3349,6 +3353,7 @@ fn a_claim_keeps_the_parent_until_the_work_ends() {
                 .any(|w| w.contains(ID) && w.contains("claim")),
             "{r:?}"
         );
+        assert_eq!(r.notes[0].effect, ImportEffect::KeptHere);
         assert_eq!(s.view_issue(ID).unwrap().parent, before);
         s.unclaim(&a.ctx(), ID, None).unwrap();
         assert_eq!(s.import(&owner_ctx(), d.clone()).unwrap().changed, 1);
@@ -3502,6 +3507,17 @@ fn a_removed_label_warns_once_while_a_project_waits_for_put_back() {
     assert_eq!(r.warnings.len(), 2, "{r:?}");
     quiet_copy(&b, &d);
     common::bin::put_back(&b, TrashKind::Project, p);
+    // Refuse the project after the copy has already noted the removed label.
+    common::seed(
+        &b,
+        "test",
+        "CREATE TEMP TRIGGER refuse_project BEFORE UPDATE OF project_id ON issues
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    );
+    let failed = s.import(&owner_ctx(), d.clone()).unwrap();
+    assert_eq!(failed.notes.len(), 1, "{failed:?}");
+    assert!(failed.notes[0].left_out);
+    common::seed(&b, "test", "DROP TRIGGER refuse_project");
     let r = s.import(&owner_ctx(), d.clone()).unwrap();
     assert!(r.warnings.is_empty(), "{r:?}");
     assert_eq!(s.view_issue(ID).unwrap().project, Some(p));
@@ -4237,6 +4253,7 @@ fn a_local_comment_edit_protects_only_the_comment() {
     let r = s.import(&owner_ctx(), d).unwrap();
     let v = s.view_issue(ID).unwrap();
     assert_eq!(v.title, "Updated");
+    assert_eq!(r.notes[0].effect, ImportEffect::KeptHere);
     assert_eq!(v.comments[0].body, "Here");
     assert!(r.warnings.iter().any(|w| w.contains("comment")), "{r:?}");
 }
@@ -4727,7 +4744,7 @@ fn what_comes_back_while_an_agent_has_the_issue_waits_until_the_issue_is_free() 
         });
         let both = [json!({"area":false,"labels":[label],"project":project})];
         for _ in 0..2 {
-            quiet_copy(&b, &d);
+            assert_eq!(quiet_copy(&b, &d).notes[0].effect, ImportEffect::KeptHere);
             assert_eq!(waiting(&b, "issue"), both);
         }
         assert!(s.view_issue(ID).unwrap().labels.is_empty());
@@ -4990,7 +5007,7 @@ fn a_local_edit_or_move_keeps_a_waiting_area_from_being_applied() {
         let mut n = new_issue("Local area");
         n.area = Some("Here".into());
         s.create_issue(&owner_ctx(), n, true).unwrap();
-        quiet_copy(&b, &d);
+        assert_eq!(quiet_copy(&b, &d).notes[0].effect, ImportEffect::KeptHere);
         assert_eq!(s.view_issue(ID).unwrap().area, None);
         assert_eq!(waiting(&b, "issue")[0]["area"], true);
     }
@@ -5906,7 +5923,15 @@ fn colliding_imported_labels_disambiguate_and_pick_one_keeps_existing_pairs() {
     assert_eq!(s2.view_issue(ID).unwrap().labels.len(), 2);
 
     d2.labels[0].pick_one = true;
-    let r2 = s2.import(&owner_ctx(), d2).unwrap();
+    let r2 = s2.import(&owner_ctx(), d2.clone()).unwrap();
+    let again = s2.import(&owner_ctx(), d2).unwrap();
+    assert!(
+        again
+            .notes
+            .iter()
+            .any(|n| n.effect == ImportEffect::Omitted),
+        "{again:?}"
+    );
     assert!(
         !r2.warnings.is_empty(),
         "expected warning when pick_one conflicts with existing wearers: {r2:?}"

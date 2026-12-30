@@ -1,0 +1,6 @@
+query CountNeeds($first: Int!, $after: String, $teams: [ID!]!) {
+  customerNeeds(first: $first, after: $after, includeArchived: true, filter: { or: [{ issue: { team: { id: { in: $teams } } } }, { project: { accessibleTeams: { some: { id: { in: $teams } } } } }] }) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

@@ -606,9 +606,9 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("notices.rs", "notice_to_send"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
-        ("runs.rs", "ends_without_a_word runs_as"),
+        ("runs.rs", "ends_without_a_word runs_as runs_with"),
         ("sent.rs", "forget_unattached note_sent"),
-        ("store.rs", "word_for_names"),
+        ("store.rs", "keep_word"),
         // The words of an answer in a chat as they come, and lines of Nonlinear's own there.
         ("chat_says.rs", "chat_note save_words"),
         // One of the two calls the other.
@@ -688,4 +688,29 @@ fn after() { kept_c(); }
     assert_eq!(code.lines().count(), sample.lines().count());
     assert!(!is_for_tests("crates/server/src/hooks.rs"));
     assert!(is_for_tests("crates/server/src/hooks_tests.rs"));
+}
+
+#[test]
+fn crates_linear_knows_no_keychain() {
+    let result = std::process::Command::new(env!("CARGO"))
+        .args(["tree", "--locked", "-p", "nonlinear-linear"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let tree = String::from_utf8(result.stdout).unwrap();
+    assert!(tree.contains("nonlinear-linear v"));
+    assert!(!tree.contains("keyring"));
+    for (name, text) in sources() {
+        if name.starts_with("crates/linear/src/") {
+            let code = strip_comments(&text, false);
+            for word in [
+                "Keychain",
+                "keyring_core",
+                "apple_native_keyring_store",
+                "security_framework",
+            ] {
+                assert!(!has(&code, word), "{name} uses {word}");
+            }
+        }
+    }
 }

@@ -1,3 +1,5 @@
+-- This file was released. Never change it, not even a comment: add a new numbered file instead.
+--
 -- Chats with AI models: which there are, what was said in them, the files that went along, and how
 -- each model is set. As in the first file: numbers that stand in other places too are never given
 -- out again, trashed_at hides a chat, and emptied_at says that only its row is left.

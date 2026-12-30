@@ -3,6 +3,7 @@ import { Button } from '../parts/button.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { emptyDraft, type IssueDraft } from '../screens/new/draft.ts'
+import type { Added } from '../screens/new/filing.ts'
 import { NewIssue, type ListViewState } from '../screens/new/new-issue.tsx'
 import { countedIssues } from '../screens/new/several.ts'
 import { useLook } from '../theme/look.ts'
@@ -11,7 +12,7 @@ import { asked } from './asked.ts'
 import { basics } from './new-and-find-data.ts'
 
 // Pasted list in "New issue": `gallery.html?only=new-list&state=default`
-// States: default, loading, empty, refused, away, long, many. Supports `&mode=dark`.
+// States: default, loading, empty, refused, added, away, long, many. Supports `&mode=dark`.
 
 const AWAY = 'Not while Nonlinear doesn’t answer'
 const LONG_WORD = 'supercalifragilisticexpialidocious'.repeat(3)
@@ -53,13 +54,13 @@ const manyLines: readonly ListPreview[] = Array.from({ length: 220 }, (_, i) =>
   ),
 )
 
-const states = ['default', 'loading', 'empty', 'refused', 'away', 'long', 'many'] as const
+const states = ['default', 'loading', 'empty', 'refused', 'added', 'away', 'long', 'many'] as const
 type StateName = (typeof states)[number]
 
 const from = new URLSearchParams(window.location.search)
 const initial = (states.find((one) => one === from.get('state')) ?? 'default')
 
-function stateFor(name: StateName): { listState: ListViewState; refused?: string; off?: string } {
+function stateFor(name: StateName): { listState: ListViewState; refused?: string; added?: Added; off?: string } {
   switch (name) {
     case 'loading':
       return { listState: { loading: true } }
@@ -69,6 +70,11 @@ function stateFor(name: StateName): { listState: ListViewState; refused?: string
       return {
         listState: { lines: sampleLines, titles: sampleTitles },
         refused: 'Two lines have the same title in this list. Untick one, or press the Add button again.',
+      }
+    case 'added':
+      return {
+        listState: { lines: sampleLines, titles: sampleTitles },
+        added: { round: 0, times: 1, made: [{ id: 'TST-14', request: '', event: 1, now: 'there' }, { id: 'TST-15', request: '', event: 1, now: 'in_trash' }, { id: 'TST-16', request: '', event: 1, now: 'removed' }] },
       }
     case 'away':
       return { listState: { lines: sampleLines, titles: sampleTitles }, off: AWAY }
@@ -91,7 +97,7 @@ export function NewListGallery() {
     description: '- Add keyboard support to the board\n- Drag a card to another column',
     list: 'title',
   }))
-  const { listState, refused, off } = stateFor(state)
+  const { listState, refused, added, off } = stateFor(state)
 
   return (
     <LinksProvider openLink={(address) => { toast({ text: `This would open ${address}`, icon: 'link' }) }} issue={() => undefined}>
@@ -138,6 +144,7 @@ export function NewListGallery() {
           }}
           listState={draft.list !== undefined ? listState : undefined}
           refused={refused}
+          added={added}
           onAttach={() => undefined}
           off={off}
         />

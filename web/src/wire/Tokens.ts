@@ -8,6 +8,7 @@ import type { NoIssueTokens } from "./NoIssueTokens.ts";
 import type { OtherTokens } from "./OtherTokens.ts";
 import type { ProgramTokens } from "./ProgramTokens.ts";
 import type { TokenDay } from "./TokenDay.ts";
+import type { WouldCost } from "./WouldCost.ts";
 
 /**
  * What was read and written on some days. By day, by program and by model it
@@ -53,6 +54,11 @@ issues: Array<IssueTokens>,
  * All others, and those in the trash.
  */
 other_issues: OtherTokens | null, no_issue: NoIssueTokens | null, 
+/**
+ * What all of it would have cost at the prices for paid keys. `null` if there is no price
+ * for any of it.
+ */
+would_have_cost: WouldCost | null, 
 /**
  * Old files are still being read, so the numbers grow.
  */

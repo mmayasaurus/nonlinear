@@ -23,6 +23,7 @@ mod jobs;
 mod keyring;
 mod kinds;
 mod lately;
+mod linear_key;
 mod listen;
 mod live;
 mod log;

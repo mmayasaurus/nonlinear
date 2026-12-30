@@ -1,0 +1,14 @@
+query CountDocuments($first: Int!, $after: String, $teams: [ID!]!) {
+  documents(first: $first, after: $after, includeArchived: true, filter: { or: [
+        { team: { id: { in: $teams } } }
+        { issue: { team: { id: { in: $teams } } } }
+        { project: { accessibleTeams: { some: { id: { in: $teams } } } } }
+        { isWorkspaceLevel: { eq: true } }
+        { cycle: { team: { id: { in: $teams } } } }
+        { initiative: { teams: { some: { id: { in: $teams } } } } }
+        { release: { pipeline: { teams: { some: { id: { in: $teams } } } } } }
+      ] }) {
+    nodes { id createdAt updatedAt trashed }
+    pageInfo { hasNextPage endCursor }
+  }
+}

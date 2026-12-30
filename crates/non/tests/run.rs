@@ -335,9 +335,13 @@ fn the_note_about_profiles_only_comes_when_it_can_help() {
     let path = team.server.folder("note about profiles").join("claude");
     nonlinear_core::testing::stand_in(&path, r#"echo "$ANTHROPIC_CONFIG_DIR""#);
     let start = |a: &Agent| {
-        let said = a.non(&["run", "--", path.to_str().unwrap()]);
+        let said = a.non(&["run", "--", path.to_str().unwrap(), "--model", "opus"]);
         all_over(a);
         assert_eq!(said.out, "/var/empty\n");
+        // Which model it was asked for is noted with its run.
+        let asked = "(SELECT group_concat(model || ' ' || said_by) FROM run_models
+                      JOIN session_runs USING(run) WHERE session_id = sessions.id)";
+        assert_eq!(sessions(a, asked).last().unwrap()[0], "opus start");
         said.err
     };
     runs_on(&a, "Claude");

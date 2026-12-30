@@ -1,0 +1,3 @@
+query CountTeam($id: String!) {
+  team(id: $id) { id createdAt updatedAt issueCount(includeArchived: true) }
+}

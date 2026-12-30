@@ -1,0 +1,3 @@
+query CountLabel($id: String!) {
+  issueLabel(id: $id) { id createdAt updatedAt parent { id } }
+}

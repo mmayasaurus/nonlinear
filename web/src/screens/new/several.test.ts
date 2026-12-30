@@ -40,6 +40,11 @@ test('ticked lines start unticked, along with parts under them, and parent-part 
   // Ticking a part under a done parent ticks that parent too.
   const onUnderDone = toggleTick(lines, start, 4, true)
   expect(onUnderDone).toEqual([true, true, true, true, true, false])
+
+  // Kept and read again, the part beside it stays as unticked as it was.
+  const done = [item('Done parent', { ticked: true }), item('One', { under: 0 }), item('Other', { under: 0 })]
+  const onlyOne = toggleTick(done, initialTicks(done), 1, true)
+  expect(resolveTicks(done, ticksToSaved(done, onlyOne))).toEqual([true, true, false])
 })
 
 test('toCreateMany sends only ticked lines, remaps under, and lets the core inherit parent fields on parts', () => {

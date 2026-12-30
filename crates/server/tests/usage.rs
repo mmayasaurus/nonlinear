@@ -14,8 +14,11 @@ use std::time::{Duration, Instant, SystemTime};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, NewAccount, Tokens};
+use nonlinear_core::{
+    AiProgram, Clock, CoreError, Counts, Ms, NewAccount, SignOn, Spot, Tokens, ToldBy,
+};
 use nonlinear_server::{Counted, Places, Source, read_session_files};
+use nonlinear_wire::{Place, RunsWith};
 use serde_json::{Value, json};
 
 /// Stands in every made-up conversation, in names of folders and of files. It must never get
@@ -543,6 +546,76 @@ fn an_answer_of_claude_with_several_lines_counts_once() {
     assert_eq!(models[0].name.as_deref(), Some("claude-opus-5-6"));
 }
 
+/// Each price that something goes by, with what was new in it, and what of that is kept.
+fn rates(w: &World) -> Vec<String> {
+    let rows = "SELECT rate || ' ' || input || ' ' || cache_write || ' ' || cache_write_long
+                FROM token_days WHERE input > 0 ORDER BY rate, input";
+    let rows = w.b.store.read(|c| {
+        let mut rows = c.prepare(rows)?;
+        let rows = rows.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    });
+    rows.unwrap()
+}
+
+/// The program removes its files after a month, and then nobody can look this up any more.
+#[test]
+fn what_an_answer_of_claude_says_about_its_price_is_kept() {
+    let w = World::new();
+    let line = |id: &str, used, change: &dyn Fn(&mut Value)| {
+        let mut line = w.answer(RUN, id, used);
+        change(&mut line["message"]["usage"]);
+        line
+    };
+    let parts = |short: i64, long: i64| json!({ "ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long });
+    write(
+        &w.claude("one.jsonl"),
+        &[
+            line("msg_1", [1, 0, 0, 0], &|_| ()),
+            line("msg_2", [2, 0, 0, 50], &|usage| {
+                usage["speed"] = json!("fast");
+                usage["cache_creation"] = parts(20, 30);
+            }),
+            // Which part of it is kept for how long isn't said, or not in a way that adds up.
+            line("msg_3", [3, 0, 0, 50], &|usage| {
+                usage["cache_creation"] = json!(null);
+            }),
+            line("msg_4", [4, 0, 0, 50], &|usage| {
+                usage["cache_creation"] = parts(20, 31);
+            }),
+            // A long request, and one that ran only in one country.
+            line("msg_5", [5, 0, 100_000, 0], &|usage| {
+                usage["speed"] = json!("standard");
+            }),
+            line("msg_6", [6, 0, 0, 0], &|usage| {
+                usage["speed"] = json!("standard");
+                usage["service_tier"] = json!("priority");
+                usage["inference_geo"] = json!("us");
+            }),
+            // What is no word is nobody's price, and nothing of it is kept.
+            line("msg_8", [8, 0, 0, 0], &|usage| {
+                usage["speed"] = json!({ "is": 2 });
+            }),
+            line("msg_7", [7, 0, 0, 0], &|usage| {
+                usage["speed"] = json!(format!("As {SECRET}"));
+            }),
+        ],
+    );
+    w.look();
+    assert_eq!(
+        rates(&w),
+        [
+            " 1 0 0",
+            "fast 2 50 30",
+            "kept-unsaid 7 100 0",
+            "other 15 0 0",
+            "standard over-100k 5 0 0",
+            "standard tier-priority geo-us 6 0 0",
+        ]
+    );
+    assert_eq!(w.not_understood(0), 0);
+}
+
 #[test]
 fn what_tools_have_written_beside_a_session_isnt_one() {
     let w = World::new();
@@ -809,6 +882,71 @@ fn an_adviser_and_a_summary_count_beside_the_answer_that_asked_for_them() {
     assert_eq!(w.not_understood(0), 2);
 }
 
+/// Only the whole answer says how fast it was and where, and only its parts say how long each
+/// question was.
+#[test]
+fn the_price_of_an_answer_goes_by_all_of_it_and_by_its_parts() {
+    let w = World::new();
+    let line = |id: &str, speed: &str, parts: &[(&str, i64)]| {
+        let whole = parts.iter().filter(|(kind, _)| *kind == "message");
+        let mut line = w.answer(RUN, id, [whole.map(|(_, read)| read).sum(), 0, 0, 0]);
+        let usage = &mut line["message"]["usage"];
+        usage["speed"] = json!(speed);
+        usage["service_tier"] = json!("priority");
+        usage["inference_geo"] = json!("us");
+        let parts = parts
+            .iter()
+            .map(|(kind, read)| part(kind, None, [*read, 0, 0, 0]));
+        usage["iterations"] = parts.collect();
+        line
+    };
+    // The one that was asked has a tier of its own, and nobody says whether it was fast too.
+    let asks = [("message", 1), ("advisor_message", 20)];
+    let two = [("message", 60_000), ("message", 60_001)];
+    let long_and_short = [("message", 150_000), ("message", 5)];
+    write(
+        &w.claude("one.jsonl"),
+        &[
+            line("msg_1", "fast", &asks),
+            line("msg_2", "standard", &asks),
+            line("msg_3", "standard", &long_and_short),
+        ],
+    );
+    // An earlier or a later line of an answer can leave its parts out. It still counts once.
+    let whole = line("msg_4", "standard", &two);
+    let mut bare = whole.clone();
+    bare["message"]["usage"]["iterations"] = json!(null);
+    write(&w.claude("one.jsonl"), &[bare.clone(), whole, bare]);
+    // The whole says nothing of its price, and the summary does.
+    let mut silent = line("msg_5", "standard", &[("message", 7), ("compaction", 30)]);
+    let usage = &mut silent["message"]["usage"];
+    for word in ["speed", "service_tier", "inference_geo"] {
+        usage[word] = json!(null);
+    }
+    usage["iterations"][1]["service_tier"] = json!("priority");
+    // One of its questions can't be read, so nobody knows how long each was.
+    let mut torn = line("msg_6", "standard", &[("message", 150_001), ("message", 0)]);
+    torn["message"]["usage"]["iterations"] = json!([
+        part("message", None, [90_001, 0, 0, 0]),
+        part("message", None, [-1, 0, 0, 0]),
+    ]);
+    write(&w.claude("one.jsonl"), &[silent, torn]);
+    w.look();
+    assert_eq!(
+        rates(&w),
+        [
+            " 7 0 0",
+            "beside-fast geo-us 20 0 0",
+            "fast tier-priority geo-us 1 0 0",
+            "standard geo-us 20 0 0",
+            "standard tier-priority geo-us 120002 0 0",
+            "standard tier-priority geo-us over-some 300006 0 0",
+            "tier-priority 30 0 0",
+        ]
+    );
+    assert_eq!(w.not_understood(0), 1);
+}
+
 #[test]
 fn a_line_that_says_from_which_session_it_was_copied_counts_for_that_one() {
     let w = World::new();
@@ -1067,6 +1205,97 @@ fn codex_says_the_sum_and_what_the_last_request_took() {
     assert_eq!(w.of(AiProgram::Codex), counts(2000, 90, 1500, 1));
     assert_eq!(w.not_understood(1), 0);
     assert_eq!(w.tokens().models[0].name.as_deref(), Some("gpt-5.5"));
+}
+
+/// What a price would go by, and how hard the model thought. Its hooks say neither.
+#[test]
+fn codex_says_its_tier_with_the_settings_and_its_effort_with_each_turn() {
+    let w = World::new();
+    // Only of somebody in the crew.
+    let new = json!({ "name": "agent-a", "family": "one" });
+    let new = serde_json::from_value(new).unwrap();
+    let (agent, _) = w.b.store.add_crew(&owner_ctx(), new).unwrap();
+    let session = SignOn {
+        program: "codex".into(),
+        folder: w.home.path().into(),
+        worktree: None,
+        external_id: Some(T1.into()),
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    w.b.store.start_session(agent, session).unwrap();
+    let turn = |effort: &str| {
+        let mut turn = turn(None);
+        turn["timestamp"] = json!(w.time());
+        turn["payload"]["effort"] = json!(effort);
+        turn
+    };
+    let settings = |thread: &str, tier: Value| {
+        json!({ "type": "event_msg", "payload": { "type": "thread_settings_applied",
+            "thread_id": thread,
+            "thread_settings": { "model": "gpt-5.5", "cwd": SECRET, "service_tier": tier } } })
+    };
+    let file = w.codex("one.jsonl");
+    write(
+        &file,
+        &[meta(T1), turn("high"), w.count([1, 0, 0], [1, 0, 0])],
+    );
+    write(&file, &[settings(T1, json!("priority")), turn("high")]);
+    // That of another session says nothing about this one.
+    write(&file, &[settings(T2, json!("flex"))]);
+    w.look();
+    write(&file, &[w.count([21, 0, 0], [20, 0, 0]), turn("low")]);
+    // What is no word is none that is kept, and the numbers beside it count.
+    write(
+        &file,
+        &[
+            settings(T1, json!({ "is": SECRET })),
+            turn("The xylophone has said it"),
+        ],
+    );
+    write(&file, &[w.count([321, 0, 0], [300, 0, 0])]);
+    w.look();
+    assert_eq!(
+        rates(&w),
+        [" 1 0 0", "tier-other 300 0 0", "tier-priority 20 0 0"]
+    );
+    // The same file from the beginning, as another one: nothing of it is noted twice.
+    fs::copy(&file, w.codex("two.jsonl")).unwrap();
+    w.look();
+    let efforts = "SELECT group_concat(effort || ' ' || said_by, ', ') FROM
+                   (SELECT * FROM run_models WHERE run = ?1 ORDER BY id)";
+    let noted = || {
+        let noted =
+            w.b.store
+                .read(|c| Ok(c.query_row(efforts, [T1], |r| r.get::<_, String>(0))?));
+        noted.unwrap()
+    };
+    assert_eq!(noted(), "high file, low file");
+    // A turn from before that is read late is no reason to leave out what is said now.
+    let says = |effort: &str| {
+        let from = Place {
+            program: "codex".into(),
+            folder: w.home.path().into(),
+            worktree: None,
+            session: Some(T1.into()),
+            program_run: None,
+            settings: None,
+        };
+        let with = RunsWith::said(None, Some(effort)).unwrap();
+        let spot = Spot::look_up(&from).unwrap();
+        w.b.store.runs_with(&spot, &with, ToldBy::Start).unwrap();
+    };
+    says("max");
+    let mut before = turn("medium");
+    before["timestamp"] = json!(time(w.b.clock.now() - 1_000));
+    write(&file, &[before]);
+    w.look();
+    says("medium");
+    says("medium");
+    let late = "high file, low file, max start, medium file, medium start";
+    assert_eq!(noted(), late);
+    assert_eq!(w.not_understood(1), 0);
 }
 
 #[test]

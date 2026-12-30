@@ -1,5 +1,8 @@
+import { few } from '../../parts/listed.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { ListPreview } from '../../wire/ListPreview.ts'
+import type { MadeIssue } from '../../wire/MadeIssue.ts'
+import type { MadeNow } from '../../wire/MadeNow.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import { oneLine, toNewIssue, type IssueDraft, type ListTicks } from './draft.ts'
 
@@ -80,24 +83,16 @@ export function lineKeys(lines: readonly ListPreview[]): string[] {
   })
 }
 
-/** Applies saved word-keyed tick overrides on top of `initialTicks`, keeping the parent-part
-    invariant (no ticked part under an unticked parent). */
+/** The ticks that a list begins with, with the saved changes over them. No part stays ticked below
+    a line that isn't. */
 export function resolveTicks(lines: readonly ListPreview[], saved: ListTicks | undefined): boolean[] {
-  const defaults = initialTicks(lines)
-  if (!saved || (saved.on.length === 0 && saved.off.length === 0)) return defaults
-  const keys = lineKeys(lines)
+  const ticks = initialTicks(lines)
+  if (!saved) return ticks
   const on = new Set(saved.on)
   const off = new Set(saved.off)
-  const ticks = lines.map(({ line }, i) => {
-    const key = keys[i] ?? ''
-    if (off.has(key)) return false
-    if (on.has(key)) return true
-    return !line.ticked
-  })
-  // Never leave a ticked part under an unticked parent.
-  for (let i = 0; i < lines.length; i += 1) {
+  for (const [i, key] of lineKeys(lines).entries()) {
     const under = lines[i]?.line.under ?? null
-    if (under !== null && ticks[under] !== true) ticks[i] = false
+    ticks[i] = (on.has(key) || (ticks[i] === true && !off.has(key))) && (under === null || ticks[under] === true)
   }
   return ticks
 }
@@ -156,6 +151,19 @@ export function toCreateMany(
 /** Whether any ticked line already showed a likely duplicate from `ReadList`. */
 export function hasShownDuplicates(lines: readonly ListPreview[], ticks: readonly boolean[]): boolean {
   return lines.some((one, i) => (ticks[i] ?? false) && one.duplicates.length > 0)
+}
+
+/** What there is of a list that was added before: how many, and the first of them by name. */
+export function addedWords(made: readonly MadeIssue[]): string {
+  const named = (now: MadeNow) => made.filter((one) => one.now === now).map(({ id }) => id)
+  const [there, inTrash, removed] = [named('there'), named('in_trash'), named('removed')]
+  const are = (ids: readonly string[]) => (ids.length === 1 ? 'is' : 'are')
+  const what = there.length === made.length ? `${countedIssues(made.length)}: ${few(there)}.` : `${[
+    there.length > 0 && `${few(there)} ${are(there)} still there`,
+    inTrash.length > 0 && `${few(inTrash)} ${are(inTrash)} in the trash`,
+    removed.length > 0 && `${few(removed)} ${are(removed)} no longer there`,
+  ].filter((words) => words !== false).join('; ')}.`
+  return `${what} Nothing was added now.`
 }
 
 /** "1 issue", "6 issues". */

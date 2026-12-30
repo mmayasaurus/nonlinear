@@ -5,7 +5,7 @@ use std::time::Duration;
 use nonlinear_wire::{AiProgram, FolderId, Place, RunsOn};
 use tempfile::TempDir;
 
-use super::{Trouble, folders, sign_on};
+use super::{Trouble, asked_for, folders, sign_on};
 use crate::client::Client;
 use crate::follow::Follow;
 use crate::identity::{Named, Source};
@@ -63,6 +63,36 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     ];
     for program in [None, Some(AiProgram::Claude), Some(AiProgram::Antigravity)] {
         assert!(changes(program, None, &theirs).is_empty());
+    }
+}
+
+#[test]
+fn the_model_that_the_command_asks_for_is_known() {
+    let says = |command: &str| {
+        let words: Vec<String> = command.split(' ').map(str::to_owned).collect();
+        let with = asked_for(&words[0], &words[1..]).unwrap_or_default();
+        (with.model, with.effort)
+    };
+    let both = |model: &str, effort: &str| (Some(model.to_owned()), Some(effort.to_owned()));
+    for command in [
+        "claude --model opus -p --effort high Go",
+        "claude --effort=high --model=sonnet --model=opus",
+        "codex exec -m opus -c model_reasoning_effort=\"high\" -c a=b",
+        "codex --config model=opus --config model_reasoning_effort=high",
+        "codex -c model='opus' -c model_reasoning_effort='high'",
+        "agy --model opus --effort high",
+    ] {
+        assert_eq!(says(command), both("opus", "high"), "{command}");
+    }
+    for command in [
+        "claude -p -- --model opus",
+        "claude --model",
+        "claude --model= --effort=",
+        "codex -c model",
+        "codex -c model=''",
+        "sh --model opus",
+    ] {
+        assert_eq!(says(command), (None, None), "{command}");
     }
 }
 

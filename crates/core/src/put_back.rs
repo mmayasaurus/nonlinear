@@ -31,7 +31,7 @@ use crate::claims::{self, end_all_after_going_back};
 use crate::cut_off::from_when;
 use crate::left_out::{AsItIs, Untold, carry_over};
 use crate::remains::BEFORE_UPGRADE;
-use crate::store::{Call, newest_event, word_in};
+use crate::store::{Call, linear_key_in, newest_event, word_in};
 use crate::trash::table;
 use crate::{Actor, CoreError, Ms, TrashKind, Tx, chat_says, crew};
 
@@ -386,6 +386,7 @@ pub(crate) enum Way<'a> {
         replaced: &'a Replaced,
         current: &'a AsItIs,
         safe_word: Option<String>,
+        linear_key: Option<String>,
     },
     /// A backup put into the data folder by hand (or via `restore_into`), settled at its
     /// first start (or on a later round if start couldn't settle it).
@@ -497,16 +498,29 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
         Way::ByHand { .. } => crate::accounts::leave_folders_alone(step_tx.conn)?,
     };
     match &way {
-        Way::GoBack { safe_word, .. } => {
-            // Only `GoBack` has the replaced database's Keychain word to carry over into a
-            // backup made before `safe.word` existed; by hand, `Store::safe_word` creates one
-            // on demand.
-            if word_in(step_tx.conn)?.is_none()
+        Way::GoBack {
+            safe_word,
+            linear_key,
+            ..
+        } => {
+            // An older backup can predate either name. Never carry an item's name
+            // over to a different database's place for keys.
+            let word = word_in(step_tx.conn)?;
+            if word.is_none()
                 && let Some(word) = safe_word
             {
                 step_tx
                     .conn
                     .execute("INSERT INTO settings VALUES('safe.word', ?1)", [word])?;
+            }
+            if linear_key_in(step_tx.conn)?.is_none()
+                && let Some(name) = linear_key
+                && safe_word.is_some()
+                && (word.is_none() || &word == safe_word)
+            {
+                step_tx
+                    .conn
+                    .execute("INSERT INTO settings VALUES('linear.key', ?1)", [name])?;
             }
             // Before the swap we don't yet know the post-swap newest event or GitHub's clock
             // at exchange time (`note.github`). `-1` blocks pull moves until the first start's

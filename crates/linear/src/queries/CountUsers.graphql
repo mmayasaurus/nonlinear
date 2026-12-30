@@ -1,0 +1,6 @@
+query CountUsers($first: Int!, $after: String) {
+  users(first: $first, after: $after, includeArchived: true, includeDisabled: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

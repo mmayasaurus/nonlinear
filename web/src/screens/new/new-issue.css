@@ -251,17 +251,20 @@
     font-weight: 500;
   }
 
-  /* Pasted list of issues: the list scrolls in the middle so head, choices and foot stay in sight. */
+  /* Pasted list of issues: the list scrolls, and so does what counts for every line of it, so that
+     head, foot and what is said about the list stay in sight. All of it scrolls if even that is
+     too much for the window. */
   .new-issue-body-list {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
     padding-top: 10px;
   }
 
   .new-issue-list-box {
     flex: 1 1 auto;
-    min-height: 110px;
+    --rows: 0;
+    /* A third of the window, or all of a short list: no line is lower than 34 pixels. */
+    min-height: min(33.4vh, var(--rows) * 34px);
     max-height: min(420px, 46vh);
     overflow: auto;
     margin: 0 -8px;
@@ -363,7 +366,32 @@
   }
 
   .new-issue-list-below {
+    flex: 0 1 auto;
+    /* One row of what can be picked. */
+    min-height: 48px;
+    overflow: auto;
+    /* Room for the ring of the focus. */
+    margin: 0 -8px;
+    padding: 0 8px 3px;
+  }
+
+  .new-issue-list-said {
     flex: none;
+  }
+
+  .new-issue-list-added {
+    margin-top: 10px;
+    padding: 9px 13px 11px;
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
   }
 
   .new-issue-list-extra {

@@ -41,12 +41,12 @@ fn ten_comments_are_one_line_with_a_number() {
             .comment(
                 &owner_ctx(),
                 "TST-2",
-                "[tst-1](TST-1) and TST-2\n```\nTST-1\n```",
+                "[tst-1](TST-1) and TST-2, [the bug](/issue/TST-1) and [TST-1](/issue/TST-1)\n[plan][p] and [file](/issue/TST-1/file/1) and [x](/issue/TST-1?x)\n\n[p]: /issue/TST-1\n\n```\nTST-1\n```",
             )
             .unwrap();
     }
     assert_eq!(newest_event(&b), at + 10);
-    assert_eq!(view(&b).named_in[0].times, 10);
+    assert_eq!(view(&b).named_in[0].times, 40);
     assert_eq!(view(&b).named_in_total, 1);
     assert!(
         b.store

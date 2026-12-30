@@ -84,6 +84,7 @@ mod pages;
 pub mod pasted;
 mod people;
 mod prefs;
+mod prices;
 mod project_lines;
 mod projects;
 pub mod proof;
@@ -169,7 +170,7 @@ pub use nonlinear_wire::{
     AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens,
     KnownAllowances, KnownLimits, Lasted, Limit, LimitView, MayBegin, ModelTokens, NoIssueTokens,
     NotKnownWhy, OtherTokens, ProgramTokens, ProjectStats, Reading, SessionFolder, StuckTimes,
-    TokenDay, Tokens, Took, WorkDay, WorkStats, may_begin, room_for_time_left, runs_out,
+    TokenDay, Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
 };
 pub use nonlinear_wire::{
     AccountMove, AccountRemoved, AccountView, Accounts, AgentWork, AiProgram, AskView, AtWorkOn,
@@ -177,13 +178,13 @@ pub use nonlinear_wire::{
     Changes, ClaimReply, ClaimView, CommentView, CopyKind, CrewMember, CrewName, CrewView,
     DecisionStays, DoneMeans, DraftView, Edit, Emptied, Field, FileView, FilesThatStay, Flag,
     GoneFile, HadIt, Handoff, HeldIssue, HistoryLine, Hit, Holds, IssueRow, IssueView, LabelView,
-    Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
-    NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
-    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
-    PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
-    SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash,
-    Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn, VersionView, WebLink, What,
-    WhichAccount,
+    Lately, Link, ListFilter, MAX_FILE, MadeIssue, MadeNow, Me, Ms, NameCounts, NameFolder,
+    NameFolders, NewAccount, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest,
+    NextItem, NextKind, Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine,
+    ProjectView, ProofFile, PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView,
+    Role, Rows, RowsPage, SharedProject, Shift, ShownInTrash, Sign, Snapshot, Start, StatusView,
+    TeamView, ToTrash, Trash, TrashId, TrashItem, TrashKind, Undone, UsualSignIn, VersionView,
+    WebLink, What, WhichAccount,
 };
 pub use nonlinear_wire::{
     InboxFilter, InboxKind, InboxLine, InboxPage, NoticeNews, Numbers, ReadLines, Waiting,
@@ -207,9 +208,10 @@ pub use nonlinear_wire::{
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
+pub use prices::{BESIDE_FAST, Priced, plain_word, rate_of};
 pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
-pub use runs::{Launched, Nameless};
+pub use runs::{Launched, Nameless, Thinks, ToldBy};
 pub use store::{Store, Tx};
 pub use to_tell::{Kept, ToTell};
 pub use tokens::{

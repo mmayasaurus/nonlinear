@@ -1,0 +1,8 @@
+query CountHistory($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    history(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

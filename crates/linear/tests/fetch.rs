@@ -59,11 +59,25 @@ fn nothing_but_queries_is_ever_sent() {
     let seen = sent.clone();
     let server = Server::new(move |r| {
         seen.lock().unwrap().insert(r.query.clone());
-        r.sample(1, 300, 1)
+        assert!(r.points <= 8000, "{} costs {}", r.name, r.points);
+        r.sample(1, 300, 300)
     })
     .unwrap();
     let raw = Memory::default();
-    copy(&server.linear(), &raw).unwrap();
+    let linear = server.linear();
+    let fetched = copy(&linear, &raw).unwrap();
+    let b = nonlinear_core::testing::Bench::empty();
+    let translated =
+        nonlinear_linear::translate(&raw, &Default::default(), &b.store, &|_| {}).unwrap();
+    nonlinear_linear::report::compare(
+        &linear,
+        &raw,
+        &b.store,
+        &fetched,
+        &translated,
+        &Stop::default(),
+    )
+    .unwrap();
     assert_eq!(
         raw.records
             .borrow()
@@ -176,7 +190,10 @@ fn a_break_goes_on_where_it_stopped() {
     let original = w.clone();
     let server = Server::new(move |r| original.answer(r)).unwrap();
     let whole = Memory::default();
-    copy(&server.linear(), &whole).unwrap();
+    // Both copies begin together, including the time saved for the report.
+    let mut first = server.linear();
+    first.record_waits(1_000_000, Default::default());
+    copy(&first, &whole).unwrap();
     assert_eq!(whole.count(Kind::Issue), 2000);
     assert_eq!(whole.count(Kind::Comment), 5000);
     assert_eq!(whole.count(Kind::History), 20000);
@@ -202,7 +219,8 @@ fn a_break_goes_on_where_it_stopped() {
     })
     .unwrap();
     let raw = Memory::default();
-    let client = broken.linear();
+    let mut client = broken.linear();
+    client.record_waits(1_000_000, Default::default());
     for _ in 0..30 {
         assert!(matches!(copy(&client, &raw), Err(Error::Connection)));
     }
@@ -837,11 +855,25 @@ fn linked_records_stay_with_their_parent_across_pages() {
 #[test]
 fn a_missing_label_is_named_and_the_issue_is_kept() {
     for code in ["ENTITY_NOT_FOUND", "FORBIDDEN", "absent", "null", "once"] {
-        let mut w = Workspace::with(1, 0, 0);
+        let mut w = Workspace::with(1, 3, 1);
         w.data["issues"][0]["labelIds"] = json!(["far"]);
         let mut first = true;
         if code == "once" {
             w.data["issueLabels"][1]["id"] = json!("far");
+            w.data["issueLabels"][1]["parent"] = json!({"id":"group"});
+            w.data["issueLabels"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":"group","team":{"id":"ABC"},"name":"Group","isGroup":true}));
+            // Linear can leave the author blank or name someone no longer listed.
+            w.data["issues"][0]["history"][0]["actorId"] = json!(null);
+            w.data["comments"][0]["archivedAt"] = json!("2026-01-01T00:00:00Z");
+            w.data["comments"][1]["parentId"] = json!("comment-0");
+            for i in [1, 2] {
+                w.data["comments"][i]["user"]["id"] = json!("former");
+            }
+            w.data["workflowStates"][0]["type"] = json!("started");
+            w.data["projects"][0]["trashed"] = json!(true);
         }
         let server = Server::new(move |r| {
             if r.name == "Label" && code == "once" {
@@ -850,13 +882,24 @@ fn a_missing_label_is_named_and_the_issue_is_kept() {
                 }
                 return w.answer(r);
             }
-            if r.name == "Label" && code == "null" {
+            if matches!(r.name.as_str(), "Label" | "CountLabel") && code == "null" {
                 return Reply::json(200, json!({"data":{"issueLabel":null}}));
             }
-            if r.name == "Label" && code != "absent" {
+            if matches!(r.name.as_str(), "Label" | "CountLabel")
+                && !matches!(code, "absent" | "once")
+            {
                 return Reply::error(if code == "FORBIDDEN" { 403 } else { 400 }, code);
             }
-            w.answer(r)
+            let answer = w.answer(r);
+            if r.name == "CountTeam" {
+                // On a second count only the team's own total differs.
+                w.data["teams"][0]["issueCount"] = if w.data["teams"][0]["issueCount"] == 1 {
+                    json!(2)
+                } else {
+                    json!(1)
+                };
+            }
+            answer
         })
         .unwrap();
         let raw = Memory::default();
@@ -866,6 +909,60 @@ fn a_missing_label_is_named_and_the_issue_is_kept() {
         assert_eq!(result.hidden[0].kind, Kind::Label);
         assert_eq!(result.hidden[0].id.as_deref(), Some("far"));
         let resumed = copy(&server.linear(), &raw).unwrap();
+        {
+            let b = nonlinear_core::testing::Bench::empty();
+            let translated =
+                nonlinear_linear::translate(&raw, &Default::default(), &b.store, &|_| {}).unwrap();
+            let compare = |translation| {
+                nonlinear_linear::report::compare(
+                    &server.linear(),
+                    &raw,
+                    &b.store,
+                    &resumed,
+                    translation,
+                    &Stop::default(),
+                )
+                .unwrap()
+            };
+            let report = compare(&translated);
+            let counted = code == "once";
+            if counted {
+                assert_eq!(raw.count(Kind::Label), 3);
+                assert_eq!(report.odd.iter().filter(|o| o.id == "former").count(), 1);
+                let mismatch = compare(&translated);
+                assert_eq!(mismatch.lines, report.lines);
+                assert!(mismatch.missing.is_empty());
+                assert!(!mismatch.all_there());
+
+                // A claim holds the status. Both sides still have the same IDs.
+                let a = b.agent("agent-a", "one");
+                b.store.claim(&a.ctx(), "TST-1", false, &[]).unwrap();
+                raw.records
+                    .borrow_mut()
+                    .get_mut(&(Kind::State, "state-TST".into()))
+                    .unwrap()["name"] = json!("Working");
+                let again =
+                    nonlinear_linear::translate(&raw, &Default::default(), &b.store, &|_| {})
+                        .unwrap();
+                let held = compare(&again);
+                assert_eq!(held.kept_here, 1);
+                assert!(held.markdown().lines().nth(2).unwrap().contains("1 record"));
+                assert_eq!(held.lines, report.lines);
+                assert!(!held.all_there());
+            }
+            assert_eq!(report.all_there(), counted, "{}", report.markdown());
+            assert_eq!(report.markdown().contains("Everything arrived."), counted);
+            let labels = report.lines.iter().find(|l| l.kind == Kind::Label).unwrap();
+            assert_eq!(labels.linear.is_some(), counted);
+            assert_eq!(
+                report
+                    .odd
+                    .iter()
+                    .filter(|o| o.kind == Kind::Label && o.id == "far" && o.incomplete)
+                    .count(),
+                usize::from(!counted)
+            );
+        }
         if code == "once" {
             assert!(resumed.hidden.is_empty());
             assert!(

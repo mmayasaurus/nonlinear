@@ -108,7 +108,7 @@ const tokens: Tokens = {
   other_issues: { issues: 37, tokens: 6 * M, sessions: 72 },
   no_issue: { tokens: 1980 * K, sessions: 28 },
   counted_programs: ['Claude', 'Codex'],
-  would_have_cost: 198,
+  would_have_cost: { dollars: 198, without: [] },
   paid_in_span: [],
   is_reading: false,
   files: null,
@@ -270,6 +270,7 @@ const longTokens: Tokens = {
   programs: [{ name: longName('Program-'), counts: counts(10_700, 2160, 144, 99) }],
   models: [{ name: longName('Model-'), counts: counts(8000, 1610, 109, 68) }],
   counted_programs: [longName('Program-')],
+  would_have_cost: { dollars: 198, without: [longName('Model-')] },
   paid_in_span: [longName('Program-')],
 }
 const longStats: WorkStats = {

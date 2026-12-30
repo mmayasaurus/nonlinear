@@ -41,6 +41,7 @@ import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
+import type { MadeIssue } from '../wire/MadeIssue.ts'
 import type { NonLink } from '../wire/NonLink.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
@@ -197,6 +198,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   brain: BrainPage
   alike: IssueRow[]
   read_list: ListPreview[]
+  made_by: MadeIssue[]
   in_statuses: [number, number][]
   time_spent: Spent
   as_text: string
@@ -395,6 +397,7 @@ const windowKinds = {
   brain: 'looks',
   alike: 'looks',
   read_list: 'looks',
+  made_by: 'looks',
   in_statuses: 'looks',
   time_spent: 'looks',
   as_text: 'looks',

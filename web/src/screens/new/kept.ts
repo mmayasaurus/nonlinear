@@ -1,6 +1,6 @@
 import { priorities, type Priority } from '../../icons/marks.tsx'
 import type { Draft } from '../../store/store.ts'
-import type { IssueDraft } from './draft.ts'
+import { oneLine, type IssueDraft } from './draft.ts'
 
 // How a new issue that isn't filed yet is kept: as four drafts of the store, all about the same
 // `new-<id>`. Two windows can write in the same one. Then the store puts the two texts of a part
@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list, listTicks }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
@@ -36,6 +36,7 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     priority !== 0 && `priority ${String(priority)}`,
     dueOn !== null && `due ${dueOn}`,
     list !== undefined && `list ${list}`,
+    round !== undefined && `round ${String(round)}`,
     ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
     ...(listTicks?.off.map((key) => `untick ${key}`) ?? []),
     ...labels.map((label) => `label ${String(label)}`),
@@ -54,8 +55,25 @@ export function textsOf(draft: IssueDraft): Texts {
   }
 }
 
+/** What a description has in `from` if it is a list that was pasted into the title. */
+export const FROM_TITLE = 'title'
+
+/** The last of the texts that the store has put below each other. */
+const lastOf = (picks: string) => picks.trim().split(/\n\s*\n/).at(-1) ?? ''
+
+/** While a pasted list goes from the title into the description, or back, its words stand in both:
+    neither is cleared before the other one is saved. What was picked says which one counts, and this
+    is the other. Nobody has to read it, and it goes as soon as all is saved. */
+export function leftOver(drafts: Readonly<Record<string, Draft>>): 'title' | 'description' | undefined {
+  const { title, description, picks } = drafts
+  if (!title || !description || title.text === '' || description.text === '') return undefined
+  if (/^list title$/m.test(lastOf(picks?.text ?? ''))) return title.text === oneLine(description.text) ? 'title' : undefined
+  return description.from === FROM_TITLE ? 'description' : undefined
+}
+
 export function textsIn(drafts: Readonly<Record<string, Draft>>): Texts {
-  const of = (part: Part) => drafts[part]?.text ?? ''
+  const left = leftOver(drafts)
+  const of = (part: Part) => (part === left ? '' : drafts[part]?.text ?? '')
   return { title: of('title'), description: of('description'), done_means: of('done_means'), picks: of('picks') }
 }
 
@@ -88,7 +106,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
       const [, name, value] = /^(\w+) (.+)$/.exec(line.trim()) ?? []
       return name !== undefined && value !== undefined ? [{ name, value }] : []
     })
-  const last = pairs(picks.trim().split(/\n\s*\n/).at(-1) ?? '')
+  const last = pairs(lastOf(picks))
   const one = (name: string) => last.findLast((pair) => pair.name === name)?.value
   const several = (name: string) => once(pairs(picks).filter((pair) => pair.name === name).map(({ value }) => value))
   const team = one('team')
@@ -101,6 +119,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const tickOn = once(last.filter((pair) => pair.name === 'tick').map(({ value }) => value))
   const tickOff = once(last.filter((pair) => pair.name === 'untick').map(({ value }) => value))
   const listTicks = tickOn.length > 0 || tickOff.length > 0 ? { on: tickOn, off: tickOff } : undefined
+  // The highest of all: a list that was added again is never taken for one that wasn't.
+  const round = Math.max(0, ...several('round').flatMap((value) => number(value) ?? []))
   return {
     id,
     // Two windows, each with a title: the store puts them behind each other.
@@ -116,7 +136,18 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
     files,
-    ...(list === 'title' || list === 'description' ? { list } : {}),
+    // Without its words it is no list: another window can have tidied up in the middle of a move.
+    ...(description !== '' && (list === 'title' || list === 'description') ? { list } : {}),
     ...(listTicks !== undefined ? { listTicks } : {}),
+    ...(round > 0 ? { round } : {}),
   }
+}
+
+/** The number under which the pasted list of a draft is added. Every window works it out alike,
+    and the server does the same number once only: so whoever presses again, from wherever and
+    with whatever ticks, never adds the list twice. Another `round` is another number, for an
+    owner who wants the list once more. */
+export function listRequest(id: string, round: number): string {
+  const last = (parseInt(id.slice(-12), 16) + round) % 2 ** 48
+  return id.slice(0, -12) + last.toString(16).padStart(12, '0')
 }

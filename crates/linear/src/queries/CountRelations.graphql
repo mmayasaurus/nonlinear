@@ -1,0 +1,8 @@
+query CountRelations($first: Int!, $after: String, $id: String!) {
+  issue(id: $id) {
+    relations(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
