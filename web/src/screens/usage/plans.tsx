@@ -131,7 +131,7 @@ function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssue
         <Faces agents={account.agents} />
         {/* While it is asked, also where the numbers of before still stand. */}
         {isAsking && answer.kind !== 'asking' ? <small>Asking…</small>
-          : saysWhen && at !== undefined && <small>Asked <Ago at={at} short /></small>}
+          : saysWhen && at !== undefined && (answer.kind !== 'no_answer' || answer.reason) && <small>Asked <Ago at={at} short /></small>}
       </div>
       <div className="plan-says">
         <Answer account={account} again={again} accountsHref={accountsHref} onShowIssues={onShowIssues} />
@@ -201,7 +201,7 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
         </>
       )
     case 'cannot_ask':
-      return <p className="muted">Not known. {answer.notTold ? <>{program} doesn’t tell Nonlinear how much is left.</> : <span>Nonlinear can’t ask {program} how much is left.</span>}</p>
+      return <p className="muted">{answer.notTold ? <>{program} doesn’t tell Nonlinear how much is left.</> : <>Nonlinear can’t ask {program} how much is left.</>}</p>
     case 'asking':
       return <p className="muted">Asking how much is left…</p>
   }
@@ -270,8 +270,8 @@ function balance(left: AllowanceLeft): string {
     return 'Not known. Each request costs money.'
   }
   if ('percent' in left) return left.percent === 0 ? 'Used up' : `${percent(left.percent)} left`
-  if ('credits' in left) return left.credits === 0 ? 'Used up' : `${String(left.credits)} credits left`
-  if ('requests' in left) return left.requests.left === 0 ? 'Used up' : `${String(left.requests.left)} of ${String(left.requests.of)} requests left`
+  if ('credits' in left) return left.credits === 0 ? 'Used up' : `${left.credits.toLocaleString('en-US')} credits left`
+  if ('requests' in left) return left.requests.left === 0 ? 'Used up' : `${left.requests.left.toLocaleString('en-US')} of ${left.requests.of.toLocaleString('en-US')} requests left`
   const dollars = (n: number) => `$${(n / 1_000_000).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}`
   const { left: amount, of } = left.money
   if (amount === 0) return 'Used up'
