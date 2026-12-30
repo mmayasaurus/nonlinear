@@ -47,10 +47,10 @@ test('a key opens a menu on a card, and the keys work from the first moment', as
 
 test('an arrow in a menu that is just going doesn\'t lose the way back to the card', async ({ page }) => {
   await openGallery(page)
-  // A menu fades in. Closed before that is over, it only goes when it is. Here that takes an hour.
+  // The page lets a menu go at once. If something still fades, React Aria waits for that. Here it takes an hour.
   await page.evaluate(() => {
     const slow = new CSSStyleSheet()
-    slow.replaceSync('.pop { transition-duration: 3600s !important }')
+    slow.replaceSync('.pop { transition: opacity 3600s !important }')
     document.adoptedStyleSheets.push(slow)
   })
   await card(page, 'TST-2').focus()
@@ -73,7 +73,7 @@ test('a line that goes before its menu doesn\'t lose the way back to the card', 
   await openGallery(page)
   await page.evaluate(() => {
     const slow = new CSSStyleSheet()
-    slow.replaceSync('.pop { transition-duration: 3600s !important }')
+    slow.replaceSync('.pop { transition: opacity 3600s !important }')
     document.adoptedStyleSheets.push(slow)
   })
   await card(page, 'TST-2').focus()
@@ -111,10 +111,10 @@ test('a choice in a menu beside it closes both', async ({ page }) => {
 
 test('a choice in a menu beside one that is still fading in finds the way back to the card', async ({ page }) => {
   await openGallery(page)
-  // Closed before it has faded in, a menu only goes when that is over. Here it takes the first one an hour.
+  // As above: the first one still fades when it is closed, and goes an hour later.
   await page.evaluate(() => {
     const slow = new CSSStyleSheet()
-    slow.replaceSync('.pop[data-pop] { transition-duration: 3600s !important }')
+    slow.replaceSync('.pop[data-pop] { transition: opacity 3600s !important }')
     document.adoptedStyleSheets.push(slow)
   })
   await card(page, 'TST-1').focus()
