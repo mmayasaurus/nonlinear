@@ -136,7 +136,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
   const touches = useTouches(issue.touches, writing, onEdit)
   const owners: PickerChoice<string>[] = [
     { id: 'owner', name: 'You', icon: <Face of="owner" people={people} size={20} /> },
-    ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} /> })),
+    ...people.crew.map(({ name }) => ({ id: name, name, icon: <Face of={name} people={people} size={20} plain /> })),
   ]
   const first = (
     <>

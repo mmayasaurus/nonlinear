@@ -6,9 +6,11 @@ import { same } from '../../store/shown.ts'
 import type { SharedBasics, Store } from '../../store/store.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { Op } from '../../wire/Op.ts'
+import { BACKUPS } from '../backups/second-folder.ts'
 import { stateOf } from '../crew/account-state.tsx'
 import { toSend } from '../crew/agent-draft.ts'
-import { ACCOUNTS, byCrew } from '../crew/live-asks.ts'
+import { ACCOUNTS, byCrew, useAskedOnReturn } from '../crew/live-asks.ts'
+import { useLook } from '../find/look.ts'
 import { useNonLink } from '../preferences/non-link.ts'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
@@ -215,6 +217,13 @@ function Backup({ onNext, ...shared }: Shared) {
   const { send, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const path = textOf('folder')
+  const { answer, problem: why } = useAnswer(BACKUPS, { parts: ['backups'] })
+  useAskedOnReturn(BACKUPS)
+  // Only an answer of "on" comes with a folder that the server can use.
+  const cloud = answer?.cloud
+  const drive = typeof cloud === 'object' ? cloud.on : undefined
+  // Check the draft too, in case the window was closed after the folder was picked.
+  const place = useLook(path === undefined ? undefined : { window: { look_at_folder: { folder: path } } }, { parts: ['backups'] })
   const [problem, setProblem] = useState<string | null>(null)
   const isChoosing = useRef(false)
   const onChooseFolder = () => {
@@ -239,16 +248,16 @@ function Backup({ onNext, ...shared }: Shared) {
     <StartBackup
       {...shared}
       isGoing={isSaving}
-      error={refused ?? problem}
+      error={refused ?? problem ?? place?.problem ?? why ?? null}
       off={off}
-      // Nobody can say yet where iCloud Drive is, nor on which disk a folder is.
-      cloud={null}
-      folder={path === undefined ? null : { path, isSameDisk: false }}
+      cloud={drive !== undefined ? 'on' : cloud === 'off' ? 'off' : null}
+      folder={path === undefined ? null : { path, isSameDisk: place?.answer?.state === 'same_disk', isChecking: !place?.answer && !place?.problem }}
       onChooseFolder={onChooseFolder}
       onGo={(where) => {
-        if (!('folder' in where)) return
-        send({ owner: { set_second_backup_folder: { folder: where.folder } } }, () => {
-          putAway('folder', where.folder)
+        const folder = 'folder' in where ? where.folder : drive
+        if (folder === undefined) return
+        send({ owner: { set_second_backup_folder: { folder } } }, () => {
+          if (path !== undefined) putAway('folder', path)
           onNext('backup', 'agent')
         })
       }}

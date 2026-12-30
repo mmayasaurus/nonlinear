@@ -2010,10 +2010,11 @@ test.describe('the first start', () => {
   const teams = async (nonlinear: Nonlinear) => (await basics(nonlinear)).teams.map(({ prefix, name }) => `${prefix} ${name}`)
   const at = (nonlinear: Nonlinear, step: string) => nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: step } } })
 
-  test('without a team the window begins with it, and all four steps do what they say', async ({ nonlinear, openWindow }, testInfo) => {
+  test('without a team the window begins with it, and all four steps do what they say', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     const page = await openWindow()
-    await macSays(page, 'pick_folder', () => testInfo.outputDir)
+    const copies = join(nonlinear.home, 'copies')
+    await macSays(page, 'pick_folder', () => copies)
     await expect(heading(page, 'Welcome to Nonlinear')).toBeVisible()
     expect(path(page)).toBe('/welcome')
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)
@@ -2029,14 +2030,16 @@ test.describe('the first start', () => {
     await expect(heading(page, 'A second backup folder')).toBeVisible()
     expect(await teams(nonlinear)).toEqual(['REC Recipe book'])
     // The Mac's window for a folder comes first, and only then is it used.
-    await expect(page.getByRole('radio', { name: /iCloud/ })).toHaveCount(0)
-    mkdirSync(testInfo.outputDir, { recursive: true })
+    await expect(page.getByRole('radio', { name: /iCloud/ })).toBeDisabled()
+    await expect(page.getByRole('radio', { name: /^Another folder/ })).toBeChecked()
+    mkdirSync(copies, { recursive: true })
     await page.getByRole('button', { name: 'Choose a folder…', exact: true }).click()
-    await expect(page.locator('.choices')).toContainText(testInfo.outputDir)
+    await expect(page.locator('.choices')).toContainText(copies)
+    await expect(page.getByText(/This folder is on the same disk/)).toBeVisible()
     await page.mouse.move(5, 5)
     await page.getByRole('button', { name: 'Use this folder' }).click()
     await expect(heading(page, 'Your first agent')).toBeVisible()
-    expect(readdirSync(testInfo.outputDir).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
+    expect(readdirSync(copies).some((name) => name.startsWith('nonlinear-backup-'))).toBe(true)
     await page.getByRole('radiogroup', { name: 'Pick a face' }).getByRole('radio').nth(1).press('Space')
     await field(page, agent).fill('agent-c')
     await page.getByRole('button', { name: 'Add agent-c' }).click()
@@ -2050,6 +2053,19 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
+  })
+
+  test('when iCloud Drive is on, the first start offers it and uses its folder only after a yes', async ({ nonlinear, openWindow }) => {
+    await fresh(nonlinear)
+    await at(nonlinear, 'backup')
+    const cloud = join(nonlinear.home, 'Library/Mobile Documents/com~apple~CloudDocs')
+    mkdirSync(cloud, { recursive: true })
+    const page = await openWindow()
+    await expect(page.getByRole('radio', { name: /^iCloud Drive/ })).toBeChecked()
+    expect((await nonlinear.call({ window: 'backups' })).second).toBeNull()
+    await page.getByRole('button', { name: 'Use iCloud Drive' }).press('Enter')
+    await expect(heading(page, 'Your first agent')).toBeVisible()
+    expect((await nonlinear.call({ window: 'backups' })).second?.folder).toBe(cloud)
   })
 
   test('going on while the Mac still looks for accounts is no fault', async ({ nonlinear, openWindow }) => {

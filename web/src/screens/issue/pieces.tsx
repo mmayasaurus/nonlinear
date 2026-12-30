@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
+import { AgentPortrait } from '../../parts/agent-portrait.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { called } from './happened.ts'
@@ -28,11 +29,11 @@ export interface People {
 }
 
 /** Whoever did something, by the name that the server gives. The words stand beside it. */
-export function Face({ of, people, size = 22 }: { of: string; people: People; size?: number }) {
+export function Face({ of, people, size = 22, plain = false }: { of: string; people: People; size?: number; plain?: boolean }) {
   if (of === 'system') return <OurPortrait size={size} silent />
   if (of === 'owner') return <Portrait name={people.owner} owner size={size} silent />
   const face = people.crew.find(({ name }) => name === of)?.portrait
-  return <Portrait name={called(of)} face={face} size={size} silent />
+  return <AgentPortrait name={called(of)} face={face} size={size} plain={plain} />
 }
 
 /** Opens the Mac's window to choose files. Its hidden input is one of React Aria's. Inside a

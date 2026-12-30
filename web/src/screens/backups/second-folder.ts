@@ -35,7 +35,7 @@ export function useChooseSecond() {
   return { isChoosing, choose }
 }
 
-const BACKUPS = { window: 'backups' } as const
+export const BACKUPS = { window: 'backups' } as const
 
 /** Says that copying to this folder has stopped, with an "Undo". The message outlives the page, so
     it looks by itself whether there is a second folder again, chosen here or in another window. Then

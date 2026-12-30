@@ -3,6 +3,7 @@ import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
 import { Lasting, useClock, When, when } from '../../parts/ago.tsx'
+import { AgentPortrait } from '../../parts/agent-portrait.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
@@ -289,10 +290,10 @@ function Shown(props: WaitingProps & { thing: WaitingThing } & Ways) {
   }
 }
 
-function Face({ crew, name }: { crew: readonly CrewView[]; name: string }) {
+function Face({ crew, name, plain }: { crew: readonly CrewView[]; name: string; plain: boolean }) {
   return (
     <span className="opened-face">
-      <Portrait name={name} face={faceOf(crew, name)} size={52} silent />
+      <AgentPortrait name={name} face={faceOf(crew, name)} size={52} plain={plain} />
     </span>
   )
 }
@@ -333,7 +334,7 @@ function Asking({ ask, was = null, hideWho = false, returnTo, crew, about, off, 
       sending={sending}
       onItsWay={onItsWay}
       off={off}
-      face={<Portrait name={who} face={faceOf(crew, who)} size={40} silent />}
+      face={<AgentPortrait name={who} face={faceOf(crew, who)} size={40} plain={ask.crew === null} />}
       about={<IssueLink id={ask.issue} about={about} />}
       kept={ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'}
       {...(returnTo && { returnTo })}
@@ -379,7 +380,7 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
   const files = new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : [])))
   return (
     <Opened
-      face={<Face crew={crew} name={who} />}
+      face={<Face crew={crew} name={who} plain={by === null || outside} />}
       who={<Words>{`${who} finished this`}</Words>}
       about={<IssueLink id={issue.id} about={props.about} more={more ?? 'open the whole issue'} />}
       foot={<Checking {...props} key={checkKey(issue.id, at)} at={at} returnTo={props.stayOrGoOn} />}
@@ -517,7 +518,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
     // that are its own, so there is nothing here to say yes to: the owner says it themselves.
     return (
       <Opened
-        face={<Face crew={crew} name={who} />}
+        face={<Face crew={crew} name={who} plain={ask.reported_by === null} />}
         who={<Words>{`${who} says that you answered this in chat, and didn’t say what you answered.`}</Words>}
         about={<IssueLink id={ask.issue} about={about} />}
       >
@@ -532,7 +533,7 @@ function Said(props: WaitingProps & { ask: AskView } & Ways) {
   }
   return (
     <Opened
-      face={<Face crew={crew} name={who} />}
+      face={<Face crew={crew} name={who} plain={ask.reported_by === null} />}
       who={<Words>{`${who} passed on an answer of yours`}</Words>}
       about={<IssueLink id={ask.issue} about={about} />}
     >
@@ -624,7 +625,7 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
   return (
     <Opened
       {...(!isAgain && {
-        face: isNotice ? <OurFace /> : <Face crew={crew} name={who} />,
+        face: isNotice ? <OurFace /> : <Face crew={crew} name={who} plain={ask.crew === null} />,
         who: isNotice ? 'Nonlinear had trouble' : <Words>{`${who} asked this`}</Words>,
         about: <IssueLink id={ask.issue} about={about} />,
       })}

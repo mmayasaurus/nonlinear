@@ -112,6 +112,7 @@ export function StartTeam({ name, onName, prefix: own, onPrefix, onGo, ...rest }
 /** A folder that the owner has chosen in the Mac's window. */
 export interface ChosenFolder {
   path: string
+  isChecking?: boolean
   /** It is on the disk where Nonlinear's own backups are. */
   isSameDisk: boolean
 }
@@ -129,19 +130,22 @@ export interface StartBackupProps extends StepProps {
 }
 
 export function StartBackup({ cloud, folder, onChooseFolder, onGo, ...rest }: StartBackupProps) {
-  const [place, setPlace] = useState<'cloud' | 'folder'>(cloud === 'on' ? 'cloud' : 'folder')
+  // The first answer can come after the step opens. A folder picked here or kept as a draft wins.
+  const [place, setPlace] = useState<'cloud' | 'folder' | null>(null)
   // iCloud Drive can be turned off while this step is open. Then it isn't what is picked. When
   // it is on again it may be, but never over a folder that somebody has chosen: Enter would put
   // copies on the internet that nobody wanted there.
-  if (place === 'cloud' && cloud === 'off' && folder !== null) setPlace('folder')
-  const isCloud = place === 'cloud' && cloud !== 'off' && cloud !== null
+  if (place === 'cloud' && (cloud === 'off' || cloud === null) && folder !== null) setPlace('folder')
+  const isCloud = place === null ? cloud === 'on' && folder === null : place === 'cloud' && cloud !== 'off' && cloud !== null
+  const checking = !isCloud && folder?.isChecking === true
   return (
     <Step
       {...rest}
       at={2}
       title="A second backup folder"
       text="Nonlinear makes a backup on this Mac every hour. With a second folder somewhere else, your work is safe even if this Mac is lost."
-      go={isCloud ? 'Use iCloud Drive' : folder ? 'Use this folder' : 'Choose a folder…'}
+      go={isCloud ? 'Use iCloud Drive' : checking ? 'Checking the folder…' : folder ? 'Use this folder' : 'Choose a folder…'}
+      isWaiting={checking}
       onGo={() => {
         if (isCloud) onGo({ cloud: true })
         else if (folder) onGo({ folder: folder.path })

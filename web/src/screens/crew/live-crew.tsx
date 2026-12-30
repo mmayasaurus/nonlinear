@@ -14,6 +14,7 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import type { Had } from '../../wire/Had.ts'
 import type { NewCrew } from '../../wire/NewCrew.ts'
 import type { Op } from '../../wire/Op.ts'
+import { useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { isWritingAbout } from './agent-draft.ts'
@@ -45,18 +46,10 @@ type Open =
 /** Of somebody who is new, until their work is asked for as well. */
 const noWork: AgentWork = { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }
 
-export function LiveCrew() {
-  const { crew, retired, teams } = useBasics()
-  const off = useNotNow()
-  const links = useCrewLinks()
+function useMembers() {
+  const { crew } = useBasics()
   // Who is on shift changes with the time alone, so the store asks for it anew each minute.
   const { answer, problem } = useAnswer(CREW, byWork)
-  const asked = useAnswer(ACCOUNTS, byCrew)
-  const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
-  const writing = useDrafts('crew')
-  const folders = useFoldersCard()
-  // A name and what somebody is good at are one line each.
-  const drop = useThrowAway({ ...writing, between: () => ' ' })
   // Who somebody is comes from what every page has: with what was changed here already on top,
   // and together with those who are retired. Only what they are at comes from the other answer,
   // which takes longer, and by the clock also whether they are on shift.
@@ -69,6 +62,39 @@ export function LiveCrew() {
       work: its?.work ?? noWork,
     }
   }), [crew, answer])
+  return { members, answer, problem }
+}
+
+/** A portrait on a row or card opens the same strip as the crew list. Keep the number so that
+    it follows a rename and never opens for somebody else with the old name. */
+export function useWorkBeside() {
+  const { members, answer } = useMembers()
+  const [id, choose] = useKept<number | null>('work', null)
+  const member = members.find((one) => one.crew.id === id)
+  useEffect(() => {
+    if (id !== null && !member) choose(null)
+  }, [id, member, choose])
+  return {
+    onWho: answer && ((name: string) => {
+      const next = members.find((one) => one.crew.name === name)?.crew.id
+      choose(next === id ? null : next ?? null)
+    }),
+    whoIsOpen: member?.crew.name,
+    beside: member && <Beside member={member} onClose={() => { choose(null) }} />,
+  }
+}
+
+export function LiveCrew() {
+  const { crew, retired, teams } = useBasics()
+  const off = useNotNow()
+  const links = useCrewLinks()
+  const { members, answer, problem } = useMembers()
+  const asked = useAnswer(ACCOUNTS, byCrew)
+  const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
+  const writing = useDrafts('crew')
+  const folders = useFoldersCard()
+  // A name and what somebody is good at are one line each.
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   const [chosen, choose] = useChoice('agent', '', useMemo(() => crew.map(({ id }) => String(id)), [crew]))
   // Whoever is retired leaves the address too. Else their work would open by itself once they
   // are back.
