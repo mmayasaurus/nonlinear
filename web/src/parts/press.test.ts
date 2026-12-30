@@ -31,6 +31,10 @@ async function harness() {
 
   class FakeNode extends EventTarget {
     parentElement: FakeElement | null = null
+    get isConnected(): boolean {
+      return root.contains(this)
+    }
+
     contains(other: FakeNode | null): boolean {
       for (let at = other; at !== null; at = at.parentElement) if (at === this) return true
       return false
@@ -118,6 +122,8 @@ async function harness() {
         const s = part.trim()
         if (s === 'button') return this.tagName === 'BUTTON'
         if (s === 'a[href]') return this.tagName === 'A' && this.attrs.has('href')
+        if (s.startsWith('.')) return this.attrs.get('class') === s.slice(1)
+        if (s === '[role=dialog]' || s === '[role=menu]') return s === `[role=${this.attrs.get('role') ?? ''}]`
         if (s === '[role=row]') return this.attrs.get('role') === 'row'
         if (s === '[role=option]') return this.attrs.get('role') === 'option'
         if (s === '[data-takes-press]') return this.attrs.has('data-takes-press')
@@ -290,8 +296,15 @@ async function harness() {
   const root = new FakeElement('div')
   class FakeDocument extends FakeNode {
     scrollingElement = root
+    override contains(other: FakeNode | null): boolean {
+      return root.contains(other)
+    }
+    querySelectorAll(selector: string) {
+      return root.querySelectorAll(selector)
+    }
     elementFromPoint(x: number, y: number): FakeElement | null {
-      const hit = root.querySelectorAll('button, a[href], [role=row]').find(({ rect }) =>
+      // A button in a row takes the pointer before its row does.
+      const hit = root.querySelectorAll('button, a[href], [role=row]').findLast(({ rect }) =>
         x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)
       return hit ?? null
     }
@@ -321,7 +334,7 @@ async function harness() {
   const pointer = (type: 'pointerover' | 'pointermove' | 'pointerdown', target: FakeElement, x: number, y: number) =>
     send(target, new FakePointerEvent(type, { clientX: x, clientY: y, detail: 1 }))
   const wheel = (list: FakeElement) => send(list, new FakeWheelEvent('wheel', [list, root, doc, win]))
-  const scroll = (list: FakeElement) => send(list, new Event('scroll'))
+  const scroll = (list: FakeElement | FakeDocument) => send(list, new Event('scroll'))
   const scrollEnd = (list: FakeElement) => send(list, new Event('scrollend'))
 
   const makeList = (prefix: string, count: number, role?: string) => {
@@ -362,7 +375,7 @@ async function harness() {
   }
 
   return {
-    root, held, makeList, pointer, wheel, scroll, scrollEnd, notify, setText,
+    root, doc, held, makeList, pointer, wheel, scroll, scrollEnd, notify, setText,
     flushFrame, flushMessages, deliverOneMessage, flushMicrotasks,
     measures: () => measures,
     isObserving: (target: FakeNode) => observers.some((obs) => obs.watches(target)),
@@ -550,7 +563,7 @@ test('leaving a rolling list clears rolling immediately so an outside mutation s
   list.scrollTop = 40
   h.scroll(list)
 
-  // Pointer moves onto an element outside the list -> `forget()` must clear `isRolling`.
+  // Once the pointer leaves, the pending scroll can't explain a change outside the list.
   h.pointer('pointerover', outside, 350, 20)
   outside.setAttribute('data-key', 'out-2')
   h.notify(outside, 'attributes', 'data-key')
@@ -714,6 +727,55 @@ test('a press on a new control outside a rolling list before pointerover still w
   expect(h.pointer('pointerdown', over, 50, 60)).toBe(false)
 })
 
+for (const hover of [false, true]) {
+  test(`an unheard scroll cannot bring a button outside its list${hover ? ' with pointerover' : ''}`, async () => {
+    const h = await harness()
+    const { list, at, shift } = h.makeList('line', 6)
+    h.pointer('pointerover', at(1), 50, 60)
+    h.wheel(list)
+    list.scrollTop = 40
+    shift(-40)
+    const over = h.root.append(new h.Element('button', 'Confirm'))
+    over.rect = { left: 0, right: 200, top: 40, bottom: 80 }
+    if (hover) h.pointer('pointerover', over, 50, 60)
+    expect(h.pointer('pointerdown', over, 50, 60)).toBe(false)
+  })
+}
+
+for (const where of ['dialog', 'menu', 'toast', 'page'] as const) {
+  for (const heard of [false, true]) {
+    test(`a page scroll${heard ? ' after its snapshot' : ' before it is heard'}: a button in the ${where}`, async () => {
+      const h = await harness()
+      const { list, at, shift } = h.makeList('line', 6)
+      h.pointer('pointerover', at(1), 50, 60)
+      h.wheel(list)
+      h.root.scrollTop = 40
+      shift(-40)
+      const box = h.root.append(new h.Element('div'))
+      if (where === 'toast') box.setAttribute('class', 'toast')
+      else if (where !== 'page') box.setAttribute('role', where)
+      const over = box.append(new h.Element('button', 'Confirm'))
+      over.rect = { left: 0, right: 200, top: 40, bottom: 80 }
+      if (heard) {
+        h.scroll(h.doc)
+        h.flushMessages()
+      }
+      expect(h.pointer('pointerdown', where === 'page' ? at(2) : over, 50, 60)).toBe(where === 'page')
+    })
+  }
+}
+
+test('a menu can bring its own line before the scroll is heard', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  list.setAttribute('role', 'menu')
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(true)
+})
+
 test('moving away and back within one wide control does not bring back an agent hold after another list change', async () => {
   const h = await harness()
   const { list, at, shift } = h.makeList('line', 6)
@@ -774,6 +836,31 @@ test('moving away and back before pointerover clears a noted hold in the list', 
   h.advance(10)
   h.pointer('pointerover', at(0), 50, 60)
   expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(true)
+})
+
+test('aiming anew on the list ground cannot clear a later restPresses', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  h.scroll(list)
+  h.flushMessages()
+  h.pointer('pointerover', list, 50, 60)
+  shift(80)
+  h.notify(list, 'childList')
+  await h.flushMicrotasks()
+
+  h.pointer('pointermove', list, 100, 60)
+  h.flushFrame()
+  h.flushFrame()
+  h.restPresses()
+  h.advance(310)
+  h.pointer('pointerover', at(0), 100, 60)
+  expect(h.pointer('pointerdown', at(0), 100, 60)).toBe(false)
+  h.advance(1190)
+  expect(h.pointer('pointerdown', at(0), 100, 60)).toBe(true)
 })
 
 test('a link that changes only its href while a list rolls holds for 0.4 s from the change, not 1.5 s from hover', async () => {
@@ -845,6 +932,44 @@ test('a link that changes only its href before hover still waits while the list 
   expect(h.pointer('pointerdown', second, 50, 60)).toBe(true)
 })
 
+for (const attribute of ['aria-label', 'data-key'] as const) {
+  test(`a change to ${attribute} before hover waits 0.4 s from the change`, async () => {
+    const h = await harness()
+    const { list, at, shift } = h.makeList('line', 6, attribute === 'data-key' ? 'row' : undefined)
+    const next = at(2)
+    if (attribute === 'aria-label') {
+      next.textContent = ''
+      next.setAttribute(attribute, 'Open')
+    }
+    h.pointer('pointerover', at(1), 50, 60)
+    h.wheel(list)
+    list.scrollTop = 40
+    shift(-40)
+    h.scroll(list)
+    h.flushMessages()
+    next.setAttribute(attribute, attribute === 'data-key' ? 'line-8' : 'Close')
+    h.notify(next, 'attributes', attribute)
+    await h.flushMicrotasks()
+
+    h.advance(100)
+    h.pointer('pointerover', next, 50, 60)
+    expect(h.pointer('pointerdown', next, 50, 60)).toBe(false)
+    h.advance(310)
+    expect(h.pointer('pointerdown', next, 50, 60)).toBe(true)
+  })
+}
+
+test('a removed target loses its observer without another pointer event', async () => {
+  const h = await harness()
+  const { list, at } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  expect(h.isObserving(at(1))).toBe(true)
+  list.remove()
+  h.notify(h.root, 'childList')
+  await h.flushMicrotasks()
+  expect(h.isObserving(at(1))).toBe(false)
+})
+
 test('a noted list is forgotten one second after its last roll, even if removed without moving the pointer', async () => {
   const h = await harness()
   const { list, at, shift } = h.makeList('line', 6)
@@ -856,17 +981,114 @@ test('a noted list is forgotten one second after its last roll, even if removed 
   h.scroll(list)
   h.flushMessages()
   list.remove()
+  h.notify(h.root, 'childList')
+  await h.flushMicrotasks()
 
   h.advance(500)
   expect(h.isObserving(list)).toBe(true)
   h.advance(500)
   expect(h.isObserving(list)).toBe(false)
+  expect(h.isObserving(at(1))).toBe(false)
 
   const before = h.measures()
   list.append(new h.Element('button', 'late'))
   h.notify(list, 'childList')
   await h.flushMicrotasks()
   expect(h.measures()).toBe(before)
+})
+
+test('another wheel turn renews the note before the scroll is heard', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 3
+  shift(-3)
+  h.scroll(list)
+  h.flushMessages()
+  h.flushFrame()
+  h.flushFrame()
+
+  h.advance(880)
+  h.wheel(list)
+  h.advance(20)
+  shift(40)
+  h.notify(list, 'childList')
+  await h.flushMicrotasks()
+  h.advance(80)
+  list.scrollTop += 3
+  shift(-3)
+  h.advance(21)
+  expect(h.isObserving(list)).toBe(true)
+  expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
+})
+
+test('a known hold outlives the note and ends at its original time', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  h.scroll(list)
+  h.flushMessages()
+  // The second picture is late. The agent's line comes just before the note ends.
+  h.flushFrame()
+  h.advance(900)
+  shift(80)
+  h.notify(list, 'childList')
+  await h.flushMicrotasks()
+  h.advance(101)
+  expect(h.isObserving(list)).toBe(false)
+  expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
+  h.advance(299)
+  expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(true)
+})
+
+test('a known hold survives expiry while the lines still let the pointer through', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  h.scroll(list)
+  h.flushMessages()
+  h.pointer('pointerover', list, 50, 60)
+  h.doc.elementFromPoint = () => list
+  h.advance(900)
+  shift(80)
+  h.notify(list, 'childList')
+  await h.flushMicrotasks()
+
+  // A last bit of rolling leaves that very line there. WebKit hasn't said so yet.
+  list.scrollTop += 3
+  shift(-3)
+  h.advance(101)
+  h.doc.elementFromPoint = () => at(0)
+  expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(false)
+  h.advance(299)
+  expect(h.pointer('pointerdown', at(0), 50, 60)).toBe(true)
+})
+
+test('expiry cannot clear a screen wait that began after the scroll', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6)
+  h.pointer('pointerover', at(1), 50, 60)
+  h.wheel(list)
+  list.scrollTop = 40
+  shift(-40)
+  h.scroll(list)
+  h.flushMessages()
+  h.pointer('pointerover', list, 50, 60)
+  h.flushFrame()
+  h.flushFrame()
+  h.advance(930)
+  h.restPresses()
+  h.advance(80)
+  expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(false)
+  h.advance(1420)
+  expect(h.pointer('pointerdown', at(2), 50, 60)).toBe(true)
 })
 
 test('each roll begins the one-second note timer anew', async () => {
@@ -918,6 +1140,30 @@ test('once nothing is drawn, a pointer event on the same control ends the list n
   h.notify(list, 'childList')
   await h.flushMicrotasks()
   expect(h.measures()).toBe(before)
+})
+
+test('pointerdown on the same button ends a settled note before the row below comes to light', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6, 'row')
+  const button = at(1).append(new h.Element('button', 'Details'))
+  button.rect = { left: 10, right: 90, top: 45, bottom: 75 }
+  h.pointer('pointerover', button, 50, 60)
+  h.wheel(list)
+  list.scrollTop = 3
+  shift(-3)
+  button.rect = { ...button.rect, top: 42, bottom: 72 }
+  h.scroll(list)
+  h.flushMessages()
+  h.flushFrame()
+  h.flushFrame()
+  expect(h.pointer('pointerdown', button, 50, 60)).toBe(true)
+
+  h.advance(550)
+  button.remove()
+  h.notify(at(1), 'childList')
+  await h.flushMicrotasks()
+  h.pointer('pointerover', at(1), 50, 60)
+  expect(h.pointer('pointerdown', at(1), 50, 60)).toBe(false)
 })
 
 test('a pointer move on blank ground after drawing ends keeps the note until a line takes the pointer again', async () => {

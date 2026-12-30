@@ -1170,30 +1170,37 @@ test.describe('the wheel, and an agent in the same list', () => {
     }
   })
 
-  test('a link whose address changes while the list rolls has to lie there for 0.4 seconds', async ({ page }) => {
-    for (const [wait, presses] of [[300, []], [410, ['#other']]] as const) {
-      const { list } = await lines(page)
-      await list.evaluate((list) => {
-        const one = document.createElement('a')
-        one.href = '#line-8'
-        one.textContent = 'line 8'
-        one.style.cssText = 'display: block; width: 100%; height: 40px; box-sizing: border-box'
-        one.addEventListener('click', (event) => {
-          event.preventDefault()
-          ;(window as unknown as Its).lines.pressed.push(one.getAttribute('href') ?? '')
-        })
-        list.children[7]?.replaceWith(one)
-      })
-      await quiet(page)
-      await turn(page, list, 80)
-      await list.getByRole('link', { name: 'line 8', exact: true }).evaluate((one) => {
-        one.setAttribute('href', '#other')
-      })
-      await page.clock.runFor(wait)
-      await press(page)
-      expect(await pressedLines(page), `${String(wait)} ms`).toEqual(presses)
-    }
-  })
+  for (const [what, attribute, role, before, after] of [
+    ['a link whose address', 'href', 'link', '#line-8', '#other'],
+    ['an icon button whose name', 'aria-label', 'button', 'line 8', 'Open'],
+    ['a row whose key', 'data-key', 'row', 'line-8', 'other'],
+  ] as const) {
+    test(`${what} changes while the list rolls has to lie there for 0.4 seconds`, async ({ page }) => {
+      for (const [wait, presses] of [[300, []], [410, [after]]] as const) {
+        const { list } = await lines(page)
+        await list.evaluate((list, [attribute, before]) => {
+          const one = document.createElement(attribute === 'href' ? 'a' : 'button')
+          if (attribute === 'data-key') one.setAttribute('role', 'row')
+          if (attribute !== 'aria-label') one.textContent = 'line 8'
+          one.setAttribute(attribute, before)
+          one.style.cssText = 'display: block; width: 100%; height: 40px; box-sizing: border-box'
+          one.addEventListener('click', (event) => {
+            event.preventDefault()
+            ;(window as unknown as Its).lines.pressed.push(one.getAttribute(attribute) ?? '')
+          })
+          list.children[7]?.replaceWith(one)
+        }, [attribute, before] as const)
+        await quiet(page)
+        await turn(page, list, 80)
+        await list.getByRole(role, { name: 'line 8', exact: true }).evaluate((one, [attribute, after]) => {
+          one.setAttribute(attribute, after)
+        }, [attribute, after] as const)
+        await page.clock.runFor(wait)
+        await press(page)
+        expect(await pressedLines(page), `${String(wait)} ms`).toEqual(presses)
+      }
+    })
+  }
 
   test('a line that comes under the pointer because text above grew while the list rolls waits', async ({ page }) => {
     const { list } = await lines(page)

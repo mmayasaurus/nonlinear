@@ -53,6 +53,8 @@ const MAP = '.react-flow'
 /** The ground around a dialog, and around a sheet of the phone. A press on it closes the dialog,
     so it takes a press too. */
 const VEIL = '.veil, .veil-of-phone'
+/** These stand above the page. They can have lists that scroll by themselves. */
+const ABOVE = `${VEIL}, .pop, [role=dialog], [role=alertdialog], [role=menu], .toasts, .toast`
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 /** Attributes that can make the same element another thing. */
@@ -91,10 +93,9 @@ interface Place {
 /** Where the mouse is, as far as anything has said. A finger: where it was last. */
 let last: Place | undefined
 let under = NOTHING
-/** When something came to lie under the pointer, and where the pointer was then. Without a
-    place it counts everywhere. `what` is what came, and it takes no press `during` so many
-    milliseconds. */
-let came: { at: number; during: number; place: Place | undefined; what: Under } | undefined
+/** What came up, where the pointer was then and until when the wait lasts. Without a
+    place it counts everywhere. */
+let came: { until: number; place: Place | undefined; what: Under } | undefined
 /** One turn of the wheel. All that is known of it is in here, and goes with it. */
 interface Turn {
   /** When the page last heard of the wheel, or of what it rolls. */
@@ -116,24 +117,22 @@ let turn: Turn | undefined
 interface Note {
   list: Element | Document
   lay: ReadonlyMap<Element, Lay>
+  /** Which scroll still waits for the page to draw its lines in the same turn. */
+  rolling: number | undefined
   /** The next picture after it rolled, until the page has been drawn twice. Then it stands still. */
   drawing: number | undefined
   /** Ends the note by itself if the list goes away or the pointer stays on the same thing. */
-  until: number | undefined
+  timer: number | undefined
 }
 interface Lay {
   what: Under
   box: DOMRect
-  /** If somebody else than the wheel put it there: when, for how long it takes no press then, and
-      where the pointer was. Whoever has moved it since has aimed anew. */
-  brought: { at: number; during: number; place: Place } | undefined
+  /** Aiming anew ends this wait but says nothing about a later one from the screen. */
+  brought: 'wheel' | 'aimed' | { until: number; place: Place }
 }
 let note: Note | undefined
 /** Sees the lines of that list change. */
 let changes: MutationObserver | undefined
-/** From a scroll until the page has drawn what comes with it, all in one go. What changes in it is
-    the wheel's. What an agent changes comes in a turn of its own. */
-let isRolling = false
 let rolled: MessageChannel | undefined
 /** Which roll is on now. An older message on `rolled` doesn't end a newer one. */
 let rolls = 0
@@ -193,6 +192,7 @@ export function isByWheel(): boolean {
     later than `WHEELED`. WebKit scrolls beside the page, so it can also be the picture after that. */
 function onWheel(event: WheelEvent) {
   const path = event.composedPath()
+  if (note && path.includes(note.list)) renew(note)
   if (!isByWheel()) {
     hearBefore(path)
     turn = undefined
@@ -245,15 +245,21 @@ function scrolledBy(list: Element | Document): Place {
   return { x: box?.scrollLeft ?? 0, y: box?.scrollTop ?? 0 }
 }
 
-/** Whether the wheel has rolled something without the page having heard of it yet. Of the map nobody
+/** What the wheel has rolled without the page having heard of it yet. Of the map nobody
     ever hears: it is moved and not scrolled, so every turn over it counts. */
-function isRolledUnheard(): boolean {
-  return isByWheel() && turn?.around.some((one) => {
-    if (!(one instanceof Element)) return false
-    if (one.matches(MAP)) return true
+function rolledUnheard(): Element | undefined {
+  if (!turn || !isByWheel()) return
+  for (const one of turn.around) {
+    if (!(one instanceof Element)) continue
+    if (one.matches(MAP)) return one
     const [now, before] = [scrolledBy(one), heard.get(one) ?? { x: 0, y: 0 }]
-    return now.x !== before.x || now.y !== before.y
-  }) === true
+    if (now.x !== before.x || now.y !== before.y) return one
+  }
+  return undefined
+}
+
+function inList(list: Element | Document, one: Element): boolean {
+  return list.contains(one) && ((list !== document && list !== document.scrollingElement) || !one.closest(ABOVE))
 }
 
 /** WebKit says up to 0.2 seconds late what lies under the pointer. So an agent can have brought
@@ -276,22 +282,47 @@ function hearBefore(path: readonly EventTarget[]) {
 function forget() {
   changes?.disconnect()
   if (note?.drawing !== undefined) cancelAnimationFrame(note.drawing)
-  if (note?.until !== undefined) window.clearTimeout(note.until)
+  if (note?.timer !== undefined) window.clearTimeout(note.timer)
   note = undefined
-  isRolling = false
-  rolls++
 }
 
 function onListChange() {
   // What the wheel has rolled already is written down once the page hears of that.
-  if (!isRolling && !isRolledUnheard()) writeDown('agent')
+  if (note?.rolling === undefined && !rolledUnheard()) writeDown('agent')
 }
 
 function start(list: Element | Document): Note {
   forget()
   changes ??= new MutationObserver(onListChange)
   changes.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', ...WATCHED] })
-  return (note = { list, lay: new Map(), drawing: undefined, until: undefined })
+  return (note = { list, lay: new Map(), rolling: undefined, drawing: undefined, timer: undefined })
+}
+
+function renew(its: Note) {
+  if (its.timer !== undefined) window.clearTimeout(its.timer)
+  its.timer = window.setTimeout(expire, NOTED)
+}
+
+/** WebKit may still be silent. Keep the wait from when the line came, even if the list
+    still lets the pointer through and only the last picture says which line it was. */
+function expire() {
+  if (last && note?.list.isConnected) {
+    const now = whatTakes(document.elementFromPoint(last.x, last.y))
+    const lay = layOf(now)
+    if (lay) {
+      // A timer can't end a newer wait from the screen.
+      see(now)
+      if (typeof lay.brought === 'object') holdFor({ ...lay.brought, what: now })
+    } else if (!now.one) {
+      const time = performance.now()
+      for (const { what, box, brought } of note.lay.values()) {
+        if (typeof brought === 'object' && time < brought.until && isIn(box, last) && what.one?.isConnected) {
+          holdFor({ ...brought, what })
+        }
+      }
+    }
+  }
+  forget()
 }
 
 /** A long list of React Aria lets the pointer through to its ground while it rolls, and for 0.3
@@ -302,24 +333,22 @@ function start(list: Element | Document): Note {
 function roll(list: Element | Document) {
   const its = note?.list === list ? note : start(list)
   if (its.drawing !== undefined) cancelAnimationFrame(its.drawing)
-  if (its.until !== undefined) window.clearTimeout(its.until)
-  its.until = window.setTimeout(forget, NOTED)
+  renew(its)
   its.drawing = requestAnimationFrame(() => {
     its.drawing = requestAnimationFrame(() => {
       its.drawing = undefined
     })
   })
-  isRolling = true
-  const id = ++rolls
+  its.rolling = ++rolls
   if (!rolled) {
     rolled = new MessageChannel()
     rolled.port1.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (data !== rolls) return
-      isRolling = false
+      if (!note || data !== note.rolling) return
+      note.rolling = undefined
       writeDown('wheel')
     }
   }
-  rolled.port2.postMessage(id)
+  rolled.port2.postMessage(its.rolling)
 }
 
 function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
@@ -332,7 +361,7 @@ function isIn({ left, right, top, bottom }: DOMRect, { x, y }: Place): boolean {
 function writeDown(by: 'wheel' | 'page' | 'agent') {
   if (!note) return
   const { list, lay, drawing } = note
-  const now = by === 'wheel' || !last ? undefined : { at: performance.now(), during: drawing === undefined ? SEEN : LOOKED, place: last }
+  const now: Lay['brought'] = by === 'wheel' || !last ? 'wheel' : { until: performance.now() + (drawing === undefined ? SEEN : LOOKED), place: last }
   note.lay = new Map([...list.querySelectorAll(TAKES)].map((one) => {
     const [what, before] = [whatTakes(one), lay.get(one)]
     const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
@@ -344,7 +373,8 @@ function writeDown(by: 'wheel' | 'page' | 'agent') {
 
 /** What is written about this, if it still lies where the pointer is. */
 function layOf(now: Under): Lay | undefined {
-  const lay = now.one ? note?.lay.get(now.one) : undefined
+  if (!note || !now.one || !inList(note.list, now.one)) return
+  const lay = note.lay.get(now.one)
   return lay && last && isSame(lay.what, now) && isIn(lay.box, last) ? lay : undefined
 }
 
@@ -365,17 +395,24 @@ function see(now: Under) {
   watching?.disconnect()
   const { one } = now
   if (!one) return
-  watching ??= new MutationObserver(() => {
+  watching ??= new MutationObserver((records) => {
+    if (!under.one?.isConnected) {
+      see(NOTHING)
+      return
+    }
+    if (!records.some((change) => change.type !== 'childList' || under.one?.contains(change.target))) return
     const again = whatTakes(under.one)
     if (isSame(again, under)) return
     // `watching` can be older than `changes`, so it hears the same change first.
     if (changes && changes.takeRecords().length > 0) onListChange()
     // While a list rolls, the element of a line that goes out of sight is used again for another
     // one. Nobody brought that one but the wheel. With other words it is the same line, though.
-    if (isRolling && again.line !== under.line) see(again)
+    if (note?.rolling !== undefined && inList(note.list, under.one) && again.line !== under.line) see(again)
     else comeUp(again)
   })
-  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: WATCHED })
+  // Removing the button or any of its parents says nothing to an observer on the button.
+  watching.observe(document, { childList: true, subtree: true })
+  watching.observe(one, { subtree: true, characterData: true, attributes: true, attributeFilter: WATCHED })
   const line = one.closest('[role=row][data-key]') ?? one.closest('[data-key]')
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
@@ -390,7 +427,7 @@ function seeByWheel(now: Under) {
 function holdFor(next: NonNullable<typeof came>) {
   // Whoever has moved the pointer since this was noted has aimed anew.
   if (next.place && last && apart(next.place, last) > MOVED) return
-  if (came && (!came.place || (last !== undefined && apart(came.place, last) <= MOVED)) && came.at + came.during > next.at + next.during) {
+  if (came && (!came.place || (last !== undefined && apart(came.place, last) <= MOVED)) && came.until > next.until) {
     came = { ...came, what: next.what }
     return
   }
@@ -398,21 +435,24 @@ function holdFor(next: NonNullable<typeof came>) {
 }
 
 function comeUp(now: Under, place = last) {
-  const lay = layOf(now)
-  if (lay && !lay.brought) {
+  const brought = layOf(now)?.brought
+  if (brought === 'wheel') {
     seeByWheel(now)
     return
   }
   see(now)
-  if (lay?.brought) holdFor({ ...lay.brought, what: now })
+  if (brought === 'aimed') return
+  if (brought) holdFor({ ...brought, what: now })
   // Nothing that takes a press: then there is nothing to hold back either.
-  else if (now.one) holdFor({ at: performance.now(), during: SEEN, place, what: now })
+  else if (now.one) holdFor({ until: performance.now() + SEEN, place, what: now })
 }
 
 /** Whoever turns the wheel moves the page under the pointer by hand, and looks at it. But where it
     is written what the wheel brought, that counts. */
 function isBroughtByWheel(now: Under): boolean {
-  return !layOf(now) && (isRolledUnheard() || (isByWheel() && note?.drawing !== undefined))
+  if (!now.one || layOf(now)) return false
+  const list = rolledUnheard() ?? (isByWheel() && note?.drawing !== undefined ? note.list : undefined)
+  return !!list && inList(list, now.one)
 }
 
 /** Whoever has moved further than `MOVED` from where something came up has aimed anew. */
@@ -420,35 +460,34 @@ function movedPast(at: Place) {
   if (came?.place && apart(came.place, at) > MOVED) came = undefined
   if (!note) return
   for (const lay of note.lay.values()) {
-    if (lay.brought && apart(lay.brought.place, at) > MOVED) lay.brought = undefined
+    if (typeof lay.brought === 'object' && apart(lay.brought.place, at) > MOVED) lay.brought = 'aimed'
   }
 }
 
 /** The pointer says where it is, and over what. */
 function onPointer(event: PointerEvent) {
   if (event.pointerType === 'touch') return
-  const at = { x: event.clientX, y: event.clientY }
-  const now = whatTakes(event.target)
+  pointAt(event, whatTakes(event.target), { x: event.clientX, y: event.clientY })
+}
+
+/** A press can be the first word of what lies here, before pointerover or even scroll. */
+function pointAt(event: PointerEvent, now: Under, at: Place) {
   const before = last
-  const hasMoved = before !== undefined && (before.x !== at.x || before.y !== at.y)
   last = at
   movedPast(at)
   // Something lies over the list now.
-  if (note && event.target instanceof Node && !note.list.contains(event.target)) forget()
+  if (note && event.target instanceof Element && !inList(note.list, event.target)) forget()
   if (isSame(now, under)) {
-    if (now.one && note?.drawing === undefined) forget()
+    if (now.one && note && note.drawing === undefined) forget()
     return
   }
-  if (before === undefined) {
-    see(now)
-    return
-  }
-  if (isBroughtByWheel(now)) seeByWheel(now)
+  if (!before || apart(before, at) > MOVED) see(now)
+  else if (isBroughtByWheel(now)) seeByWheel(now)
   // WebKit says by itself that something else lies there now.
-  else if (!hasMoved) comeUp(now)
+  else if (event.type === 'pointerdown' || (before.x === at.x && before.y === at.y)) comeUp(now)
   // A hand is never quite still. Either the pointer went over an edge by a little, or what
   // was there before isn't there any more.
-  else if (apart(before, at) <= MOVED && !isSame(whatTakes(document.elementFromPoint(before.x, before.y)), under)) comeUp(now, before)
+  else if (!isSame(whatTakes(document.elementFromPoint(before.x, before.y)), under)) comeUp(now, before)
   else see(now)
 }
 
@@ -502,18 +541,7 @@ function onDown(event: PointerEvent) {
     else if (now.one) began = now
     return
   }
-  const before = last
-  last = at
-  movedPast(at)
-  // Something lies over the list now.
-  if (note && event.target instanceof Node && !note.list.contains(event.target)) forget()
-  // Nothing has said so yet: it is found out only now.
-  if (!isSame(now, under)) {
-    if (before && apart(before, at) <= MOVED) {
-      if (isBroughtByWheel(now)) seeByWheel(now)
-      else comeUp(now, at)
-    } else see(now)
-  }
+  pointAt(event, now, at)
   // Its second half does nothing wherever it lands: the first one may have opened a menu,
   // and a press beside a menu closes it.
   const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))
@@ -538,7 +566,7 @@ function onUp(event: PointerEvent) {
 }
 
 function isResting(time: number, at: Place): boolean {
-  return came !== undefined && time - came.at < came.during && (!came.place || apart(came.place, at) <= MOVED)
+  return came !== undefined && time < came.until && (!came.place || apart(came.place, at) <= MOVED)
 }
 
 /** Everything else that belongs to a press that is held back. */
@@ -557,7 +585,7 @@ function onRest(event: Event) {
     press until the pointer has moved, or 1.5 seconds have gone by. The keys go on at once:
     for those there is `restKeys`. */
 export function restPresses() {
-  holdFor({ at: performance.now(), during: SEEN, place: last, what: under })
+  holdFor({ until: performance.now() + SEEN, place: last, what: under })
 }
 
 // Whose doing it was that something went away: whoever sits here, or somebody else. After
