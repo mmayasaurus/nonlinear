@@ -128,6 +128,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
             | WindowOp::ReadList { .. }
+            | WindowOp::InStatuses { .. }
             | WindowOp::TimeSpent { .. }
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
@@ -1034,8 +1035,9 @@ async fn whether_a_name_in_a_folder_counts() {
     let folders =
         async || -> NameFolders { ask(&s, &window, Op::Window(WindowOp::NameFolders)).await };
     let turned = |on| Op::Window(WindowOp::AskAboutFolders { on });
-    // Off until the owner turns it on.
-    assert!(!folders().await.ask);
+    // On from the start, and the owner can turn it off.
+    assert!(folders().await.ask);
+    let () = ask(&s, &window, turned(false)).await;
     assert_eq!(counts(&reader).await, NameCounts::Yes);
     let () = ask(&s, &window, turned(true)).await;
     assert_eq!(counts(&reader).await, NameCounts::Asked);
@@ -1069,7 +1071,10 @@ async fn whether_a_name_in_a_folder_counts() {
 
     // Nobody but the owner can answer, with whatever call. The agent that is named least of all.
     let yes = "Yes, that is them".to_owned();
-    let say = |counts| Op::Window(WindowOp::AnswerNameFolder { id: its.id, counts });
+    let say = |counts, seen| {
+        let id = its.id;
+        Op::Window(WindowOp::AnswerNameFolder { id, counts, seen })
+    };
     let answer = |answer: &str| {
         Op::Owner(OwnerOp::Answer {
             ask: asked.id,
@@ -1082,19 +1087,33 @@ async fn whether_a_name_in_a_folder_counts() {
     };
     let off = turned(false);
     for who in [&reader, &a.at(&folder), &b] {
-        for op in [say(true), answer(&yes), off.clone()] {
+        for op in [say(true, None), answer(&yes), off.clone()] {
             assert_eq!(refused(&s, who, op).await, "403");
         }
         refused(&s, who, passed_on.clone()).await;
     }
     // Nor is the owner's key in a script the window. It answers questions, and no more.
-    assert_eq!(refused(&s, &s.owner(), say(true)).await, "403");
+    assert_eq!(refused(&s, &s.owner(), say(true, None)).await, "403");
     assert_eq!(refused(&s, &window, answer("You closed it.")).await, "400");
     assert_eq!(counts(&reader).await, NameCounts::Asked);
 
     let () = ask(&s, &window, answer(&yes)).await;
     assert_eq!(counts(&reader).await, NameCounts::Yes);
-    let () = ask(&s, &window, say(false)).await;
+    // A no that hasn't seen the yes comes too late, whichever call it is, and hears which answer
+    // is there. With the number of that one it counts.
+    let there = folders().await.folders.remove(0);
+    let late = json!({ "folder": there.id, "counts": true, "answered_at": there.answered_at });
+    for op in [say(false, None), answer("No")] {
+        let reply = s.call(&window, serde_json::to_value(op).unwrap()).await;
+        assert_eq!(reply.status, 409);
+        assert_eq!(
+            reply.body["message"],
+            "Meanwhile you also answered \"Yes\". It stays \"Yes\" until you answer again."
+        );
+        assert_eq!(reply.body["detail"], late);
+    }
+    assert_eq!(counts(&reader).await, NameCounts::Yes);
+    let () = ask(&s, &window, say(false, there.answered_at)).await;
     assert_eq!(counts(&reader).await, NameCounts::No);
     let other: NameCounts = ask(&s, &reader, name_in("agent-b")).await;
     assert_eq!(other, NameCounts::Asked);
@@ -1127,7 +1146,11 @@ async fn when_the_repository_is_unknown_only_a_no_carries_over() {
                 }});
                 assert_eq!(s.call(&reader, op).await.ok(), "asked");
                 let id = s.store.name_folders().unwrap().folders[0].id;
-                let say = WindowOp::AnswerNameFolder { id, counts };
+                let say = WindowOp::AnswerNameFolder {
+                    id,
+                    counts,
+                    seen: None,
+                };
                 let () = ask(&s, &window, Op::Window(say)).await;
             }
             let () = ask(&s, &window, turn(on)).await;
@@ -2381,6 +2404,7 @@ async fn what_the_owner_is_told() {
             InboxKind::Asked,
             InboxKind::NeedsYourCheck,
             InboxKind::FromNonlinear,
+            InboxKind::NewFolder,
             InboxKind::Finished
         ]
     );
@@ -2565,6 +2589,9 @@ async fn what_the_screens_read() {
         counting: false,
     };
     assert_eq!(spent().await, nothing);
+    let op = WindowOp::InStatuses { id: ids[0].clone() };
+    let visits: Vec<(i64, i64)> = ask(&s, &window, Op::Window(op)).await;
+    assert_eq!(visits, s.store.in_statuses(&ids[0]).unwrap());
     let _: ClaimReply = ask(&s, &agent, claim(&ids[0])).await;
     s.clock.advance(60_000);
     let now = Spent {
@@ -2664,6 +2691,7 @@ async fn what_the_screens_read() {
             title: "Fix the login page".into(),
             parent: None,
         },
+        WindowOp::InStatuses { id: id() },
         WindowOp::TimeSpent { id: id() },
         WindowOp::AsText { id: id() },
         WindowOp::InSettings { team: "TST".into() },

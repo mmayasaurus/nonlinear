@@ -5,6 +5,7 @@ import { Ago, useClock, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { UNCLEAR, type DraftLine } from './draft.ts'
@@ -28,12 +29,16 @@ export interface DraftsProps {
   onForget: (ids: string[]) => void
   /** Where the focus goes if the list goes while it is open: the server went away. */
   returnTo: ReturnTo
-  /** What it says while there is no other one. */
+  /** What it says while there is no draft here. */
   alone: string
+  /** Where the page of all drafts lives, if it is built. */
+  allHref?: string | undefined
+  /** Drafts on that page that aren't in this list, such as comments or settings. */
+  otherCount?: number | undefined
 }
 
 /** What was written and not filed yet. */
-export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, onForget, returnTo, alone }: DraftsProps) {
+export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, onForget, returnTo, alone, allHref, otherCount = 0 }: DraftsProps) {
   const [isOpen, setIsOpen] = useState(false)
   // A line goes at once. The keyboard goes on with the one beside it, or the next Esc would
   // go nowhere.
@@ -42,7 +47,16 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
   const isOther = useRef(false)
   const throwAway = useThrownDrafts({ onThrowAway, onPutBack, onForget })
   // While it is open, what it hangs on has to stay.
-  if (!isOpen && drafts.every(({ id }) => id === now)) return alone
+  if (!isOpen && drafts.length === 0) {
+    if (allHref !== undefined && otherCount > 0) {
+      return (
+        <Button look="quiet" size="small" href={allHref}>
+          All drafts ({otherCount})
+        </Button>
+      )
+    }
+    return alone
+  }
   return (
     <Popup
       label="Drafts"
@@ -60,47 +74,56 @@ export function Drafts({ now, drafts, onOpen, onOpened, onThrowAway, onPutBack, 
       }
     >
       {(close) => (
-        <div className="drafts">
-          <Leaving
-            onGone={() => {
-              if (isOther.current) onOpened()
-              isOther.current = false
-            }}
-          />
-          <h3>Kept for later</h3>
-          {drafts.length === 0 && <p>No draft is left.</p>}
-          <ul ref={list}>
-            {drafts.map((one) => (
-              <li key={one.id} data-key={one.id} tabIndex={-1} aria-label={nameOf(one)} aria-current={one.id === now || undefined}>
-                <Pressed
-                  className="drafts-open"
-                  onPress={() => {
-                    close()
-                    if (one.id === now) return
-                    // The text for an issue opens that issue, and not a draft.
-                    isOther.current = one.lost === undefined
-                    onOpen(one.id)
-                  }}
-                >
-                  <strong>
-                    <Words>{nameOf(one)}</Words>
-                  </strong>
-                  <span>
-                    <Note draft={one} isNow={one.id === now} />
-                  </span>
-                </Pressed>
-                <IconButton
-                  icon="trash"
-                  label={`Throw this draft away: ${nameOf(one)}`}
-                  size={28}
-                  onPress={() => {
-                    throwAway({ id: one.id, name: nameOf(one) })
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
+        <>
+          <div className="drafts">
+            <Leaving
+              onGone={() => {
+                if (isOther.current) onOpened()
+                isOther.current = false
+              }}
+            />
+            <h3>Kept for later</h3>
+            {drafts.length === 0 && <p>No draft is left.</p>}
+            <ul ref={list} tabIndex={-1}>
+              {drafts.map((one) => (
+                <li key={one.id} data-key={one.id} tabIndex={-1} aria-label={nameOf(one)} aria-current={one.id === now || undefined}>
+                  <Pressed
+                    className="drafts-open"
+                    onPress={() => {
+                      close()
+                      if (one.id === now) return
+                      // The text for an issue opens that issue, and not a draft.
+                      isOther.current = one.lost === undefined
+                      onOpen(one.id)
+                    }}
+                  >
+                    <strong>
+                      <Words>{nameOf(one)}</Words>
+                    </strong>
+                    <span>
+                      <Note draft={one} isNow={one.id === now} />
+                    </span>
+                  </Pressed>
+                  <IconButton
+                    icon="trash"
+                    label={`Throw this draft away: ${nameOf(one)}`}
+                    size={28}
+                    onPress={() => {
+                      throwAway({ id: one.id, name: nameOf(one) })
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+          {allHref !== undefined && (
+            <div className="pop-foot">
+              <TextLink href={allHref} look="words">
+                {otherCount > 0 ? `All drafts (${String(drafts.length + otherCount)})` : 'All drafts'}
+              </TextLink>
+            </div>
+          )}
+        </>
       )}
     </Popup>
   )

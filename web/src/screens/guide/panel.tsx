@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { articleById, articles, type Article as Written } from '../../guide/articles.ts'
 import { chapters } from '../../guide/chapters.ts'
 import type { Here } from '../../guide/names.ts'
@@ -11,6 +11,7 @@ import { useGoesAway } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
+import { useVeilIsGone } from '../../parts/veil-is-gone.ts'
 import { counted } from '../said/said.ts'
 import { Article } from './article.tsx'
 import { findArticles, wordsOf } from './search.ts'
@@ -26,16 +27,36 @@ interface PanelProps {
 export function Panel({ guide, at, canOpen }: PanelProps) {
   const { article, from, follows, dialog } = guide
   const sign = () => document.querySelector<HTMLElement>(dialog ? '.dialog [data-guide-sign]' : 'main [data-guide-sign]')
+  const restoreNow = () => guide.restore(sign)
+  const restore = useEffectEvent(restoreNow)
+  const wasClosed = useEffectEvent(guide.wasClosed)
   // A dialog below can also go by itself, while somebody types here.
-  const isClosed = useRef(false)
-  const panel = useGoesAway<HTMLElement>(sign, () => isClosed.current)
-  const close = () => {
-    isClosed.current = true
-    guide.close()
-  }
+  const panel = useGoesAway<HTMLElement>(restoreNow, guide.wasClosed)
+  // Clicking the shade or × in WebKit can blur the guide to body before unmount; restore once
+  // the panel is gone and ScreenFrame has taken inert off the screen behind it.
+  useLayoutEffect(() => {
+    const it = panel.current
+    return () => {
+      if (!wasClosed() || !it || it.contains(document.activeElement)) return
+      const has = document.activeElement
+      if (has && has !== document.body) return
+      queueMicrotask(() => {
+        if (it.isConnected) return
+        const now = document.activeElement
+        if (!now || now === document.body) (restore() ?? document.querySelector('main'))?.focus()
+      })
+    }
+  }, [panel])
+  const close = guide.close
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [browse, setBrowse] = useState(false)
+  const [seen, setSeen] = useState(guide.turn)
+  if (seen !== guide.turn) {
+    setSeen(guide.turn)
+    setTyped('')
+    setBrowse(false)
+  }
   const searching = normalize(typed) !== ''
   const back = from?.title ?? 'This screen'
   const focusTitle = useRef(false)
@@ -49,8 +70,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
     focusTitle.current = true
     setTyped('')
     setBrowse(false)
-    if (id && id !== from?.id) guide.open(id)
-    else guide.back()
+    guide.open(id)
   }
   const all = () => {
     focusTitle.current = true
@@ -65,10 +85,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
   const view = searching ? 'search' : browse ? 'all' : article?.id
   return (
     <>
-      {!dialog && <div className="guide-shade" aria-hidden="true" data-takes-press onClick={() => {
-        sign()?.focus()
-        close()
-      }} />}
+      {!dialog && <div className="guide-shade" aria-hidden="true" data-takes-press onClick={close} />}
       <aside
         ref={panel}
         className="guide"
@@ -81,6 +98,10 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
           close()
         }}
       >
+        {guide.takesFocus && <TakesFocus inDialog={dialog} onFree={() => {
+          panel.current?.querySelector('h2')?.focus()
+          guide.tookFocus()
+        }} />}
         <div className="guide-top">
           <Field
             type="search"
@@ -220,4 +241,15 @@ function ArticleList({ list, choose, related = false }: { list: Written[]; choos
       ))}
     </ul>
   )
+}
+
+/** The command menu and the list of shortcuts hold the focus until they have left the page.
+    A dialog that the guide is read beside stays. */
+function TakesFocus({ inDialog, onFree }: { inDialog: boolean; onFree: () => void }) {
+  const isFree = useVeilIsGone(inDialog ? 1 : 0)
+  const free = useEffectEvent(onFree)
+  useEffect(() => {
+    if (isFree) free()
+  }, [isFree])
+  return null
 }

@@ -13,6 +13,7 @@ import { GuideArticles } from './guide.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
 import { Issues } from './issues.tsx'
+import { LeadScreens } from './lead.tsx'
 import { Lines } from './lines.tsx'
 import { MapPage } from './map.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
@@ -24,10 +25,15 @@ import { PrefsScreens } from './prefs.tsx'
 import { Presses } from './presses.tsx'
 import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
+import { RoomsGallery } from './rooms.tsx'
 import { Shared } from './shared.tsx'
 import { TablePage } from './table.tsx'
+import { teamSteps } from './team-steps.tsx'
+import { triageScreens } from './triage.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
 import { WalkGallery } from './walk.tsx'
+import { ThereGallery } from './who-is-there.tsx'
+import { Yours } from './yours.tsx'
 
 /** Everything that the gallery can show alone, by its name: `gallery.html?only=crew`. This is the
     one list of them. Whoever adds a page adds its name here. */
@@ -39,9 +45,12 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
+  rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
+  there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },
   docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
   folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
+  lead: { about: 'A project’s orchestrator: talking with it, its plan and its goals', show: () => <LeadScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },
   usage: { about: 'Usage and stats, and the files of an issue', show: () => <UsageAndFiles /> },
   planning: { about: 'A project’s overview, a cycle and the roadmap', show: () => <Planning /> },
@@ -50,7 +59,10 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
   waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
+  ...Object.fromEntries(Object.entries(triageScreens).map(([name, show]) => [name, { about: 'Triage: what waits for a yes', show: () => <OneScreen name={name} show={show} /> }])),
+  ...Object.fromEntries(Object.entries(teamSteps).map(([name, show]) => [name, { about: 'Settings of a team: rules, templates and forms', show: () => <OneScreen name={name} show={show} /> }])),
   phone: { about: 'The phone’s pages, each in a frame as big as an iPhone', show: () => <PhoneScreens /> },
+  yours: { about: 'Snoozing, reactions, favorites, own fields, looks, and the small window', show: () => <Yours /> },
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },

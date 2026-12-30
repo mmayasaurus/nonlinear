@@ -529,8 +529,8 @@ fn whoever_asks_from_an_old_number_gets_everything_since() {
             for number in 1..=500 {
                 tx.conn.execute(
                     "INSERT INTO issues(team_id, number, title, status_id, board_order, created_by,
-                         created_at, updated_at)
-                     VALUES(1, ?1, 'An issue', 3, 0, 'owner', 0, 0)",
+                         created_at, updated_at, status_since)
+                     VALUES(1, ?1, 'An issue', 3, 0, 'owner', 0, 0, 0)",
                     [number],
                 )?;
                 let issue = tx.conn.last_insert_rowid();
@@ -1285,32 +1285,31 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         "You are asked about new folders",
         "You aren't asked about new folders",
     );
-    says(
-        &|| b.store.ask_about_folders(&owner(), true).unwrap(),
-        &[("owner", "folders.ask", off, on)],
-    );
+    for (turned, before, after) in [(false, on, off), (true, off, on)] {
+        says(
+            &|| b.store.ask_about_folders(&owner(), turned).unwrap(),
+            &[("owner", "folders.ask", before, after)],
+        );
+    }
     let asked = b
         .store
         .name_in_folder("agent-b", Path::new("/work"), None, false, &nobody);
     assert_eq!(asked.unwrap(), NameCounts::Asked);
-    let folder = b.store.name_folders().unwrap().folders.remove(0).id;
+    let folder = || b.store.name_folders().unwrap().folders.remove(0);
     for (counts, before, after) in [
         (true, "", "agent-b in /work: yes"),
         (false, "agent-b in /work: yes", "agent-b in /work: no"),
     ] {
+        let its = folder();
         says(
             &|| {
                 b.store
-                    .answer_name_folder(&owner(), folder, counts)
+                    .answer_name_folder(&owner(), its.id, counts, its.answered_at)
                     .unwrap()
             },
             &[("owner", "folder.name", before, after)],
         );
     }
-    says(
-        &|| b.store.ask_about_folders(&owner(), false).unwrap(),
-        &[("owner", "folders.ask", on, off)],
-    );
     // Other windows need to hear about drafts, but they leave no line in the history.
     for value in [json!({ "from": "", "text": "A secret plan" }), json!(null)] {
         says(

@@ -622,7 +622,7 @@ export class World {
       project: row.project, parent: row.parent, claim: row.claim, needs_owner: false, blocked_by: [], attachments: [],
       proof_level: this.data.levels.get(row.id) ?? 'checks', own_proof_level: this.data.levels.get(row.id) ?? null, owner_accepts: false, waiting_check_by: null, outside: row.outside, handoffs: [], asks: [],
       who_checks: { who: 'other_kind', from: 'team', set_for: `the team ${row.team}` },
-      waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at,
+      waiting: false, branch_name: '', created_by: 'owner', created_at: row.created_at, updated_at: row.updated_at, status_since: row.status_since,
       area: row.area, status: status?.name ?? '', status_kind: status?.kind ?? '', labels: [], owners: [],
       done_means: this.data.lines.get(row.id) ?? [], touches: this.data.files.get(row.id) ?? [],
       comments: this.data.comments.filter(({ issue }) => issue === id).map(({ id: number, body }) => ({

@@ -1,7 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Lead } from '../../parts/button.tsx'
+import { FieldAsk } from '../../parts/field-ask.tsx'
+import { Field } from '../../parts/field.tsx'
+import { readNumber, TOO_MANY_DIGITS } from '../../parts/number.ts'
+import { counted as amount } from '../said/said.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, SubMenu } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
@@ -17,23 +21,101 @@ export interface FilterProps {
   today: string
   /** Where the issues of several projects are together. */
   showsProject?: boolean | undefined
+  /** Whether issues can be put away here. Then what is snoozed is a filter too. */
+  canSnooze?: boolean | undefined
+}
+
+/** What the filter for snoozed issues can be. The first is the usual one. */
+const snoozed = [
+  { id: 'hide', name: 'Out of sight', says: '' },
+  { id: 'show', name: 'With the others', says: 'what is snoozed, too' },
+  { id: 'only', name: 'Only what is snoozed', says: 'only what is snoozed' },
+] as const
+
+/** Its lines. One is always chosen. */
+function SnoozedLines({ view, onView }: Pick<FilterProps, 'view' | 'onView'>) {
+  return (
+    <MenuSection
+      label="Snoozed"
+      value={view.snoozed ?? 'hide'}
+      onChange={(now) => {
+        onView({ ...view, snoozed: now })
+      }}
+    >
+      {snoozed.map(({ id, name }) => (
+        <MenuItem key={id} id={id}>{name}</MenuItem>
+      ))}
+    </MenuSection>
+  )
+}
+
+function useDays(view: View, onView: FilterProps['onView']) {
+  const anchor = useRef<HTMLButtonElement>(null)
+  const [typed, setTyped] = useState<string | null>(null)
+  const days = conditionBy(view.filter, 'in_status').any[0]
+  const read = readNumber(typed ?? '')
+  const count = 'value' in read && Number.isSafeInteger(read.value) && read.value >= 0 ? read.value : null
+  const tooMany = 'wrong' in read ? read.wrong === TOO_MANY_DIGITS : read.value > Number.MAX_SAFE_INTEGER
+  const error = tooMany ? TOO_MANY_DIGITS : 'Write a whole number from 0 on.'
+  const apply = () => {
+    if (count === null) return
+    onView({ ...view, filter: withCondition(view.filter, { by: 'in_status', is: true, any: [count] }) })
+    setTyped(null)
+  }
+  return {
+    anchor,
+    open: () => { setTyped(String(days ?? '')) },
+    question: (
+      <FieldAsk
+        title="In this status for more than how many days?"
+        anchor={anchor}
+        returnTo={() => anchor.current}
+        isOpen={typed !== null}
+        onOpenChange={(open) => { if (!open) setTyped(null) }}
+        width={300}
+        answers={(close) => (
+          <>
+            <Button look="primary" isDisabled={count === null} onPress={apply}>Apply filter</Button>
+            <Button look="quiet" onPress={close}>Cancel</Button>
+          </>
+        )}
+      >
+        <div onKeyDown={(event) => {
+          if (event.key !== 'Enter') return
+          event.preventDefault()
+          apply()
+        }}>
+          <Field label="Days" look="medium" autoFocus inputMode="numeric" value={typed ?? ''} onChange={setTyped}
+            error={typed && count === null ? error : undefined} />
+        </div>
+      </FieldAsk>
+    ),
+  }
 }
 
 /** The button "Filter" with its menu: one line for each kind, and behind it what it can be. */
-export function FilterMenu({ view, onView, rows, known, today, showsProject = false }: FilterProps) {
+export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const { anchor, open, question } = useDays(view, onView)
   const kinds = filterKinds.filter((by) => by !== 'project' || showsProject)
   return (
-    <Menu
-      label="Filter"
-      width={208}
-      search="Filter by"
-      isOpen={isOpen}
-      onOpenChange={setIsOpen}
-      button={<Button look="quiet" size="snug" icon="filter">Filter</Button>}
-    >
-      {isOpen && kinds.map((by) => <OneKind key={by} by={by} {...{ view, onView, rows, known, today }} />)}
-    </Menu>
+    <>
+      <Menu
+        label="Filter"
+        width={208}
+        search="Filter by"
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        button={<Button ref={anchor} look="quiet" size="snug" icon="filter">Filter</Button>}
+      >
+        {isOpen && kinds.map((by) => <OneKind key={by} by={by} {...{ view, onView, rows, known, today }} />)}
+        {isOpen && <MenuItem icon="away" onAction={open}>{filters.in_status.name}</MenuItem>}
+        {isOpen && canSnooze && (
+          <SubMenu label="Snoozed" icon="moon"><SnoozedLines view={view} onView={onView} /></SubMenu>
+        )}
+      </Menu>
+      {question}
+    </>
   )
 }
 
@@ -96,16 +178,41 @@ export function FilterBar({ found, of, ...props }: FilterProps & {
 }) {
   const { view, onView } = props
   const on = view.filter.filter(({ any }) => any.length > 0)
-  if (on.length === 0) return null
+  const away = props.canSnooze ? snoozed.find(({ id }) => id === view.snoozed && id !== 'hide') : undefined
+  if (on.length === 0 && !away) return null
   return (
     <div className="issue-filters" role="group" aria-label="Filters">
-      {on.map(({ by }) => (
-        <OneCondition key={by} by={by} {...props} />
-      ))}
+      {away && (
+        <span className="issue-condition">
+          <Menu
+            label="Snoozed"
+            side="bottom start"
+            button={
+              <Button look="plain" size="small" icon={<Lead icon="moon" size={15} />}>
+                <span className="issue-condition-words"><span className="issue-condition-kind">Show</span> {away.says}</span>
+              </Button>
+            }
+          >
+            <SnoozedLines view={view} onView={onView} />
+          </Menu>
+          <IconButton
+            icon="close"
+            label="Take off the filter for what is snoozed"
+            size={26}
+            iconSize={13}
+            onPress={() => {
+              onView({ ...view, snoozed: 'hide' })
+            }}
+          />
+        </span>
+      )}
+      {on.map(({ by, any }) => by === 'in_status' ? (
+        <DaysCondition key={by} view={view} onView={onView} days={Number(any[0])} />
+      ) : <OneCondition key={by} by={by} {...props} />)}
       <Button
         look="text"
         onPress={() => {
-          onView({ ...view, filter: [] })
+          onView({ ...view, filter: [], ...(away && { snoozed: 'hide' as const }) })
         }}
       >
         Show all
@@ -114,6 +221,20 @@ export function FilterBar({ found, of, ...props }: FilterProps & {
         {found} of {issues(of)}
       </span>
     </div>
+  )
+}
+
+function DaysCondition({ view, onView, days }: Pick<FilterProps, 'view' | 'onView'> & { days: number }) {
+  const { anchor, open, question } = useDays(view, onView)
+  return (
+    <span className="issue-condition">
+      <Button ref={anchor} look="plain" size="small" icon={<Lead icon="away" size={15} />} onPress={open}>
+        <span className="issue-condition-words">In this status for more than {amount(days, 'day')}</span>
+      </Button>
+      {question}
+      <IconButton icon="close" label="Take off the filter for time in this status" size={26} iconSize={13}
+        onPress={() => { onView({ ...view, filter: view.filter.filter(({ by }) => by !== 'in_status') }) }} />
+    </span>
   )
 }
 

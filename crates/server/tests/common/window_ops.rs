@@ -117,6 +117,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             title: word.into(),
             parent: Some("TST-1".into()),
         },
+        WindowOp::InStatuses { id: "TST-1".into() },
         WindowOp::TimeSpent { id: "TST-1".into() },
         WindowOp::AsText { id: "TST-1".into() },
         WindowOp::Brain {
@@ -176,6 +177,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::AnswerNameFolder {
             id: 1,
             counts: true,
+            seen: None,
         },
         WindowOp::AskAboutFolders { on: false },
         WindowOp::Chats(ChatOp::Models),

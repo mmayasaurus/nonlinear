@@ -5,6 +5,8 @@ import type { CommentView } from '../../wire/CommentView.ts'
 import type { Handoff } from '../../wire/Handoff.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { PairView } from '../rooms/made-of.ts'
+import { roomKey } from '../rooms/words.ts'
 import { knownInWords, whoDid } from '../history/past.ts'
 
 /** One thing under "Activity". */
@@ -13,6 +15,7 @@ export type Happened = { key: string; at: number; by: string } & (
   | { is: 'comment'; comment: CommentView; title: string | null }
   | { is: 'ask'; ask: AskView }
   | { is: 'handoff'; handoff: Handoff; title: string }
+  | { is: 'talk'; talk: PairView }
 )
 
 /** What happened on one day, the oldest day first. */
@@ -35,10 +38,12 @@ const showsItself = new Set(['comment.add', 'ask.new', 'ask.answer', 'ask.report
 const booksOnly = new Set(['ask.told', 'ask.over', 'claim.told', 'issue.order'])
 
 /** Everything that happened to an issue, in one line of time, the newest last. What stands in
-    `history` and also shows itself comes once. */
+    `history` and also shows itself comes once. The talks of two agents about it stand where the
+    last word of each was said. */
 export function whatHappened(
   { comments, asks, handoffs }: Pick<IssueView, 'comments' | 'asks' | 'handoffs'>,
   history: readonly HistoryLine[],
+  talks: readonly PairView[] = [],
 ): OneDay[] {
   // An imported line or an undo can share a time with a comment without being its verdict.
   const checks = new Map(history.filter(({ what, imported }) => !imported && (what === 'check.pass' || what === 'check.fail')).map((line) => [line.at, line]))
@@ -77,6 +82,10 @@ export function whatHappened(
         ? `${whoseBegins(handoff.by)} claim ended. This is what it had said last`
         : `${called(handoff.by)} let it go, and left a handoff`,
     })),
+    ...talks.flatMap((talk): Happened[] => {
+      const last = talk.said.at(-1)
+      return last ? [{ is: 'talk', key: `talk ${roomKey(talk.room)}`, at: last.at, by: talk.between[0], talk }] : []
+    }),
     ...history.flatMap((line): Happened[] => {
       const { what, at, by, event, outside } = line
       if (showsItself.has(what) || booksOnly.has(what)) return []
@@ -123,7 +132,7 @@ const fields: Record<string, string> = {
   'issue.status': 'status',
   'issue.due_on': 'due date',
 }
-const levels: Record<string, string> = { checks: 'the checks', agent: 'another agent', owner: 'you' }
+const levels: Record<string, string> = { checks: 'checks', agent: 'another agent', owner: 'you' }
 
 /** One change as a sentence that begins with who did it. */
 export function sentence(line: HistoryLine): string {

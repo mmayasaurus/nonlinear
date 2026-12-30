@@ -1,0 +1,57 @@
+/* What somebody else called a folder or an agent, on lines of its own. */
+@layer screens {
+  .folder-path {
+    display: block;
+    font-family: var(--font-code);
+    font-size: 13px;
+    /* Two signs never become another one, as in `code`. */
+    font-variant-ligatures: none;
+    line-height: 1.5;
+    text-align: left;
+    user-select: text;
+
+    /* Each folder of it is one piece: it goes into the next line as a whole, and its letters
+       can't change places with those of its neighbors. */
+    > span {
+      display: inline-block;
+      max-width: 100%;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .folder-facts {
+    max-width: 640px;
+    padding: 13px 18px 15px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--well);
+    --ko: var(--well);
+
+    > div + div {
+      margin-top: 10px;
+    }
+    dt {
+      color: var(--mut);
+      font-size: 13px;
+    }
+    dd {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    @container screen (max-width: 860px) {
+      padding: 7px 14px 9px;
+
+      > div + div {
+        margin-top: 4px;
+      }
+    }
+  }
+  .folder-facts-name {
+    font-family: var(--font-head);
+    font-size: 15px;
+    font-weight: 700;
+    user-select: text;
+  }
+}

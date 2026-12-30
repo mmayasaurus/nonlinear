@@ -182,6 +182,9 @@ pub(crate) async fn answer(
         WindowOp::ReadList { team, text } => {
             at_the_store(app, move |app| value(app.store.read_list(&team, &text))).await
         }
+        WindowOp::InStatuses { id } => {
+            at_the_store(app, move |app| value(app.store.in_statuses(&id))).await
+        }
         WindowOp::TimeSpent { id } => {
             at_the_store(app, move |app| value(app.store.spent(&id))).await
         }
@@ -299,9 +302,9 @@ pub(crate) async fn answer(
         WindowOp::AskAboutFolders { on } => {
             at_the_store(app, move |app| value(app.store.ask_about_folders(&ctx, on))).await
         }
-        WindowOp::AnswerNameFolder { id, counts } => {
+        WindowOp::AnswerNameFolder { id, counts, seen } => {
             at_the_store(app, move |app| {
-                value(app.store.answer_name_folder(&ctx, id, counts))
+                value(app.store.answer_name_folder(&ctx, id, counts, seen))
             })
             .await
         }

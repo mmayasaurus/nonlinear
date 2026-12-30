@@ -899,6 +899,8 @@ What the window does for a screen, and what the screen does itself:
   names and searchable words beside the pages (`settings-search.ts`), put `data-setting` on
   any control whose label can change, and mark a page that loads late with `aria-busy="true"`
   (or `isLoading` on `CrewScreen`) until its content or an error is shown.
+  Who is on shift goes by the clock alone. The left list asks for the crew each minute, for
+  itself and for the page beside it.
 - Addresses come from `addressOf('/issue/:issue', { issue: id })`.
 - **A choice that belongs to the address:** `useChoice('view', 'board', ['board', 'list'])` from
   `./shell/router.tsx`. Only that file knows the router: `check` refuses it anywhere else.
@@ -1198,7 +1200,10 @@ When you build a screen:
   button that turns into another one loses the focus too: keep one button and change its
   words.
 - **The head of a screen** is `PageHead`, with its pages as `tabs` (except settings screens, whose
-  pages stand in the left list). A page of settings is
+  pages stand in the left list). A page of settings that another one leads to, such as "Names in
+  folders", names that one in `behindPage` beside its words. It has no line in the left list then:
+  the line of the other page is marked while it is open, the search finds it, and `behind` is the
+  way back. A page of settings is
   `Settings` with a `SettingsLine` for each thing. Whatever leads to the page that is open
   says so with `current` on `Leads`. A title in a row, a line or a card goes into `Title`,
   which ends it after two lines, or as many as it is told. `flagWords` says "Blocked by
@@ -1271,6 +1276,9 @@ When you build a screen:
   WebKit takes long for some words of 500 letters, and a board has many titles. `check`
   refuses `{title}` and `{issue.title}` anywhere else but in `Title`. It can't see a title
   that has another name, or that is a part of a longer text.
+  Where the owner decides by such a text, as by the name in the file of a folder, it goes into
+  `AsNamed` or `FolderPath` from `web/src/screens/said/folder-name.tsx`: on a line of its own,
+  never in a sentence of ours. Signs that nobody sees, or that turn writing around, are "�" there.
 - **A part puts what it is given to show into `AnyWords`,** from
   `web/src/parts/any-words.tsx`: only text goes into `Words` there, and anything else stays
   as it is. So whoever hands a part more than text, such as a name in bold, puts `Words`

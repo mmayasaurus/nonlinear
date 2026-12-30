@@ -4,6 +4,7 @@ import { StoreProvider } from '../../store/hooks.tsx'
 import { Listed, row } from '../../store/listed.ts'
 import { Store } from '../../store/store.ts'
 import type { AskView } from '../../wire/AskView.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import { Around, type AroundAScreen } from '../shell/around.ts'
 import { WaitingOnYou } from './live.tsx'
 import type { WaitingProps } from './waiting.tsx'
@@ -102,4 +103,60 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
     hasProject: false,
     href: '/issue/TST-1',
   })
+})
+
+test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, big or mismatched versions, and revokes object URLs', async () => {
+  const waiting = { ...row('TST-2'), status: 13, status_kind: 'needs_check', flags: ['needs_your_check' as const] }
+  const photo = { id: 10, name: 'screen.png', version: 2, newest: 2, outside: false }
+  const svg = { id: 11, name: 'diagram.svg', version: 1, newest: 1, outside: false }
+  const big = { id: 12, name: 'huge.png', version: 1, newest: 1, outside: false }
+  const stale = { id: 13, name: 'old.png', version: 1, newest: 2, outside: false }
+  const check: IssueView = {
+    status_outside: false, project_outside: false, labels_outside: [], creator_is_person: true,
+    id: 'TST-2', team: 'TST', title: 'Show thumbnails', description: '', status: 'Needs a check', status_kind: 'needs_check',
+    stuck: null, stuck_at: null, stuck_by: null, priority: 2, estimate: null, type: null, area: null, project: 1, parent: null,
+    labels: [], owners: [], blocked_by: [], needs_owner: false, touches: [], due_on: null, claim: null,
+    own_proof_level: null, proof_level: 'owner', owner_accepts: true,
+    who_checks: { who: 'owner', from: 'team', set_for: 'the team TST' }, waiting_check_by: null,
+    outside: false, waiting: true, created_by: 'owner', created_at: 1, status_since: 1, updated_at: 2, finished_at: null, branch_name: 'tst-2',
+    done_means: [
+      { id: 1, text: 'Picture works', met_at: 2, by: 'agent-a', proof: null, attachment: photo, gone_file: null },
+      { id: 2, text: 'SVG stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: svg, gone_file: null },
+      { id: 3, text: 'Big stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: big, gone_file: null },
+      { id: 4, text: 'Missing version stays icon', met_at: 2, by: 'agent-a', proof: null, attachment: stale, gone_file: null },
+    ],
+    attachments: [
+      { id: 10, name: 'screen.png', outside: false, versions: [{ version: 2, sha: 'sha-png-2', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
+      { id: 11, name: 'diagram.svg', outside: false, versions: [{ version: 1, sha: 'sha-svg-1', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
+      { id: 12, name: 'huge.png', outside: false, versions: [{ version: 1, sha: 'sha-huge-1', size: 20 * 1024 * 1024 + 1, author: 'agent-a', author_is_person: false, at: 2 }] },
+      { id: 13, name: 'old.png', outside: false, versions: [{ version: 2, sha: 'sha-old-2', size: 12, author: 'agent-a', author_is_person: false, at: 2 }] },
+    ],
+    comments: [], asks: [], handoffs: [], links: [], pulls: [],
+  }
+  const server = new Listed([waiting])
+  server.answers['ask_list'] = () => []
+  server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
+  server.answers['view'] = () => check
+  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+  stores.push(store)
+  const fetchFile = vi.spyOn(store, 'fetchFile').mockResolvedValue({ blob: new Blob(['png']), size: 3, isWhole: true })
+  const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test-png')
+  const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  try {
+    store.start()
+    await until('the store', () => store.standing().is === 'here')
+    draw(store)
+    await until('check loaded', () => {
+      draw(store)
+      return (state.props?.checks.length ?? 0) === 1
+    })
+    await until('thumbnail fetched', () => createUrl.mock.calls.length === 1)
+    expect(fetchFile).toHaveBeenCalledTimes(1)
+    expect(fetchFile).toHaveBeenCalledWith('sha-png-2', expect.objectContaining({ until: expect.any(AbortSignal) as unknown }))
+    for (const end of cleanups.splice(0)) end()
+    expect(revokeUrl).toHaveBeenCalledWith('blob:test-png')
+  } finally {
+    createUrl.mockRestore()
+    revokeUrl.mockRestore()
+  }
 })

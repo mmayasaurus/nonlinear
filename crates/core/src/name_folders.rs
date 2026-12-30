@@ -1,7 +1,7 @@
 //! Names that stand in the file `.fleet-agent` of a folder. Such a file can come along with
 //! somebody else's repository, and whoever started there would be signed on under that name. So
-//! the owner is asked, once for each folder and name, and what they say is kept here. They have
-//! to turn that on.
+//! the owner is asked, once for each folder and name, and what they say is kept here. They can
+//! turn that off.
 //!
 //! This is no wall against an agent. Every program of the owner can do what `non` does. It is
 //! there so that a file alone never says who somebody is.
@@ -31,7 +31,7 @@ use crate::{
     Actor, CoreError, Ctx, InboxKind, Ms, NameCounts, NameFolder, NameFolders, Spot, Store, Tx,
 };
 
-/// The setting that says whether the owner is asked. Off until they turn it on.
+/// The setting that says whether the owner is asked. On until they turn it off.
 const ASKING: &str = "ask_about_folders";
 
 /// How many of these questions can be open at once. Whoever fills a disk with such folders
@@ -162,25 +162,45 @@ impl Store {
     }
 
     /// Says whether the name in the file of a folder counts, by the number of the row. Owner
-    /// only. It goes for whoever starts from now on.
-    pub fn answer_name_folder(&self, ctx: &Ctx, id: i64, counts: bool) -> Result<(), CoreError> {
+    /// only. It goes for whoever starts from now on. `seen` is the `answered_at` that they saw
+    /// when they answered. Without it they saw no answer.
+    pub fn answer_name_folder(
+        &self,
+        ctx: &Ctx,
+        id: i64,
+        counts: bool,
+        seen: Option<Ms>,
+    ) -> Result<(), CoreError> {
         owner(ctx)?;
-        self.write(ctx, "answer_name_folder", &(id, counts), |tx| {
+        self.write(ctx, "answer_name_folder", &(id, counts, seen), |tx| {
             let row = rows(tx.conn, "f.id = ?1", [id])?.pop();
             let row = row
                 .ok_or_else(|| CoreError::NotFound("There's no such folder in the list.".into()))?;
             if row.counts == Some(counts) {
                 return Ok(());
             }
+            // They answered before they saw this one: it waited in a window that had lost its
+            // connection, or two windows were at it at once.
+            if let (Some(counts), Some(answered_at)) = (row.counts, row.answered_at)
+                && seen != Some(answered_at)
+            {
+                return Err(CoreError::AnsweredSince {
+                    folder: id,
+                    counts,
+                    answered_at,
+                });
+            }
             tx.conn.execute(
                 "UPDATE name_folders SET counts = ?1 WHERE id = ?2",
                 params![counts, id],
             )?;
+            let at = change_time(tx, row.ask)?;
             // Nobody has to be told: whoever waits asks again at its next step.
             tx.conn.execute(
-                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2
+                "UPDATE asks SET answer = ?1, answered_at = ?2, closed_at = ?2, told_at = ?2,
+                     closed_itself = 0
                  WHERE id = ?3",
-                params![if counts { YES } else { NO }, tx.now, row.ask],
+                params![if counts { YES } else { NO }, at, row.ask],
             )?;
             inbox::question_is_over(tx, row.ask)?;
             let side = |counts: Option<bool>| {
@@ -277,7 +297,7 @@ fn whole_path(path: &Path) -> Result<&str, CoreError> {
 fn is_asking(conn: &Connection) -> Result<bool, CoreError> {
     let sql = "SELECT value FROM settings WHERE key = ?1";
     let value: Option<String> = conn.query_row(sql, [ASKING], |r| r.get(0)).optional()?;
-    Ok(value.as_deref() == Some("true"))
+    Ok(value.as_deref() != Some("false"))
 }
 
 fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError> {
@@ -344,9 +364,12 @@ fn look_up(conn: &Connection, asked: &Asked, now: Ms) -> Result<Known, CoreError
     }
 }
 
-/// Whether the run that asks was ever on shift as this crew member.
+/// Whether the run that asks was ever on shift as this crew member. A single command that was
+/// given the name is no shift, as in `is_on_shift_at`, unless it took an issue.
 fn was_on_shift_in(conn: &Connection, crew: i64, spot: &Spot) -> Result<bool, CoreError> {
-    let sql = "SELECT EXISTS(SELECT 1 FROM sessions WHERE crew_id = ?1 AND external_id = ?2)";
+    let sql = "SELECT EXISTS(SELECT 1 FROM sessions WHERE crew_id = ?1 AND external_id = ?2
+                   AND (NOT by_itself OR EXISTS(
+                       SELECT 1 FROM claims WHERE session_id = sessions.id)))";
     Ok(conn.query_row(sql, params![crew, spot.run], |r| r.get(0))?)
 }
 
@@ -375,6 +398,13 @@ fn ask(tx: &Tx, asked: &Asked, name: &str) -> Result<(), CoreError> {
     is_asked(tx, ask, &text)
 }
 
+/// The time of a change of this question made now. Always later than how it ended before, even
+/// within a millisecond or if the clock was set back, so that a page can tell the two apart.
+fn change_time(tx: &Tx, ask: i64) -> Result<Ms, CoreError> {
+    let sql = "SELECT max(?1, asked_at, coalesce(answered_at, 0) + 1) FROM asks WHERE id = ?2";
+    Ok(tx.conn.query_row(sql, [tx.now, ask], |r| r.get(0))?)
+}
+
 /// Asks once more what closed without an answer.
 fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
     let (ask, text): (i64, String) = tx.conn.query_row(
@@ -385,8 +415,8 @@ fn ask_again(tx: &Tx, id: i64) -> Result<(), CoreError> {
     )?;
     tx.conn.execute(
         "UPDATE asks SET answer = NULL, answered_at = NULL, closed_at = NULL, told_at = NULL,
-             asked_at = ?1 WHERE id = ?2",
-        [tx.now, ask],
+             asked_at = ?1, closed_itself = 0 WHERE id = ?2",
+        [change_time(tx, ask)?, ask],
     )?;
     is_asked(tx, ask, &text)
 }
@@ -395,7 +425,7 @@ fn is_asked(tx: &Tx, ask: i64, text: &str) -> Result<(), CoreError> {
     let after = json!({ "ask": ask, "question": text });
     tx.event("ask.new", None, Value::Null, after)?;
     // Somebody waits in that folder, and no agent is known yet who asks.
-    inbox::tell_anyway(tx, InboxKind::Asked, About::notice(ask))
+    inbox::tell_anyway(tx, InboxKind::NewFolder, About::notice(ask))
 }
 
 /// The rows that fit a condition, the one that was asked about last at the top.

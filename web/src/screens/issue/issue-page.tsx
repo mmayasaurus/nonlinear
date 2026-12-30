@@ -17,7 +17,9 @@ import { DropFiles, mayAttach } from '../files/drop.tsx'
 import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { TrashQuestion } from '../issues/trash-question.tsx'
+import { Beside } from '../plan/beside.tsx'
 import { finished } from '../waiting/sort.ts'
+import { useIssueSnooze } from '../yours/issue-snooze.tsx'
 import { Activity } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
@@ -45,9 +47,9 @@ export function IssuePage(props: IssuePageProps) {
 
 function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
-  const { crew, owner, uploads, planning } = props
+  const { crew, owner, talks, uploads, planning } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
-  const days = useMemo(() => whatHappened(issue, history), [issue, history])
+  const days = useMemo(() => whatHappened(issue, history, talks), [issue, history, talks])
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
@@ -75,6 +77,7 @@ function OneIssue(props: IssuePageProps) {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn }, nothing)
   }
 
+  const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
@@ -102,23 +105,28 @@ function OneIssue(props: IssuePageProps) {
                   <Words>{issue.title}</Words>
                 </span>
               )}
-              <span ref={more} className="issue-head-more">
-                <IssueMenu
-                  id={issue.id}
-                  history={to.history}
-                  isFlagged={isFlagged}
-                  onFlag={flag}
-                  off={off}
-                  onMoveTeam={props.onMoveTeam}
-                  onCopyMarkdown={props.onCopyMarkdown}
-                  onCopyBranch={props.onCopyBranch}
-                  asksTrash={issue.claim !== null}
-                  onTrash={() => {
-                    // Whoever has it loses it by that, so that is asked, as in the list.
-                    if (issue.claim) setTrashAsked(true)
-                    else props.onTrash()
-                  }}
-                />
+              <span className="issue-head-more">
+                {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
+                <AllOff value={undefined}>{props.ask}</AllOff>
+                <span ref={more} className="issue-head-menu">
+                  <IssueMenu
+                    id={issue.id}
+                    history={to.history}
+                    isFlagged={isFlagged}
+                    onFlag={flag}
+                    onSnooze={snooze.open}
+                    off={off}
+                    onMoveTeam={props.onMoveTeam}
+                    onCopyMarkdown={props.onCopyMarkdown}
+                    onCopyBranch={props.onCopyBranch}
+                    asksTrash={issue.claim !== null}
+                    onTrash={() => {
+                      // Whoever has it loses it by that, so that is asked, as in the list.
+                      if (issue.claim) setTrashAsked(true)
+                      else props.onTrash()
+                    }}
+                  />
+                </span>
               </span>
               <TrashQuestion
                 {...{ rows, known, off }}
@@ -132,114 +140,121 @@ function OneIssue(props: IssuePageProps) {
               />
             </header>
             <SavingNote place="trash" writing={writing} />
-            <div className="issue-both">
-              <div className="issue-main">
-                <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
-                  <div className="issue-top" ref={top}>
-                    <BelongsTo issue={issue} statuses={choices.statuses} to={to} writing={writing} onUntie={props.onUntie} />
-                    <TitleInPlace
-                      title={issue.title}
+            <Beside panel={props.panel && <AllOff value={undefined}>{props.panel}</AllOff>}>
+              <div className="issue-both">
+                <div className="issue-main">
+                  <article ref={page} className="issue-page" data-place="issue" aria-label={issue.id}>
+                    <div className="issue-top" ref={top}>
+                      <BelongsTo issue={issue} statuses={choices.statuses} to={to} writing={writing} onUntie={props.onUntie} />
+                      <TitleInPlace
+                        title={issue.title}
+                        outside={issue.outside}
+                        writing={writing}
+                        onSave={(from, now, then) => {
+                          onEdit({ field: 'title', from, to: now }, then)
+                        }}
+                      />
+                      {waitsForYou && <OnlyYou issue={issue} />}
+                    </div>
+                    {planning?.top}
+                    {open.map((ask) => (
+                      <Question
+                        key={ask.id}
+                        ask={ask}
+                        face={<Face of={ask.crew ?? 'system'} people={people} size={32} />}
+                        kept={issue.project === null ? 'team' : 'project'}
+                        // What is written after an answer was sent is no part of that answer.
+                        writing={{ ...writing, putAway: writing.takeOut }}
+                        sending={sendingOf(writing, answerDraft(ask.id))}
+                        onItsWay={answerOnItsWay(writing.unsaved, ask.id)}
+                        beside
+                        off={off}
+                        onAnswer={(answer, then) => {
+                          props.onAnswer(ask.id, answer, then)
+                        }}
+                      />
+                    ))}
+                    <Why
+                      issue={issue}
+                      flags={flags}
+                      history={history}
+                      writing={writing}
+                      onNotStuck={props.onNotStuck}
+                      onUnflag={() => {
+                        flag(false)
+                      }}
+                    />
+                    {snooze.bar}
+                    <TextInPlace
+                      place="description"
+                      label="Description"
+                      text={issue.description}
                       outside={issue.outside}
                       writing={writing}
+                      none="Say what it is about"
+                      foot={<Attach onAttach={attach} />}
                       onSave={(from, now, then) => {
-                        onEdit({ field: 'title', from, to: now }, then)
+                        onEdit({ field: 'description', from, to: now }, then)
                       }}
                     />
-                    {waitsForYou && <OnlyYou issue={issue} />}
-                  </div>
-                  {planning?.top}
-                  {open.map((ask) => (
-                    <Question
-                      key={ask.id}
-                      ask={ask}
-                      face={<Face of={ask.crew ?? 'system'} people={people} size={32} />}
-                      kept={issue.project === null ? 'team' : 'project'}
-                      // What is written after an answer was sent is no part of that answer.
-                      writing={{ ...writing, putAway: writing.takeOut }}
-                      sending={sendingOf(writing, answerDraft(ask.id))}
-                      onItsWay={answerOnItsWay(writing.unsaved, ask.id)}
-                      beside
-                      off={off}
-                      onAnswer={(answer, then) => {
-                        props.onAnswer(ask.id, answer, then)
-                      }}
-                    />
-                  ))}
-                  <Why
-                    issue={issue}
-                    flags={flags}
-                    history={history}
-                    writing={writing}
-                    onNotStuck={props.onNotStuck}
-                    onUnflag={() => {
-                      flag(false)
-                    }}
-                  />
-                  <TextInPlace
-                    place="description"
-                    label="Description"
-                    text={issue.description}
-                    outside={issue.outside}
-                    writing={writing}
-                    none="Say what it is about"
-                    foot={<Attach onAttach={attach} />}
-                    onSave={(from, now, then) => {
-                      onEdit({ field: 'description', from, to: now }, then)
-                    }}
-                  />
-                  {waitsForYou && <LastWords issue={issue} />}
-                  <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
-                  <Ties {...ties} />
-                  <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />
-                  <FirstTies {...ties} />
-                  <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, planning?.vote ?? null)} />
-                  <Activity
-                    commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
-                    days={days}
-                    isMore={props.isMoreHistory ?? false}
-                    people={people}
-                    to={to}
-                    writing={writing}
-                    onOlder={props.onOlder}
-                    onComment={props.onComment}
-                    onEditComment={props.onEditComment}
-                    onTrashComment={props.onTrashComment}
-                    onAttach={attach}
-                  />
-                </article>
-                {waitsForYou && (
-                  <Foot>
-                    <Verdict
-                      issue={issue}
-                      finishedAt={finishedAt}
+                    {waitsForYou && <LastWords issue={issue} />}
+                    <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
+                    <Ties {...ties} />
+                    <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />
+                    <FirstTies {...ties} />
+                    <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
+                    <Activity
+                      commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
+                      days={days}
+                      isMore={props.isMoreHistory ?? false}
+                      people={people}
+                      to={to}
                       writing={writing}
-                      sending={sendingOf(writing, checkPlace(finishedAt))}
-                      onItsWay={checkOnItsWay(writing.unsaved, issue.id)}
-                      off={off}
-                      names={{ todo: nameOf('todo'), done: nameOf('done') }}
-                      onAccept={props.onAccept}
-                      onSendBack={props.onSendBack}
+                      talkHref={props.talkHref}
+                      underComment={props.underComment}
+                      onOlder={props.onOlder}
+                      onComment={props.onComment}
+                      onEditComment={props.onEditComment}
+                      onTrashComment={props.onTrashComment}
+                      onAttach={attach}
+                      reactions={props.yours?.reactions}
                     />
-                  </Foot>
-                )}
+                  </article>
+                  {waitsForYou && (
+                    <Foot>
+                      <Verdict
+                        issue={issue}
+                        finishedAt={finishedAt}
+                        writing={writing}
+                        sending={sendingOf(writing, checkPlace(finishedAt))}
+                        onItsWay={checkOnItsWay(writing.unsaved, issue.id)}
+                        off={off}
+                        names={{ todo: nameOf('todo'), done: nameOf('done') }}
+                        onAccept={props.onAccept}
+                        onSendBack={props.onSendBack}
+                      />
+                    </Foot>
+                  )}
+                </div>
+                <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
+                  {planning?.beside}
+                  <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+                  <ClaimQuestion
+                    rows={rows}
+                    shown={rows}
+                    known={known}
+                    off={off}
+                    returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
+                    onEdit={(edits) => {
+                      for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
+                    }}
+                  >
+                    <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} openFact={props.openFact} onOpenFact={props.onOpenFact} />
+                  </ClaimQuestion>
+                </aside>
               </div>
-              <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
-                {planning?.beside}
-                <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
-                <ClaimQuestion
-                  rows={rows}
-                  shown={rows}
-                  known={known}
-                  off={off}
-                  returnTo={() => aside.current?.querySelector<HTMLElement>('[data-fact=status] button')}
-                  onEdit={(edits) => {
-                    for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
-                  }}
-                >
-                  <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} planned={planning?.facts} />
-                </ClaimQuestion>
-              </aside>
-            </div>
+            </Beside>
+            {snooze.hanging}
           </div>
         </DropFiles>
       </ThrowAway>

@@ -60,6 +60,7 @@ mod imported;
 mod inbox;
 mod issues;
 mod keys;
+mod keys_in;
 mod label_join;
 mod label_names;
 mod label_settings;
@@ -68,6 +69,7 @@ mod left_out;
 mod limits;
 mod lines;
 mod links;
+pub mod look_through;
 mod mac_models;
 mod made_here;
 mod moved;
@@ -156,6 +158,7 @@ pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
+pub use keys_in::{AddedLine, KeyHit, keys_in};
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.

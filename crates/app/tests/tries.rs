@@ -3556,6 +3556,32 @@ fn a_click_doesnt_wait_for_a_mac_that_hangs() {
     assert_eq!(app.asked("notice")["lines"], json!([1]));
 }
 
+/// The page hears ⌘? first. While it doesn't, the Mac's menu does, and tells the page.
+#[test]
+fn the_guide_opens_by_its_key_and_by_the_help_menu_once_for_each_press() {
+    let (_mac, app) = with_notices(false);
+    let page = app.page();
+    let is_open = |open: bool| {
+        until("the guide", || {
+            (app.js(&page, "!!document.querySelector('.guide')") == open).then_some(())
+        });
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(app.js(&page, "!!document.querySelector('.guide')"), open);
+    };
+    for open in [true, false] {
+        app.keys(&page, &["cmd+?"]);
+        is_open(open);
+    }
+    for open in [true, false] {
+        app.send(json!({ "do": "menu", "menu": "Help", "entry": "Open the guide" }));
+        is_open(open);
+    }
+    for open in [true, false] {
+        app.send(json!({ "do": "menu_key", "key": "?" }));
+        is_open(open);
+    }
+}
+
 /// The Mac starts the app for a click, and says so before the server runs.
 #[test]
 fn a_click_that_starts_the_app_opens_that_place_too() {

@@ -130,6 +130,6 @@ export const hits: SearchHit[] = [
 ]
 
 export const prefs: PhonePrefs = {
-  tell: { asked: true, stuck: true, needs_your_check: true, from_nonlinear: true, finished: false, pull_merged: false, sent_back: false, needs_somebody: false, reported: false },
+  tell: { asked: true, stuck: true, needs_your_check: true, new_folder: true, from_nonlinear: true, finished: false, pull_merged: false, sent_back: false, needs_somebody: false, reported: false },
   isQuiet: true, night: ['10:00 PM', '7:00 AM'], look: null, clearsAfter: 30, answerWaits: 5,
 }

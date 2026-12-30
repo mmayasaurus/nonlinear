@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
+import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
@@ -91,6 +93,9 @@ function OwnServer({ children }: { children: (server: ReturnType<typeof useMadeU
   return children(useMadeUp())
 }
 
+/** Everything was stopped, and these two were opened by hand. */
+const askedToStop = asked.has('stopping') ? [1, 2] : []
+
 /** Drafts as the store of the window keeps them, for as long as the page is open. */
 function useMadeUpDrafts(): Drafting {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -102,8 +107,8 @@ function useMadeUpDrafts(): Drafting {
   }
   return {
     drafts,
-    write: (name, text) => { keep(name, (now) => ({ from: now?.from ?? '', text })) },
-    putAway: (name, sent) => { keep(name, (now) => draftAfter(now, sent)) },
+    write: (name, text, from = '') => { keep(name, (now) => ({ from: now?.from ?? from, text })) },
+    putAway: (name, sent, saved) => { keep(name, (now) => draftAfter(now, sent, saved)) },
     throwAway: (name) => { keep(name, () => null) },
   }
 }
@@ -113,7 +118,7 @@ function useMadeUpDrafts(): Drafting {
     on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
-    `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
+    `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&stopping=1` (two were asked to stop), `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
     `&oldsign=1`, `&old=1` (hooks of another Nonlinear), `&first=1` (the list has only the first 20 issues of an agent), `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
     page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
     Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
@@ -182,7 +187,7 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
 function useOff(): string | undefined {
   const [isOff, setOff] = useState(asked.has('off'))
   useEffect(() => {
-    const onOff = () => { setOff(true) }
+    const onOff = () => { flushSync(() => { setOff(true) }) }
     window.addEventListener('gallery-off', onOff)
     return () => { window.removeEventListener('gallery-off', onOff) }
   }, [])
@@ -213,6 +218,7 @@ function Window({ place }: { place: string }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [changed, setChanged] = useState<ChangedMeanwhile>()
   const writing = useMadeUpDrafts()
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   useEffect(() => {
     const listening = new AbortController()
     const on = (name: string, then: (detail: string) => void) => {
@@ -322,6 +328,7 @@ function Window({ place }: { place: string }) {
     teams: [{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }],
     accountsHref: links.accounts,
     writing,
+    drop,
     off,
     onClose: close,
   }
@@ -333,9 +340,11 @@ function Window({ place }: { place: string }) {
           links={links}
           off={off}
           writing={writing}
+          drop={drop}
           chosen={chosen?.crew.id ?? null}
+          askedToStop={askedToStop}
           beside={chosen && (
-            <WorkStrip member={chosen} links={links} saidOf={saidOf} onClose={() => { window.location.hash = 'crew' }} />
+            <WorkStrip member={chosen} links={links} saidOf={saidOf} isAskedToStop={askedToStop.includes(chosen.crew.id)} onClose={() => { window.location.hash = 'crew' }} />
           )}
           onAdd={() => { setOpen({ what: 'form' }) }}
           onChange={(one) => { setOpen({ what: 'form', crew: one }) }}
@@ -343,6 +352,7 @@ function Window({ place }: { place: string }) {
           onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
           onBringBack={back}
           bringingBack={bringingBack}
+          folders={{ ask: true, folders: 5, waiting: 1, href: '/gallery.html?only=CrewFolders' }}
         />
         {open?.what === 'form' && !open.crew && (
           <OwnServer key="new">

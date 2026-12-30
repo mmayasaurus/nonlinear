@@ -548,6 +548,8 @@ test.describe('New issue', () => {
     await page.mouse.move(6, 6)
     await page.getByRole('dialog', { name: 'Drafts' }).getByRole('button', { name: /^Buy a new kettle/ }).click()
     await expect(title(page)).toHaveValue('Buy a new kettle')
+    // The first Esc would only be for the list of drafts while that goes.
+    await expect(page.locator('.pop')).toHaveCount(0)
     // Esc still leads to where it was opened.
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)
@@ -1385,6 +1387,14 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await page.keyboard.press('Escape')
       await expect(list).toHaveCount(0)
     },
+    'Open the guide for this screen': async () => {
+      const pressGuide = () => page.evaluate(() => (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })))
+      await pressGuide()
+      const guide = page.getByRole('complementary', { name: 'Guide' })
+      await expect(guide).toBeVisible()
+      await pressGuide()
+      await expect(guide).toHaveCount(0)
+    },
   }
   // Those of other screens come with them, and are tried there.
   const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Pick a card up, and put it down', 'Move the card you picked up', 'Status', 'Priority', 'Label', 'Owner']
@@ -1412,7 +1422,7 @@ for (const { name, ...look } of looks) {
     await openNew(page)
     await page.keyboard.type('Dye the wool blue')
     await expect(dialog(page).locator('.new-issue-alike')).toBeVisible()
-    await expect(dialog(page).getByText('Draft saved')).toBeVisible()
+    await expect(dialog(page).getByRole('button', { name: '1 draft' })).toBeVisible()
     await expectWell(page, '.dialog')
     await picture(page, testInfo.outputPath('new.png'))
     await page.keyboard.press('Escape')

@@ -6,7 +6,7 @@ import type { Basics } from '../../wire/Basics.ts'
 
 /** What an issue can be filtered by. */
 export type FilterBy =
-  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project'
+  | 'flag' | 'status' | 'who' | 'priority' | 'label' | 'due' | 'owner' | 'type' | 'area' | 'project' | 'in_status'
 
 /** What one can be: the number of a status, a label, a project or a priority, a name, a
     `FlagKind`, or a `Due`. `null` is "has none". */
@@ -16,7 +16,7 @@ export type Value = string | number | null
 export interface Condition {
   by: FilterBy
   is: boolean
-  /** With nothing in it, it holds for every issue. */
+  /** For in_status, the number of calendar days to exceed. With nothing in it, it holds for every issue. */
   any: readonly Value[]
 }
 
@@ -33,23 +33,28 @@ export type GroupBy =
       first one that it has. */
   | { labels: string | null }
 
-export const sorts = ['hand', 'priority', 'updated', 'created', 'due', 'title'] as const
+export const sorts = ['hand', 'priority', 'updated', 'created', 'due', 'title', 'in_status'] as const
 export type SortBy = (typeof sorts)[number]
 
 /** What a row or a card says beside its title. Flags always show. */
-export const shows = ['number', 'priority', 'who', 'labels', 'due', 'done_means', 'files', 'comments'] as const
+export const shows = ['number', 'priority', 'who', 'labels', 'due', 'done_means', 'files', 'comments', 'in_status'] as const
 export type Show = (typeof shows)[number]
 
 export interface View {
+  v: number
   filter: Filter
   groupBy: GroupBy
   sortBy: SortBy
   show: readonly Show[]
   finished: 'none' | '2 weeks' | 'all'
   layout: 'list' | 'board'
+  /** What is put away. Without a word it is out of sight, as with `hide`. */
+  snoozed?: 'hide' | 'show' | 'only'
 }
 
 export const usualView: View = {
+  // The first, flat form had no number.
+  v: 2,
   filter: [],
   groupBy: 'status',
   sortBy: 'hand',

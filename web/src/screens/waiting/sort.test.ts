@@ -33,6 +33,19 @@ test('everything is where it belongs, the newest first', () => {
   expect(keys(sorted.over)).toEqual(['ask-6', 'ask-4'])
 })
 
+test('a question about a folder is to be answered, and no trouble of Nonlinear’s', () => {
+  const its = (counts: boolean | null) => ({ id: 1, folder: '/work/new', repo: null, name: 'agent-a', counts, ask: 8, asked_at: 8, answered_at: null })
+  const about = (counts: boolean | null, more: Partial<AskView> = {}) => ask(8, { issue: null, crew: null, folder: its(counts), ...more })
+  const kinds = (one: AskView) => Object.entries(sortWaiting([one], [])).flatMap(([kind, things]) => (things.length > 0 ? [kind] : []))
+  expect(kinds(about(null))).toEqual(['question'])
+  expect(countWaiting([about(null)], [])).toBe(1)
+  expect(kinds(about(true, { answer: 'Yes, that is them', answered_at: 9 }))).toEqual(['over'])
+  // The owner turned such questions off, and it closed without an answer.
+  expect(kinds(about(null, { answer: 'This no longer applies.', answered_at: 9 }))).toEqual(['over'])
+  // The server says it like this of every other question.
+  expect(kinds({ ...notice, folder: null })).toEqual(['notice'])
+})
+
 test('the number leaves out what needs no answer', () => {
   expect(countWaiting(all, checks)).toBe(5)
   expect(countWaiting([passedOn, answered, itself], [])).toBe(0)

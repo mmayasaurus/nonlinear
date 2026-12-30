@@ -24,6 +24,9 @@ pub enum InboxKind {
     NeedsSomebody,
     /// Nonlinear itself has trouble.
     FromNonlinear,
+    /// Nonlinear asks the owner whether the name in the file of a new folder counts. Neither that
+    /// name nor the folder is ever in a notice on the Mac.
+    NewFolder,
     /// An agent checked the work and found that it isn't done.
     SentBack,
     /// An agent finished an issue.
@@ -37,13 +40,14 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 9] = [
+    pub const ALL: [InboxKind; 10] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
         InboxKind::NeedsYourCheck,
         InboxKind::NeedsSomebody,
         InboxKind::FromNonlinear,
+        InboxKind::NewFolder,
         InboxKind::SentBack,
         InboxKind::Finished,
         InboxKind::PullMerged,
@@ -59,6 +63,7 @@ impl InboxKind {
             InboxKind::NeedsYourCheck => "needs_your_check",
             InboxKind::NeedsSomebody => "needs_somebody",
             InboxKind::FromNonlinear => "from_nonlinear",
+            InboxKind::NewFolder => "new_folder",
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
             InboxKind::PullMerged => "pull_merged",
@@ -80,7 +85,8 @@ impl InboxKind {
             InboxKind::Asked
             | InboxKind::Reported
             | InboxKind::NeedsYourCheck
-            | InboxKind::FromNonlinear => true,
+            | InboxKind::FromNonlinear
+            | InboxKind::NewFolder => true,
             InboxKind::Stuck
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
@@ -97,7 +103,8 @@ impl InboxKind {
             InboxKind::Asked
             | InboxKind::Stuck
             | InboxKind::NeedsYourCheck
-            | InboxKind::FromNonlinear => true,
+            | InboxKind::FromNonlinear
+            | InboxKind::NewFolder => true,
             InboxKind::Reported
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack

@@ -15,11 +15,11 @@ const needs: Partial<Record<Does, readonly string[]>> = {
   send: ['/issue/:issue', '/new'],
 }
 /** These count everywhere. */
-const always: readonly Does[] = ['command', 'shortcuts', 'undo', 'back']
+const always: readonly Does[] = ['command', 'shortcuts', 'guide', 'undo', 'back']
 
 /** The list of shortcuts, with the keys of the screens that are there. */
-export function LiveShortcuts({ isOpen, onClose, reach }: AlwaysProps) {
+export function LiveShortcuts({ isOpen, onClose, reach, openGuide }: AlwaysProps) {
   const isBuilt = useIsBuilt()
   const isThere = (does: Does) => always.includes(does) || (needs[does]?.some((address) => isBuilt(address)) ?? reach.some(({ line }) => line.key === does))
-  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} />
+  return <Shortcuts isOpen={isOpen} onClose={onClose} isThere={isThere} onGuide={() => { openGuide() }} />
 }

@@ -123,6 +123,34 @@
     text-align: right;
   }
 
+  /* A name with a sentence below it. The ring stands beside the name. */
+  .choices-steps {
+    > .choices-all {
+      border-radius: 10px;
+      background: var(--card);
+      --ko: var(--card);
+    }
+    .choice-line {
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 16px 13px;
+      line-height: 1.45;
+
+      @media (max-height: 700px) {
+        padding-block: 9px 10px;
+      }
+    }
+    .choice-ring {
+      margin-top: 3px;
+    }
+    .choice-name {
+      font-weight: 600;
+    }
+    [data-selected] .choice-note {
+      color: inherit;
+    }
+  }
+
   .swatches-row {
     display: flex;
     flex-wrap: wrap;
@@ -170,6 +198,31 @@
 
   .choice-field {
     display: block;
+  }
+
+  /* The card leaves room for it, and the mark of what is chosen stands before it. */
+  .choice-field[data-end] {
+    position: relative;
+
+    > .choice {
+      padding-right: calc(var(--choice-end, 150px) + 28px);
+    }
+  }
+  .choice-end {
+    position: absolute;
+    top: 0;
+    right: 14px;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: var(--choice-end, 150px);
+    pointer-events: none;
+
+    > * {
+      min-width: 0;
+      pointer-events: auto;
+    }
   }
 
   .choice {

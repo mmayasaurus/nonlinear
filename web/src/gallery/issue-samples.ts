@@ -115,7 +115,7 @@ const plain: IssueView = {
     link('blocks', 'TST-35', 'Compare both sides and list anything missing', 'To do'),
     link('related', 'TST-30', 'Keep a claim while files change', 'Done', false),
   ],
-  pulls: [], created_by: 'owner', created_at: ago(26 * HOUR), updated_at: ago(MIN), finished_at: null,
+  pulls: [], created_by: 'owner', created_at: ago(26 * HOUR), status_since: ago(26 * HOUR), updated_at: ago(MIN), finished_at: null,
 }
 
 export interface Sample {

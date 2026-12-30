@@ -1,11 +1,13 @@
 import { expect, test, vi } from 'vitest'
+import { articles } from '../../guide/articles.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
-import { anywhere, arrange, canDo, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
+import { findArticles } from '../guide/search.ts'
+import { anywhere, anywhereAmong, arrange, canDo, fromTheGuide, lineOfIssue, marksFirst, mayChoose, onIssue, onSeveral, stillTrue, type LastChange, type Line, type OnIssue } from './commands.tsx'
 
 const row = (id: string, title: string, more: Partial<IssueRow> = {}): IssueRow => ({
   id, team: 'TST', title, status: 11, status_kind: 'progress', priority: 3, type: null, area: null, project: 1, parent: null,
   labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0, comments: 0, pulls: [], pulls_in_all: 0, due_on: null,
-  order: 1, outside: false, created_at: 0, updated_at: 0, created_by: 'owner', finished_at: null, ...more,
+  order: 1, outside: false, created_at: 0, status_since: 0, updated_at: 0, created_by: 'owner', finished_at: null, ...more,
 })
 const claim = (crew: string) => ({ crew, kind: 'work', since: 0, last_heard: 0, running_quiet: false, ends_at: 0 })
 const claimed = row('TST-14', 'Two agents can’t claim the same issue', { claim: claim('agent-a') })
@@ -48,7 +50,7 @@ test('what changes something at once says so, and what only opens a choice doesn
 test('while the server is away, everything that changes an issue is off, and the rest isn’t', () => {
   const away = all(undefined, claimed, 'Not now').flatMap(({ commands }) => commands)
   expect(away.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual([
-    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
+    'Show the history', 'Copy as Markdown', 'Copy a name for its branch', 'New issue', 'Search everything', 'Open the guide for this screen', 'Waiting on you', 'Inbox', 'My issues', 'All issues', 'Crew and accounts', 'Trash',
   ])
 })
 
@@ -98,6 +100,16 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   // There is none.
   expect(undoOf(null).off).toBe('There is nothing to undo')
   expect(undoOf(null, 'Not now').off).toBe('Not now')
+})
+
+test('new work can be paused from anywhere, and that opens a choice', () => {
+  const did = vi.fn()
+  const pauseOf = (off?: string) => anywhere(did, null, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Pause new work…')
+  expect(pauseOf()?.changes).toBeUndefined()
+  expect(pauseOf()?.caps).toBeUndefined()
+  pauseOf()?.onDo()
+  expect(did).toHaveBeenLastCalledWith({ what: 'pause' })
+  expect(pauseOf('Not now')?.off).toBe('Not now')
 })
 
 test('what begins with the typed words stands first, whatever it is', () => {
@@ -172,8 +184,42 @@ test('for several selected issues it offers what their bar offers, and says who 
   const fewer = onSeveral(rows.slice(1), did)
   expect(stillTrue([group], [fewer])[0]?.commands).toEqual([])
   expect(onSeveral([row('TST-35', 'Compare both sides')], did).commands.find(({ words }) => words === 'Put it in the trash')?.note).toBe('You’re asked first.')
-  // All of them have the flag, or the server is away.
-  const flagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did).commands.find(({ words }) => words === 'Put your flag on it')
-  expect(flagged?.off).toBe('Your flag is there already')
+  // All of them have the flag: offers taking it off. Only some have it: puts it on first.
+  const allFlagged = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] })], did)
+  const takeOff = allFlagged.commands.find(({ words }) => words === 'Take your flag off')
+  expect(takeOff?.off).toBeUndefined()
+  takeOff?.onDo()
+  expect(did).toHaveBeenLastCalledWith('flag-off', ['TST-35'])
+  // When the flag changes while the menu is open, the old line goes away.
+  expect(stillTrue([allFlagged], [onSeveral([row('TST-35', 'Compare')], did)])[0]?.commands.map(({ words }) => words)).not.toContain('Take your flag off')
+  const mixed = onSeveral([row('TST-35', 'Compare', { flags: ['flagged'] }), row('TST-36', 'Other')], did)
+  expect(mixed.commands.find(({ words }) => words === 'Put your flag on them')?.off).toBeUndefined()
   expect(onSeveral(rows, did, 'Not now').commands.filter(({ off }) => off === undefined).map(({ words }) => words)).toEqual(['Copy as Markdown', 'Select none'])
+})
+
+test('the guide is always in Anywhere, and “From the guide” stands last and opens its article', () => {
+  const did = vi.fn()
+  const [group] = anywhereAmong({ makes: [], places: [] }, did, null)
+  expect(group?.commands.map(({ words }) => words)).toEqual(['Undo the last change', 'Open the guide for this screen'])
+  const open = group?.commands.find(({ id }) => id === 'guide')
+  expect(open).toMatchObject({ words: 'Open the guide for this screen', caps: ['⌘', '?'] })
+  expect(open?.off).toBeUndefined()
+  open?.onDo()
+  expect(did).toHaveBeenCalledWith({ what: 'guide' })
+
+  const openArticle = vi.fn()
+  const hits = findArticles(articles, 'claim', { inBody: false })
+  const guide = fromTheGuide(hits, openArticle)
+  const more = [{ id: 'search-everything', words: 'Search everything for “claim”', icon: 'search' as const, onDo: () => undefined }]
+  const sections = arrange(all(), [], 'claim', more, guide)
+  expect(sections.at(-1)?.title).toBe('From the guide')
+  // Guide hits never jump ahead of the screen’s own commands, so a changing command stays unmarked.
+  expect(marksFirst(sections)).toBe(false)
+  sections.at(-1)?.lines[0]?.command?.onDo()
+  expect(openArticle).toHaveBeenCalledWith('claims')
+  const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
+  expect(elsewhere?.note).toBe('Called “sprint” in other apps')
+  // At most 4 articles stand in “From the guide”.
+  const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
+  expect(fromTheGuide(many, openArticle)).toHaveLength(4)
 })

@@ -1,7 +1,8 @@
-import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent } from 'react'
+import { createElement, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
-import { Logo, ProjectMark } from '../../icons/marks.tsx'
+import { Logo, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys } from '../../parts/hanging.ts'
@@ -36,7 +37,7 @@ function onSmallWindow(tell: () => void) {
 }
 
 export function useSmallWindow(): boolean {
-  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches)
+  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
 }
 
 export interface SidebarProps {
@@ -59,9 +60,13 @@ export interface SidebarProps {
   /** While it is dragged, each width. `isDone`: that one stays. Nothing for the width: back to
       the usual one. */
   onWidth: (width: number | undefined, isDone: boolean) => void
+  /** Above the projects: `Favorites`. */
+  favorites?: ReactNode
+  /** Below them: who is on shift. */
+  onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, projects, rows, here, width, isUsual, onWidth, favorites, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   // Where the projects will be, as long as the team has none.
@@ -106,6 +111,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             ))}
           </ul>
         )}
+        {favorites}
         {((ofProject && projects.length > 0) || firstProject) && (
           <section className="side-group" aria-labelledby="side-projects">
             <div className="side-label-line">
@@ -140,6 +146,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </ul>
           </section>
         )}
+        {onShift}
         {entries('foot').length > 0 && (
           <ul className="side-group side-foot">
             {entries('foot').map((line) => (
@@ -306,6 +313,9 @@ export function Edge({ width, isUsual, onWidth }: Pick<SidebarProps, 'width' | '
   )
 }
 
+/** What shows when it is pointed at is its own name, and VoiceOver has said that already. */
+const described = (domProps: { 'aria-label'?: string | undefined }) => (domProps['aria-label'] === undefined ? {} : { 'aria-describedby': undefined })
+
 /** A React Aria Link with roving tabIndex: only the current stop in a list is in the Tab order
     so Tab leaves the list while Arrow keys move across every item. */
 export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & { tabStop: boolean }) {
@@ -314,8 +324,8 @@ export function RovingLink({ tabStop, ...props }: ComponentProps<typeof Link> & 
       {...props}
       render={(domProps) =>
         'href' in domProps
-          ? createElement('a', { ...domProps, tabIndex: tabStop ? 0 : -1 })
-          : createElement('span', { ...domProps, tabIndex: tabStop ? 0 : -1 })
+          ? createElement('a', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
+          : createElement('span', { ...domProps, ...described(domProps), tabIndex: tabStop ? 0 : -1 })
       }
     />
   )
@@ -337,12 +347,17 @@ export function nextAgentAfter(
 
 /** Agents currently on shift, shown at the foot of a sidebar. All agents share one stop for Tab,
     with Up/Down/Home/End moving between them. If the focused agent goes off shift, focus moves
-    to the agent now standing in its spot, or else to `returnTo`. */
+    to the agent now standing in its spot, or else to `returnTo`.
+
+    `isRow`: only their faces, beside each other, for a window that is too low for a line each. A
+    sign says who waits for the owner and who is stuck, and each name shows when it is pointed at. */
 export function AgentsOnShift({
   agents,
+  isRow = false,
   returnTo,
 }: {
   agents: readonly OnShiftAgent[]
+  isRow?: boolean
   returnTo?: (() => HTMLElement | null | undefined) | undefined
 }) {
   const [focusedId, setFocusedId] = useState<number>()
@@ -384,9 +399,9 @@ export function AgentsOnShift({
     const at = links.findIndex((link) => link === document.activeElement)
     if (at < 0) return
     const next =
-      event.key === 'ArrowDown'
+      event.key === 'ArrowDown' || (isRow && event.key === 'ArrowRight')
         ? Math.min(links.length - 1, at + 1)
-        : event.key === 'ArrowUp'
+        : event.key === 'ArrowUp' || (isRow && event.key === 'ArrowLeft')
           ? Math.max(0, at - 1)
           : event.key === 'Home'
             ? 0
@@ -406,7 +421,7 @@ export function AgentsOnShift({
   return (
     <ul
       ref={listRef}
-      className="set-side-agents"
+      className={isRow ? 'side-faces' : 'set-side-agents'}
       aria-label="Agents on shift"
       onKeyDown={onKeyDown}
       onBlur={(event) => {
@@ -430,30 +445,69 @@ export function AgentsOnShift({
     >
       {agents.map((agent) => (
         <li key={agent.id}>
-          <RovingLink
-            href={agent.href}
-            className="set-side-agent"
+          <AgentOnShift
+            agent={agent}
+            isRow={isRow}
             tabStop={agent.id === tabId}
-            data-agent-id={agent.id}
             onFocus={() => {
               wasInside.current = true
               setFocusedId(agent.id)
             }}
-          >
-            <Portrait name={agent.name} face={agent.portrait} size={18} silent />
-            <span className="set-side-agent-name">
-              <Title lines={1}>{agent.name}</Title>
-            </span>
-            <span
-              className="set-side-agent-state"
-              data-loud={agent.loud || undefined}
-              style={{ color: `var(--${agent.color})` }}
-            >
-              {agent.state}
-            </span>
-          </RovingLink>
+          />
         </li>
       ))}
     </ul>
+  )
+}
+
+/** One agent on shift, as a line or as a face in a small window. Keeping the same `TooltipTrigger`
+    and `RovingLink` mounted in both layouts preserves keyboard focus across resizes. */
+function AgentOnShift({
+  agent: { id, href, name, portrait, state, color, loud },
+  isRow,
+  tabStop,
+  onFocus,
+}: {
+  agent: OnShiftAgent
+  isRow: boolean
+  tabStop: boolean
+  onFocus: () => void
+}) {
+  const words = `${name}: ${state}`
+  const [tip, setTip] = useState(false)
+  if (!isRow && tip) setTip(false)
+  return (
+    <TooltipTrigger isDisabled={!isRow} isOpen={isRow && tip} onOpenChange={setTip} delay={250} closeDelay={0}>
+      <RovingLink
+        href={href}
+        tabStop={tabStop}
+        data-agent-id={id}
+        onFocus={onFocus}
+        className={isRow ? 'side-face' : 'set-side-agent'}
+        {...(isRow && { 'aria-label': words })}
+      >
+        <Portrait name={name} face={portrait} size={isRow ? 22 : 18} silent />
+        {isRow ? (
+          <>
+            {color === 'ask' && <span className="side-face-sign"><Icon name="waiting" size={15} color="ask" /></span>}
+            {color === 'stuck' && <span className="side-face-sign"><StatusMark kind="stuck" size={14} silent /></span>}
+          </>
+        ) : (
+          <>
+            <span className="set-side-agent-name">
+              <Title lines={1}>{name}</Title>
+            </span>
+            <span
+              className="set-side-agent-state"
+              data-loud={loud || undefined}
+              style={{ color: `var(--${color})` }}
+            >
+              {state}
+            </span>
+          </>
+        )}
+      </RovingLink>
+      {isRow && <Tooltip className="off-why" placement="top" offset={7}><Words>{words}</Words></Tooltip>}
+    </TooltipTrigger>
   )
 }

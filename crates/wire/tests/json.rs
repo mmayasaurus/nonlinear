@@ -43,6 +43,7 @@ fn a_call_reads_as_it_is_written() {
         json!({ "owner": { "set_waits_for_me": { "limit": null } } }),
         json!({ "window": { "ask_about_folders": { "on": false } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
+        json!({ "window": { "answer_name_folder": { "id": 3, "counts": false, "seen": 1_700_000_000_000_i64 } } }),
         json!({ "window": "drafts" }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {
@@ -340,7 +341,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         "pulls": [{ "repo": "somebody/something", "number": 7, "state": "draft",
                     "from_outside": false }],
         "pulls_in_all": 12, "due_on": "2026-12-31", "order": -1.5, "outside": false, "created_at": 1,
-        "updated_at": 2, "finished_at": null,
+        "updated_at": 2, "status_since": 1, "finished_at": null,
         "created_by": "agent-a",
     });
     let read: IssueRow = from_value(row.clone()).unwrap();

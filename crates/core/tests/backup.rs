@@ -818,7 +818,13 @@ fn a_backup_that_has_its_name_isnt_called_failed() {
         fs::rename(&aside, &file).unwrap();
         let made = made.unwrap_or_else(|why| panic!("{name}: {why}"));
         assert_eq!(b.store.snapshots().unwrap(), [made], "{name}");
-        assert_eq!(open_notices(&b, FAILED), [], "{name}");
+        // Asked by the one that writes. A reader that first opens while the log is away gets an
+        // empty new one, and keeps it when the test puts the old one back.
+        let told = b.store.write(&owner_ctx(), "count", &(), |tx| {
+            let sql = "SELECT count(*) FROM asks WHERE instr(question, ?1) = 1";
+            Ok(tx.conn.query_row(sql, [FAILED], |r| r.get::<_, i64>(0))?)
+        });
+        assert_eq!(told.unwrap(), 0, "{name}");
     }
 }
 

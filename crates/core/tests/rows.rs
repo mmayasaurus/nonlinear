@@ -308,7 +308,7 @@ fn many_rows_take_no_more_questions_than_few() {
 /// the others that a claim would warn of.
 fn expected(view: &IssueView, with: Vec<String>, flagged: bool) -> Vec<Flag> {
     if view.finished_at.is_some() {
-        return Vec::new();
+        return flagged.then_some(Flag::Flagged).into_iter().collect();
     }
     let nobody = view.claim.is_none();
     let quiet = view.claim.as_ref().is_some_and(|c| c.running_quiet);
@@ -434,6 +434,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             created_at: view.created_at,
             updated_at: view.updated_at,
             finished_at: view.finished_at,
+            status_since: view.status_since,
         };
         prop_assert_eq!(row, same);
     }
@@ -593,12 +594,65 @@ fn an_issue_with_three_problems_has_three_flags() {
         flags(&b, &id),
         [Flag::WaitingOnYou, Flag::Blocked { by }, Flag::Flagged]
     );
-    // One that is finished needs no look any more, whatever is left of that.
+    // One that is finished needs no look any more. The owner's own flag is still theirs.
     set_status(&b, &id, "canceled");
-    assert_eq!(flags(&b, &id), []);
+    assert_eq!(flags(&b, &id), [Flag::Flagged]);
 }
 
 // ---- Which rows ----
+
+#[test]
+fn time_in_a_status_survives_comments_and_undo() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let since = || row(&b, &id).status_since;
+    let first = row(&b, &id).status;
+    let began = b.clock.now();
+    b.clock.advance(10);
+    set_status(&b, &id, "review");
+    let event = newest_event(&b);
+    b.clock.advance(20);
+    b.store
+        .comment(&owner_ctx(), &id, "Still looking.")
+        .unwrap();
+    assert_eq!(since(), began + 10);
+    b.store.undo(&owner_ctx(), event, None).unwrap();
+    assert_eq!(since(), began);
+    assert_eq!(b.store.in_statuses(&id).unwrap(), [(first, 30)]);
+    set_status(&b, &id, "done");
+    let done = row(&b, &id).status;
+    b.clock.advance(5);
+    set_status(&b, &id, "todo");
+    b.clock.advance(5);
+    let totals = b.store.in_statuses(&id).unwrap();
+    assert!(
+        totals.contains(&(first, 35)) && totals.contains(&(done, 5)),
+        "{totals:?}"
+    );
+}
+
+#[test]
+fn time_in_a_status_after_an_undo_over_another_change() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let first = row(&b, &id).status;
+    b.clock.advance(100);
+    set_status(&b, &id, "review");
+    let review = row(&b, &id).status;
+    b.clock.advance(100);
+    let back = common::asked::undo(&b, newest_event(&b)).unwrap().events[0];
+    b.clock.advance(100);
+    set_status(&b, &id, "progress");
+    let progress = row(&b, &id).status;
+    b.clock.advance(100);
+    common::asked::undo_anyway(&b, back).unwrap();
+    b.clock.advance(600);
+    let totals: HashMap<_, _> = b.store.in_statuses(&id).unwrap().into_iter().collect();
+    assert_eq!(
+        totals,
+        HashMap::from([(first, 300), (progress, 100), (review, 600)])
+    );
+}
 
 #[test]
 fn finished_issues_leave_after_14_days() {
@@ -1293,6 +1347,9 @@ fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
         json!({ "from": null, "text": "x" }),
         json!({ "from": "", "text": 1 }),
         json!({ "from": "", "text": "x", "more": true }),
+        json!({ "from": "", "text": "x", "chosen": "yes" }),
+        json!({ "from": "", "text": "x", "chosen": null }),
+        json!({ "from": "", "text": "x", "chosen": 1, "more": true }),
     ] {
         assert_eq!(
             invalid(set("draft.TST-1.comment", other.clone())),
@@ -1304,6 +1361,10 @@ fn a_draft_is_a_text_with_what_stood_there_before_and_nothing_else() {
     assert_eq!(b.store.drafts().unwrap().len(), 0);
     set("draft.TST-1.comment", json!({ "from": "", "text": "x" })).unwrap();
     set("draft.TST-1.comment", json!(null)).unwrap();
+    // What was picked and not written also says when.
+    let picked = json!({ "from": "", "text": "Codex", "chosen": 1_798_000_000_000_i64 });
+    set("draft.crew.new account", picked.clone()).unwrap();
+    assert_eq!(b.store.drafts().unwrap()[0].value, picked);
     // What the owner chose can have any form.
     set("list", json!(["a", 1, { "more": true }])).unwrap();
 }

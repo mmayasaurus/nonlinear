@@ -10,7 +10,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
-import { answerOnItsWay, checkOnItsWay } from '../../parts/on-its-way.ts'
+import { answerOnItsWay, checkOnItsWay, type UnsavedOp } from '../../parts/on-its-way.ts'
 import { askKey, Question, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { checkKey, OnlyYou, Verdict } from '../../parts/verdict.tsx'
@@ -26,6 +26,8 @@ import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
+import { asOneLine, folderOnItsWay, lastOf } from '../said/folders.ts'
+import { ASKED, FolderAsk, isAboutFolder, WhichFolder } from './folder.tsx'
 import { Lost } from './lost.tsx'
 import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
@@ -68,6 +70,8 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   picture?: (file: AttachmentView) => string | undefined
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
+  /** Where the page "Names in folders" is. Without it nothing leads there. */
+  foldersHref?: string | undefined
   /** Where "Go to the board" leads while nothing waits. Without it there is no such button. */
   boardHref?: string | undefined
   /** Why nothing can be changed now. What is being written can still be written. */
@@ -95,10 +99,7 @@ export function Waiting(props: WaitingProps) {
   const unsaved = useUnsaved()
   // Another answer to it is on its way, so it isn't as it was: it is open again by itself, and
   // stays so if the server says no. An answer that it has already is only still on the list.
-  if (shown?.kind === 'over' && shown.ask.issue !== null && askKey(shown.ask) !== again) {
-    const answer = answerOnItsWay(unsaved, shown.ask.id)?.answer ?? null
-    if (answer !== null && answer !== shown.ask.answer) setAgain(askKey(shown.ask))
-  }
+  if (shown?.kind === 'over' && askKey(shown.ask) !== again && isAnsweredAnew(shown.ask, unsaved)) setAgain(askKey(shown.ask))
   const isAgain = shown?.kind === 'over' && askKey(shown.ask) === again
   const lost = <div className="pane-lost"><Lost {...props} again={isAgain ? shown.ask.id : null} /></div>
   const list = useRef<PaneListRef>(null)
@@ -165,6 +166,17 @@ export function Waiting(props: WaitingProps) {
   )
 }
 
+/** Whether another answer is on its way to a question that is over. One about a folder can come
+    from the page with all folders too. */
+function isAnsweredAnew(ask: AskView, unsaved: readonly UnsavedOp[]): boolean {
+  if (isAboutFolder(ask)) {
+    const going = folderOnItsWay(unsaved, ask.folder)
+    return going !== undefined && going !== ask.folder.counts
+  }
+  const answer = answerOnItsWay(unsaved, ask.id)?.answer ?? null
+  return ask.issue !== null && answer !== null && answer !== ask.answer
+}
+
 const order: readonly WaitingKind[] = ['notice', 'question', 'check', 'said', 'over']
 const titles: Record<WaitingKind, string> = {
   notice: 'From Nonlinear',
@@ -211,16 +223,19 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
     thing.kind === 'check'
       ? [finished(thing.issue).by, thing.issue.id, thing.issue.title]
       // Of a question its first paragraph: the rest is text, and stands where it is open.
-      : [thing.ask.crew, thing.ask.issue, thing.ask.issue === null ? noticeOf(thing.ask.question).what : questionOf(thing.ask.question).asked]
+      : [thing.ask.crew, thing.ask.issue, isAboutFolder(thing.ask) ? ASKED : thing.ask.issue === null ? noticeOf(thing.ask.question).what : questionOf(thing.ask.question).asked]
   const from = who ?? (issue === null ? 'Nonlinear' : 'Somebody')
+  const folder = thing.kind !== 'check' && isAboutFolder(thing.ask) ? thing.ask.folder : null
   // Of an answer that was passed on without its words, the line says just that.
   const isUnsaid = thing.kind === 'said' && saidNothing(thing.ask)
   const said = isUnsaid ? 'It didn’t say what you answered' : isOver || thing.kind === 'said' ? thing.ask.answer : null
-  // How a notice ended was not the owner's answer, so it doesn't look like one.
-  const ended = said === null ? null : issue === null || isUnsaid ? said : isOver ? `You: “${said}”` : `“${said}”`
+  // How a notice ended was not the owner's answer, so it doesn't look like one. Neither was it if a
+  // question about a folder closed because they are asked about none any more.
+  const isTheirs = folder ? folder.counts !== null : issue !== null && !isUnsaid
+  const ended = said === null ? null : !isTheirs ? said : isOver ? `You: “${said}”` : `“${said}”`
   return {
     key: thing.key,
-    said: `${from}, ${what}`,
+    said: [from, what, ...(folder ? [asOneLine(folder.name), asOneLine(lastOf(folder.folder))] : [])].join(', '),
     content: (
       <>
         <span className={isOver ? 'waits-face waits-face-over' : 'waits-face'}>
@@ -232,6 +247,7 @@ function lineOf(thing: WaitingThing, crew: readonly CrewView[]) {
             <span className="waits-when"><Since thing={thing} /></span>
           </span>
           <span className={isOver ? 'waits-what waits-what-over' : 'waits-what'}><Title>{what}</Title></span>
+          {folder && <WhichFolder folder={folder} />}
           {ended !== null && <span className="waits-ended"><Words>{ended}</Words></span>}
         </span>
       </>
@@ -262,6 +278,8 @@ interface Ways {
 
 function Shown(props: WaitingProps & { thing: WaitingThing } & Ways) {
   const { thing } = props
+  // The same one whether it is open or over: it says whether the answer came from another window.
+  if (thing.kind !== 'check' && isAboutFolder(thing.ask)) return <FolderAsk {...props} ask={thing.ask} face={<OurFace />} off={props.off} />
   switch (thing.kind) {
     case 'notice': return <Notice {...props} key={askKey(thing.ask)} ask={thing.ask} />
     case 'question': return <Opened><Asking {...props} key={askKey(thing.ask)} ask={thing.ask} /></Opened>
@@ -430,10 +448,22 @@ function iconOf(name: string) {
 
 /** A file that shows that something works, with a small picture of it if it is one. */
 function Proof({ file, href, picture }: { file: AttachmentView; href: string | undefined; picture: string | undefined }) {
+  const [failed, setFailed] = useState<string>()
+  const src = picture !== undefined && failed !== picture ? picture : undefined
   return (
     <div className="proof">
       <div className="proof-picture">
-        {picture === undefined ? <Icon name={iconOf(file.name)} size={34} color="mut" /> : <img src={picture} alt="" />}
+        {src === undefined ? (
+          <Icon name={iconOf(file.name)} size={34} color="mut" />
+        ) : (
+          <img
+            src={src}
+            alt=""
+            onError={() => {
+              setFailed(picture)
+            }}
+          />
+        )}
       </div>
       <div className="proof-name">
         <Icon name={iconOf(file.name)} size={18} color="acc" />

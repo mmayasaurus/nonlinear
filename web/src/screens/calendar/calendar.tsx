@@ -27,7 +27,7 @@ import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { finishes, isOverdue } from '../issues/flags.ts'
 import { useOwnChanges } from '../issues/own-changes.ts'
 import type { RowsLook } from '../issues/row.tsx'
-import { useRows, type Changing } from '../issues/rows.ts'
+import { useRows, type Changing, type RowKey } from '../issues/rows.ts'
 import { search } from '../issues/search.ts'
 import { SeveralBar } from '../issues/several.tsx'
 import type { View } from '../issues/view.ts'
@@ -428,8 +428,8 @@ export function Calendar(props: CalendarProps) {
       wasChosen.current = true
       choose(ids)
     },
-    onChange: (what: Changing, row: IssueRow) => {
-      setOpen({ what, on: picked.length > 0 ? null : row.id })
+    onChange: (what: RowKey, row: IssueRow) => {
+      if (what !== 'snooze') setOpen({ what, on: picked.length > 0 ? null : row.id })
     },
   }
   const inDays = useMemo(() => days.map(({ day, issues }) => ({ id: day, of: { by: 'nothing' } as const, rows: issues })), [days])

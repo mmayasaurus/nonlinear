@@ -77,6 +77,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::NeedsYourCheck => "Something needs your check".into(),
         InboxKind::NeedsSomebody => "An issue needs somebody".into(),
         InboxKind::FromNonlinear => "Nonlinear itself has trouble".into(),
+        InboxKind::NewFolder => "Nonlinear asks you something".into(),
         InboxKind::SentBack => format!("{who} sent work back"),
         InboxKind::Finished => format!("{who} finished an issue"),
         InboxKind::PullMerged => "A pull request is merged".into(),
@@ -86,6 +87,10 @@ fn happened(one: &MacNotice) -> String {
 }
 
 fn about(one: &MacNotice) -> String {
+    // Anybody can have named that folder, and the file in it says a name. So neither is here.
+    if one.kind == InboxKind::NewFolder {
+        return "An agent has started in a new folder.".into();
+    }
     let title = one.title.as_deref().map(|title| clean(title, TITLE));
     let title = title.filter(|title| !title.is_empty());
     match (id(one), title) {
@@ -103,7 +108,8 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::Stuck
         | InboxKind::NeedsYourCheck
         | InboxKind::NeedsSomebody
-        | InboxKind::FromNonlinear => true,
+        | InboxKind::FromNonlinear
+        | InboxKind::NewFolder => true,
         InboxKind::Reported
         | InboxKind::SentBack
         | InboxKind::Finished
@@ -136,7 +142,7 @@ fn the_others(all: &[MacNotice]) -> String {
     }
 }
 
-/// The ID of the issue, if it is one that can stand in an address.
+/// The ID of the issue, if it is one that can stand in an address. A new folder is about none.
 fn id(one: &MacNotice) -> Option<&str> {
     let plain = |id: &&str| {
         !id.is_empty()
@@ -144,7 +150,8 @@ fn id(one: &MacNotice) -> Option<&str> {
                 .chars()
                 .all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
     };
-    one.issue.as_deref().filter(plain)
+    let issue = one.issue.as_deref().filter(plain);
+    issue.filter(|_| one.kind != InboxKind::NewFolder)
 }
 
 /// The page where all of them are.

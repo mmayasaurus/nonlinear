@@ -1,20 +1,25 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { Lost } from '../../store/carrier.ts'
 import { useAllDrafts, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import { useChooseSecond } from '../backups/second-folder.ts'
+import { foldersHref } from '../crew/live-folders.tsx'
+import { fileKind, typed } from '../files/kinds.ts'
 import { useLook } from '../find/look.ts'
 import { Goes } from '../goes.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { sortWaiting } from './sort.ts'
 import { useWhatWaits } from './what-waits.ts'
 import { Waiting } from './waiting.tsx'
 
@@ -71,19 +76,100 @@ export function WaitingOnYou() {
       ),
     }
   }
+  const shownAsks = wasWhole ? asks : []
+  const shownChecks = wasWhole ? checks : []
+  const picture = useCheckPictures(shownAsks, shownChecks, open === '' ? null : open, off !== undefined)
   return (
     <Waiting
-      {...{ summary, knowsAll, problem, crew, teams, about, helpWith, fileHref, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
-      asks={wasWhole ? asks : []}
-      checks={wasWhole ? checks : []}
+      {...{ summary, knowsAll, problem, crew, teams, about, helpWith, fileHref, picture, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
+      asks={shownAsks}
+      checks={shownChecks}
       limit={summary && <Limit value={summary.waits_for_me} off={off} />}
       write={store.write}
       open={open === '' ? null : open}
       onOpen={setOpen}
       pull={(issue) => pullOf(store.row(issue))}
+      foldersHref={isBuilt('/crew/:page?', 'folders') ? foldersHref : undefined}
       boardHref={team !== undefined && isBuilt('/team/:team/issues') ? `${addressOf('/team/:team/issues', { team })}?view=board` : undefined}
     />
   )
+}
+
+const MOST_THUMB = 20 * 1024 * 1024
+const MOST_THUMBS = 100 * 1024 * 1024
+const pictureKey = ({ id, version }: Pick<AttachmentView, 'id' | 'version'>) => `${String(id)}:${String(version)}`
+const waitingOrder = ['notice', 'question', 'check', 'said', 'over'] as const
+
+/** Fetches picture thumbnails for the proof files of the open check, and revokes them when
+    another item opens or the screen leaves. SVGs and pictures above 20 MB stay as icons,
+    and so does what would make them more than 100 MB together. */
+function useCheckPictures(asks: readonly AskView[], checks: readonly IssueView[], open: string | null, isAway: boolean): (file: AttachmentView) => string | undefined {
+  const store = useStore()
+  const sorted = useMemo(() => sortWaiting(asks, checks), [asks, checks])
+  const shown = useMemo(() => {
+    const all = waitingOrder.flatMap((kind) => sorted[kind])
+    const key = open ?? all[0]?.key
+    const item = all.find((one) => one.key === key)
+    return item?.kind === 'check' ? item.issue : undefined
+  }, [sorted, open])
+
+  const wanted = useMemo(() => {
+    if (!shown) return []
+    const byKey = new Map<string, { key: string; sha: string; name: string }>()
+    let left = MOST_THUMBS
+    for (const { attachment } of shown.done_means) {
+      if (!attachment || fileKind(attachment.name) !== 'picture') continue
+      const key = pictureKey(attachment)
+      if (byKey.has(key)) continue
+      const file = shown.attachments.find(({ id }) => id === attachment.id)
+      const version = file?.versions.find((one) => one.version === attachment.version)
+      if (!version || version.size > Math.min(MOST_THUMB, left)) continue
+      left -= version.size
+      byKey.set(key, { key, sha: version.sha, name: attachment.name })
+    }
+    return [...byKey.values()]
+  }, [shown])
+  const spec = JSON.stringify(wanted)
+
+  const [loaded, setLoaded] = useState<{ spec: string; urls: ReadonlyMap<string, string>; lost: boolean }>({ spec: '[]', urls: new Map(), lost: false })
+  const [wasAway, setWasAway] = useState(isAway)
+  const [tries, setTries] = useState(0)
+  if (wasAway !== isAway) {
+    setWasAway(isAway)
+    if (wasAway && !isAway && loaded.spec === spec && loaded.lost) setTries((n) => n + 1)
+  }
+
+  useEffect(() => {
+    const items = JSON.parse(spec) as { key: string; sha: string; name: string }[]
+    if (items.length === 0) return
+    const until = new AbortController()
+    const created: string[] = []
+    for (const { key, sha, name } of items) {
+      store.fetchFile(sha, { until: until.signal }).then(
+        ({ blob }) => {
+          if (until.signal.aborted) return
+          const url = URL.createObjectURL(typed(blob, name))
+          created.push(url)
+          setLoaded((now) => {
+            const urls = new Map(now.spec === spec ? now.urls : undefined)
+            urls.set(key, url)
+            return { spec, urls, lost: now.spec === spec && now.lost }
+          })
+        },
+        (why: unknown) => {
+          if (!until.signal.aborted && why instanceof Lost) {
+            setLoaded((now) => ({ spec, urls: now.spec === spec ? now.urls : new Map(), lost: true }))
+          }
+        },
+      )
+    }
+    return () => {
+      until.abort()
+      for (const url of created) URL.revokeObjectURL(url)
+    }
+  }, [store, spec, tries])
+
+  return useCallback((file: AttachmentView) => (loaded.spec === spec ? loaded.urls.get(pictureKey(file)) : undefined), [loaded, spec])
 }
 
 function Limit({ value, off }: { value: number | null; off: string | undefined }) {

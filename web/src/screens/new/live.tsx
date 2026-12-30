@@ -13,7 +13,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { isEmpty, type DraftLine } from './draft.ts'
 import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
-import { isIssue, keptThings } from './kept-things.ts'
+import { isIssue, isLeftOut, keptThings } from './kept-things.ts'
 import { NewIssue } from './new-issue.tsx'
 
 export function useNewIssues(): NewIssues {
@@ -95,8 +95,9 @@ export function LiveNewIssue({ close }: ScreenProps) {
 
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
+  const things = keptThings(all)
   const canOpen = isBuilt('/issue/:issue')
-  const kept = keptThings(all).flatMap(({ id: one, about, drafts: its, at }): DraftLine[] => {
+  const kept = things.flatMap(({ id: one, about, drafts: its, at }): DraftLine[] => {
     if (idOfNew(about) === undefined) {
       const [text] = its
       // A text for an issue that is there. The issue shows it beside what stands there now.
@@ -112,7 +113,9 @@ export function LiveNewIssue({ close }: ScreenProps) {
       project: basics.projects.find((project) => project.id === of.project)?.name,
     }]
   })
-  const thing = (one: string) => keptThings(all).find((other) => other.id === one)
+  const shownIds = new Set(kept.map(({ id: one }) => one))
+  const otherDrafts = things.filter((one) => !shownIds.has(one.id) && !isLeftOut(one, creating, unsure)).length
+  const thing = (one: string) => things.find((other) => other.id === one)
 
   const { going, onStop, onAgain, onTakeAway } = useSending(its.intoDraft(id))
   // What is there already stands among the files of the draft.
@@ -145,6 +148,8 @@ export function LiveNewIssue({ close }: ScreenProps) {
         }
       }}
       {...throwing(its, all)}
+      allDraftsHref={isBuilt('/drafts') ? '/drafts' : undefined}
+      otherDrafts={otherDrafts}
       alike={found}
       onOpenIssue={canOpen ? (issue) => { go.to(addressOf('/issue/:issue', { issue })) } : undefined}
       filed={now.filed}

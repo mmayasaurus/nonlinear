@@ -95,6 +95,8 @@ export interface AlwaysProps {
   /** The screens that somebody can go to from anywhere now, in the order of the list: those that
       are built, and need nothing in their address but a team. */
   reach: readonly Reach[]
+  /** Opens the guide: this screen’s article without an ID, or the named article. */
+  openGuide: (id?: string) => void
 }
 
 export interface Reach {
@@ -352,11 +354,11 @@ export function reachOf(lines: readonly Built[], team: string | undefined): Reac
 }
 
 /** Where the window begins, and where it leads from an address with nothing at it: the first
-    entry of the sidebar. */
+    entry of the sidebar. Never a page of the settings: from there "Back to app" leads here. */
 export function homeOf(built: readonly Built[], team: string | undefined): string | undefined {
   for (const place of ['news', 'team', 'foot'] as const) {
     for (const line of built) {
-      const address = line.place === place && !line.over ? entryOf(line, team) : undefined
+      const address = line.place === place && !line.over && line.settings !== true ? entryOf(line, team) : undefined
       if (address !== undefined) return address
     }
   }

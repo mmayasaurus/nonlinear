@@ -21,7 +21,7 @@ interface SeveralProps {
   rows: readonly IssueRow[]
   known: Known
   /** After the question was answered. The claims that agents have on them end. */
-  onTrash: (ids: string[]) => void
+  onTrash?: ((ids: string[]) => void) | undefined
   /** Opens the question to which team. All of them go, or none. */
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
@@ -69,6 +69,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
   const claims = claimsOf(rows)
   const [first, ...others] = claims
   const them = ids.length === 1 ? 'it' : 'them'
+  const putsFlagOn = toFlagged(rows, true).length > 0
   return (
     <div
       ref={box}
@@ -116,19 +117,21 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
             />
           ))}
           <span className="issue-several-rule" />
-          <span ref={trash}>
-            <Button
-              look="plain"
-              size="tall"
-              icon="trash"
-              off={off}
-              onPress={() => {
-                setIsAsking(true)
-              }}
-            >
-              Trash
-            </Button>
-          </span>
+          {onTrash && (
+            <span ref={trash}>
+              <Button
+                look="plain"
+                size="tall"
+                icon="trash"
+                off={off}
+                onPress={() => {
+                  setIsAsking(true)
+                }}
+              >
+                Trash
+              </Button>
+            </span>
+          )}
           <Menu
             label={`More for ${issues(ids.length)}`}
             side="top end"
@@ -149,12 +152,12 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
             )}
             <MenuItem
               icon="flag"
-              off={off ?? (toFlagged(rows, true).length === 0 ? 'Your flag is there already' : undefined)}
+              off={off}
               onAction={() => {
-                change(toFlagged(rows, true), bar)
+                change(toFlagged(rows, putsFlagOn), bar)
               }}
             >
-              Put your flag on {them}
+              {putsFlagOn ? `Put your flag on ${them}` : 'Take your flag off'}
             </MenuItem>
             {onCopy && (
               <MenuItem
@@ -186,18 +189,20 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
           }}
         />
       )}
-      <TrashQuestion
-        {...{ rows, known, off, returnTo }}
-        anchor={trash}
-        side="top end"
-        isOpen={isAsking}
-        onClose={() => {
-          setIsAsking(false)
-        }}
-        onYes={() => {
-          onTrash(ids)
-        }}
-      />
+      {onTrash && (
+        <TrashQuestion
+          {...{ rows, known, off, returnTo }}
+          anchor={trash}
+          side="top end"
+          isOpen={isAsking}
+          onClose={() => {
+            setIsAsking(false)
+          }}
+          onYes={() => {
+            onTrash(ids)
+          }}
+        />
+      )}
     </div>
   )
 }

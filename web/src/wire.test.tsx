@@ -31,6 +31,7 @@ const row: IssueRow = {
   outside: false,
   created_by: 'owner',
   created_at: 0,
+  status_since: 0,
   updated_at: 0,
   finished_at: null,
 }
