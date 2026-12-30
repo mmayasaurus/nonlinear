@@ -238,7 +238,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
 }
 
 /// Each kind of event since one, with its issue and the numbers that `Others` go by. Then
-/// the ID that an issue had until it went to another team, and last the name of a draft.
+/// the ID that an issue had until it went to another team, the name of a draft, and whether
+/// a new team could have taken labels along.
 const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
@@ -258,7 +259,8 @@ const SINCE: &str = "
         END,
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
         iif(kind = 'issue.team', before ->> 'issue', NULL),
-        iif(kind = 'draft.set', after ->> 'pref', NULL)
+        iif(kind = 'draft.set', after ->> 'pref', NULL),
+        op IS 'add_team_like'
     FROM events WHERE id > ?1";
 
 pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
@@ -330,6 +332,9 @@ impl Store {
                 };
                 parts.extend(changed);
                 parts.extend(also_changed_by(&kind));
+                if row.get::<_, bool>(6)? {
+                    parts.insert(Part::Labels);
+                }
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
                 by.extend(row.get::<_, Option<i64>>(2)?);
