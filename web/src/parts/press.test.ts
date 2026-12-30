@@ -106,7 +106,7 @@ async function harness() {
     matches(selector: string): boolean {
       // How `lineOf` asks: a line, and not a cell in it.
       const line = /^\[data-key\]:not\((.*)\)$/.exec(selector)
-      if (line) return this.attrs.has('data-key') && !line[1]?.includes(`[role=${this.attrs.get('role')}]`)
+      if (line) return this.attrs.has('data-key') && !line[1]?.includes(`[role=${this.attrs.get('role') ?? ''}]`)
       return selector.split(',').some((part) => {
         const s = part.trim()
         if (s === 'button') return this.tagName === 'BUTTON'
