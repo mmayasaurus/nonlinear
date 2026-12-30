@@ -151,7 +151,6 @@ pub use go_back::{
 pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
-pub use limits::{Reading, runs_out};
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
