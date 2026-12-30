@@ -550,6 +550,28 @@ test.describe('⌘Z', () => {
     await expect(ask).toHaveCount(0)
   })
 
+  test('right after coming back to a window it is about the last change, also one from another window', async ({ nonlinear, openWindow }) => {
+    const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the wool')]
+    const rename = (id: string, from: string, to: string) => nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from, to }] }] })
+    const page = await openWindow({ path: '/team/TST/issues?view=list' })
+    await rename(one, 'Dye the wool', 'Dye it twice')
+    await expect(page.getByText('Dye it twice')).toBeVisible()
+    // A window behind another one asks for nothing of this.
+    await page.evaluate(() => {
+      document.hasFocus = () => false
+      window.dispatchEvent(new Event('blur'))
+    })
+    await rename(two, 'Card the wool', 'Card it twice')
+    await expect(page.getByText('Card it twice')).toBeVisible()
+    await page.evaluate(() => {
+      document.hasFocus = () => true
+      window.dispatchEvent(new Event('focus'))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, bubbles: true, cancelable: true }))
+    })
+    await expect(page.getByText('Card the wool')).toBeVisible()
+    await expect(page.getByText('Dye it twice')).toBeVisible()
+  })
+
   test('⌘Z waits when the issue came back from a backup but its owner history got a 500', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const before = await nonlinear.copyData()

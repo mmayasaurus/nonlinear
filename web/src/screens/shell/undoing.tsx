@@ -182,6 +182,8 @@ const takenIn = (store: Store, taken: typeof takenBack, unsaved = store.unsaved(
 
 type History = Here & { data: number }
 
+const asks = (limit: number) => ({ window: { history: { issue: null, before: null, limit, by: 'can_go_back' } } }) as const
+
 // Where there is no window, as in tests, nobody can look away.
 const hasFocus = () => typeof document === 'undefined' || document.hasFocus()
 const onFocus = (tell: () => void) => {
@@ -193,7 +195,9 @@ const onFocus = (tell: () => void) => {
   }
 }
 
-function useLastOne(): LastOne & { lines: History | undefined } {
+/** `freshen`: whoever comes back to this window can press ⌘Z before it has asked again, and the last
+    change can be one from another window. Nothing: what is here is of now. */
+function useLastOne(): [LastOne & { lines: History | undefined }, freshen: () => Promise<void> | undefined] {
   const store = useStore()
   const data = useWhichData()
   const its = useSyncExternalStore(onMine, mineNow)
@@ -203,10 +207,23 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const limit = LINES[step] ?? LINES[0]
   const [kept, setKept] = useState<History>()
   const hasKeys = useSyncExternalStore(onFocus, hasFocus, hasFocus)
-  const op = { window: { history: { issue: null, before: null, limit, by: 'can_go_back' } } } as const
   // No key gets to a window behind another one, and nobody opens its command menu. It asks again
   // when it comes to the front.
-  const read = useLook(hasKeys || kept?.data !== data ? op : undefined, { anyIssue: true, parts: anything })
+  const wasAway = useRef(false)
+  useLayoutEffect(() => {
+    if (!hasKeys) wasAway.current = true
+  }, [hasKeys])
+  const going = useRef<Promise<void>>(undefined)
+  const freshen = useCallback(() => {
+    if (!wasAway.current) return undefined
+    // The key can come before this window has drawn that it is in front, and only then it asks.
+    going.current ??= new Promise((drawn) => { setTimeout(drawn) }).then(() => store.askAgain(asks(limit))).catch(() => undefined).then(() => {
+      wasAway.current = false
+      going.current = undefined
+    })
+    return going.current
+  }, [store, limit])
+  const read = useLook(hasKeys || kept?.data !== data ? asks(limit) : undefined, { anyIssue: true, parts: anything })
   // While more lines come, keep only those from this data. A number in a backup can mean another change.
   const answer = read?.data === data ? read.answer : undefined
   let lines = kept?.data === data ? kept : undefined
@@ -221,7 +238,8 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
   else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over, unsaved)).needsMore) setStep(0)
-  return useMemo(() => ({ last, none, lines }), [last, none, lines])
+  const lastOne = useMemo(() => ({ last, none, lines }), [last, none, lines])
+  return [lastOne, freshen]
 }
 
 /** What is taken back. `data`: which one the event is from. In any other that number is something
@@ -410,7 +428,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     }
   }), [store])
 
-  const lastOne = useLastOne()
+  const [lastOne, freshen] = useLastOne()
   // A key can come at any moment, and also twice before anything is drawn again. It means what the
   // command menu would name then.
   const lines = useRef(lastOne.lines)
@@ -435,6 +453,11 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
     const goBack = (here?: string, isNamed = false, after = 0): boolean => {
       const data = store.whichData()
       const isNow = store.notNow() === undefined
+      const fresh = isNamed || !isNow ? undefined : freshen()
+      if (fresh) {
+        fresh.then(() => { setTimeout(() => { goBack(here, false, after) }) }, () => undefined)
+        return true
+      }
       if (!isNamed) {
         // What belongs to other data gets no answer any more.
         const waits = going.findLast((one) => one.data === data && one.place > after)
@@ -490,7 +513,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
         const close = toast({ text, ...(more !== undefined && { note: more }), action: { name: 'Undo', icon: 'undo', onPress: () => { undo(first, 0, undefined, data) } } })
       },
     }
-  }, [store, send])
+  }, [store, send, freshen])
 
   const close = () => {
     setAsking((now) => now && { ...now, isOpen: false })
