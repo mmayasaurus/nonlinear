@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use nonlinear_core::CoreError;
 use nonlinear_wire::{
-    CHALLENGE_HEADER, Call, ErrorBody, NoServer, Op, OwnerOp, Place, Reply, ServerFile, text_shown,
+    CHALLENGE_HEADER, Call, NoServer, Op, OwnerOp, Place, ServerFile, text_shown,
 };
 use ureq::Agent;
 use uuid::Uuid;
