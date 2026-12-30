@@ -11538,6 +11538,105 @@
    "expand": "fill",
    "is_interactive": true
   },
+  "WatchBrowser.dc.html": {
+   "x": 0,
+   "y": 215620,
+   "w": 1440,
+   "h": 900,
+   "title": "Browser beside a chat, agent has the page",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchAsks.dc.html": {
+   "x": 1520,
+   "y": 215620,
+   "w": 1440,
+   "h": 900,
+   "title": "Browser: agent asks to open a new website",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchYours.dc.html": {
+   "x": 3040,
+   "y": 215620,
+   "w": 1440,
+   "h": 900,
+   "title": "Browser: you took over to sign in",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchWebsites.dc.html": {
+   "x": 4560,
+   "y": 215620,
+   "w": 1440,
+   "h": 900,
+   "title": "Rules: browser and website rights",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchBrowserDark.dc.html": {
+   "x": 6080,
+   "y": 215620,
+   "w": 1440,
+   "h": 900,
+   "title": "Browser beside a chat, Indigo dark",
+   "page": "later",
+   "expand": "fill"
+  },
+  "WatchSide.dc.html": {
+   "x": 0,
+   "y": 216750,
+   "w": 1440,
+   "h": 900,
+   "title": "Chat with side panel: helpers and background commands",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchHelper.dc.html": {
+   "x": 1520,
+   "y": 216750,
+   "w": 1440,
+   "h": 900,
+   "title": "One helper opened beside the chat",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchCommand.dc.html": {
+   "x": 3040,
+   "y": 216750,
+   "w": 1440,
+   "h": 900,
+   "title": "One background command opened, with stop confirmation",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchHidden.dc.html": {
+   "x": 4560,
+   "y": 216750,
+   "w": 1440,
+   "h": 900,
+   "title": "Chat with side panel hidden: button with small count",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "WatchCrew.dc.html": {
+   "x": 6080,
+   "y": 216750,
+   "w": 1440,
+   "h": 900,
+   "title": "Crew: everybody\u2019s helpers and commands",
+   "page": "later",
+   "expand": "fill",
+   "is_interactive": true
+  },
   "PhoneAdd.dc.html": {
    "x": 0,
    "y": 1074,
@@ -12325,6 +12424,24 @@
    "h": 844,
    "title": "Phone: what changed, dark",
    "page": "phone"
+  },
+  "WatchPhone.dc.html": {
+   "x": 0,
+   "y": 27524,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: an agent\u2019s helpers and commands, one stopping",
+   "page": "phone",
+   "is_interactive": true
+  },
+  "WatchPhonePage.dc.html": {
+   "x": 470,
+   "y": 27524,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: newest picture of the page the agent has open",
+   "page": "phone",
+   "is_interactive": true
   }
  },
  "order": [
@@ -13499,6 +13616,16 @@
   "CodeMain.dc.html",
   "CodeReview.dc.html",
   "CodeReviewSend.dc.html",
+  "WatchBrowser.dc.html",
+  "WatchAsks.dc.html",
+  "WatchYours.dc.html",
+  "WatchWebsites.dc.html",
+  "WatchBrowserDark.dc.html",
+  "WatchSide.dc.html",
+  "WatchHelper.dc.html",
+  "WatchCommand.dc.html",
+  "WatchHidden.dc.html",
+  "WatchCrew.dc.html",
   "PhoneAdd.dc.html",
   "PhoneScan.dc.html",
   "PhoneDigits.dc.html",
@@ -13584,7 +13711,9 @@
   "PhoneFile.dc.html",
   "PhoneNote.dc.html",
   "PhoneCodeOff.dc.html",
-  "PhoneCodeDark.dc.html"
+  "PhoneCodeDark.dc.html",
+  "WatchPhone.dc.html",
+  "WatchPhonePage.dc.html"
  ],
  "notes": {},
  "designSystems": []
