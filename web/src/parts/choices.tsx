@@ -27,8 +27,8 @@ interface ChoicesProps<K extends string> extends CanBeOff {
   onChange: (value: K) => void
   /** `cards` for big answers with a sentence about each. `lines` for more of them, in one
       box, with a word at the right. `steps` for a setting: in one box too, with a sentence
-      below each name. */
-  look?: 'cards' | 'lines' | 'steps'
+      below each name. `beside` for two or three with a sentence about each, side by side. */
+  look?: 'cards' | 'lines' | 'steps' | 'beside'
 }
 
 /** A few answers with a word about each, one below the other. One of them is chosen, and
@@ -43,7 +43,7 @@ export function Choices<K extends string>({
   off,
 }: ChoicesProps<K>) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
-  const isLines = look !== 'cards'
+  const isLines = look === 'lines' || look === 'steps'
   return (
     <RadioGroup
       {...whileOff}
@@ -78,6 +78,11 @@ export function Choices<K extends string>({
                         {note && <span className="choice-line-note"><AnyWords>{note}</AnyWords></span>}
                       </>
                     )}
+                  </>
+                ) : look === 'beside' ? (
+                  <>
+                    <span className="choice-ring" />
+                    <NameAndNote name={name} note={note} />
                   </>
                 ) : (
                   <>

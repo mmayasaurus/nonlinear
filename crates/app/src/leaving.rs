@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
+use tokio::task::JoinSet;
 
 /// A function of the page that asks, and gives back what was answered.
 const ASKS: &str = include_str!("leaving.js");
@@ -56,15 +57,15 @@ pub enum Said {
     NeedsYou,
 }
 
-/// The script that asks a page.
-pub fn script(how: How) -> String {
+/// Only a window of the stopped server is held from its last answer until it closes.
+pub fn script(how: How, closing: bool) -> String {
     let how = match how {
         How::Begin => "begin",
         How::Ask => "ask",
         How::Stayed => "stayed",
         How::Last => "last",
     };
-    format!("({})({})", ASKS.trim_end(), json!(how))
+    format!("({})({}, {closing})", ASKS.trim_end(), json!(how))
 }
 
 /// What a page said, from the JSON that the web view gives. Nothing if it can't be read.
@@ -104,6 +105,26 @@ pub fn all(answers: impl IntoIterator<Item = Option<Said>>) -> All {
         }
     }
     together
+}
+
+/// Waits for what each page says, and lets `ends` decide about its window as soon as that is there.
+/// None waits for the page of another one: whoever was done could write something meanwhile, and
+/// nobody would ask again.
+pub async fn each_by_itself<W, A: Send + 'static>(
+    asked: Vec<(W, impl Future<Output = A> + Send + 'static)>,
+    ends: impl Fn(W, A) + Clone + Send + 'static,
+) where
+    W: Send + 'static,
+{
+    let mut all = JoinSet::new();
+    for (window, answer) in asked {
+        let ends = ends.clone();
+        all.spawn(async move {
+            let answer = answer.await;
+            ends(window, answer);
+        });
+    }
+    while all.join_next().await.is_some() {}
 }
 
 /// Which pages may stay silent when we ask again after preparing the backup.
