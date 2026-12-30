@@ -11,7 +11,7 @@ You can put something back where it was. A project groups related work. When you
 
 ## Steps
 
-1. Open `screen:/trash` near the bottom of the list on the left.
+1. Open `screen:/trash` near the bottom of the sidebar.
 2. Find the name of what you want back. If two names look alike, check when you put each one there.
 3. Press `button:Put back` on that line.
 

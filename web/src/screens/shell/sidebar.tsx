@@ -117,7 +117,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             <div className="side-label-line">
               <h2 id="side-projects" className="side-label">Projects</h2>
               {makesProject && !firstProject && (
-                <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Make a project">
+                <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
                   <Icon name="plus" size={15} />
                 </Link>
               )}

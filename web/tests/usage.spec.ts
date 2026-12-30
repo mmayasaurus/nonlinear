@@ -59,23 +59,13 @@ test('an account without an answer says what to do, and never shows a number as 
   await expect(second).toContainText('At 1:50 PM it was: This week 33% used, 5 hours 18% used')
   await expect(second.locator('.limit')).toHaveCount(0)
   await expect(second.getByRole('link', { name: 'Look at AI accounts' })).toBeVisible()
-  // Once it has answered, "Ask again" is gone. Its line has the focus then, not the page.
-  await button(page, 'Ask again: Claude, account 2').focus()
+  // One "Ask again" button at the top asks all eligible accounts; lines have none.
+  await expect(second.getByRole('button', { name: /Ask again/ })).toHaveCount(0)
+  await button(page, 'Ask again').focus()
   await page.keyboard.press('Enter')
   await expect(second.locator('.limit')).toHaveCount(1)
-  await expect(second).toBeFocused()
-  expect(await pressAll(page, ['Ask again'])).toEqual(['onAsk 2', 'onAsk'])
+  expect(await called(page)).toEqual(['onAsk'])
   await expect(tokens(page)).toContainText('Codex ran on a paid key in this time, so that part was paid. The rest is in your plans.')
-
-  // The next answer comes while the focus is on "Ask again", and says that it used a model. An
-  // Enter that was meant for "Didn't answer" doesn't take from the plan once more.
-  await open(page, 'UsageTrouble')
-  await button(page, 'Ask again: Claude, account 2').focus()
-  await goOn(page)
-  await expect(second).toContainText('Claude used a model to answer that')
-  await page.keyboard.press('Enter')
-  expect(await called(page)).toEqual([])
-  await expect(second).toBeFocused()
 
   await open(page, 'UsageOdd')
   const first = page.locator('.plan').first()
@@ -98,15 +88,15 @@ test('one model that is used up, an answer that used a model, and a press that c
   await expect(first).toContainText('At this speed “5 hours” runs out today around 4 PM')
   await expect(first).toContainText('agent-b has 1 issue on it. It could go on with credits, and those cost money.')
   await expect(first).not.toContainText('nobody can go on')
-  // They didn't answer together, so each says when.
-  await expect(first.locator('.plan-who')).toContainText('Asked 2 min ago')
-  await expect(page.locator('.usage-asked')).not.toContainText('Asked')
+  // Top shows when they were asked last; an older line still shows its own time.
+  await expect(page.locator('.usage-asked')).toContainText('Asked 2 minutes ago')
+  await expect(first.locator('.plan-who')).not.toContainText('Asked')
   await expect(second).toContainText('Claude used a model to answer that, so Nonlinear has stopped asking it')
   await expect(second.locator('.plan-who')).toContainText('Asking…')
-  await expect(button(page, 'Ask again: Claude, account 2')).toHaveAttribute('aria-disabled', 'true')
-  // Asked a moment ago: the button says from when, and a press asks nothing.
-  await button(page, 'Ask again: Gemini, in Antigravity').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('It was asked a moment ago. It can be asked again at 2:54 PM')
+  await expect(second.getByRole('button', { name: /Ask again/ })).toHaveCount(0)
+  // Asked a moment ago: the single button at the top says from when, and a press asks nothing.
+  await button(page, 'Ask again').focus()
+  await expect(page.getByRole('tooltip')).toHaveText('They were asked a moment ago. The first of them can be asked again at 2:54 PM')
   await page.keyboard.press('Enter')
   expect(await called(page)).toEqual([])
 
@@ -114,7 +104,7 @@ test('one model that is used up, an answer that used a model, and a press that c
   await open(page, 'UsageTrouble', { off: '1' })
   await button(page, 'Ask again').focus()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
-  expect(await pressAll(page, ['Ask again', 'Ask again: Claude, account 2'])).toEqual([])
+  expect(await pressAll(page, ['Ask again'])).toEqual([])
 })
 
 test('what isn’t known says so: a limit over 100, one that began again, a price', async ({ page }) => {

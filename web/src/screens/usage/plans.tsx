@@ -20,9 +20,9 @@ export interface PlansProps {
   accounts: readonly PlanAccount[]
   /** The IDs of those that are being asked just now. */
   asking: readonly string[]
-  /** Asks one again, or all of them. All: every one that can be asked, but not one that
-      Nonlinear has stopped asking. Without it there is no button: nobody can be asked yet. */
-  onAsk?: ((account?: string) => void) | undefined
+  /** Asks every eligible account again, but not one that Nonlinear has stopped asking. Without it
+      there is no button: nobody can be asked yet. */
+  onAsk?: (() => void) | undefined
   /** Leads to "AI accounts". Without it nothing does: that page isn't there yet. */
   accountsHref?: string | undefined
   /** Opens a list with these issues. `title` says what they have in common. */
@@ -55,10 +55,13 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
       </section>
     )
   }
-  // Each account is asked by itself. One time stands for all only if they answered together.
+  // The single button at the top asks all eligible accounts together, and says when they were
+  // asked last. An individual account shows its own time only if it is older than that.
   const times = accounts.flatMap((account) => answeredAt(account) ?? [])
-  const oldest = Math.min(...times)
-  const isTogether = times.length > 0 && Math.max(...times) - oldest < MINUTE
+  const oldest = times.length > 0 ? Math.min(...times) : undefined
+  const newest = times.length > 0 ? Math.max(...times) : undefined
+  const isTogether = oldest !== undefined && newest !== undefined && newest - oldest < MINUTE
+  const topAt = isTogether ? oldest : newest
   return (
     <section aria-label="How full your plans are" ref={section} tabIndex={-1}>
       <h2 className="unseen">How full your plans are</h2>
@@ -68,14 +71,14 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
           <strong>{top.first}</strong> {top.rest}
         </p>
         <span className="usage-asked">
-          {isTogether && <span>Asked <Ago at={oldest} />.</span>}
+          {topAt !== undefined && <span>Asked <Ago at={topAt} />.</span>}
           {onAsk && (
             <Goes to={section}>
               <Button
                 look="text"
                 off={off ?? (pending || early === '' ? undefined : early)}
                 isPending={pending}
-                onPress={() => { onAsk() }}
+                onPress={onAsk}
               >
                 Ask again
               </Button>
@@ -89,11 +92,9 @@ export function Plans({ accounts, asking, onAsk, accountsHref, onShowIssues, off
             key={account.id}
             account={account}
             isAsking={asking.includes(account.id)}
-            saysWhen={!isTogether}
-            onAsk={account.canAsk === false ? undefined : onAsk && (() => { onAsk(account.id) })}
+            newest={isTogether ? undefined : newest}
             accountsHref={accountsHref}
             onShowIssues={onShowIssues}
-            off={off}
           />
         ))}
       </ul>
@@ -109,37 +110,28 @@ export function Faces({ agents, size = 22 }: { agents: readonly Agent[]; size?: 
   )
 }
 
-interface AccountProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues' | 'off'> {
+interface AccountProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues'> {
   account: PlanAccount
   isAsking: boolean
-  /** Its own time stands at it, because the accounts didn't answer together. */
-  saysWhen: boolean
-  onAsk: (() => void) | undefined
+  /** When the newest reading on the page was taken, if the accounts didn't answer together. */
+  newest: number | undefined
 }
 
-function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssues, off }: AccountProps) {
+function Account({ account, isAsking, newest, accountsHref, onShowIssues }: AccountProps) {
   const { answer, name } = account
-  const line = useRef<HTMLLIElement>(null)
   const at = answeredAt(account)
-  const early = useClock((now) => tooEarly([account], now))
-  // It goes when the account answers. Then its line has the focus. With another kind of answer it
-  // is another button: after one that used a model, it takes from the plan.
-  const again = onAsk && (
-    <Goes key={answer.kind} to={line}>
-      <Button look="text" off={off ?? (early === '' ? undefined : early)} isPending={isAsking} label={`Ask again: ${name}`} onPress={onAsk}>Ask again</Button>
-    </Goes>
-  )
+  const isOlder = newest !== undefined && at !== undefined && newest - at >= MINUTE
   return (
-    <li ref={line} tabIndex={-1} className="plan" data-single={answer.kind === 'cannot_ask' || answer.kind === 'asking' || undefined}>
+    <li tabIndex={-1} className="plan" data-single={answer.kind === 'cannot_ask' || answer.kind === 'asking' || undefined}>
       <div className="plan-who">
         <h3><Words>{name}</Words></h3>
         <Faces agents={account.agents} />
         {/* While it is asked, also where the numbers of before still stand. */}
         {isAsking && answer.kind !== 'asking' ? <small>Asking…</small>
-          : saysWhen && at !== undefined && (answer.kind !== 'no_answer' || answer.reason) && <small>Asked <Ago at={at} short /></small>}
+          : isOlder && (answer.kind !== 'no_answer' || answer.reason) && <small>Asked <Ago at={at} short /></small>}
       </div>
       <div className="plan-says">
-        <Answer account={account} again={again} accountsHref={accountsHref} onShowIssues={onShowIssues} />
+        <Answer account={account} accountsHref={accountsHref} onShowIssues={onShowIssues} />
       </div>
     </li>
   )
@@ -147,11 +139,9 @@ function Account({ account, isAsking, saysWhen, onAsk, accountsHref, onShowIssue
 
 interface AnswerProps extends Pick<PlansProps, 'accountsHref' | 'onShowIssues'> {
   account: PlanAccount
-  /** "Ask again" for this account. */
-  again: ReactNode
 }
 
-function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
+function Answer({ account, accountsHref, onShowIssues }: AnswerProps) {
   const { answer, program } = account
   switch (answer.kind) {
     case 'limits':
@@ -164,11 +154,11 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
       )
     case 'no_answer':
       if (answer.reason) {
-        return <Said icon="away" look="prog" more={again}>Not known. <Words>{answer.reason}</Words></Said>
+        return <Said icon="away" look="prog">Not known. <Words>{answer.reason}</Words></Said>
       }
       return (
         <>
-          <Said icon="away" look="prog" more={again}>Didn’t answer <AtTime at={answer.at} /></Said>
+          <Said icon="away" look="prog">Didn’t answer <AtTime at={answer.at} /></Said>
           <p>It may not be signed in any more.{accountsHref !== undefined && <> <TextLink look="words" href={accountsHref}>Look at AI accounts</TextLink></>}</p>
           <Before last={answer.last} />
         </>
@@ -176,7 +166,7 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
     case 'odd':
       return (
         <>
-          <Said icon="away" look="prog" more={again}>{program} answered in a way Nonlinear doesn’t know yet</Said>
+          <Said icon="away" look="prog">{program} answered in a way Nonlinear doesn’t know yet</Said>
           <p>
             So there is no number here, instead of a wrong one.
             {answer.shows !== null && <> In {program} itself, <code>{answer.shows}</code> shows it.</>}
@@ -187,7 +177,7 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
     case 'used_model':
       return (
         <>
-          <Said icon="away" look="prog" more={again}>{program} used a model to answer that, so Nonlinear has stopped asking it</Said>
+          <Said icon="away" look="prog">{program} used a model to answer that, so Nonlinear has stopped asking it</Said>
           <p>
             That took a little from this plan, and asking again would take more.
             {answer.shows !== null && <> In {program} itself, <code>{answer.shows}</code> shows how much is left.</>}
@@ -212,10 +202,10 @@ function Answer({ account, again, accountsHref, onShowIssues }: AnswerProps) {
   }
 }
 
-function Said({ icon, look, children, more }: { icon: IconName; look: 'prog' | 'stuck'; children: ReactNode; more?: ReactNode }) {
+function Said({ icon, look, children }: { icon: IconName; look: 'prog' | 'stuck'; children: ReactNode }) {
   return (
     <p className="plan-said">
-      <strong data-look={look}><Icon name={icon} size={17} />{' '}<span>{children}</span></strong> {more}
+      <strong data-look={look}><Icon name={icon} size={17} />{' '}<span>{children}</span></strong>
     </p>
   )
 }

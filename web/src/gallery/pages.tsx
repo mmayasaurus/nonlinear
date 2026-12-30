@@ -57,7 +57,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   prefs: { about: 'Preferences, history, backups, trash and the first start', show: () => <PrefsScreens /> },
   guide: { about: 'Articles of the guide', show: () => <GuideArticles /> },
   walk: { about: 'The guided way to whatever gets connected', show: () => <WalkGallery /> },
-  waiting: { about: 'Waiting on you, Inbox, My issues, How to work here, teams and projects', show: () => <WaitingList /> },
+  waiting: { about: 'Waiting on you, Inbox, My issues, Shared brain, teams and projects', show: () => <WaitingList /> },
   ...Object.fromEntries(Object.keys(screens).map((name) => [name, { about: 'One of “waiting”', show: () => <OneScreen name={name} /> }])),
   ...Object.fromEntries(Object.entries(triageScreens).map(([name, show]) => [name, { about: 'Triage: what waits for a yes', show: () => <OneScreen name={name} show={show} /> }])),
   ...Object.fromEntries(Object.entries(teamSteps).map(([name, show]) => [name, { about: 'Settings of a team: rules, templates and forms', show: () => <OneScreen name={name} show={show} /> }])),

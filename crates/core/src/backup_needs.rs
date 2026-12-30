@@ -7,6 +7,8 @@
 //!
 //! The same tables feed backups and this check, and the same drafts. See `files::file_tables`
 //! and `prefs::files_in_drafts`.
+//! A file_states list travels inside the database. Its hashes name files only
+//! under states/, never attachments that the backup folder may let go.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;

@@ -474,6 +474,11 @@ function Kept(props: Partial<BackupsProps>) {
     setIsLater(true)
   })
   const kept = props.snapshots ?? snapshots
+  const [second, setSecond] = useState<BackupsProps['second']>(
+    props.second !== undefined ? props.second : { kind: 'cloud', name: 'iCloud Drive', lastCopy: minusMinutes(20), state: 'works' },
+  )
+  const [stoppedPlace, setStoppedPlace] = useState<string | null>(null)
+  const [isStoppingSecond, setStoppingSecond] = useState(false)
   const [leftover, setLeftover] = useState(props.leftover ?? null)
   const [isTakingAway, setIsTakingAway] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
@@ -486,7 +491,6 @@ function Kept(props: Partial<BackupsProps>) {
       <Backups
         bytes={2_100_000_000}
         failed={null}
-        second={{ kind: 'cloud', name: 'iCloud Drive', lastCopy: minusMinutes(20), state: 'works' }}
         isRunning={isRunning}
         onBackUp={() => {
           note('back up')
@@ -497,6 +501,34 @@ function Kept(props: Partial<BackupsProps>) {
         }}
         onShowInFinder={does('show in Finder', 'The Finder would open.')}
         onChooseSecond={does('choose second', 'The Mac would ask for a folder.')}
+        onStopSecond={() => {
+          if (second === null) return
+          const before = second
+          const place = before.kind === 'cloud' ? before.name : `“${before.name}”`
+          note('stop second')
+          setStoppingSecond(true)
+          server(() => {
+            setStoppingSecond(false)
+            setSecond(null)
+            setStoppedPlace(place)
+            toast({
+              text: `Stopped copying backups to ${place}.`,
+              note: 'The copies that are there stay.',
+              onlyWayBack: true,
+              action: {
+                name: 'Undo',
+                icon: 'undo',
+                onPress: () => {
+                  note('undo stop second')
+                  setSecond(before)
+                  setStoppedPlace(null)
+                },
+              },
+            })
+          })
+        }}
+        isStoppingSecond={isStoppingSecond}
+        stoppedPlace={second === null ? stoppedPlace : null}
         onLookInside={(one) => {
           note(`look inside ${String(Math.round((one.at - now) / MINUTE))}`)
           setOpening(one)
@@ -504,6 +536,7 @@ function Kept(props: Partial<BackupsProps>) {
         opening={opening}
         off={off}
         {...props}
+        second={second}
         snapshots={isLater ? [snapshot(now), ...kept] : kept}
         leftover={leftover}
         onTakeAway={() => {
