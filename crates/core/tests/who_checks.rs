@@ -672,7 +672,12 @@ fn no_way_of_an_agent_leads_to_another_choice() {
         below,
         elsewhere.clone(),
     ] {
+        let list = [new("Something else", None, "bug"), again.clone()];
         let made = b.store.create_issue(&a.ctx(), again, true);
+        forbidden(made.map(drop), looks);
+        let made = b
+            .store
+            .create_many(&a.ctx(), list.into(), vec![None, None], true);
         forbidden(made.map(drop), looks);
     }
     assert_eq!(checks(), WhoChecks::Owner);

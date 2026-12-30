@@ -17,8 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use nonlinear_wire::{
-    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, hidden_in, is_hidden,
-    is_invisible,
+    ChatFile, ChatSaid, NewChatFile, SaidBy, SaidState, breaks_line, is_invisible, stripped,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -41,8 +40,6 @@ const WORDS_AT_ONCE: usize = 1_000_000;
 /// that at first.
 const NAME_SHOWN: usize = 60;
 const BEGINNING: usize = 2000;
-/// How often `shown` looks for what means nothing before it leaves out everything invisible.
-const ROUNDS: usize = 4;
 /// The answers that are still coming, the oldest first. An index has the same condition.
 const COMING: &str = "SELECT id FROM chat_said WHERE state = 'coming' AND id <= ?1 ORDER BY id";
 
@@ -440,16 +437,17 @@ impl Store {
     /// of the words is saved in the same change. Says no if it had ended already, or is
     /// gone. For the server only.
     pub fn chat_said(&self, said: i64, state: SaidState) -> Result<bool, CoreError> {
-        self.chat_said_with_last(said, state, String::new())
+        self.chat_said_with_last(said, state, String::new(), None)
     }
 
-    /// Words heard while waiting for Stop go in the same change as the end.
+    /// Words heard while waiting for Stop and a note about the end go in the same change.
     /// If the change fails, the server can give them again without doubling them.
     pub fn chat_said_with_last(
         &self,
         said: i64,
         state: SaidState,
         mut last: String,
+        note: Option<&str>,
     ) -> Result<bool, CoreError> {
         last.retain(|c| c != '\0');
         let (state, why) = match state {
@@ -475,7 +473,7 @@ impl Store {
                 if !last.is_empty() {
                     add_words(tx.conn, &BTreeMap::from([(said, last)]))?;
                 }
-                end_answer(tx, said, state, why.as_deref(), false)
+                end_answer(tx, said, state, why.as_deref(), false, note)
             })
         })?;
         // Whoever wrote it has said how it ended, so nothing more of it comes.
@@ -488,16 +486,10 @@ impl Store {
     /// Adds a line of Nonlinear's own to a chat, such as that it went on from Nonlinear's
     /// copy. Gives back its number. For the server only.
     pub fn chat_note(&self, chat: i64, words: &str) -> Result<i64, CoreError> {
-        at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
         // It is no part of the conversation, and nobody decided it.
         self.without_history(|tx| {
             there(tx.conn, chat)?;
-            tx.conn.execute(
-                "INSERT INTO chat_said(chat_id, said_by, state, at, words)
-                 VALUES(?1, 'note', 'whole', ?2, ?3)",
-                params![chat, tx.now, words],
-            )?;
-            Ok(tx.conn.last_insert_rowid())
+            add_note(tx, chat, words)
         })
     }
 
@@ -633,7 +625,7 @@ pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, C
         .query_map([through.unwrap_or(i64::MAX)], |r| r.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     for said in &coming {
-        end_answer(tx, *said, "stopped", None, true)?;
+        end_answer(tx, *said, "stopped", None, true, None)?;
     }
     Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
 }
@@ -671,26 +663,7 @@ pub(crate) fn shown(text: &str) -> String {
     if says_nothing(text) {
         return String::new();
     }
-    let space = |c: char| if c.is_whitespace() { ' ' } else { c };
-    let mut text: String = text.chars().map(space).collect();
-    let mut rounds = 0;
-    // Again, because without one of them the next can stand where it means nothing.
-    loop {
-        let marked = hidden_in(&text).into_iter();
-        let seen = marked.filter(|(c, why)| why.is_none() && !is_hidden(*c));
-        let seen: String = seen.map(|(c, _)| c).collect();
-        if seen.len() == text.len() {
-            return one_line(&text);
-        }
-        text = seen;
-        rounds += 1;
-        if rounds == ROUNDS {
-            // Invisible ones that hang on one another, each kept by the one before it. A
-            // text can be made so that every round takes away one. None of them is worth
-            // that, so all of them go, and nothing is left that another round could mark.
-            text.retain(|c| !is_invisible(c));
-        }
-    }
+    one_line(&stripped(text, false))
 }
 
 /// Whether nothing of a text shows: no character of it is anything but a space, a control
@@ -769,6 +742,16 @@ fn add_words(conn: &Connection, words: &BTreeMap<i64, String>) -> Result<Vec<i64
     Ok(refused)
 }
 
+fn add_note(tx: &Tx, chat: i64, words: &str) -> Result<i64, CoreError> {
+    at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
+    tx.conn.execute(
+        "INSERT INTO chat_said(chat_id, said_by, state, at, words)
+         VALUES(?1, 'note', 'whole', ?2, ?3)",
+        params![chat, tx.now, words],
+    )?;
+    Ok(tx.conn.last_insert_rowid())
+}
+
 /// Ends an answer that is coming, and says so in the history without a word of it. From then
 /// on it is found by its words. Says no if it isn't coming any more.
 fn end_answer(
@@ -777,6 +760,7 @@ fn end_answer(
     state: &str,
     why: Option<&str>,
     cut_off: bool,
+    note: Option<&str>,
 ) -> Result<bool, CoreError> {
     let ended = tx.conn.execute(
         "UPDATE chat_said SET state = ?1, failed = ?2 WHERE id = ?3 AND state = 'coming'",
@@ -795,6 +779,9 @@ fn end_answer(
         tx.conn.execute(sql, [said])?;
     }
     chat_search::said_row(tx.conn, chat, said, &words)?;
+    if let Some(words) = note {
+        add_note(tx, chat, words)?;
+    }
     // A start is nothing that was said.
     if !cut_off {
         used(tx, chat)?;

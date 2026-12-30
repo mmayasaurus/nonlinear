@@ -12,7 +12,6 @@ use crate::brief_facts;
 use crate::brief_warnings::warnings;
 use crate::claims::NEEDS_CHECK;
 use crate::clock::ago;
-use crate::files::plain_size;
 use crate::issues::{Found, OUTSIDE, quoted_from};
 use crate::overlaps::overlaps;
 use crate::owner_name::owner_name;
@@ -264,7 +263,7 @@ impl About<'_> {
                 let label = format!(
                     "File number {}, {}, {versions} version{s}, the newest by {}. Its name",
                     file.id,
-                    plain_size(newest.size),
+                    nonlinear_wire::size(newest.size),
                     who(&newest.author)
                 );
                 Some(field(&label, &file.name, file.outside))

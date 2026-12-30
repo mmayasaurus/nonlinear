@@ -107,7 +107,7 @@ impl Made {
     fn is_all(&self, copy: &Path) -> bool {
         let names = self.files.iter().map(|held| held.name.as_str());
         let names: Vec<_> = names.chain([MADE_HERE]).collect();
-        holds_only(copy, &names).unwrap_or(false)
+        holds_only(copy, &names, &|| true).unwrap_or(false)
     }
 
     fn is_still_the_same(&self, copy: &Path) -> bool {

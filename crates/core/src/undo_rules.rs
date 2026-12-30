@@ -34,6 +34,7 @@ pub(crate) enum Way {
     Trash,
     /// The owner is called again what they were called before.
     Called,
+    WaitsForMe,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -57,9 +58,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("add_team_like", Ok(())),
     ("call_owner", Ok(())),
+    ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
+    ("create_many", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("move_crew", Ok(())),
@@ -186,6 +189,20 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),
     ("set_tuning_usual", Err(SETTING)),
+    // ---- The owner's own models. What opens one needs the Mac's own yes each time, so
+    // nothing of it comes back by an undo. ----
+    (
+        "mac_engine_at",
+        Err("Undo can't change where to find the program. Choose its old location again."),
+    ),
+    (
+        "mac_model_add",
+        Err("A new model can't be taken back. Put it away instead."),
+    ),
+    (
+        "mac_model_change",
+        Err("A change to a model can't be taken back. Set the model as it was instead."),
+    ),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
@@ -268,6 +285,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "owner.waits_for_me" => Way::WaitsForMe,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it.
@@ -345,6 +363,8 @@ impl Verdict {
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
         let mut issues = HashSet::new();
+        let mut list = false;
+        let mut put_back = false;
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -384,7 +404,9 @@ impl Verdict {
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             issues.extend(issue);
             if kind == "issue.create" {
-                filed = true;
+                // A list answers only with IDs. Its one Undo lives in the history.
+                list = op.as_deref() == Some("create_many");
+                filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
                     refused = refused.or(Some(NEW));
@@ -402,7 +424,22 @@ impl Verdict {
                 "account.remove" if refused == Some(GONE_ACCOUNT) => {
                     refused = Some(why_it_stays(conn, row.get(9)?)?);
                 }
+                "mac_model.away" => {
+                    refused = Some("This model was put away. Bring it back instead.");
+                }
+                "mac_model.back" => {
+                    refused = Some("This model was brought back. Put it away instead.");
+                }
+                // Both lines of the step show the same reason.
+                "mac_model.open" => {
+                    refused = Some(if op.as_deref() == Some("mac_model_add") {
+                        "Undo can't remove a new model or change what it may open. Put it away instead."
+                    } else {
+                        "Undo can't change what a model may open. Change the model's settings instead."
+                    });
+                }
                 "issue.trash" | "issue.put_back" if !along => {
+                    put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
                     binned.insert(issue);
                 }
                 _ => {}
@@ -429,10 +466,35 @@ impl Verdict {
             None | Some(REMOVED) => undone_by(conn, step)?,
             Some(_) => (step, None),
         };
-        // A repeated join can affect different issues. Only its latest count describes Undo.
+        // A restored filing can be taken back again only while nothing else has happened to it.
+        let mut filing = list.then_some(step);
+        if put_back
+            && refused.is_none()
+            && undone_by.is_none()
+            && let Some(first) = original_step(conn, step)?
+            && conn.query_row(
+                "SELECT op IN ('create_issue', 'create_many') FROM events WHERE id = ?1",
+                [first],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            filing = Some(first);
+        }
+        let remove_one = "To remove this issue, put it in the trash.";
         let not_offered = if filed {
-            Some("To remove this issue, put it in the trash.")
+            Some(remove_one)
+        } else if refused.is_none()
+            && undone_by.is_none()
+            && let Some(first) = filing
+            && crate::trash::changed_since_filing(conn, &issues, Some(first))?
+        {
+            Some(if issues.len() == 1 {
+                remove_one
+            } else {
+                "To remove these issues, put them in the trash."
+            })
         } else if joined && latest != step {
+            // A repeated join can affect different issues. Only its latest count describes Undo.
             Some("Use the newest entry for this join.")
         } else {
             None

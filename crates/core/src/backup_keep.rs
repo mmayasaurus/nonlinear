@@ -254,6 +254,13 @@ fn month(at: Ms) -> Option<i64> {
 /// named as one, with a database in it, is a snapshot. One that can't be looked
 /// into is left out, so that it doesn't hide the others.
 pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
+    snapshots_in_while(top, &|| true)
+}
+
+pub(crate) fn snapshots_in_while(
+    top: &Path,
+    keep_going: &dyn Fn() -> bool,
+) -> Result<Vec<Snapshot>, CoreError> {
     let Some(found) = look(top, top)? else {
         return Ok(Vec::new());
     };
@@ -261,6 +268,9 @@ pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
     let failed = |_| cant_look(top);
     let mut all = Vec::new();
     for entry in fs::read_dir(top).map_err(failed)? {
+        if !keep_going() {
+            return Err(CoreError::Stopping);
+        }
         let entry = entry.map_err(failed)?;
         let Some((at, number)) = entry.file_name().to_str().and_then(read_name) else {
             continue;
@@ -283,11 +293,16 @@ pub(crate) fn snapshots_in(top: &Path) -> Result<Vec<Snapshot>, CoreError> {
 
 /// Takes away the snapshots of these times, but never the newest one or the one
 /// just made, whatever the times say. `all` is newest first.
-pub(crate) fn take_away_old(all: &[Snapshot], made: &Path, gone: &[Ms]) {
+pub(crate) fn take_away_old(
+    all: &[Snapshot],
+    made: &Path,
+    gone: &[Ms],
+    keep_going: &dyn Fn() -> bool,
+) {
     for snapshot in all.iter().skip(1) {
         if gone.contains(&snapshot.at) && snapshot.dir != made {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away(&snapshot.dir, &[DATABASE]);
+            let _ = take_away(&snapshot.dir, &[DATABASE], keep_going);
         }
     }
 }
@@ -295,15 +310,21 @@ pub(crate) fn take_away_old(all: &[Snapshot], made: &Path, gone: &[Ms]) {
 /// Takes away the folders that a crash left when it came between an old
 /// snapshot's file and its folder: named as a snapshot, with nothing in them any
 /// more. Never one from the future, or the one just made.
-pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path) {
+pub(crate) fn take_away_emptied(top: &Path, now: Ms, made: &Path, keep_going: &dyn Fn() -> bool) {
+    if !keep_going() {
+        return;
+    }
     let Ok(entries) = fs::read_dir(top) else {
         return;
     };
     for entry in entries.flatten() {
+        if !keep_going() {
+            break;
+        }
         let named = entry.file_name().to_str().and_then(read_name);
         if named.is_some_and(|(at, _)| at <= now) && entry.path() != made {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away(&entry.path(), &[]);
+            let _ = take_away(&entry.path(), &[], keep_going);
         }
     }
 }
@@ -321,7 +342,8 @@ pub(crate) fn take_away_brought(top: &Path, made: &crate::backup_opened::Made) {
         {
             let database = entry.path().join(DATABASE);
             if made.unchanged(top, &database)
-                && only_these(&entry.path(), &[DATABASE]).is_ok_and(|names| names.is_some())
+                && only_these(&entry.path(), &[DATABASE], &|| true)
+                    .is_ok_and(|names| names.is_some())
             {
                 let _ = take_file(&database);
             }
@@ -333,52 +355,68 @@ pub(crate) fn take_away_brought(top: &Path, made: &crate::backup_opened::Made) {
 
 /// Takes away the copies that a crash left unfinished in a backup folder. Only
 /// for while nothing is being written there.
-pub(crate) fn take_away_unfinished(top: &Path) {
+pub(crate) fn take_away_unfinished(top: &Path, keep_going: &dyn Fn() -> bool) {
+    if !keep_going() {
+        return;
+    }
     let Ok(entries) = fs::read_dir(top) else {
         return;
     };
     for entry in entries.flatten() {
+        if !keep_going() {
+            break;
+        }
         let name = entry.file_name();
         let of = name.to_str().and_then(|name| name.strip_suffix(PARTIAL));
         if of.and_then(read_name).is_some() {
             // Nothing to do about a failure but to leave it.
-            let _ = take_away_partial(&entry.path());
+            let _ = take_away_partial(&entry.path(), keep_going);
         }
     }
 }
 
 /// Takes away one unfinished copy.
-pub(crate) fn take_away_partial(dir: &Path) -> io::Result<()> {
-    take_away(dir, &UNFINISHED)
+pub(crate) fn take_away_partial(dir: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
+    take_away(dir, &UNFINISHED, keep_going)
 }
 
 /// The same for a copy from before a start, which also says who made it.
-pub(crate) fn take_away_copy(dir: &Path) -> io::Result<()> {
+pub(crate) fn take_away_copy(dir: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     let names: Vec<_> = UNFINISHED.into_iter().chain([MADE_HERE]).collect();
-    take_away(dir, &names)
+    take_away(dir, &names, keep_going)
 }
 
 /// Whether there is nothing in a folder but plain files with these names, and what the Mac
 /// itself put there.
-pub(crate) fn holds_only(dir: &Path, names: &[&str]) -> io::Result<bool> {
-    Ok(only_these(dir, &with_the_macs(names))?.is_some())
+pub(crate) fn holds_only(
+    dir: &Path,
+    names: &[&str],
+    keep_going: &dyn Fn() -> bool,
+) -> io::Result<bool> {
+    Ok(only_these(dir, &with_the_macs(names), keep_going)?.is_some())
 }
 
 /// Takes away a folder that holds nothing but plain files with these names, and
 /// what the Mac itself put there. If it is a link, or there is anything else in
 /// it, all of it stays. This never removes a folder with whatever is in it:
 /// should something arrive meanwhile, the last step fails.
-fn take_away(dir: &Path, only: &[&str]) -> io::Result<()> {
+fn take_away(dir: &Path, only: &[&str], keep_going: &dyn Fn() -> bool) -> io::Result<()> {
     // In the order in which they go. What a crash leaves of it is then either
     // whole or counts as empty.
     let names = with_the_macs(only);
-    let Some(found) = only_these(dir, &names)? else {
+    let Some(found) = only_these(dir, &names, keep_going)? else {
         return Ok(());
     };
     for name in names.iter().filter(|name| found.contains(name)) {
+        if !keep_going() {
+            return Ok(());
+        }
         take_file(&dir.join(name))?;
     }
-    fs::remove_dir(dir)
+    if keep_going() {
+        fs::remove_dir(dir)?;
+    }
+    Ok(())
 }
 
 fn with_the_macs<'a>(names: &[&'a str]) -> Vec<&'a str> {
@@ -387,12 +425,19 @@ fn with_the_macs<'a>(names: &[&'a str]) -> Vec<&'a str> {
 
 /// Which of these names are in a folder, if there is nothing else in it and all of them are
 /// plain files.
-fn only_these<'a>(dir: &Path, names: &[&'a str]) -> io::Result<Option<Vec<&'a str>>> {
-    if !fs::symlink_metadata(dir)?.is_dir() {
+fn only_these<'a>(
+    dir: &Path,
+    names: &[&'a str],
+    keep_going: &dyn Fn() -> bool,
+) -> io::Result<Option<Vec<&'a str>>> {
+    if !keep_going() || !fs::symlink_metadata(dir)?.is_dir() {
         return Ok(None);
     }
     let mut found = Vec::new();
     for entry in fs::read_dir(dir)? {
+        if !keep_going() {
+            return Ok(None);
+        }
         let entry = entry?;
         let name = names.iter().find(|name| entry.file_name() == **name);
         match name {

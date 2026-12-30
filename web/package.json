@@ -26,6 +26,7 @@
     "@xyflow/react": "13.1.0",
     "colorjs.io": "0.7.1",
     "diff": "10.0.1",
+    "dockview-react": "8.11.1",
     "mdast-util-find-and-replace": "3.0.5",
     "react": "19.3.1",
     "react-aria": "3.54.0",

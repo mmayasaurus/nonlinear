@@ -25,6 +25,8 @@ pub enum WindowOp {
     Chats(crate::ChatOp),
     /// Answers a `RowsPage`.
     Rows(Rows),
+    /// Answers `WaitingOnYou`. Ask again when asks, crew, teams or any issue change.
+    WaitingOnYou,
     /// Answers `Basics`.
     Basics,
     /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
@@ -67,6 +69,8 @@ pub enum WindowOp {
         title: String,
         parent: Option<String>,
     },
+    /// Answers a list of `ListPreview`, including ticked lines. Nothing is filed.
+    ReadList { team: String, text: String },
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },
@@ -174,15 +178,33 @@ pub enum WindowOp {
     /// is the one line that they read above it.
     PickFolder { why: String },
     /// Lets the owner save a copy of an attachment, by its number. Without a version it is
-    /// the newest one. Answers where it is now, or `null` if they didn't save it.
-    SaveAs { id: i64, version: Option<u32> },
+    /// the newest one. Answers where it is now, or `null` if they didn't save it. With
+    /// `as_it_is`, saves a damaged file as it currently is on disk instead of refusing.
+    SaveAs {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink { url: String },
     /// Opens a copy of an attachment in the program that the Mac chooses. Refused for
-    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video.
-    OpenFile { id: i64, version: Option<u32> },
-    /// Shows a copy of an attachment in the Finder, whatever kind of file it is.
-    ShowInFinder { id: i64, version: Option<u32> },
+    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video. With
+    /// `as_it_is`, opens a damaged file as it currently is on disk if its kind is still safe.
+    OpenFile {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
+    /// Shows a copy of an attachment in the Finder, whatever kind of file it is. With
+    /// `as_it_is`, shows a damaged file as it currently is on disk instead of refusing.
+    ShowInFinder {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow { address: String },
@@ -269,6 +291,16 @@ pub enum WindowOp {
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
 /// name of the backup's folder follows.
 pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
+
+/// The top of "Waiting on you", across all teams.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WaitingOnYou {
+    pub waiting: u32,
+    pub waits_for_me: Option<u32>,
+    /// Agents on shift for whom new work is on hold.
+    pub held_agents: u32,
+}
 
 /// What is known about the backups.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

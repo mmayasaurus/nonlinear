@@ -331,6 +331,8 @@ fn an_agent_changes_its_issue_as_with_the_command() {
             json!({ "status": "Done" }),
             "Only the owner sets a status by hand. ",
         ),
+        (json!({ "done_means": ["one", "two"] }), "Only the owner "),
+        (json!({ "owner": ["agent-a"] }), "Only the owner "),
         (
             json!({ "description_file": "x" }),
             "`edit` takes no `description_file`.",
@@ -647,6 +649,28 @@ fn in_claude_code_nothing_is_changed_without_a_word_about_the_conversation() {
     claude
         .with("CLAUDE_CODE_SESSION_ID", "run-2")
         .does(&["claim", &id]);
+}
+
+#[test]
+fn a_dash_in_an_option_is_never_offered_as_a_command_to_type() {
+    let team = Team::new();
+    let a = team
+        .agent("agent-a")
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let mut mcp = Mcp::start(&a);
+    for (name, given) in [
+        ("edit", json!({"id": "TST-1", "desc": "-", "seen": 1})),
+        ("edit", json!({"id": "TST-1", "title": "-", "seen": 1})),
+        ("create", json!({"title": "One", "desc": "-"})),
+    ] {
+        let said = mcp.fails(name, given);
+        assert!(
+            !said.contains("=-") && said.contains("Only the tool can send this text."),
+            "{said}"
+        );
+    }
+    let said = mcp.fails("comment", json!({"id": "TST-1", "text": "-"}));
+    assert!(said.contains("non comment -- TST-1 -"), "{said}");
 }
 
 /// The other window works on, and what is meant for it isn't used up.
@@ -1531,4 +1555,21 @@ fn in_non_run_a_name_from_before_clearing_never_leads_to_taking_over() {
     }
     assert_eq!(who_has(&team, &other), json!(null));
     assert_eq!(who_has(&team, &id), "agent-a");
+}
+
+#[test]
+fn create_from_text_uses_the_same_list_and_warning() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let mut mcp = Mcp::start(&a);
+    let mut args = json!({"folder":here(&a),"from":"- One\n  - Two\n☑ Skip","outside":true});
+    let made = mcp.does("create", args.clone());
+    assert!(
+        made.contains("TST-1") && made.contains("\n  TST-2\n>   Two") && !made.contains("Skip"),
+        "{made}"
+    );
+    let why = mcp.fails("create", args.clone());
+    assert!(why.contains("TST-1") && why.contains("anyway"), "{why}");
+    args["anyway"] = json!(true);
+    assert!(mcp.does("create", args).contains("TST-4"));
 }

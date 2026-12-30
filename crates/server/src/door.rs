@@ -24,7 +24,6 @@ use nonlinear_wire::{
     Place, Process, Reply, ServerFile, hex,
 };
 use serde::Serialize;
-use serde_json::Value;
 use tokio::sync::{Notify, RwLock, Semaphore};
 use tokio::task;
 use tokio::time::timeout;
@@ -43,6 +42,7 @@ use crate::log::Log;
 use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
+use crate::talk::own::Own;
 use crate::turns::Turns;
 use crate::usage::Counting;
 use crate::watch::Watching;
@@ -107,8 +107,13 @@ pub struct Settings {
     pub counting: Duration,
     /// Without a provider the window can still read its chats.
     pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
+    /// What runs the owner's own models, besides what `places` has. For tests.
+    pub engines: Vec<Arc<dyn crate::talk::engine::Engine>>,
+    /// How much memory this computer has, in bytes, if it says so.
+    pub memory: fn() -> Option<u64>,
+    /// How many at first. The owner can set another number.
     pub chats_at_once: usize,
-    /// None keeps a quiet program until the server ends.
+    /// At first, as above. None keeps a quiet program until the server ends.
     pub keep_chat: Option<Duration>,
 }
 
@@ -134,10 +139,27 @@ impl Default for Settings {
             places: None,
             counting: Duration::from_secs(3 * 60),
             talk_with: None,
+            engines: Vec::new(),
+            memory: this_macs_memory,
             chats_at_once: 6,
             keep_chat: Some(Duration::from_secs(600)),
         }
     }
+}
+
+/// How much memory this Mac has, in bytes. It never changes while Nonlinear runs.
+fn this_macs_memory() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::OnceLock;
+
+        use objc2_foundation::NSProcessInfo;
+
+        static MEMORY: OnceLock<u64> = OnceLock::new();
+        Some(*MEMORY.get_or_init(|| NSProcessInfo::processInfo().physicalMemory()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 /// Everything a request needs.
@@ -185,6 +207,10 @@ pub struct App {
     /// The looks at the session files of the AI programs.
     pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
+    /// The owner's own models.
+    pub(crate) own: Arc<Own>,
+    /// What the owner chose for them in the Mac's own window.
+    pub(crate) picks: crate::talk::own_calls::Picks,
     /// Where requests come from, while that is looked up.
     pub(crate) looking_up: LookingUp,
 }
@@ -199,7 +225,7 @@ struct Seen {
 pub(crate) enum Good {
     /// Goes into a `Reply`, which carries a notice for an agent. With it, what else the
     /// agent has to hear because of this answer.
-    Answer(Value, Option<String>, Option<Newest>),
+    Answer(call::Answered),
     /// As it is.
     Whole(Response),
 }
@@ -245,6 +271,11 @@ impl App {
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
+            crate::talk::run::end_leftovers(store.dir(), &settings.log);
+        }
+        let mut engines = settings.engines.clone();
+        if let Some(places) = &settings.places {
+            engines.push(Arc::new(crate::talk::Splash::new(places.clone())));
         }
         live.hear(&store);
         Ok(App {
@@ -271,6 +302,8 @@ impl App {
             asked: Asked::default(),
             counting: Counting::default(),
             talks: crate::chats::Talks::default(),
+            own: Arc::new(Own::new(engines)),
+            picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
         })
     }
@@ -417,11 +450,11 @@ impl App {
                 // Before anything can go wrong with it.
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let answer = call::answer(self, caller, call?, link).await;
-                answer.map(|(ok, also, at)| Good::Answer(ok, also, at))
+                answer.map(Good::Answer)
             }
             (Address::SaveFile, Some(caller)) => blobs::save(self, caller, headers, body).await,
             (Address::FetchFile(sha), Some(caller)) => {
-                blobs::fetch(self, caller, headers, sha).await
+                blobs::fetch(self, caller, headers, sha, request.uri.query()).await
             }
             (Address::Words, Some(_)) => {
                 crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
@@ -476,9 +509,9 @@ impl App {
         };
         let too_large = || {
             Refusal::too_large(format!(
-                "That is too long, so nothing was done. A call can be {} MB at most. Send a long \
+                "That is too long, so nothing was done. A call can be {} at most. Send a long \
                  text as a file, and attach that.",
-                max.div_ceil(1024 * 1024)
+                nonlinear_wire::size_down(max as u64)
             ))
         };
         if length(headers).is_some_and(|length| length > max as u64) {
@@ -564,7 +597,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
     let mut trouble = String::new();
     let response = match answer {
         Ok(Good::Whole(response)) => response,
-        Ok(Good::Answer(ok, also, at)) => {
+        Ok(Good::Answer((ok, also, at, held))) => {
             let notice = and_also(also, app.notice(seen.caller).await);
             // A view and its history each name the event they actually saw.
             let newest = match life {
@@ -574,6 +607,7 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
             };
             let reply = Reply {
                 ok,
+                held,
                 notice,
                 life,
                 newest,

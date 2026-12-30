@@ -35,6 +35,7 @@ mod crew_settings;
 mod cut_off;
 mod days;
 mod disk;
+mod disk_look;
 mod duplicates;
 mod edit;
 mod edit_events;
@@ -63,6 +64,7 @@ mod labels;
 mod left_out;
 mod limits;
 mod lines;
+mod mac_models;
 mod made_here;
 mod moved;
 mod moved_issues;
@@ -72,6 +74,7 @@ mod notices;
 mod overlaps;
 mod owner_name;
 mod pages;
+pub mod pasted;
 mod people;
 mod prefs;
 mod project_lines;
@@ -117,6 +120,7 @@ mod undo;
 mod undo_ends;
 mod undo_rules;
 mod views;
+mod waits_for_me;
 
 pub use accounts::{Account, LeftFolder, RemovedAccount, held_words};
 pub use backup_keep::{OF_THE_MAC, no_longer_needed};
@@ -135,8 +139,10 @@ pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};
 pub use crew::{SignOn, Spot};
 pub use cut_off::{Found, LastLog, from_when};
 pub use disk::wait_for_the_disk;
+pub use disk_look::ask_disk;
 pub use error::{CoreError, StandDownCode, UNKNOWN_KEY, given_back, without_path};
 pub use events::{Actor, Ctx};
+pub use files::BlobAt;
 pub use go_back::{
     FromBefore, GoingBack, Leftover, NotInIt, Step, WAIT_FOR_BACKUP, WentBack,
     folder_before_restore, go_back, take_away_leftover,
@@ -146,6 +152,7 @@ pub use go_back::{go_back_with, take_away_leftover_with};
 pub use home::Home;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use limits::{Reading, runs_out};
+pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
 // read them without this library.
 pub use moved::Moved;
@@ -164,9 +171,9 @@ pub use nonlinear_wire::{
     Lately, Link, ListFilter, MAX_FILE, Me, Ms, NameCounts, NameFolder, NameFolders, NewAccount,
     NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind,
     Notice, NoticeAsk, NoticeMove, Outcome, Overlap, Part, ProjectLine, ProjectView, ProofFile,
-    PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage, Shift,
-    ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId, TrashItem,
-    TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
+    PullKind, PullMark, PullState, PullView, Report, Reported, RetiredView, Role, Rows, RowsPage,
+    Shift, ShownInTrash, Sign, Snapshot, Start, StatusView, TeamView, ToTrash, Trash, TrashId,
+    TrashItem, TrashKind, Undone, UsualSignIn, VersionView, What, WhichAccount,
 };
 // Who checks an agent's work. What it is asked for is `proof::What`.
 pub use nonlinear_wire::{ChecksIt, SetFor, WhoChecks, WhoChecksLine};
@@ -175,6 +182,8 @@ pub use nonlinear_wire::{
     BY_ITSELF, ChatFile, ChatFind, ChatList, ChatPage, ChatPlace, ChatRow, ChatSaid, ChatState,
     ChatWait, NewChat, NewChatFile, SaidBy, SaidState, Tuning,
 };
+// The owner's own models.
+pub use nonlinear_wire::{EngineKind, OwnTokens, OwnUse};
 // `Moved` is what became of the data folder.
 pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 // What the screens read beside the rows.
@@ -182,7 +191,7 @@ pub use nonlinear_wire::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSet
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
-pub use remains::{FOR_OTHERS, Remains, what_remains};
+pub use remains::{ENGINES, FOR_OTHERS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless};
 pub use store::{Store, Tx};
@@ -191,3 +200,4 @@ pub use tokens::{
     Answer, FilePart, MOST_IN_ONE, Mark, TokenFolder, Used, is_a_models_name, is_a_runs_name,
 };
 pub use troubles::Trouble;
+pub use waits_for_me::holds;

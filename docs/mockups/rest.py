@@ -125,7 +125,7 @@ def BarTest():
     return page("The bar of a test copy", p, under(p, bar(p, "--prog", "shape", "Test copy", "Nothing in here is real. Try anything you like.")))
 def BarPractice():
     p = Page()
-    return page("The bar of the practice copy", p, under(p, bar(p, "--rev", "cloud", "Practice copy of Linear, from today, 9:30 AM", "Try anything you like. Linear and your real board never notice, and agents can only look.", f'<button style="{ONBAR}">Close</button>')))
+    return page("The bar of Practice", p, under(p, bar(p, "--rev", "cloud", "Practice", "Filled with Website from Linear, today, 2:48 PM · Agents: Off · Your real board never notices.", f'<a href="PracticeAway.dc.html" style="{ONBAR}">Throw it away…</a><button style="{ONBAR}">Close</button>')))
 
 # ------------------------------------------------ Empty screens
 def nothing(p, ic, head, text, go, small, after=""):
@@ -191,7 +191,7 @@ D = [
  [("TellMe", "Before the Mac asks whether Nonlinear may tell you something", TellMe, False), ("TellMeOff", "The Mac took it for a no", TellMeOff, False), ("PreferencesUnasked", "Preferences, after “Not now”: the Mac hasn’t asked yet", lambda: Preferences(mac="unasked"), False), ("PreferencesOff", "Preferences, while notices are turned off in the Mac’s settings", lambda: Preferences(mac="off"), False), ("TellMeDark", "Before the Mac asks, dark", dark("TellMe", "Before the Mac asks, dark"), False), ("TellMeSmall", "Before the Mac asks, smallest window", lambda: TellMe(True), True)],
  [("Backups", "Backups", Backups, False), ("BackupsTrouble", "Backups: the last one didn’t work", lambda: Backups(trouble=True), False), ("LookInside", "Looking inside a backup", LookInside, False), ("GoBack", "Going back to a backup", GoBack, False), ("LookInsideDark", "Looking inside a backup, dark", dark("LookInside", "Looking inside a backup, dark"), False),
   ("BackupsSmall", "Backups, smallest window", lambda: Backups(True), True), ("LookInsideSmall", "Looking inside a backup, smallest window", lambda: LookInside(True), True)],
- [("BarTest", "The bar of a test copy", BarTest, False), ("BarPractice", "The bar of the practice copy", BarPractice, False)],
+ [("BarTest", "The bar of a test copy", BarTest, False), ("BarPractice", "The bar of Practice", BarPractice, False)],
  [("BoardEmpty", "An empty board, on the first day", BoardEmpty, False), ("InboxEmpty", "An empty Inbox", InboxEmpty, False), ("WaitingEmpty", "Nothing waits for you", WaitingEmpty, False), ("SearchEmpty", "Search finds nothing", SearchEmpty, False), ("BoardEmptyDark", "An empty board, dark", dark("BoardEmpty", "An empty board, dark"), False),
   ("BoardEmptySmall", "An empty board, smallest window", lambda: BoardEmpty(True), True), ("SearchEmptySmall", "Search finds nothing, smallest window", lambda: SearchEmpty(True), True)],
  [("Stopped", "Nonlinear stopped, and what to do", Stopped, False), ("StoppedDark", "Nonlinear stopped, dark", dark("Stopped", "Nonlinear stopped, dark"), False), ("StoppedMissing", "Nonlinear can’t start: its database is missing, smallest window", StoppedMissing, True)],

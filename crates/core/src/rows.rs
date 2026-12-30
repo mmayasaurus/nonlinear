@@ -231,6 +231,36 @@ fn numbered_where(
     Ok(finished.collect())
 }
 
+/// Only the columns that decide NeedsYourCheck. Don't load comments, files or
+/// the rest of each card while somebody else waits to make a claim.
+pub(crate) fn checks_for_owner(conn: &Connection) -> Result<u32, CoreError> {
+    let who_checks = who_checks_each();
+    let mut statement = conn.prepare(&format!(
+        "SELECT i.proof_level, t.proof_rules, i.type, {who_checks}
+         FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+         WHERE s.kind = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND NOT EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id AND ended_at IS NULL)"
+    ))?;
+    let mut rows = statement.query([NEEDS_CHECK])?;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        let level = level_of(
+            r.get(0)?,
+            &r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?.as_deref(),
+        )?;
+        if owner_accepts(&level, chosen(r.get(3)?), NEEDS_CHECK) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// The choice that `who_checks_each` gives for a row. The table takes no other word.
+fn chosen(word: String) -> WhoChecks {
+    WhoChecks::of(&word).unwrap_or(WhoChecks::OtherKind)
+}
+
 /// What stands in the columns that `rows_where` asks for.
 fn made(r: &Row) -> Result<Made, CoreError> {
     let team: String = r.get(1)?;
@@ -239,9 +269,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
     // It takes reading the team's rules, and only matters there.
     let owner_accepts = status_kind == NEEDS_CHECK && {
         let level = level_of(r.get(19)?, &r.get::<_, String>(20)?, kind.as_deref())?;
-        let who: String = r.get(21)?;
-        let who = WhoChecks::of(&who).unwrap_or(WhoChecks::OtherKind);
-        owner_accepts(&level, who, &status_kind)
+        owner_accepts(&level, chosen(r.get(21)?), &status_kind)
     };
     let row = IssueRow {
         id: format!("{team}-{}", r.get::<_, i64>(2)?),

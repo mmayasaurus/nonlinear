@@ -23,7 +23,8 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
   const read = (event: KeyboardEvent) =>
     readKey(event, {
       where: document.querySelector('.veil, .pop') !== null ? 'dialog' : where(),
-      isTyping: event.target instanceof Element && event.target.closest(WRITING) !== null,
+      // React Aria sends each key in a search on to the line that is marked. It is still typed.
+      isTyping: [event.target, document.activeElement].some((at) => at instanceof Element && at.closest(WRITING) !== null),
       begun: begun.current,
       now: event.timeStamp,
     })

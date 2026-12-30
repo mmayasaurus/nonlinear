@@ -15,6 +15,7 @@ describe('what happened, in words', () => {
     expect(says('issue.priority', { by: 'owner' })).toBe('You changed the priority')
     expect(says('folder.name', { by: 'owner' })).toBe('You said whether the name in a folder counts')
     expect(says('folders.ask', { by: 'owner' })).toBe('You changed whether you are asked about new folders')
+    expect(says('owner.waits_for_me', { by: 'owner' })).toBe('You changed the limit on new work')
     expect(says('claim.end')).toBe('agent-a let it go')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')
@@ -200,8 +201,8 @@ const bookkeeping = [
   'session.run', 'session.run_end', 'session.take_over', 'session.watch', 'trash.finished',
 ]
 /** Between quotes in the core and two words with a dot, but no kind of event: as in the core's
-    own test, `crates/core/tests/changes.rs`. The last one is the name of a value that is kept. */
-const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied']
+    own test, `crates/core/tests/changes.rs`. The last four are names of values that are kept. */
+const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied', 'backup.read_parts', 'backup.doubted', 'backup.mending']
 
 /** Every kind of event that the core writes, by its sources, found as the core's own test finds
     them: everything between quotes that is two words with a dot between them. */

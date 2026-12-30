@@ -147,6 +147,7 @@ async fn knowing_a_hash_cant_make_a_chats_file_public() {
     for op in [
         json!({"attach":{"issue":issue,"name":"a.txt","sha":sha}}),
         json!({"create":{"issue":{"title":"two","files":[{"name":"a.txt","sha":sha}]},"anyway":true}}),
+        json!({"create_many":{"issues":[{"title":"two","files":[{"name":"a.txt","sha":sha}]}],"under":[null]}}),
     ] {
         s.call(&s.owner(), op).await.refused(404);
     }
@@ -706,6 +707,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
             | Op::Create { .. }
+            | Op::CreateMany { .. }
             | Op::Edit(_)
             | Op::EditIssue { .. }
             | Op::Relate { .. }
@@ -738,12 +740,14 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
                 | OwnerOp::CallOwner { .. }
+                | OwnerOp::SetWaitsForMe { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
                 WindowOp::Rows(_)
                 | WindowOp::Basics
+                | WindowOp::WaitingOnYou
                 | WindowOp::History { .. }
                 | WindowOp::ChangesSince { .. }
                 | WindowOp::Trash
@@ -793,6 +797,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HasEvent(_)
                 | WindowOp::Brain { .. }
                 | WindowOp::Alike { .. }
+                | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
                 | WindowOp::AsText { .. }
                 | WindowOp::InSettings { .. }
@@ -807,6 +812,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::GoOn { .. }
                     | ChatOp::AskAgain { .. } => "starts",
                     ChatOp::Models => "asks",
+                    // Starts one of the owner's own models, and sends it nothing. The tests
+                    // in `talk_splash.rs` see that no other call starts one.
+                    ChatOp::MacStart { .. } => "starts a model",
+                    // Asks a program for its version, and how it is doing.
+                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -814,7 +824,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Model { .. }
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
-                    | ChatOp::WhoWorks => "nothing",
+                    | ChatOp::WhoWorks
+                    | ChatOp::MacPick { .. }
+                    | ChatOp::MacAdd { .. }
+                    | ChatOp::MacChange { .. }
+                    | ChatOp::MacStop { .. }
+                    | ChatOp::MacBefore { .. }
+                    | ChatOp::MacKey { .. } => "nothing",
                 },
             },
         }
@@ -822,15 +838,21 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let (s, page, fake) = talking();
     let mut starts = Vec::new();
     let mut asks = Vec::new();
+    let mut sent = 0;
     for op in common::window_ops::window_ops("word") {
-        let index = common::window_ops::window_place(&op);
         let op = Op::Window(op);
         let may = kind(&op);
+        let name = match &op {
+            Op::Window(WindowOp::Chats(op)) => common::window_ops::call_name(op),
+            other => format!("{other:?}"),
+        };
         if may == "starts" && !fake.begun().is_empty() {
             // Stop a quiet program so each start is seen by itself.
             if !fake.sent().is_empty() {
                 ended(&s, 1).await;
             }
+            // Until the answer was there, nothing more has gone out.
+            assert_eq!(fake.sent().len(), sent, "before {op:?}");
             s.call(&page, chats(json!({"stop":{"chat":1}}))).await.ok();
         }
         let before = (fake.begun().len(), fake.sent().len(), fake.looks());
@@ -839,35 +861,30 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
         match may {
             "starts" => {
                 answer.ok();
-                starts.push(index);
+                starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
+                // The page has its answer as soon as the words are saved. They go out after that.
+                until(|| fake.sent().len() > before.1 || !sends).await;
+                let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
                     (before.0 + 1, before.1 + usize::from(sends), before.2),
                     "{op:?}"
                 );
+                sent = after.1;
             }
             "asks" => {
                 answer.ok();
-                asks.push(index);
+                asks.push(name);
                 assert_eq!(after, (before.0, before.1, before.2 + 1));
             }
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    let at = |op: ChatOp| common::window_ops::window_place(&WindowOp::Chats(op));
-    let begins = [
-        at(ChatOp::New { model: 1 }),
-        at(ChatOp::Say {
-            chat: 1,
-            words: String::new(),
-            files: Vec::new(),
-        }),
-        at(ChatOp::GoOn { chat: 1 }),
-        at(ChatOp::AskAgain { chat: 1 }),
-    ];
-    assert_eq!(starts, begins);
-    assert_eq!(asks, [at(ChatOp::Models)]);
+    ended(&s, 1).await;
+    assert_eq!(fake.sent().len(), sent, "after the last one");
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(asks, ["models"]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {

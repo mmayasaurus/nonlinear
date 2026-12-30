@@ -204,13 +204,21 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 exact.extend(mark);
             }
-            Way::Called => {
-                let (so, more) = called_again(tx, &event, at)?;
+            Way::Called | Way::WaitsForMe => {
+                let (so, more) = if *way == Way::Called {
+                    called_again(tx, &event, at)?
+                } else {
+                    crate::waits_for_me::take_back(tx, &event, at)?
+                };
                 said.also.push((None, so));
                 went_too.extend(more);
             }
-            Way::Untie => tie_again(tx, &event.after, false)?,
-            Way::Tie => tie_again(tx, &event.before, true)?,
+            Way::Untie | Way::Tie => {
+                let again = *way == Way::Tie;
+                let side = if again { &event.before } else { &event.after };
+                let hidden = tie_again(tx, side, again)?;
+                said.tied(side, again, hidden);
+            }
             Way::Account => {
                 let (so, more) = name_back(tx, &event, at)?;
                 said.also.push((None, so));
@@ -257,9 +265,6 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 }
             }
             Way::Never => {}
-        }
-        if let (Way::Untie | Way::Tie, side) = (way, [&event.before, &event.after]) {
-            said.tied(side, *way == Way::Tie);
         }
     }
     if !away.is_empty() {
@@ -711,11 +716,15 @@ impl Told {
         }
     }
 
-    fn tied(&mut self, [before, after]: [&Value; 2], again: bool) {
-        let side = if again { before } else { after };
+    fn tied(&mut self, side: &Value, again: bool, hidden: Option<String>) {
         if let Some(tie) = relation(side) {
             let so = if again { "again" } else { "no longer" };
-            let tie = format!("It is {so} so that {tie}.");
+            let mut tie = format!("It is {so} so that {tie}.");
+            if let Some(issue) = hidden {
+                tie.push_str(&format!(
+                    " You won't see the tie until {issue} is out of the trash."
+                ));
+            }
             // It stands on both issues.
             let tie = (None, tie);
             if !self.also.contains(&tie) {

@@ -65,6 +65,10 @@ export function useOff(own: string | undefined, isOn = false): Off {
   const hide = () => {
     setShown(null)
   }
+  /** What the keyboard shows stays until the focus goes, also if the pointer has been on it. */
+  const leave = () => {
+    setShown((now) => (now?.by === 'pointer' ? null : now))
+  }
 
   useEffect(() => {
     if (!shown) return
@@ -104,10 +108,12 @@ export function useOff(own: string | undefined, isOn = false): Off {
           placement="bottom start"
           offset={7}
           triggerRef={{ current: shown?.at ?? null }}
+          // Where these words stand beside what is off and not in it, as at an icon, going onto them
+          // has just taken them away.
           onPointerEnter={() => {
             setShown(shown)
           }}
-          onPointerLeave={hide}
+          onPointerLeave={leave}
         >
           <AnyWords>{off}</AnyWords>
         </Tooltip>
@@ -121,9 +127,7 @@ export function useOff(own: string | undefined, isOn = false): Off {
       onPointerEnter: ({ currentTarget }: PointerEvent) => {
         setShown((now) => now ?? { at: currentTarget, by: 'pointer' })
       },
-      onPointerLeave: () => {
-        setShown((now) => (now?.by === 'pointer' ? null : now))
-      },
+      onPointerLeave: leave,
       onFocus: ({ target }: FocusEvent) => {
         const at = target.closest('[data-off]')
         // A press shows it already. Without one, the focus came back from something that has

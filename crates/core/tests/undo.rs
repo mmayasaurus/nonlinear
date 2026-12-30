@@ -46,6 +46,16 @@ fn since(result: Result<Undone, CoreError>) -> Vec<ChangedSince> {
 }
 
 #[test]
+fn the_event_and_call_checks_read_files_below_the_source_folder() {
+    let root = tempfile::TempDir::new().unwrap();
+    let inner = root.path().join("one/two");
+    std::fs::create_dir_all(&inner).unwrap();
+    let file = inner.join("change.rs");
+    std::fs::write(&file, r#"self.write(ctx, "change", &(), save)"#).unwrap();
+    assert_eq!(common::kinds::source_files(root.path()), [file]);
+}
+
+#[test]
 fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
     let calls = all_calls();
     assert!(calls.contains("set_pref"));
@@ -192,7 +202,7 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
     issue.label issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate label.color label.group label.join label.name
-    label.pick_one label.unjoin owner.name project.agreement project.color project.due_on project.goal project.health project.labels
+    label.pick_one label.unjoin owner.name owner.waits_for_me project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
     team.name team.proof_rules team.repos team.who_checks";
@@ -216,7 +226,8 @@ const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.r
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
     trash.empty trash.finished
-    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual";
+    chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune tuning.usual
+    mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open";
 
 fn can_go_back(kind: &str) -> bool {
     let mut all = [GO_BACK, OF_THE_TRASH]

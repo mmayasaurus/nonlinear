@@ -21,6 +21,7 @@ import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
 import type { Emptied } from '../wire/Emptied.ts'
+import type { EngineView } from '../wire/EngineView.ts'
 import type { Filed } from '../wire/Filed.ts'
 import type { GitHubNow } from '../wire/GitHubNow.ts'
 import type { HistoryLine } from '../wire/HistoryLine.ts'
@@ -32,7 +33,11 @@ import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { MacModels } from '../wire/MacModels.ts'
+import type { MacPicked } from '../wire/MacPicked.ts'
+import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { MacWarning } from '../wire/MacWarning.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
@@ -54,6 +59,7 @@ import type { Spent } from '../wire/Spent.ts'
 import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 
@@ -99,6 +105,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask_answered: AskView
   stuck: null
   create: string
+  create_many: string[]
   edit: number[]
   edit_issue: number[]
   relate: number[]
@@ -133,6 +140,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  set_waits_for_me: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -151,17 +159,29 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   rename: null
   usual: null
   who_works: number[]
+  mac_engines: EngineView[]
+  mac_models: MacModels
+  mac_pick: MacPicked | null
+  /** The number of the model, or nothing if it was the program itself. */
+  mac_add: number | null
+  mac_change: null
+  mac_start: null
+  mac_stop: null
+  mac_before: MacWarning[]
+  mac_key: string
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   rows: RowsPage
   basics: Basics
+  waiting_on_you: WaitingOnYou
   history: HistoryLine[]
   has_event: boolean
   changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
+  read_list: ListPreview[]
   time_spent: Spent
   as_text: string
   in_settings: InSettings
@@ -266,6 +286,7 @@ const kinds = {
   ask_answered: 'changes',
   stuck: 'changes',
   create: 'changes',
+  create_many: 'changes',
   edit: 'changes',
   edit_issue: 'changes',
   relate: 'changes',
@@ -299,6 +320,7 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -319,14 +341,27 @@ const windowKinds = {
     rename: 'changes',
     usual: 'changes',
     who_works: 'looks',
+    mac_engines: 'looks',
+    mac_models: 'looks',
+    // It opens a window of the Mac.
+    mac_pick: 'once',
+    mac_add: 'changes',
+    mac_change: 'changes',
+    // A second one could start again what was stopped meanwhile, or stop what was started.
+    mac_start: 'once',
+    mac_stop: 'once',
+    mac_before: 'looks',
+    mac_key: 'looks',
   },
   rows: 'looks',
   basics: 'looks',
+  waiting_on_you: 'looks',
   history: 'looks',
   has_event: 'looks',
   changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',
+  read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   in_settings: 'looks',
@@ -395,11 +430,14 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
   | { window: { chats: Looks<ChatOp, typeof windowKinds.chats> } }
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
-const dialogs: ReadonlySet<string> = new Set<Name<WindowOp>>(['pick_folder', 'save_as'])
+const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'pick_folder', 'save_as', 'mac_pick',
+])
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp>>([
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'mac_models', 'mac_engines', 'mac_before',
   'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 
@@ -416,14 +454,25 @@ export function callName(op: Op): string {
 
 /** The same, but one about a chat says which: "chat new". */
 export function changeName(op: Op): string {
-  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) return `chat ${nameOf(op.window.chats)}`
-  return callName(op)
+  const chat = chatOf(op)
+  return chat === undefined ? callName(op) : `chat ${nameOf(chat)}`
+}
+
+function chatOf(op: Op): ChatOp | undefined {
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
+    return op.window.chats
+  }
+  return undefined
+}
+
+function chatName(op: Op): Name<ChatOp> | undefined {
+  const chat = chatOf(op)
+  return chat === undefined ? undefined : nameOf(chat) as Name<ChatOp>
 }
 
 export function kindOf(op: Op): Kind {
-  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'chats' in op.window) {
-    return windowKinds.chats[nameOf(op.window.chats) as Name<ChatOp>]
-  }
+  const chat = chatName(op)
+  if (chat !== undefined) return windowKinds.chats[chat]
   const name = callName(op)
   const of: Partial<Record<string, Kind | typeof windowKinds.chats>> =
     typeof op === 'object' && 'owner' in op
@@ -437,9 +486,19 @@ export function kindOf(op: Op): Kind {
 
 /** Nothing else that a window loads may wait for this one. */
 export function asksOthers(op: Op): boolean {
-  return askOthers.has(callName(op))
+  return askOthers.has(chatName(op) ?? callName(op))
 }
 
-export function takesItsTime(op: Op): boolean {
-  return dialogs.has(callName(op))
+export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
+  const chats = chatOf(op)
+  if (dialogs.has(chats === undefined ? callName(op) : nameOf(chats))) return 'always'
+  if (typeof chats !== 'object') return undefined
+  // Only the server knows what a pick stands for and what a new start would open
+  // that wasn't already allowed. Give it longer, but a lost reply must still time out.
+  if ('mac_add' in chats) return 'maybe'
+  if ('mac_change' in chats) {
+    const { change } = chats.mac_change
+    if ('start' in change && Object.keys(change.start).length > 0) return 'maybe'
+  }
+  return undefined
 }

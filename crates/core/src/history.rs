@@ -7,14 +7,13 @@ use std::collections::hash_map::Entry;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
 
-use crate::brief::shown_safely;
 use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
 use crate::edit_rules::field_of;
 use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
-use crate::issues::{OUTSIDE, breaks_line, find_issue};
+use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
@@ -351,6 +350,10 @@ fn words(
         }),
         "pref.set" => text("pref"),
         "owner.name" => text("name"),
+        "owner.waits_for_me" => side
+            .get("limit")
+            .and_then(|limit| serde_json::from_value(limit.clone()).ok())
+            .map(crate::waits_for_me::words),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {
             label_names(conn, &json!([number("label").or(number("into"))]))?
@@ -393,6 +396,14 @@ fn words(
             };
             format!("{}: {how}", chat_number(chat))
         }),
+        // The owner's own models. What was opened is in words of Nonlinear's own.
+        "mac_model.add" | "mac_model.away" | "mac_model.back" | "mac_model.change" => {
+            number("mac_model").map(own_model_number)
+        }
+        "mac_model.open" => number("mac_model")
+            .zip(text("opens"))
+            .map(|(model, opens)| format!("{} {opens}", own_model_number(model))),
+        "mac_engine.change" => text("engine"),
         // Which model stays out: its name can be anything.
         "tuning.usual" => side
             .as_object()
@@ -409,6 +420,11 @@ fn chat_number(chat: i64) -> String {
     format!("Chat number {chat}")
 }
 
+/// What the history calls one of the owner's own models: a name can be anything.
+fn own_model_number(model: i64) -> String {
+    format!("Own model number {model}")
+}
+
 /// What was asked. Nonlinear's own notices can name files of several issues, and their
 /// text says which of those are from outside.
 fn asked(question: Option<String>) -> Said {
@@ -420,8 +436,7 @@ fn asked(question: Option<String>) -> Said {
 /// A path as it can stand in a line. Names are refused if they hide something, but a file on
 /// a Mac can be called anything.
 fn in_one_line(path: &str) -> String {
-    let safe = shown_safely(path);
-    safe.replace(breaks_line, "\u{fffd}")
+    nonlinear_wire::line_shown(path).into_owned()
 }
 
 /// How many files the last backup lacks, in the first folder and in the second.
