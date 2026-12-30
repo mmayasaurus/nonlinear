@@ -406,21 +406,30 @@ fn the_liar_can_repeat_a_step() {
     let first = next(&mut *line);
     assert_eq!(next(&mut *line), first);
 }
-struct Slow(TcpStream, u32);
+/// Reads so many bytes a second. On a busy computer each sleep takes longer than it should, so it
+/// goes by what is due since the beginning: else it would get ever slower, and look like one that
+/// has stopped.
+struct Slow {
+    stream: TcpStream,
+    speed: u32,
+    since: Instant,
+    due: Duration,
+}
 impl Read for Slow {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let most = buf.len().min(4096);
-        let n = self.0.read(&mut buf[..most])?;
-        std::thread::sleep(Duration::from_secs(1) * n as u32 / self.1);
+        let n = self.stream.read(&mut buf[..most])?;
+        self.due += Duration::from_secs(1) * n as u32 / self.speed;
+        std::thread::sleep(self.due.saturating_sub(self.since.elapsed()));
         Ok(n)
     }
 }
 impl Write for Slow {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.write(buf)
+        self.stream.write(buf)
     }
     fn flush(&mut self) -> std::io::Result<()> {
-        self.0.flush()
+        self.stream.flush()
     }
 }
 
@@ -465,8 +474,13 @@ fn a_slow_reader_of_whole_pieces() {
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    let (mut ws, _) =
-        tungstenite::client(format!("ws://{at}/v1/line"), Slow(stream, speed)).unwrap();
+    let slow = Slow {
+        stream,
+        speed,
+        since: Instant::now(),
+        due: Duration::ZERO,
+    };
+    let (mut ws, _) = tungstenite::client(format!("ws://{at}/v1/line"), slow).unwrap();
     ws.send(tungstenite::Message::text(
         serde_json::to_string(&[&door]).unwrap(),
     ))
