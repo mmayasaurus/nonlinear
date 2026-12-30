@@ -19,7 +19,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::access::find_to_change;
 use crate::disk::wait_for_the_disk;
 use crate::error::{about_path, disk_words};
-use crate::file_states::{Kept, StateLeftOut};
+use crate::file_states::{Kept, StateLeftOut, in_time};
 use crate::issues::{find_issue, issue_name, one_line, touch};
 use crate::sent::{is_attached, is_later_than_the_one_there, is_named_from_now, set_time};
 use crate::sizes::{PATH, at_most_if_any};
@@ -918,63 +918,66 @@ pub(crate) fn take_away_damaged<'a>(
 /// Where the files in a folder have the one with this hash, if they do. No link
 /// is followed to it, and whatever isn't a hash is never made into a path.
 pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
-    saved(dir, sha).ok().map(|saved| saved.path)
+    kept_of_size(dir, sha, None)
 }
 
 /// Whether the files in a folder have one with this hash, of the size it should
 /// be. Reading all of them each time would take too long.
 pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
-    saved(dir, sha).is_ok_and(|saved| saved.found.len() == size)
+    kept_of_size(dir, sha, Some(size)).is_some()
 }
 
-/// As in `is_kept`, but for a whole list. At 50,000 files, looking up
-/// both folders anew for every name took longer than the turn could spare.
-/// Hold one part open at a time and never follow a link on the way in.
-pub(crate) fn all_kept<'a>(
+pub(crate) fn kept_of_size(dir: &Path, sha: &str, size: Option<u64>) -> Option<PathBuf> {
+    let file = saved(dir, sha).ok()?;
+    size.is_none_or(|n| n == file.found.len())
+        .then_some(file.path)
+}
+
+/// Count the copies here and return only the names still needed elsewhere.
+/// At 50,000 files, looking up both folders anew for each name took too long.
+pub(crate) fn missing_from<'a>(
     dir: &Path,
     files: impl Iterator<Item = (&'a str, u64)>,
+    bytes: &mut u64,
     until: Option<Instant>,
-) -> bool {
+) -> Result<Vec<(&'a str, u64)>, CoreError> {
     use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, statat};
     let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let Ok(root) = open(dir, flags, Mode::empty()) else {
-        return false;
-    };
-    let Ok(top) = openat(root, "files", flags, Mode::empty()) else {
-        return false;
-    };
+    let top = open(dir, flags, Mode::empty())
+        .and_then(|root| openat(root, "files", flags, Mode::empty()));
     let mut parts = HashMap::new();
+    let mut missing = Vec::new();
     for (sha, size) in files {
-        if until.is_some_and(|end| Instant::now() >= end) {
-            return false;
-        }
-        if crate::backup_needs::hash_named(sha).is_none() {
-            return false;
+        in_time(until)?;
+        if top.is_err() || crate::backup_needs::hash_named(sha).is_none() {
+            missing.push((sha, size));
+            continue;
         }
         parts
             .entry(&sha[..2])
             .or_insert_with(Vec::new)
             .push((sha, size));
     }
+    let Ok(top) = top else { return Ok(missing) };
     for (name, part) in parts {
+        in_time(until)?;
         let Ok(folder) = openat(&top, name, flags, Mode::empty()) else {
-            return false;
+            missing.extend(part);
+            continue;
         };
         for (sha, size) in part {
-            if until.is_some_and(|end| Instant::now() >= end) {
-                return false;
-            }
-            let Ok(info) = statat(&folder, sha, AtFlags::SYMLINK_NOFOLLOW) else {
-                return false;
-            };
-            if FileType::from_raw_mode(info.st_mode) != FileType::RegularFile
-                || info.st_size as u64 != size
-            {
-                return false;
+            in_time(until)?;
+            if statat(&folder, sha, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|info| {
+                FileType::from_raw_mode(info.st_mode) == FileType::RegularFile
+                    && info.st_size as u64 == size
+            }) {
+                *bytes = bytes.saturating_add(size);
+            } else {
+                missing.push((sha, size));
             }
         }
     }
-    true
+    Ok(missing)
 }
 
 /// Whether the files in a folder have one with this hash, and what is in it still
@@ -1088,11 +1091,11 @@ impl Store {
             };
             // A clone needs a name that doesn't exist yet. If the two disks
             // can't do this, compare the bytes of an ordinary copy below.
-            // A clone inherits a Finder lock. Even the temporary copy
-            // would then be impossible to make private or remove.
-            const IMMUTABLE: u32 = 0x0000_0002;
+            // A clone inherits immutable, append-only and no-unlink flags.
+            // We may then be unable to make the copy private or remove it.
+            const LOCKED: u32 = 0x0016_0006;
             check()?;
-            if info.st_flags() & IMMUTABLE == 0
+            if info.st_flags() & LOCKED == 0
                 && let Ok(mut clone) = Builder::new().prefix(UNFINISHED).make_in(tmp, |to| {
                     Ok(fclonefileat(&*source, CWD, to, CloneFlags::NOOWNERCOPY)?)
                 })

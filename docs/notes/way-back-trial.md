@@ -69,8 +69,14 @@ that found no changes.
 | Repeat 2 | 229.133 | 0.391 | 0.796 | 260.533 |
 | Repeat 3 | 359.958 | 0.634 | 3.480 | 498.686 |
 | Final check | 228.417 | 0.233 | 4.737 | 299.819 |
+| After the merge, release | 331.861 | 2.325 | 0.552 | 536.975 |
+| After the review, release | 231.552 | 0.445 | 0.684 | 272.692 |
+| After the review, debug | 265.165 | 0.862 | 5.048 | 305.370 |
 
-All four checks met the bound for unchanged files. The first saves
+The run after the merge missed the bound. For the two runs after the
+review, the test set the scan clock three seconds ahead after creating
+the files, so their times were outside the two-second margin. The times
+in the table include the actual wait for the disk. The first saves
 varied too much to say how much of the difference came from the code.
 Repeat on a quiet Mac with
 `cargo test --release --locked -p nonlinear-server -j 4 --test states_keep -- --ignored --nocapture --test-threads=1 a_turn_with_nothing_changed_adds_under_a_second`.

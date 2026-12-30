@@ -789,17 +789,17 @@ fn the_deadline_also_holds_during_the_check_of_a_copy() {
     let path = dir.path().join("one");
     fs::write(&path, "one").unwrap();
     let bench = Bench::quick();
-    let end = std::time::Instant::now() + Duration::from_millis(100);
+    let expired = std::cell::Cell::new(false);
     let result = copy_still(
         &bench.store,
         dir.path(),
         &mut File::open(path).unwrap(),
         100,
         Some(3),
-        &bench.store.state_check(Some(end)),
-        || thread::sleep(Duration::from_millis(110)),
+        &|| crate::file_states::in_time(expired.get().then(std::time::Instant::now)),
+        || expired.set(true),
     );
-    assert!(result.is_err(), "{result:?}");
+    assert!(expired.get() && result.is_err(), "{result:?}");
 }
 
 #[test]
@@ -829,12 +829,22 @@ fn checking_old_copies_stops_at_the_deadline() {
     let (copy, sha, size) = super::unfinished(dir.path(), &b"a"[..], 2, &|| Ok(())).unwrap();
     super::finish(dir.path(), copy, &sha, &|| Ok(())).unwrap();
     let files = [(sha.as_str(), size)];
-    assert!(super::all_kept(dir.path(), files.into_iter(), None));
-    assert!(!super::all_kept(
-        dir.path(),
-        files.into_iter(),
-        Some(std::time::Instant::now())
-    ));
+    let mut bytes = 0;
+    assert!(
+        super::missing_from(dir.path(), files.into_iter(), &mut bytes, None)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(bytes, size);
+    assert!(
+        super::missing_from(
+            dir.path(),
+            files.into_iter(),
+            &mut bytes,
+            Some(std::time::Instant::now())
+        )
+        .is_err()
+    );
 }
 
 #[test]

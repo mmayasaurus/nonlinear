@@ -177,6 +177,8 @@ struct Note {
     #[serde(default)]
     states_stayed: bool,
     #[serde(default)]
+    lists_stayed: bool,
+    #[serde(default)]
     added_states: usize,
     #[serde(default)]
     renumbered_states: usize,
@@ -504,6 +506,7 @@ impl Store {
             brought: Made::default(),
             states: Made::default(),
             states_stayed: false,
+            lists_stayed: false,
             added_states: 0,
             renumbered_states: 0,
             states_elsewhere: false,
@@ -560,11 +563,8 @@ impl Store {
         let (ended, untold, again, check_accounts, left_folders) = self
             .end_claims_in(&copy, found.at, &current, &mut note)
             .map_err(|why| given_up(why, &note))?;
-        let (states_stayed, added, renumbered) = (
-            note.states_stayed,
-            note.added_states,
-            note.renumbered_states,
-        );
+        let (lists_stayed, added, renumbered) =
+            (note.lists_stayed, note.added_states, note.renumbered_states);
         // Opening the copy may have made an upgrade backup and added it to the note.
         note = own_note(&copy)
             .filter(|current| current.ending == ending)
@@ -586,7 +586,7 @@ impl Store {
         note.check_accounts = check_accounts;
         note.left_folders = left_folders;
         note.backups_stayed = !has_the_backups;
-        note.states_stayed = states_stayed;
+        note.lists_stayed = lists_stayed;
         note.added_states = added;
         note.renumbered_states = renumbered;
         let more = restored.missing.len().saturating_sub(NAMED);
@@ -726,7 +726,7 @@ impl Store {
                 note.added_states = added;
                 note.renumbered_states = renumbered;
             }
-            Err(_) => note.states_stayed = true,
+            Err(_) => note.lists_stayed = true,
         }
         opened.start_worked()?;
         opened.fold_in_the_log()?;
@@ -1469,12 +1469,15 @@ fn went_back_words(went: &WentBack, note: &Note, now: Ms) -> String {
             " Where two copies had the same number, both were kept and one got a new number.",
         );
     }
+    if note.lists_stayed && (note.states_stayed || !note.states.files.is_empty()) {
+        states.push_str(" Nonlinear couldn't read the lists of saved work folders in the old database. Keep the folder from before.");
+    }
     if note.states_elsewhere {
         states.push_str(" Too many saved files to list here. They stayed in the states folder in the folder from before. Keep that folder so Nonlinear can find them.");
     } else if note.states_stayed {
         states.push_str(" Nonlinear couldn't bring the saved files along. Look in the states folder in the folder from before.");
     } else if !note.states.files.is_empty() {
-        states.push_str(" Saved work folders came along too.");
+        states.push_str(" The saved files came along too.");
     }
     let unchecked = match note.unchecked_backups {
         0 => String::new(),
@@ -1773,11 +1776,18 @@ mod state_tests {
         assert!(state.whole);
         assert!(
             store
-                .state_path(&state.list_sha)
+                .state_path(&state.list_sha, None)
                 .unwrap()
                 .starts_with(&went.kept_as)
         );
-        assert_eq!(fs::read(store.state_path(&sha).unwrap()).unwrap(), b"kept");
+        let local = at.join("states/files").join(&sha[..2]).join(&sha);
+        fs::create_dir_all(local.parent().unwrap()).unwrap();
+        fs::write(&local, b"k").unwrap();
+        assert!(store.file_state(id).unwrap().whole);
+        assert_eq!(
+            fs::read(store.state_path(&sha, Some(4)).unwrap()).unwrap(),
+            b"kept"
+        );
         let away = top.path().join("away");
         fs::rename(&went.kept_as, &away).unwrap();
         assert!(!store.file_state(id).unwrap().whole);

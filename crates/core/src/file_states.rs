@@ -94,13 +94,13 @@ pub fn in_time(until: Option<Instant>) -> Result<(), CoreError> {
 pub(crate) type Refreshed = BTreeMap<String, (i64, BTreeMap<String, Option<Marks>>)>;
 
 impl Store {
-    pub(crate) fn state_check(
-        &self,
-        until: Option<Instant>,
-    ) -> impl Fn() -> Result<(), CoreError> + '_ {
+    pub fn state_check(&self, until: Option<Instant>) -> impl Fn() -> Result<(), CoreError> + '_ {
         let active = self.before_pause();
         move || {
             active()?;
+            if self.is_stopping() {
+                return Err(CoreError::Stopping);
+            }
             in_time(until)?;
             self.may_go_on().then_some(()).ok_or(CoreError::Stopping)
         }
@@ -115,10 +115,14 @@ impl Store {
             .refreshed_marks
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let (id, marks) = changed.entry(last.folder.clone()).or_default();
-        if *id != last.id {
+        // After a restore the row IDs can run in a different order.
+        let (number, marks) = changed.entry(last.folder.clone()).or_default();
+        if last.number < *number {
+            return;
+        }
+        if *number != last.number {
             marks.clear();
-            *id = last.id;
+            *number = last.number;
         }
         for (name, entry) in &list.paths {
             if last
@@ -132,16 +136,19 @@ impl Store {
         }
     }
 
-    pub fn state_path(&self, sha: &str) -> Result<PathBuf, CoreError> {
+    /// Give the size from the list, or None for the list itself.
+    /// Before going back, check the file's hash and if it differs, name the file,
+    /// keep its bytes and never put them in place of anything.
+    pub fn state_path(&self, sha: &str, size: Option<u64>) -> Result<PathBuf, CoreError> {
         let dir = self.dir().join("states");
         if crate::backup_opened::is_real_folder(&dir)
-            && let Some(path) = files::kept_at(&dir, sha)
+            && let Some(path) = files::kept_of_size(&dir, sha, size)
         {
             return Ok(path);
         }
         self.earlier_states()?
             .into_iter()
-            .find_map(|dir| files::kept_at(&dir, sha))
+            .find_map(|dir| files::kept_of_size(&dir, sha, size))
             .ok_or_else(missing)
     }
 
@@ -156,7 +163,7 @@ impl Store {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if let Some((current, marks)) = changed.get(&state.folder)
-            && *current == id
+            && *current == state.number
         {
             for (name, mark) in marks {
                 if let Some(entry) = state.list.paths.get_mut(name) {
@@ -170,9 +177,6 @@ impl Store {
     fn state_until(&self, id: i64, until: Option<Instant>) -> Result<FileState, CoreError> {
         let mut state = self.read_state(id)?;
         in_time(until)?;
-        // A database put back by hand may have only its lists. A large
-        // restore can also leave files in a previous data folder.
-        let dir = self.dir().join("states");
         let files = state
             .list
             .paths
@@ -181,24 +185,32 @@ impl Store {
                 Kept::File { sha, size, .. } => Some((sha.as_str(), *size)),
                 _ => None,
             });
-        if state.whole && !files::all_kept(&dir, files.clone(), until) {
+        if state.whole {
+            state.whole = self.state_files(files, until)?.0;
+        }
+        Ok(state)
+    }
+
+    /// Whether all the files are present and how many bytes were found.
+    /// A large restore can leave copies in more than one previous folder.
+    pub fn state_files<'a>(
+        &self,
+        files: impl Iterator<Item = (&'a str, u64)>,
+        until: Option<Instant>,
+    ) -> Result<(bool, u64), CoreError> {
+        let mut bytes = 0;
+        let mut missing =
+            files::missing_from(&self.dir().join("states"), files, &mut bytes, until)?;
+        if !missing.is_empty() {
             in_time(until)?;
-            let mut places = self.earlier_states()?;
-            state.whole = !places.is_empty();
-            if state.whole {
-                if crate::backup_opened::is_real_folder(&dir) {
-                    places.push(dir);
-                }
-                for (sha, size) in files {
-                    in_time(until)?;
-                    if !places.iter().any(|dir| files::is_kept(dir, sha, size)) {
-                        state.whole = false;
-                        break;
-                    }
+            for dir in self.earlier_states()? {
+                missing = files::missing_from(&dir, missing.into_iter(), &mut bytes, until)?;
+                if missing.is_empty() {
+                    break;
                 }
             }
         }
-        Ok(state)
+        Ok((missing.is_empty(), bytes))
     }
 
     /// Counting space only needs to look for each distinct file once.
@@ -308,7 +320,7 @@ pub(crate) fn bring_lists(from: &Store, to: &Store) -> Result<(usize, usize), Co
     use rusqlite::{params_from_iter, types::Value as SqlValue};
     from.read(|source| {
         let mut lists = source.prepare(
-            "SELECT id,folder,number,at,why,chat,said,list_sha,list,whole,gone_at FROM file_states ORDER BY id",
+            "SELECT id,folder,number,at,why,chat,said,list_sha,list,whole,gone_at FROM file_states ORDER BY folder, number",
         )?;
         let mut rows = lists.query([])?;
         to.write(&SYSTEM, "bring_states", &(), |tx| {
@@ -319,24 +331,28 @@ pub(crate) fn bring_lists(from: &Store, to: &Store) -> Result<(usize, usize), Co
                 "SELECT EXISTS (SELECT 1 FROM file_states WHERE
                  (id,folder,number,at,why,chat,said,list_sha,list,whole,gone_at)
                  IS (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11))")?;
+            let mut shifted = None;
             let mut renumbered = 0;
             let mut added = 0;
             while let Some(row) = rows.next()? {
                 let mut values = (0..add.parameter_count()).map(|i| row.get::<_, SqlValue>(i))
                     .collect::<rusqlite::Result<Vec<_>>>()?;
-                if add.execute(params_from_iter(&values))? == 0 {
-                    if same.query_row(params_from_iter(&values), |r| r.get::<_,bool>(0))? {
-                        continue;
-                    }
-                    // Leave room for the unprocessed rows of this folder too.
-                    let last: i64 = source.query_row(
-                        "SELECT max(number) FROM file_states WHERE folder=?1", [&values[1]], |r| r.get(0))?;
+                if same.query_row(params_from_iter(&values), |r| r.get::<_,bool>(0))? {
+                    continue;
+                }
+                let follows_collision = shifted.as_ref() == Some(&values[1]);
+                if follows_collision || add.execute(params_from_iter(&values))? == 0 {
+                    // A reused row ID alone doesn't change the order in this folder.
                     values[0] = SqlValue::Null;
-                    values[2] = tx.conn.query_row(
-                        "SELECT max(coalesce(max(number),0),?2)+1 FROM file_states WHERE folder=?1",
-                        params![values[1],last], |r| r.get(0))?;
-                    if add.execute(params_from_iter(&values))? != 1 {
-                        return Err(CoreError::Internal("Couldn't give a saved folder a new number. Keep the folder from before.".into()));
+                    if follows_collision || add.execute(params_from_iter(&values))? == 0 {
+                        // Once a place is taken, append the rest in their original order.
+                        shifted = Some(values[1].clone());
+                        values[2] = tx.conn.query_row(
+                            "SELECT max(number)+1 FROM file_states WHERE folder=?1",
+                            [&values[1]], |r| r.get(0))?;
+                        if add.execute(params_from_iter(&values))? != 1 {
+                            return Err(CoreError::Internal("Couldn't give a saved folder a new number. Keep the folder from before.".into()));
+                        }
                     }
                     renumbered += 1;
                 }

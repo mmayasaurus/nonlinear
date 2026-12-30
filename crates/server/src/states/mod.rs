@@ -56,7 +56,8 @@ impl Default for Options {
 fn name(path: &std::path::Path) -> Result<&str, CantKeep> {
     path.to_str().ok_or_else(|| {
         CantKeep::Invalid(format!(
-            "The name {path:?} can't be read. Rename it and try again."
+            "The name {} can't be read. Rename it and try again.",
+            path.to_string_lossy()
         ))
     })
 }

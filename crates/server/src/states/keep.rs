@@ -4,7 +4,7 @@ use std::io::Read;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use nonlinear_core::{
     Store,
@@ -78,8 +78,9 @@ fn marks(info: &Stat, start: (i64, u32)) -> Option<Marks> {
         modified: (info.st_mtime, info.st_mtime_nsec as u32),
         changed: (info.st_ctime, info.st_ctime_nsec as u32),
     };
-    // A second edit within the disk's clock tick may have the same times.
-    let earlier = |(sec, ns): (i64, u32)| (sec.saturating_add(i64::from(ns == 0)), ns) < start;
+    // Even a nonzero fraction can be a coarse tick. Two edits in that
+    // tick can have identical marks, and some disks count by two seconds.
+    let earlier = |(sec, ns): (i64, u32)| (sec.saturating_add(2), ns) <= start;
     (earlier(marks.modified) && earlier(marks.changed)).then_some(marks)
 }
 
@@ -110,11 +111,12 @@ impl Found {
         root: &OwnedFd,
         folder: &Path,
         data: (u64, u64),
+        check: &dyn Fn() -> Result<(), CantKeep>,
         until: Option<Instant>,
     ) -> Result<(), CantKeep> {
         let mut todo = vec![PathBuf::new()];
         while let Some(parent) = todo.pop() {
-            in_time(until)?;
+            check()?;
             let Ok(dir) = below(root, &parent) else {
                 if parent.as_os_str().is_empty() {
                     return Err(cant_read(folder));
@@ -135,8 +137,12 @@ impl Found {
             }
             let mut empty = true;
             let names = Dir::read_from(&dir).map_err(|_| cant_read(&folder.join(&parent)))?;
-            for child in names {
+            for (n, child) in names.enumerate() {
                 in_time(until)?;
+                // Checking that we still own the data folder reads the disk.
+                if n % 256 == 255 {
+                    check()?;
+                }
                 let child = child.map_err(|_| cant_read(&folder.join(&parent)))?;
                 let file = child.file_name();
                 if matches!(file.to_bytes(), b"." | b"..") {
@@ -210,7 +216,8 @@ impl Found {
         let Some(limit) = options.ignored_files else {
             return Ok(());
         };
-        if !self.list.paths.contains_key(".git") {
+        // On a case-insensitive disk Git can open .git under another spelling.
+        if fs::symlink_metadata(folder.join(".git")).is_err() {
             return Ok(());
         }
         let mut patience = options.watching.patience;
@@ -288,8 +295,8 @@ pub fn keep_with(
     } else {
         None
     };
-    in_time(until)?;
-    store.takes_changes()?;
+    let check = store.state_check(until);
+    check()?;
     let folder = folder.canonicalize().map_err(|_| cant_read(folder))?;
     let user = options
         .watching
@@ -311,10 +318,11 @@ pub fn keep_with(
     if contains(identity(&number), &data)? || contains(data_id, &folder)? {
         return Err(separate());
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let scan_at = (now.as_secs() as i64, now.subsec_nanos());
+    let now = store.now();
+    let scan_at = (
+        now.div_euclid(1000),
+        now.rem_euclid(1000) as u32 * 1_000_000,
+    );
     let mut found = Found::default();
     // The work folder and the saved copies can each take most of a
     // second to check. Neither needs to wait for the other.
@@ -325,15 +333,15 @@ pub fn keep_with(
                 .spawn_scoped(scope, move || store.state_for_keep(id, until))
                 .ok()
         });
-        found.scan(&root, &folder, data_id, until)?;
+        found.scan(&root, &folder, data_id, &check, until)?;
+        check()?;
         found.ignored(&folder, options, until)?;
         match reading.and_then(|thread| thread.join().ok()) {
             Some(result) => result.map(Some),
             None => last.map(|id| store.state_for_keep(id, until)).transpose(),
         }
     })?;
-    store.takes_changes()?;
-    in_time(until)?;
+    check()?;
     let limit = options.file_bytes.unwrap_or(u64::MAX);
     let (count, total) = found
         .files
@@ -391,6 +399,7 @@ pub fn keep_with(
                             bytes: now.st_size as u64,
                         })
                     } else {
+                        check()?;
                         store.keep_state_file(&mut File::from(fd), limit, options.copies, until)?
                     }
                 }
@@ -418,14 +427,16 @@ pub fn keep_with(
     };
     let (state, new) = match previous {
         Some(last) if last.whole && same(&last.list) => {
-            store.takes_changes()?;
-            in_time(until)?;
+            check()?;
             if last.list != list {
                 store.refresh_marks(&last, &list);
             }
             (last.id, false)
         }
-        _ => store.remember_state(folder, why, options.turn, &list, until)?,
+        _ => {
+            check()?;
+            store.remember_state(folder, why, options.turn, &list, until)?
+        }
     };
     let left_out = list
         .paths
@@ -448,6 +459,21 @@ pub fn keep_with(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marks_within_a_coarse_tick_cannot_rule_out_an_edit() {
+        let file = tempfile::tempfile().unwrap();
+        let mut info = fstat(&file).unwrap();
+        info.st_ctime = 100;
+        info.st_mtime = 100;
+        info.st_ctime_nsec = 4_000_000;
+        info.st_mtime_nsec = 4_000_000;
+        assert!(marks(&info, (100, 5_000_000)).is_none());
+        info.st_ctime_nsec = 0;
+        info.st_mtime_nsec = 0;
+        assert!(marks(&info, (101, 1)).is_none());
+        assert!(marks(&info, (102, 1)).is_some());
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

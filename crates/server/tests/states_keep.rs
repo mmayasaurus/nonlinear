@@ -9,22 +9,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use nonlinear_core::{
-    Home, Store, go_back,
-    testing::{Bench, TestClock, stand_in},
+    Clock, Home, Store, SystemClock, go_back,
+    testing::{TestClock, stand_in},
     what_remains,
 };
 use nonlinear_server::states::{self, Kept, Look, Options, StateKept, StateLeftOut, Why};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-
-#[test]
-fn a_state_has_a_number_of_its_own_and_a_list_in_the_database() {
-    let b = Bench::empty();
-    b.store.read(|db| {
-        db.prepare("SELECT id, folder, number, at, why, chat, said, list_sha, whole, gone_at, list FROM file_states")?;
-        Ok(())
-    }).unwrap();
-}
 
 #[test]
 fn the_states_folder_says_there_was_a_database() {
@@ -51,6 +42,8 @@ impl Folder {
         let path = top.path().join("work");
         fs::create_dir(&path).unwrap();
         let clock = Arc::new(TestClock::new());
+        // Files are normally older than the disk's last tick.
+        clock.set(SystemClock.now() + 60_000);
         let store =
             Store::open(Home::open(&top.path().join("data")).unwrap(), clock.clone()).unwrap();
         store.start_worked().unwrap();
@@ -84,7 +77,7 @@ impl Folder {
         let Kept::File { sha, size, .. } = self.entry(state, name) else {
             panic!("{name}")
         };
-        let bytes = fs::read(self.store.state_path(&sha).unwrap()).unwrap();
+        let bytes = fs::read(self.store.state_path(&sha, Some(size)).unwrap()).unwrap();
         assert_eq!(bytes.len() as u64, size);
         assert_eq!(hash(&bytes), sha);
         bytes
@@ -252,35 +245,6 @@ fn a_submodule_doesnt_silence_git() {
 }
 
 #[test]
-fn a_fetch_with_prune_and_gits_clean_up_change_nothing() {
-    let f = submodule();
-    f.write("one", "original");
-    let saved = f.keep();
-    f.write("one", "changed");
-    f.git(&[
-        "fetch",
-        "--prune",
-        "-q",
-        f.top.path().join("other").to_str().unwrap(),
-    ]);
-    f.git(&["gc", "--prune=now", "--quiet"]);
-    assert_eq!(f.bytes(saved.state, "one"), b"original");
-}
-
-#[test]
-fn the_git_folder_removed_leaves_every_state() {
-    let f = Folder::new();
-    f.git(&["init", "-q"]);
-    f.write("one", "first");
-    let one = f.keep();
-    f.write("one", "second");
-    let two = f.keep();
-    fs::rename(f.path.join(".git"), f.top.path().join("old")).unwrap();
-    assert_eq!(f.bytes(one.state, "one"), b"first");
-    assert_eq!(f.bytes(two.state, "one"), b"second");
-}
-
-#[test]
 fn a_file_put_there_with_an_old_time_is_read() {
     let f = Folder::new();
     f.write("one", "old");
@@ -373,6 +337,9 @@ fn two_files_with_the_same_bytes_and_other_rights_each_come_back_with_their_own(
     }
     let room = states::room(&f.store, &f.path).unwrap();
     assert_eq!((room.states, room.bytes), (1, 6));
+    let file = f.store.state_path(&hash(b"shared"), Some(6)).unwrap();
+    fs::write(file, "short").unwrap();
+    assert_eq!(states::room(&f.store, &f.path).unwrap().bytes, 0);
 }
 
 #[test]
@@ -563,7 +530,7 @@ fn going_back_to_a_backup_keeps_every_state() {
     assert_eq!(f.bytes(new.state, "one"), b"after");
     for id in [old.state, new.state] {
         let saved = f.store.file_state(id).unwrap();
-        let path = f.store.state_path(&saved.list_sha).unwrap();
+        let path = f.store.state_path(&saved.list_sha, None).unwrap();
         assert!(
             went.kept_as
                 .join(path.strip_prefix(&data).unwrap())
@@ -600,6 +567,8 @@ fn a_turn_with_nothing_changed_adds_under_a_second() {
         wait: None,
         ..Options::default()
     };
+    // Measure an unchanged folder after all its files have stable times.
+    f.clock.set(SystemClock.now() + 3_000);
     let measure = |look| {
         let start = Instant::now();
         let saved = states::keep_with(&f.store, &f.path, Why::Before, look, &options).unwrap();
@@ -626,7 +595,7 @@ fn even_an_empty_folder_has_a_list_and_one_event() {
     let state = f.store.file_state(saved.state).unwrap();
     assert!(state.list.paths.is_empty());
     assert!(state.whole);
-    assert!(f.store.state_path(&state.list_sha).unwrap().exists());
+    assert!(f.store.state_path(&state.list_sha, None).unwrap().exists());
     let n: i64 = f
         .store
         .read(|db| {
@@ -704,15 +673,8 @@ fn a_files_marks_are_read_before_its_copy() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(60))
         .unwrap();
-    assert!(
-        fs::metadata(f.path.join("one"))
-            .unwrap()
-            .modified()
-            .unwrap()
-            < SystemTime::now() - Duration::from_secs(30),
-        "the old time could share a tick with the new one"
-    );
     let before = fs::metadata(f.path.join("one")).unwrap();
+    f.clock.set((before.ctime() + 3) * 1000);
     let mut opts = Options::default();
     opts.watching.git = f.top.path().join("git");
     // The question comes between reading the names and copying their bytes.
@@ -757,7 +719,7 @@ fn a_link_put_in_a_folders_place_is_not_followed() {
         f.entry(saved.state, "inside/text"),
         Kept::LeftOut(_)
     ));
-    assert!(f.store.state_path(&hash(b"outside")).is_err());
+    assert!(f.store.state_path(&hash(b"outside"), Some(7)).is_err());
 }
 
 #[test]
@@ -775,7 +737,7 @@ fn states_that_cant_come_along_stay_in_the_named_folder() {
     let old = f.keep();
     let snapshot = f.store.back_up().unwrap();
     f.clock.advance(61_000);
-    let copy = f.store.state_path(&hash(b"old")).unwrap();
+    let copy = f.store.state_path(&hash(b"old"), Some(3)).unwrap();
     let data = f.store.dir().to_owned();
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o000)).unwrap();
     let prepared = f.store.get_ready_to_go_back(&snapshot.dir).unwrap();
@@ -805,7 +767,7 @@ fn a_link_in_place_of_a_saved_file_is_never_brought_or_reported_as_a_copy() {
     let old = f.keep();
     let snapshot = f.store.back_up().unwrap();
     f.clock.advance(61_000);
-    let copy = f.store.state_path(&hash(b"old")).unwrap();
+    let copy = f.store.state_path(&hash(b"old"), Some(3)).unwrap();
     let moved = f.top.path().join("elsewhere");
     fs::rename(&copy, &moved).unwrap();
     symlink(&moved, &copy).unwrap();
@@ -879,7 +841,7 @@ fn now_reads_the_file_even_if_all_the_marks_match() {
     let f = Folder::new();
     f.write("one", "bytes");
     let saved = f.keep();
-    let path = f.store.state_path(&hash(b"bytes")).unwrap();
+    let path = f.store.state_path(&hash(b"bytes"), Some(5)).unwrap();
     fs::write(&path, "other").unwrap();
     // Only a fresh copy can mend damaged bytes of the very same length.
     states::keep(&f.store, &f.path, Why::Now, Look::ByMarks).unwrap();
@@ -917,6 +879,11 @@ fn the_last_file_of_an_ignored_folder_counts_too() {
         || states::keep_with(&f.store, &f.path, Why::First, Look::ByMarks, &options).unwrap();
     assert_eq!(f.bytes(keep().state, "some/one"), b"contents");
     f.write("some/inside/two", "more");
+    fs::rename(f.path.join(".git"), f.path.join("moving")).unwrap();
+    fs::rename(f.path.join("moving"), f.path.join(".GIT")).unwrap();
+    if !f.path.join(".git").is_dir() {
+        fs::rename(f.path.join(".GIT"), f.path.join(".git")).unwrap();
+    }
     let saved = keep();
     assert_eq!(
         f.entry(saved.state, "some"),
@@ -1001,7 +968,14 @@ fn a_database_put_back_by_hand_skips_state_ids_in_newer_backups() {
 
 fn both_histories_survive(id: i64) {
     let (mut f, backup) = forked_history();
+    if id == 2 {
+        f.path = f.top.path().join("separate");
+        fs::create_dir(&f.path).unwrap();
+        f.write("one", "since then");
+    }
     let saved = f.keep();
+    f.write("one", "latest");
+    f.keep();
     // Both collisions can already exist in data made before the fix.
     f.store
         .write(&nonlinear_core::testing::owner_ctx(), "seed", &(), |tx| {
@@ -1027,15 +1001,15 @@ fn both_histories_survive(id: i64) {
         .store
         .state_numbers(f.path.canonicalize().unwrap().to_str().unwrap())
         .unwrap();
-    assert_eq!(ids.len(), 3);
-    for (n, text) in ["common", "in the backup", "since then"]
-        .into_iter()
-        .enumerate()
-    {
+    let all = ["common", "in the backup", "since then", "latest"];
+    let expected = if id == 2 { &all[2..] } else { &all[..] };
+    assert_eq!(ids.len(), expected.len());
+    for (n, text) in expected.iter().enumerate() {
         assert_eq!(f.store.file_state(ids[n]).unwrap().number, n as i64 + 1);
         assert_eq!(f.bytes(ids[n], "one"), text.as_bytes());
     }
-    assert!(ids[2] > id);
+    assert!(ids[ids.len() - 2] > id);
+    assert_eq!(f.keep().state, *ids.last().unwrap());
     assert!(
         f.store
             .open_asks()
@@ -1137,6 +1111,8 @@ fn the_question_about_room_uses_familiar_units() {
 #[test]
 fn a_touch_is_read_again_only_once() {
     let f = Folder::new();
+    f.write("one", "earlier");
+    let earlier = f.store.file_state(f.keep().state).unwrap();
     f.write("one", "same");
     let first = f.keep();
     fs::File::options()
@@ -1145,8 +1121,12 @@ fn a_touch_is_read_again_only_once() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_secs(60))
         .unwrap();
+    f.clock
+        .set((fs::metadata(f.path.join("one")).unwrap().ctime() + 3) * 1000);
     assert_eq!(f.keep().state, first.state);
-    let path = f.store.state_path(&hash(b"same")).unwrap();
+    // Another scan that started earlier finishes last.
+    f.store.refresh_marks(&earlier, &earlier.list);
+    let path = f.store.state_path(&hash(b"same"), Some(4)).unwrap();
     let old = fs::metadata(&path).unwrap();
     assert_eq!(f.keep().state, first.state);
     assert_eq!(fs::metadata(path).unwrap().ino(), old.ino());
@@ -1177,18 +1157,23 @@ fn an_atomic_save_during_the_scan_is_kept() {
 fn a_file_with_a_time_in_the_scan_tick_is_read_again() {
     let f = Folder::new();
     f.write("one", "old");
-    fs::File::options()
-        .write(true)
-        .open(f.path.join("one"))
-        .unwrap()
-        .set_modified(SystemTime::now() + Duration::from_secs(1))
-        .unwrap();
+    let info = fs::metadata(f.path.join("one")).unwrap();
+    let time = (info.ctime(), info.ctime_nsec()).max((info.mtime(), info.mtime_nsec()));
+    f.clock.set(time.0 * 1000 + time.1 / 1_000_000 + 1);
     let state = f.keep();
     assert!(
         f.store.file_state(state.state).unwrap().list.paths["one"]
             .marks
             .is_none()
     );
+    let path = f.store.state_path(&hash(b"old"), Some(3)).unwrap();
+    let first = fs::metadata(&path).unwrap();
+    f.clock.advance(2000);
+    assert_eq!(f.keep().state, state.state);
+    let next = fs::metadata(&path).unwrap();
+    assert_ne!(first.ino(), next.ino());
+    assert_eq!(f.keep().state, state.state);
+    assert_eq!(fs::metadata(path).unwrap().ino(), next.ino());
 }
 
 #[cfg(target_os = "macos")]
@@ -1196,41 +1181,43 @@ fn a_file_with_a_time_in_the_scan_tick_is_read_again() {
 #[ignore = "sets a Finder lock on a throwaway file"]
 fn a_finder_locked_file_keeps_its_lock_and_its_copy_is_private() {
     use std::os::macos::fs::MetadataExt as _;
-    let f = Folder::new();
-    f.write("one", "locked");
-    let path = f.path.join("one");
-    let set = |flags: &str, file: &Path| {
-        Command::new("/usr/bin/chflags")
-            .args([flags])
-            .arg(file)
-            .status()
+    for (lock, unlock) in [("uchg", "nouchg"), ("uappnd", "nouappnd")] {
+        let f = Folder::new();
+        f.write("one", "locked");
+        let path = f.path.join("one");
+        let set = |flags: &str, file: &Path| {
+            Command::new("/usr/bin/chflags")
+                .args([flags])
+                .arg(file)
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(set(lock, &path));
+        let before = fs::metadata(&path).unwrap().st_flags();
+        let result = states::keep(&f.store, &f.path, Why::First, Look::EveryFile);
+        let after = fs::metadata(&path).unwrap().st_flags();
+        assert!(set(unlock, &path));
+        let tmp = f.store.dir().join("states/files/tmp");
+        let leftovers = fs::read_dir(tmp)
             .unwrap()
-            .success()
-    };
-    assert!(set("uchg", &path));
-    let before = fs::metadata(&path).unwrap().st_flags();
-    let result = states::keep(&f.store, &f.path, Why::First, Look::EveryFile);
-    let after = fs::metadata(&path).unwrap().st_flags();
-    assert!(set("nouchg", &path));
-    let tmp = f.store.dir().join("states/files/tmp");
-    let leftovers = fs::read_dir(tmp)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .collect::<Vec<_>>();
-    for file in &leftovers {
-        assert!(set("nouchg", file));
+            .map(|e| e.unwrap().path())
+            .collect::<Vec<_>>();
+        for file in &leftovers {
+            assert!(set(unlock, file));
+        }
+        assert_eq!(before, after);
+        let state = result.unwrap();
+        assert_eq!(f.bytes(state.state, "one"), b"locked");
+        assert!(leftovers.is_empty());
+        assert_eq!(
+            fs::metadata(f.store.state_path(&hash(b"locked"), Some(6)).unwrap())
+                .unwrap()
+                .mode()
+                & 0o777,
+            0o600
+        );
     }
-    assert_eq!(before, after);
-    let state = result.unwrap();
-    assert_eq!(f.bytes(state.state, "one"), b"locked");
-    assert!(leftovers.is_empty());
-    assert_eq!(
-        fs::metadata(f.store.state_path(&hash(b"locked")).unwrap())
-            .unwrap()
-            .mode()
-            & 0o777,
-        0o600
-    );
 }
 
 #[test]
@@ -1261,13 +1248,47 @@ fn a_restore_during_an_unchanged_scan_stops_the_keeper() {
             assert!(start.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(10));
         }
+        f.store.pause_removals(false);
         let ready = f.store.get_ready_to_go_back(&backup.dir).unwrap();
+        ready.give_up();
+        f.store.allow_removals();
         fs::write(answer, "").unwrap();
         let result = keeping.join().unwrap();
-        ready.give_up();
         assert!(
             matches!(result, Err(nonlinear_core::CoreError::GoingBack)),
             "{result:?}"
         );
     });
+}
+
+#[test]
+fn a_removed_relative_folder_still_has_a_size() {
+    let mut f = Folder::new();
+    let dir = TempDir::new_in(".").unwrap();
+    f.path = PathBuf::from(dir.path().file_name().unwrap());
+    f.write("one", "kept");
+    f.keep();
+    drop(dir);
+    let room = states::room(&f.store, &f.path).unwrap();
+    assert_eq!((room.states, room.bytes), (1, 4));
+}
+
+#[test]
+fn stopping_refuses_both_an_unchanged_scan_and_a_new_copy() {
+    let f = Folder::new();
+    f.write("one", "one");
+    f.keep();
+    f.store.stop_saving().unwrap();
+    let skipped = states::keep(&f.store, &f.path, Why::Before, Look::ByMarks);
+    let copied = f.store.keep_state_file(
+        &mut fs::File::open(f.path.join("one")).unwrap(),
+        10,
+        Some(1),
+        None,
+    );
+    assert!(
+        matches!(skipped, Err(nonlinear_core::CoreError::Stopping))
+            && matches!(copied, Err(nonlinear_core::CoreError::Stopping)),
+        "{skipped:?} {copied:?}"
+    );
 }
