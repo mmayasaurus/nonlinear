@@ -182,12 +182,27 @@ test.describe('the list and the board', () => {
     const [one, other] = [await openWindow({ path: '/team/TST/issues' }), await openWindow({ path: '/team/TST/issues' })]
     await expect(row(one, first)).toBeVisible()
     await expect(row(other, first)).toBeVisible()
-    if (process.env['TRY_FRONT']) await one.bringToFront()
+    await one.evaluate(() => {
+      const w = window as unknown as { log: string[] }
+      w.log = []
+      const name = (one: unknown) => one instanceof Element ? `${one.tagName}.${one.className.toString().slice(0, 40)}[${one.getAttribute('aria-label') ?? one.textContent?.slice(0, 20) ?? ''}]` : String(one)
+      const add = (line: string) => { w.log.push(`${performance.now().toFixed(0)} ${line}`) }
+      for (const what of ['focusin', 'focusout', 'pointerdown', 'pointerup', 'click'] as const) window.addEventListener(what, (event) => { add(`${what} ${name(event.target)} rel ${name((event as FocusEvent).relatedTarget)}`) }, true)
+      const focus = HTMLElement.prototype.focus
+      HTMLElement.prototype.focus = function (this: HTMLElement, how?: FocusOptions) {
+        add(`focus() ${name(this)} by ${(new Error().stack ?? '').split('\n').slice(1, 6).map((l) => l.replace(/https?:.*\//, '')).join(' < ')}`)
+        focus.call(this, how)
+      }
+      new MutationObserver((all) => { for (const { removedNodes, addedNodes } of all) { for (const n of removedNodes) if (n instanceof Element && (n.matches('.pop') || n.querySelector('.pop'))) add(`gone ${name(n)}`); for (const n of addedNodes) if (n instanceof Element && (n.matches('.pop') || n.querySelector('.pop'))) add(`came ${name(n)}`) } }).observe(document, { childList: true, subtree: true })
+    })
     await one.getByRole('button', { name: 'Display' }).click()
     await one.getByRole('button', { name: 'Status Group by' }).click()
     await one.getByRole('option', { name: 'Priority' }).click()
-    process.stdout.write(`\nFOCUS ${String(await one.evaluate(() => document.hasFocus()))} ${String(await other.evaluate(() => document.hasFocus()))}\n`)
-    await expect(one.getByRole('button', { name: 'Priority Group by' })).toBeFocused({ timeout: 5000 })
+    await one.waitForTimeout(1500)
+    const is = await one.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName)
+    process.stdout.write(`\nIS ${String(is)}\n`)
+    if (is !== 'Group by') process.stdout.write(`\nLOG>>\n${(await one.evaluate(() => (window as unknown as { log: string[] }).log)).join('\n')}\n<<LOG\n`)
+    await expect(one.getByRole('button', { name: 'Priority Group by' })).toBeFocused({ timeout: 1000 })
     await one.keyboard.press('Escape')
     await expect(one.locator('.pop')).toHaveCount(0)
     await expect(one.locator('.issue-group')).toContainText(['No priority'])
