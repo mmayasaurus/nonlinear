@@ -6,7 +6,8 @@ mod common;
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, Handoff, IssueView, NewAsk, NewCrew, NewHandoff,
-    NewIssue, Outcome, ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start, What,
+    NewIssue, Outcome, ProofFile, QUIET, Report, SignOn, Spot, StandDownCode, Start, TrashKind,
+    What,
 };
 use nonlinear_wire::Place;
 use serde_json::{Value, json};
@@ -723,6 +724,49 @@ fn proof_with_a_file_shows_where_it_is_read() {
         .unwrap();
     assert!(view(&b, &with_lines).done_means[0].met_at.is_some());
     assert_eq!(count(&b, "done_means WHERE attachment_id = 1"), 1);
+}
+
+#[test]
+fn an_agents_proof_begins_work_even_without_a_lasting_claim() {
+    let (b, picture, a, z) = two();
+    let line = issue_of(&b, "feature", &["It opens"]);
+    let without = b.issue("Never claimed");
+    let owner = issue_of(&b, "feature", &["It closes"]);
+    let gone = b.issue("Proof in the trash");
+
+    b.store.claim(&a.ctx(), &line, false, &[]).unwrap();
+    b.store
+        .prove(&a.ctx(), &line, Some(1), "Opened.", None)
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &line, None).unwrap();
+    b.store.claim(&a.ctx(), &picture, false, &[]).unwrap();
+    let shot = common::bin::attach(&b, &a.ctx(), &picture, "shot.png", b"image");
+    b.store
+        .prove(&a.ctx(), &picture, None, "", file(shot))
+        .unwrap();
+    b.store.unclaim(&a.ctx(), &picture, None).unwrap();
+    for id in [&without, &gone] {
+        b.store
+            .prove(&a.ctx(), id, None, "It works.", None)
+            .unwrap();
+    }
+    let comment = view(&b, &gone).comments[0].id.to_string();
+    b.store
+        .trash(&owner_ctx(), TrashKind::Comment, &comment)
+        .unwrap();
+    b.store
+        .prove(&owner_ctx(), &owner, Some(1), "Closed.", None)
+        .unwrap();
+
+    b.store.set_waits_for_me(&owner_ctx(), Some(0)).unwrap();
+    let next = b.store.next(&z.ctx(), None, 0).unwrap();
+    assert_eq!(
+        next.iter().map(|one| &one.issue.id).collect::<Vec<_>>(),
+        [&picture, &line, &without]
+    );
+    for id in [&picture, &line, &without] {
+        b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+    }
 }
 
 #[test]

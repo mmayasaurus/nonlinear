@@ -15,7 +15,7 @@ pub fn holds(waiting: u32, limit: Option<u32>) -> bool {
     limit.is_some_and(|n| waiting >= n)
 }
 
-fn limit(conn: &Connection) -> Result<Option<u32>, CoreError> {
+pub(crate) fn limit(conn: &Connection) -> Result<Option<u32>, CoreError> {
     let sql = "SELECT value FROM settings WHERE key = 'waits_for_me'";
     let kept: Option<String> = conn
         .prepare_cached(sql)?
@@ -45,6 +45,22 @@ pub(crate) fn held(conn: &Connection, limit: Option<u32>) -> Result<Option<u32>,
     let Some(limit) = limit else { return Ok(None) };
     let n = waiting(conn)?;
     Ok(holds(n, Some(limit)).then_some(n))
+}
+
+/// A brief and a claim must agree on which work can go on during a hold.
+pub(crate) fn held_back(
+    conn: &Connection,
+    issue: i64,
+    crew: i64,
+    limit: Option<u32>,
+) -> Result<Option<u32>, CoreError> {
+    if let Some(waiting) = held(conn, limit)?
+        && crate::next::news(conn, issue, crew)?.is_none()
+        && !crate::proof::begun(conn, issue)?
+    {
+        return Ok(Some(waiting));
+    }
+    Ok(None)
 }
 
 impl Store {

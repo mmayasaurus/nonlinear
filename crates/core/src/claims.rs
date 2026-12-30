@@ -19,7 +19,7 @@ use crate::crew;
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
-use crate::proof::{begun, may_take_check};
+use crate::proof::may_take_check;
 use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
@@ -255,9 +255,8 @@ impl Store {
             // A number chosen by the agent is subject to the same hold as next.
             // The owner gives work directly in end_claim, and a repeat returned above.
             if !needs_check
-                && let Some(waiting) = crate::waits_for_me::held(tx.conn, limit)?
-                && crate::next::news(tx.conn, issue.id, crew)?.is_none()
-                && !begun(tx.conn, issue.id)?
+                && let Some(waiting) =
+                    crate::waits_for_me::held_back(tx.conn, issue.id, crew, limit)?
             {
                 let reason = nonlinear_wire::waiting_for_owner(waiting);
                 return Err(CoreError::StandDown {

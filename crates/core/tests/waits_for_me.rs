@@ -7,7 +7,7 @@ use common::asked::{undo, undo_anyway};
 use common::edits::set;
 use common::{newest_event, question};
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{CoreError, Field, NewHandoff, NextKind, StandDownCode, TrashKind};
+use nonlinear_core::{CoreError, Field, GAP, NewHandoff, NextKind, StandDownCode, TrashKind};
 use serde_json::json;
 
 fn limit(b: &Bench, n: Option<u32>) {
@@ -57,7 +57,17 @@ fn at_the_limit_next_offers_checks_mends_and_answers_and_no_new_issue() {
     );
     assert_eq!(next[0].why, NextKind::Answered);
     assert_eq!(next[1].why, NextKind::Check);
+    let warning = nonlinear_wire::waiting_for_owner(1);
+    let brief = |id: &str| b.store.brief(&a.ctx(), id, None).unwrap();
+    assert!(brief(&new).contains(&format!("## Warnings\n- {warning} Take no new work")));
+    assert!(
+        !b.store
+            .brief(&owner_ctx(), &new, None)
+            .unwrap()
+            .contains(&warning)
+    );
     for id in [&answered, &check, &mend] {
+        assert!(!brief(id).contains(&warning), "{id}");
         b.store.claim(&a.ctx(), id, false, &[]).unwrap();
     }
     assert!(b.store.claim(&a.ctx(), &new, true, &[]).is_err());
@@ -90,6 +100,9 @@ fn what_the_owner_gives_by_hand_always_starts() {
     let given = b.issue("Given by hand");
     b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
     limit(&b, Some(0));
+    let warning = nonlinear_wire::waiting_for_owner(0);
+    let warnings = |id: &str| b.store.brief(&a.ctx(), id, Some("warnings")).unwrap();
+    assert!(warnings(&given).contains(&warning));
     let refusal = b.store.claim(&a.ctx(), &given, false, &[]).unwrap_err();
     assert!(matches!(refusal, CoreError::StandDown { .. }));
     assert!(refusal.to_string().contains("owner"));
@@ -98,6 +111,7 @@ fn what_the_owner_gives_by_hand_always_starts() {
         .end_claim(&owner_ctx(), &given, Some(a.id), None)
         .unwrap();
     for id in [&mine, &given] {
+        assert!(!warnings(id).contains(&warning));
         assert!(
             b.store
                 .claim(&a.ctx(), id, false, &[])
@@ -315,6 +329,37 @@ fn moving_an_issue_or_taking_the_move_back_neither_begins_nor_erases_work() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_clock_set_back_can_hide_time_spent_on_a_claim() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    let earlier = b.issue("Ended before it started");
+    let short = b.issue("Looks like half a second");
+    let silent = b.issue("Given straight back");
+
+    b.store.claim(&z.ctx(), &earlier, false, &[]).unwrap();
+    b.pass(1_000);
+    b.sleep(-1_001); // Too small to leave a clock.gap.
+    b.store.unclaim(&z.ctx(), &earlier, None).unwrap();
+    b.store.claim(&z.ctx(), &short, false, &[]).unwrap();
+    b.pass(GAP + 1_000);
+    b.sleep(-GAP - 500);
+    b.store.sign_off(&z.ctx()).unwrap();
+    b.store.claim(&a.ctx(), &silent, false, &[]).unwrap();
+    b.store.unclaim(&a.ctx(), &silent, None).unwrap();
+
+    limit(&b, Some(0));
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    assert_eq!(
+        next.iter().map(|one| &one.issue.id).collect::<Vec<_>>(),
+        [&earlier, &short]
+    );
+    for id in [&earlier, &short] {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+    }
 }
 
 #[test]
