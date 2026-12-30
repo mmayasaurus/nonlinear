@@ -592,6 +592,7 @@ impl Store {
                 take_run(tx, session, run)?;
             }
             shares_its_run(tx, crew, from)?;
+            claims::note_place(tx, &session.id, None)?;
             Ok(Some(session.id.clone()))
         })
     }
@@ -1115,6 +1116,7 @@ pub(crate) fn come_on_shift(
         if !on.hooked {
             claims::its_own_command(tx, &session.id)?;
             shares_its_run(tx, crew, at)?;
+            claims::note_place(tx, &session.id, None)?;
         }
         return Ok(session.id.clone());
     }
@@ -1199,6 +1201,7 @@ pub(crate) fn shares_its_run(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreEr
 /// command or the next conversation of its agent goes on with what it holds. Without
 /// that it would pass for somebody at work who names no run, and keep its own agent out.
 fn leaves_the_run(tx: &Tx, session: &str, run: &str, heard: Ms) -> Result<(), CoreError> {
+    claims::forget_run(tx, session)?;
     tx.conn.execute(
         "UPDATE sessions SET external_id = NULL, hooked = 0, program_run = NULL,
              program_heard = NULL, run_by_hook = NULL, cleared_at = NULL, cleared_in = NULL
@@ -1522,6 +1525,7 @@ pub(crate) fn end_everybodys(
 /// Ends a session and its claims. `kind` says why in the history, and `ending`
 /// says it for the claims.
 fn end(tx: &Tx, id: &str, kind: &str, ending: Ending) -> Result<(), CoreError> {
+    claims::forget_run(tx, id)?;
     tx.conn.execute(
         "UPDATE sessions SET ended_at = ?1, watched = 0 WHERE id = ?2",
         params![tx.now, id],

@@ -135,6 +135,7 @@ const deeds: Record<string, string> = {
   'claim.override': 'claimed it although it is blocked',
   'comment.add': 'wrote a comment',
   'check.pass': 'checked it, and it works',
+  'check.wait': 'changed whether the check waits for you',
   'check.fail': 'sent it back',
   'proof.add': 'showed that this works',
   'handoff.add': 'handed it off',
@@ -196,6 +197,7 @@ const deeds: Record<string, string> = {
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
   'brain.checked_by': 'changed who checked an entry of the shared brain',
   'team.agents_check': 'changed how the work of a team is checked',
+  'team.own_checks': 'changed whether agents can check their own work',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }
 
@@ -209,6 +211,7 @@ export function pastInWords(line: Pick<PastLine, 'what' | 'by' | 'before' | 'aft
 export function knownInWords({ what, by, before, after, imported }: Pick<PastLine, 'what' | 'by' | 'before' | 'after'> & { imported?: boolean }): string | undefined {
   const who = whoDid(by)
   if (imported) {
+    if (what.startsWith('check.')) return `The import records a check by ${by === 'owner' ? 'you' : who}`
     if (what === 'assigned') return by === 'system' ? 'Assigned before the import' : `${who} assigned it`
     if (!what.includes('.')) {
       const knownField = plain.includes(what) ? what : others[what]
@@ -262,31 +265,39 @@ export function isLong({ what, after, imported }: PastLine): boolean {
   return after !== null && (['description', 'body', 'goal', 'agreement', 'text'].includes(deed) || after.length > 120)
 }
 
-const wentOn = 'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.'
+const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
 const isNew = 'What is new can’t be undone. Put it in the trash instead.'
 const settings = 'Settings can’t be undone here. Set them back in Preferences.'
 const gone = 'What was emptied out of the trash for good can’t be undone.'
+const fromImport = 'An import can’t be undone. Check the original and make another copy.'
 const account = 'A new account can’t be undone. Remove it on the page “AI accounts” instead.'
 const removed = 'A removed account can’t be undone. Add it again on the page “AI accounts”.'
 const hooks = 'Hooks can’t be undone here, because they are in the settings of another program. Add them or take them away on the page “Hooks”.'
 const folder = 'What you said about a folder can’t be undone. Give the folder the other answer instead.'
-const fromImport = 'Imported records and earlier history can’t be undone.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^(?:comment|attachment|link|brain|project|team)\.add$/, isNew],
   [/^pref\.|^folders\.ask$|^backup\.second_folder$/, settings],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
+  [/^import\./, fromImport],
   [/^account\.add$/, account],
   [/^account\.remove$/, removed],
   [/^hooks\./, hooks],
-  [/^import\./, fromImport],
 ]
 
 /** Why some of these can't be undone, each reason once. */
 export function whyNotUndone(lines: readonly PastLine[]): string[] {
   const said = lines
     .filter((line) => !line.can_undo && !line.undone)
-    .flatMap((line) => (line.imported ? [fromImport] : reasons.find(([kind]) => kind.test(line.what))?.[1] ?? []))
+    .flatMap(({ what, why_not, imported }) => {
+      if (imported) return fromImport
+      if (why_not?.startsWith('This only came with another change.')) return []
+      if (why_not?.endsWith('removed for good.')) return gone
+      if (why_not?.endsWith(' is in the trash.') && (what.startsWith('check.') || what === 'comment.trash' || what === 'comment.put_back')) {
+        return why_not
+      }
+      return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
+    })
   return [...new Set(said)]
 }

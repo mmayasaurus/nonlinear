@@ -54,8 +54,8 @@ pub(crate) struct Way {
     pub order: Option<f64>,
     /// When it was finished, if that was earlier than now.
     pub finished_at: Option<Ms>,
-    /// It goes back to where it was. So nobody says anything about the work with it.
-    pub back: bool,
+    /// A new choice on the board can count as a failed check.
+    pub by_hand: bool,
     /// The number of the pull request that moves it, if one does. The history says so.
     pub pull: Option<u32>,
     /// Only a claim has ended. Nobody has said anything about the work with it, and the history
@@ -349,6 +349,15 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     )?;
     if to.id == from {
         return Ok(());
+    }
+    // Moving work back by hand counts as a failed check.
+    if way.by_hand
+        && from_kind == claims::NEEDS_CHECK
+        && to.kind != claims::NEEDS_CHECK
+        && !finishes(&to.kind)
+        && crate::issues::chosen_level(tx.conn, issue)? == "checks"
+    {
+        crate::edit_issue::set_proof_level(tx, issue, &json!("agent"))?;
     }
     if finishes(&from_kind) && !finishes(&to.kind) {
         owned_by_somebody_here(tx, issue)?;

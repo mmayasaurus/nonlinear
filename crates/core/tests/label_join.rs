@@ -555,6 +555,34 @@ fn a_group_that_allows_several_keeps_them_all() {
 }
 
 #[test]
+fn joining_and_parting_other_labels_leave_a_waiting_check_alone() {
+    let b = Bench::quick();
+    let (old, new) = (label(&b, "Old"), label(&b, "New"));
+    let id = issue(&b, "To look at", &[old]);
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let joined = join(&b, old, new).unwrap();
+    let waiting = || {
+        let issue = b.store.view_issue(&id).unwrap();
+        assert_eq!(issue.own_proof_level, None);
+        assert_eq!(issue.waiting_check_by.as_deref(), Some("agent-b"));
+        assert!(issue.owner_accepts);
+    };
+    waiting();
+    undo(&b, joined[0]).unwrap();
+    waiting();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    let issue = b.store.view_issue(&id).unwrap();
+    assert_eq!(issue.own_proof_level, None);
+    assert_eq!(issue.waiting_check_by, None);
+}
+
+#[test]
 fn what_cant_be_joined_is_refused_and_says_why() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();

@@ -15,6 +15,7 @@ CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL,  -- what the owner
   updated_at INTEGER NOT NULL) STRICT;
 CREATE TABLE teams(id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
   next_number INTEGER NOT NULL DEFAULT 1, proof_rules TEXT NOT NULL, agents_check INTEGER NOT NULL DEFAULT 1,
+  own_checks INTEGER NOT NULL DEFAULT 0,
   repos TEXT NOT NULL DEFAULT '[]', trashed_at INTEGER, emptied_at INTEGER) STRICT;
 CREATE TABLE statuses(id INTEGER PRIMARY KEY AUTOINCREMENT, team_id INTEGER NOT NULL REFERENCES teams, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('triage','backlog','todo','progress','review','needs_check','done','canceled','duplicate')),
@@ -80,8 +81,7 @@ CREATE TABLE sessions(id TEXT PRIMARY KEY, crew_id INTEGER NOT NULL REFERENCES c
   account TEXT, companion_heard INTEGER, companion_key INTEGER REFERENCES crew_keys) STRICT;
 -- by_itself: nobody signed on, so it ends with its last claim.
 -- program_run: in a wrapper, whose name for the run is external_id, the program's own.
--- program_heard: when a hook of that program last said something, or of the one whose run this is. Empty once it has
--- said that it ended.
+-- program_heard: when a command or hook last named the program. Empty once the program has ended.
 -- cleared_at: its conversation was cleared then, and goes on under another name.
 -- cleared_in: the worktree or folder that this was said from. The agent may have gone there since the session began.
 -- run_by_hook: empty unless only a hook has said that this run is this agent's, and no command of its own has come
@@ -113,9 +113,17 @@ CREATE INDEX sessions_by_run ON sessions(external_id) WHERE external_id IS NOT N
 CREATE INDEX live_sessions_by_crew ON sessions(crew_id) WHERE ended_at IS NULL;
 CREATE INDEX open_companions ON sessions(companion_heard) WHERE companion_heard IS NOT NULL;
 CREATE INDEX claims_by_issue ON claims(issue_id);             -- how an agent's last claim on an issue ended
+-- A claim can span several runs. A resolution or handoff may have no claim at all.
+-- A hook can bring back a run that a command already named. Only a new guess can be lost.
+CREATE TABLE work_places(id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues,
+  session_id TEXT NOT NULL REFERENCES sessions, claim_id INTEGER REFERENCES claims, run TEXT, folder TEXT,
+  wrapper TEXT, by_hook INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX places_by_issue ON work_places(issue_id);
+CREATE INDEX places_by_claim ON work_places(claim_id);
 CREATE TABLE comments(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues, author TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'comment' CHECK(kind IN ('comment','resolution','proof')), body TEXT NOT NULL,
   outside INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, trashed_at INTEGER, emptied_at INTEGER,
+  check_mark TEXT,
   attachment_id INTEGER REFERENCES attachments, attachment_version INTEGER,
   CHECK((attachment_id IS NULL) = (attachment_version IS NULL)),
   FOREIGN KEY(attachment_id, attachment_version) REFERENCES attachment_versions(attachment_id, version)) STRICT;
@@ -205,6 +213,7 @@ CREATE INDEX outside_by_issue ON events(issue_id, step) WHERE kind = 'issue.outs
 -- When a question on an issue was last answered, which `next` looks up.
 CREATE INDEX answers_by_issue ON events(issue_id) WHERE kind IN ('ask.answer', 'ask.report');
 CREATE INDEX moves_by_issue ON events(issue_id) WHERE kind = 'issue.team';  -- what every reply looks up for an agent's issues
+CREATE INDEX passes_by_issue ON events(issue_id, step) WHERE kind = 'check.pass';
 CREATE INDEX taken_back ON events(undoes) WHERE undoes IS NOT NULL;  -- whether a step was taken back
 CREATE INDEX clock_gaps ON events(kind) WHERE kind = 'clock.gap';  -- what time spent leaves out
 CREATE INDEX second_folder_events ON events(kind) WHERE kind = 'backup.second_folder';

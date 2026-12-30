@@ -588,6 +588,11 @@
     gap: 0 8px;
     min-height: 24px;
     padding-right: 34px;
+
+    > strong {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
   }
   .issue-well {
     max-width: 660px;

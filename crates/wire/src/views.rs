@@ -55,6 +55,11 @@ pub struct IssueView {
     /// Nobody but the owner can accept the work, by that level or because the owner
     /// does this team's checks.
     pub owner_accepts: bool,
+    /// Who passed the work in the same run, while that check waits for the owner.
+    pub waiting_check_by: Option<String>,
+    /// Where an agent's check is enough, it may be the agent that did the work.
+    #[serde(default)]
+    pub own_checks: bool,
     pub outside: bool,
     pub comments: Vec<CommentView>,
     /// The one saved last, then up to four before it that say something, the
@@ -213,6 +218,8 @@ pub struct DoneMeans {
 pub struct CommentView {
     pub author_is_person: bool,
     pub id: i64,
+    /// Where a verdict came from, if the agent, run or folder was the same as for the work.
+    pub check_mark: Option<String>,
     pub author: String,
     pub kind: String,
     pub body: String,
@@ -367,6 +374,9 @@ pub struct ClaimReply {
     /// The agent may already have the issue when the owner pauses the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused_project: Option<String>,
+    // Left out unless a pass from this run will still need the owner's check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_waits: bool,
     #[serde(default)]
     pub paused_project_outside: bool,
 }
@@ -419,7 +429,11 @@ pub enum Outcome {
     /// It is finished.
     Done,
     /// It isn't yet. The level says who it waits for: `agent` or `owner`.
-    NeedsCheck { level: String },
+    NeedsCheck {
+        level: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own_checks: bool,
+    },
     /// Its check failed, and it is back in To do.
     SentBack,
 }

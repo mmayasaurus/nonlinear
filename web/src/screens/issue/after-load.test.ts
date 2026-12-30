@@ -11,7 +11,7 @@ vi.mock('react', async (original) => ({
 }))
 
 const at = 1_000_000
-const comment = (id: number, body: string, more: object = {}) => ({ id, author: 'owner', author_is_person: false, kind: 'comment', body, outside: false, at, attachment: null, gone_file: null, ...more })
+const comment = (id: number, body: string, more: object = {}) => ({ id, author: 'owner', author_is_person: false, kind: 'comment', body, outside: false, at, attachment: null, gone_file: null, check_mark: null, ...more })
 const line = (id: number, text: string, proof: string | null = null) => ({ id, text, met_at: proof === null ? null : at, proof, by: null, attachment: null, gone_file: null })
 const issue = {
   title: 'Dye it twice',

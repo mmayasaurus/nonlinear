@@ -1229,7 +1229,13 @@ async fn the_end_of_the_work() {
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let outcome: Outcome = ask(&s, &a, done(says)).await;
         let level = "agent".into();
-        assert_eq!(outcome, Outcome::NeedsCheck { level });
+        assert_eq!(
+            outcome,
+            Outcome::NeedsCheck {
+                level,
+                own_checks: false
+            }
+        );
         let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
         assert_eq!(reply.kind, "check");
         let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
@@ -2791,6 +2797,74 @@ async fn which_account_and_which_hooks() {
 }
 
 #[tokio::test]
+async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    for allow in [false, true] {
+        if allow {
+            let rule = one_change(
+                What::Team("TST".into()),
+                Field::OwnChecks,
+                json!(false),
+                json!(true),
+            );
+            assert_eq!(refused(&s, &a, rule.clone()).await, "403");
+            let _: Vec<i64> = ask(&s, &window, rule).await;
+        }
+        let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+        assert_eq!(basics.teams[0].own_checks, allow);
+        let id = create(&s, plain("One")).await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        let _: Outcome = ask(
+            &s,
+            &a,
+            Op::Done {
+                had: None,
+                id: id.clone(),
+                text: "Built.".into(),
+            },
+        )
+        .await;
+        let waiting = view(&s, &id).await;
+        assert_eq!(
+            waiting
+                .who_checks()
+                .unwrap()
+                .contains("That can be the one that did it."),
+            allow
+        );
+        let checker = if allow { &a } else { &b };
+        let _: ClaimReply = ask(&s, checker, claim(&id)).await;
+        let pass = Op::Check {
+            had: None,
+            id: id.clone(),
+            pass: true,
+            text: "Seen.".into(),
+        };
+        let got: Outcome = ask(&s, checker, pass).await;
+        let expected = if allow {
+            Outcome::Done
+        } else {
+            Outcome::NeedsCheck {
+                own_checks: false,
+                level: "owner".into(),
+            }
+        };
+        assert_eq!(got, expected);
+        let issue = view(&s, &id).await;
+        assert!(issue.claim.is_none());
+        assert_eq!(
+            issue.comments.last().unwrap().check_mark.as_deref(),
+            Some("from the same run as the work")
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_window_sees_the_claim_before_done() {
     finish_from_the_window(None).await;
 }
@@ -3013,4 +3087,47 @@ async fn what_is_said_in_a_chat() {
     )
     .await;
     assert_eq!(list.chats[0].id, chat);
+}
+
+#[tokio::test]
+async fn repeating_an_undo_of_a_waiting_check_after_the_issue_went_into_the_trash() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.call(&a, json!({"done":{"id":id,"text":"Built."}}))
+        .await
+        .ok();
+    let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+    s.call(&b, json!({"check":{"id":id,"pass":true,"text":"Seen."}}))
+        .await
+        .ok();
+
+    let pass: i64 = s.one("SELECT id FROM events WHERE kind = 'check.pass'");
+    let undo = json!({"owner":{"undo":{"event":pass}}});
+    let request = Uuid::new_v4();
+    let saved = s.repeat(&s.owner(), request, undo.clone()).await.ok();
+    // Put the verdict back so a new undo would have to look at the issue.
+    let back: Undone = serde_json::from_value(saved.clone()).unwrap();
+    let _: Undone = owner(
+        &s,
+        OwnerOp::Undo {
+            event: back.events[0],
+            anyway: None,
+        },
+    )
+    .await;
+    let issue = TrashId {
+        kind: TrashKind::Issue,
+        id,
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![issue.into()])).await;
+    let latest = || s.one::<i64>("SELECT max(id) FROM events");
+    let at = latest();
+    assert_eq!(s.repeat(&s.owner(), request, undo).await.ok(), saved);
+    assert_eq!(latest(), at);
 }

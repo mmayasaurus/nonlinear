@@ -1163,6 +1163,26 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("agent-b", "claim.end", "agent-b", "It was done"),
         ],
     );
+    // Taking back a waiting check still changes the row if its comment is gone.
+    let waiting = b.issue("Waiting");
+    sign_on(0, on("here", Some("shared"), true));
+    sign_on(1, on("there", Some("shared"), true));
+    b.store.claim(&ctx(0), &waiting, false, &[]).unwrap();
+    b.store.done(&ctx(0), &waiting, "Built.").unwrap();
+    b.store.claim(&ctx(1), &waiting, false, &[]).unwrap();
+    b.store.check(&ctx(1), &waiting, true, "Seen.").unwrap();
+    let pass = newest_event(b);
+    let issue = b.store.view_issue(&waiting).unwrap();
+    common::bin::trash(b, TrashKind::Comment, issue.comments.last().unwrap().id);
+    says(
+        &|| done(b.store.undo(&owner(), pass, None).unwrap()),
+        &[(
+            "owner",
+            "check.wait",
+            "Waiting for the owner",
+            "Check taken back",
+        )],
+    );
     // A finished issue isn't stuck.
     b.store.stuck(&owner(), two, Some("Hm.")).unwrap();
     says(
@@ -2110,6 +2130,31 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn own_checks_is_a_team_rule_and_a_change_for_waiting_issues() {
+    let b = Bench::quick();
+    let id = b.issue("Waiting");
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], false);
+    let field = serde_json::from_value(json!("own_checks")).unwrap();
+    let at = newest_event(&b);
+    common::edits::change_it(
+        &b,
+        nonlinear_core::What::Team("TST".into()),
+        field,
+        json!(false),
+        json!(true),
+    )
+    .unwrap();
+    assert_eq!(json!(basics(&b).teams[0])["own_checks"], true);
+    let since = b.store.changes_since(at).unwrap();
+    assert_eq!(since.parts, [Part::Teams]);
+    assert_eq!(since.issues, [id]);
+    assert!(!since.too_many);
 }
 
 /// A draft can be as long as a description, and somebody may have many. So a window is told

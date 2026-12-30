@@ -189,9 +189,40 @@ struct Walk {
 }
 
 impl Walk {
-    fn new() -> Walk {
+    fn new(waiting: bool) -> Walk {
         let world = World::new();
         let b = &world.b;
+        // Two agents of different families share a run. Start with a check that
+        // can meet a change of the rule before its verdict.
+        common::seed(
+            b,
+            "seed",
+            "UPDATE sessions SET external_id = 'one' WHERE crew_id IN (1, 3)",
+        );
+        let worker = world.agents[0].ctx();
+        let id = &world.issues[0];
+        b.store.claim(&worker, id, false, &[]).unwrap();
+        b.store.done(&world.agents[0].ctx(), id, "Built.").unwrap();
+        b.store
+            .claim(&world.agents[2].ctx(), id, false, &[])
+            .unwrap();
+        if waiting {
+            // Leave a verdict in the history for the walk to meet, even when
+            // none of its later steps happens to check this issue.
+            b.store
+                .check(&world.agents[2].ctx(), id, true, "Seen.")
+                .unwrap();
+            let issue = || b.store.view_issue(id).unwrap();
+            let waits = issue();
+            assert_eq!(waits.status_kind, "needs_check");
+            assert_eq!(waits.proof_level, "owner");
+            let back = undo(b, newest_event(b)).unwrap();
+            assert_eq!(issue().comments.len() + 1, waits.comments.len());
+            assert_ne!(issue().proof_level, "owner");
+            undo(b, back.events[0]).unwrap();
+            assert_eq!(issue().comments, waits.comments);
+            assert_eq!(issue().proof_level, "owner");
+        }
         let second = b
             .store
             .add_project(&owner_ctx(), new_project("Second"))
@@ -1236,7 +1267,7 @@ proptest! {
         before in prop::collection::vec(happens(), 0..14),
         calls in prop::collection::vec((call(), any::<Index>()), 2..12),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(true);
         for one in &before {
             walk.happens(one);
         }
@@ -1318,7 +1349,7 @@ proptest! {
             1..7,
         ),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(false);
         for one in &before {
             walk.happens(one);
         }
@@ -1442,7 +1473,7 @@ proptest! {
 /// goes back all the same. Then that is taken back, and it was finished when it was before.
 #[test]
 fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
-    let mut walk = Walk::new();
+    let mut walk = Walk::new(false);
     let (was, at) = (values(&walk.world.b), newest_event(&walk.world.b));
     walk.call(&Call::Asked(Asked::One(Step::MoveToTeam(0, false))));
     let lines = lines_after(&walk.world.b, at);
@@ -1469,7 +1500,7 @@ fn an_issue_was_finished_when_it_was_after_an_undo_and_its_undo() {
 /// the project goes there again, that stands: the issue is there by itself, and nobody is asked.
 #[test]
 fn an_issue_that_somebody_put_in_the_trash_since_stays_there_by_itself() {
-    let walk = Walk::new();
+    let walk = Walk::new(false);
     let b = &walk.world.b;
     let project = texts(
         b,
@@ -1919,7 +1950,7 @@ proptest! {
         wearers in prop::collection::vec(0..12_usize, 0..4),
         turns in prop::collection::vec(prop::collection::vec(between(), 0..5), 1..5),
     ) {
-        let mut walk = Walk::new();
+        let mut walk = Walk::new(false);
         for one in &before {
             walk.happens(one);
         }
@@ -2083,14 +2114,18 @@ fn a_question_comes_if_and_only_if_other_decisions_hold_by_now() {
                 let check = vec![json!(true), json!(false)];
                 [
                     of(Field::AgentsCheck, check, true),
-                    of(Field::Name, names.into(), false),
+                    if about == 2 {
+                        of(Field::Name, names.into(), false)
+                    } else {
+                        of(Field::OwnChecks, vec![json!(false), json!(true)], true)
+                    },
                 ]
             }
         };
         questions_about(&b, &settings, &steps)
     };
     let mut runner = TestRunner::new(worlds(100));
-    let found = runner.run(&(0..3_usize, steps), walk);
+    let found = runner.run(&(0..4_usize, steps), walk);
     found.unwrap_or_else(|found| panic!("{found}"));
 }
 
@@ -2392,3 +2427,127 @@ mod owners;
 
 #[path = "undo_walk/joins.rs"]
 mod joins;
+
+#[test]
+fn a_waiting_verdict_and_the_owners_choice_are_independent() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let verify = |id: &str, held, needs_check, chosen: Option<&str>| {
+        let issue = b.store.view_issue(id).unwrap();
+        let owner = chosen == Some("owner") || needs_check && held;
+        assert_eq!(issue.status_kind == "needs_check", needs_check);
+        assert_eq!(issue.own_proof_level.as_deref(), chosen);
+        assert_eq!(
+            issue.proof_level,
+            if owner {
+                "owner"
+            } else {
+                chosen.unwrap_or("agent")
+            }
+        );
+        assert_eq!(
+            issue.owner_accepts, owner,
+            "{id} {held} {needs_check} {chosen:?}"
+        );
+        assert_eq!(
+            row(&b, id)
+                .flags
+                .contains(&nonlinear_core::Flag::NeedsYourCheck),
+            needs_check && owner
+        );
+    };
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    // In the last walk the verdict is still undone when its comment is emptied.
+    for mut seed in [7_u64, 31, 101, 103] {
+        let mut id = b.issue(&format!("Issue {seed}"));
+        b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        b.store.done(&a.ctx(), &id, "Built.").unwrap();
+        b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+        b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+        let mut verdict = newest_event(&b);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        verify(&id, true, true, None);
+        let (mut held, mut needs_check, mut chosen) = (true, true, false);
+        let (mut moved, mut choice) = (None, None);
+        // Take the three decisions back and put them back in different orders.
+        let mut next = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 32) as usize
+        };
+        for _ in 0..12 {
+            match next() % 3 {
+                0 => {
+                    verdict = undo(&b, verdict).unwrap().events[0];
+                    held = !held;
+                }
+                1 => {
+                    moved = Some(match moved {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => drag(&b, &id, status(&b, "TST", "todo"), None).unwrap()[0],
+                    });
+                    needs_check = !needs_check;
+                }
+                _ => {
+                    choice = Some(match choice {
+                        Some(event) => undo(&b, event).unwrap().events[0],
+                        None => {
+                            let from = b.store.view_issue(&id).unwrap().own_proof_level;
+                            set(&b, &id, Field::ProofLevel, json!(from), json!("owner")).unwrap()[0]
+                        }
+                    });
+                    chosen = !chosen;
+                }
+            }
+            verify(&id, held, needs_check, chosen.then_some("owner"));
+        }
+
+        // Fresh moves get no help from the history of the previous move.
+        let mut level = chosen.then_some("owner");
+        for action in [
+            "todo",
+            "needs_check",
+            "finish",
+            "needs_check",
+            "OTH",
+            "TST",
+            "trash",
+            "empty",
+            "todo",
+            "needs_check",
+        ] {
+            match action {
+                "OTH" | "TST" => {
+                    let ids = std::slice::from_ref(&id);
+                    let moved = b
+                        .store
+                        .move_to_team(&owner_ctx(), ids, action, &b.shown_all(ids))
+                        .unwrap();
+                    id = moved.issues[0].to.clone();
+                }
+                "trash" if !held => continue, // Undo already put it there.
+                "trash" => common::bin::trash(&b, TrashKind::Comment, comment),
+                "empty" => common::bin::empty(&b, &[(TrashKind::Comment, &comment)]),
+                "finish" => {
+                    b.store
+                        .mark_done(&owner_ctx(), &id, "Finished.", None)
+                        .unwrap();
+                    needs_check = false;
+                }
+                kind => {
+                    b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+                    needs_check = kind == "needs_check";
+                    if !needs_check && level == Some("checks") {
+                        level = Some("agent");
+                    }
+                }
+            }
+            verify(&id, held, needs_check, level);
+            let to = [None, Some("agent"), Some("owner"), Some("checks")][next() % 4];
+            set(&b, &id, Field::ProofLevel, json!(level), json!(to)).unwrap();
+            level = to;
+            verify(&id, held, needs_check, level);
+        }
+    }
+}

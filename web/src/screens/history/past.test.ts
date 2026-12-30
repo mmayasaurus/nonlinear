@@ -83,8 +83,18 @@ test('an external person is no agent, imported lines have words, and import cann
   expect(pastInWords(line('assigned', { by: 'system', after: '“person-a” (from outside)', imported: true, outside: true }))).toBe('Assigned before the import')
   expect(pastInWords(line('archived', { by: '“person-a” (from outside)', by_person: true, imported: true, outside: true }))).toBe('“person-a” (from outside): archived')
   expect(whyNotUndone([line('import.batch'), line('import.page'), outside])).toEqual([
-    'Imported records and earlier history can’t be undone.',
+    'An import can’t be undone. Check the original and make another copy.',
   ])
+})
+
+test('a check that came with an import is said as one, and other imported lines keep their own words', () => {
+  const imported = (what: string, more: Partial<PastLine> = {}) => pastInWords(line(what, { imported: true, ...more }))
+  expect(imported('check.pass', { by: 'owner' })).toBe('The import records a check by you')
+  expect(imported('check.pass')).toBe('The import records a check by agent-a')
+  expect(imported('assigned')).toBe('agent-a assigned it')
+  expect(imported('status')).toBe('agent-a changed the status')
+  // The same kind of check that was done here has the words of one that was.
+  expect(pastInWords(line('check.pass'))).not.toContain('import')
 })
 
 test('a description stands below its line, and a title in it', () => {
@@ -192,7 +202,7 @@ describe('what goes back with a line', () => {
 
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {
   expect(whyNotUndone([line('claim.start'), line('proof.add'), line('issue.create')])).toEqual([
-    'Claims, answers, checks and what was shown to work can’t be undone, because an agent went on from there.',
+    'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.',
     'What is new can’t be undone. Put it in the trash instead.',
   ])
   expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
@@ -207,6 +217,38 @@ test('why something can’t be undone is said once for all that have it, and not
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })
 
+test('a check that waits can be undone once its issue is back', () => {
+  const why = 'TST-14 is in the trash.'
+  const cameAlong = 'This only came with another change. Take that one back, and this goes with it.'
+  expect(whyNotUndone([
+    line('check.pass', { why_not: why }),
+    line('claim.end', { why_not: cameAlong }),
+    line('comment.add', { why_not: cameAlong }),
+    line('check.wait', { why_not: why }),
+  ])).toEqual([why])
+  expect(whyNotUndone([line('comment.trash', { why_not: why }), line('comment.put_back', { why_not: why })])).toEqual([why])
+  expect(whyNotUndone([
+    line('check.pass', { can_undo: true }),
+    line('claim.end', { why_not: cameAlong }),
+    line('comment.add', { why_not: cameAlong }),
+  ])).toEqual([])
+})
+
+test('deciding, imported and emptied checks each give only their true reason', () => {
+  const checked = "A check can't be taken back, because an agent went on from there. Give the issue another status instead."
+  const claimed = "A claim can't be taken back, because an agent went on from there. End the claim instead."
+  const imported = "An import can't be taken back. Check the original and make another copy."
+  const removed = "This can't be taken back, because what it was about was removed for good."
+  const wentOn = 'Claims, answers, deciding checks and proof can’t be undone, because an agent went on from there.'
+  expect(whyNotUndone([line('check.pass', { why_not: checked }), line('check.fail', { why_not: checked }), line('claim.start', { why_not: claimed })])).toEqual([wentOn])
+  expect(whyNotUndone([line('check.pass', { imported: true, why_not: imported })])).toEqual([
+    'An import can’t be undone. Check the original and make another copy.',
+  ])
+  expect(whyNotUndone([line('check.pass', { why_not: removed }), line('comment.trash', { why_not: removed })])).toEqual([
+    'What was emptied out of the trash for good can’t be undone.',
+  ])
+})
+
 /** What the core writes down for itself, and nobody looks for in a history. */
 const bookkeeping = [
   'ask.told', 'backup.told', 'board.renumber', 'claim.ask_handoff', 'claim.told', 'session.clear', 'session.lapse',
@@ -214,7 +256,7 @@ const bookkeeping = [
 ]
 /** Between quotes in the core and two words with a dot, but no kind of event: as in the core's
     own test, `crates/core/tests/changes.rs`. The last one is the name of a value that is kept. */
-const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied']
+const noKinds = ['a.b', 's.kind', 'cs.kind', 'pass.step', 'backup.second_copied']
 
 /** Every kind of event that the core writes, by its sources, found as the core's own test finds
     them: everything between quotes that is two words with a dot between them. */

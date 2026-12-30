@@ -694,6 +694,31 @@ fn time_at_work_is_cut_where_a_span_ends() {
 }
 
 #[test]
+fn a_waiting_pass_counts_for_the_checker_until_taken_back_and_waits_for_the_owner() {
+    let b = Bench::quick();
+    let (one, two) = two(&b);
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    let id = b.issue("One");
+    claim(&b, &one, &id);
+    done(&b, &one, &id);
+    claim(&b, &two, &id);
+    check(&b, &two, &id, true);
+    let all = stats(&b);
+    just(&of(&all, "agent-b").checked, &[&id]);
+    just(&all.checks.open, &[&id]);
+    just(&all.checks.passed, &[]);
+    let back = undo(&b, newest_event(&b)).unwrap();
+    just(&of(&stats(&b), "agent-b").checked, &[]);
+    undo(&b, back.events[0]).unwrap();
+    b.store.check(&owner_ctx(), &id, true, "Accepted.").unwrap();
+    let all = stats(&b);
+    just(&of(&all, "agent-b").checked, &[&id]);
+    just(&of(&all, "agent-a").checked, &[]);
+    just(&all.checks.passed, &[&id]);
+    just(&all.checks.open, &[]);
+}
+
+#[test]
 fn checks_that_passed_the_first_time_or_were_sent_back() {
     let b = Bench::quick();
     let (one, two) = two(&b);
@@ -1291,4 +1316,33 @@ fn much_work_is_put_together_quickly() {
     assert_eq!((all.opened.count, all.agents.len()), (600, 10));
     // It is a few hundredths of a second, and the Mac may be busy.
     assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
+#[test]
+fn emptying_a_waiting_verdict_never_turns_it_into_a_pass() {
+    for undone in [true, false] {
+        let b = Bench::quick();
+        let (one, two) = two(&b);
+        common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+        let id = b.issue("One");
+        claim(&b, &one, &id);
+        done(&b, &one, &id);
+        claim(&b, &two, &id);
+        check(&b, &two, &id, true);
+        let comment = b.store.view_issue(&id).unwrap().comments.last().unwrap().id;
+        if undone {
+            undo(&b, newest_event(&b)).unwrap();
+        } else {
+            trash(&b, TrashKind::Comment, comment);
+        }
+        let before = stats(&b);
+        common::bin::empty(&b, &[(TrashKind::Comment, &comment)]);
+        let after = stats(&b);
+        just(&after.checks.passed, &[]);
+        just(&after.checks.open, &[&id]);
+        assert_eq!(
+            of(&before, "agent-b").checked,
+            of(&after, "agent-b").checked
+        );
+    }
 }

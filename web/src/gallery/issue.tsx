@@ -286,7 +286,7 @@ export function OneIssue({ onLook = noLook, around }: OneIssueProps) {
       does(
         'comment',
         ({ comments }) => ({
-          comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', author_is_person: false, body, outside: false, at: Date.now(), attachment: null, gone_file: null }],
+          comments: [...comments, { id: 100 + comments.length, author: 'owner', kind: 'comment', author_is_person: false, check_mark: null, body, outside: false, at: Date.now(), attachment: null, gone_file: null }],
         }),
         then,
         body,

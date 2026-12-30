@@ -127,12 +127,12 @@ enum Others {
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
         "link.add" | "import.page" | "attachment.add" | "check.fail" | "check.pass"
-        | "claim.override" | "comment.add" | "comment.body" | "handoff.add" | "issue.area"
-        | "issue.description" | "issue.done_means" | "issue.due_on" | "issue.estimate"
-        | "issue.flag" | "issue.label" | "issue.order" | "issue.owners" | "issue.priority"
-        | "issue.project" | "issue.proof_level" | "issue.relate" | "issue.stuck"
-        | "issue.title" | "issue.type" | "issue.unrelate" | "proof.add" | "pull.change"
-        | "pull.new" => (&[], Others::None),
+        | "check.wait" | "claim.override" | "comment.add" | "comment.body" | "handoff.add"
+        | "issue.area" | "issue.description" | "issue.done_means" | "issue.due_on"
+        | "issue.estimate" | "issue.flag" | "issue.label" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.project" | "issue.proof_level" | "issue.relate"
+        | "issue.stuck" | "issue.title" | "issue.type" | "issue.unrelate" | "proof.add"
+        | "pull.change" | "pull.new" => (&[], Others::None),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
         "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
@@ -145,7 +145,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "team.agents_check" | "team.own_checks" | "team.proof_rules" => {
+            (&[Part::Teams], Others::ToCheck)
+        }
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -253,6 +255,7 @@ const SINCE: &str = "
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.own_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'

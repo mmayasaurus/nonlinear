@@ -1853,7 +1853,7 @@ fn every_column_with_a_text_is_thought_of() {
         ("attachment_versions", "sha", ""),
         ("attachments", "name", ""),
         ("brain", "text source check_again_on", ""),
-        ("comments", "body", ""),
+        ("comments", "body check_mark", ""),
         ("done_means", "text proof", ""),
         ("handoffs", "tried works next branch reason", ""),
         (
@@ -1927,6 +1927,8 @@ fn every_column_with_a_text_is_thought_of() {
              worktree",
         ),
         ("name_folders", "folder name name_key repo"),
+        // As with sessions, folders named after a removed issue go with it (emptied.rs).
+        ("work_places", "folder run session_id wrapper"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),

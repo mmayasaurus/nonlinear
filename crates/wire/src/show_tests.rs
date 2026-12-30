@@ -826,6 +826,14 @@ fn a_size_is_short() {
 }
 
 #[test]
+fn a_verdict_says_where_it_came_from() {
+    let mut issue = full();
+    issue["comments"][3]["check_mark"] = json!("from the same run as the work");
+    let words = view_of(issue);
+    assert!(words.contains("from the same run as the work"), "{words}");
+}
+
+#[test]
 fn a_pull_request_is_shown_with_its_words_as_text_from_outside() {
     let pull = |state: &str, from_outside: bool| {
         json!({

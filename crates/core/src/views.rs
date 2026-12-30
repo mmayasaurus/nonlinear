@@ -10,7 +10,7 @@ use unicode_normalization::char::is_combining_mark;
 use crate::asks::of_issue;
 use crate::claims::NEEDS_CHECK;
 use crate::claims::quiet_before;
-use crate::issues::{area_key, find_issue, proof_level};
+use crate::issues::{area_key, find_issue, level_and_checker};
 use crate::proof::HAD_THE_WORK;
 use crate::pulls::pulls_on;
 use crate::teams::{finishes, open_condition, team_id};
@@ -154,7 +154,8 @@ pub(crate) fn issue_view(
              pt.prefix || '-' || p.number, i.touches, i.outside, i.created_by, i.created_at,
              i.updated_at, i.finished_at, i.stuck_by, t.agents_check, i.proof_level,
              EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=i.status_id),
-             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id)
+             EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=i.project_id),
+             t.own_checks
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -201,6 +202,8 @@ pub(crate) fn issue_view(
                 proof_level: String::new(),
                 own_proof_level: r.get(23)?,
                 owner_accepts: false,
+                waiting_check_by: None,
+                own_checks: r.get(26)?,
                 comments: Vec::new(),
                 handoffs: Vec::new(),
                 asks: Vec::new(),
@@ -227,7 +230,9 @@ pub(crate) fn issue_view(
     }
     view.created_by = shown(conn, created_by)?;
     view.stuck_by = view.stuck_by.take().map(|by| shown(conn, by)).transpose()?;
-    view.proof_level = proof_level(conn, issue)?;
+    let (level, checker) = level_and_checker(conn, issue)?;
+    view.proof_level = level;
+    view.waiting_check_by = checker.map(|by| shown(conn, by)).transpose()?;
     view.owner_accepts = owner_accepts(&view.proof_level, agents_check, &view.status_kind);
     view.branch_name = branch_name(&view.id, &view.title);
     (view.labels, view.labels_outside) = labels(conn, issue)?;
@@ -673,7 +678,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL
+             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL, comments.check_mark
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
@@ -689,6 +694,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
             Ok(CommentView {
                 author_is_person: author.starts_with("person:"),
                 id: r.get(10)?,
+                check_mark: r.get(13)?,
                 author,
                 kind: r.get(1)?,
                 body: r.get(2)?,

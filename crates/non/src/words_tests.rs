@@ -204,3 +204,13 @@ fn somebody_who_was_retired_is_offered_nothing_else() {
          tell the owner; they can bring \"agent-a\" back."
     );
 }
+
+#[test]
+fn a_waiting_verdict_says_who_decides() {
+    let outcome = nonlinear_wire::Outcome::NeedsCheck {
+        own_checks: false,
+        level: "owner".into(),
+    };
+    let answer = crate::words::checked("TST-1", &outcome);
+    assert!(answer.contains("Your verdict is on TST-1") && answer.contains("waits for the owner"));
+}

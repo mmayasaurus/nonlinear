@@ -45,8 +45,9 @@ use nonlinear_core::{
     Actor, AiProgram, ChatFind, ChatPlace, Clock, CoreError, Ctx, NewChat, NewChatFile, NewCrew,
     Report, SaidBy, SaidState, SignOn, Spot, Start, TrashKind,
 };
-use nonlinear_wire::{Place, names_its_run};
+use nonlinear_wire::{Change, Edit, Field, Outcome, Place, What, names_its_run};
 use proptest::prelude::*;
+use serde_json::json;
 
 const MINUTE: i64 = 60_000;
 /// How many steps of five minutes the agent works, and how many the others go on after.
@@ -393,6 +394,49 @@ fn course(seed: u64) {
         }
         let neighbour_has_it = neighbour.is_none() || w.held(&theirs);
         assert!(neighbour_has_it, "{}", told("the neighbour lost its issue"));
+    }
+
+    // The first run can come back under the other name long after the work ended.
+    if names_its_run(agent.name) {
+        let store = &w.b.store;
+        let allow = dice.one_in(2);
+        let rule = Edit {
+            what: What::Team("TST".into()),
+            changes: vec![Change {
+                field: Field::OwnChecks,
+                from: json!(false),
+                to: json!(allow),
+            }],
+        };
+        store.edit(&owner_ctx(), &[rule]).unwrap();
+        store.set_status(&owner_ctx(), &id, "needs_check").unwrap();
+        let on = SignOn {
+            program: agent.name.into(),
+            folder: w.places[TREE].clone(),
+            worktree: Some(w.places[TREE].clone()),
+            external_id: Some("run-0".into()),
+            hooked: false,
+            wrapped: false,
+            take_over: true,
+        };
+        let session = store.sign_on(&ctx(next_door, None), on).unwrap();
+        let checker = ctx(next_door, Some(session));
+        store.claim(&checker, &id, false, &[]).unwrap();
+        let got = store.check(&checker, &id, true, "Seen.").unwrap();
+        let expected = if allow {
+            Outcome::Done
+        } else {
+            Outcome::NeedsCheck {
+                own_checks: false,
+                level: "owner".into(),
+            }
+        };
+        assert_eq!(got, expected, "seed {seed}");
+        let issue = store.view_issue(&id).unwrap();
+        assert_eq!(
+            issue.comments.last().unwrap().check_mark.as_deref(),
+            Some("from the same run as the work")
+        );
     }
 }
 

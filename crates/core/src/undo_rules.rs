@@ -11,6 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::CoreError;
 use crate::accounts::why_it_stays;
 use crate::edit_rules::{Kind, changed_by};
+use crate::issues::{is_there, issue_name, why_hidden};
 use crate::label_join::{is_of_a_join, wears};
 
 /// The way back from an event.
@@ -32,6 +33,8 @@ pub(crate) enum Way {
     PutBack,
     /// Or goes there again.
     Trash,
+    /// A verdict still waiting for the owner goes into the trash with its mark.
+    Verdict,
     /// The owner is called again what they were called before.
     Called,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -62,6 +65,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     ("add_label", Ok(())),
     ("add_team_like", Ok(())),
+    ("check", Ok(())),
     ("call_owner", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -91,13 +95,6 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "ask",
         Err("A question can't be taken back, because an agent waits for its answer."),
-    ),
-    (
-        "check",
-        Err(
-            "A check can't be taken back, because an agent went on from there. Give the issue \
-             another status instead.",
-        ),
     ),
     (
         "claim",
@@ -259,6 +256,8 @@ const OF_A_CHAT: &str = "This can't be taken back, because the history keeps no 
 const OWN: &str = "This can't be taken back, because it wasn't a change to anything of yours.";
 const UNKNOWN: &str = "This can't be taken back.";
 const REMOVED: &str = "This can't be taken back, because what it was about was removed for good.";
+const CHECKED: &str = "A check can't be taken back, because an agent went on from there. Give the issue \
+             another status instead.";
 const UNDONE: &str = "This was taken back already, so nothing changed.";
 const CAME_ALONG: &str =
     "This only came with another change. Take that one back, and this goes with it.";
@@ -321,6 +320,7 @@ pub(crate) struct Verdict {
     pub undone_by: Option<String>,
     /// Something about somebody of the crew is among them.
     pub of_the_crew: bool,
+    pub check_in_trash: Option<String>,
     /// A direct request can still work when the history points elsewhere.
     not_offered: Option<&'static str>,
     refused: Option<&'static str>,
@@ -351,11 +351,13 @@ impl Verdict {
                  iif(kind = 'ask.answer' AND json_valid(after),
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
                             0), 0),
-                 iif(json_valid(before), before ->> 'account', NULL)
+                 iif(json_valid(before), before ->> 'account', NULL),
+                 iif(kind = 'check.pass' AND json_valid(after), after ->> 'waits' IS 1, 0)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
+        let mut check_in_trash = None;
         let mut issues = HashSet::new();
         let mut list = false;
         let mut put_back = false;
@@ -375,13 +377,18 @@ impl Verdict {
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
             of_the_crew |= kind.starts_with("crew.");
             let along = row.get::<_, bool>(5)?;
-            let way = if along {
-                Way::None
-            } else if kind == "team.add" && op.as_deref() == Some("add_team_like") {
+            // A deciding verdict moved the issue on and still stands.
+            let way = match (op.as_deref(), kind.as_str()) {
+                (Some("undo"), "check.wait") => Way::Verdict,
+                (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
+                    Way::Verdict
+                }
+                (Some("check"), "comment.add") => Way::None,
+                (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
+                _ if along => Way::None,
                 // A plain add, including one from an older program, stays as it was.
-                Way::Trash
-            } else {
-                way(&kind)
+                (Some("add_team_like"), "team.add") => Way::Trash,
+                _ => way(&kind),
             };
             refused = refused.or(if row.get(4)? {
                 Some(REMOVED)
@@ -391,11 +398,18 @@ impl Verdict {
                     // Nobody asked it, so nobody went on from the answer.
                     Some((_, Err(_))) if row.get(8)? => Some(CLOSED),
                     Some((_, Err(why))) => Some(*why),
+                    Some(("check", _)) if way == Way::Never => Some(CHECKED),
                     Some(_) if way == Way::Never => Some(UNKNOWN),
                     Some(_) => None,
                 }
             });
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
+            if way == Way::Verdict
+                && let Some(issue) = issue
+                && !is_there(conn, issue)?
+            {
+                check_in_trash = Some(why_hidden(conn, issue, &issue_name(conn, issue)?)?);
+            }
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
@@ -426,8 +440,7 @@ impl Verdict {
             }
             ways.push((id, way));
         }
-        // What goes into the trash or comes back takes along all that happened with it. Only an
-        // issue that lost its claim by that has another status since then, and gets it back.
+        // An issue that lost its claim to the trash gets its status back.
         if is_of_the_trash(&ways) {
             moved.retain(|(_, issue)| binned.contains(issue));
             for ((id, way), worn) in ways.iter_mut().zip(worn) {
@@ -435,8 +448,10 @@ impl Verdict {
                 // on it any more. What had it goes back by itself.
                 if let (true, Some(kind)) = (joined, worn) {
                     *way = Way::Worn(kind);
-                } else if *way == Way::Joined {
-                } else if !way.is_of_the_trash() && !moved.iter().any(|(moved, _)| moved == id) {
+                } else if *way != Way::Joined
+                    && !way.is_of_the_trash()
+                    && !moved.iter().any(|(moved, _)| moved == id)
+                {
                     *way = Way::None;
                 }
             }
@@ -483,6 +498,7 @@ impl Verdict {
             ways,
             issues: issues.len(),
             of_the_crew,
+            check_in_trash,
             not_offered,
             refused: refused.or(undone_by.is_some().then_some(UNDONE)),
             undone_by,
@@ -512,12 +528,14 @@ pub(crate) fn step_of(conn: &Connection, event: i64) -> Result<Option<Option<i64
 
 /// The history sends the owner to the trash so they can see what goes with the issue.
 /// The Undo shown just after filing still works by the event the owner got back.
-pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&'static str> {
+pub(crate) fn why_not_in_history(verdict: Option<&Verdict>, event: i64) -> Option<&str> {
     let Some(verdict) = verdict else {
         return Some(OWN);
     };
     // Before "take that one back": the other line has no Undo here either.
-    (verdict.refused.or(verdict.not_offered)).or_else(|| verdict.why_not(event))
+    (verdict.refused.or(verdict.not_offered))
+        .or_else(|| verdict.why_not(event))
+        .or(verdict.check_in_trash.as_deref())
 }
 
 /// What can be done about an event, or why nothing can.
@@ -564,6 +582,15 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
     Ok((at, by))
 }
 
+/// Whether a step belongs to the undo chain of a check.
+fn of_a_check(conn: &Connection, step: i64) -> Result<bool, CoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND op = 'check')",
+        [original_step(conn, step)?],
+        |r| r.get(0),
+    )?)
+}
+
 /// Follow an undo back to the decision it belongs to. UNION stops even on a loop.
 pub(crate) fn original_step(conn: &Connection, event: i64) -> Result<Option<i64>, CoreError> {
     let sql = "WITH RECURSIVE up(step, undoes) AS (
@@ -587,6 +614,21 @@ pub(crate) fn held_after(conn: &Connection, step: i64, at: i64) -> Result<bool, 
     Ok(last_about(conn, first, at, None)?.is_some_and(|(_, holds)| holds))
 }
 
+// The list and a single undo follow the same chain, starting at different steps.
+macro_rules! about_it {
+    ($first:literal) => {
+        concat!(
+            "WITH RECURSIVE about_it(step, holds) AS (
+                   SELECT ",
+            $first,
+            ", 1
+                   UNION SELECT it.step, NOT holds FROM about_it
+                   JOIN events it ON it.undoes = about_it.step) "
+        )
+    };
+}
+pub(crate) use about_it;
+
 /// The last step about a decision and whether it left that decision in force.
 pub(crate) fn last_about(
     conn: &Connection,
@@ -595,13 +637,11 @@ pub(crate) fn last_about(
     // A pending undo has the last word even before it writes its first event.
     taking_back: Option<i64>,
 ) -> Result<Option<(i64, bool)>, CoreError> {
-    let sql = "WITH RECURSIVE
-                 about_it(step, holds) AS (
-                   SELECT ?1, 1
-                   UNION SELECT it.step, NOT holds FROM about_it
-                   JOIN events it ON it.undoes = about_it.step)
-               SELECT step, iif(step = ?3, NOT holds, holds) FROM about_it
-               WHERE step <= ?2 ORDER BY step IS ?3 DESC, step DESC LIMIT 1";
+    let sql = concat!(
+        about_it!("?1"),
+        "SELECT step, iif(step = ?3, NOT holds, holds) FROM about_it
+               WHERE step <= ?2 ORDER BY step IS ?3 DESC, step DESC LIMIT 1"
+    );
     let mut statement = conn.prepare_cached(sql)?;
     Ok(statement
         .query_row(params![first, at, taking_back], |r| {

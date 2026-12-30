@@ -176,6 +176,8 @@ fields! {
     ProofRules: "setting for how much proof is needed",
     /// `true` or `false`.
     AgentsCheck: "setting for who checks",
+    /// Whether an agent may check its own work.
+    OwnChecks: "setting for checking one's own work",
     /// A list of repositories.
     Repos: "list of repositories",
     /// `true` or `false`.

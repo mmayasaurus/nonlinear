@@ -14,7 +14,7 @@ use rusqlite::types::FromSql;
 use rusqlite::{Connection, Params, Row, named_params};
 
 use crate::claims::{NEEDS_CHECK, ON_SHIFT, awake_until, quiet_before};
-use crate::issues::{find_issue, level_of};
+use crate::issues::{WAITING_PASS, find_issue, level_of};
 use crate::overlaps::same_files_now;
 use crate::owner_name::owner_name;
 use crate::prefs::all_prefs;
@@ -191,7 +191,8 @@ fn numbered_where(
              (SELECT count(*) {child}),
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
-             coalesce(filer.name, i.created_by), person.name
+             coalesce(filer.name, i.created_by), person.name,
+             {WAITING_PASS} IS NOT NULL
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -236,7 +237,12 @@ fn made(r: &Row) -> Result<Made, CoreError> {
     let kind: Option<String> = r.get(7)?;
     // It takes reading the team's rules, and only matters there.
     let owner_accepts = status_kind == NEEDS_CHECK && {
-        let level = level_of(r.get(19)?, &r.get::<_, String>(20)?, kind.as_deref())?;
+        let level = level_of(
+            r.get(19)?,
+            &r.get::<_, String>(20)?,
+            kind.as_deref(),
+            r.get(31)?,
+        )?;
         owner_accepts(&level, r.get(21)?, &status_kind)
     };
     let row = IssueRow {
@@ -405,7 +411,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, agents_check, repos FROM teams
+        "SELECT id, prefix, name, proof_rules, agents_check, repos, own_checks FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut rows = statement.query([])?;
@@ -419,6 +425,7 @@ fn teams(conn: &Connection) -> Result<Vec<TeamView>, CoreError> {
             statuses: statuses.remove(&id).unwrap_or_default(),
             proof_rules: serde_json::from_str(&r.get::<_, String>(3)?)?,
             agents_check: r.get(4)?,
+            own_checks: r.get(6)?,
             repos: serde_json::from_str(&r.get::<_, String>(5)?)?,
         });
     }

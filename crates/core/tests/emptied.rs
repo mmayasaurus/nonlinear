@@ -2218,6 +2218,96 @@ fn who_put_a_fact_in_the_trash_is_still_known_without_its_issue() {
 }
 
 #[test]
+fn a_verdict_in_the_trash_keeps_its_mark_until_it_is_emptied() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let a = works_in(&b, "agent-a", "one", None);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = works_in(&b, "agent-b", "two", None);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, false, "Try again.").unwrap();
+    let v = b.store.view_issue(&id).unwrap();
+    let comment = v.comments.last().unwrap().id;
+    trash(&b, TrashKind::Comment, comment);
+    let mark = "from the same run as the work";
+    assert!(trashed(&b)[0].title.contains(mark));
+    let lines = b.store.history(Some(&id), None, 20).unwrap();
+    assert!(
+        lines
+            .iter()
+            .find(|l| l.what == "check.fail")
+            .unwrap()
+            .after
+            .is_none()
+    );
+    put_back(&b, TrashKind::Comment, comment);
+    let v = b.store.view_issue(&id).unwrap();
+    assert_eq!(json!(v.comments.last().unwrap())["check_mark"], mark);
+    trash(&b, TrashKind::Comment, comment);
+    empty(&b, &[(TrashKind::Comment, &comment)]);
+    assert!(left_of(&b, mark).is_empty());
+}
+
+#[test]
+fn the_folder_of_a_claim_goes_with_the_name_of_a_branch() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    let other = b.issue("Other");
+    let a = works_in(&b, "agent-a", &branch, None);
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &other, "Built.").unwrap();
+    b.store.sign_off(&a.ctx()).unwrap();
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert_eq!(left_of(&b, WORD), [""; 0]);
+}
+
+#[test]
+fn undo_names_the_check_even_when_its_comment_is_already_in_the_trash() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let a = works_in(&b, "agent-a", "one", None);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    let z = works_in(&b, "agent-b", "two", None);
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    let pass = newest_event(&b);
+    let issue = b.store.view_issue(&id).unwrap();
+    trash(&b, TrashKind::Comment, issue.comments.last().unwrap().id);
+    let back = b.store.undo(&owner_ctx(), pass, None).unwrap();
+    assert_eq!(
+        back.message,
+        "Took back agent-b's check of TST-1. It waits for a check as before."
+    );
+    assert!(!b.store.view_issue(&id).unwrap().owner_accepts);
+    b.store.undo(&owner_ctx(), back.events[0], None).unwrap();
+    let again = b.store.view_issue(&id).unwrap();
+    assert!(again.owner_accepts);
+    assert_eq!(again.comments.len() + 1, issue.comments.len());
+}
+
+#[test]
+fn a_claim_made_after_emptying_forgets_the_folder_when_the_agent_leaves() {
+    let b = Bench::quick();
+    let id = b.issue("Find the zyrkonflux");
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    let other = b.issue("Other");
+    let a = works_in(&b, "agent-a", &branch, None);
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert!(b.store.has_traces().unwrap());
+    b.store.claim(&a.ctx(), &other, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &other, "Built.").unwrap();
+    b.store.sign_off(&a.ctx()).unwrap();
+    b.store.finish_emptying().unwrap();
+    assert!(!b.store.has_traces().unwrap());
+    assert!(left_of(&b, WORD).is_empty(), "{:?}", left_of(&b, WORD));
+}
+
+#[test]
 fn neither_a_repeat_nor_a_round_finishes_emptying_during_the_pause() {
     let b = Bench::quick();
     let id = b.issue("One");

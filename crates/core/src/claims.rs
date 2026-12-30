@@ -19,7 +19,7 @@ use crate::crew;
 use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id};
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
-use crate::proof::may_take_check;
+use crate::proof::{may_take_check, pass_waits};
 use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
@@ -236,6 +236,7 @@ impl Store {
                     claim,
                     kind: kind_name(check).into(),
                     already_yours,
+                    pass_waits: check && pass_waits(tx.conn, claim, &issue)?,
                     overlaps: if check {
                         Vec::new()
                     } else {
@@ -841,10 +842,16 @@ fn said_itself(tx: &Tx, session: &str) -> Result<(), CoreError> {
 /// tells an agent to read its issue. Whoever reads for hours is at work, and losing an
 /// issue that somebody works on is worse than keeping one for 2 hours too long.
 pub(crate) fn its_own_command(tx: &Tx, session: &str) -> Result<(), CoreError> {
-    tx.conn.execute(
+    let first = tx.conn.execute(
         "UPDATE sessions SET run_by_hook = NULL WHERE id = ?1 AND run_by_hook IS NOT NULL",
         [session],
     )?;
+    if first != 0 {
+        tx.conn.execute(
+            "UPDATE work_places SET by_hook = 0 WHERE by_hook AND session_id = ?1",
+            [session],
+        )?;
+    }
     Ok(())
 }
 
@@ -1240,6 +1247,48 @@ impl Store {
 
 // ---- Starting and ending ----
 
+/// Only a hook placed this shift in the run. A claim may have ended since
+/// then. Keep the folder and the runs a command confirmed.
+pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE work_places SET run = NULL, wrapper = NULL, by_hook = 0
+         WHERE by_hook AND session_id = ?1",
+        [session],
+    )?;
+    Ok(())
+}
+
+/// Remember the place of one issue, or of every live claim when a run becomes
+/// known. A resolution or a handoff can be the only record of the work. Going to
+/// another folder notes nothing by itself: the agent may be there for another issue.
+pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(), CoreError> {
+    let (folder, run): (String, Option<String>) = tx.conn.query_row(
+        "SELECT folder, nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), '')
+         FROM sessions WHERE id = ?1",
+        [session],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let folder = (!folder.is_empty()).then_some(folder);
+    if run.is_none() && folder.is_none() {
+        return Ok(());
+    }
+    tx.conn.execute(
+        "INSERT INTO work_places(issue_id, session_id, claim_id, run, folder, wrapper, by_hook)
+         SELECT coalesce(?2, c.issue_id), ?1, c.id, ?3, ?4, nullif(s.external_id, ?3),
+                s.run_by_hook IS NOT NULL
+         FROM sessions s LEFT JOIN claims c ON c.session_id = s.id AND c.ended_at IS NULL
+              AND (?2 IS NULL OR c.issue_id = ?2)
+         WHERE s.id = ?1 AND (c.id IS NOT NULL OR ?2 IS NOT NULL)
+           AND (s.cleared_at IS NULL OR s.run_by_hook IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM work_places p
+               WHERE p.issue_id = coalesce(?2, c.issue_id) AND p.session_id = ?1
+                 AND p.claim_id IS c.id AND p.run IS ?3 AND p.folder IS ?4
+                 AND p.wrapper IS nullif(s.external_id, ?3))",
+        params![session, issue, run, folder],
+    )?;
+    Ok(())
+}
+
 /// Gives an issue nobody has to a live session, with a whole limit from now. A
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
 /// claim's number.
@@ -1257,6 +1306,7 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         params![issue, tx.now, expires, session, kind_name(check)],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    note_place(tx, session, Some(issue))?;
     tx.event(
         "claim.start",
         Some(issue),

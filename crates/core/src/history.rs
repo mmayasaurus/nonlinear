@@ -241,7 +241,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             .and_then(|v| v.undone_by.clone())
             .map(&mut author)
             .transpose()?;
-        let why_not = why_not_in_history(verdict.as_deref(), event);
+        let why_not = why_not_in_history(verdict.as_deref(), event).map(str::to_owned);
         let issues = if what == "import.batch" {
             after["issues"]
                 .as_u64()
@@ -277,7 +277,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             undone: undone_by.is_some(),
             undone_by,
             undoes: row.get(10)?,
-            why_not: why_not.map(str::to_owned),
+            why_not,
         });
     }
     Ok(lines)
@@ -455,6 +455,10 @@ fn words(
         "claim.override" => side["blocked_by"].as_array().and_then(|by| {
             let by: Vec<&str> = by.iter().filter_map(Value::as_str).collect();
             (!by.is_empty()).then(|| by.join(", "))
+        }),
+        "check.wait" => side["waits"].as_bool().map(|waits| match waits {
+            true => "Waiting for the owner".into(),
+            false => "Check taken back".into(),
         }),
         "comment.add" | "check.fail" | "check.pass" => {
             return comment(conn, event, number("comment"));
@@ -711,7 +715,12 @@ fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
 /// file has the file's name.
 fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
-        .query_row("SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .query_row(
+            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside
+             FROM comments WHERE id = ?1 AND trashed_at IS NULL",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .optional()?;
     let Some((body, file, outside)) = found else {
         return Ok((None, false));

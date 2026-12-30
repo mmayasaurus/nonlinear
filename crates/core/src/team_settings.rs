@@ -82,6 +82,7 @@ fn team_column(field: Field) -> Option<&'static str> {
         Field::ProofRules => "proof_rules",
         Field::Repos => "repos",
         Field::AgentsCheck => "agents_check",
+        Field::OwnChecks => "own_checks",
         _ => return None,
     })
 }
@@ -91,7 +92,7 @@ pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
         ProofRules => true,
-        Name | AgentsCheck | Repos => false,
+        Name | AgentsCheck | OwnChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
@@ -133,6 +134,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::ProofRules => stored("proof_rules"),
         Field::Repos => stored("repos"),
         Field::AgentsCheck => Ok(json!(team.column(conn, "agents_check")? == json!(1))),
+        Field::OwnChecks => Ok(json!(team.column(conn, "own_checks")? == json!(1))),
         _ => Err(nobody_knows(team, field)),
     }
 }

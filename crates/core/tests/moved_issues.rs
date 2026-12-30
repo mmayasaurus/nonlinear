@@ -966,3 +966,22 @@ fn a_label_in_the_trash_keeps_none_that_shows_from_coming_along() {
         }
     }
 }
+
+#[test]
+fn moving_back_out_of_a_check_returns_the_lent_level() {
+    let b = two_teams();
+    let id = moved(&b, &b.issue("One"), "OTH");
+    let event = newest_event(&b);
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    common::asked::undo_anyway(&b, event).unwrap();
+    let v = view(&b, &id);
+    assert_ne!(v.status_kind, "needs_check");
+    assert_eq!(v.own_proof_level, None);
+}

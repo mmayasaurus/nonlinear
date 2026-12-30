@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::accounts::{name_back, todays_names, without_account};
 use crate::board::place_in_words;
-use crate::claims::holder;
+use crate::claims::{NEEDS_CHECK, holder, status_kind};
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
@@ -37,9 +37,9 @@ use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::trash::{let_go_first, turn_around};
+use crate::trash::{Binned, let_go_first, put_in, take_out, turn_around};
 use crate::undo_ends::{CLAIM, Marks, claims_over, is_a_claim, proofs_that_go};
-use crate::undo_rules::{Way, events_of_step, verdict_on};
+use crate::undo_rules::{Way, events_of_step, held_after, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -99,10 +99,16 @@ impl Event {
     }
 }
 
+const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
+    // The server asks about crew keys before a repeat can get its saved answer.
+    if let Some(why) = verdict.check_in_trash {
+        return Err(CoreError::NotFound(why));
+    }
     let mut joining_again = false;
     if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
         let (latest, again) = current_join(tx.conn, &Event::read(tx.conn, id)?, at)?;
@@ -112,6 +118,20 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         }
     }
     let taking_back = verdict.ways.first().map(|(first, _)| *first);
+    // The check can have been taken back or put back by another line already.
+    if let Some(first) = taking_back
+        && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
+    {
+        return Ok(Undone {
+            events: Vec::new(),
+            message: AS_BEFORE.into(),
+            over: Vec::new(),
+            had: Vec::new(),
+            needs_account: Vec::new(),
+            moved: Vec::new(),
+        });
+    }
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
@@ -174,6 +194,37 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     {
                         let what = if step.len() == 1 { "It" } else { id };
                         away.entry(who).or_default().push(what.to_owned());
+                    }
+                }
+            }
+            Way::Verdict => {
+                let put_back = event.kind == "comment.trash";
+                let comment = event.after["comment"]
+                    .as_i64()
+                    .or_else(|| event.before["comment"].as_i64());
+                let one = comment
+                    .map(|id| Binned::numbered(tx.conn, crate::TrashKind::Comment, id))
+                    .transpose()?;
+                match (put_back, one) {
+                    (true, Some(one)) if one.is_inside() => {
+                        take_out(tx, &one.inside()?, &mut went_too)?;
+                    }
+                    (false, Some(one)) if one.is_outside() => {
+                        put_in(tx, &one.outside(tx.conn)?, None)?;
+                    }
+                    _ => {
+                        // The comment was already where undo would put it. Only the verdict changes.
+                        let waits = match event.kind.as_str() {
+                            "comment.trash" => false,
+                            "comment.put_back" => true,
+                            _ => event.after["waits"] == true,
+                        };
+                        tx.event(
+                            "check.wait",
+                            event.issue,
+                            json!({"waits": waits}),
+                            json!({"waits": !waits}),
+                        )?;
                     }
                 }
             }
@@ -323,10 +374,8 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
     let message = match events.as_slice() {
-        [] if said.level_stays.is_empty() => {
-            "It is as it was before already, so nothing changed.".into()
-        }
-        _ => said.message(tx.conn, &had, &over)?,
+        [] if said.level_stays.is_empty() => AS_BEFORE.into(),
+        _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {
         events,
@@ -724,7 +773,8 @@ pub(crate) fn who_changed(
     let (name, _) = thing.kind.in_events();
     let sql = "SELECT actor, at FROM events
                WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL
-                       OR kind IN (SELECT value FROM json_each(?3)))
+                       OR (kind IN (SELECT value FROM json_each(?3))
+                           AND (kind != 'check.pass' OR json_array_length(after, '$.ids') > 0)))
                  AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
                ORDER BY id DESC LIMIT 1";
     let also = json!(also).to_string();
@@ -853,6 +903,7 @@ impl Told {
         conn: &Connection,
         had: &[HadIt],
         over: &[ChangedSince],
+        step: Option<i64>,
     ) -> Result<String, CoreError> {
         let mut said = Vec::new();
         let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
@@ -909,6 +960,29 @@ impl Told {
             said.push(format!(
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
+        }
+        // The verdict changed neither the status nor who has the issue now.
+        let check: Option<(String, i64, bool)> = conn
+            .query_row(
+                "WITH RECURSIVE back(step, undoes, again) AS (
+                 SELECT step, undoes, 0 FROM events WHERE id = ?1
+                 UNION SELECT e.step, e.undoes, NOT again FROM back
+                       JOIN events e ON e.id = back.undoes)
+             SELECT e.actor, e.issue_id, again FROM back JOIN events e ON e.id = back.step
+             WHERE e.op = 'check'",
+                [step],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((actor, issue, again)) = check {
+            let who = shown(conn, actor)?;
+            let id = issue_name(conn, issue)?;
+            let action = if again { "Put back" } else { "Took back" };
+            said = vec![format!("{action} {who}'s check of {id}.")];
+            if !again && status_kind(conn, issue)? == NEEDS_CHECK && holder(conn, issue)?.is_none()
+            {
+                said.push("It waits for a check as before.".into());
+            }
         }
         // One in the trash isn't anywhere that it could be back in.
         for one in over.iter().filter(|one| is_a_claim(one)) {

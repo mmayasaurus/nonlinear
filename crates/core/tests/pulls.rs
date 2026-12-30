@@ -2065,6 +2065,14 @@ fn may_check(b: &Bench, agent: &Agent, id: &str) -> bool {
 fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     let b = bench();
     let (id, first, second) = taken_over(&b, 1);
+    seed(
+        &b,
+        "seed",
+        &format!(
+            "UPDATE sessions SET external_id = 'other' WHERE crew_id = {}",
+            second.id
+        ),
+    );
     claim(&b, &second, &id);
     b.store
         .comment(&second.ctx(), &id, "I look at it.")
@@ -2077,7 +2085,12 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     let view = b.store.view_issue(&id).unwrap();
     assert!(view.handoffs.iter().any(|one| one.automatic));
     assert!(!may_check(&b, &first, &id));
-    assert!(may_check(&b, &second, &id));
+    let check = b.store.claim(&second.ctx(), &id, false, &[]).unwrap();
+    assert!(!check.pass_waits);
+    assert_eq!(
+        b.store.check(&second.ctx(), &id, true, "Seen.").unwrap(),
+        nonlinear_core::Outcome::Done
+    );
 }
 
 /// Nobody knows who pushed them.
@@ -2199,6 +2212,8 @@ fn new_commits_count_for_an_issue_that_is_named_later() {
     let (id, _, second) = taken_over(&b, 1);
     let mut two = pull(2, "a-branch", later(&b));
     look(&b, slice::from_ref(&two));
+    let helper = b.agent("agent-c", "three");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
     claim(&b, &second, &id);
     let at = later(&b);
     two.commit = "new".into();
@@ -2208,6 +2223,10 @@ fn new_commits_count_for_an_issue_that_is_named_later() {
     look(&b, &[now(&two, Open, later(&b))]);
     assert_eq!(status(&b, &id), "needs_check");
     assert!(!may_check(&b, &second, &id));
+    let check = b.store.claim(&helper.ctx(), &id, false, &[]).unwrap();
+    assert!(check.pass_waits);
+    b.store.check(&helper.ctx(), &id, true, "Seen.").unwrap();
+    assert!(b.store.view_issue(&id).unwrap().owner_accepts);
 }
 
 /// What it wrote by hand is the worker's then, and stays in sight however much a checker writes.
@@ -3180,6 +3199,59 @@ fn an_edit_of_the_links_is_still_an_edit() {
     assert_eq!(count(&b, "SELECT count(linked_at) FROM repo_teams"), 0);
     set(&b, &id, Field::Title, json!("One"), json!("Two")).unwrap();
     let _: Value = json!(null);
+}
+
+#[test]
+fn a_checkers_proof_does_not_make_a_merged_claim_work() {
+    for line in [Some(1), None] {
+        let b = bench();
+        let (id, _, second) = taken_over(&b, 1);
+        seed(&b, "seed", "UPDATE sessions SET external_id = 'second'");
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        b.store
+            .prove(&second.ctx(), &id, line, "Seen.", None)
+            .unwrap();
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Good.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+        b.store
+            .set_status(&owner_ctx(), &id, "needs_check")
+            .unwrap();
+        let check = b.store.claim(&second.ctx(), &id, false, &[]).unwrap();
+        assert!(!check.pass_waits);
+    }
+}
+
+#[test]
+fn a_checkers_handoff_does_not_make_a_merged_claim_work() {
+    for sent_back in [false, true] {
+        let b = bench();
+        let (id, first, second) = taken_over(&b, 1);
+        claim(&b, &second, &id);
+        look(&b, &[now(&pull(1, &id, 1), Merged, later(&b))]);
+        claim(&b, &second, &id);
+        if sent_back {
+            b.store
+                .check(&second.ctx(), &id, false, "Try again.")
+                .unwrap();
+            claim(&b, &first, &id);
+            b.store.done(&first.ctx(), &id, "Fixed.").unwrap();
+            claim(&b, &second, &id);
+        } else {
+            let note = NewHandoff {
+                tried: "Checked.".into(),
+                ..NewHandoff::default()
+            };
+            b.store.handoff(&second.ctx(), &id, note).unwrap();
+        }
+        assert_eq!(
+            b.store.check(&second.ctx(), &id, true, "Seen.").unwrap(),
+            nonlinear_core::Outcome::Done
+        );
+    }
 }
 
 #[test]

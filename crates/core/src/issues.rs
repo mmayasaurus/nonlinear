@@ -215,7 +215,15 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
-            by_hand(tx, issue.id, &to, Way::default())
+            by_hand(
+                tx,
+                issue.id,
+                &to,
+                Way {
+                    by_hand: true,
+                    ..Way::default()
+                },
+            )
         })
     }
 }
@@ -249,14 +257,22 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     if shows {
         return Ok(found);
     }
+    Err(CoreError::NotFound(why_hidden(
+        conn,
+        found.id,
+        &found.name,
+    )?))
+}
+
+pub(crate) fn why_hidden(conn: &Connection, issue: i64, name: &str) -> Result<String, CoreError> {
     let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
-    let removed: bool = conn.query_row(sql, [found.id], |r| r.get(0))?;
+    let removed: bool = conn.query_row(sql, [issue], |r| r.get(0))?;
     let what = if removed {
         "was removed for good"
     } else {
         "is in the trash"
     };
-    Err(CoreError::NotFound(format!("{} {what}.", found.name)))
+    Ok(format!("{name} {what}."))
 }
 
 /// The same with those in the trash and those that were removed from there. Says whether it
@@ -329,25 +345,83 @@ pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreEr
     )?)
 }
 
-/// The level of proof that applies to an issue: its own if it has one,
-/// otherwise what its team's rules say for its type today.
+// Only a deciding check or a new submission ends the wait for good.
+// A move by hand can be reversed, and emptying can take the comment's words.
+pub(crate) const WAITING_PASS: &str = concat!(
+    "CASE WHEN s.kind = 'needs_check' THEN (
+         SELECT pass.id FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
+           AND pass.step IS NOT NULL AND NOT EXISTS(
+               SELECT 1 FROM events moved WHERE moved.issue_id = i.id AND moved.id > pass.id
+                 AND moved.kind = 'issue.status' AND (moved.op = 'check'
+                   OR (moved.op = 'done' AND moved.actor != 'owner')
+                   OR (moved.op = 'saw_pulls' AND moved.after ->> 'kind' IN ('needs_check','done'))))
+           AND (NOT EXISTS(SELECT 1 FROM events WHERE undoes = pass.step)
+                OR (", crate::undo_rules::about_it!("pass.step"),
+    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1))
+         ORDER BY pass.step DESC LIMIT 1) END"
+);
+
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
-    let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
-        "SELECT issues.proof_level, teams.proof_rules, issues.type
-         FROM issues JOIN teams ON teams.id = issues.team_id
-         WHERE issues.id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    level_of(own, &rules, kind.as_deref())
+    Ok(level_and_checker(conn, issue)?.0)
 }
 
-/// The same, by the issue's own level, its team's rules and its type.
+pub(crate) fn level_and_checker(
+    conn: &Connection,
+    issue: i64,
+) -> Result<(String, Option<String>), CoreError> {
+    read_level(conn, issue, WAITING_PASS)
+}
+
+/// What was chosen for the issue or, failing that, for its type on the team.
+pub(crate) fn chosen_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    Ok(read_level(conn, issue, "NULL")?.0)
+}
+
+/// The edit, label or failed check records the change in its own event.
+pub(crate) fn write_level(tx: &Tx, issue: i64, level: Option<&str>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![level, issue],
+    )?;
+    Ok(())
+}
+
+fn read_level(
+    conn: &Connection,
+    issue: i64,
+    pass: &str,
+) -> Result<(String, Option<String>), CoreError> {
+    let (own, rules, kind, checker) = conn.query_row(
+        &format!(
+            "SELECT i.proof_level, t.proof_rules, i.type,
+                    (SELECT actor FROM events WHERE id = {pass})
+             FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+             WHERE i.id = ?1"
+        ),
+        [issue],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        },
+    )?;
+    let level = level_of(own, &rules, kind.as_deref(), checker.is_some())?;
+    Ok((level, checker))
+}
+
+/// The same for a row in a list, which needs no name for the checker.
 pub(crate) fn level_of(
     own: Option<String>,
     rules: &str,
     kind: Option<&str>,
+    waits: bool,
 ) -> Result<String, CoreError> {
+    if waits {
+        return Ok("owner".into());
+    }
     if let Some(level) = own {
         return Ok(level);
     }

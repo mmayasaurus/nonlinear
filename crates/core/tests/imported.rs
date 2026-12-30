@@ -1036,6 +1036,76 @@ fn with_project() -> Batch {
 }
 
 #[test]
+fn an_imported_pass_is_only_history_and_a_local_pass_still_counts() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].kind = Some("feature".into());
+    d.statuses[0].kind = "needs_check".into();
+    d.history[0].what = "check.pass".into();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let v = s.view_issue(ID).unwrap();
+    assert!(!v.owner_accepts && v.waiting_check_by.is_none());
+    assert!(v.comments[0].author_is_person && v.comments[0].check_mark.is_none());
+    let checker = b.agent("agent-b", "two");
+    let claim = s.claim(&checker.ctx(), ID, false, &[]).unwrap();
+    assert!(!claim.pass_waits);
+    assert_eq!(
+        s.check(&checker.ctx(), ID, true, "Seen.").unwrap(),
+        Outcome::Done
+    );
+    d.issues[0].title = "Changed".into();
+    let r = s.import(&owner_ctx(), d).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains(ID)), "{r:?}");
+    assert_eq!(s.view_issue(ID).unwrap().status_kind, "done");
+}
+
+#[test]
+fn an_import_that_finishes_and_reopens_work_never_decides_a_waiting_check() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let mut d = batch();
+    d.issues[0].kind = Some("feature".into());
+    for (kind, position) in [("needs_check", 2), ("done", 3)] {
+        d.statuses.push(StatusIn {
+            theirs: kind.into(),
+            team: "t".into(),
+            kind: kind.into(),
+            name: kind.into(),
+            position,
+        });
+    }
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    // The work left no local status change, so the source can still move the issue.
+    s.resolve(&a.ctx(), ID, "Built.").unwrap();
+    d.issues[0].status = "needs_check".into();
+    s.import(&owner_ctx(), d.clone()).unwrap();
+    assert!(s.claim(&z.ctx(), ID, false, &[]).unwrap().pass_waits);
+    s.check(&z.ctx(), ID, true, "Seen.").unwrap();
+    let pass = newest_event(&b);
+    d.history[0].what = "check.pass".into();
+    for kind in ["done", "needs_check"] {
+        d.issues[0].status = kind.into();
+        s.import(&owner_ctx(), d.clone()).unwrap();
+        let v = s.view_issue(ID).unwrap();
+        assert_eq!(v.status_kind, kind);
+        assert_eq!(v.own_proof_level, None);
+        assert_eq!(v.owner_accepts, kind == "needs_check");
+        assert_eq!(
+            v.waiting_check_by.as_deref(),
+            (kind == "needs_check").then_some("agent-b")
+        );
+    }
+    let back = s.undo(&owner_ctx(), pass, None).unwrap();
+    assert!(!s.view_issue(ID).unwrap().owner_accepts);
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(s.view_issue(ID).unwrap().owner_accepts);
+}
+
+#[test]
 fn a_claim_stops_an_import_from_finishing_work() {
     let b = loaded();
     let a = b.agent("agent-a", "one");

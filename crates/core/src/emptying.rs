@@ -940,7 +940,8 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Comment,
-        "UPDATE comments SET body = '', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+        "UPDATE comments SET body = '', check_mark = NULL, emptied_at = :now,
+             trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
@@ -1185,6 +1186,16 @@ fn folders_named_after_it(tx: &Tx, going: &Going) -> Result<Vec<String>, CoreErr
     if branches.is_empty() {
         return Ok(Vec::new());
     }
+    // Work remembers its folder even after the session moves.
+    let claims: Vec<i64> = named_so(
+        tx.conn,
+        "SELECT id, folder, NULL FROM work_places WHERE folder IS NOT NULL",
+        &branches,
+    )?;
+    tx.conn.execute(
+        "UPDATE work_places SET folder = NULL WHERE id IN (SELECT value FROM json_each(?1))",
+        [json!(claims).to_string()],
+    )?;
     let sessions: Vec<i64> = named_so(
         tx.conn,
         "SELECT rowid, folder, worktree FROM sessions WHERE ended_at IS NOT NULL",
@@ -1321,6 +1332,11 @@ fn ended(conn: &Connection, sessions: &BTreeSet<String>) -> Result<BTreeSet<Stri
 /// that is gone. By now nobody can tell any more.
 fn forget_where(conn: &Connection, sessions: &BTreeSet<String>) -> Result<(), CoreError> {
     let sessions = json!(sessions).to_string();
+    // More work may have started there while the agent was still on shift.
+    conn.execute(
+        "UPDATE work_places SET folder = NULL WHERE session_id IN (SELECT value FROM json_each(?1))",
+        [&sessions],
+    )?;
     conn.execute(
         "UPDATE sessions SET folder = '', worktree = NULL, cleared_in = NULL
          WHERE id IN (SELECT value FROM json_each(?1))",

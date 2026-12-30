@@ -24,7 +24,7 @@ const crew = [
 export const known: Known = {
   teams: [
     {
-      id: 1, prefix: 'TST', name: 'Test team', proof_rules: { '*': 'agent' }, agents_check: true, repos: [],
+      id: 1, prefix: 'TST', name: 'Test team', proof_rules: { '*': 'agent' }, agents_check: true, own_checks: false, repos: [],
       statuses: statuses.map(([name, kind], i) => ({ id: i + 1, name, kind, hidden: kind === 'triage' })),
     },
   ],
