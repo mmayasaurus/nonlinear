@@ -165,6 +165,9 @@ interface RenamingProps {
 function Renaming({ which, account, accounts, isLoaded, writing, off, onClose }: RenamingProps) {
   const undoing = useUndoing()
   const { send, isSaving, refused, shown, changed, forget } = useSend(undoing.sent)
+  /** The name that a no spoke of. It is known here also when the no goes because somebody types on. */
+  const [told, setTold] = useState<string>()
+  if (shown !== undefined && shown !== told) setTold(shown)
   const calls = useUnsaved()
   const renaming: Op = { window: { rename_account: { account: which, from: '', label: '' } } }
   const wasSent = isOnItsWay(calls, renaming)
@@ -190,7 +193,7 @@ function Renaming({ which, account, accounts, isLoaded, writing, off, onClose }:
       refused={refused}
       onRename={(label, then) => {
         // On a second try use the name in the refusal. The list may already have changed again.
-        const from = shown ?? writing.drafts[draft]?.from ?? account.label
+        const from = told ?? writing.drafts[draft]?.from ?? account.label
         send({ window: { rename_account: { account: which, from, label } } }, (events) => {
           then()
           afterYes()

@@ -4196,7 +4196,7 @@ fn a_late_change_keeps_a_second_folder_chosen_since() {
     };
     stop(&old).unwrap();
     let elsewhere = TempDir::new().unwrap();
-    let new = second(&b, elsewhere.path());
+    let new = second(&b, &elsewhere.path().canonicalize().unwrap());
     let now = b.store.second_folder().unwrap().unwrap().chosen;
     assert!(
         undo()
