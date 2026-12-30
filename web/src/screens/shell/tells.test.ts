@@ -14,9 +14,10 @@ const canGoBack = [...read('../../../../crates/core/src/undo_rules.rs').matchAll
 /** What a screen may send by itself, because it tells ⌘Z right there or belongs to what does. */
 const helpers = ['shell/noted.ts', 'shell/undoing.tsx', 'issue/means-changes.ts', 'issue/sent.ts']
 
-/** Lines that tell nobody of a change, in the source of one file. */
+/** Lines that tell nobody of a change, in the source of one file. What follows the name of a field
+    is what the call is about: "place" in there is a place, and not the call of that name. */
 function silentIn(source: string): string[] {
-  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
+  const changes = new RegExp(String.raw`\bstore\.(?:edit|place)\b|\b(?:send|call)\(.*(?:(?<!\w: )\{ (?:owner: \{ |window: \{ )?(?:${canGoBack.join('|')}): |'(?:un)?relate')`)
   // A form that gives `sent` to `useSend` tells of all that it sends.
   const doesItsForm = /\buseSend\(undoing\.sent\)/.test(source)
   const lines = source.split('\n')
@@ -61,6 +62,7 @@ const inTheCore: Partial<Record<string, string>> = {
   change_hooks: 'note_hooks',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again',
   'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
+  'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
 }
 
 test('⌘Z knows of each call whether the core takes it back, and says no more than the core does', () => {
@@ -78,7 +80,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^(?:Something|Somebody|A) new\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'chat new', 'comment', 'learn', 'resolve',
+    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'chat mac_add', 'chat new', 'comment', 'learn', 'resolve',
   ])
 })
 

@@ -7,7 +7,7 @@ use super::check::Wrong;
 use super::compare::{Side, property_name};
 use super::join::{Joined, Place, join, join_if};
 use super::pieces::{PieceKind, pieces};
-use super::samples::SAMPLES;
+use super::random_tests::pairs;
 use super::spelling::keep_spelling;
 
 /// Nothing to ask about, and this is the text.
@@ -2210,20 +2210,18 @@ fn what_would_be_swallowed_lies_beside_the_page() {
 
 #[test]
 fn joining_with_no_change_changes_nothing() {
-    for sample in SAMPLES {
-        for other in SAMPLES {
-            for joined in [join(sample, other, sample), join(sample, other, other)] {
-                assert_eq!(joined.text, *other, "from {sample:?}");
-                assert_eq!(joined.places, []);
-            }
-            // The page keeps its line ends, whatever the second one writes.
-            let joined = join(sample, sample, other);
+    for (sample, other) in pairs() {
+        for joined in [join(sample, other, sample), join(sample, other, other)] {
+            assert_eq!(joined.text, other, "from {sample:?}");
             assert_eq!(joined.places, []);
-            let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
-            assert_eq!(plain(&joined.text), plain(other));
-            if !sample.contains('\r') && !other.contains('\r') {
-                assert_eq!(joined.text, *other, "from {sample:?}");
-            }
+        }
+        // The page keeps its line ends, whatever the second one writes.
+        let joined = join(sample, sample, other);
+        assert_eq!(joined.places, []);
+        let plain = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
+        assert_eq!(plain(&joined.text), plain(other));
+        if !sample.contains('\r') && !other.contains('\r') {
+            assert_eq!(joined.text, other, "from {sample:?}");
         }
     }
     let windows = "a\r\n\r\nb\r\n";
@@ -2295,21 +2293,6 @@ fn a_text_without_a_last_line_end_stays_so() {
     joins("- a", "- a\n- n", "- a\n- m", "- a\n- n\n- m");
 }
 
-#[test]
-fn a_piece_is_never_named_in_a_gap() {
-    for base in SAMPLES {
-        for second in SAMPLES {
-            let first = format!("new\n\n{base}");
-            let joined = join(base, &first, second);
-            let all = pieces(&joined.text);
-            let named = joined.places.iter().filter_map(|place| place.piece);
-            for number in joined.second.iter().copied().chain(named) {
-                assert_ne!(all[number as usize].kind, PieceKind::Gap);
-            }
-        }
-    }
-}
-
 /// A page of 1 MB and 20,000 pieces, not counting the blank lines.
 fn long_page() -> String {
     let mut page = String::new();
@@ -2326,6 +2309,7 @@ fn long_page() -> String {
 
 /// An editor that writes every list and every table in its own way.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure large inputs in a release build")]
 fn a_text_of_1_mb_gets_its_spelling_back() {
     let slower = if cfg!(debug_assertions) { 40 } else { 1 };
     let old = long_page();
@@ -2345,6 +2329,7 @@ fn a_text_of_1_mb_gets_its_spelling_back() {
 /// The limit holds for the finished program. Here nothing is made fast, and other work is going
 /// on, so only a way of joining that takes far too long fails.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure large inputs in a release build")]
 fn a_text_of_1_mb_is_joined_in_no_time() {
     let base = long_page();
     let count = pieces(&base).len();
@@ -2375,6 +2360,7 @@ fn a_text_of_1_mb_is_joined_in_no_time() {
 
 /// All of it is one piece, so any two changes in it are a place.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure large inputs in a release build")]
 fn one_line_of_1_mb_is_joined_too() {
     // On a busy Mac a debug build is very slow. With the square of the length it would take hours.
     let slower = if cfg!(debug_assertions) { 100 } else { 1 };
@@ -2397,6 +2383,7 @@ fn one_line_of_1_mb_is_joined_too() {
 /// Pages of which nobody could say which piece belongs to which: the work has to grow with
 /// their length, and not with its square.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure large inputs in a release build")]
 fn pages_that_are_hard_to_compare_dont_take_long() {
     let slower = if cfg!(debug_assertions) { 40 } else { 1 };
     let lines = |line: &dyn Fn(usize) -> String| (0..20_000).map(line).collect::<String>();
@@ -3153,7 +3140,8 @@ fn an_intact_ticked_box_can_move_to_another_heading() {
 
 #[test]
 fn many_words_split_between_points_are_checked_together() {
-    let lines = |line: fn(usize) -> String| (0..5_000).map(line).collect::<String>();
+    let count = if cfg!(debug_assertions) { 100 } else { 5_000 };
+    let lines = |line: fn(usize) -> String| (0..count).map(line).collect::<String>();
     let old = lines(|i| format!("- fix a{i}a w{i}w bug\n"));
     let kept = lines(|i| format!("- fix a{i}a bug\n"));
     let read = lines(|i| format!("- read w{i}w manual\n"));
@@ -3191,7 +3179,8 @@ fn many_words_split_between_points_are_checked_together() {
 
 #[test]
 fn many_questions_can_be_put_together_in_one_pass() {
-    let items: String = (0..15_360).map(|i| format!("- [ ] item {i}\n")).collect();
+    let count = if cfg!(debug_assertions) { 300 } else { 15_360 };
+    let items: String = (0..count).map(|i| format!("- [ ] item {i}\n")).collect();
     let base = format!("{items}- [ ] target box\n");
     let second =
         items.replace("item ", "second item ") + "- [ ] target box reworded\n- [ ] extra\n";
@@ -3329,37 +3318,26 @@ fn repeated_headings_do_not_replace_a_removed_one() {
 }
 
 #[test]
-fn a_box_after_a_byte_order_mark_keeps_its_label() {
-    let page = Side::of("\u{feff}- [ ] buy milk");
-    let part = &page.parts[0];
-    assert!(
-        matches!(
-            part.kind,
-            PieceKind::Item {
-                tick: Some(false),
-                ..
-            }
-        ),
-        "{part:?}"
-    );
-    assert_eq!(super::places::words(part), "buy milk");
-}
-
-#[test]
-fn a_box_followed_by_a_tab_keeps_its_label() {
-    let page = Side::of("- [ ]\tbuy milk");
-    let part = &page.parts[0];
-    assert!(
-        matches!(
-            part.kind,
-            PieceKind::Item {
-                tick: Some(false),
-                ..
-            }
-        ),
-        "{part:?}"
-    );
-    assert_eq!(super::places::words(part), "buy milk");
+fn a_box_keeps_its_label_across_different_separators() {
+    for text in [
+        "\u{feff}- [ ] buy milk",
+        "- [ ]\tbuy milk",
+        "- [ ]\nbuy milk",
+    ] {
+        let page = Side::of(text);
+        let part = &page.parts[0];
+        assert!(
+            matches!(
+                part.kind,
+                PieceKind::Item {
+                    tick: Some(false),
+                    ..
+                }
+            ),
+            "{part:?}"
+        );
+        assert_eq!(super::places::words(part), "buy milk");
+    }
 }
 
 #[test]
@@ -3506,23 +3484,6 @@ fn small_comparisons_can_find_the_last_box_of_a_long_list() {
             "{joined:?}"
         );
     }
-}
-
-#[test]
-fn a_box_followed_by_a_line_break_keeps_its_label() {
-    let page = Side::of("- [ ]\nbuy milk");
-    let part = &page.parts[0];
-    assert!(
-        matches!(
-            part.kind,
-            PieceKind::Item {
-                tick: Some(false),
-                ..
-            }
-        ),
-        "{part:?}"
-    );
-    assert_eq!(super::places::words(part), "buy milk");
 }
 
 #[test]

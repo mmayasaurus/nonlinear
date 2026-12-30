@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Draft, Drafting } from './drafts.ts'
 import { toast } from './toast.tsx'
 
-interface Throwing extends Pick<Drafting, 'drafts' | 'throwAway'> {
+export interface Throwing extends Pick<Drafting, 'drafts' | 'throwAway'> {
   /** Writes a text back. `from`: what stood in its place when it was written, for whoever
       keeps that. */
   write: (name: string, text: string, from: string) => void

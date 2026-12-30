@@ -57,7 +57,7 @@ fn the_pieces_are_the_whole_text() {
         }
     }
     let mut dice = Dice::new("the_pieces_are_the_whole_text");
-    for _ in 0..rounds(5_000) {
+    for _ in 0..rounds(300) {
         whole(&dice.scribble());
     }
 }

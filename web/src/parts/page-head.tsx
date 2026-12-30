@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Icon } from '../icons/icon.tsx'
 import { AnyWords } from './any-words.tsx'
+import { GuideButton } from './guide-button.tsx'
 import { Leads } from './link.tsx'
 import { Words } from './long-words.tsx'
 import { WhileHere } from './while-here.tsx'
@@ -63,6 +64,7 @@ export function PageHead<K extends string>({ title, behind, tabs = [], page, lab
           <AnyWords inRow>{children}</AnyWords>
         </div>
       )}
+      <GuideButton />
     </header>
   )
 }

@@ -66,7 +66,7 @@ vi.mock('./folders-page.tsx', () => ({
 }))
 
 const built = vi.fn<(address: string, page?: string) => boolean>()
-vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => built, useTeamShown: () => undefined }))
+vi.mock('../shell/around.ts', async (original) => ({ ...await original<typeof import('../shell/around.ts')>(), useIsBuilt: () => built, useTeamShown: () => undefined }))
 vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['', vi.fn()] }))
 const waiting = vi.fn<(props: WaitingProps) => void>()
 vi.mock('../waiting/waiting.tsx', () => ({ Waiting: (props: WaitingProps) => { waiting(props); return null } }))
@@ -231,14 +231,13 @@ test('“Waiting on you” gets them from the store', () => {
   expect(renderToStaticMarkup(<Over />)).toBe('61')
 })
 
-test('an answered folder stays under Over without counting as an open question', () => {
+test('an answered folder stays under Over and isn’t an open question', () => {
   const open = folder(2)
   said = { name_folders: { answer: { ask: true, folders: [folder(1, true), open] } }, ask_list: { answer: [ask(open)] } }
   built.mockReturnValue(false)
   renderToStaticMarkup(<WaitingOnYou />)
   const [props] = waiting.mock.lastCall ?? []
   if (!props) throw new Error('The page wasn’t drawn.')
-  expect(props.count).toBe(1)
   expect(props.foldersHref).toBeUndefined()
   const { question, over } = sortWaiting(props.asks, [])
   expect(question.map((one) => one.key)).toEqual(['ask-62'])

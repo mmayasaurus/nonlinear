@@ -1,4 +1,5 @@
 import type { IconName } from '../../icons/icons.ts'
+import { matches, normalize } from '../../parts/find-words.ts'
 import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
@@ -139,22 +140,6 @@ export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] 
     groups.push({ title: typeof screen.name === 'string' ? screen.name : '', pages })
   }
   return groups
-}
-
-/** Normalizes text for settings search: lowercase without accents, `-` and `/` as spaces, and
-    British "colour" matched as "color". */
-function normalize(text: string): string {
-  return plain(text)
-    .replace(/[-/]+/g, ' ')
-    .replace(/colour/g, 'color')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** Whether every typed word appears somewhere in `text`, in any order. */
-function matches(text: string, words: readonly string[]): boolean {
-  const all = normalize(text)
-  return words.every((word) => all.includes(word))
 }
 
 /** The entry of the list that is marked while this page is open: its own, or that of the page

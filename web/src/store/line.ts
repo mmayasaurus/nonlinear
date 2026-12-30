@@ -5,7 +5,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { callName } from './calls.ts'
+import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
 import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
@@ -155,8 +155,8 @@ export interface Around {
   putAside: (what: What, field: Field, text: string, from: string) => void
   /** The server has this change of a field. */
   saved: (what: What, change: Change) => void
-  /** Puts the draft away if it still says this. */
-  putAway: (about: string, name: string, sent: string) => void
+  /** Puts the draft away if it still says this, and leaves it as it is if it doesn't. */
+  putAwayIf: (about: string, name: string, says: string) => void
   /** The text that this window believes the server keeps as a draft. `null`: none. */
   believed: (key: string) => string | null
   /** The server has this value of a draft. */
@@ -185,6 +185,9 @@ const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state =
 
 /** Since when it waits for Nonlinear: since it was sent, or since it could have been. */
 const waitsSince = ({ state, sentAt, since }: Waiting) => (state === 'sending' ? sentAt : since)
+
+// A slow answer may just mean the Mac is waiting for the owner.
+const waitsForOwner = (one: Waiting) => one.state === 'sending' && dialogFor(one.op) !== undefined
 
 // Undo concerns the whole edit, even if just one of its fields changed again.
 const inPieces = (field: Field) => field === 'owners' || field === 'labels'
@@ -312,12 +315,17 @@ export class Line {
     this.#lookLater()
     if (!this.#around.canSend()) return
     const busy = new Set<string>()
+    let sent = false
     for (const one of this.#all) {
       if (!isOnItsWay(one)) continue
       const isFree = one.state === 'waiting' && !one.things.some((what) => busy.has(what))
       for (const what of one.things) busy.add(what)
-      if (isFree) this.#sendOne(one)
+      if (isFree) {
+        this.#sendOne(one)
+        sent = true
+      }
     }
+    if (sent) this.#around.draw()
   }
 
   /** At closing the window can go before the older choice gets its reply. */
@@ -404,7 +412,7 @@ export class Line {
   /** Draws once more when the oldest one that is on its way has been so for long. */
   #lookLater() {
     if (this.#later !== undefined) return
-    const waits = this.#all.filter((one) => isOnItsWay(one) && !this.#hasNoAnswer(one)).map(waitsSince)
+    const waits = this.#all.filter((one) => isOnItsWay(one) && !waitsForOwner(one) && !this.#hasNoAnswer(one)).map(waitsSince)
     if (waits.length === 0) return
     this.#later = setTimeout(() => {
       this.#later = undefined
@@ -418,7 +426,7 @@ export class Line {
   /** Nonlinear hasn't said yes or no to it: after the first try, or for long. Also if the
       Mac's clock was set back since then: nobody knows how long it has been. */
   #hasNoAnswer(one: Waiting): boolean {
-    return one.unsure || one.isSlow === true || Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow
+    return one.unsure || one.isSlow === true || (!waitsForOwner(one) && Math.abs(Date.now() - waitsSince(one)) >= this.#around.slow)
   }
 
   /** The same, or it waits behind one of which that is so. */
@@ -808,7 +816,7 @@ export class Line {
     if (which === 'both' && texts) {
       one.then.push((_, saved) => {
         // A later edit can leave only the blockers or other fields to retry.
-        if (changedIn(saved, field, mine.what)) this.#around.putAway(draftAbout(mine.what), field, texts.mine)
+        if (changedIn(saved, field, mine.what)) this.#around.putAwayIf(draftAbout(mine.what), field, texts.mine)
       })
     }
     this.#again(

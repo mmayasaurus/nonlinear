@@ -10,7 +10,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { copyLater } from '../copying.ts'
 import { Screen } from '../panes/panes.tsx'
-import { ProjectPlace } from '../project/place.tsx'
+import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
@@ -62,6 +62,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
+  const onNew = useNewIssueIn(project)
   const undoing = useUndoing()
   const [view, onView] = useKeptView(place)
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('columns', {})
@@ -127,7 +128,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
           <Empty
             title="Nothing here yet"
             icon="list"
-            actions={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>}
+            actions={isBuilt('/new') && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>}
           >
             Write down one thing that needs doing. You or an agent can pick it up.
           </Empty>

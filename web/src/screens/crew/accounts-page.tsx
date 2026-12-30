@@ -17,6 +17,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import { AccountAllowances } from '../usage/plans.tsx'
 import { programs } from './words.ts'
 import './settings.css'
 
@@ -30,6 +31,8 @@ export interface AccountsPageProps {
   writing: Drafting
   /** When the programs were asked last. Nothing while that is still going on for the first time. */
   askedAt: number | null
+  /** The first answer isn't there yet: until then nobody knows what is on this page. */
+  isLoading?: boolean
   /** They are being asked right now. */
   isAsking?: boolean
   onAdd: () => void
@@ -45,24 +48,32 @@ export interface AccountsPageProps {
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, signingIn = [], writing, askedAt, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
+  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, off,
 }: AccountsPageProps) {
   return (
     <CrewScreen
       page="accounts"
+      isLoading={isLoading}
       action={isWritingAnAccount(writing.drafts)
         ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
-          <Empty icon="key" title="No account yet">
-            Add the first account, and sign in with the program itself.
-          </Empty>
+          {askedAt === null ? (
+            <Empty icon="key" title="Asking your AI programs">
+              Each one says itself how it is signed in. That can take a few seconds.
+            </Empty>
+          ) : (
+            <Empty icon="key" title="No account yet">
+              Add the first account, and sign in with the program itself.
+            </Empty>
+          )}
         </div>
       ) : (
         <Settings
           label="AI accounts"
+          place="accounts"
           intro="Your agents run on these. You sign in with each program itself. Nonlinear never sees your password."
           foot={
             <span className="settings-asked">
@@ -171,7 +182,9 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
               </MenuItem>
             </Menu>,
           )}
-        />
+        >
+          <AccountAllowances known={account.allowances} />
+        </SettingsLine>
       )
     case 'own':
       return (
@@ -185,6 +198,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
             The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
             check it.{guide !== null && ' The guide shows where it goes.'}
           </p>
+          <AccountAllowances known={account.allowances} />
         </SettingsLine>
       )
     case 'paid':
@@ -211,6 +225,7 @@ function AccountLine({ account, users, isSigningIn, isAsking, off, onSignIn, onN
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
           <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
+          <AccountAllowances known={account.allowances} />
         </SettingsLine>
       )
   }

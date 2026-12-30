@@ -184,15 +184,33 @@ pub enum WindowOp {
     /// is the one line that they read above it.
     PickFolder { why: String },
     /// Lets the owner save a copy of an attachment, by its number. Without a version it is
-    /// the newest one. Answers where it is now, or `null` if they didn't save it.
-    SaveAs { id: i64, version: Option<u32> },
+    /// the newest one. Answers where it is now, or `null` if they didn't save it. With
+    /// `as_it_is`, saves a damaged file as it currently is on disk instead of refusing.
+    SaveAs {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens an `http` or `https` address in the owner's browser.
     OpenLink { url: String },
     /// Opens a copy of an attachment in the program that the Mac chooses. Refused for
-    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video.
-    OpenFile { id: i64, version: Option<u32> },
-    /// Shows a copy of an attachment in the Finder, whatever kind of file it is.
-    ShowInFinder { id: i64, version: Option<u32> },
+    /// every file that isn't surely a picture, a PDF, plain text, a sound or a video. With
+    /// `as_it_is`, opens a damaged file as it currently is on disk if its kind is still safe.
+    OpenFile {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
+    /// Shows a copy of an attachment in the Finder, whatever kind of file it is. With
+    /// `as_it_is`, shows a damaged file as it currently is on disk instead of refusing.
+    ShowInFinder {
+        id: i64,
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        as_it_is: bool,
+    },
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow { address: String },
@@ -208,6 +226,9 @@ pub enum WindowOp {
     /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
+    /// Answers `Fit` for the commit at the top of this worktree.
+    Fit { folder: PathBuf },
+
     // ---- Usage and stats ----
     /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
     /// accounts are listed: what their programs said last. It asks no program. A new answer of
@@ -249,8 +270,8 @@ pub enum WindowOp {
     /// Only in the window of a backup: closes that window. The copy goes with it.
     CloseCopy,
     /// Only in the window of a backup: shows the question about going back to this backup
-    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the name of the
-    /// backup's folder behind it. Nothing is changed by this.
+    /// in a window of the Nonlinear of every day, at `GO_BACK_PAGE` with the time of the
+    /// backup behind it. Nothing is changed by this.
     AskToGoBack,
     /// What is known about the backups. Answers `BackupsView`.
     Backups,
@@ -276,8 +297,42 @@ pub enum WindowOp {
     GoBack { backup: PathBuf },
 }
 
+/// Signs of what an agent can use. Nothing in the project was run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Fit {
+    pub at: crate::Ms,
+    /// The full commit ID, or an empty string if there was none to look at.
+    pub commit: String,
+    pub points: Vec<Point>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Point {
+    pub what: FitWhat,
+    /// `null` when the files couldn't tell us.
+    pub there: Option<bool>,
+    pub good_for: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum FitWhat {
+    Tests,
+    OneCommandBuilds,
+    AGuideForAgents,
+    #[serde(rename = "checks_on_github")]
+    ChecksOnGitHub,
+    AReadyFile,
+    WhatTheTestsNeed,
+    MainIsProtected,
+    DoneMeansThatCanBeTested,
+}
+
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
-/// name of the backup's folder follows.
+/// time of the backup follows, as `Snapshot.at` says it.
 pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
 
 /// The top of "Waiting on you", across all teams.
@@ -301,6 +356,9 @@ pub struct BackupsView {
     /// The last one didn't work: why and what to do, in words. `null` if it did, or if none
     /// was tried yet.
     pub failed: Option<String>,
+    /// The folder of the backups on this Mac can't be read: why, in words. Then nobody knows
+    /// which there are, and `snapshots` is empty.
+    pub cant_be_read: Option<String>,
     /// The folder that every backup is copied to as well, if one is chosen.
     pub second: Option<SecondPlace>,
     /// Whether iCloud Drive is there on this Mac, and where.
@@ -403,8 +461,8 @@ pub struct BeforeGoingBack {
     pub since: Since,
     /// What the folder with everything as it is now will be called.
     pub kept_as: String,
-    /// How many agents have an issue now.
-    pub working: u32,
+    /// How many agents have an issue now. `null` if a damaged database can't say it.
+    pub working: Option<u32>,
 }
 
 /// What happened after a backup was made.

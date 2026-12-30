@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { usualLook } from '../src/theme/look.ts'
-import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, openGallery } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, press, sayHeld, twice, twoPalettes, openGallery } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 
 /** Opens one of the screens in `src/gallery/prefs.tsx`, and gives back what the page
@@ -90,18 +89,20 @@ async function expectInSight(one: Locator) {
   expect(seen).toBe(true)
 }
 
+// Screens already checked in real-preferences.spec.ts (Preferences, PreferencesLook, History,
+// HistoryAll, Trash, StartYou, StartTeam, StartBackup, StartAgent) aren't repeated here.
 const pages = [
-  'Preferences', 'PreferencesOff', 'PreferencesUnasked', 'PreferencesLook',
+  'PreferencesOff', 'PreferencesUnasked',
   'Backups', 'BackupsTrouble', 'BackupsSame', 'BackupsNone', 'BackupsFewHours', 'BackupsCopyFailed', 'LookInside', 'BarTest', 'BarPractice',
-  'History', 'HistoryAll', 'HistorySteps', 'HistoryOneSteps', 'HistoryLoading', 'Trash', 'TrashNothing',
-  'StartYou', 'StartTeam', 'StartTeamRefused', 'StartBackup', 'StartBackupFolder', 'StartAgent', 'StartNon',
+  'HistorySteps', 'HistoryOneSteps', 'HistoryLoading', 'TrashNothing',
+  'StartTeamRefused', 'StartBackupFolder', 'StartNon',
 ]
 const dialogs = [
-  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackFailed', 'KeptCopies',
+  'TellMe', 'TellMeOff', 'GoBack', 'GoBackCounting', 'GoBackUnknown', 'GoBackFailed', 'KeptCopies',
   'HistoryChanged', 'HistoryChangedText', 'HistoryChangedMany', 'HistoryChangedClaim', 'HistoryChangedStuck', 'TrashEmpty', 'TrashDrafts',
 ]
 
-// The usual theme each time, and all of them with `THEMES=all`.
+// One light and one dark palette, and all of them with `THEMES=all`.
 //
 // All tests of a browser run one after the other on GitHub, so this walk looks at each screen
 // once in each look: axe reads it in the light at full size and in the dark in the smallest
@@ -109,7 +110,7 @@ const dialogs = [
 // run doesn't read the light side in the smallest window, nor the dark one at full size. With
 // `THEMES=all` axe reads every screen at both sizes in every look. That takes some minutes.
 const isAll = process.env['THEMES'] === 'all'
-const looks = palettes.filter(({ theme }) => theme === usualLook.theme || isAll)
+const looks = isAll ? palettes : twoPalettes
 const sizes = { full: { width: 1440, height: 900 }, smallest: { width: 960, height: 640 } }
 
 /** Nothing stands out at the right, where nobody would find it. */
@@ -126,12 +127,13 @@ for (const { theme, mode } of looks) {
   test(`${theme}, ${mode}: every screen can be read, and nothing stands out at the side in the smallest window`, async ({ page }) => {
     test.slow() // axe looks at each of them
     const [first, second] = mode === 'light' ? [sizes.full, sizes.smallest] : [sizes.smallest, sizes.full]
+    const onlyColors = mode === 'dark' && !isAll
     for (const show of [...pages, ...dialogs]) {
       await test.step(show, async () => {
         const inside = dialogs.includes(show) ? '.dialog-frame' : undefined
         await page.setViewportSize(first)
         const said = await open(page, show, { theme, mode })
-        await expectNoBarriers(page, inside)
+        await expectNoBarriers(page, inside, { onlyColors })
         await expectNothingAtTheSide(page)
         await page.setViewportSize(second)
         if (isAll) await expectNoBarriers(page, inside)
@@ -339,7 +341,7 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
 
   await openStill(page, 'GoBack', { wait: '200' })
   await expect(ask).toContainText('What happened since then isn’t in it: 2 new issues, 9 comments and 31 other changes.')
-  await expect(ask).toContainText('You can come back. Nonlinear first makes a backup of how it is now.')
+  await expect(ask).toContainText('Nonlinear first makes a backup of how it is now')
   await expect(ask).toContainText('“Nonlinear before December 26”')
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
   // A press beside it is no answer, and Esc is a no. A window that is still coming up takes
@@ -692,7 +694,8 @@ test('in the history of one issue, the question before an undo says that other i
     await page.clock.runFor(450)
   }
   expect(await asked(page)).toEqual([])
-  // Only the first change of this call is here. The other one was on TST-21.
+  // Only the first change of this call is here. The other one was about a project, and nothing says so.
+  await expect(page.locator('.past-line[data-key="920"]').getByRole('button')).toHaveText('Undo…')
   await page.locator('.past-line[data-key="920"]').getByRole('button').focus()
   await page.keyboard.press('Enter')
   const ask = page.getByRole('alertdialog', { name: 'Undo this action?' })

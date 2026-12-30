@@ -149,9 +149,10 @@ const oneCall = (minutesAgo: number, by: string, first: number, issue: string, c
     past(minutesAgo, by, what, before, after, can_undo, { event: first + changes.length - 1 - i, step: first, issue, ...more }),
   )
 const steps: PastLine[] = [
-  // Only the first change shows in the history of TST-14.
-  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 921, step: 920, issue: 'TST-21', together: 1 }),
-  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 920, step: 920, together: 1 }),
+  // Only the first change shows in the history of TST-14. The other one is about no issue, so
+  // the server doesn't count it there.
+  past(2, 'owner', 'project.color', 'blue', 'green', true, { event: 921, step: 920, issue: null, together: 1 }),
+  past(2, 'owner', 'issue.priority', 'Medium', 'Low', true, { event: 920, step: 920 }),
   ...oneCall(4, 'agent-a', 900, 'TST-14', [['issue.priority', 'High', 'Medium'], ['issue.estimate', '3', '5'], ['issue.label', null, 'Database']], { together: 1 }),
   // A card that was dragged away from an agent: its claim ended with that, and nothing brings it back.
   ...oneCall(12, 'owner', 890, 'TST-21', [['issue.status', 'In progress', 'To do'], ['claim.end', 'agent-b', 'The issue went to another status', false]]),
@@ -271,6 +272,11 @@ const screens: Record<string, () => ReactElement> = {
   BackupsNone: () => <Kept snapshots={[]} bytes={0} second={null} />,
   BackupsCopyFailed: () => (
     <Kept
+      found={[
+        { id: 7, what: 'Some attached files couldn\'t be copied into the last backup.', at: minusMinutes(20), isRight: false },
+        { id: 6, what: 'Nonlinear put back these files from a backup.', at: now - DAY, isRight: true },
+      ]}
+      foundHref={(id) => `#ask-${String(id)}`}
       second={{
         kind: 'disk', name: 'Old photos', lastCopy: now - 2 * DAY, state: 'failed',
         why: 'The disk “Old photos” is full. Free up some space on it, or choose another folder.',
@@ -290,6 +296,7 @@ const screens: Record<string, () => ReactElement> = {
   LookInside: () => <Back since={{ issues: 2, comments: 9, others: 31 }} closed />,
   GoBack: () => <Back since={{ issues: 2, comments: 9, others: 31 }} />,
   GoBackCounting: () => <Back since={null} />,
+  GoBackUnknown: () => <Back since="unknown" />,
   GoBackFailed: () => (
     <Back
       since={{ issues: 0, comments: 0, others: 0 }}
@@ -877,7 +884,7 @@ function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'sin
   const off = useAway()
   const [since, setSince] = useState(first)
   useSaid('another-comment', () => {
-    setSince((before) => before && { ...before, comments: before.comments + 1 })
+    setSince((before) => (before === null || before === 'unknown' ? before : { ...before, comments: before.comments + 1 }))
   })
   const [isOpen, setIsOpen] = useState(!closed)
   const [state, setState] = useState<GoBackProps['state']>('asks')

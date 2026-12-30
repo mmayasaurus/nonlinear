@@ -114,30 +114,30 @@ test('who took back several changes meanwhile is said, or only that somebody did
 describe('what goes back with a line', () => {
   const made = (event: number, step: number | null, more: Partial<PastLine> = {}) => line('issue.priority', { event, step, can_undo: true, ...more })
 
-  test('in the history of one issue a line that stands alone asks first if the same call changed another issue', () => {
+  test('one issue can’t tell whether the same call changed something else', () => {
     const one = made(12, 12)
     const goes = goingBack([one], false)
-    expect(goesWithOthers(goes(one))).toBe(false)
-    expect(goesWithOthers(goes({ ...one, together: 1 }))).toBe(true)
-    expect(goes({ ...one, together: 3 })).toEqual({ others: 0, issues: 3, isCut: true })
+    // The server counts issues only. A project or an agent isn't among them.
+    expect(goesWithOthers(goes(one))).toBe(true)
+    expect(goes(one)).toEqual({ others: 0, issues: 0, isAll: false, isCut: false })
+    expect(goes({ ...one, together: 3 })).toEqual({ others: 0, issues: 3, isAll: false, isCut: true })
   })
 
-  test('one change goes back alone, also if something came along with it', () => {
+  test('one change goes back alone in the full history, also if something came along with it', () => {
     const lines = [made(12, 12), made(11, 10), line('claim.end', { event: 10, step: 10 }), made(9, null)]
-    for (const isEverything of [true, false]) {
-      const goes = goingBack(lines, isEverything)
-      expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([false, false, false, false])
-    }
+    const asks = (all: boolean) => lines.map((one) => goesWithOthers(goingBack(lines, all)(one)))
+    expect(asks(true)).toEqual([false, false, false, false])
+    expect(asks(false)).toEqual([true, true, false, false])
   })
 
   test('the whole call is counted if its first line is here, and a number is said only if nothing can be missing', () => {
     const lines = [made(12, 10), made(11, 10), made(10, 10)]
-    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isCut: false })
-    // The same call changed no other issue, so in the history of this one they are all here too.
-    expect(goingBack(lines, false)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isCut: false })
+    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isAll: true, isCut: false })
+    // The same call may have changed something else, whose lines aren't in the history of this one.
+    expect(goingBack(lines, false)(lines[0] as PastLine)).toEqual({ others: 2, issues: 0, isAll: false, isCut: false })
     // Its first line is further back: there are surely more, and nobody knows how many.
     const cut = goingBack(lines.slice(0, 1), true)(lines[0] as PastLine)
-    expect(cut).toEqual({ others: 0, issues: 0, isCut: true })
+    expect(cut).toEqual({ others: 0, issues: 0, isAll: false, isCut: true })
     expect(goesWithOthers(cut)).toBe(true)
   })
 
@@ -145,10 +145,12 @@ describe('what goes back with a line', () => {
     // Of a call that set the priority of twenty issues, the history of one of them has one line.
     const lines = [made(12, 12, { together: 19 }), made(11, 11, { can_undo: false, undone: true, together: 19 }), made(9, 3, { can_undo: false })]
     const goes = goingBack(lines, false)
-    expect(lines.map((one) => goes(one))).toEqual([{ others: 0, issues: 19, isCut: true }, { others: 0, issues: 0, isCut: false }, { others: 0, issues: 0, isCut: false }])
+    expect(lines.map((one) => goes(one))).toEqual([
+      { others: 0, issues: 19, isAll: false, isCut: true }, { others: 0, issues: 0, isAll: true, isCut: false }, { others: 0, issues: 0, isAll: true, isCut: false },
+    ])
     expect(lines.map((one) => goesWithOthers(goes(one)))).toEqual([true, false, false])
     // In the history of everything their lines are here as well.
-    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 0, issues: 19, isCut: false })
+    expect(goingBack(lines, true)(lines[0] as PastLine)).toEqual({ others: 0, issues: 19, isAll: true, isCut: false })
   })
 
   test('the question counts the issues only if none can be missing', () => {
@@ -166,10 +168,8 @@ describe('what goes back with a line', () => {
     const lines = [made(12, 10), made(11, 10), made(10, 10)]
     const isHere = (all: PastLine[], isEverything: boolean) => isAllHere(all[0] as PastLine, all, goingBack(all, isEverything))
     expect(isHere(lines, true)).toBe(true)
-    expect(isHere(lines, false)).toBe(true)
+    expect(isHere(lines, false)).toBe(false)
     expect(isHere(lines.slice(0, 2), true)).toBe(false)
-    // The call changed other issues too, and this is the history of one.
-    expect(isHere(lines.map((one) => ({ ...one, together: 2 })), false)).toBe(false)
   })
 
   test('lines stand together if one call made them, and what nobody asked for stands alone', () => {
@@ -201,8 +201,8 @@ const bookkeeping = [
   'session.run', 'session.run_end', 'session.take_over', 'session.watch', 'trash.finished',
 ]
 /** Between quotes in the core and two words with a dot, but no kind of event: as in the core's
-    own test, `crates/core/tests/changes.rs`. The last one is the name of a value that is kept. */
-const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied']
+    own test, `crates/core/tests/changes.rs`. The last four are names of values that are kept. */
+const noKinds = ['a.b', 's.kind', 'cs.kind', 'backup.second_copied', 'backup.read_parts', 'backup.doubted', 'backup.mending']
 
 /** Every kind of event that the core writes, by its sources, found as the core's own test finds
     them: everything between quotes that is two words with a dot between them. */

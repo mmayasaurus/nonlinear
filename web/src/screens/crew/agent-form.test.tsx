@@ -20,17 +20,16 @@ for (const [later, teams] of [['strengths'], ['name'], [undefined], ['name', 'ev
     let drafts: Record<string, Draft> = {}
     const writing: Drafting = {
       get drafts() { return drafts },
-      write(name, text) { drafts[name] = { from: '', text } },
-      putAway(name, sent) {
-        const left = draftAfter(drafts[name], sent)
+      write(name, text, from = '') { drafts[name] = { from: drafts[name]?.from ?? from, text } },
+      putAway(name, sent, saved) {
+        const left = draftAfter(drafts[name], sent, saved)
         if (left) drafts[name] = left
         else writing.throwAway(name)
       },
       throwAway(name) { drafts = Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name)) },
     }
-    writing.write('agent 3 was', JSON.stringify(was))
-    writing.write('agent 3 strengths', ' Sent ')
-    if (teams) writing.write('agent 3 teams', teams)
+    writing.write('agent 3 strengths', ' Sent ', 'Before')
+    if (teams) writing.write('agent 3 teams', teams, 'only / WEB')
     const after = teams === 'only TST' ? ['TST'] : []
     let saved: () => void = () => { throw new Error('Nothing was sent') }
     renderToStaticMarkup(
@@ -46,13 +45,16 @@ for (const [later, teams] of [['strengths'], ['name'], [undefined], ['name', 'ev
       />,
     )
     submit()
-    if (later) writing.write(`agent 3 ${later}`, 'Later')
+    if (later) writing.write(`agent 3 ${later}`, 'Later', 'agent-a')
+    // The teams were changed once more, too.
+    if (teams) writing.write('agent 3 teams', 'only NEW')
     saved()
     if (!later) expect(drafts).toEqual({})
     else {
       expect(drafts[`agent 3 ${later}`]?.text).toBe('Later')
-      const now = { ...was, name: 'agent-b', strengths: 'Elsewhere' }
-      expect(asItWas(drafts, now)).toEqual({ ...was, strengths: 'Sent', teams: after, teams_in_trash: teams === 'every' ? [] : ['WEB'] })
+      const now = { ...was, name: 'agent-b', strengths: 'Elsewhere', teams: ['ELSE'], teams_in_trash: [] }
+      const [its, goesOn] = [asItWas(drafts, now), later === 'strengths' ? { strengths: 'Sent' } : { name: 'agent-a' }]
+      expect(its).toEqual({ ...now, ...goesOn, ...(teams && { teams: after, teams_in_trash: teams === 'every' ? [] : ['WEB'] }) })
     }
   })
 }

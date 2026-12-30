@@ -127,7 +127,7 @@ const both = (more: { title?: string; note?: ReactNode; press?: string; sub?: Re
   )
 }
 
-const choices = (look: 'cards' | 'lines' | 'beside', more: { name?: string; note?: string; label?: string }) => (
+const choices = (look: 'cards' | 'lines' | 'steps' | 'beside', more: { name?: string; note?: string; label?: string }) => (
   <Choices
     label={more.label ?? 'Which one?'}
     look={look}
@@ -209,6 +209,8 @@ export const places: Record<string, Words> = {
   'Choices, name': (text) => choices('cards', { name: text }),
   'Choices, note': (text) => choices('cards', { note: text }),
   'Choices as lines, name': (text) => choices('lines', { name: text }),
+  'Choices as steps, name': (text) => choices('steps', { name: text }),
+  'Choices as steps, note': (text) => choices('steps', { note: text }),
   'Choices as lines, note': (text) => choices('lines', { note: text }),
   'Choices beside each other, question': (text) => choices('beside', { label: text }),
   'Choices beside each other, name': (text) => choices('beside', { name: text }),
@@ -267,6 +269,9 @@ export const places: Record<string, Words> = {
   'Picker, label': (text) => picker({}, { look: 'field', showLabel: true, label: text }),
   'Picker, what is picked': (text) => (
     <Picker label="Pick" none="None" choices={[{ id: 'one', name: text }]} value="one" onChange={nothing} />
+  ),
+  'Picker, what it says instead': (text) => (
+    <Picker label="Pick" none="None" says={text} choices={[{ id: 'one', name: 'One' }]} value="one" onChange={nothing} />
   ),
   'NotSavedList, what it is': (text) => notSaved({ what: text }),
   'NotSavedList, why': (text) => notSaved({ says: text }),

@@ -3,12 +3,11 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(test)]
 use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
 
 use axum::http::StatusCode;
-use nonlinear_core::{Placed, SecondFolder, Store, look_at_place, name_of_place};
+use nonlinear_core::{Placed, SecondFolder, Store, ask_disk, look_at_place, name_of_place};
 use nonlinear_wire::{
     BackupsView, BeforeGoingBack, Cloud, FromBefore, Leftover, PlaceState, SecondPlace, Since,
 };
@@ -16,21 +15,6 @@ use nonlinear_wire::{
 use crate::desk::Desk;
 use crate::door::App;
 use crate::refusal::Refusal;
-
-/// How long a disk may take to say something about a folder. One that is asleep takes
-/// seconds to wake up, and one that hangs never answers.
-const DISK: Duration = Duration::from_secs(3);
-
-/// Asks a disk something, and gives up if it doesn't answer in time. Whatever was asked goes
-/// on in a thread of its own then. Give it paths only, or it could keep the store open.
-fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
-    let (say, said) = mpsc::channel();
-    let asked = thread::Builder::new().name("disk".into()).spawn(move || {
-        let _ = say.send(work());
-    });
-    asked.ok()?;
-    said.recv_timeout(DISK).ok()
-}
 
 /// What is known about the backups.
 pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
@@ -45,7 +29,7 @@ pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
     let known = app.settings.cloud.clone();
     let cloud = known.clone().map_or(Cloud::Unknown, |folder| {
         let looked = folder.clone();
-        match within(move || looked.is_dir()) {
+        match ask_disk(&folder, move || looked.is_dir()) {
             Some(true) => Cloud::On(folder),
             Some(false) => Cloud::Off,
             None => Cloud::Unknown,
@@ -65,9 +49,14 @@ pub(crate) fn view(app: &App) -> Result<BackupsView, Refusal> {
             at: one.at,
             is_there: one.is_there,
         });
+    // If the list can't be read, the rest is still known.
+    let (snapshots, cant_be_read) = match store.snapshots() {
+        Ok(all) => (all, None),
+        Err(why) => (Vec::new(), Some(why.to_string())),
+    };
     Ok(BackupsView {
-        // If the list can't be read, `failed` says why, and the rest is still known.
-        snapshots: store.snapshots().unwrap_or_default(),
+        snapshots,
+        cant_be_read,
         bytes: store.backups_take(),
         failed,
         second: second.map(|second| second_place(second, data, known)),
@@ -102,7 +91,10 @@ pub(crate) fn from_before(app: &App, name: &str) -> Result<PathBuf, Refusal> {
 fn second_place(second: SecondFolder, data: PathBuf, cloud: Option<PathBuf>) -> SecondPlace {
     let (chosen, own) = (second.chosen.clone(), second.own.clone());
     let known = cloud.clone();
-    let placed = within(move || look_at_place(&chosen, Some(&own), &data, known.as_deref()));
+    let about = second.own.clone();
+    let placed = ask_disk(&about, move || {
+        look_at_place(&chosen, Some(&own), &data, known.as_deref())
+    });
     let state = match &placed {
         // A disk that doesn't answer is as good as none.
         None => PlaceState::Away,
@@ -139,7 +131,7 @@ fn look_at_with(
     let (asked, data) = (folder.to_owned(), app.store.dir().to_owned());
     let cloud = app.settings.cloud.clone();
     let known = cloud.clone();
-    let looked = within(move || {
+    let looked = ask_disk(folder, move || {
         // Something is there and can't be chosen: said now, and not only when it is chosen.
         let cant = if exists(&asked) {
             Store::cant_be_second_folder(&data, &asked)
@@ -217,11 +209,16 @@ pub(crate) fn before_going_back(app: &App, backup: &Path) -> Result<BeforeGoingB
              of backups.",
         ));
     };
+    let working = match store.agents_at_work() {
+        // Going back is the way out of that.
+        Err(why) if why.is_damage() => None,
+        other => Some(other?),
+    };
     Ok(BeforeGoingBack {
         to,
         since,
         kept_as: store.would_be_kept_as(),
-        working: store.agents_at_work()?,
+        working,
     })
 }
 

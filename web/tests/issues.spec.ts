@@ -4,7 +4,7 @@ import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
+import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, pointAt, press as pressAt, twoPalettes, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -69,7 +69,7 @@ const looksAt = async (page: Page, id: string) => {
 // High enough for all that the tests press. What is out of sight isn't drawn at all.
 test.use({ viewport: { width: 1280, height: 1000 } })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the list, the board and all that opens can be read`, async ({ page }) => {
     test.slow()
     const said = await open(page, { theme, mode })
@@ -2611,4 +2611,47 @@ test('an infinite row count leaves the usual issues', async ({ page }) => {
   await open(page, { rows: 'Infinity' })
   await expect(row(page, 'TST-14')).toBeVisible()
   expect(await page.evaluate(() => window.gallery.rows.length)).toBe(22)
+})
+
+test('in the least room, one column opens by default: the first todo, else the first with cards, also when grouped by priority', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 })
+  await open(page, { layout: 'board' })
+  await expect(page.locator('.issue-board')).toHaveAttribute('data-least')
+  const columns = page.locator('.issue-column')
+  await expect(columns).toHaveCount(1)
+  await expect(columns).toContainText('To do')
+
+  // A second team with another todo status name still leaves only the first todo column open.
+  await page.evaluate((base) => {
+    const first = base.teams[0]
+    if (!first) return
+    const second = { ...first, id: 2, prefix: 'OTH', name: 'OTH', statuses: [{ id: 24, name: 'Next', kind: 'todo', hidden: false }] }
+    window.gallery.give({ known: { teams: [...base.teams, second] } })
+  }, usuallyKnown)
+  await expect(page.locator('.issue-strip').filter({ hasText: 'Next' })).toBeVisible()
+  await expect(columns).toHaveCount(1)
+  await expect(columns).toContainText('To do')
+
+  // Without a todo column, the first column that has cards opens instead of folding everything.
+  await page.evaluate((base) => {
+    const teams = base.teams.map((team) => ({
+      ...team,
+      statuses: team.statuses.map((status) => (status.kind === 'todo' ? { ...status, hidden: true } : status)),
+    }))
+    const rows = window.gallery.rows.filter(({ status_kind }) => status_kind !== 'progress')
+    window.gallery.give({ known: { teams }, rows })
+  }, usuallyKnown)
+  await expect(columns).toHaveCount(1)
+  await expect(columns).toContainText('In review')
+
+  // Grouping by another field follows the same rule, and opening another column by hand counts more.
+  await page.evaluate((base) => {
+    window.gallery.give({ known: base, view: { groupBy: 'priority' } })
+  }, usuallyKnown)
+  await expect(columns).toHaveCount(1)
+  await expect(columns).toContainText('Urgent')
+  await page.locator('.issue-strip').filter({ hasText: 'High' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(columns).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Fold High' })).toBeVisible()
 })

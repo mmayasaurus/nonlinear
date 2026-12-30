@@ -545,25 +545,6 @@ fn whatever_way_somebody_writes_it_a_description_counts() {
     }
 }
 
-/// As an agent writes them. Only the first has the ID in the name of its branch.
-#[test]
-fn three_ordinary_pull_requests_each_name_their_issue() {
-    let summary = "## Summary\n\n- Adds a button, see [the plan](docs/plan.md)\n- `cargo test` \
-                   passes\n\n";
-    let end = "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n";
-    for (branch, says) in [
-        ("tst-1-add-a-button", ""),
-        ("claude/happy-name", "**Fixes TST-1**"),
-        (
-            "claude/happy-name",
-            "## Checks\n\n- [x] Tests pass\n- [x] Closes TST-1",
-        ),
-    ] {
-        let body = format!("{summary}{says}{end}");
-        assert_eq!(named(branch, "Add a button", &body), ["TST-1"], "{says}");
-    }
-}
-
 /// What GitHub's page doesn't show, folds away, or shows as somebody else's words.
 #[test]
 fn a_description_only_counts_where_it_is_in_sight() {

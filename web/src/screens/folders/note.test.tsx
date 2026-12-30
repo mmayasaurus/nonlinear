@@ -1,58 +1,15 @@
-import type { DependencyList, EffectCallback } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderWithHooks, resetHooks, runEffects } from '../../../scripts/hooks.tsx'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { PageView } from '../docs/made-of.ts'
 import type { Folder, OpenNote } from './made-of.ts'
 import { Note, STOPS } from './note.tsx'
 
-// Simulate React's useEffect dependency tracking across re-renders without a DOM.
-let lastDeps: DependencyList | undefined
-let cleanup: (() => void) | undefined
-let pending: (() => void) | undefined
-const states: unknown[] = []
-let stateIndex = 0
-let rerender: (() => void) | undefined
-
-vi.mock('react', async (original) => ({
-  ...await original<typeof import('react')>(),
-  useState: (init: unknown) => {
-    const i = stateIndex++
-    if (!(i in states)) states[i] = typeof init === 'function' ? (init as () => unknown)() : init
-    return [
-      states[i],
-      (next: unknown) => {
-        const value = typeof next === 'function' ? (next as (prev: unknown) => unknown)(states[i]) : next
-        if (!Object.is(states[i], value)) {
-          states[i] = value
-          rerender?.()
-        }
-      },
-    ]
-  },
-  useEffect: (start: EffectCallback, deps?: DependencyList) => {
-    const changed = lastDeps === undefined || deps === undefined || deps.length !== lastDeps.length || deps.some((one, i) => !Object.is(one, lastDeps?.[i]))
-    if (changed) {
-      lastDeps = deps
-      pending = () => {
-        cleanup?.()
-        cleanup = start() ?? undefined
-      }
-    }
-  },
-  useEffectEvent: (act: unknown) => act,
-}))
 vi.mock('../../parts/ago.tsx', () => ({ useClock: () => '2026-12-29' }))
 vi.mock('../docs/article.tsx', () => ({ Article: () => null }))
 vi.mock('./file-frame.tsx', () => ({ SaveBar: () => null }))
 
 afterEach(() => {
-  cleanup?.()
-  cleanup = undefined
-  lastDeps = undefined
-  pending = undefined
-  states.length = 0
-  stateIndex = 0
-  rerender = undefined
+  resetHooks()
   vi.useRealTimers()
 })
 
@@ -66,7 +23,6 @@ const page: PageView = {
 
 function mountNote(read: () => { value: string; isWritten: boolean; isSaving: boolean; saveTyped: () => void; refused?: string }) {
   const draw = () => {
-    stateIndex = 0
     const { value, isWritten, isSaving, saveTyped, refused } = read()
     const open: OpenNote = {
       page,
@@ -76,7 +32,7 @@ function mountNote(read: () => { value: string; isWritten: boolean; isSaving: bo
       about: undefined,
       writing: { drafts: {}, write: nothing, putAway: nothing, throwAway: nothing },
     }
-    renderToStaticMarkup(
+    renderWithHooks(
       <Note
         folder={folder}
         file="Ideas.md"
@@ -106,12 +62,10 @@ function mountNote(read: () => { value: string; isWritten: boolean; isSaving: bo
         onPutBack={asyncNothing}
         onTrash={asyncNothing}
       />,
+      runEffects,
+      draw,
     )
-    const run = pending
-    pending = undefined
-    run?.()
   }
-  rerender = draw
   draw()
   return draw
 }

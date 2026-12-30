@@ -12,7 +12,7 @@ interface SegmentsProps<K extends string> extends CanBeOff {
   /** What is chosen here, for VoiceOver. */
   label: string
   choices: readonly { id: K; name: string; icon?: IconName | ReactElement }[]
-  /** `null`: none of them yet. */
+  /** `null`: nobody has chosen yet. */
   value: K | null
   onChange: (value: K) => void
   /** `medium` for the ways to look at a whole screen. */

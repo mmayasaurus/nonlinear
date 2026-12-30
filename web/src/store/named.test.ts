@@ -31,6 +31,15 @@ test('what was said about names in folders has a name that tells the two apart',
   expect(name({ window: { ask_about_folders: { on: false } } })).toBe('Whether you are asked about new folders')
 })
 
+test('retiring and bringing back say whom, and an account is one', () => {
+  const agent = { family: '', portrait: null, strengths: '', account: null, teams: [], teams_in_trash: [], on_shift: false }
+  const all = { ...basics, crew: [{ ...agent, id: 3, name: 'agent-a' }], retired: [{ id: 4, name: 'agent-b', family: '', portrait: null, since: 0, finished: 0 }] }
+  expect(nameOfChange({ owner: { trash: [{ kind: 'crew', id: '3' }] } }, all)).toBe('Retiring agent-a')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '4' }] } }, all)).toBe('Bringing back agent-b')
+  expect(nameOfChange({ owner: { put_back: [{ kind: 'crew', id: '9' }] } }, all)).toBe('Bringing back a crew member')
+  expect(name({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toBe('A new account')
+})
+
 test('what a change is about, in words', () => {
   expect(name({ owner: { add_team_like: { prefix: 'TSU', name: 'Next', like: 'TST' } } })).toBe('A new team')
   expect(name({ owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } })).toBe('Emptying the trash')
@@ -81,6 +90,9 @@ test('only the new team’s prefix and name are written and kept as drafts', () 
 
 test('whatever somebody wrote is found in a call, and nothing else is', () => {
   const texts = (op: Op) => writtenIn(op).map(({ key, text }) => [nameOfKey(key), text])
+  // Nobody wrote any of this: a place for hooks, and the mark of a file.
+  expect(texts({ window: { change_hooks: { place: 'codex', does: 'add', seen: 'a1b2' } } })).toEqual([])
+  expect(texts({ window: { add_account: { label: 'Codex, account 2', program: 'codex', own_key: false, usual: false } } })).toEqual([['label', 'Codex, account 2']])
   expect(texts({ edit: [issue('TST-1', 'priority')] })).toEqual([])
   expect(
     texts({

@@ -34,7 +34,7 @@ const BYTES: u64 = 64 << 20;
 
 /// The longest line that is looked at. One with an answer is far below that, and what somebody
 /// pasted into a conversation can be anything.
-const LINE: u64 = 64 << 20;
+pub(crate) const LINE: u64 = 64 << 20;
 
 /// After so much of a longer one it is asked again whether to stop.
 const ASK: u64 = 8 << 20;

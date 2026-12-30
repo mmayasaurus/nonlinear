@@ -23,6 +23,11 @@ bytes: number,
  */
 failed: string | null, 
 /**
+ * The folder of the backups on this Mac can't be read: why, in words. Then nobody knows
+ * which there are, and `snapshots` is empty.
+ */
+cant_be_read: string | null, 
+/**
  * The folder that every backup is copied to as well, if one is chosen.
  */
 second: SecondPlace | null, 

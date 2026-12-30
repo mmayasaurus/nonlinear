@@ -87,6 +87,8 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   const last: LastChange = { event: 8, words: 'TST-14, title', values: ['One', 'Two'] }
   expect(words(arrange(stillTrue(anywhere(did, { ...last, event: 7 }), anywhere(did, last)), [], 'undo'))).toEqual([])
   expect(words(arrange(stillTrue(anywhere(did, last), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
+  // It wasn't known yet when the menu opened.
+  expect(words(arrange(stillTrue(anywhere(did, null), anywhere(did, last)), [], 'undo'))).toEqual(['Undo the last change'])
   // Each side is shortened by itself, or a long old title would push the new one out of sight.
   const long = undoOf({ event: 9, words: 'TST-14, title', values: ['Old one. '.repeat(30), `New one. ${'🐑'.repeat(80)}`] }).note as string
   expect(long).toMatch(/^TST-14, title: Old one\. [^→]*… → New one\. 🐑+…$/u)
@@ -96,6 +98,16 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   // There is none.
   expect(undoOf(null).off).toBe('There is nothing to undo')
   expect(undoOf(null, 'Not now').off).toBe('Not now')
+})
+
+test('new work can be paused from anywhere, and that opens a choice', () => {
+  const did = vi.fn()
+  const pauseOf = (off?: string) => anywhere(did, null, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Pause new work…')
+  expect(pauseOf()?.changes).toBeUndefined()
+  expect(pauseOf()?.caps).toBeUndefined()
+  pauseOf()?.onDo()
+  expect(did).toHaveBeenLastCalledWith({ what: 'pause' })
+  expect(pauseOf('Not now')?.off).toBe('Not now')
 })
 
 test('what begins with the typed words stands first, whatever it is', () => {

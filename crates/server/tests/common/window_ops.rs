@@ -6,8 +6,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
-    TrashKind, Tuning, WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, MacChange, MacPick, NewAccount, Newest, Rows,
+    SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -40,6 +40,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::SaveAs {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::OpenLink {
             url: format!("https://example.com/{word}"),
@@ -47,10 +48,12 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::OpenFile {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::ShowInFinder {
             id: 1,
             version: None,
+            as_it_is: false,
         },
         WindowOp::NewWindow {
             address: format!("/{word}"),
@@ -209,6 +212,24 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Fit {
+            folder: format!("/{word}").into(),
+        },
+        WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacPick {
+            engine: 1,
+            what: MacPick::Folder,
+        }),
+        WindowOp::Chats(ChatOp::MacAdd { picked: 1 }),
+        WindowOp::Chats(ChatOp::MacChange {
+            model: 1,
+            change: MacChange::Name(word.into()),
+        }),
+        WindowOp::Chats(ChatOp::MacStart { model: 1 }),
+        WindowOp::Chats(ChatOp::MacStop { model: 1 }),
+        WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
+        WindowOp::Chats(ChatOp::MacKey { model: 1 }),
         WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),

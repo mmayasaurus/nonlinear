@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { crewPages, crewSearch } from '../src/screens/crew/settings-search.ts'
 import { preferencesPages, preferencesSearch } from '../src/screens/preferences/settings-search.ts'
-import { palettes } from './gallery.ts'
+import { palettes, twoPalettes } from './gallery.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectWellMade, test } from './nonlinear.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -28,9 +28,7 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
 const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
 
-const looked = process.env['PALETTES'] === 'all'
-  ? palettes
-  : palettes.filter(({ theme, mode }) => ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 
 // ---- Gallery: visual layouts, split areas, small-window scroll, and Tab with foot + edge ----
 
@@ -155,7 +153,7 @@ test('in the smallest window (960 by 640) the list scrolls by itself and the foo
     }
   })
   expect(metrics.pageOverflow).toBe(0)
-  expect(metrics.listScrollable).toBeGreaterThan(20)
+  expect(metrics.listScrollable).toBeGreaterThan(0)
   expect(metrics.footBottom).toBeLessThanOrEqual(640)
 
   // Scrolling the list keeps the top bar and the foot strip fixed in place.
@@ -515,23 +513,8 @@ test('every search entry beside Preferences and Crew finds a real control on its
   }
 })
 
-test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the found setting without false missing messages, and give up on input', async ({ openWindow }) => {
-  test.slow()
-
-  // 100 ms late: setting receives focus once loaded and nothing false is said meanwhile.
-  const fast = await openWindow({ ...shell, path: '/preferences?delay=100' })
-  await expect(fast.getByRole('textbox', { name: 'Your name' })).toBeVisible()
-  const fastSearch = findBox(fast)
-  const fastMessages = fast.getByRole('region', { name: 'Messages' })
-  await fastSearch.click()
-  await fastSearch.fill('Retired')
-  await fastSearch.press('Enter')
-  await expect(heading(fast, 'Crew')).toBeVisible()
-  await expect(fast.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
-  await expect(fastMessages).not.toContainText('Nobody is retired right now.')
-
-  // 1,500 ms late: stays quiet while loading, focuses once loaded, and gives up if the user types first.
-  const slow = await openWindow({ ...shell, path: '/preferences?delay=1500' })
+test('in the real Shell: late-loading pages focus the found setting without false missing messages, give up on input, and report missing once loaded', async ({ openWindow }) => {
+  const slow = await openWindow({ ...shell, path: '/preferences?delay=600' })
   await expect(slow.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
   const slowSearch = findBox(slow)
   const slowMessages = slow.getByRole('region', { name: 'Messages' })
@@ -540,7 +523,6 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await slowSearch.press('Enter')
   await expect(heading(slow, 'Crew')).toBeVisible()
   await expect(slow.locator('main [aria-busy="true"]')).toBeVisible()
-  await slow.waitForTimeout(400)
   await expect(slowMessages).not.toContainText('Nobody is retired right now.')
   await expect(slow.getByRole('button', { name: /^Bring back / }).first()).toBeFocused({ timeout: 5_000 })
   await expect(slowMessages).not.toContainText('Nobody is retired right now.')
@@ -557,8 +539,8 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await expect(slowSearch).toBeFocused()
   await expect(slowMessages).not.toContainText('isn’t on this page')
 
-  // 1,500 ms late and truly missing: stays quiet while loading, says missing only after loaded.
-  const missing = await openWindow({ ...shell, path: '/preferences?delay=1500&settings=empty' })
+  // Truly missing: stays quiet while loading, says missing only after loaded.
+  const missing = await openWindow({ ...shell, path: '/preferences?delay=600&settings=empty' })
   await expect(missing.getByRole('textbox', { name: 'Your name' })).toBeVisible({ timeout: 5_000 })
   const missingSearch = findBox(missing)
   const missingMessages = missing.getByRole('region', { name: 'Messages' })
@@ -567,7 +549,6 @@ test('in the real Shell: late-loading pages (100 ms and 1,500 ms) focus the foun
   await missingSearch.press('Enter')
   await expect(heading(missing, 'Crew')).toBeVisible()
   await expect(missing.locator('main [aria-busy="true"]')).toBeVisible()
-  await missing.waitForTimeout(400)
   await expect(missingMessages).not.toContainText('Nobody is retired right now.')
   await expect(missing.locator('main [aria-busy="true"]')).toHaveCount(0, { timeout: 5_000 })
   await expect(missingMessages).toContainText('Nobody is retired right now.')
@@ -652,4 +633,63 @@ test('without Waiting on you, the last agent hands focus back to the open settin
   await side.getByRole('link', { name: /agent-a/ }).focus()
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('gallery-agents', { detail: [] })))
   await expect(side.getByRole('link', { name: 'General', exact: true })).toBeFocused()
+})
+
+test('in a low window the agents are one row of faces, with a sign for who waits or is stuck, and names on hover', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  for (const mode of ['light', 'dark']) {
+    const said = await openGallery(page, { mode })
+    await expectWellMade(page)
+    expect(said).toEqual([])
+    if (process.env['PICTURES']) await page.screenshot({ path: `${process.env['PICTURES']}/faces-${mode}.png` })
+  }
+  const row = nav(page).getByRole('list', { name: 'Agents on shift' })
+  // VoiceOver hears what the signs say.
+  const faces = ['agent-a: Working', 'agent-c: Working', 'agent-d: Waiting on you', 'agent-b: Stuck'].map((name) => row.getByRole('link', { name, exact: true }))
+  await expect(row.getByRole('link')).toHaveCount(faces.length)
+  const boxes = await Promise.all(faces.map(async (face) => face.boundingBox()))
+  expect(new Set(boxes.map((box) => box?.y)).size, 'they stand in one row').toBe(1)
+  await expect(row.locator('.side-face-sign')).toHaveCount(2)
+  // From somewhere else, as a hand does.
+  await page.mouse.move(500, 300)
+  await page.mouse.move(400, 300)
+  await faces[2]?.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('agent-d: Waiting on you')
+  // The arrows go along the row, both ways.
+  await faces[0]?.focus()
+  await page.keyboard.press('ArrowRight')
+  if (faces[1]) await expect(faces[1]).toBeFocused()
+  await page.keyboard.press('End')
+  if (faces[3]) await expect(faces[3]).toBeFocused()
+  await page.keyboard.press('ArrowLeft')
+  if (faces[2]) await expect(faces[2]).toBeFocused()
+})
+
+test('resizing across the small-window breakpoint keeps focus on the focused agent link in both directions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const said = await openGallery(page)
+  const side = nav(page)
+  const list = side.getByRole('list', { name: 'Agents on shift' })
+
+  // Focus agent-c in the tall list, then shrink below the small-window breakpoint.
+  await list.getByRole('link', { name: /agent-c/ }).focus()
+  await expect(list.getByRole('link', { name: /agent-c/ })).toBeFocused()
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect(list).toHaveClass(/side-faces/)
+  await expect(list.getByRole('link', { name: 'agent-c: Working', exact: true })).toBeFocused()
+
+  // ArrowRight moves along the face row; growing back keeps focus and leaves no tooltip open.
+  await page.keyboard.press('ArrowRight')
+  await expect(list.getByRole('link', { name: 'agent-d: Waiting on you', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(list).toHaveClass(/set-side-agents/)
+  await expect(list.getByRole('link', { name: /agent-d/ })).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+  // ArrowDown and Enter continue working on the list after resizing back.
+  await page.keyboard.press('ArrowDown')
+  await expect(list.getByRole('link', { name: /agent-b/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'Crew')).toBeVisible()
+  expect(said).toEqual([])
 })

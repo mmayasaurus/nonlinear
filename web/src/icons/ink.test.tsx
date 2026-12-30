@@ -39,12 +39,6 @@ test('every icon draws something in every set, and no two look the same', () => 
 // The numbers of both are those of `symbol()` in docs/mockups/kit.py.
 
 test('Stamp fills the body, cuts the marks out of it, and has thick lines with square ends', () => {
-  expect(inside('waiting', 'stamp')).toBe(
-    '<g fill="currentColor" stroke="currentColor" stroke-width="1.3">' +
-      '<path d="M4.2 5.2C8.5 4 16 4.1 19.9 5c.8 3 .7 7.2 0 10.3-3.2.9-6.3.9-9.2.9l-4.1 3.7.3-3.9c-1-.1-2-.3-2.8-.6-.7-3.4-.6-7.2.1-10.2z"></path></g>' +
-      '<g fill="none" stroke="var(--ko)" stroke-width="2">' +
-      '<path d="M9.8 8.5c.4-1.9 4.3-1.9 4.3.3 0 1.5-2.1 1.5-2.1 2.9"></path><path d="M12 13.7v.1"></path></g>',
-  )
   for (const name of names) {
     const { body, over, det, line, inStamp } = layersOf(name)
     if (over || inStamp) continue // see the next test
@@ -59,13 +53,16 @@ test('Stamp fills the body, cuts the marks out of it, and has thick lines with s
   }
 })
 
-test('three icons have something of their own in Stamp, or its thick lines would close what makes them', () => {
+test('four icons have something of their own in Stamp, or its thick lines would close what makes them', () => {
   const own = names.filter((name) => layersOf(name).over ?? layersOf(name).inStamp)
-  expect(own).toEqual(['clip', 'mock', 'nobody'])
-  // The line of the paper clip is thinner, and the pieces of the dashed square end flat.
+  expect(own).toEqual(['clip', 'mock', 'nobody', 'triage'])
+  // The lines of the paper clip and of Triage's arrows are thinner, and the pieces of the dashed square end flat.
   const line = '<g fill="none" stroke="currentColor"'
   expect(inside('clip', 'stamp')).toBe(
     `${line} stroke-width="2" stroke-linecap="round" stroke-linejoin="miter">${paths(layersOf('clip').line)}</g>`,
+  )
+  expect(inside('triage', 'stamp')).toBe(
+    `${line} stroke-width="2" stroke-linecap="round" stroke-linejoin="miter">${paths(layersOf('triage').line)}</g>`,
   )
   expect(inside('nobody', 'stamp')).toBe(
     `${line} stroke-width="2.9" stroke-linecap="butt" stroke-linejoin="miter">${paths(layersOf('nobody').line)}</g>`,
@@ -175,6 +172,5 @@ test('every icon has been taken apart, but for those named here', () => {
   // of it as open lines: nothing is filled, nothing cut out. To take one apart, look up its
   // layers in docs/mockups, and take its name out of this list.
   expect(apart('M4 4h8v8z')).toEqual({ line: ['M4 4h8v8z'] })
-  const inOnePiece: IconName[] = []
-  expect(names.filter((name) => typeof icons[name] === 'string')).toEqual(inOnePiece)
+  expect(names.filter((name) => typeof icons[name] === 'string')).toEqual([])
 })

@@ -721,6 +721,8 @@ fn a_damaged_database_is_no_reason_not_to_go_back() {
     p.again();
     let refused = p.store.back_up().unwrap_err();
     assert!(refused.is_damage(), "{refused}");
+    // Nobody can count what would be lost, and that keeps nobody from it.
+    assert_eq!(p.store.not_in_backup(&snapshot.dir).unwrap(), None);
 
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
     // There can be no backup of it. The folder is kept whole instead.

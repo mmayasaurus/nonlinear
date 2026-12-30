@@ -126,6 +126,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
             WindowOp::GitHub | WindowOp::ReposToChoose => what_is_linked_to_github,
+            WindowOp::Fit { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders
@@ -2035,6 +2036,13 @@ fn with_a_window(of: CopyKind) -> (Server, Agent, Arc<StandIn>) {
 #[tokio::test]
 async fn what_the_window_shows() {
     let (s, window, _) = with_a_window(CopyKind::Practice { since: 1234 });
+    let fit = WindowOp::Fit {
+        folder: s.folder("no repository"),
+    };
+    let report: Value = ask(&s, &window, Op::Window(fit)).await;
+    assert_eq!(report["at"], s.store.now());
+    assert_eq!(report["commit"], "");
+    assert_eq!(report["points"].as_array().unwrap().len(), 8);
     let team = OwnerOp::AddTeam {
         prefix: "OTH".into(),
         name: "The others".into(),
@@ -2205,17 +2213,32 @@ async fn what_the_window_asks_of_the_mac() {
         // Each into a folder of its own, because nothing is written over.
         let folder = s.folder(words);
         chooses(&folder);
-        let (answer, asked) = asks(WindowOp::SaveAs { id: 1, version }).await;
+        let (answer, asked) = asks(WindowOp::SaveAs {
+            id: 1,
+            version,
+            as_it_is: false,
+        })
+        .await;
         assert_eq!(answer, json!(folder.join("a.txt")));
         assert!(matches!(asked, AskedOfMac::SaveAs { name, .. } if name == "a.txt"));
         assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), words);
-        let (answer, asked) = asks(WindowOp::OpenFile { id: 1, version }).await;
+        let (answer, asked) = asks(WindowOp::OpenFile {
+            id: 1,
+            version,
+            as_it_is: false,
+        })
+        .await;
         let AskedOfMac::OpenFile { path } = asked else {
             panic!("{asked:?}");
         };
         assert_eq!(answer, Value::Null);
         assert_eq!(fs::read_to_string(path).unwrap(), words);
-        let (answer, asked) = asks(WindowOp::ShowInFinder { id: 1, version }).await;
+        let (answer, asked) = asks(WindowOp::ShowInFinder {
+            id: 1,
+            version,
+            as_it_is: false,
+        })
+        .await;
         let AskedOfMac::ShowInFinder { path } = asked else {
             panic!("{asked:?}");
         };
@@ -2589,7 +2612,7 @@ fn the_backups_and_going_back_to_one() {
         chat_messages: 0,
         others: 0,
     };
-    assert_eq!((before.since, before.working), (since, 0));
+    assert_eq!((before.since, before.working), (since, Some(0)));
     assert!(
         before.kept_as.starts_with("Nonlinear before "),
         "{before:?}"
@@ -2817,52 +2840,40 @@ async fn which_account_and_which_hooks() {
 }
 
 #[tokio::test]
-async fn the_window_sees_the_claim_before_done() {
-    finish_from_the_window(None).await;
-}
-
-#[tokio::test]
-async fn the_window_sees_the_claim_before_passing_a_check() {
-    finish_from_the_window(Some(true)).await;
-}
-
-#[tokio::test]
-async fn the_window_sees_the_claim_before_failing_a_check() {
-    finish_from_the_window(Some(false)).await;
-}
-
-async fn finish_from_the_window(pass: Option<bool>) {
+async fn the_window_sees_the_claim_before_done_or_check() {
     let (s, window, _) = with_a_window(CopyKind::Test);
-    let id = s.issue("One").await;
     let a = s.agent("agent-a").await;
-    let mut op = if let Some(pass) = pass {
-        let b = s.agent("agent-b").await;
-        let _: String = ask(&s, &b, sign_on()).await;
-        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
-        s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
-            .await
-            .ok();
+    let b = s.agent("agent-b").await;
+    let _: String = ask(&s, &b, sign_on()).await;
+    for pass in [None, Some(true), Some(false)] {
+        let id = s.issue("One").await;
+        let mut op = if let Some(pass) = pass {
+            let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+            s.call(&a, json!({"done":{"id":id,"text":"Done"}}))
+                .await
+                .ok();
+            assert!(view(&s, &id).await.claim.is_none());
+            let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+            json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
+        } else {
+            assert!(view(&s, &id).await.claim.is_none());
+            let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+            json!({"done":{"id":id,"text":"Done"}})
+        };
+        let before = view(&s, &id).await;
+        let reply = s.call(&window, op.clone()).await;
+        assert_eq!(reply.status, 409, "{op} {}", reply.body);
+        let now = &reply.body["detail"]["now"]["had"];
+        let held = before.claim.as_ref().unwrap();
+        assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
+        let call = if pass.is_some() { "check" } else { "done" };
+        op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
+        assert_eq!(s.call(&window, op.clone()).await.status, 409);
+        assert_eq!(view(&s, &id).await.claim, before.claim);
+        op[call]["had"] = now.clone();
+        s.call(&window, op).await.ok();
         assert!(view(&s, &id).await.claim.is_none());
-        let _: ClaimReply = ask(&s, &b, claim(&id)).await;
-        json!({"check":{"id":id,"pass":pass,"text":"Checked"}})
-    } else {
-        assert!(view(&s, &id).await.claim.is_none());
-        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
-        json!({"done":{"id":id,"text":"Done"}})
-    };
-    let before = view(&s, &id).await;
-    let reply = s.call(&window, op.clone()).await;
-    assert_eq!(reply.status, 409, "{op} {}", reply.body);
-    let now = &reply.body["detail"]["now"]["had"];
-    let held = before.claim.as_ref().unwrap();
-    assert_eq!(now, &json!({"crew":held.crew,"since":held.since}));
-    let call = if pass.is_some() { "check" } else { "done" };
-    op[call]["had"] = json!({"crew":held.crew,"since":held.since-1});
-    assert_eq!(s.call(&window, op.clone()).await.status, 409);
-    assert_eq!(view(&s, &id).await.claim, before.claim);
-    op[call]["had"] = now.clone();
-    s.call(&window, op).await.ok();
-    assert!(view(&s, &id).await.claim.is_none());
+    }
 }
 
 #[tokio::test]
@@ -2911,6 +2922,32 @@ async fn the_window_can_save_three_full_texts_in_one_draft() {
 }
 
 #[tokio::test]
+async fn a_repeat_after_emptying_tells_the_window_the_file_was_attached() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let id = s.issue("One").await;
+    let other = s.issue("Two").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"once"[..]).unwrap();
+    let number = Uuid::new_v4();
+    let op = json!({"attach": {"issue": id, "name": "one.txt", "sha": sha}});
+    s.repeat(&window, number, op.clone()).await.ok();
+    s.store
+        .trash(&owner_ctx(), TrashKind::Issue, &other)
+        .unwrap();
+    let item = s.store.trashed().unwrap().items.remove(0);
+    let shown = ShownInTrash {
+        kind: item.kind,
+        id: item.id,
+        event: item.event,
+    };
+    s.store.empty_trash(&owner_ctx(), &[shown]).unwrap();
+    let before = s.store.newest().unwrap();
+    let repeat = s.repeat(&window, number, op).await;
+    assert_eq!(repeat.body["detail"]["done"], true, "{}", repeat.body);
+    assert!(repeat.refused(400).contains("That was done already"));
+    assert_eq!(s.store.newest().unwrap().event, before.event);
+}
+
+#[tokio::test]
 async fn a_repeat_after_a_week_tells_the_window_the_comment_was_saved() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let id = s.issue("One").await;
@@ -2951,6 +2988,171 @@ async fn the_view_and_history_each_name_their_own_moment() {
         assert_eq!(history["newest"]["event"], history["ok"][0]["event"]);
     }
     writer.join().unwrap();
+}
+
+#[tokio::test]
+async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await;
+    let id = s.issue("One").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"original"[..]).unwrap();
+    s.store.attach(&owner_ctx(), &id, "note.txt", &sha).unwrap();
+    let live = s.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"corrupt!").unwrap();
+
+    // The owner hears that it is damaged and what happens next. That it can be had as it is
+    // isn't said, because no page has a button for that yet.
+    let first = s
+        .send(
+            request(Method::GET, &format!("/v1/blobs/{sha}"), Some(&window.key))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(first.status, 409, "{}", first.body);
+    assert_eq!(first.body["detail"]["damaged"], json!(true));
+    let message = first.body["message"].as_str().unwrap();
+    assert!(
+        message.contains("damaged")
+            && message.contains("next backup")
+            && message.contains("stays as it is")
+            && !message.contains("open or save")
+            && !message.contains("Tell the owner"),
+        "{message}"
+    );
+
+    // Owner can fetch the damaged file as it is.
+    let raw = s
+        .raw(
+            request(
+                Method::GET,
+                &format!("/v1/blobs/{sha}?as_it_is=1"),
+                Some(&window.key),
+            )
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await;
+    assert_eq!(raw.status().as_u16(), 200);
+    let got = axum::body::to_bytes(raw.into_body(), 1000).await.unwrap();
+    assert_eq!(&got[..], b"corrupt!");
+
+    // An agent gets the words without the file, even if it asks for as_it_is=1.
+    for query in ["", "?as_it_is=1"] {
+        let agent = s
+            .send(
+                request(
+                    Method::GET,
+                    &format!("/v1/blobs/{sha}{query}"),
+                    Some(&a.key),
+                )
+                .body(Body::empty())
+                .unwrap(),
+            )
+            .await;
+        let msg = agent.refused(400);
+        assert!(
+            msg.contains("damaged") && msg.contains("Tell the owner"),
+            "{msg}"
+        );
+    }
+
+    // Window SaveAs, OpenFile, and ShowInFinder refuse first with 409 + detail.damaged,
+    // and succeed once asked with as_it_is: true.
+    let (s, window, desk) = with_a_window(CopyKind::Test);
+    let id = s.issue("Two").await;
+    let (sha, _) = s.store.save_blob(&owner_ctx(), &b"original"[..]).unwrap();
+    s.store.attach(&owner_ctx(), &id, "note.txt", &sha).unwrap();
+    let live = s.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"corrupt!").unwrap();
+
+    for op in [
+        WindowOp::SaveAs {
+            id: 1,
+            version: None,
+            as_it_is: false,
+        },
+        WindowOp::OpenFile {
+            id: 1,
+            version: None,
+            as_it_is: false,
+        },
+        WindowOp::ShowInFinder {
+            id: 1,
+            version: None,
+            as_it_is: false,
+        },
+    ] {
+        let answer = s.call(&window, json!({ "window": op })).await;
+        assert_eq!(answer.status, 409, "{}", answer.body);
+        assert_eq!(answer.body["detail"]["damaged"], json!(true));
+        let msg = answer.body["message"].as_str().unwrap();
+        assert!(
+            msg.contains("damaged") && msg.contains("next backup") && msg.contains("as it is"),
+            "{msg}"
+        );
+    }
+
+    let folder = s.folder("saved");
+    desk.prepare(Answers {
+        folder: Some(folder.clone()),
+        ..Answers::default()
+    });
+    let saved = s
+        .call(
+            &window,
+            json!({ "window": WindowOp::SaveAs { id: 1, version: None, as_it_is: true } }),
+        )
+        .await
+        .ok();
+    assert_eq!(saved, json!(folder.join("note.txt")));
+    assert_eq!(fs::read(folder.join("note.txt")).unwrap(), b"corrupt!");
+
+    s.call(
+        &window,
+        json!({ "window": WindowOp::OpenFile { id: 1, version: None, as_it_is: true } }),
+    )
+    .await
+    .ok();
+    let AskedOfMac::OpenFile { path } = desk.asked().pop().unwrap() else {
+        panic!("expected OpenFile");
+    };
+    assert_eq!(fs::read(&path).unwrap(), b"corrupt!");
+
+    s.call(
+        &window,
+        json!({ "window": WindowOp::ShowInFinder { id: 1, version: None, as_it_is: true } }),
+    )
+    .await
+    .ok();
+    let AskedOfMac::ShowInFinder { path } = desk.asked().pop().unwrap() else {
+        panic!("expected ShowInFinder");
+    };
+    assert_eq!(fs::read(&path).unwrap(), b"corrupt!");
+
+    // Emptying the trash removes the untouched damaged copy in `copies/` and reports 0 changed.
+    s.store.trash(&owner_ctx(), TrashKind::File, "1").unwrap();
+    let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
+    let shown = trash
+        .items
+        .into_iter()
+        .map(|item| ShownInTrash {
+            kind: item.kind,
+            id: item.id,
+            event: item.event,
+        })
+        .collect();
+    let emptied: Emptied = ask(
+        &s,
+        &window,
+        Op::Owner(OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(
+            shown,
+        ))),
+    )
+    .await;
+    assert!(emptied.finished);
+    assert_eq!(emptied.changed_copies, 0);
+    assert!(!path.exists());
 }
 
 #[tokio::test]

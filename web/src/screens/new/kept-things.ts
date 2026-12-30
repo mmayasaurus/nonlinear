@@ -61,7 +61,7 @@ export interface Said {
   isGone?: true
 }
 
-type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
+type Known = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew' | 'retired'>
 
 /** Names of drafts that are no fields, and what stands before "TST-14". The third part says
     whether the issue page has a place to show the words (its own field, or "You were writing"
@@ -130,6 +130,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   const words = first?.text.trim() ?? ''
   if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
+  if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
   if (about === 'welcome') {
     const start = ofStart[name]
     const canGo = start !== undefined && (welcome === undefined || welcome === start.step)
