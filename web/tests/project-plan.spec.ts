@@ -152,7 +152,10 @@ test('quick presses on two different numbers open both, even when counted as a d
   expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now'])
 
   await press(page)
-  await pointAt(page, graph(page))
+  // Far up on the left: a note lies over its middle by now.
+  const plot = await graph(page).boundingBox()
+  if (!plot) throw new Error('There is no graph.')
+  await page.mouse.move(plot.x + plot.width / 4, plot.y + plot.height / 4)
   await press(page, 2)
   expect((await called(page)).at(-1)).toMatch(/^onShow project 1 /)
 })
