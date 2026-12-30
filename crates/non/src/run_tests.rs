@@ -79,6 +79,7 @@ fn the_model_that_the_command_asks_for_is_known() {
         "claude --effort=high --model=sonnet --model=opus",
         "codex exec -m opus -c model_reasoning_effort=\"high\" -c a=b",
         "codex --config model=opus --config model_reasoning_effort=high",
+        "codex -c model='opus' -c model_reasoning_effort='high'",
         "agy --model opus --effort high",
     ] {
         assert_eq!(says(command), both("opus", "high"), "{command}");
@@ -86,7 +87,9 @@ fn the_model_that_the_command_asks_for_is_known() {
     for command in [
         "claude -p -- --model opus",
         "claude --model",
+        "claude --model= --effort=",
         "codex -c model",
+        "codex -c model=''",
         "sh --model opus",
     ] {
         assert_eq!(says(command), (None, None), "{command}");

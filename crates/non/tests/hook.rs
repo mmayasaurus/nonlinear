@@ -528,6 +528,42 @@ fn hears_hooks(home: &Path) -> Fake {
     })
 }
 
+/// `non` can be newer than the app that is still open. Such a server refuses the whole call for a
+/// word that it doesn't know, in the words of one from 2026-12-30. The agent signs on all the same.
+#[test]
+fn a_server_that_doesnt_know_about_models_still_hears_the_hook() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let home = dir.path().join("home");
+    fs::write(home.join("read.key"), "key").unwrap();
+    let fake = Fake::on(&home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            return Answer::ok(Value::Null);
+        }
+        if seen.json().get("with").is_some() {
+            let why = "unknown field `with`, expected one of `request_id`, `place`, `is_read`, \
+                       `op` at line 1 column 196";
+            return Answer::Json(
+                400,
+                json!({ "stand_down": null, "message": "Nonlinear can't read that call.",
+                        "detail": { "why": why }, "notice": null }),
+            );
+        }
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let mut start = claude("run-1").starts(&dir.path().join("work"), "startup");
+    start["model"] = json!("a-model");
+    let said = run(command, Some(start.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    let text = context(serde_json::from_str(&said.out).ok());
+    assert!(text.contains("on shift there"), "{text}");
+    // Once with it, and once without.
+    let asked: Vec<Value> = fake.asked().iter().map(|seen| seen.json()).collect();
+    let with: Vec<_> = asked[1..].iter().map(|call| &call["with"]).collect();
+    assert_eq!(with, [&json!({ "model": "a-model" }), &Value::Null]);
+    assert_eq!(asked[1]["op"], asked[2]["op"]);
+}
+
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
     in_time(LONGEST, what, || {
@@ -1256,12 +1292,19 @@ fn a_hook_says_with_which_model_its_program_works() {
     event["model"] = json!("another-model");
     event["effort"] = json!(null);
     hook(&a, session, &event);
+    // An effort can stand there as just the word.
+    event["effort"] = json!("low");
+    hook(&a, session, &event);
     // What can be no name of a model isn't one, and no word of it is kept.
     event["model"] = json!("What the owner has said");
     hook(&a, session, &event);
     assert_eq!(
         noted(session),
-        [row("a-model", Some("high")), row("another-model", None)]
+        [
+            row("a-model", Some("high")),
+            row("another-model", None),
+            row("another-model", Some("low"))
+        ]
     );
 }
 

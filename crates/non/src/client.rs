@@ -86,6 +86,18 @@ impl ClientError {
         }
     }
 
+    /// Whether the server couldn't read the call because of a field that it doesn't know.
+    fn is_a_field_too_much(&self) -> bool {
+        match self {
+            ClientError::Refused(body) => {
+                let why = body.detail["why"].as_str();
+                why.is_some_and(|why| why.contains("unknown field"))
+            }
+            ClientError::Later(why) => why.is_a_field_too_much(),
+            _ => false,
+        }
+    }
+
     /// Whether what was asked for may have been done.
     pub(crate) fn is_unsure(&self) -> bool {
         matches!(
@@ -161,6 +173,8 @@ pub(crate) struct Client {
     pub(crate) folder: Option<FolderId>,
     /// With which model the run works that the next call speaks of, if it is said.
     pub(crate) with: Option<RunsWith>,
+    /// The server is older than `with` and refuses a call that has it.
+    pub(crate) knows_no_with: bool,
     open: Option<Open>,
 }
 
@@ -228,6 +242,7 @@ impl Client {
             run_key: None,
             folder: None,
             with: None,
+            knows_no_with: false,
             open: None,
         }
     }
@@ -347,8 +362,10 @@ impl Client {
         let starting = matches!(op, Op::RunsOn | Op::SignOn { wrapped: true, .. });
         let mut can_retry = starting;
         let mut lost = false;
-        let with = self.with.take();
-        let call = written(place, op, is_read && !self.may_discard, with)?;
+        let is_read = is_read && !self.may_discard;
+        let with = self.with.take().filter(|_| !self.knows_no_with);
+        let mut without = with.is_some().then(|| op.clone());
+        let mut call = written(place, op, is_read, with)?;
         loop {
             let mut rejected = false;
             let mut result = self.again(wait, |agent, open, patience| {
@@ -372,6 +389,14 @@ impl Client {
                 result = result.map_err(ClientError::after_a_loss);
             }
             lost = result.as_ref().is_err_and(ClientError::is_unsure);
+            // Nothing was done then, and what matters is the call itself.
+            if result.as_ref().is_err_and(ClientError::is_a_field_too_much)
+                && let Some(op) = without.take()
+            {
+                self.knows_no_with = true;
+                call = written(place, op, is_read, None)?;
+                continue;
+            }
             let after = |error: ClientError| if lost { error.after_a_loss() } else { error };
             if !rejected || (!can_retry && self.crew.is_none()) {
                 // Even a reply from the old server can arrive after a restore.

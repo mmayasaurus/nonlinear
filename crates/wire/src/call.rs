@@ -65,11 +65,12 @@ pub struct RunsWith {
 }
 
 impl RunsWith {
-    /// Nothing if neither is said.
+    /// Nothing if neither is said. An empty word says nothing.
     pub fn said(model: Option<&str>, effort: Option<&str>) -> Option<RunsWith> {
+        let said = |word: Option<&str>| word.filter(|word| !word.is_empty()).map(str::to_owned);
         let with = RunsWith {
-            model: model.map(str::to_owned),
-            effort: effort.map(str::to_owned),
+            model: said(model),
+            effort: said(effort),
         };
         (with != RunsWith::default()).then_some(with)
     }

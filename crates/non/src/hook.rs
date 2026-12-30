@@ -120,6 +120,7 @@ struct Event {
     /// Claude Code and Codex say both of these in most of their events, but Codex says no
     /// effort (code.claude.com/docs/en/hooks and learn.chatgpt.com/docs/hooks, 2026-12-30).
     model: Value,
+    /// `{ "level": "high" }`, or just the word.
     effort: Value,
     /// Only if it is about a helper that the agent started in its own program.
     agent_id: Value,
@@ -196,7 +197,8 @@ impl Event {
         if self.agent_id.is_string() {
             return None;
         }
-        RunsWith::said(self.model.as_str(), self.effort["level"].as_str())
+        let effort = (self.effort.as_str()).or_else(|| self.effort["level"].as_str());
+        RunsWith::said(self.model.as_str(), effort)
     }
 
     fn waits(&self) -> bool {

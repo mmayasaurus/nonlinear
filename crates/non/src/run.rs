@@ -584,6 +584,9 @@ fn sign_on(
         if let Some(key) = back.signed_key() {
             follow.key = Some(key);
         }
+        if back.knows_no_with {
+            follow.with = None;
+        }
         match answer {
             Ok(_) => return Ok(()),
             Err(ClientError::Refused(body))
@@ -761,7 +764,7 @@ fn asked_for(program: &str, words: &[String]) -> Option<RunsWith> {
             (AiProgram::Claude | AiProgram::Antigravity, "--effort") => effort = value(),
             (AiProgram::Codex, "-c" | "--config") => {
                 let (key, value) = value().and_then(|one| one.split_once('=')).unzip();
-                let value = value.map(|value| value.trim().trim_matches('"'));
+                let value = value.map(|value| value.trim().trim_matches(['"', '\'']));
                 match key.map(str::trim) {
                     Some("model") => model = value,
                     Some("model_reasoning_effort") => effort = value,
