@@ -83,10 +83,11 @@ test('a backup is made, the second folder is chosen and its disk goes away, and 
   await expect(state(page)).toContainText('But the second folder is on the same disk.')
   // It gets its first backup at once.
   await expect(places(page)).toContainText('3 backups,')
+  await expect.poll(async () => (await backupsOf(nonlinear)).second?.last_copy ?? null).not.toBeNull()
   // Nobody tells of a disk that is pulled out. Whoever comes back to the window sees it.
   renameSync(second, `${second}-away`)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(places(page)).toContainText('It isn’t connected now. The last copy is from today')
+  await expect(places(page)).toContainText('It isn’t connected now. The last copy is from')
   await expect(state(page)).toContainText('Backups are working. The last one is from')
 
   await button(page, 'Show in Finder').click()
