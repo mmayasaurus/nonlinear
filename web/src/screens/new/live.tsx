@@ -1,4 +1,4 @@
-import { useCallback, useEffectEvent, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -10,7 +10,9 @@ import { useIsBuilt } from '../shell/around.ts'
 import { keepInEntry, readEntry, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
-import { isEmpty, type DraftLine } from './draft.ts'
+import { useTemplates } from '../templates/live.tsx'
+import type { IssueTemplate } from '../../wire/IssueTemplate.ts'
+import { isEmpty, withTemplate, type DraftLine } from './draft.ts'
 import { newIssuesOf, type NewIssues, type ParentPlace } from './filing.ts'
 import { aboutNew, draftIn, idOfNew, textsIn } from './kept.ts'
 import { isIssue, isLeftOut, keptThings } from './kept-things.ts'
@@ -44,6 +46,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const isBuilt = useIsBuilt()
 
   /** From the page of an issue: what is written belongs to it. */
+  const [template] = useWords('template')
   const [parent, setParent] = useWords('parent')
   const parentNow = useCalledNow(parent)
   const parentRow = useRow(parentNow)
@@ -94,6 +97,21 @@ export function LiveNewIssue({ close }: ScreenProps) {
   const draft = draftIn(id, textsIn(drafts), now.begins, lines.id === id ? lines.its : [])
   // By these names the keyboard stays in its line while the texts come and go.
   if (lines.id !== id || lines.its !== draft.doneMeans) setLines({ id, its: draft.doneMeans })
+
+  const templates = useTemplates(draft.team).answer
+  const applied = useRef<ReturnType<typeof withTemplate>>(undefined)
+  const apply = (one: IssueTemplate) => {
+    const next = withTemplate(draft, one, basics, applied.current)
+    applied.current = next
+    setLines({ id, its: next.after.doneMeans })
+    its.change(next.after, draft)
+  }
+  const start = useEffectEvent(() => {
+    if (its.now().open !== id || draft.template !== undefined || creating === id || draft.list || !isEmpty(draft)) return
+    const first = templates?.find(({ shape }) => shape.default_for === 'owner' || shape.default_for === 'both')
+    if (first && !Object.keys(drafts).length) apply(first)
+  })
+  useLayoutEffect(() => { start() }, [id, templates, draft.team])
 
   const { found, isFor } = useAlike(draft.team, draft.title.trim(), draft.parent)
   const all = useAllDrafts()
@@ -153,6 +171,9 @@ export function LiveNewIssue({ close }: ScreenProps) {
     <NewIssue
       isOpen={isOpen}
       onClose={shut}
+      beginWithTemplate={template === 'choose'}
+      templates={templates}
+      onTemplate={apply}
       draft={draft}
       onChange={(next, had) => {
         setLines({ id: next.id, its: next.doneMeans })

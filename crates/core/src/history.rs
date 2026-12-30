@@ -636,6 +636,23 @@ fn words(
             .zip(text("kind"))
             .map(|(n, k)| format!("Kept {n} of {k}")),
         "link.add" => return link(conn, number("link")),
+        "issue.snooze" if !side.is_null() => Some(text("until").map_or_else(
+            || "Until the next update".into(),
+            |day| format!("Until {day}"),
+        )),
+        "template.save" => return its(text("name"), Text::Own),
+        "team.triage" => side.get("rule").map(|rule| {
+            let intake = if rule["agents_wait"] == true {
+                "Agent findings wait"
+            } else {
+                "Agent findings skip Triage"
+            };
+            let who = rule["sorted_by"].as_i64().map_or_else(
+                || "only you".into(),
+                |id| format!("you and crew member {id}"),
+            );
+            format!("{intake} · {who}")
+        }),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
@@ -707,7 +724,7 @@ fn words(
             return Ok(asked(ask.transpose()?.flatten()));
         }
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
-        "ask.told" | "claim.told" | "crew.key" => crew()?,
+        "triage.told" | "ask.told" | "claim.told" | "crew.key" => crew()?,
         "brain.add" => fact(conn, event, number("brain"))?,
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))

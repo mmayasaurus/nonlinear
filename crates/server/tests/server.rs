@@ -601,6 +601,24 @@ fn owner_ops() -> Vec<OwnerOp> {
             event: 1,
             shared_projects: vec![],
         }])),
+        OwnerOp::SaveTemplate {
+            from: None,
+            to: nonlinear_wire::IssueTemplate {
+                name: "Bug".into(),
+                ..Default::default()
+            },
+        },
+        OwnerOp::TriageRule {
+            team: "TST".into(),
+            from: nonlinear_wire::TriageRule {
+                agents_wait: true,
+                sorted_by: None,
+            },
+            to: nonlinear_wire::TriageRule {
+                agents_wait: false,
+                sorted_by: None,
+            },
+        },
         OwnerOp::CallOwner {
             name: Some("Skipper".into()),
             from: Some(None),
@@ -611,6 +629,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             seen: None,
         },
         OwnerOp::FileIssue {
+            template: None,
             issue: NewIssue {
                 team: Some("TST".into()),
                 title: "For the window".into(),
@@ -672,6 +691,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        triage: Vec::new(),
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
@@ -723,6 +743,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 limit: 5,
             },
             true,
+        ),
+        (Op::Templates { team: None }, true),
+        (Op::Triage { team: None }, true),
+        (
+            Op::Judge {
+                ids: vec![id()],
+                verdict: nonlinear_wire::TriageAnswer::Take { to: "To do".into() },
+            },
+            false,
         ),
         (Op::List(ListFilter::default()), true),
         (Op::Areas { team: None }, true),
@@ -807,6 +836,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Stuck {
                 id: id(),
                 why: Some(text()),
+            },
+            false,
+        ),
+        (
+            Op::Submit {
+                template: None,
+                issue: issue.clone(),
+                anyway: true,
+                blocked_by: Vec::new(),
             },
             false,
         ),
@@ -1056,7 +1094,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
         let answer = s.call(&a, serde_json::to_value(&op).unwrap()).await;
         let expected = match op {
             // Nothing to offer before the agent is on shift.
-            Op::Next { .. } => 400,
+            Op::Next { .. } | Op::Judge { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
             // and it has let go of the issue by saying that it's done.
             Op::Attach { .. } => 404,
@@ -1093,7 +1131,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
-            Op::Next { .. } | Op::Check { .. } => 400,
+            Op::Next { .. } | Op::Check { .. } | Op::Judge { .. } => 400,
             Op::Attach { .. } => 404,
             _ => 200,
         };

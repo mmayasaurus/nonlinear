@@ -36,8 +36,8 @@ Read on 2026-12-26 and again on 2026-12-29 in Linear's public documentation (`li
 
 ### How it works, and what was chosen
 
-1. **What an agent files.** Three cases. A part of the issue that it has (a sub-issue) goes on as today. Anything else that it files on its own waits in Triage, if the team has Triage on. What comes from outside always waits, as stage 3 says. The agent is told so and works on; nobody waits for the yes.
-2. **Triage** has five answers: take it (to To do or Backlog), decline it with a reason, it is a duplicate, put it away until a day, ask back. A team can say what an issue needs before it goes to To do: an estimate, a priority, a project, a line of "Done means". Only taking it asks for that; nobody has to estimate what they decline.
+1. **What an agent files.** Triage starts off. When it is on, outside reports wait. So do findings by agents unless the team turns that off. A sub-issue of work the filing agent currently holds on this team can go straight to work. The agent is told so and works on; nobody waits for the yes.
+2. **Triage** has five answers: take it (to To do or Backlog), decline it with a reason, it is a duplicate, put it away until a day, ask back. Still planned are requirements for going to To do, such as an estimate, a priority, a project, a line of "Done means". Only taking it asks for that; nobody has to estimate what they decline.
 3. **What happens to a new issue in Triage by itself** is a line on the one page "Automations", and has no page of its own. This stage makes the page with its first kind of line ("when it comes into Triage"), and issues that come back; 9b adds all others. The lines read from top to bottom. Conditions are those of a filter; what they do is a list of changes. If two rules want to set the same field, the upper one wins, and the page says so. A rule that moves an issue to another team hands it to that team's rules, three times at first.
 4. **Suggestions in Triage cost nothing.** Nonlinear looks for issues with similar words, as it does for duplicates since 1a, and counts: "4 of the 5 most similar ones have the label Payments". No AI is asked. An agent that is on shift can add a suggestion of its own, and it is marked as one.
 5. **The graph.** For each week: how much belonged to the project, how much had begun, how much was done. "If it goes on like this" is a sentence with two dates, worked out from the quickest and the slowest two weeks of the last eight, and it says beside them when the project is due. Weeks in which the project was paused don't count. If more is added than finished, it says that instead of a date.
@@ -80,7 +80,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 
 | Setting | Choices | What can go wrong | Where, and which task |
 |---|---|---|---|
-| What agents file on their own waits in Triage | **No** / Yes, for each team | | Team, General. Task 5 |
+| What agents file on their own waits in Triage | **Yes** / No, once the team turns Triage on | | Team, General. Task 5 |
 | May sort Triage | **Only me** / one agent, for what others filed | "It can take something in that you would have declined." | Team, General, in sight. Task 5 |
 | Estimates | **Off** / Any number / one of four scales, also with two more steps and with 0. "Split it first" above: **Never** / a number | | Team, General. Task 2 |
 | Agents go on in a paused project | **Only who is at it already** / Yes | | Team, General, folded. Task 8 |
@@ -107,7 +107,7 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 
 | | Recommendation | If you say nothing |
 |---|---|---|
-| 1. **Does what agents file on their own wait for your yes?** | Yes, for each team that has more than one agent. Parts of an issue that an agent has don't wait | Off, as today. The first page of Triage offers it |
+| 1. **Does what agents file on their own wait for your yes?** | Yes, for each team that has more than one agent. Parts of an issue that an agent has don't wait | Triage starts off. Turning it on in team settings includes agent findings by default |
 | 2. **May one agent sort Triage for you?** It could take and decline what others filed, never its own and never what came from outside | Yes, once you have looked at its suggestions for two weeks. You see each decision, and one press takes it back | Nobody but you |
 | 3. **May an agent publish an update?** | Not at first. It drafts, you press "Publish". The table "What agents may change" gives that right away | Drafts only |
 | 4. **Does a paused project stop its agents?** | No new work begins there; who is at it finishes. Today a pause changes nothing for agents | As recommended |
@@ -142,13 +142,13 @@ Those of 1b and stage 4, and:
 
 ## File Structure
 ```
-crates/wire/src/      plan.rs (Estimates, Triage, Milestone, Update, Facts, Repeat, Vote, Cycle, Initiative)  template.rs  rule.rs
-crates/core/src/      estimates.rs templates.rs template_fill.rs rules.rs rule_effects.rs triage.rs suggest.rs
+crates/wire/src/      plan.rs (Estimates, Milestone, Update, Facts, Repeat, Vote, Cycle, Initiative)  triage.rs  template.rs  rule.rs
+crates/core/src/      estimates.rs templates.rs rules.rs rule_effects.rs triage.rs suggest.rs
                       milestones.rs project_links.rs past.rs pace.rs facts.rs updates.rs
                       days.rs come_back.rs votes.rs cycles.rs initiatives.rs calendar_file.rs from_linear.rs
 crates/core/src/migrations/  NNNN_work_held.sql NNNN_templates.sql NNNN_rules.sql NNNN_triage.sql NNNN_milestones.sql
                              NNNN_updates.sql NNNN_come_back.sql NNNN_votes.sql NNNN_cycles.sql NNNN_initiatives.sql
-crates/non/src/       plan.rs (template, triage, suggest, update, vote; one line each in the list of commands)
+crates/non/src/       args.rs and commands.rs (templates, triage)  plan.rs (suggest, update, vote)
 web/src/screens/      triage/ templates/ automations/ project/{milestones,graph,updates}/ votes/ cycles/ initiatives/
 web/src/parts/        graph.tsx (lines over weeks, with its table)
 docs/notes/stage-9a-results.md
@@ -157,7 +157,8 @@ docs/notes/stage-9a-results.md
 ## What can run side by side
 ```
 1 read, draw ─────────────┐ (each screen waits for its own drawing only)
-2 estimates, held projects ─ 3 templates ─ 4 rules ─ 5 Triage ─ 6 suggestions ─┐      ──▶ 7 web: Triage
+3 issue templates and 5 Triage independently ─────────────────────────────────┐      ──▶ 7 web: templates, Triage
+2 estimates, held projects · 4 rules · 6 suggestions (after 5)                 │      ──▶ 7 web: remaining work
 8 milestones, links ─ 9 back in time ─ 10 updates                              ├      ──▶ 11 web: the project page
 12 what comes back (after 4) ─ 13 votes                                        │      ──▶ 14 web: that, and votes
 15 cycles (after 9 and 12) ─ 16 initiatives (after 10)                         ┘      ──▶ 17 web: cycles, initiatives
@@ -168,7 +169,7 @@ docs/notes/stage-9a-results.md
 
 **Who builds what:** two *core builders* (2 to 6; 8 to 10, 12, 13, 15, 16), one *view builder* (7, 11, 14, 17). With the other stages never more than four at once.
 
-**What doesn't wait for the end of stage 4:** Tasks 2, 3, 8 and 9. Task 4, and Task 12 after it, need `fits` from its Task 5. The timeline of Task 11 needs its Task 12.
+**What doesn't wait for the end of stage 4:** Tasks 2, 3, 5, 8 and 9. Task 4, and Task 12 after it, need `fits` from its Task 5. The timeline of Task 11 needs its Task 12.
 
 | Shared place | Who else touches it | How |
 |---|---|---|
@@ -219,26 +220,20 @@ beginning_a_draft_offers_its_issues_at_once()
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds templates for pages, as a fourth kind.*
 
-**Files:** Create: `crates/core/src/{templates,template_fill}.rs`, `crates/wire/src/template.rs`, `crates/non/src/plan.rs`, `NNNN_templates.sql`. Modify: `issues.rs`, `trash.rs`, `crates/non/src/{args,mcp}.rs`. Test: `crates/core/tests/templates.rs`, `crates/non/tests/templates.rs`. **Waits for:** Task 2
+**Issue templates (#0).** `crates/core/src/templates.rs`, `crates/wire/src/template.rs` and the templates table file implement issue templates independently of estimates. `IssueTemplate` has a name, an optional team prefix and an `IssueShape` with title, description, type, priority, labels, project, owner, Done means and a default for the owner, agents, both or neither. Team defaults take precedence over shared ones. Changes and trash use the ordinary undo history.
 
-**Interfaces. Produces:**
+`OwnerOp::SaveTemplate { from, to }` checks the previous value. `Op::Templates { team }` lists templates. `Op::Submit` takes an optional name and returns a filing receipt. Use `non templates --team TST` and `non create --team TST --template "Bug"`. The window fills the draft before filing. The core fills an agent's issue before checking for duplicates. Outside reports cannot choose a template. The filing and preservation checks are in `crates/core/tests/issues.rs`.
+
+**Still planned.** Forms, project templates, parts, estimates, custom fields and relative due dates extend these calls later. The following sketches and examples apply to those extensions.
 ```rust
-pub enum TemplateKind { Issue, Form, Project }       pub enum DefaultFor { Nobody, Owner, Agents, Both }
-pub struct IssueShape { pub title: String, pub description: String, pub kind: Option<String>, pub priority: u8, pub labels: Vec<String>, pub project: Option<i64>,
-  pub estimate: Option<f64>, pub proof_level: Option<String>, pub done_means: Vec<String>, pub parts: Vec<IssueShape>, pub fields: Vec<(String, String)>,
-  pub owner: Option<String>, pub status: Option<String>, pub due_in: Option<u16> }            // days after it is made
 pub struct FormAsk { pub name: String, pub kind: AskKind, pub needed: bool, pub help: String, pub fills: Fills }    // Text, LongText, OneOf, SomeOf, Date, OnlyText
 pub enum Fills { Text, Title, Priority, DueOn, Type, LabelOf(String) }       // where the answer goes: into the text, or into that field. LabelOf: one of a group
 pub struct ProjectShape { pub name: String, pub goal: String, pub rules: Vec<String>, pub milestones: Vec<(String, Option<u32>)>, pub issues: Vec<(IssueShape, Option<usize>)> }  // days after the start; which milestone. `rules`: each is saved as a line for that project in `house_rules` (6c, Task 29); as long as 6c's Task 34 isn't built, they go into "How to work here", one below the other
-// templates(id, team_id NULL, kind, name, note, body, position, default_for, trashed_at)      issues.template_id
-OwnerOp::{SaveTemplate, ProjectFromTemplate { template, name, starts_on }};  Op::Templates { team };  NewIssue.{template: Option<String>, answers: Vec<(String, String)>, unknown: Vec<String>}
-What::Template(i64);  TrashKind::Template
+OwnerOp::ProjectFromTemplate { template, name, starts_on }
 ```
-Commands: `non templates`, `non create --template "Bug" --fill "Steps=…"`, `non create … --unknown "Steps"`.
-- [ ] **Step 1: Write the failing tests:**
+Planned form options include `--fill "Steps=…"` and `--unknown "Steps"`.
+- [ ] **Step 1: Check the remaining cases as each feature lands.**
 ```rust
-a_template_fills_what_wasnt_said()                         // what the caller says wins; both lists of "Done means" are joined
-an_agent_without_a_template_gets_the_agents_default()      // and the reply names it
 a_form_names_every_answer_that_is_missing()                // exit 1, all at once, with the line to type
 an_agent_that_cant_know_says_so()                          // --unknown: "Not known" stands in the text, and the issue goes to Triage where the team has it
 parts_come_with_it_and_wear_the_right_parent();  a_project_brings_its_steps_and_days()     // "10 days after the start"
@@ -249,7 +244,7 @@ a_template_lifts_nothing_past_triage()                     // its status and its
 changing_a_template_changes_no_issue();  the_issue_keeps_which_one_it_was();  an_outside_text_cant_choose_a_template()
 a_placeholder_that_nobody_filled_is_marked()               // `[what you see]` shows gray and as "still to fill in" in the brief
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 14 passed. Duplicates are looked for with the title as it was filled in. A template names no milestone of a project: milestones end, and templates stay. **Commit.** `git commit -m "core, non: add templates and forms for issues and projects"`
+- [ ] **Step 2: Implement the remaining forms and project templates.** A template names no milestone of a project: milestones end, and templates stay. **Commit.** `git commit -m "core, non: add templates and forms for issues and projects"`
 
 ### Task 4: Core: automations, the store and the first kind
 **Files:** Create: `crates/core/src/{rules,rule_effects}.rs`, `crates/wire/src/rule.rs`, `NNNN_rules.sql`. Modify: `store.rs`, `events.rs`, `edit.rs`, `access.rs`, `history.rs`, `undo.rs`. Test: `crates/core/tests/rules.rs`. **Waits for:** Task 3, and stage 4's Task 5 (`fits`)
@@ -285,34 +280,13 @@ a_rule_whose_project_is_in_the_trash_sleeps_and_says_so();  the_same_request_twi
 - [ ] **Step 3: Commit.** `git commit -m "core: let the owner's rules follow a change, inside the same change"`
 
 ### Task 5: Core and `non`: Triage
-**Files:** Create: `crates/core/src/triage.rs`, `NNNN_triage.sql`. Modify: `teams.rs` (`starting_status`, which is always "To do" today), `issues.rs`, `claims.rs`, `next.rs`, `inbox.rs`, `relations.rs`, `team_settings.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/triage.rs`, `crates/non/tests/triage.rs`. **Waits for:** Task 4, and stage 4's Task 3 (snooze)
+**Implemented in #0.** `crates/core/src/triage.rs`, `crates/wire/src/triage.rs`, the Triage table file, and the existing filing, status, claims, Inbox and undo paths. This works independently of automations and suggestions. Showing a Triage status turns intake on. Hiding it leaves the queue intact. Team moves are owner actions. A claim on a waiting issue stands down even with `--anyway`.
 
-**Interfaces. Produces:**
-```rust
-pub struct TriageSettings { pub on: bool, pub asked: bool, pub agents_wait: bool, pub needs: Vec<Need>, pub sorted_by: Option<String> }   // Need: Priority, Estimate, Project, DoneMeans, Type. Asked only by `Take` to To do; 9b's Task 3 makes this its gate before To do
-pub enum Verdict { Take { to: String }, Decline { why: String }, Duplicate { of: String }, AskBack { question: String } }   // AskBack: a comment, and put away until somebody writes; `asked` is the team's: its question "Should what agents find wait here?" was answered, also with "Leave it as it is"
-Op::{Triage { team: Option<String> }, Judge { ids: Vec<String>, verdict: Verdict }}
-// teams.triage TEXT;   issues.triaged_at, issues.triaged_by;   each line of Op::Triage also says where it was found and until when it is put away
-```
-Commands: `non triage`, `non triage take TST-41 --to "To do"`, `… decline TST-41 "why"`, `… duplicate TST-41 TST-12`: only for the crew member who sorts it.
-- [ ] **Step 1: Write the failing tests:**
-```rust
-what_an_agent_finds_waits_and_it_works_on()                // exit 0: "TST-41 is in Triage. Somebody looks at it before work begins."
-a_part_of_an_issue_it_has_doesnt_wait()                    // of one that it doesn't have: waits
-nobody_lets_their_own_finding_through()                    // not as the one who sorts, not after a rename, not by giving it a parent, a milestone or a cycle, not by a template, not by a branch or a pull request that names it
-a_claim_on_one_in_triage_stands_down()                     // exit 2; --anyway works only for one that isn't from outside, and is logged
-only_taking_it_to_to_do_asks_for_what_is_missing()         // each Need by itself and all at once; never to Backlog, to decline it, as a duplicate or to put it away
-declining_says_why_to_who_filed_it()                       // Canceled, a comment, one line at that agent's next action; the same finding again names the old answer
-a_duplicate_hands_over_its_files_and_comments_by_link()    // the comments stay where they are; both sides show the link, and the brief of the older one names what lies at the other
-one_put_away_comes_back_at_the_day_or_when_something_happens()   // stage 4's reasons to wake: a comment, an answer, a file, a pull request
-one_whose_work_is_merged_already_says_so()                 // it stays in Triage; taking it leads to Needs a check and not to To do
-moving_it_to_another_team_is_no_way_round()                // an agent's move lands in that team's Triage; what is closed stays closed
-asking_back_is_a_comment_and_the_answer_brings_it_back()     // in one change, taken back in one
-several_are_answered_in_one_go_and_taken_back_together()
-only_who_was_chosen_sorts_and_never_outside_text();  turning_triage_off_moves_nothing_by_itself()   // it asks where the 7 that wait should go
-an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()                            // "12 new in Triage, the oldest since Tuesday"
-```
-- [ ] **Step 2: Run, implement, run.** Expected: 16 passed. `duplicates.rs` also looks at what was declined, so that the same finding isn't filed five times. **Commit.** `git commit -m "core, non: let what agents find wait for a yes"`
+- `Op::Triage { team }` returns team rules and waiting issues with their source and snooze. `OwnerOp::TriageRule { team, from, to }` checks the rule being replaced. By default only the owner reviews. A designated reviewer cannot decide outside reports or their own findings.
+- `Op::Judge { ids, verdict }` handles `TriageAnswer` in one undoable step. `non triage` lists the queue. Use `take`, `decline`, `duplicate`, `snooze` or `ask` on one issue. A merged pull request leads to Needs a check on acceptance. A reason or question is a comment the filing agent hears about on its next step.
+- `triage::put_away(tx, issue, from, to)` and `snoozed` use the owner's row in `snoozed`. The optional day is local. Activity after the saved event wakes the issue. Asking back waits for activity. Reuse this for snoozing outside Triage.
+- Urgent arrivals get their own Inbox entry. Other unread arrivals are grouped by day. The checks in `crates/core/tests/{issues,claims,changes,undo}.rs` cover routing, access, notices and undo.
+- [ ] Later work includes required fields before To do, matching a repeated finding to a decline, and suggesting a destination for waiting issues when Triage is turned off.
 
 ### Task 6: Core and `non`: suggestions, counted from similar issues
 **Files:** Create: `crates/core/src/suggest.rs`. Modify: `NNNN_triage.sql` (if Task 5 isn't merged yet, else a file of its own), `duplicates.rs`, `crates/non/src/plan.rs`. Test: `crates/core/tests/suggest.rs`. **Waits for:** Task 5
@@ -324,8 +298,9 @@ an_urgent_one_is_in_the_inbox_at_once();  all_others_are_one_line_a_day()       
 - [ ] **Step 2: Implement, run, commit.** Expected: 9 passed. The words of issues are compared with the full-text search of 1a, and `duplicates.rs` lends its ranking. `git commit -m "core, non: suggest label, project and owner from similar issues"`
 
 ### Task 7: Web: Triage, templates, the page "Automations", estimates
-**Files:** Create: `web/src/screens/{triage,templates,automations}/`. Modify: `screens/{shell,issue,team,new,inbox}/`, `crates/core/src/inbox.rs`, `keys.ts`. Test: `web/tests/{triage,templates,automations}.spec.ts`. **Waits for:** Tasks 1 (first group), 2 to 6
-- [ ] **Step 1: Write the failing browser tests:** Triage has one line in the sidebar under "All issues", with the number that waits, and only if a team has it on; with several such teams the page has a part for each; `1` takes, `2` declines and asks why, `3` finds the duplicate, `H` puts away, "Ask back…" has no key, and the next issue is open at once; fifty are answered with the keyboard alone; what is missing is asked for right there, not in a window; what came from outside has its bar and can't be taken in one go with others; a suggestion shows its count and opens the similar issues; **every suggestion, whoever made it, has one look and three answers: "Take it", "Change it", which opens it filled in, and "Leave it"** (`web/src/parts/Suggested.tsx`, one part for issues, pages and rules: 9i's Tasks 9 and 22 and 6d's Task 54 use it, and whichever comes first makes it, with its line in the Inbox and the filter "Suggested"); it stays at its issue, and one by an agent also gives a line in the Inbox (`InboxKind::Suggested`), where the filter "Suggested" lists all kinds together; an answer at either place ends it at the other; beside each similar one stands "It has to do with this"; "Look for suggestions" is in the menu of every open issue; the page "Automations" has one line for each thing that happens by itself, each as one sentence, with "For: this team" or "For: all teams" at its top and nothing for Triage anywhere else; one is made from a filter that is on the screen ("Do this by itself…"); two that want the same field are named before saving; "This would have changed 14 of the last 100" stands under one before it is switched on; one that was switched off says why and what to do; `⌥C` begins with a template; another template takes away only what the first one brought; a form says which answers are needed and keeps what was typed; whoever makes a form says for each answer where it goes; `⇧E` gives an issue its estimate; estimates show as the team writes them, and in a list as "31 points, 6 without".
+**Implemented in #0.** The approved screens in `web/src/screens/{triage,templates}/` use live data. Team settings, the sidebar, commands, New issue, the issue menu, the Inbox, history, trash and the guide use the same paths as other work. The keyboard and undo browser case is in `web/tests/real-teams.spec.ts`. Draft tests cover changing templates without losing edits. This part needs neither estimates nor rules.
+
+- [ ] **Remaining work and browser checks.** The following describes the full stage, including forms, suggestions, automations and estimates. Triage appears in the sidebar with a count while a team has it on or has issues still in Triage; with several such teams the page has a part for each; `1` takes, `2` declines and asks why, `3` finds the duplicate, `H` puts away, "Ask back…" has no key, and the next issue is open at once; fifty are answered with the keyboard alone; what is missing is asked for right there, not in a window; what came from outside has its bar and can't be taken in one go with others; a suggestion shows its count and opens the similar issues; **every suggestion, whoever made it, has one look and three answers: "Take it", "Change it", which opens it filled in, and "Leave it"** (`web/src/parts/Suggested.tsx`, one part for issues, pages and rules: 9i's Tasks 9 and 22 and 6d's Task 54 use it, and whichever comes first makes it, with its line in the Inbox and the filter "Suggested"); it stays at its issue, and one by an agent also gives a line in the Inbox (`InboxKind::Suggested`), where the filter "Suggested" lists all kinds together; an answer at either place ends it at the other; beside each similar one stands "It has to do with this"; "Look for suggestions" is in the menu of every open issue; the page "Automations" has one line for each thing that happens by itself, each as one sentence, with "For: this team" or "For: all teams" at its top and nothing for Triage anywhere else; one is made from a filter that is on the screen ("Do this by itself…"); two that want the same field are named before saving; "This would have changed 14 of the last 100" stands under one before it is switched on; one that was switched off says why and what to do; `⌥C` begins with a template; another template takes away only what the first one brought; a form says which answers are needed and keeps what was typed; whoever makes a form says for each answer where it goes; `⇧E` gives an issue its estimate; estimates show as the team writes them, and in a list as "31 points, 6 without".
 - [ ] **Step 2: Run, implement as drawn, run.** **Commit.** `git commit -m "web: add Triage, templates and the page for what happens by itself"`
 
 ### Task 8: Core and `non`: milestones, projects that wait for projects, and dates that say how sure they are

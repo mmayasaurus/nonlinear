@@ -19,6 +19,8 @@ import { isAt, useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
+import { LiveTemplates } from '../templates/live.tsx'
+import { TriageSettings } from '../triage/live.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
 import { nameOfGone } from './gone.ts'
@@ -34,7 +36,7 @@ import './settings.css'
 // The settings of a team, and adding one, with what the store has.
 
 /** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', proof: 'Proof', github: 'GitHub' } as const
+export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', templates: 'Templates', proof: 'Proof', github: 'GitHub' } as const
 
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
@@ -43,6 +45,7 @@ export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
     name,
     href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
   }))
+  if (page === 'templates') return <LiveTemplates key={team.prefix} team={team} tabs={tabs} />
   return (
     <div className="screen">
       <div className="screen-inside">
@@ -122,7 +125,7 @@ function GeneralPage({ team }: { team: TeamView }) {
   }
   return (
     <>
-      <General {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
+      <General planning={<TriageSettings team={team} />} {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}

@@ -26,8 +26,12 @@ mod server_file;
 mod shell;
 mod show;
 mod shown;
+mod template;
 mod text;
 mod time;
+pub use template::*;
+mod triage;
+pub use triage::*;
 mod trash;
 #[cfg(all(test, feature = "types"))]
 mod types_tests;

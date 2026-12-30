@@ -122,7 +122,7 @@ const others: Record<string, string> = {
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
 const things: Record<string, string> = {
-  project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
+  template: 'a template', project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
   attachment: 'a file', link: 'a link', chat: 'a chat',
 }
@@ -135,6 +135,10 @@ export function aboutWhat(what: string): { field: string | undefined; thing: str
 }
 
 const deeds: Record<string, string> = {
+  'issue.snooze': 'changed when the issue comes back',
+  'template.save': 'saved an issue template',
+  'team.triage': 'changed Triage settings',
+  'triage.told': 'notified the agent who filed the issue',
   'issue.create': 'filed it',
   'issue.relate': 'tied it to another issue',
   'issue.unrelate': 'untied it from another issue',

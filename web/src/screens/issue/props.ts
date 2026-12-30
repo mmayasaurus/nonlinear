@@ -287,6 +287,7 @@ export interface IssuePageProps {
   moreMentions?: { problem: string | undefined; loading: boolean; again: () => void } | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
+  onSaveTemplate?: ((name: string) => Promise<unknown>) | undefined
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void

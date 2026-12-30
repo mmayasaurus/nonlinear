@@ -76,7 +76,7 @@ export function Suggestions({ issue, known, row, hrefOf, onSettle, onRelate, off
       shownIds.current = new Set()
     }
   })
-  if (some.length === 0) return null
+  if (!onSettle || some.length === 0) return null
   const settle = ({ id, field, to }: Suggestion, name: string, take: boolean) => {
     if (off !== undefined || pressed[id]?.isDone || stateOf(id).isSending) return
     // Something else stands there than what was seen. So the owner reads that first.
@@ -165,7 +165,7 @@ function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarPr
               {one && foundMark(one)}
               <div>
                 <TextLink href={hrefOf(id)}>{one ? <FoundLine issue={one} /> : id}</TextLink>
-                {!isLinked && <Relate id={id} off={off} no={`${issue.id} and ${id} don’t link to each other.`} onRelate={() => onRelate(issue.id, id)} />}
+                {!isLinked && onRelate && <Relate id={id} off={off} no={`${issue.id} and ${id} don’t link to each other.`} onRelate={() => onRelate(issue.id, id)} />}
                 <p className="triage-linked" role="status">{isLinked && 'They link to each other'}</p>
               </div>
             </li>

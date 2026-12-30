@@ -98,6 +98,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   runs_as: boolean
   sign_off: null
   next: NextItem[]
+  templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
+  triage: import('../wire/Triage.ts').Triage
+  judge: number[]
+  submit: Filed
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]
@@ -158,6 +162,8 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  save_template: import('../wire/SavedTemplate.ts').SavedTemplate
+  triage_rule: number[]
   set_waits_for_me: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
@@ -316,6 +322,10 @@ const kinds = {
   runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
+  templates: 'looks',
+  triage: 'looks',
+  judge: 'changes',
+  submit: 'changes',
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
@@ -374,6 +384,8 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  save_template: 'changes',
+  triage_rule: 'changes',
   set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',

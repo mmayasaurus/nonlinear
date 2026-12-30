@@ -689,6 +689,10 @@ impl Going {
                 "SELECT id FROM projects WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
             (
+                TrashKind::Template,
+                "SELECT id FROM templates WHERE team_id IN (SELECT value FROM json_each(:teams))",
+            ),
+            (
                 TrashKind::Label,
                 "SELECT id FROM labels WHERE team_id IN (SELECT value FROM json_each(:teams))",
             ),
@@ -923,6 +927,15 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Issue,
+        "DELETE FROM snoozed WHERE issue_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
+        "UPDATE issues SET found_at = NULL
+         WHERE found_at IN (SELECT value FROM json_each(:these)) OR id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Issue,
         "UPDATE issues SET parent_id = NULL
          WHERE parent_id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1010,7 +1023,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     ),
     (
         TrashKind::Comment,
-        "UPDATE comments SET body = '', check_mark = NULL, emptied_at = :now,
+        "UPDATE comments SET body = '', check_mark = NULL, triage_for = NULL, emptied_at = :now,
              trashed_at = coalesce(trashed_at, :now)
          WHERE id IN (SELECT value FROM json_each(:these))",
     ),
@@ -1058,6 +1071,11 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Team,
         "DELETE FROM who_checks WHERE team_id IN (SELECT value FROM json_each(:these))",
+    ),
+    (
+        TrashKind::Template,
+        "UPDATE templates SET name = '', body = '{}', emptied_at = :now, trashed_at = coalesce(trashed_at, :now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
     ),
     (
         TrashKind::Label,
@@ -2081,6 +2099,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
     // These are on no issue, so all the others are gone through once for all of a kind.
     for kind in [
         TrashKind::Project,
+        TrashKind::Template,
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
@@ -2114,7 +2133,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
 
 /// Saved replies are only copies, for a request that is repeated. Nobody can tell which of
 /// them has something of this in it, so all go that have any words. A filing keeps only
-/// the issue ID and the event number. Neither gives away what was removed.
+/// the issue ID, event and template numbers and whether it went into Triage.
 fn blank_the_replies(conn: &Connection) -> Result<(), CoreError> {
     conn.execute(
         "UPDATE requests SET reply = ?1 WHERE reply <> ?1 AND json_type(reply) IN ('object', 'array')

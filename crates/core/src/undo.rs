@@ -199,6 +199,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     }
                 }
             }
+            Way::Template => said
+                .also
+                .push((None, crate::templates::take_back(tx, &event)?)),
+            Way::Triage => said
+                .also
+                .push((None, crate::triage::take_back(tx, &event)?)),
             Way::Verdict => {
                 let put_back = event.kind == "comment.trash";
                 let comment = event.after["comment"]
@@ -307,8 +313,9 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 went_too.extend(more);
             }
             Way::Team => said.moving(move_back(tx, &event)?),
-            Way::PutBack | Way::Trash => {
-                let back = *way == Way::PutBack;
+            Way::PutBack | Way::Trash | Way::Reason => {
+                let back =
+                    *way == Way::PutBack || (*way == Way::Reason && event.kind == "comment.trash");
                 if back && event.kind == "crew.retire" {
                     came_back.extend(event.before["crew"].as_i64());
                 }

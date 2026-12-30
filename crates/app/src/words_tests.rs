@@ -15,7 +15,7 @@ pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     }
 }
 
-const ALL: [InboxKind; 10] = [
+const ALL: [InboxKind; 11] = [
     InboxKind::Asked,
     InboxKind::Reported,
     InboxKind::Stuck,
@@ -26,6 +26,7 @@ const ALL: [InboxKind; 10] = [
     InboxKind::SentBack,
     InboxKind::Finished,
     InboxKind::PullMerged,
+    InboxKind::Triage,
 ];
 
 #[test]
@@ -59,6 +60,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "agent-a sent work back",
             "agent-a finished an issue",
             "A pull request is merged",
+            "New in Triage",
         ]
     );
 }

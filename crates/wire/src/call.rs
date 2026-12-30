@@ -134,6 +134,23 @@ pub fn names_its_run(program: &str) -> bool {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    Templates {
+        team: Option<String>,
+    },
+    Triage {
+        team: Option<String>,
+    },
+    Judge {
+        ids: Vec<String>,
+        verdict: crate::TriageAnswer,
+    },
+    /// Like Create, with the filing receipt for the command line.
+    Submit {
+        template: Option<String>,
+        issue: NewIssue,
+        anyway: bool,
+        blocked_by: Vec<String>,
+    },
     /// Answers `Me`.
     Whoami,
     /// For somebody whose name the crew doesn't have. Answers the line that they have to
@@ -437,6 +454,15 @@ impl<'de> Deserialize<'de> for EmptyTrash {
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum OwnerOp {
+    SaveTemplate {
+        from: Option<crate::IssueTemplate>,
+        to: crate::IssueTemplate,
+    },
+    TriageRule {
+        team: String,
+        from: crate::TriageRule,
+        to: crate::TriageRule,
+    },
     /// Answers the team's number.
     AddTeam {
         prefix: String,
@@ -561,6 +587,9 @@ pub enum OwnerOp {
     /// of the event to take back. That is for "TST-12 is filed. Undo". It can be taken back
     /// only as long as nothing has happened to the issue since.
     FileIssue {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        template: Option<i64>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,

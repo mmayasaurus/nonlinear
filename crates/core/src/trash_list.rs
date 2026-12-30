@@ -194,6 +194,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Link => "SELECT NULL, title FROM links WHERE id = ?1",
         TrashKind::File => "SELECT NULL, name FROM attachments WHERE id = ?1",
         TrashKind::Project => "SELECT NULL, name FROM projects WHERE id = ?1",
+        TrashKind::Template => "SELECT NULL, name FROM templates WHERE id = ?1",
         TrashKind::Label => "SELECT grp, name FROM labels WHERE id = ?1",
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",

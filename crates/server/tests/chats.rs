@@ -695,6 +695,10 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskList
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
+            | Op::Submit { .. }
+            | Op::Templates { .. }
+            | Op::Triage { .. }
+            | Op::Judge { .. }
             | Op::Create { .. }
             | Op::CreateMany { .. }
             | Op::Edit(_)
@@ -730,6 +734,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::EmptyTrash(_)
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
+                | OwnerOp::SaveTemplate { .. }
+                | OwnerOp::TriageRule { .. }
                 | OwnerOp::CallOwner { .. }
                 | OwnerOp::SetWaitsForMe { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }

@@ -153,6 +153,7 @@ function OneIssue(props: IssuePageProps) {
                     onSnooze={snooze.open}
                     off={off}
                     onMoveTeam={props.onMoveTeam}
+                    onSaveTemplate={props.onSaveTemplate}
                     onCopyMarkdown={props.onCopyMarkdown}
                     onCopyBranch={props.onCopyBranch}
                     asksTrash={issue.claim !== null}

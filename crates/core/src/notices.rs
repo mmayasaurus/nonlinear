@@ -138,7 +138,7 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
+        if notice.triage.len() > NEWS || notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
             return Err(CoreError::Invalid(format!(
                 "A notice is about {NEWS} issues at most. Give back the one you got."
             )));
@@ -146,6 +146,16 @@ impl Store {
         // Looked at first, so that nothing is written when nothing is left.
         let left = self.read(|conn| {
             let recipient = Recipient::new(conn, crew, spot, (self.now(), self.limits()))?;
+            if !notice.triage.is_empty()
+                && conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM comments WHERE triage_for=?1
+                 AND id IN (SELECT value FROM json_each(?2)))",
+                    params![crew, json!(notice.triage).to_string()],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                return Ok(true);
+            }
             for about in &notice.moves {
                 if unheard(conn, crew, &recipient, about)?.is_some() {
                     return Ok(true);
@@ -168,6 +178,15 @@ impl Store {
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
+            for &comment in &notice.triage {
+                let issue = tx.conn.query_row(
+                    "UPDATE comments SET triage_for=NULL WHERE id=?1 AND triage_for=?2 RETURNING issue_id",
+                    (comment, crew), |r| r.get::<_, i64>(0),
+                ).optional()?;
+                if let Some(issue) = issue {
+                    tx.event("triage.told", Some(issue), Value::Null, json!({"crew":crew,"comment":comment}))?;
+                }
+            }
             for about in &notice.moves {
                 let Some(issue) = unheard(tx.conn, crew, &recipient, about)? else {
                     continue;
@@ -243,7 +262,24 @@ fn notice(
     let news = news(conn, crew, &recipient)?;
     let moves = moves(conn, crew, &recipient)?;
     let claims = of_claims(conn, crew, &recipient, when, said)?;
-    if news.is_empty() && moves.is_empty() && claims.is_empty() {
+    let mut comments = conn.prepare_cached(
+        "SELECT c.id, t.prefix || '-' || i.number, c.body, c.outside
+        FROM comments c JOIN issues i ON i.id=c.issue_id JOIN teams t ON t.id=i.team_id
+        WHERE triage_for=?1 AND c.trashed_at IS NULL AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+        ORDER BY c.id LIMIT ?2")?;
+    let mut rows = comments.query((crew, i64::try_from(NEWS).unwrap_or(i64::MAX)))?;
+    let mut triage = Vec::new();
+    let mut words = Vec::new();
+    while let Some(r) = rows.next()? {
+        triage.push(r.get(0)?);
+        let id: String = r.get(1)?;
+        let body = crate::search::cut(&r.get::<_, String>(2)?, 200);
+        words.push(format!(
+            "Triage on {id}. Read more with non comments {id}.\n{}",
+            quoted_from(&body, r.get(3)?)
+        ));
+    }
+    if triage.is_empty() && news.is_empty() && moves.is_empty() && claims.is_empty() {
         return Ok(None);
     }
     let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
@@ -263,7 +299,9 @@ fn notice(
     }
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
+    parts.extend(words);
     Ok(Some(Notice {
+        triage,
         line: parts.join("\n"),
         asks: news.into_iter().map(|one| one.about).collect(),
         moves: moves.into_iter().map(|one| one.about).collect(),

@@ -138,7 +138,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // label can say that too.
         "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
         | "issue.type" => (&[Part::Inbox], Others::None),
-        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        "issue.snooze" => (&[], Others::None),
+        "template.save" => (&[Part::Teams], Others::None),
+        "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
+        "team.triage" => (&[Part::Teams], Others::None),
+        "issue.outside" => (&[], Others::Tied),
+        "issue.create" => (&[Part::Inbox], Others::Tied),
         // Finished, or it waits for a check, or doesn't any more.
         "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
@@ -217,9 +222,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "tokens.count" => (&[Part::Usage], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
-            (&[], Others::None)
-        }
+        "triage.told" | "claim.ask_handoff" | "claim.told" | "requests.forget"
+        | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.

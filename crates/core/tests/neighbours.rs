@@ -31,6 +31,7 @@ struct Twin {
     /// Two on the issue, with the same name and what is in them.
     files: Vec<i64>,
     /// A chat with a model, in which the same was asked and answered.
+    template: i64,
     chat: i64,
 }
 
@@ -72,7 +73,13 @@ fn twins() -> (Bench, [Twin; 2]) {
         b.store.chat_add(&[(coming, SAID.into())]).unwrap();
         let whole = nonlinear_core::SaidState::Whole;
         assert!(b.store.chat_said(coming, whole).unwrap());
+        let template = nonlinear_wire::IssueTemplate {
+            team: Some(team.into()),
+            name: SAID.into(),
+            ..Default::default()
+        };
         Twin {
+            template: b.store.save_template(&owner(), None, &template).unwrap().id,
             chat,
             team,
             project,
@@ -325,6 +332,7 @@ fn only_what_was_chosen_goes() {
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
+            TrashKind::Template => one.template.to_string(),
             TrashKind::Chat => one.chat.to_string(),
         };
         let before = all(&b);
@@ -458,6 +466,10 @@ const GOES: &[(TrashKind, &[&str])] = &[
         ],
     ),
     (
+        TrashKind::Template,
+        &["templates 1: body emptied_at name trashed_at"],
+    ),
+    (
         TrashKind::Fact,
         &["brain 2: emptied_at text trashed_at", "search rule 2: gone"],
     ),
@@ -488,6 +500,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
             "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
             "teams 2: emptied_at name proof_rules trashed_at",
+            "templates 1: body emptied_at name trashed_at",
         ],
     ),
     (

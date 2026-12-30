@@ -93,7 +93,7 @@ function OnlyWhileOn({ row = false, children }: { row?: boolean; children: React
   return <WhileHere className={row ? 'team-row' : 'team-while-on'} returnTo={turnsItOn}>{children}</WhileHere>
 }
 
-function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
+export function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
   const isShared = sorted_by !== null || isChoosing
@@ -104,7 +104,7 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
         {on && (
           <>
             <OnlyWhileOn row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></OnlyWhileOn>
-            <OnlyWhileOn row>
+            {(crew.length > 0 || isShared) && <OnlyWhileOn row>
               <span className="team-word">Who sorts it</span>
               <Segments
                 label="Who sorts it"
@@ -133,7 +133,7 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
                   />
                 )}</OnlyWhileOn>
               )}
-            </OnlyWhileOn>
+            </OnlyWhileOn>}
             {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
           </>
         )}

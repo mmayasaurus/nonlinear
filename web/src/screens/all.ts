@@ -1,3 +1,4 @@
+import { LiveTriage, useTriageCount } from './triage/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
@@ -40,6 +41,7 @@ export const screens: readonly Line[] = [
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
+  { address: '/triage', name: 'Triage', place: 'news', icon: 'triage', useCount: useTriageCount, screen: LiveTriage },
   // The team that the window shows, and its projects.
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {

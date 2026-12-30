@@ -1,0 +1,23 @@
+---
+title: Triage
+chapter: Issues and the board
+screens: [/triage]
+does: [change-a-team]
+related: [team-settings, new-issue, issue-history]
+words: [review, intake, accept, decline, duplicate, snooze, finding]
+keys: [triage]
+files: [web/src/screens/triage/live.tsx, web/src/screens/triage/answers.tsx, web/src/screens/team/planning.tsx, crates/core/src/triage.rs]
+gallery: [Triage, TriageOutside, TriagePutAway, TriageTeams]
+checked: 2026-12-30 f2bbcffc2
+tried: not yet
+---
+Use Triage to review new work before an agent can start it. In `screen:/team/:team/settings/general`, turn on **Triage**. Open `screen:/triage` in the sidebar to see what’s waiting across your teams.
+
+## Good to know
+
+- Outside reports wait here. By default, so do findings from agents, unless the agent files a sub-issue of work it currently holds. You can also set an issue’s status to **Triage** yourself.
+- Choose **To do** or **Backlog** and press `key:take` to accept. Press `key:decline` to close the issue with a reason, or `key:duplicate` to link it to the original. The original and the duplicate keep their own comments and files.
+- Press `key:put-away` to snooze an issue. Choose a day or wait for the next update. `button:Ask back` adds a question as a comment and snoozes the issue until there’s activity. Snoozed issues stay at the bottom of Triage and don’t count toward the sidebar number.
+- Use `button:Undo` to take back a decision, including the reason or question you added.
+- You can let one agent review other agents’ findings. Only you can approve outside reports. Agents can see the list with `non:triage`.
+- Turning off Triage leaves existing issues where they are. Review them when you’re ready.

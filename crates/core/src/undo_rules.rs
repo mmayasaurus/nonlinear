@@ -39,6 +39,10 @@ pub(crate) enum Way {
     /// The owner is called again what they were called before.
     Called,
     WaitsForMe,
+    Template,
+    Triage,
+    // Removing a reason must also undo the decision that came with it.
+    Reason,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -69,6 +73,9 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_team_like", Ok(())),
     ("check", Ok(())),
     ("call_owner", Ok(())),
+    ("judge", Ok(())),
+    ("save_template", Ok(())),
+    ("set_triage_rule", Ok(())),
     ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
@@ -305,6 +312,10 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "template.save" => Way::Template,
+        "template.trash" => Way::PutBack,
+        "template.put_back" => Way::Trash,
+        "issue.snooze" | "team.triage" => Way::Triage,
         "owner.waits_for_me" => Way::WaitsForMe,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
@@ -417,6 +428,16 @@ impl Verdict {
                 (Some("undo"), "check.wait") => Way::Verdict,
                 (Some("undo"), "comment.trash" | "comment.put_back") if of_a_check(conn, step)? => {
                     Way::Verdict
+                }
+                (Some("judge"), "comment.add") => Way::Reason,
+                (Some("undo"), "comment.trash" | "comment.put_back")
+                    if conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='judge')",
+                        [original_step(conn, step)?],
+                        |r| r.get::<_, bool>(0),
+                    )? =>
+                {
+                    Way::Reason
                 }
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,

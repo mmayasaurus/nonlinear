@@ -117,6 +117,221 @@ fn claim(b: &Bench, number: i64, agent: &Agent) {
 }
 
 #[test]
+fn only_work_under_a_current_claim_skips_triage() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let parent = b.issue("Parent");
+    use nonlinear_core::{Change, Edit, Field, InboxFilter, What};
+    let status = b
+        .store
+        .read(|conn| {
+            Ok(conn.query_row(
+                "SELECT id FROM statuses WHERE kind='triage' AND hidden=1",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    b.store
+        .edit(
+            &owner_ctx(),
+            &[Edit {
+                what: What::Status(status),
+                changes: vec![Change {
+                    field: Field::Hidden,
+                    from: true.into(),
+                    to: false.into(),
+                }],
+            }],
+        )
+        .unwrap();
+    let mut new = new_issue("A finding");
+    new.parent = Some(parent.clone());
+    let file = |new| {
+        let id = b.store.create_issue(&a.ctx(), new, true).unwrap();
+        view(&b, &id).status_kind
+    };
+    assert_eq!(file(new.clone()), "triage");
+    b.store.claim(&a.ctx(), &parent, false, &[]).unwrap();
+    assert_eq!(file(new.clone()), "todo");
+    new.outside = true;
+    assert_eq!(file(new), "triage");
+    let mut urgent = new_issue("Urgent");
+    urgent.priority = 1;
+    assert_eq!(file(urgent), "triage");
+    let arrivals = b
+        .store
+        .inbox(InboxFilter::Everything, None, 10)
+        .unwrap()
+        .lines;
+    assert_eq!(
+        arrivals.iter().map(|entry| entry.count).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    assert!(arrivals[0].issue.is_some() && arrivals[1].issue.is_none());
+}
+
+#[test]
+fn triage_is_one_decision_even_when_it_comments_or_links() {
+    use nonlinear_wire::{TriageAnswer::*, TriageRule};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let other = b.agent("agent-b", "one");
+    let original = b.issue("Original");
+    seed(&b, "UPDATE statuses SET hidden=0 WHERE kind='triage'");
+    let file = |ctx: &Ctx, outside| {
+        let mut new = new_issue("Finding");
+        new.outside = outside;
+        b.store.create_issue(ctx, new, true).unwrap()
+    };
+    let id = file(&a.ctx(), false);
+    let outside = file(&other.ctx(), true);
+    let from = TriageRule {
+        agents_wait: true,
+        sorted_by: None,
+    };
+    b.store
+        .set_triage_rule(
+            &owner_ctx(),
+            "TST",
+            &from,
+            &TriageRule {
+                sorted_by: Some(a.id),
+                ..from.clone()
+            },
+        )
+        .unwrap();
+    let take = Take { to: "To do".into() };
+    for protected in [&id, &outside] {
+        assert!(
+            b.store
+                .judge(&a.ctx(), std::slice::from_ref(protected), &take)
+                .is_err()
+        );
+    }
+    let ids = std::slice::from_ref(&id);
+    for decision in [
+        Decline {
+            why: "No longer needed".into(),
+        },
+        Duplicate {
+            of: original.clone(),
+        },
+        AskBack {
+            question: "Which version?".into(),
+            from: None,
+        },
+        take,
+    ] {
+        let events = b.store.judge(&owner_ctx(), ids, &decision).unwrap();
+        assert!(!events.is_empty());
+        if matches!(decision, AskBack { .. }) {
+            assert!(
+                b.store.triage(&owner_ctx(), None).unwrap().waiting[0]
+                    .away
+                    .is_some()
+            );
+            assert!(b.store.judge(&owner_ctx(), ids, &decision).is_err());
+        }
+        let undone = b.store.undo(&owner_ctx(), events[0], None).unwrap();
+        let restored = view(&b, &id);
+        assert_eq!(restored.status_kind, "triage");
+        assert!(restored.comments.is_empty() && restored.links.is_empty());
+        let redone = b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+        assert!(b.store.judge(&owner_ctx(), ids, &decision).is_err());
+        b.store.undo(&owner_ctx(), redone.events[0], None).unwrap();
+    }
+    b.store
+        .judge(
+            &owner_ctx(),
+            ids,
+            &PutAway {
+                until: None,
+                from: None,
+            },
+        )
+        .unwrap();
+    b.store.comment(&a.ctx(), &id, "Details").unwrap();
+    assert!(
+        b.store.triage(&owner_ctx(), None).unwrap().waiting[0]
+            .away
+            .is_none()
+    );
+}
+
+#[test]
+fn a_template_copies_the_work_without_bypassing_triage() {
+    use nonlinear_wire::{DefaultFor, IssueShape, IssueTemplate, TrashKind};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    seed(&b, "UPDATE statuses SET hidden=0 WHERE kind='triage'");
+    seed(&b, "INSERT INTO labels(name) VALUES('Report')");
+    let mut form = IssueTemplate {
+        team: Some("TST".into()),
+        name: "Bug".into(),
+        shape: IssueShape {
+            labels: vec!["Report".into()],
+            title: "Fallback".into(),
+            description: "Steps".into(),
+            priority: 2,
+            kind: Some("Defect".into()),
+            owner: Some("owner".into()),
+            done_means: vec!["Works".into()],
+            default_for: DefaultFor::Agents,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert!(b.store.save_template(&a.ctx(), None, &form).is_err());
+    form.id = b.store.save_template(&owner_ctx(), None, &form).unwrap().id;
+    let mut request = new_issue("Reported");
+    request.done_means.push("Checked".into());
+    let filed = b.store.file(&a.ctx(), request.clone(), true, &[]).unwrap();
+    assert!(filed.in_triage);
+    assert_eq!(filed.template, Some(form.id));
+    assert_eq!(view(&b, &filed.id).labels, ["Report"]);
+    b.store.trash(&owner_ctx(), TrashKind::Label, "1").unwrap();
+    let explicit = b
+        .store
+        .file_with_template(&a.ctx(), new_issue(""), true, &[], Some("bug"), None)
+        .unwrap();
+    assert_eq!(view(&b, &explicit.id).title, "Fallback");
+    assert!(explicit.incomplete_template);
+    assert!(view(&b, &explicit.id).labels.is_empty());
+    request.outside = true;
+    assert!(
+        b.store
+            .file_with_template(&a.ctx(), request, true, &[], Some("Bug"), None)
+            .is_err()
+    );
+    let mut changed = form.clone();
+    changed.shape.description.clear();
+    b.store
+        .save_template(&owner_ctx(), Some(&form), &changed)
+        .unwrap();
+    assert!(
+        b.store
+            .save_template(&owner_ctx(), Some(&form), &form)
+            .is_err()
+    );
+    b.store
+        .trash(&owner_ctx(), TrashKind::Template, &form.id.to_string())
+        .unwrap();
+    assert!(b.store.templates(None).unwrap().is_empty());
+    let old = view(&b, &filed.id);
+    assert_eq!(
+        (old.title.as_str(), old.description.as_str(), old.priority),
+        ("Reported", "Steps", 2)
+    );
+    assert_eq!(old.owners, ["owner"]);
+    assert_eq!(old.done_means.len(), 2);
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Template, &form.id.to_string())
+        .unwrap();
+    assert_eq!(b.store.templates(None).unwrap(), [changed]);
+}
+
+#[test]
 fn numbers_count_up_per_team() {
     let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();

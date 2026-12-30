@@ -69,11 +69,11 @@ export interface OfTeams extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 
       `from`: as with `onPutAway`. */
   onAskBack: (issue: string, question: string, from: InTriage['away']) => Promise<unknown>
   /** Takes a suggestion, or turns it down. It says what the owner saw in that field. */
-  onSettle: (settle: Settle) => Promise<unknown>
+  onSettle?: (settle: Settle) => Promise<unknown>
   /** Links the issue to one that has to do with it. */
-  onRelate: (issue: string, other: string) => Promise<unknown>
+  onRelate?: (issue: string, other: string) => Promise<unknown>
   /** Whether what the agents of a team find waits here from now on. `team`: its prefix. */
-  onWait: (team: string, waits: boolean) => Promise<unknown>
+  onWait?: (team: string, waits: boolean) => Promise<unknown>
   /** `edit` of the store, for what is picked. The store shows it at once, and the window says so
       if it is refused. What was missing for "Take it" comes here too, and `onJudge` is only
       called after the yes to it. */
@@ -190,7 +190,7 @@ export function Triage(props: TriageProps) {
   const its = teams.find(({ team }) => shown && isOf(shown.id, team)) ?? teams[0]
   const head = {
     title: 'Triage',
-    ...(count > 0 && { sub: count === 1 ? '1 waits for your yes. No agent begins on it before that.' : `${String(count)} wait for your yes. No agent begins on them before that.` }),
+    ...(count > 0 && { sub: count === 1 ? '1 issue needs review.' : `${String(count)} issues need review.` }),
     ...(its?.rulesHref !== undefined && { right: <Button icon="filter" href={its.rulesHref}>{several ? `Rules of ${its.team.name}` : 'Rules'}</Button> }),
   }
   if (here.length === 0) {
@@ -207,7 +207,7 @@ export function Triage(props: TriageProps) {
   const group = (key: string, title: string, some: readonly InTriage[]): PaneGroup[] =>
     some.length === 0 ? [] : [{ key, title, note: some.length, items: some.map(lineOf) }]
   const groups = parts.flatMap(({ its: { team }, found, outside }) => {
-    const all = [...group(`${team.prefix} found`, 'Found by your agents', found), ...group(`${team.prefix} outside`, 'Sent from outside', outside)]
+    const all = [...group(`${team.prefix} found`, 'For review', found), ...group(`${team.prefix} outside`, 'Sent from outside', outside)]
     if (!several) return all
     const [first = { key: `${team.prefix} none`, title: 'Nothing waits', items: [] }, ...others] = all
     return [{ ...first, part: <TeamHead team={team} count={found.length + outside.length} /> }, ...others]
@@ -385,7 +385,7 @@ function TeamHead({ team, count }: { team: TeamView; count: number }) {
 function Nothing({ teams, onWait, off }: TriageProps) {
   const asking = teams.find(({ isAsking }) => isAsking)
   const named = (words: string, { name }: TeamView) => (teams.length > 1 ? `${name}: ${words}` : words)
-  if (asking) {
+  if (asking && onWait) {
     const { team } = asking
     return (
       <FirstQuestion
@@ -397,13 +397,13 @@ function Nothing({ teams, onWait, off }: TriageProps) {
     )
   }
   return (
-    <Empty icon="triage" title="Nothing waits for your yes" note={`You can change this at any time in the settings of ${teams.length > 1 ? 'each' : 'the'} team.`}>
+    <Empty icon="triage" title="Triage is clear" note={`Move an issue to Triage to review it here. You can change what comes in automatically in team settings.`}>
       {teams.map(({ team, settings }) => (
         <span key={team.prefix} className="triage-nothing">
           <Words>
             {named(settings.agents_wait
-              ? 'What your agents find while they work waits here, and no agent begins on it before your yes.'
-              : `What your agents find while they work goes straight to ${todoOf(team)}. What somebody sends from outside waits here.`, team)}
+              ? 'Outside reports and new findings from agents wait here. Sub-issues of work they hold go straight to the team.'
+              : `Outside reports wait here. New findings from agents go straight to ${todoOf(team)}.`, team)}
           </Words>
         </span>
       ))}

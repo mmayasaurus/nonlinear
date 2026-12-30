@@ -36,6 +36,7 @@ import './templates.css'
 /** In the store a draft of a template is about `template-1-3`: the number of its team, and its
     own. One that isn't there yet is about `template-1-new`. */
 export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
+  scope?: ReactNode
   team: TeamView
   known: Pick<Basics, 'projects' | 'labels' | 'crew'>
   types: readonly string[]
@@ -154,6 +155,7 @@ export function Templates(props: TemplatesProps) {
     <TeamStep team={team} tabs={tabs} name="Templates" width={960} said={said} kept={kept}>
       <div className="templates">
         <nav ref={list} aria-label="Templates" className="templates-list">
+          {props.scope}
           {(Object.keys(kinds) as Kind[]).map((kind) => {
             const its = templates.filter((one) => kindOf(one) === kind)
             const { head, icon } = kinds[kind]
@@ -214,7 +216,7 @@ export function Templates(props: TemplatesProps) {
         ) : (
           <article className="template">
             {templates.length === 0
-              ? <Empty title="There is no template yet">A template gives each issue the same parts, so that whoever writes one forgets nothing.</Empty>
+              ? <Empty title="There is no template yet">Add a template to start new issues with the same details and completion criteria.</Empty>
               : <Empty title="This isn’t here any more.">Choose something else at the left.</Empty>}
           </article>
         )}
@@ -382,7 +384,7 @@ interface NameAskProps {
   off: string | undefined
 }
 
-function NameAsk({ title, act, name, onName, onDone, onCancel, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
+export function NameAsk({ title, act, name, onName, onDone, onCancel, isSending, problem, off, ...hung }: NameAskProps & ({ button: ReactElement } | { anchor: RefObject<HTMLElement | null> })) {
   return (
     <FieldAsk
       {...hung}
@@ -493,7 +495,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     <article ref={box} className="template" aria-label={name}>
       <header>
         <h3><Words>{name}</Words></h3>
-        <small>{usedSays(used)}</small>
+        {!props.scope && <small>{usedSays(used)}</small>}
         <Menu label={`More about “${name}”`} width={190} returnTo={returnTo} button={<IconButton ref={more} icon="more" label={`More about “${name}”`} off={off} />}>
           <MenuItem icon="write" onAction={() => { setRenaming(true) }}>{isNew ? 'Go on renaming it…' : 'Rename it…'}</MenuItem>
           <MenuItem icon="trash" onAction={onTrash}>Put it in the trash</MenuItem>
@@ -528,9 +530,9 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       {kind === 'issue' && (
         <div className="template-who">
           <div>
-            <strong>Used by itself for</strong>
+            <strong>Use by default for</strong>
             <Segments<DefaultFor>
-              label="Used by itself for"
+              label="Use by default for"
               size="medium"
               off={off}
               choices={[{ id: 'nobody', name: 'Nobody' }, { id: 'owner', name: 'Me' }, { id: 'agents', name: 'My agents' }, { id: 'both', name: 'Both' }]}
@@ -563,8 +565,8 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       {'form' in body && <Questions asks={body.form.asks} />}
       {'project' in body && <Steps shape={body.project} />}
       <p className="template-foot">
-        {kind === 'issue' && 'What stands in a dashed box is filled in each time. Until then it says “Still to fill in”. '}
-        A change here changes no {kind === 'project' ? 'project' : 'issue'} that is there already.
+        {kind === 'issue' && 'Replace the text in brackets when you create an issue. '}
+        Changes here won’t affect existing {kind === 'project' ? 'projects' : 'issues'}.
       </p>
     </article>
   )
@@ -578,7 +580,7 @@ function Renamed({ returnTo, children }: { returnTo: () => HTMLElement | null | 
 
 type InShape = (shape: IssueShape) => IssueShape
 
-interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
+interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | 'estimates' | 'off' | 'scope'>, Pick<OneTemplateProps, 'onDrop' | 'onGone'> {
   shape: IssueShape
   /** What it is about, for its drafts and for the line of its saves. */
   about: string
@@ -627,7 +629,7 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
           {(text) => list(text, todo)}
         </InPlace>
       </section>
-      <section>
+      {!given.scope && <section>
         <h4>Sub-issues</h4>
         <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
           onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), ({ parts }) => {
@@ -639,7 +641,7 @@ function Shape({ shape, about, writing, stateOf, onWriting, onChange, onDrop, on
         }}>
           {(text) => list(text, todo)}
         </InPlace>
-      </section>
+      </section>}
       <Picks {...given} shape={shape} onPick={(field, change, seen) => { onChange(`pick ${field}`, change, undefined, seen) }} />
       {Object.entries(picks).map(([field, name]) => <Refused key={field} what={`The ${name} wasn’t changed.`}>{stateOf(`pick ${field}`).problem}</Refused>)}
     </div>
@@ -673,13 +675,13 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
   const opens = (field: keyof typeof seen) => ({ off, onOpenChange: seen[field].onOpenChange })
   return (
     <div className="template-picks">
-      <Picker label="Type" none="Type" icon="shape" {...opens('kind')} value={kind}
+      {(kind !== null || types.length > 0) && <Picker label="Type" none="Type" icon="shape" {...opens('kind')} value={kind}
         choices={[{ id: NONE, name: 'No type' }, ...[...new Set([...(kind === null ? [] : [kind]), ...types])].map((name) => ({ id: name, name, icon: 'shape' as const }))]}
-        onChange={(to) => { pick('kind', to === NONE ? null : to) }} />
+        onChange={(to) => { pick('kind', to === NONE ? null : to) }} />}
       <Picker label="Priority" none="Priority" icon={<PriorityMark level={3} size={14} silent />} {...opens('priority')} value={priorities.find((level) => level === priority && level !== 0) ?? null}
         choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} size={14} silent /> }))}
         onChange={(to) => { pick('priority', to) }} />
-      <Picker label="Label" none="Label" icon="tag" several search="Find a label" {...opens('labels')} value={labelled}
+      {(ofTeam.length > 0) && <Picker label="Label" none="Label" icon="tag" several search="Find a label" {...opens('labels')} value={labelled}
         choices={ofTeam.map(({ id, name, color, group }) => ({ id, name, icon: <LabelDot color={color} />, ...(group !== null && { group }) }))}
         onChange={(now) => {
           const picked = pickedLabels(known.labels, now, labelled)
@@ -687,10 +689,10 @@ function Picks({ team, known, types, estimates, off, shape, onPick }: PicksProps
           const to = [...labels.filter((name) => !ofTeam.some((label) => labelName(label) === name)), ...picked.flatMap((id) => ofTeam.filter((label) => label.id === id).map(labelName))]
           pick('labels', to)
           seen.labels.chose(to)
-        }} />
-      <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
+        }} />}
+      {(project !== null || known.projects.some((one) => one.team === team.prefix)) && <Picker label="Project" none="Project" icon="folder" {...opens('project')} value={project}
         choices={[{ id: NO_NUMBER, name: 'No project' }, ...known.projects.filter((one) => one.team === team.prefix).map(({ id, name, color }) => ({ id, name, icon: <ProjectMark color={color} size={15} /> }))]}
-        onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />
+        onChange={(to) => { pick('project', to === NO_NUMBER ? null : to) }} />}
       <Picker label="Owner" none="Owner" icon="person" {...opens('owner')} value={owner}
         choices={[
           { id: NONE, name: 'No owner' }, { id: OWNER, name: 'You', icon: <Portrait name="You" owner size={18} silent /> },

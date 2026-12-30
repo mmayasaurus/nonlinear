@@ -56,6 +56,9 @@ export interface ListViewState {
 }
 
 export interface NewIssueProps {
+  beginWithTemplate?: boolean
+  templates?: readonly import('../../wire/IssueTemplate.ts').IssueTemplate[] | undefined
+  onTemplate?: ((one: import('../../wire/IssueTemplate.ts').IssueTemplate) => void) | undefined
   isOpen: boolean
   /** By Esc or the cross. The draft stays, so nothing is asked. */
   onClose: () => void
@@ -230,7 +233,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
@@ -241,6 +244,7 @@ function Writing({
   const addButton = useRef<HTMLButtonElement>(null)
   const putAway = useRef<HTMLButtonElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
+  const [choosing, setChoosing] = useState(beginWithTemplate === true)
   const [isPreview, setIsPreview] = useState(false)
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
   const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
@@ -551,6 +555,16 @@ function Writing({
             if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />
+        {!isList && templates && templates.length > 0 && onTemplate && (
+          <Picker label="Use a template" none="Use a template" caret off={rests}
+            isOpen={choosing} onOpenChange={setChoosing}
+            choices={templates.map(({ id, name, team }) => ({ id, name, right: team ?? 'All teams' }))}
+            value={templates.find((one) => one.id === draft.template)?.id ?? null}
+            onChange={(id) => {
+              const one = templates.find((one) => one.id === id)
+              if (one) onTemplate(one)
+            }} />
+        )}
         <span className="new-issue-kept">
           <span role="status">
             {rests !== undefined ? (
@@ -1126,6 +1140,9 @@ function Picks({ draft, set, basics, more }: PicksProps) {
           set({ status: now })
         }}
       />
+      {draft.kind && <Picker label="Type" none="Type" icon="shape" value={draft.kind}
+        choices={[{ id: '', name: 'No type' }, { id: draft.kind, name: draft.kind }]}
+        onChange={(kind) => { set({ kind: kind || undefined }) }} />}
       <Picker
         label="Priority"
         none="Priority"

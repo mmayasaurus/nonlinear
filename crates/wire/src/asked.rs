@@ -82,6 +82,14 @@ pub struct NewFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Filed {
+    /// Only its number belongs in a saved reply. Its name can go away with the trash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub template: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete_template: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_triage: bool,
     /// The ID of the issue.
     pub id: String,
     /// The numbers of the events that can be taken back, as `Op::Edit` answers them. There

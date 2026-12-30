@@ -182,7 +182,7 @@ function Thrown({ at }: { at: number }) {
 }
 
 const icons: Record<Exclude<TrashKind, 'issue' | 'project'>, IconName> = {
-  comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
+  template: 'mine',   comment: 'comment', file: 'file', link: 'link', label: 'tag', fact: 'brain', crew: 'person', team: 'crew', chat: 'comment',
 }
 
 function Mark({ kind }: { kind: TrashKind }) {

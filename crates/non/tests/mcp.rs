@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 27] = [
+const TOOLS: [&str; 28] = [
     "areas",
     "ask",
     "ask_answered",
@@ -59,6 +59,7 @@ const TOOLS: [&str; 27] = [
     "sign_off",
     "sign_on",
     "stuck",
+    "templates",
     "unclaim",
     "view",
     "whoami",
@@ -91,8 +92,19 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let expected = [
-        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "search",
-        "brief", "ask_list", "Hook",
+        "whoami",
+        "next",
+        "templates",
+        "list",
+        "areas",
+        "projects",
+        "mine",
+        "view",
+        "comments",
+        "search",
+        "brief",
+        "ask_list",
+        "Hook",
     ];
     assert_eq!(looks, expected);
 }

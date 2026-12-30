@@ -107,7 +107,8 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, row
   // The menu of the teams isn't there without one, so this is the way to the first.
   const firstTeam = team === undefined ? built.find(({ is }) => is === 'new-team') : undefined
   const isHere = (line: Built) => here?.line === line
-  const places = [...entries('news'), ...(team === undefined ? [] : entries('team'))]
+  const news = entries('news')
+  const places = [...news.filter((line) => line.address !== '/triage'), ...(team === undefined ? [] : entries('team')), ...news.filter((line) => line.address === '/triage')]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
       <div className="side">

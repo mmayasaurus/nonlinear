@@ -114,6 +114,7 @@ mod stuck;
 mod table_files;
 mod team_settings;
 mod teams;
+mod templates;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -123,6 +124,7 @@ mod token_sums;
 mod tokens;
 mod trash;
 mod trash_list;
+mod triage;
 mod troubles;
 mod undo;
 mod undo_ends;

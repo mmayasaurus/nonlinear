@@ -364,6 +364,9 @@ pub struct AskView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Notice {
+    /// Triage comments to acknowledge after the reply arrives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triage: Vec<i64>,
     /// One line for the agent. Empty if the answer that it comes with says all of it
     /// already: then it is only there to be marked as heard.
     pub line: String,

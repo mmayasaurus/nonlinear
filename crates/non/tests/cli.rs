@@ -319,7 +319,39 @@ fn json_is_valid_for_every_command() {
     json(&b, &["claim", "TST-2"]);
     json(&b, &["unclaim", "TST-2"]);
     json(&b, &["sign-off"]);
-    assert_eq!(done.len(), 29, "{done:?}");
+    let store = &team.server.store;
+    let prefix = team.real("TST");
+    let basics = store.basics(nonlinear_wire::CopyKind::Test).unwrap();
+    let ours = basics
+        .teams
+        .iter()
+        .find(|one| one.prefix == prefix)
+        .unwrap();
+    let status = ours
+        .statuses
+        .iter()
+        .find(|one| one.kind == "triage")
+        .unwrap();
+    team.owner(json!({"edit":[{"what":{"status":status.id},
+        "changes":[{"field":"hidden","from":true,"to":false}]}]}));
+    let template = nonlinear_wire::IssueTemplate {
+        name: "Bug".into(),
+        team: Some(prefix),
+        shape: nonlinear_wire::IssueShape {
+            title: "No sound".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    store
+        .save_template(&nonlinear_core::testing::owner_ctx(), None, &template)
+        .unwrap();
+    assert_eq!(json(&a, &["templates", "--team", "TST"])[0]["name"], "Bug");
+    let id = json(&a, &["create", "--template", "Bug"]);
+    let queue = json(&a, &["triage", "--team", "TST"]);
+    assert_eq!(queue["waiting"][0]["issue"]["id"], id);
+    assert_eq!(queue["waiting"][0]["issue"]["title"], "No sound");
+    assert_eq!(done.len(), 31, "{done:?}");
 
     // Refusals, wrong command lines and help are documents too.
     let error = |code: i32, stand_down: Value, words: &[&str]| {

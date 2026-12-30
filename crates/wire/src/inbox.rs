@@ -33,6 +33,7 @@ pub enum InboxKind {
     Finished,
     /// A pull request was merged into the repository's main branch.
     PullMerged,
+    Triage,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -40,7 +41,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 10] = [
+    pub const ALL: [InboxKind; 11] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -51,6 +52,7 @@ impl InboxKind {
         InboxKind::SentBack,
         InboxKind::Finished,
         InboxKind::PullMerged,
+        InboxKind::Triage,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -66,6 +68,7 @@ impl InboxKind {
             InboxKind::NewFolder => "new_folder",
             InboxKind::SentBack => "sent_back",
             InboxKind::Finished => "finished",
+            InboxKind::Triage => "triage",
             InboxKind::PullMerged => "pull_merged",
             InboxKind::Other => "other",
         }
@@ -91,6 +94,7 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::Other => false,
         }
@@ -109,6 +113,7 @@ impl InboxKind {
             | InboxKind::NeedsSomebody
             | InboxKind::SentBack
             | InboxKind::Finished
+            | InboxKind::Triage
             | InboxKind::PullMerged
             | InboxKind::Other => false,
         }

@@ -94,6 +94,10 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 /** The rest, by the name of the call. `id` is the issue that it names. */
 const calls: Record<string, (id: string) => string> = {
   comment: (id) => `A comment on ${id}`,
+  submit: () => 'A new issue',
+  judge: () => 'A Triage decision',
+  save_template: () => 'An issue template',
+  triage_rule: () => 'Triage settings',
   create: () => 'A new issue',
   create_many: () => 'New issues',
   file_issue: () => 'A new issue',

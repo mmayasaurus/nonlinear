@@ -14,7 +14,9 @@ This screen holds a team’s name, its permanent issue prefix (the short code at
 
 ## Good to know
 
-- Use the tabs in the head to move between **General**, **Statuses**, **Labels**, **Proof**, and **GitHub** for this team.
+- Turn on [Triage](guide:triage) to review incoming work. Choose [Templates](guide:templates) to set defaults for new issues.
+
+- Use the tabs in the head to move between **General**, **Statuses**, **Labels**, **Templates**, **Proof**, and **GitHub** for this team.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
 - Trashing a team sends its own projects, issues, files, labels, and shared-brain lines to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.
 - Switching teams in the sidebar while on a team settings tab opens the same tab for the other team.

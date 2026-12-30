@@ -12,10 +12,8 @@ Then do the work, and say what you find with non comment. When you stop:
      If it isn't finished: non handoff ABC-12 --tried "…" --works "…" --next "…"
      and then non unclaim ABC-12
   6. non sign-off
-
 Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand down:
 not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
-
 Use --agent NAME, NONLINEAR_AGENT, FLEET_AGENT or .fleet-agent here or above, in order.
 A run keeps its number only for its first name and data folder. No name means read only.
 For text by somebody outside the crew, use --outside with create, edit or comment.
@@ -32,6 +30,8 @@ Your shift:
   mcp          These commands as MCP tools, for the program that starts this
 Find work:
   next         What you could claim now: answers and checks first, then new work
+  templates    List issue templates for non create --template NAME
+  triage       See what needs review or decide an issue for a team you sort
   list         The open issues
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number

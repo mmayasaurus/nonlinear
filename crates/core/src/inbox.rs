@@ -116,6 +116,13 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     // something new, with a line and a notice of its own. Neither does one that begins
     // later than now, which there is after a clock was set back: its time would go backward.
     // A line has room for only one pull request number and one comment.
+    let after = if kind == InboxKind::Triage && issue.is_none() {
+        crate::days::last_days(1, tx.now, &jiff::tz::TimeZone::system())
+            .unwrap_or(tx.now)
+            .saturating_sub(1)
+    } else {
+        tx.now - ONE_LINE
+    };
     let same: Option<i64> = tx
         .conn
         .query_row(
@@ -124,7 +131,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
              ORDER BY id DESC LIMIT 1",
-            params![issue, ask, kind.name(), tx.now - ONE_LINE, tx.now, comment],
+            params![issue, ask, kind.name(), after, tx.now, comment],
             |r| r.get(0),
         )
         .optional()?;
@@ -460,7 +467,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let actor: Option<String> = r.get(8)?;
     let by = match kind {
         // Nonlinear asks about a folder, and the name in there is what it asks about.
-        InboxKind::FromNonlinear | InboxKind::NewFolder => None,
+        InboxKind::FromNonlinear | InboxKind::NewFolder | InboxKind::Triage => None,
         // Whoever ended the claim, it was theirs.
         InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
@@ -486,7 +493,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         | InboxKind::SentBack
         | InboxKind::Finished
         | InboxKind::Other => (r.get(12)?, r.get(13)?),
-        InboxKind::PullMerged => (None, false),
+        InboxKind::PullMerged | InboxKind::Triage => (None, false),
     };
     let line = InboxLine {
         id: r.get(0)?,

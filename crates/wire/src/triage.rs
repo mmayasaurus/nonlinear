@@ -1,0 +1,59 @@
+//! What waits for a decision, and who can make it.
+use crate::IssueView;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct TriageRule {
+    pub agents_wait: bool,
+    /// The crew number survives a rename.
+    pub sorted_by: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Snoozed {
+    /// A local calendar day, or until the next activity.
+    pub until: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct InTriage {
+    pub issue: IssueView,
+    pub found_at: Option<String>,
+    pub away: Option<Snoozed>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Triage {
+    pub rules: BTreeMap<String, TriageRule>,
+    pub waiting: Vec<InTriage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum TriageAnswer {
+    Take {
+        to: String,
+    },
+    Decline {
+        why: String,
+    },
+    Duplicate {
+        of: String,
+    },
+    PutAway {
+        until: Option<String>,
+        from: Option<Snoozed>,
+    },
+    AskBack {
+        question: String,
+        from: Option<Snoozed>,
+    },
+}

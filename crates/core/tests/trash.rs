@@ -1877,6 +1877,7 @@ fn a_chat() -> nonlinear_core::NewChat {
 fn every_column_with_a_text_is_thought_of() {
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("snoozed", "whose until"),
         ("ask_shifts", "session_id"),
         ("asks", "session_id"),
         // The imported issue test checks the raw records, history and links together
@@ -1995,6 +1996,17 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(stays.is_subset(&found));
 
     // One of everything, in one team.
+    b.store
+        .save_template(
+            &owner_ctx(),
+            None,
+            &nonlinear_wire::IssueTemplate {
+                team: Some("TST".into()),
+                name: WORD.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];

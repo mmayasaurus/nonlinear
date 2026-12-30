@@ -97,6 +97,20 @@ pub(crate) enum Command {
         #[arg(long, value_name = "NUMBER", default_value_t = 5)]
         limit: usize,
     },
+    /// List issue templates
+    #[command(after_help = "Example:\n  non templates --team ABC")]
+    Templates {
+        #[arg(long)]
+        team: Option<String>,
+    },
+    /// List issues awaiting review, or decide one for a team you sort
+    #[command(after_help = "Example:\n  non triage take ABC-12 --to \"To do\"")]
+    Triage {
+        #[arg(long)]
+        team: Option<String>,
+        #[command(subcommand)]
+        what: Option<TriageCommand>,
+    },
     /// The open issues: urgent first, then by priority, then the oldest
     #[command(after_help = "Example:\n  non list --area \"voice input\" --limit 10")]
     List {
@@ -358,8 +372,11 @@ pub(crate) enum Command {
         /// The text is by somebody outside the crew
         #[arg(long)]
         outside: bool,
+        /// Issue template name
+        #[arg(long, conflicts_with_all = ["from", "outside"])]
+        template: Option<String>,
         /// One line
-        #[arg(value_name = "TITLE", required_unless_present = "from")]
+        #[arg(value_name = "TITLE", required_unless_present_any = ["from", "template"])]
         title: Vec<String>,
         /// One issue per line. Indent bullets for parts. Ticked lines are skipped.
         ///
@@ -566,6 +583,29 @@ fn project(text: &str) -> Result<i64, String> {
 fn estimate(text: &str) -> Result<f64, String> {
     let number = text.parse().ok().filter(|number: &f64| number.is_finite());
     number.ok_or_else(|| "it is a number, such as 3 or 0.5".into())
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum TriageCommand {
+    /// Accept an issue
+    #[command(after_help = "Example:\n  non triage take ABC-12")]
+    Take {
+        id: String,
+        #[arg(long, default_value = "To do")]
+        to: String,
+    },
+    /// Cancel an issue and leave a reason
+    #[command(after_help = "Example:\n  non triage decline ABC-12 \"Already fixed\"")]
+    Decline { id: String, why: String },
+    /// Link an issue to the original and close the duplicate
+    #[command(after_help = "Example:\n  non triage duplicate ABC-12 ABC-10")]
+    Duplicate { id: String, of: String },
+    /// Put an issue away until a date or the next update
+    #[command(after_help = "Example:\n  non triage snooze ABC-12 2027-01-10")]
+    Snooze { id: String, until: Option<String> },
+    /// Ask for details and wait for a reply
+    #[command(after_help = "Example:\n  non triage ask ABC-12 \"Which version?\"")]
+    Ask { id: String, question: String },
 }
 
 #[derive(Debug, Subcommand)]

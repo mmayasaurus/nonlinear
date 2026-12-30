@@ -366,6 +366,12 @@ pub(crate) fn put_in(tx: &Tx, issue: i64, to: &Status, way: Way) -> Result<(), C
     if to.id == from {
         return Ok(());
     }
+    if from_kind == "triage"
+        && to.kind != "triage"
+        && let Some(away) = crate::triage::snoozed(tx.conn, issue, tx.now)?
+    {
+        crate::triage::put_away(tx, issue, Some(&away), None)?;
+    }
     // Moving work back by hand counts as a failed check.
     if way.by_hand
         && from_kind == claims::NEEDS_CHECK

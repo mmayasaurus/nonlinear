@@ -15,7 +15,7 @@ use crate::commands::changes;
 pub(crate) const FOLDER: &str = "folder";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 6] = [
+const NONE: [(&str, &str); 12] = [
     (
         "attach",
         "It would open files with the rights of this program, and not with yours",
@@ -23,6 +23,30 @@ const NONE: [(&str, &str); 6] = [
     (
         "save",
         "It would write files with the rights of this program, and not with yours",
+    ),
+    (
+        "triage",
+        "Use non triage for the review queue or list to find issues by status",
+    ),
+    (
+        "triage ask",
+        "Only the reviewer chosen for a team can do this. Use non triage ask",
+    ),
+    (
+        "triage decline",
+        "Only the reviewer chosen for a team can do this. Use non triage decline",
+    ),
+    (
+        "triage duplicate",
+        "Only the reviewer chosen for a team can do this. Use non triage duplicate",
+    ),
+    (
+        "triage snooze",
+        "Only the reviewer chosen for a team can do this. Use non triage snooze",
+    ),
+    (
+        "triage take",
+        "Only the reviewer chosen for a team can do this. Use non triage take",
     ),
     ("run", "It is for whoever starts agent programs"),
     ("hooks show", "It is for whoever sets up an agent program"),
@@ -190,8 +214,13 @@ impl Tool {
         let mut inputs = Map::new();
         for input in self.shown() {
             let mut schema = input.kind.schema();
-            // The issue ID needs no repeated explanation on every tool.
-            if input.name != "id" || input.says != "The issue" {
+            // IDs and team prefixes have the same meaning on every tool.
+            if !input.says.is_empty()
+                && !matches!(
+                    (input.name.as_str(), input.says.as_str()),
+                    ("id", "The issue") | ("team", "Team prefix" | "Team prefix, such as ABC")
+                )
+            {
                 schema["description"] = json!(input.says);
             }
             if let Some(usual) = &input.usual {

@@ -117,7 +117,7 @@ export function Answers(props: ShownProps) {
           off={off}
           isSaving={isSaving}
           returnTo={() => declineButton.current ?? returnTo()}
-          hint={`${reader === null ? 'It is kept on the issue.' : `${reader} reads this at its next step.`} If somebody finds the same again, they get this answer.`}
+          hint={reader === null ? 'The reason stays on the issue.' : `${reader} reads this at its next step.`}
           act="Decline it"
           button={<Button ref={declineButton} keys="2" off={off}>{isWritten(WHY) ? 'Go on declining…' : 'Decline…'}</Button>}
           onSay={(why, then) => {
@@ -141,7 +141,7 @@ export function Answers(props: ShownProps) {
           foot="Its text and its files stay, and the two link to each other."
         >
           {similar.length > 0 && (
-            <MenuSection {...(typed.trim() === '' ? { title: 'Most similar' } : { label: 'What was found' })}>
+            <MenuSection {...(typed.trim() === '' ? { title: 'Recent issues' } : { label: 'What was found' })}>
               {similar.map((one) => (
                 <MenuItem
                   key={one.id}
