@@ -286,10 +286,11 @@ node scripts/proof/board.ts 5000               # a minute: the board, and carryi
 node scripts/proof/start.ts 5000               # a quarter of a minute: the start of the app
 node scripts/proof/windows.ts                  # two minutes: ten windows, with --hidden 20 after 20 minutes
 node scripts/proof/idle.ts                     # ten minutes: what doing nothing costs
+node scripts/proof/screens.ts                  # half a minute: all pages in the widest font and with Tab
 node scripts/proof/day.ts --minutes 20         # a day of ten agents, squeezed. Eight hours without --minutes
 ```
 
-All but the first open windows of the app on the screen, with a home and data of their own. With
+`board.ts` and `screens.ts` show nothing. The others open windows of the app on the screen, with a home and data of their own. With
 `--browser` the long day takes the browser of the tests instead. Its own processes grew to 2 GB in a
 squeezed day, and those of the app didn't, so that says nothing about our memory.
 `docs/notes/stage-1b-results.md` has the numbers to compare with.
