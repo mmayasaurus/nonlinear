@@ -69,6 +69,7 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
   layoutEffects.length = 0
   layoutCleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
 
   let drafts: Record<string, Draft> = { 'hand on': { from: '3', text: '10' } }

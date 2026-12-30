@@ -81,6 +81,7 @@ function runTrash(switchTo: number | null) {
   effects.length = 0
   cleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let sent = false
@@ -155,6 +156,7 @@ function runInPlaceTitle(mode: 'visible' | 'drop-draft' | 'editing') {
   effects.length = 0
   cleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -240,6 +242,7 @@ test('a refusal to add a template shows a toast when the name is cleared while i
   effects.length = 0
   cleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -294,6 +297,7 @@ test('a refusal to rename a template shows a toast when the name is cleared whil
   effects.length = 0
   cleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -352,6 +356,7 @@ test('removing sub-issues marks the toast as the only way back and consolidates 
   effects.length = 0
   cleanups.length = 0
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
 
   const partA = { ...emptyShape, title: 'First part', priority: 1 }

@@ -80,6 +80,8 @@ function runVanish(initial: readonly RuleView[], dragId: number, after: readonly
     }
   }
   vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   vi.stubGlobal('KeyboardEvent', FakeKeyboardEvent)
   vi.stubGlobal('document', {
@@ -186,6 +188,8 @@ test('canceling a keyboard move while the rule is still there neither dispatches
   let said = ''
 
   vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   vi.stubGlobal('document', { activeElement: null, dispatchEvent: (event: unknown) => { escapes.push(event); return true } })
   const fakeBox = Object.assign(new EventTarget(), { contains: () => false, querySelector: () => ({ focus: () => { focused.push('stolen') } }) })

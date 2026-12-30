@@ -82,6 +82,7 @@ afterEach(() => {
 
 function runTurn(removeAfter: boolean) {
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -138,6 +139,7 @@ test('a refusal to toggle a rule shows no duplicate toast while that rule is sti
 
 test('a refusal to save an open rule shows a toast when that rule disappears while the dialog stays open', async () => {
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -190,6 +192,7 @@ test('a refusal to save an open rule shows a toast when that rule disappears whi
 
 test('a refusal to change hand-ons shows a toast if its draft disappears before the answer comes', async () => {
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   let refuse: ((why: Error) => void) | undefined
   let stage = 0
@@ -242,6 +245,7 @@ test('a refusal to change hand-ons shows a toast if its draft disappears before 
 
 test('a second hand-on save waits for the first and rebases onto 3 if the first is refused', async () => {
   vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
   const asked: { count: number; from: number; yes: () => void; no: () => void }[] = []
   const putAwayCalls: [string, string][] = []
