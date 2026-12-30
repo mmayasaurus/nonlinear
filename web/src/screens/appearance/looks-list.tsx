@@ -155,7 +155,8 @@ export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }
   const now = name.trim()
   const isTwice = taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
   const save = () => {
-    if (now === '' || isTwice || isSaving) return
+    // A key sends as little as the button does.
+    if (now === '' || isTwice || isSaving || off !== undefined) return
     onSave(now, () => {
       onType((is) => (is.trim() === now ? '' : is))
       setOpen(false)
