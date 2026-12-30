@@ -26,7 +26,7 @@ const LABEL = 4
 
 const issue = (n: number, title: string, by: string, ago: number, more: Partial<InTriage> = {}): InTriage => ({
   id: `TST-${String(n)}`, title, type: null, project: null, labels: [], priority: 0, owners: [], outside: false, created_at: now - ago,
-  description: '', estimate: null, created_by: by, done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
+  description: '', estimate: null, created_by: by, creator_is_person: false, done_means: [], found_at: null, away: null, suggestions: [], links: [], ...more,
 })
 const means = (...lines: string[]): InTriage['done_means'] =>
   lines.map((text, id) => ({ id, text, met_at: null, proof: null, by: null, attachment: null, gone_file: null }))

@@ -9,7 +9,8 @@ export const conditionKinds = ['type', 'label', 'area', 'project', 'priority', '
 export type RuleBy = (typeof conditionKinds)[number]
 
 /** Who filed it: `owner`, `agents` for any of them, `outside`, or one of the crew as
-    "crew agent-a". */
+    "crew agent-a". Whoever was imported is `outside`, also with a name of the crew, and never
+    one of the `agents`. */
 export type RuleValue = string | number | null
 
 /** One condition, as in a filter: it is one of `any`, or it is none of them. */
