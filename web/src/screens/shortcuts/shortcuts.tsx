@@ -1,5 +1,5 @@
 import { Heading } from 'react-aria-components/Dialog'
-import { capsOfLine, keyGroups } from '../../keys.ts'
+import { capsOfLine, keyGroups, type Does } from '../../keys.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Keys } from '../../parts/keys.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -8,10 +8,15 @@ import './shortcuts.css'
 interface ShortcutsProps {
   isOpen: boolean
   onClose: () => void
+  /** Whether what a key does is there in this window. Without it all of them are. */
+  isThere?: ((does: Does) => boolean) | undefined
 }
 
 /** The list of all shortcuts. It comes from `src/keys.ts`, as what the keys do. */
-export function Shortcuts({ isOpen, onClose }: ShortcutsProps) {
+export function Shortcuts({ isOpen, onClose, isThere = () => true }: ShortcutsProps) {
+  const groups = keyGroups
+    .map((group) => ({ ...group, lines: group.lines.filter(({ does }) => does.some(({ id }) => isThere(id))) }))
+    .filter(({ lines }) => lines.length > 0)
   return (
     <Dialog label="Shortcuts" width={760} isOpen={isOpen} onClose={onClose} close="Close">
       <Scroller label="Shortcuts" className="shortcuts">
@@ -22,7 +27,7 @@ export function Shortcuts({ isOpen, onClose }: ShortcutsProps) {
         <div className="shortcuts-sides">
           {(['left', 'right'] as const).map((side) => (
             <div key={side} className="shortcuts-side">
-              {keyGroups
+              {groups
                 .filter((group) => group.side === side)
                 .map(({ title: name, lines }) => (
                   <section key={name}>

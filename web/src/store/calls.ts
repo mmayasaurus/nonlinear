@@ -1,3 +1,4 @@
+import type { AccountLimits } from '../wire/AccountLimits.ts'
 import type { AccountRemoved } from '../wire/AccountRemoved.ts'
 import type { Accounts } from '../wire/Accounts.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -27,6 +28,7 @@ import type { HistoryLine } from '../wire/HistoryLine.ts'
 import type { Hit } from '../wire/Hit.ts'
 import type { HookChange } from '../wire/HookChange.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
+import type { InSettings } from '../wire/InSettings.ts'
 import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
@@ -52,11 +54,14 @@ import type { Reported } from '../wire/Reported.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { RunsOn } from '../wire/RunsOn.ts'
 import type { SecondPlace } from '../wire/SecondPlace.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
 import type { Spent } from '../wire/Spent.ts'
+import type { Tokens } from '../wire/Tokens.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
 import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
+import type { WorkStats } from '../wire/WorkStats.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -103,8 +108,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   create_many: string[]
   edit: number[]
   edit_issue: number[]
-  relate: null
-  unrelate: null
+  relate: number[]
+  unrelate: number[]
   resolve: null
   done: Outcome
   learn: number
@@ -179,6 +184,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   read_list: ListPreview[]
   time_spent: Spent
   as_text: string
+  in_settings: InSettings
   trash: Trash
   before_trash: BeforeTrash
   before_join: Joining
@@ -206,6 +212,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   show_in_finder: null
   new_window: null
   sign_in: null
+  limits: AccountLimits[]
+  tokens: Tokens
+  session_folders: SessionFolder[]
+  count_tokens: null
+  work_stats: WorkStats
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
@@ -251,7 +262,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
-  runs_as: 'changes',
+  runs_as: 'once',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
@@ -353,6 +364,7 @@ const windowKinds = {
   read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
+  in_settings: 'looks',
   trash: 'looks',
   before_trash: 'looks',
   before_join: 'looks',
@@ -381,6 +393,11 @@ const windowKinds = {
   show_in_finder: 'once',
   new_window: 'once',
   sign_in: 'once',
+  limits: 'looks',
+  tokens: 'looks',
+  session_folders: 'looks',
+  count_tokens: 'changes',
+  work_stats: 'looks',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
@@ -402,6 +419,10 @@ const windowKinds = {
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }
+
+type Changing<Table> = { [K in keyof Table]: Table[K] extends 'changes' ? K : never }[keyof Table]
+/** Every call that changes something, by the name that `changeName` gives it. */
+export type ChangeName = Changing<typeof kinds> | Changing<typeof ownerKinds> | Changing<typeof windowKinds> | `chat ${Changing<typeof windowKinds.chats>}`
 
 type Looks<O, Table> = O extends unknown ? Table[Name<O> & keyof Table] extends 'looks' ? O : never : never
 export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>, typeof kinds>
@@ -429,6 +450,12 @@ export function callName(op: Op): string {
   if (typeof op === 'object' && 'owner' in op) return nameOf(op.owner)
   if (typeof op === 'object' && 'window' in op) return nameOf(op.window)
   return nameOf(op)
+}
+
+/** The same, but one about a chat says which: "chat new". */
+export function changeName(op: Op): string {
+  const chat = chatOf(op)
+  return chat === undefined ? callName(op) : `chat ${nameOf(chat)}`
 }
 
 function chatOf(op: Op): ChatOp | undefined {

@@ -31,7 +31,7 @@ use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::name_folders::question;
 use crate::room::NoRoom;
-use crate::sent::{needed, those_that_stay};
+use crate::sent::{needed, note_what_drafts_keep, those_that_stay};
 use crate::sizes::changed_at_once;
 use crate::store::{BeforePause, SYSTEM, newest_event};
 use crate::things::begin;
@@ -456,6 +456,7 @@ impl Store {
             let Some(mut now) = now else {
                 return Ok(false);
             };
+            note_what_drafts_keep(tx, self.dir(), now.files.iter())?;
             let files = now.gone + now.files.len();
             let at_work = !now.sessions.is_empty();
             if at_work {

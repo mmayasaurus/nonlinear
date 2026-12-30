@@ -55,7 +55,32 @@ pub struct KnownLimits {
     pub limits: Vec<LimitView>,
 }
 
+/// How full the plan of an account is, as far as Nonlinear knows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AccountLimits {
+    /// As in `AccountView.id`: `null` is the program's usual sign-in.
+    pub account: Option<i64>,
+    /// What a crew member's `account` names.
+    pub name: String,
+    pub program: AiProgram,
+    /// The model family of whoever runs on it, such as "Claude".
+    pub family: String,
+    /// `null`: its program has never said anything about its limits.
+    pub known: Option<KnownLimits>,
+}
+
 // ---- Tokens ----
+
+/// A folder whose session files are read when tokens are counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SessionFolder {
+    /// By the name that people know, such as "Claude".
+    pub program: String,
+    /// With `~` for the owner's home folder.
+    pub folder: String,
+}
 
 /// How much was read and written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +185,23 @@ pub struct OtherTokens {
     pub sessions: i64,
 }
 
+/// What was read and written while nobody had claimed anything in that session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NoIssueTokens {
+    pub tokens: i64,
+    pub sessions: i64,
+}
+
+/// How far the first look at the old session files has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct FilesRead {
+    pub read: i64,
+    /// How many there are.
+    pub of: i64,
+}
+
 /// What was read and written on some days. By day, by program and by model it
 /// comes to the same sum, and so it does by agent together with `no_agent`, and by issue
 /// together with `other_issues` and `no_issue`.
@@ -188,10 +230,12 @@ pub struct Tokens {
     pub issues: Vec<IssueTokens>,
     /// All others, and those in the trash.
     pub other_issues: Option<OtherTokens>,
-    /// What was read and written while nobody had claimed anything in that session.
-    pub no_issue: Option<Counts>,
+    pub no_issue: Option<NoIssueTokens>,
     /// Old files are still being read, so the numbers grow.
     pub is_reading: bool,
+    /// How far that is. `null` if nothing old is being read, or if nobody has looked yet how
+    /// many files there are.
+    pub files: Option<FilesRead>,
 }
 
 // ---- Work ----

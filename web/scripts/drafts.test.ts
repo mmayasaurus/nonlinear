@@ -7,6 +7,7 @@ import { aboutAgent, commentOn } from '../src/phone/screens/crew/drafts.ts'
 import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
 import { newLine, placeOf } from '../src/screens/issue/props.ts'
 import { emptyDraft } from '../src/screens/new/draft.ts'
+import { aboutNew, parts } from '../src/screens/new/kept.ts'
 import { aboutOf } from '../src/screens/panes/store.ts'
 import { ABOUT, NAME } from '../src/screens/preferences/owners-name.ts'
 import { filing } from '../src/store/listed.ts'
@@ -38,7 +39,7 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
       const arg = call[1] ?? ''
       // A declaration, the issue itself, or one of the builders exercised below.
       if (arg.includes(': string') || ['id', 'line.issue', 'issue.id', 'of'].includes(arg)
-        || /^(aboutOf\(|aboutAgent\(|ask\.issue \?\? )/.test(arg)) continue
+        || /^(aboutOf\(|aboutAgent\(|aboutNew\(|ask\.issue \?\? )/.test(arg)) continue
       // A page of Docs. "How" and "wrong" are written in its box about whether it is still right.
       if (arg.startsWith('`page-${') || (arg === 'about' && code.includes('const about = `page-${'))) {
         for (const field of ['name', 'text', 'how', 'wrong']) check('page-100', field)
@@ -71,6 +72,7 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
     check('crew', agentDraft(undefined, part))
   }
   check('crew', agentDraft(4, 'was'))
+  for (const part of parts) check(aboutNew('1c3d'), part)
   expect(names).toContain(DRAFT + emptyDraft('d1', { team: 'TST', project: null }).id)
   for (const op of [filing, { owner: { call_owner: { name: 'A name' } } }]) {
     for (const { about, name } of draftsOf(op)) check(about, name)

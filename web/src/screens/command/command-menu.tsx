@@ -27,6 +27,8 @@ export interface CommandMenuProps {
       `anywhere`. While the menu is open they stay as they were when it opened: a line that
       means something else by now goes, and none comes in. */
   groups: readonly CommandGroup[]
+  /** Not yet: what they are about has to be asked for first. Then they come in once, all of them. */
+  isWaiting?: boolean
   /** What is typed, each time it changes, and '' when it opens. */
   onSearch: (typed: string) => void
   /** The issues that were found, and for which words. Those for other words are shown only
@@ -34,8 +36,9 @@ export interface CommandMenuProps {
   found: { words: string; issues: readonly IssueRow[] }
   crew: readonly CrewView[]
   onOpenIssue: (id: string) => void
-  onSearchEverything: (words: string) => void
-  onNewIssue: (title: string) => void
+  /** Without one of these two the menu doesn't offer that. */
+  onSearchEverything?: ((words: string) => void) | undefined
+  onNewIssue?: ((title: string) => void) | undefined
   onShortcuts: () => void
 }
 
@@ -50,9 +53,10 @@ export function CommandMenu(props: CommandMenuProps) {
 }
 
 /** It is there only while the menu is open, so it begins anew each time. */
-function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts }: CommandMenuProps) {
+function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpenIssue, onSearchEverything, onNewIssue, onShortcuts }: CommandMenuProps) {
   const [typed, setTyped] = useState('')
-  const [opened] = useState(groups)
+  const [opened, setOpened] = useState(isWaiting ? undefined : groups)
+  if (!opened && !isWaiting) setOpened(groups)
   const box = useRef<HTMLDivElement>(null)
   /** An arrow or the pointer went somewhere since the last letter. */
   const [went, setWent] = useState(false)
@@ -145,20 +149,20 @@ function Open({ onClose, groups, onSearch, found, crew, onOpenIssue, onSearchEve
     words === ''
       ? []
       : [
-          {
-            id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search',
+          ...(onSearchEverything ? [{
+            id: 'search-everything', words: `Search everything for “${words}”`, icon: 'search' as const,
             onDo: () => {
               onSearchEverything(words)
             },
-          },
-          {
-            id: 'new-called', words: `New issue called “${words}”`, icon: 'write',
+          }] : []),
+          ...(onNewIssue ? [{
+            id: 'new-called', words: `New issue called “${words}”`, icon: 'write' as const,
             onDo: () => {
               onNewIssue(words)
             },
-          },
+          }] : []),
         ]
-  const sections = arrange(stillTrue(opened, groups), issues, words, more)
+  const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
   const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)
   // Until somebody goes somewhere, the first line is the one that Enter does, also when the

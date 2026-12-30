@@ -82,7 +82,7 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
   found: number
   of: number
   folded?: { count: number; names: readonly string[] } | undefined
-  onEverything: () => void
+  onEverything?: (() => void) | undefined
 }) {
   const word = typed.trim()
   const away = folded?.count ?? 0
@@ -98,7 +98,7 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
           </>
         )}
       </span>{' '}
-      {word !== '' && found > 0 && <Button look="text" onPress={onEverything}>Search everything</Button>}
+      {word !== '' && found > 0 && onEverything && <Button look="text" onPress={onEverything}>Search everything</Button>}
     </div>
   )
 }

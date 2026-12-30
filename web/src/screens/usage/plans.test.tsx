@@ -103,3 +103,14 @@ test('an account that is being asked says so, and one that was asked just now ca
   const early = says([account({ kind: 'no_answer', at: now, last: null }, { ask_again_at: at(26, 14, 54) })])
   expect(early).toMatch(/It was asked a moment ago\. It can be asked again at 2:54\sPM/)
 })
+
+test('nothing leads to the AI accounts as long as that page isn’t in the window', () => {
+  const seen = (accounts: PlanAccount[], accountsHref?: string) =>
+    renderToStaticMarkup(<Plans accounts={accounts} asking={[]} accountsHref={accountsHref} onShowIssues={nothing} />)
+  const [silent, paid] = [account({ kind: 'no_answer', at: now, last: null }), account({ kind: 'paid_key' })]
+  for (const accounts of [[], [silent], [paid]]) {
+    expect(seen(accounts, '/crew/accounts')).toContain('href="/crew/accounts"')
+    expect(seen(accounts)).not.toMatch(/<a\b|Look at AI accounts/)
+  }
+  expect(seen([paid])).toContain('each request costs money.')
+})

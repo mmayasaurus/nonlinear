@@ -44,6 +44,7 @@ use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::talk::own::Own;
 use crate::turns::Turns;
+use crate::usage::Counting;
 use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
@@ -101,6 +102,9 @@ pub struct Settings {
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
+    /// How often is looked for something new in the session files of the AI programs, as long as
+    /// the owner wants tokens counted.
+    pub counting: Duration,
     /// Without a provider the window can still read its chats.
     pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
     /// What runs the owner's own models, besides what `places` has. For tests.
@@ -133,6 +137,7 @@ impl Default for Settings {
             cloud: cloud_folder(),
             github: Asking::default(),
             places: None,
+            counting: Duration::from_secs(3 * 60),
             talk_with: None,
             engines: Vec::new(),
             memory: this_macs_memory,
@@ -199,6 +204,8 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    /// The looks at the session files of the AI programs.
+    pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
@@ -293,6 +300,7 @@ impl App {
             copies: Copies::default(),
             inside: Inside::default(),
             asked: Asked::default(),
+            counting: Counting::default(),
             talks: crate::chats::Talks::default(),
             own: Arc::new(Own::new(engines)),
             picks: crate::talk::own_calls::Picks::default(),

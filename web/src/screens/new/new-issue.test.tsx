@@ -22,5 +22,11 @@ test('New issue shows only the last size in a draft and keeps the newly picked s
   renderToStaticMarkup(<NewIssue {...props} />)
   expect.soft(picker.value).toEqual([1, 4])
   picker.onChange([1, 3, 4])
-  expect(onChange).toHaveBeenCalledWith({ ...draft, labels: [1, 3] })
+  expect(onChange).toHaveBeenCalledWith({ ...draft, labels: [1, 3] }, expect.objectContaining({ title: draft.title }))
+})
+
+test('New issue shows the parent ID in the heading even without the parent in any store', () => {
+  const draft = emptyDraft('sub', { team: 'TST', project: null, parent: 'WEB-1' })
+  const props = { isOpen: true, draft, basics, onChange: vi.fn(), kept: { state: 'saved' }, drafts: [], alike: [], another: false } as unknown as NewIssueProps
+  expect(renderToStaticMarkup(<NewIssue {...props} />)).toContain('Sub-issue of WEB-1')
 })

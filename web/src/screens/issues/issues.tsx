@@ -4,14 +4,17 @@ import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
 import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
+import type { Place } from '../../store/store.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from './another.ts'
+import { useSelected } from '../command/selected.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
+import { canCarry, withCarried, type Carried } from './carry.ts'
 import { isAllAsSent, isOnlyAsSent } from './edits.ts'
 import { FilterBar, FilterMenu } from './filter.tsx'
 import { IssueList } from './list.tsx'
@@ -24,7 +27,13 @@ import { groupHead } from './words.tsx'
 import { SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
-interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
+interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
+  /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
+      changes there later is never taken for the change that was made here. */
+  onEdit: (edits: Edit[], then?: () => void) => unknown
+  /** A card was put down by hand: with the pointer, or with the keys. Without it no card can be
+      moved like that. */
+  onPlace?: ((place: Place) => unknown) | undefined
   /** What these are, for VoiceOver: "Issues of Claims and status". */
   label: string
   /** All that the place has. The view decides which of them show. */
@@ -53,8 +62,16 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
   empty: ReactNode
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
-  /** Opens the big search, with what was typed in the one inside this view. */
-  onSearchEverything: (typed: string) => void
+  /** Opens the big search, with what was typed in the one inside this view. Without it nothing
+      offers that. */
+  onSearchEverything?: ((typed: string) => void) | undefined
+}
+
+interface Sent {
+  edit: Edit
+  at: number
+  /** It has no answer yet. */
+  isGoing: boolean
 }
 
 /** Less than this, in pixels, and only the columns where the work is are open. */
@@ -89,13 +106,13 @@ export function isOwnPicture(before: Picture, now: Picture, asked: { view?: View
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
   const { label, rows, view, usual, kept, known, today, showsProject, movedOn, off, beside, above, empty, another } = props
-  const { onMove, onCopy } = props
+  const { onMove, onCopy, onPlace, onSearchEverything } = props
   /** The menu that a key opened: on one row, or in the bar if several are chosen. */
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const place = useRef<HTMLDivElement>(null)
   /** What was sent from here for each issue, and when, and what the issue was like before the
       first of it. Until the rows say so too. And what was put in the trash, and when. */
-  const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: { edit: Edit; at: number }[] }>(), trashed: new Map<string, number>() })
+  const mine = useRef({ sent: new Map<string, { before: IssueRow; edits: Sent[] }>(), trashed: new Map<string, number>(), placed: new Map<string, number>() })
   const [ownColumns, setOwnColumns] = useState<OpenColumns>({})
   const columns = props.open ?? ownColumns
   const isNarrow = useNarrow(place)
@@ -123,6 +140,12 @@ export function Issues(props: IssuesProps) {
     if (arrangeAnew) return arrangeAnew(arrange(hits, { ...view, layout: 'list' }, today, known), { rows, view, today, known })
     return arrange(hits, view, today, withHidden(known, (column) => columns[column] === true))
   }, [hits, rows, view, today, known, columns, arrangeAnew])
+  /** The card that somebody holds, on a board. */
+  const [carried, setCarried] = useState<Carried | null>(null)
+  if (carried && (!canCarry(view) || off !== undefined || another)) setCarried(null)
+  const held = useMemo(() => withCarried(groups, carried), [groups, carried])
+  // A folded column opens for as long as a card is held in it.
+  const openNow = useMemo(() => (carried?.by === 'keys' ? { ...columns, [carried.to]: true } : columns), [columns, carried])
   const count = (all: readonly Group[]) => all.reduce((sum, group) => sum + group.rows.length, 0)
   /** What the view has without the search, and what the place has without the filter too. */
   const [inView, inPlace] = useMemo(() => {
@@ -146,8 +169,8 @@ export function Issues(props: IssuesProps) {
   const isGroupOpen = another?.isOpen
   const seen = useMemo(() => {
     if (isGroupOpen) return groups.filter(isGroupOpen)
-    return isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups
-  }, [groups, isBoard, columns, isNarrow, isGroupOpen])
+    return isBoard ? held.filter((group) => isColumnOpen(group, openNow, isNarrow)) : groups
+  }, [groups, held, isBoard, openNow, isNarrow, isGroupOpen])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
     () =>
@@ -172,42 +195,74 @@ export function Issues(props: IssuesProps) {
       was sent for it in the last second counts together. */
   const isOwn = (id: string) => {
     // A filter, a fold or a search from here took it out of sight, or brought it.
-    if (wasHere.current) return true
+    if (wasHere.current || carried?.row.id === id) return true
     const isLately = (at: number | undefined) => at !== undefined && Date.now() - at <= OWN
+    if (isLately(mine.current.placed.get(id))) return true
     const row = rows.find((one) => one.id === id)
     if (!row) return isLately(mine.current.trashed.get(id))
     const its = mine.current.sent.get(id)
-    const lately = its?.edits.filter(({ at }) => isLately(at)).map(({ edit }) => edit) ?? []
+    const lately = its?.edits.filter(({ at, isGoing }) => isGoing || isLately(at)).map(({ edit }) => edit) ?? []
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
   const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, takes: another?.takes })
   useEffect(() => {
-    const { sent, trashed } = mine.current
+    const { sent, trashed, placed } = mine.current
     for (const [id, { edits }] of sent) {
       const row = rows.find((one) => one.id === id)
       // It is gone, or all of it has come. What an agent does to it after that is the agent's.
-      if (!row || isAllAsSent(row, edits.map(({ edit }) => edit))) sent.delete(id)
+      // While the server hasn’t answered, more can come of it, such as the end of a claim.
+      if (!row || (!edits.some(({ isGoing }) => isGoing) && isAllAsSent(row, edits.map(({ edit }) => edit)))) sent.delete(id)
     }
+    for (const [id, at] of placed) if (Date.now() - at > OWN) placed.delete(id)
     for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
   }, [rows])
   const send = (edits: Edit[], then?: () => void) => {
     const { sent } = mine.current
+    const these: { id: string; one: Sent }[] = []
     for (const edit of edits) {
       const id = 'issue' in edit.what ? edit.what.issue : undefined
       const before = rows.find((row) => row.id === id)
       if (id === undefined || !before) continue
       // What was sent longer ago and never came doesn't count any more, so this begins anew.
       const was = sent.get(id)
-      const its = was?.edits.some(({ at }) => Date.now() - at <= OWN) ? was : { before, edits: [] }
-      its.edits.push({ edit, at: Date.now() })
+      const its = was?.edits.some(({ at, isGoing }) => isGoing || Date.now() - at <= OWN) ? was : { before, edits: [] }
+      const one = { edit, at: Date.now(), isGoing: false }
+      its.edits.push(one)
+      these.push({ id, one })
       sent.set(id, its)
     }
-    props.onEdit(edits, then)
+    const answer = props.onEdit(edits, then)
+    if (!(answer instanceof Promise)) return
+    for (const { one } of these) one.isGoing = true
+    answer.then(
+      () => {
+        for (const { one } of these) Object.assign(one, { isGoing: false, at: Date.now() })
+      },
+      () => {
+        // It was refused: whoever does the same later is somebody else.
+        for (const { id, one } of these) {
+          const its = sent.get(id)
+          if (its) its.edits = its.edits.filter((other) => other !== one)
+          if (its?.edits.length === 0) sent.delete(id)
+        }
+      },
+    )
+  }
+  const placed = (place: Place) => {
+    mine.current.placed.set(place.id, Date.now())
+    const answer = onPlace?.(place)
+    const over = () => {
+      mine.current.placed.set(place.id, Date.now())
+    }
+    if (answer instanceof Promise) answer.then(over, over)
   }
   // What is chosen is let go when it can't be seen any more, and the keys rest if those were
   // the last ones and nobody here took them away.
   const { chosen, choose } = useChosen({ shown: lines, isOwn })
   const picked = shown.filter(({ id }) => chosen.has(id))
+  useSelected(picked.map(({ id }) => id), () => {
+    choose(new Set())
+  })
   /** Hits of the search that a folded column keeps out of sight. */
   const folded = useMemo(
     () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, isNarrow)) : []),
@@ -227,7 +282,7 @@ export function Issues(props: IssuesProps) {
     returnTo,
     show: view.show,
     words: word,
-    groups,
+    groups: held,
     chosen,
     onChoose: (ids: ReadonlySet<string>) => {
       wasChosen.current = true
@@ -240,15 +295,15 @@ export function Issues(props: IssuesProps) {
   const single = open?.on === undefined || open.on === null ? undefined : shown.find(({ id }) => id === open.on)
   // Its row is gone. The menu doesn't come back with it.
   if (open && open.on !== null && !single) setOpen(null)
-  const searchEverything = () => {
-    props.onSearchEverything(word)
-  }
+  const searchEverything = onSearchEverything && (() => {
+    onSearchEverything(word)
+  })
   /** What the page says if there is nothing to show, and why. */
   let instead: ReactNode = null
   if (rows.length === 0) {
     instead = empty
   } else if (found === 0 && word !== '') {
-    instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={<Button onPress={searchEverything}>Search everything</Button>} />
+    instead = <Empty title={`No issue here has “${word}” in it`} icon="search" actions={searchEverything && <Button onPress={searchEverything}>Search everything</Button>} />
   } else if (found === 0 && view.filter.length > 0) {
     const showAll = () => {
       onView({ ...view, filter: [] })
@@ -313,7 +368,14 @@ export function Issues(props: IssuesProps) {
             ) : another ? (
               <Another show={another.show} its={{ ...showing, label, isNarrow }} />
             ) : isBoard ? (
-              <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
+              <IssueBoard
+                {...showing}
+                isNarrow={isNarrow}
+                open={openNow}
+                onOpenColumns={onOpenColumns}
+                {...{ focusOn, hidden }}
+                hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand' } : undefined}
+              />
             ) : (
               <IssueList {...showing} label={label} />
             )}

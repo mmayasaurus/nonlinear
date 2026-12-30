@@ -49,6 +49,14 @@ fn stats(b: &Bench) -> WorkStats {
     stats_from(b, 0)
 }
 
+#[test]
+fn more_days_than_any_calendar_has_are_all_of_them() {
+    let b = Bench::new();
+    for days in [10_000_000, u32::MAX] {
+        assert_eq!(b.store.last_days_in(&zone(NEW_YORK), days), 0, "{days}");
+    }
+}
+
 fn ids(behind: &Behind) -> Vec<&str> {
     behind.issues.iter().map(String::as_str).collect()
 }

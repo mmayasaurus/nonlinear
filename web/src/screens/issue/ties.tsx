@@ -46,7 +46,7 @@ interface TiesProps {
   onSearch: (typed: string) => void
   onTie: (kind: TieKind, other: string) => void
   onUntie: (link: Link) => void
-  onAddSubIssue: () => void
+  onAddSubIssue?: (() => void) | undefined
 }
 
 /** The other issue's status is only a name here. A team can have named it as it likes. */
@@ -114,6 +114,7 @@ const subsOf = ({ links }: IssueView) => links.filter(({ kind }) => kind === 'ch
 const othersOf = ({ links }: IssueView) => links.filter(({ kind }) => kind !== 'child' && kind !== 'parent')
 
 function AddSub({ onAddSubIssue }: Pick<TiesProps, 'onAddSubIssue'>) {
+  if (!onAddSubIssue) return null
   return (
     <Button look="quiet" size="small" icon="plus" onPress={onAddSubIssue}>
       Add a sub-issue

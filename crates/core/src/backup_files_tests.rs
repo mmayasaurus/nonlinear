@@ -84,7 +84,7 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
             of: Of::Attachment(i64::from(part) + 1),
             name: format!("{part}.txt"),
             sha,
-            size: 4,
+            size: Some(4),
         });
     }
     let mut last = [Some(1000); 256];
@@ -155,7 +155,7 @@ fn a_missing_file_is_not_fetched_after_release() {
         of: Of::Attachment(1),
         name: "a.txt".into(),
         sha: "a".repeat(64),
-        size: 4,
+        size: Some(4),
     };
     let order = Order {
         top: top.path(),
@@ -187,7 +187,7 @@ fn a_file_already_there_is_not_checked_after_release() {
         of: Of::Attachment(1),
         name: "a.txt".into(),
         sha,
-        size: 4,
+        size: Some(4),
     };
     let order = Order {
         top: top.path(),

@@ -799,7 +799,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Alike { .. }
                 | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
-                | WindowOp::AsText { .. } => "nothing",
+                | WindowOp::AsText { .. }
+                | WindowOp::InSettings { .. }
+                | WindowOp::Limits
+                | WindowOp::Tokens { .. }
+                | WindowOp::SessionFolders
+                | WindowOp::CountTokens { .. }
+                | WindowOp::WorkStats { .. } => "nothing",
                 WindowOp::Chats(chat) => match chat {
                     ChatOp::New { .. }
                     | ChatOp::Say { .. }
@@ -1889,6 +1895,36 @@ async fn the_sender_can_attach_the_same_bytes_as_a_chat() {
     assert_eq!(send(&sender).await.ok()["sha"], sha);
     s.call(&other, attach.clone()).await.refused(404);
     s.call(&sender, attach).await.ok();
+}
+
+/// A new version of a file is no way around that.
+#[tokio::test]
+async fn nobody_attaches_a_file_of_a_chat_as_a_new_version_of_another() {
+    let (s, page) = window();
+    let chat = kept(&s);
+    let issue = s.issue("one").await;
+    let send = |who: &Agent, words: &'static str| {
+        s.send(
+            request(Method::PUT, "/v1/blobs", Some(&who.key))
+                .body(Body::from(words))
+                .unwrap(),
+        )
+    };
+    let agent = s.agent("agent-a").await;
+    let first = send(&agent, "first").await.ok()["sha"].clone();
+    let file = json!({"attach":{"issue":issue,"name":"two","sha":first}});
+    let file = s.call(&agent, file).await.ok()["id"].clone();
+    let sha = send(&page, "only in the chat").await.ok()["sha"].clone();
+    s.call(
+        &page,
+        chats(json!({"say":{"chat":chat,"words":"","files":[{"name":"one","sha":sha}]}})),
+    )
+    .await
+    .ok();
+    let again = json!({"attach":{"issue":issue,"name":"two","sha":sha,"file":file}});
+    s.call(&agent, again.clone()).await.refused(404);
+    s.call(&s.owner(), again.clone()).await.refused(404);
+    s.call(&page, again).await.ok();
 }
 
 #[tokio::test]

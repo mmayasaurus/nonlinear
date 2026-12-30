@@ -18,6 +18,8 @@ export interface IssueDraft {
   doneMeans: readonly { id: string; text: string }[]
   /** The number of a `ProjectView`. */
   project: number | null
+  /** The ID of the issue that it is a part of. */
+  parent: string | null
   /** The number of a `StatusView`. None is what the server takes by itself. */
   status: number | null
   priority: Priority
@@ -33,7 +35,8 @@ export interface IssueDraft {
 /** One line in the list of drafts. */
 export interface DraftLine {
   id: string
-  savedAt: number
+  /** `null`: just now, and the server hasn't said yet when it got it. */
+  savedAt: number | null
   /** '' if it has none yet. */
   title: string
   /** How its text begins, for one without a title. */
@@ -41,17 +44,22 @@ export interface DraftLine {
   /** The name of its project. */
   project?: string | undefined
   /** It is no issue, but the owner's text for one, which wasn't taken. */
-  lost?: { issue: string; keptBy: string } | undefined
+  lost?: { issue: string; keptBy?: string | undefined } | undefined
   /** It was sent, and the server didn't file it: why, in the server's own words. */
   refused?: string | undefined
+  /** It was sent, and nobody knows whether the server filed it. */
+  isUnclear?: boolean | undefined
 }
 
 /** A new one, where the last issue was filed and as urgent as that was. "Create another" is
     for several of a kind. */
-export function emptyDraft(id: string, { team, project, priority = 0 }: { team: string; project: number | null; priority?: Priority }): IssueDraft {
-  // Only these three: `last` may be the whole draft that was sent.
-  return { id, team, project, priority, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
+export function emptyDraft(id: string, { team, project, priority = 0, parent = null }: { team: string; project: number | null; priority?: Priority; parent?: string | null }): IssueDraft {
+  // Only these four: `last` may be the whole draft that was sent.
+  return { id, team, project, priority, parent, title: '', description: '', doneMeans: [], status: null, labels: [], owners: [], dueOn: null, files: [] }
 }
+
+/** What is said of one that was sent and has no clear answer. */
+export const UNCLEAR = 'Nonlinear can’t tell yet whether it was filed.'
 
 /** `owner` in the lists of the server: whoever sits here. */
 export const YOU = 'owner'
@@ -98,7 +106,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[]): New
     area: null,
     priority: draft.priority,
     project: draft.project,
-    parent: null,
+    parent: draft.parent,
     labels: labels
       .filter(({ id }) => picked.includes(id))
       .map(labelInFull),
