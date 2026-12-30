@@ -142,6 +142,16 @@ test.describe('the list and the board', () => {
     await expect(guide).toHaveCount(0)
     await expect(row(page, id)).toBeFocused()
     await expect(look).toBeVisible()
+    // Where the guide lies over the page, no key gets to what is under its shade.
+    const { width, height } = page.viewportSize() ?? { width: 1280, height: 800 }
+    await page.setViewportSize({ width: 1000, height })
+    await page.keyboard.press('Meta+?')
+    await expect(page.locator('[data-guide=over]')).toHaveCount(1)
+    await expect(page.locator('.look')).toHaveAttribute('inert')
+    await page.keyboard.press('Escape')
+    await expect(row(page, id)).toBeFocused()
+    await expect(look).toBeVisible()
+    await page.setViewportSize({ width, height })
     // While some are selected, Esc closes the look first.
     await page.keyboard.press('x')
     await row(page, other).click({ modifiers: ['Meta'] })

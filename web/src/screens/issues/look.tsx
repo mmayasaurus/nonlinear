@@ -191,7 +191,7 @@ interface PanelProps extends Omit<LookedAt, 'onSay'> {
 
 /** What hangs on a row or lies over the page, and the guide. While somebody is in there, the look
     waits below. */
-export const OVER = '.pop, .veil, .guide, [role=dialog], [role=alertdialog]'
+export const OVER = '.pop, .veil, .guide, .guide-shade, [role=dialog], [role=alertdialog]'
 
 /** The panel with the look. It never takes the focus by itself. */
 export function LookPanel({ looks: Inside, words, line, around, isCard = false, onGo, onClose, isShut, returnTo, ...its }: PanelProps) {
@@ -280,6 +280,7 @@ export function LookPanel({ looks: Inside, words, line, around, isCard = false, 
     <section
       ref={box}
       className="look"
+      data-of-page
       data-side={stands.side}
       aria-label={`A look at ${id}`}
       style={{ ...placed.overlayProps.style, width: stands.width, zIndex: undefined }}
