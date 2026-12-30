@@ -1,8 +1,8 @@
 //! What happened, as a person reads it. The history keeps numbers of the database,
 //! so that a new name never rewrites it. Here they are names again.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{Connection, OptionalExtension, Params, params};
 use serde_json::{Value, json};
@@ -32,6 +32,58 @@ const TRASHED_FILE: &str = "a file that is in the trash";
 const REMOVED_FILE: &str = "a file that was removed for good";
 
 impl Store {
+    /// Total time in each status, including the visit still in progress.
+    pub fn in_statuses(&self, id: &str) -> Result<Vec<(i64, Ms)>, CoreError> {
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?.id;
+            let (current, since, created): (i64, Ms, Ms) = conn.query_row(
+                "SELECT status_id, status_since, created_at FROM issues WHERE id = ?1",
+                [issue],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            // A move to another team has the status number in place of its name.
+            let mut statement = conn.prepare(
+                "SELECT step, undoes, at, coalesce(before ->> 'column', before ->> 'status'),
+                     before ->> 'status_since'
+                 FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.team')
+                     AND (kind = 'issue.team' OR before ->> 'column' IS NOT NULL)
+                 ORDER BY id DESC",
+            )?;
+            let mut rows = statement.query([issue])?;
+            // Work backwards so an undo of an undo leaves the original visit in place.
+            // If another visit came between a change and its undo, both moves count.
+            let mut moves = Vec::<(Option<i64>, Ms, i64, Ms)>::new();
+            while let Some(row) = rows.next()? {
+                if let Some(step) = row.get(0)?
+                    && moves.last().is_some_and(|last| last.0 == Some(step))
+                {
+                    moves.pop();
+                } else {
+                    moves.push((
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get::<_, Option<Ms>>(4)?.unwrap_or(created),
+                    ));
+                }
+            }
+            let mut totals = BTreeMap::<i64, Ms>::new();
+            let mut count = |status, start, end: Ms| {
+                if end > start || status == current {
+                    let total = totals.entry(status).or_default();
+                    *total = total.saturating_add(end.saturating_sub(start).max(0));
+                }
+            };
+            let (mut status, mut start, mut end) = (current, since, self.now());
+            for (_, at, before, from) in moves {
+                count(status, at, end);
+                (status, start, end) = (before, from, at);
+            }
+            count(status, start, end);
+            Ok(totals.into_iter().collect())
+        })
+    }
+
     /// The history of one issue or all of it, newest first. It leaves out draft saves, and that
     /// somebody looked at the Inbox: a window notes that by itself, and nobody chose it.
     /// `before` is the number of an event. Only earlier lines are given.

@@ -28,21 +28,27 @@ export interface Seen {
 
 export const nothingSeen: Seen = { of: undefined, rows: new Map(), lists: new Map(), basics: undefined, prefs: new Map(), unsaved: [] }
 
+/** A change that the server doesn't have yet, and when it was made. What it sets to "now" is that
+    moment: with the time of the drawing, a change that waits would begin anew each time. */
+export interface OnTop {
+  op: Op
+  at: number
+}
+
 export interface There {
   rows: ReadonlyMap<string, IssueRow>
   basics: Basics | undefined
   drafts: readonly DraftView[]
-  onTop: readonly Op[]
+  onTop: readonly OnTop[]
   /** Drafts that are being typed right now. */
   typing: Iterable<readonly [string, JsonValue]>
   unsaved: readonly Unsaved[]
 }
 
 export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: There, before: Seen): Seen {
-  const now = Date.now()
   const rows = new Map(said)
   if (basics) {
-    for (const op of onTop) {
+    for (const { op, at } of onTop) {
       const name = ownerName(op)
       if (name !== undefined) {
         basics = { ...basics, owner_name: name }
@@ -54,14 +60,14 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
         for (const edit of op.edit) {
           if ('issue' in edit.what) {
             const row = rows.get(edit.what.issue)
-            if (row) rows.set(row.id, rowWith(row, { edit: [edit] }, rows, basics, now, tops))
+            if (row) rows.set(row.id, rowWith(row, { edit: [edit] }, rows, basics, at, tops))
           } else basics = basicsWith(basics, edit)
         }
         continue
       }
       for (const id of issuesOf(op)) {
         const row = rows.get(id)
-        if (row) rows.set(id, rowWith(row, op, rows, basics, now))
+        if (row) rows.set(id, rowWith(row, op, rows, basics, at))
       }
     }
   }
@@ -74,7 +80,7 @@ export function see({ rows: said, basics, drafts, onTop, typing, unsaved }: Ther
   }
   const prefs = new Map<string, JsonValue>(Object.entries(basics?.prefs ?? {}))
   for (const { key, value } of drafts) prefs.set(key, value)
-  for (const op of onTop) {
+  for (const { op } of onTop) {
     const pref = prefOf(op)
     if (pref) prefs.set(pref.key, pref.value)
   }
@@ -111,8 +117,9 @@ export const isView = (op: Op) => typeof op === 'object' && 'view' in op
 /** An answer about one issue, with what it doesn't have yet on top. */
 export function viewSeen(answer: JsonValue | undefined, { basics, onTop }: Pick<There, 'basics' | 'onTop'>) {
   if (!basics || answer === undefined || answer === null) return answer
-  const now = Date.now()
-  return onTop.reduce((view, change) => viewWith(view, change, basics, now), answer as unknown as IssueView) as unknown as JsonValue
+  let view = answer as unknown as IssueView
+  for (const { op, at } of onTop) view = viewWith(view, op, basics, at)
+  return view as unknown as JsonValue
 }
 
 /** Where a row stands in the list that the server gives: by team, then by number. */

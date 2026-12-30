@@ -309,7 +309,7 @@ export function NewAndFind() {
           A row with a key of its own
         </span>
       </Row>
-      <Shortcuts isOpen={open === 'shortcuts'} onClose={close} />
+      <Shortcuts isOpen={open === 'shortcuts'} onClose={close} onGuide={() => { toast({ text: 'It would open the guide' }) }} />
       <NewIssue
         isOpen={open === 'new'}
         onClose={close}

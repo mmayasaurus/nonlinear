@@ -763,8 +763,9 @@ function findNames(names: readonly string[]) {
 
 /** In these nobody is named, whatever stands in them. */
 const nobodyIn = new Set(['code', 'inlineCode', 'link', 'linkReference', 'definition', 'image', 'imageReference', 'html'])
-/** Without one of these signs there is none of them. */
-const mayHide = /[`~<[]|^(?: {4}|\t)/m
+/** Without one of these signs there is none of them. Of the addresses without brackets only these two
+    kinds can have a name in them: in one for mail, the sign before the @ says already that it is none. */
+const mayHide = /[`~<[]|https?:\/\/|www\.|^(?: {4}|\t)/im
 
 /** Whether a text is too large or tangled to read in time without calling the parser. */
 export function isTooLongForNames(text: string): boolean {
@@ -780,11 +781,17 @@ export function namesNobody(text: string): [from: number, to: number][] | null {
   const found: [number, number][] = []
   const watch = watchFor(text, performance.now() + SHARE)
   const note = () => (tree: Piece) => {
+    const unplaced = new Set<string>()
     const open = [tree]
     for (let next = open.pop(); next; next = open.pop()) {
       const { type = '', position, children = [] } = next
       if (!nobodyIn.has(type)) open.push(...children)
       else if (position?.start.offset !== undefined && position.end.offset !== undefined) found.push([position.start.offset, position.end.offset])
+      // Such as `"www.b.example"`: a later step makes a link of it, and doesn't say where.
+      else if (children[0]?.value?.includes('@') === true) unplaced.add(children[0].value)
+    }
+    for (const link of unplaced) {
+      for (let at = text.indexOf(link); at >= 0; at = text.indexOf(link, at + link.length)) found.push([at, at + link.length])
     }
     // Only the places were asked for, and nothing is drawn.
     tree.children = []

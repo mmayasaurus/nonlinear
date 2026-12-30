@@ -224,6 +224,15 @@ test.describe('the crew', () => {
     await both.getByRole('button', { name: /^Keep “Theirs again”/ }).click()
     await expect(both).toHaveCount(0)
     await expect(goodAt(page)).toHaveValue('Theirs again')
+    // My words come back, also once the form is closed. Then it is asked again.
+    await escape(page)
+    await page.locator('.toast').filter({ hasText: 'Your words were thrown away' }).getByRole('button', { name: 'Undo that' }).click()
+    await menu(page, 'agent-a', 'Go on writing')
+    await expect(goodAt(page)).toHaveValue('Mine again')
+    await button(page, 'Save').click()
+    await both.getByRole('button', { name: /^Keep “Theirs again”/ }).click()
+    await expect(both).toHaveCount(0)
+    await expect(goodAt(page)).toHaveValue('Theirs again')
     // That question is over, also for a window whose form is gone.
     await page.goBack()
     await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()

@@ -127,13 +127,13 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
     // Before the move: whoever loses it began under the old ID.
     end_in_another_team(tx, issue, team, &id)?;
 
-    let (kind, left_project, finished_at): (String, Option<String>, Option<Ms>) =
+    let (kind, left_project, finished_at, status_since): (String, Option<String>, Option<Ms>, Ms) =
         tx.conn.query_row(
-            "SELECT statuses.kind, projects.name, finished_at
+            "SELECT statuses.kind, projects.name, finished_at, status_since
              FROM issues JOIN statuses ON statuses.id = status_id
              LEFT JOIN projects ON projects.id = project_id WHERE issues.id = ?1",
             [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )?;
     let there = first_status(tx.conn, team, &kind)?;
     let labels = take_labels(tx, issue, team)?;
@@ -144,6 +144,7 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
         status: there.id,
         // It is of the same kind, so nothing was finished by this or opened again.
         finished_at,
+        status_since,
         order: top_of(tx.conn, there.id)?,
         project: None,
     };
@@ -168,6 +169,7 @@ struct Place<'a> {
     id: &'a str,
     status: i64,
     finished_at: Option<Ms>,
+    status_since: Ms,
     order: f64,
     project: Option<i64>,
 }
@@ -185,18 +187,18 @@ fn check_after_move(tx: &Tx, issue: i64, kind: &str) -> Result<(), CoreError> {
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
 /// that it had and those that it has.
 fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Result<(), CoreError> {
-    let (status, order, project, finished_at): (i64, f64, Option<i64>, Option<Ms>) =
+    let (status, order, project, finished_at, since): (i64, f64, Option<i64>, Option<Ms>, Ms) =
         tx.conn.query_row(
-            "SELECT status_id, board_order, project_id, finished_at FROM issues WHERE id = ?1",
+            "SELECT status_id, board_order, project_id, finished_at, status_since FROM issues WHERE id = ?1",
             [issue.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )?;
     let was_below = above(tx.conn, issue.id)?;
     // That stays as it is. It says what the label for the owner's own look had brought.
     let own_level = own_level(tx.conn, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
-             project_id = ?5, finished_at = ?6 WHERE id = ?7",
+             project_id = ?5, finished_at = ?6, status_since = ?8 WHERE id = ?7",
         params![
             to.team,
             to.number,
@@ -204,7 +206,8 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
             to.order,
             to.project,
             to.finished_at,
-            issue.id
+            issue.id,
+            to.status_since
         ],
     )?;
     tx.conn.execute(
@@ -220,12 +223,12 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
         Some(issue.id),
         json!({
             "issue": issue.name, "team": issue.team, "status": status,
-            "finished_at": finished_at, "order": order,
+            "finished_at": finished_at, "status_since": since, "order": order,
             "above": was_below, "project": project, "labels": had, "own_level": own_level,
         }),
         json!({
             "issue": to.id, "team": to.team, "status": to.status,
-            "finished_at": to.finished_at, "order": to.order,
+            "finished_at": to.finished_at, "status_since": to.status_since, "order": to.order,
             "above": above(tx.conn, issue.id)?, "project": to.project, "labels": has,
             "own_level": own_level,
         }),
@@ -282,9 +285,28 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     // asked about it. So that stays, unless the owner is asked about its status.
     let is_asked = over.iter().any(|one| one.field == Some(Field::Status));
     let can_stay = !is_asked && kind == status.kind;
-    let finished_at = finishes(&status.kind)
-        .then(|| when_finished(tx, issue.id, event, can_stay))
-        .transpose()?;
+    let (finished, since): (Option<Ms>, Ms) = conn.query_row(
+        "SELECT finished_at, status_since FROM issues WHERE id = ?1",
+        [issue.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let finished_at = finishes(&status.kind).then(|| {
+        let at = if can_stay && finished != event.after["finished_at"].as_i64() {
+            finished
+        } else {
+            then["finished_at"].as_i64().or(finished)
+        };
+        at.unwrap_or(tx.now)
+    });
+    let status_since = if can_stay
+        && event.after["status_since"]
+            .as_i64()
+            .is_some_and(|at| at != since)
+    {
+        since
+    } else {
+        then["status_since"].as_i64().unwrap_or(tx.now)
+    };
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
         team,
@@ -292,6 +314,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         id: &id,
         status: status.id,
         finished_at,
+        status_since,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
     };
@@ -337,22 +360,6 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         },
         over,
     })
-}
-
-/// When an issue was finished that goes back to a finished status: the time that it had before
-/// this event. Or the one that it has by now, if it got another one since the event and that
-/// `can_stay`. The history of an older move doesn't have the time. Then it is the one that it
-/// has by now, or this moment if it is open.
-fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<Ms, CoreError> {
-    let sql = "SELECT finished_at FROM issues WHERE id = ?1";
-    let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
-    let [then, since] = [&event.before, &event.after].map(|side| side["finished_at"].as_i64());
-    let at = if can_stay && now != since {
-        now
-    } else {
-        then.or(now)
-    };
-    Ok(at.unwrap_or(tx.now))
 }
 
 /// What becomes of an issue's own level when the label for the owner's own look has just come

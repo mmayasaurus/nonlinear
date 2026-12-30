@@ -1,0 +1,1 @@
+To update the MIT rules from Gitleaks v8.30.1 (March 2026), chosen because their simple filters work offline without Betterleaks’ filter language, run `python3 scripts/key-forms.py path/to/gitleaks.toml`, check the license and exceptions, update the table and run the core’s `keys_in` test.

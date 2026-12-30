@@ -7,17 +7,18 @@ import { Button } from '../../parts/button.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import type { LeadSaving } from './changed.tsx'
 import { Bar, Sheet, SheetHead } from './frame.tsx'
 import type { GoalView, PlanChange, RunningPiece } from './made-of.ts'
 import { Long } from './offer.tsx'
+import { Pieces } from './pieces.tsx'
+import { Besides, Held, RunButtons, type RunButtonsProps } from './plan-runs.tsx'
 import { LOOK } from './plan-waits.tsx'
 import { doesIt, nameOf, type Everybody } from './who.tsx'
-import { atTime, farInWords, stepsOf, type LeadName } from './words.ts'
+import { atTime, farInWords, groupsOf, stepsOf, type LeadName } from './words.ts'
 
 export const LEAVE = 'leave the changes'
 
-interface PlanChangedProps extends Everybody {
+interface PlanChangedProps extends Omit<RunButtonsProps, 'goal'>, Everybody {
   goal: GoalView
   /** When the orchestrator changed its plan. */
   at: number
@@ -26,8 +27,6 @@ interface PlanChangedProps extends Everybody {
   same: readonly RunningPiece[]
   lead: LeadName
   face: string | null
-  saving: LeadSaving
-  off: string | undefined
   /** None of the changes counts, and the plan stays the one that the owner said yes to. */
   onLeave: () => void
   /** Brings up the window of the Mac in which the yes is given. */
@@ -35,11 +34,13 @@ interface PlanChangedProps extends Everybody {
   onTalk: () => void
 }
 
-/** What is different from the plan that the owner said yes to, each change with its reason. */
-export function PlanChanged({ goal, at, changes, same, lead, face, crew, saving, off, onLeave, onLook, onTalk }: PlanChangedProps) {
+/** What is different from the plan that the owner said yes to, each change with its reason. That plan
+    goes on meanwhile, so "Pause" and "Stop everything" stand where they do on its own page. */
+export function PlanChanged({ goal, pieces, at, changes, same, lead, face, crew, ownerName, saving, off, onPause, onGoOn, onStop, onLeave, onLook, onTalk }: PlanChangedProps) {
   const list = useNextLine()
   const time = useClock((now) => atTime(at, now))
   const count = changes.length
+  const isHeld = goal.state === 'paused' || goal.state === 'stopped'
   const isLeaving = saving[LEAVE]?.isSaving ?? false
   const isLooking = saving[LOOK]?.isSaving ?? false
   return (
@@ -60,18 +61,21 @@ export function PlanChanged({ goal, at, changes, same, lead, face, crew, saving,
           }
         >
           <p><strong>{count === 1 ? 'This change waits for your yes.' : `These ${String(count)} changes wait for your yes.`}</strong></p>
-          <p>What you said yes to goes on without {count === 1 ? 'it' : 'them'}.</p>
+          <p>{isHeld ? 'Until then the plan stays the one that you said yes to.' : `What you said yes to goes on without ${count === 1 ? 'it' : 'them'}.`}</p>
         </Bar>
       }
     >
-      <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, changed ${time}`}</Words>} title={goal.text} />
+      <SheetHead {...{ lead, face, onTalk }} over={<Words>{`${lead.start}’s plan, changed ${time}`}</Words>} title={goal.text}>
+        <span className="lead-top-acts"><RunButtons {...{ goal, pieces, saving, off, onPause, onGoOn, onStop }} /></span>
+      </SheetHead>
+      <Held {...{ goal, saving }} />
       <section className="lead-changes">
         <h3>New since your yes <small>{`${String(count)} ${count === 1 ? 'change' : 'changes'}`}</small></h3>
         <ul ref={list} aria-label="New since your yes">
           {changes.map((change) => <Change key={change.key} {...{ change, crew, lead, face }} />)}
         </ul>
       </section>
-      {same.length > 0 && (
+      {same.length > 0 && goal.state !== 'stopped' && (
         <div className="lead-fold">
           <Button look="plain" off="Comes later">
             <Icon name="chevron" size={13} color="mut" />
@@ -79,6 +83,9 @@ export function PlanChanged({ goal, at, changes, same, lead, face, crew, saving,
           </Button>
         </div>
       )}
+      <Pieces groups={goal.state === 'stopped' ? groupsOf(pieces, 'stopped') : []} goal={goal.state} all={pieces} {...{ crew, ownerName }}>
+        <Besides {...{ goal, crew, ownerName }} />
+      </Pieces>
     </Sheet>
   )
 }

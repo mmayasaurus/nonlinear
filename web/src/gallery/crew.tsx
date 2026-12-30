@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
+import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
@@ -185,7 +187,7 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
 function useOff(): string | undefined {
   const [isOff, setOff] = useState(asked.has('off'))
   useEffect(() => {
-    const onOff = () => { setOff(true) }
+    const onOff = () => { flushSync(() => { setOff(true) }) }
     window.addEventListener('gallery-off', onOff)
     return () => { window.removeEventListener('gallery-off', onOff) }
   }, [])
@@ -216,6 +218,7 @@ function Window({ place }: { place: string }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [changed, setChanged] = useState<ChangedMeanwhile>()
   const writing = useMadeUpDrafts()
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   useEffect(() => {
     const listening = new AbortController()
     const on = (name: string, then: (detail: string) => void) => {
@@ -325,6 +328,7 @@ function Window({ place }: { place: string }) {
     teams: [{ prefix: 'TST', name: 'Testing' }, { prefix: 'WEB', name: 'Website' }],
     accountsHref: links.accounts,
     writing,
+    drop,
     off,
     onClose: close,
   }
@@ -336,6 +340,7 @@ function Window({ place }: { place: string }) {
           links={links}
           off={off}
           writing={writing}
+          drop={drop}
           chosen={chosen?.crew.id ?? null}
           askedToStop={askedToStop}
           beside={chosen && (

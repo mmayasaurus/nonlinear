@@ -1114,19 +1114,19 @@ test('an answer that the server has goes out no second time while the page still
   }
 })
 
-test('“Pause” and “Stop everything” stand in their place while something goes wrong too', async ({ page }) => {
+test('“Pause” and “Stop everything” stand in their place on every page of a plan that runs', async ({ page }) => {
   for (const size of [BIG, SMALL]) {
     await page.setViewportSize(size)
     await open(page, 'run')
     const places = async () => Promise.all(['Pause', 'Stop everything'].map(async (name) => { const at = await button(page, name).boundingBox(); return [at?.x, at?.y, at?.width].map((one) => Math.round(one ?? 0)) }))
     const usual = await places()
-    for (const show of ['failed', 'main']) {
+    for (const show of ['failed', 'main', 'changed']) {
       await open(page, show)
       expect(await places()).toEqual(usual)
     }
   }
   await page.setViewportSize(BIG)
-  for (const show of ['failed', 'main']) {
+  for (const show of ['failed', 'main', 'changed']) {
     await open(page, show, { wait: '1' })
     await press(page, 'Pause')
     await answer(page, 'The database is busy.')

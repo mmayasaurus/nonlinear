@@ -13,6 +13,8 @@ use crate::notices::Page;
 /// windows ever have the same one. Only of a page's first window the place is remembered.
 pub const PAGE: &str = "page-";
 pub const MORE: &str = "more-";
+/// The window on a copy of a backup that is looked into. The port of its server follows.
+pub const COPY: &str = "copy-";
 
 /// How long a page has to say that it took something.
 const TO_TAKE_IT: Duration = Duration::from_secs(5);
@@ -21,23 +23,40 @@ pub fn is_ours(label: &str) -> bool {
     label.starts_with(PAGE) || label.starts_with(MORE)
 }
 
+/// Every window that shows our page, including one looking into a backup.
+pub fn has_our_page(label: &str) -> bool {
+    is_ours(label) || label.starts_with(COPY)
+}
+
 /// Never on the main thread.
 pub struct Pages {
     pub app: AppHandle,
 }
 
 impl Pages {
-    fn all(&self) -> impl Iterator<Item = WebviewWindow> {
+    fn matching(&self, counts: fn(&str) -> bool) -> impl Iterator<Item = WebviewWindow> {
         let windows = self.app.webview_windows().into_iter();
         windows
-            .filter(|(label, _)| is_ours(label))
+            .filter(move |(label, _)| counts(label))
             .map(|(_, window)| window)
     }
 
+    fn all(&self) -> impl Iterator<Item = WebviewWindow> {
+        self.matching(is_ours)
+    }
+
     /// The one that gets the keys. While another program is in front, none does.
-    fn in_front(&self) -> Option<WebviewWindow> {
-        self.all()
+    fn in_front(&self, counts: fn(&str) -> bool) -> Option<WebviewWindow> {
+        self.matching(counts)
             .find(|window| window.is_focused().unwrap_or(false))
+    }
+
+    /// Tells whichever window of our page is in front, including one looking into a backup.
+    pub fn tell_any_in_front(&self, event: &str, detail: &Value) -> bool {
+        let Some(window) = self.in_front(has_our_page) else {
+            return false;
+        };
+        tell(&window, event, detail)
     }
 }
 
@@ -50,20 +69,24 @@ fn saying(event: &str, detail: &Value) -> String {
     )
 }
 
+fn tell(window: &WebviewWindow, event: &str, detail: &Value) -> bool {
+    let (say, said) = mpsc::channel();
+    let asked = window.eval_with_callback(saying(event, detail), move |answer| {
+        let _ = say.send(answer == "true");
+    });
+    asked.is_ok() && said.recv_timeout(TO_TAKE_IT).unwrap_or(false)
+}
+
 impl Page for Pages {
     fn is_in_front(&self) -> bool {
-        self.in_front().is_some()
+        self.in_front(is_ours).is_some()
     }
 
     fn tell_the_front(&self, event: &str, detail: &Value) -> bool {
-        let Some(window) = self.in_front() else {
+        let Some(window) = self.in_front(is_ours) else {
             return false;
         };
-        let (say, said) = mpsc::channel();
-        let asked = window.eval_with_callback(saying(event, detail), move |answer| {
-            let _ = say.send(answer == "true");
-        });
-        asked.is_ok() && said.recv_timeout(TO_TAKE_IT).unwrap_or(false)
+        tell(&window, event, detail)
     }
 
     fn tell_all(&self, event: &str, detail: &Value) {

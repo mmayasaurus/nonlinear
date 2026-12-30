@@ -34,7 +34,7 @@ function issue(number: number, kind: string, title: string, due_on: string | nul
   return {
     id: `TST-${String(number)}`, team: 'TST', title, status: statusOf(kind), status_kind: kind, priority: 3, type: null, area: null,
     project: 1, parent: null, labels: [], owners: [], claim: null, flags: [], done_means: [0, 0], children: [0, 0], files: 0,
-    pulls: [], pulls_in_all: 0, comments: 0, due_on, order: number, created_by: 'owner', outside: false, created_at: at('2026-12-01') + number, updated_at: at('2026-12-26'),
+    pulls: [], pulls_in_all: 0, comments: 0, due_on, order: number, created_by: 'owner', outside: false, created_at: at('2026-12-01') + number, status_since: at('2026-12-01') + number, updated_at: at('2026-12-26'),
     finished_at: kind === 'done' ? at(due_on ?? '2026-12-20') : null, starts_on: null, began_at: null, ...more,
   }
 }

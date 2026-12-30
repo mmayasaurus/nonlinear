@@ -95,6 +95,8 @@ export interface AlwaysProps {
   /** The screens that somebody can go to from anywhere now, in the order of the list: those that
       are built, and need nothing in their address but a team. */
   reach: readonly Reach[]
+  /** Opens the guide: this screen’s article without an ID, or the named article. */
+  openGuide: (id?: string) => void
 }
 
 export interface Reach {

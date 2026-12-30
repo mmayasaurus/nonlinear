@@ -95,6 +95,7 @@ pub struct IssueView {
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
+    pub status_since: Ms,
 }
 
 /// A web address on an issue, separate from ties between issues.

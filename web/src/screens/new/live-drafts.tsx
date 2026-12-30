@@ -6,10 +6,9 @@ import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useAddress, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
 import { useHowFar, useIsStarting } from '../welcome/how-far.ts'
-import { isEmpty } from './draft.ts'
 import { DraftsPage, type DraftOnPage } from './drafts-page.tsx'
-import { draftIn, idOfNew, textsIn } from './kept.ts'
-import { isIssue, keptThings, saidOf, type KeptThing, type Said } from './kept-things.ts'
+import { idOfNew } from './kept.ts'
+import { isIssue, isLeftOut, keptThings, saidOf, type Said } from './kept-things.ts'
 import { throwing, useNewIssues } from './live.tsx'
 
 /** All drafts as a page: what each belongs to, and the way there. */
@@ -74,14 +73,6 @@ function destinationOf(at: Said['at'], isBuilt: (address: string, page?: string)
   const path = addressOf(at.screen, at.parts)
   const query = at.choices ? new URLSearchParams(at.choices).toString() : ''
   return query === '' ? path : `${path}?${query}`
-}
-
-/** A new issue that is on its way to the server is no draft now, and one with nothing but a team
-    has nothing that anybody would write again. */
-function isLeftOut({ id, about, drafts }: KeptThing, creating: string | undefined, unsure: Readonly<Record<string, string>>): boolean {
-  if (idOfNew(about) === undefined) return drafts.every(({ text, from }) => text.trim() === '' && from.trim() === '')
-  if (id === creating || id in unsure) return true
-  return isEmpty(draftIn(id, textsIn(Object.fromEntries(drafts.map((one) => [one.name, one]))), { team: '', project: null, priority: 0, parent: null }))
 }
 
 /** Which of these issues are gone. The window has the open ones by itself, and asks about the

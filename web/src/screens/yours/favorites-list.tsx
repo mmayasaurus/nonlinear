@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { DropIndicator } from 'react-aria-components/useDragAndDrop'
 import { ListDropTargetDelegate } from 'react-aria/ListDropTargetDelegate'
@@ -13,7 +13,7 @@ import { useDragList } from '../../parts/drag.ts'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -59,6 +59,18 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   const lines = linesOf(favorites, folders, closed)
   const [says, setSays] = useState('')
   const list = useRef<HTMLDivElement>(null)
+  const named = lines.map(({ key }) => key).join('\n')
+  const shown = useMemo(() => [{ id: 'favorites', keys: named === '' ? [] : named.split('\n') }], [named])
+  /** What was folded or moved here, until `useLines` has seen the lines after it. */
+  const own = useRef(new Set<string>())
+  useLines({ around: list, shown, isOwn: (key) => own.current.has(key) })
+  useLayoutEffect(() => {
+    own.current.clear()
+  })
+  /** A line, and what lies in it if it is a folder: those come and go with it. */
+  const isMine = (key: string) => {
+    own.current = new Set([key, ...favorites.filter(({ folder }) => folder !== null && keyOf({ folder }) === key).map(({ id }) => keyOf({ favorite: id }))])
+  }
   const lineOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)
   const nameOf = (key: string) => {
     const line = lines.find((one) => one.key === key)
@@ -67,6 +79,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
   const move = (key: string, to: DropTarget | 'end') => {
     const its = placeOf(lines, favorites, folders, key, to)
     if (!its) return
+    isMine(key)
     onMove(its)
     // In a folder that is folded it can't be seen.
     focusAfterMove(() => lineOf(key) ?? (its.into === null ? null : lineOf(keyOf({ folder: its.into }))))
@@ -128,8 +141,10 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
         renderEmptyState={() => <p className="favorites-none">A star at the top of a page puts it here.</p>}
         onAction={(key) => {
           const line = lines.find((one) => one.key === key)
-          if (line?.is === 'folder') onFold(line.folder.id, line.isOpen)
-          else if (line) onOpen(line.favorite.href)
+          if (line?.is === 'folder') {
+            isMine(line.key)
+            onFold(line.folder.id, line.isOpen)
+          } else if (line) onOpen(line.favorite.href)
         }}
         {...lettersAreShortcuts}
       >

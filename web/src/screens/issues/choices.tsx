@@ -27,6 +27,7 @@ export interface Choice {
 
 export const filters: Record<FilterBy, { name: string; icon: IconName | ReactElement }> = {
   flag: { name: 'Flag', icon: 'flag' },
+  in_status: { name: 'In this status for more than … days', icon: 'away' },
   status: { name: 'Status', icon: <StatusMark kind="todo" size={16} silent /> },
   who: { name: 'Who has it', icon: 'crew' },
   priority: { name: 'Priority', icon: <PriorityMark level={2} silent /> },
@@ -37,7 +38,8 @@ export const filters: Record<FilterBy, { name: string; icon: IconName | ReactEle
   area: { name: 'Area', icon: 'folder' },
   project: { name: 'Project', icon: <ProjectMark color={null} /> },
 }
-export const filterKinds = Object.keys(filters) as FilterBy[]
+// These have a list of choices. The window asks for a number of days separately.
+export const filterKinds = (Object.keys(filters) as FilterBy[]).filter((by) => by !== 'in_status')
 
 const one = (value: string | number, name: string, icon: Choice['icon'], group?: string | null): Choice => ({
   id: String(value), values: [value], name, icon, ...(group && { group }),
@@ -52,6 +54,7 @@ const sorted = (names: Iterable<string>) => [...new Set(names)].sort((a, b) => w
 export function choicesFor(by: FilterBy, rows: readonly IssueRow[], known: Known): Choice[] {
   const names = (of: (row: IssueRow) => string | null) => sorted(rows.flatMap((row) => of(row) ?? []))
   switch (by) {
+    case 'in_status': return []
     case 'flag': return [...flagKinds.map((kind) => one(kind, flagName(kind), <FlagMark kind={kind} size={17} silent />)), none('No flag')]
     case 'status':
       return statusesOf(known).map((of) => ({

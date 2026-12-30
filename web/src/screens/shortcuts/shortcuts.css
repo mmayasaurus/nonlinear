@@ -55,10 +55,39 @@
     }
   }
 
+  .shortcuts-guide {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 26px;
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 11px 11px;
+    background: var(--well);
+    --ko: var(--well);
+  }
+
+  .shortcuts-guide-words {
+    flex: 1 1 200px;
+    min-width: 0;
+    line-height: 1.4;
+
+    strong {
+      display: block;
+      font-size: 14px;
+    }
+    span {
+      display: block;
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
   /* The smallest window. */
   @media (max-height: 700px) {
     .shortcuts {
-      padding: 15px 24px 16px;
+      padding: 13px 24px 14px;
     }
     .shortcuts-sides {
       margin-top: 12px;
@@ -69,6 +98,9 @@
     }
     .shortcuts-line {
       min-height: 26px;
+    }
+    .shortcuts-guide {
+      padding: 10px 24px;
     }
   }
 }

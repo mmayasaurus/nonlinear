@@ -1,12 +1,15 @@
-import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { use, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
+import { isKeyFor } from '../../keys.ts'
 import { Day, daysOver, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { Field as Line } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { AllOff } from '../../parts/off.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { typeName } from '../said/said.ts'
@@ -19,7 +22,7 @@ import { OwnFields } from '../yours/own-fields.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { useAsSeen } from './as-seen.ts'
 import { Face, type People } from './pieces.tsx'
-import { isOnItsWay, sentFrom, type Choices, type Place, type To, type Writing } from './props.ts'
+import { factKeys, isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 /** For a change that has no words to put away. */
@@ -38,11 +41,14 @@ interface FactsProps {
   yours?: IssueYours | undefined
   /** Its size, its step and its cycle, behind the owner. */
   planned?: ReactNode
+  /** Which detail picker a shortcut opened. */
+  openFact?: OpenFact | null | undefined
+  onOpenFact?: ((fact: OpenFact | null) => void) | undefined
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
 const NONE = ' none'
-const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
+const levels = { checks: 'Checks', agent: 'Another agent', owner: 'You' } as const
 const agentNote = {
   nobody: 'Nobody checks it. “Done” only means that an agent said so.',
   owner: 'Only you can say that it is done',
@@ -57,22 +63,49 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
   /** Before a status ends the claim of whoever has it, that is asked: as the list does it. */
   const ask = useAsked()
+  const list = useRef<HTMLDivElement>(null)
   const statusAt = useRef<HTMLDivElement>(null)
+  const isOff = use(AllOff) !== undefined
+  const [ownOpen, setOwnOpen] = useState<OpenFact | null>(null)
+  const open = onOpenFact ? (openFact ?? null) : ownOpen
+  const setOpen = onOpenFact ?? setOwnOpen
+  const openFor = (fact: OpenFact) => ({
+    isOpen: open === fact,
+    onOpenChange: (isOpen: boolean) => {
+      if (isOpen) setOpen(fact)
+      else if (open === fact) setOpen(null)
+    },
+  })
+  /** While focus sits on a value button, `Picker` would take `s`, `p`, `l` and `a` for its own
+      list instead of opening that field. Other letters stay with the picker. */
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    if (isOff || open !== null || isComposing(event.nativeEvent) || document.querySelector('.veil, .pop') !== null) return
+    const { target, currentTarget } = event
+    if (!(target instanceof HTMLElement) || !currentTarget.contains(target) || !target.matches('.picker-button')) return
+    const fact = factKeys.find(([does]) => isKeyFor(does, event.nativeEvent))?.[1]
+    if (fact === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    setOpen(fact)
+  }
+  useLayoutEffect(() => {
+    if (open !== null) list.current?.querySelector(`[data-fact="${open}"] button`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [open])
   const [isTouching, setTouching] = useState(false)
   /** `there`: what stands there now. */
   const edit = (field: Field, there: Change['from'], from: Change['from'], now: Change['to']) => {
     if (there !== now) onEdit({ field, from, to: now }, nothing)
   }
   const seen = {
-    status: useAsSeen(status?.id ?? null),
-    priority: useAsSeen(issue.priority),
+    status: useAsSeen(status?.id ?? null, open === 'status'),
+    priority: useAsSeen(issue.priority, open === 'priority'),
     type: useAsSeen(issue.type),
     area: useAsSeen(issue.area),
     project: useAsSeen(issue.project),
@@ -116,7 +149,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
           value={status?.id ?? null}
           side={BESIDE}
-          onOpenChange={seen.status.onOpenChange}
+          {...openFor('status')}
           onChange={(now) => {
             const from = seen.status.from
             if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
@@ -131,7 +164,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           choices={priorities.map((level) => ({ id: level, name: priorityName(level), icon: <PriorityMark level={level} silent /> }))}
           value={priorities.find((level) => level === issue.priority) ?? 0}
           side={BESIDE}
-          onOpenChange={seen.priority.onOpenChange}
+          {...openFor('priority')}
           onChange={(now) => {
             edit('priority', issue.priority, seen.priority.from, now)
           }}
@@ -145,6 +178,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           none="Nobody"
           search="Find somebody"
           side={BESIDE}
+          {...openFor('owners')}
           choices={owners}
           value={issue.owners}
           onChange={(now) => {
@@ -162,6 +196,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           search="Find a label"
           side={BESIDE}
           width={262}
+          {...openFor('labels')}
           choices={labels.map((label) => ({
             id: label.id,
             name: label.name,
@@ -275,14 +310,19 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
       )}
     </>
   )
-  // The owner's own fields stand by themselves, so the column is in two parts then.
-  if (!yours?.fields || yours.fields.all.length === 0) return <dl className="issue-facts">{first}{last}</dl>
+  // The owner's own fields stand by themselves, so the column is in two parts then. The letters
+  // count in all of it.
+  const ownFields = yours?.fields?.all.length ? yours.fields : undefined
   return (
-    <>
-      <dl className="issue-facts">{first}</dl>
-      <OwnFields fields={yours.fields} people={people} writing={writing} />
-      <dl className="issue-facts">{last}</dl>
-    </>
+    <div ref={list} className="issue-facts-all" onKeyDownCapture={onKeyDownCapture}>
+      <dl className="issue-facts">{first}{!ownFields && last}</dl>
+      {ownFields && (
+        <>
+          <OwnFields fields={ownFields} people={people} writing={writing} />
+          <dl className="issue-facts">{last}</dl>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -408,7 +448,7 @@ function Touches({ touches, text, isSame, save, onChange, isOpen, onOpenChange }
   return (
     <span className={touches.length === 0 ? 'issue-value issue-value-none' : 'issue-value'}>
       <FieldAsk
-        title="Which files it changes"
+        title="It changes"
         side="left top"
         width={360}
         isOpen={isOpen}

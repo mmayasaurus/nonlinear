@@ -106,6 +106,8 @@ pub struct IssueIn {
     pub created_at: Ms,
     pub updated_at: Ms,
     pub finished_at: Option<Ms>,
+    /// When the source last put it in this status, if known.
+    pub status_since: Option<Ms>,
     pub outside: bool,
 }
 #[derive(Clone, Serialize)]
@@ -479,6 +481,18 @@ impl Copying<'_> {
             }
             if kind == "issue" && self.claimed(*id)? {
                 return Ok(None);
+            }
+            // Its kind decides whether the work in it is finished, so it waits for that work too.
+            if kind == "status" {
+                let held = self.tx.conn.query_row(
+                    "SELECT i.id FROM issues i JOIN claims c ON c.issue_id=i.id AND c.ended_at IS NULL
+                     WHERE i.status_id=?1 LIMIT 1",
+                    [id], |r| r.get(0)).optional()?;
+                if let Some(issue) = held
+                    && self.claimed(issue)?
+                {
+                    return Ok(None);
+                }
             }
             if self.changed_here(kind, *id, *since)? {
                 let what = match kind {
@@ -1561,13 +1575,18 @@ impl Copying<'_> {
                 .map(|id| issues::issue_name(self.tx.conn, id))
                 .transpose()?;
             let id = self.tx.conn.prepare_cached("INSERT INTO issues(id,team_id,number,title,description,type,area,status_id,priority,estimate,due_on,project_id,
-                    board_order,outside,created_by,created_at,updated_at,finished_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+                    board_order,outside,created_by,created_at,updated_at,finished_at,status_since)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,coalesce(?19,?18,?16))
                  ON CONFLICT(id) DO UPDATE SET team_id=excluded.team_id,number=excluded.number,title=excluded.title,
                     description=excluded.description,type=excluded.type,area=excluded.area,status_id=excluded.status_id,
                     priority=excluded.priority,estimate=excluded.estimate,due_on=excluded.due_on,project_id=excluded.project_id,
                     board_order=excluded.board_order,outside=excluded.outside,created_by=excluded.created_by,
-                    created_at=excluded.created_at,updated_at=excluded.updated_at,finished_at=excluded.finished_at
+                    created_at=excluded.created_at,updated_at=excluded.updated_at,finished_at=excluded.finished_at,
+                    status_since=coalesce(?19, CASE
+                        WHEN issues.status_id=excluded.status_id OR
+                            (issues.team_id<>excluded.team_id AND
+                             (SELECT kind FROM statuses WHERE id=issues.status_id)=?20)
+                        THEN issues.status_since ELSE coalesce(?18,?17) END)
                  WHERE emptied_at IS NULL RETURNING id")?.query_row(
                 params![
                     old,
@@ -1587,7 +1606,9 @@ impl Copying<'_> {
                     author,
                     i.created_at,
                     i.updated_at,
-                    finished
+                    finished,
+                    i.status_since,
+                    status_kind
                 ],
                 |r| r.get(0),
             )?;

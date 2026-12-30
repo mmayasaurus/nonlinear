@@ -33,8 +33,12 @@ test('what got done in the last 2 weeks stands apart, the newest first', () => {
   expect(mine.own).toEqual([])
 })
 
-test('what the owner filed and somebody else got done is among what got done', () => {
-  const rows = [row('TST-5', { status_kind: 'done', finished_at: now - DAY, owners: ['agent-a'] }), row('TST-6', { status_kind: 'done', finished_at: now - DAY, owners: [] })]
+test('what the owner filed or flagged and somebody else got done is among what got done', () => {
+  const rows = [
+    row('TST-5', { status_kind: 'done', finished_at: now - DAY, owners: ['agent-a'] }),
+    row('TST-6', { status_kind: 'done', finished_at: now - DAY, owners: [] }),
+    row('TST-7', { status_kind: 'done', finished_at: now - 2 * DAY, owners: ['agent-a'], flags: ['flagged'] }),
+  ]
   const mine = groupMine(rows, { you: 'owner', isFiled: (id) => id === 'TST-5', now })
-  expect(ids(mine.done)).toEqual(['TST-5'])
+  expect(ids(mine.done)).toEqual(['TST-5', 'TST-7'])
 })

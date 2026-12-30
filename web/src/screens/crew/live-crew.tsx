@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { ReturnTo } from '../../parts/hanging.ts'
+import { useThrowAway } from '../../parts/thrown-away.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
@@ -47,6 +48,8 @@ export function LiveCrew() {
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
   const folders = useFoldersCard()
+  // A name and what somebody is good at are one line each.
+  const drop = useThrowAway({ ...writing, between: () => ' ' })
   // Who somebody is comes from what every page has: with what was changed here already on top,
   // and together with those who are retired. Only what they are at comes from the other answer,
   // which takes longer, and by the clock also whether they are on shift.
@@ -83,7 +86,7 @@ export function LiveCrew() {
     )
   }
   const member = members.find((one) => String(one.crew.id) === chosen)
-  const form = { crew, retired, accounts, teams, accountsHref: links.accounts, writing, off, onClose: close }
+  const form = { crew, retired, accounts, teams, accountsHref: links.accounts, writing, drop, off, onClose: close }
   return (
     <>
       <CrewPage
@@ -94,6 +97,7 @@ export function LiveCrew() {
         folders={folders}
         off={off}
         writing={writing}
+        drop={drop}
         chosen={member?.crew.id ?? null}
         beside={member && <Beside member={member} onClose={() => { choose('') }} />}
         onAdd={() => { setOpen({ what: 'add' }) }}
@@ -148,6 +152,7 @@ interface FormProps {
     teams: Parameters<typeof AgentForm>[0]['teams']
     accountsHref: string
     writing: Drafting
+    drop: (name: string) => void
     off: string | undefined
     onClose: () => void
   }

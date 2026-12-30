@@ -1,14 +1,16 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
+import { Button, IconButton } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { Empty } from '../../parts/empty.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { copyLater } from '../copying.ts'
+import { searchFor } from '../find/leads.ts'
 import { Screen } from '../panes/panes.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
 import { counted } from '../said/said.ts'
@@ -28,9 +30,22 @@ import { usualView } from './view.ts'
 export function TeamIssues({ team }: ScreenProps) {
   const go = useGo()
   const off = useNotNow()
-  const canAdd = useIsBuilt()('/new')
+  const isBuilt = useIsBuilt()
+  const canAdd = isBuilt('/new')
+  const hasHistory = isBuilt('/history')
+  const hasTrash = isBuilt('/trash')
   if (!team) return null
-  const right = canAdd && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>
+  const right = (canAdd || hasHistory || hasTrash) && (
+    <>
+      {canAdd && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>}
+      {(hasHistory || hasTrash) && (
+        <Menu label="All issues" width={190} button={<IconButton icon="more" label="More" size={32} iconSize={18} />}>
+          {hasHistory && <MenuItem icon="away" href="/history">History</MenuItem>}
+          {hasTrash && <MenuItem icon="trash" href="/trash">Trash</MenuItem>}
+        </Menu>
+      )}
+    </>
+  )
   return (
     <Screen title="All issues" right={right}>
       <Place place={`team-${String(team.id)}`} label={`Issues of ${team.name}`} kept="Kept for this team" team={team} />
@@ -124,6 +139,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
           const text = Promise.all(ids.map((id) => store.call({ window: { as_text: { id } } }))).then((each) => each.join('\n\n---\n\n'))
           copyLater(ids.length === 1 ? (ids[0] ?? '') : counted(ids.length, 'issue'), text)
         }}
+        onSearchEverything={isBuilt('/search') ? (typed) => { go.to(searchFor(typed)) } : undefined}
         empty={
           <Empty
             title="Nothing here yet"

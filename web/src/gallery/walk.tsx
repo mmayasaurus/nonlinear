@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Icon } from '../icons/icon.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -196,7 +197,7 @@ function Tried({ start }: { start: Start }) {
       answeredNow.current('key')
     }
     const onSet = (event: Event) => { setSet((now) => ({ ...now, ...(event as CustomEvent<Partial<WalkProps>>).detail })) }
-    const onAway = () => { setOff('Not while Nonlinear doesn’t answer') }
+    const onAway = () => { flushSync(() => { setOff('Not while Nonlinear doesn’t answer') }) }
     window.addEventListener('gallery-said', onSaid)
     window.addEventListener('gallery-box', onBox)
     window.addEventListener('gallery-set', onSet)

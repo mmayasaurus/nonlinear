@@ -28,30 +28,106 @@ if (typeof window !== 'undefined') {
   for (const end of ENDS) window.addEventListener(end, () => (isPressed = false), true)
 }
 
+const inGuide = (node: EventTarget | null) =>
+  node instanceof Element && node.closest('.guide, .guide-shade') !== null
+
 /** For what is around a field: `leave` once the field is left. A press beside it takes the
     focus away right when it begins. If the page changed then, what was aimed at would move
     from under the pointer, and the end of the press would land beside it: the first press
     would do nothing. So the field is left once the press is over, and what was pressed has
-    heard it. */
+    heard it. Moving into the guide isn't leaving the field: it stays open until focus or a
+    press lands outside the field and the guide, or the screen goes away. */
 export function useLeaving(leave: () => void) {
   /** As it is then, and not as it was when the press began: the press can have sent something. */
   const now = useRef(leave)
   useLayoutEffect(() => {
     now.current = leave
   })
+  /** Waiting while focus is in the guide. Saved once on unmount if the screen goes away. */
+  const waiting = useRef<(() => void) | null>(null)
+  const stop = () => {
+    waiting.current?.()
+    waiting.current = null
+  }
+  useLayoutEffect(
+    () => () => {
+      const wasWaiting = waiting.current !== null
+      stop()
+      if (wasWaiting) now.current()
+    },
+    [],
+  )
   return ({ currentTarget, relatedTarget, target }: FocusEvent) => {
     // Going to another program isn't leaving the field. It still has the focus then.
     if (document.activeElement === target || currentTarget.contains(relatedTarget)) return
+    const waitBesideGuide = () => {
+      stop()
+      const listening = new AbortController()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const clear = () => {
+        clearTimeout(timer)
+        listening.abort()
+      }
+      waiting.current = clear
+      const leaveOnce = () => {
+        if (waiting.current !== clear) return
+        stop()
+        now.current()
+      }
+      const { signal } = listening
+      window.addEventListener(
+        'focusin',
+        ({ target: next }) => {
+          if (!currentTarget.isConnected || (next instanceof Node && currentTarget.contains(next))) {
+            stop()
+            return
+          }
+          if (inGuide(next) || isPressed) return
+          leaveOnce()
+        },
+        { capture: true, signal },
+      )
+      for (const end of ENDS) {
+        window.addEventListener(
+          end,
+          ({ target: at }) => {
+            if (!currentTarget.isConnected) {
+              stop()
+              return
+            }
+            if ((at instanceof Node && currentTarget.contains(at)) || inGuide(at)) return
+            clearTimeout(timer)
+            timer = setTimeout(() => {
+              if (!currentTarget.isConnected) stop()
+              else if (!currentTarget.contains(document.activeElement) && !inGuide(document.activeElement)) leaveOnce()
+            })
+          },
+          { capture: true, signal },
+        )
+      }
+    }
+    if (
+      inGuide(relatedTarget) ||
+      inGuide(document.activeElement) ||
+      (relatedTarget === null && currentTarget.closest('[inert]') !== null && document.querySelector('.guide') !== null)
+    ) {
+      waitBesideGuide()
+      return
+    }
     if (!isPressed) {
+      stop()
       now.current()
       return
     }
+    stop()
     const isOver = new AbortController()
     const over = () => {
       isOver.abort()
       // The click comes in the same turn as the end of the press, and right after it.
       setTimeout(() => {
-        if (!currentTarget.contains(document.activeElement)) now.current()
+        if (currentTarget.contains(document.activeElement)) return
+        if (currentTarget.isConnected && inGuide(document.activeElement)) waitBesideGuide()
+        else now.current()
       })
     }
     for (const end of ENDS) window.addEventListener(end, over, { capture: true, signal: isOver.signal })
