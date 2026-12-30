@@ -42,7 +42,7 @@ def uses(pid, tick):
         "memory": found.footprint,
         "seconds": (found.user + found.system) * tick,
         "written": found.bytes_written,
-        "wakes": found.wakes + found.idle_wakes,
+        "wakes": found.wakes,
     }
 
 

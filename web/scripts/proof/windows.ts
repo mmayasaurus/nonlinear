@@ -51,6 +51,8 @@ try {
 
   let last = 'Change 0 of the proof'
   const sent = new Map<number, number>()
+  /** How long whoever changed it waited for the answer, in milliseconds. */
+  const answered = new Map<number, number>()
   const change = async (n: number) => {
     const next = `Change ${String(n)} of the proof`
     // An agent has to say which words it read before it writes others.
@@ -61,6 +63,7 @@ try {
       const { code, out, err } = await app.non(agent, ['edit', id, '--seen', seen, '--title', next])
       if (code !== 0) throw new Error(out + err)
     } else await app.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: last, to: next }] }] })
+    answered.set(n, Date.now() - (sent.get(n) ?? 0))
     last = next
   }
   if (minutes > 0) {
@@ -76,6 +79,7 @@ try {
   await wait(2_000)
   let worst = 0
   let missed = 0
+  const slow = new Set<number>()
   for (const [i, one] of all.entries()) {
     const came = JSON.parse(String(await app.js(one, 'JSON.stringify(window.came)'))) as Record<string, number>
     // A window that was still busy with one change may go on to the next at once, and never show
@@ -89,9 +93,12 @@ try {
     const there = late.filter(([, ms]) => !Number.isNaN(ms)).toSorted(([, a], [, b]) => a - b)
     const [slowest = 0, ms = NaN] = there.at(-1) ?? []
     worst = Math.max(worst, ms)
+    for (const [n, late] of there) if (late > 1_000) slow.add(n)
     missed += never.length
     say(`${one.padEnd(8)} ${(how.get(one) ?? '').padEnd(27)} ${String(seen[i]).padEnd(8)} half within ${String(there[Math.floor(there.length / 2)]?.[1])} ms, slowest ${String(ms)} ms (change ${String(slowest)}), over 1 second: ${String(there.filter(([, late]) => late > 1_000).length)}, went on to a newer one: ${String(skipped)}, never: ${String(never.length)}`)
   }
+  // Whether the windows were late, or whoever asked had to wait for the server as well.
+  for (const n of [...slow].toSorted((a, b) => a - b)) say(`  change ${String(n)}, ${n % 2 === 0 ? 'by non' : 'by hand'}: later than a second somewhere. Its own answer took ${String(answered.get(n))} ms`)
   say(`${String(CHANGES)} changes, half of them by the real non. The slowest in any window: ${String(worst)} ms. Never there: ${String(missed)}. Load after: ${load()}`)
 } finally {
   await app.end()

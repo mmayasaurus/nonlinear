@@ -6,7 +6,7 @@
 //   node scripts/proof/day.ts --browser                      with windows in the browser of the tests
 //
 // The windows are those of the finished app, and stand on the screen. The browser of the tests shows
-// nothing, but it keeps all that a page ever asked for, so its memory says little about ours.
+// nothing, but its own processes grow all day, so its memory says little about ours.
 //
 // 2,400 changes: one every two minutes for each agent, which is more than a real one makes. No agent
 // is quiet for long enough to lose its claim. AGENTS.md says what has to be built first.

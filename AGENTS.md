@@ -289,10 +289,10 @@ node scripts/proof/idle.ts                     # ten minutes: what doing nothing
 node scripts/proof/day.ts --minutes 20         # a day of ten agents, squeezed. Eight hours without --minutes
 ```
 
-All but the first open windows of the app on the screen, with a home and data of their own. The
-pages of the browser of the tests aren't the app's: that browser keeps every answer it ever got, so
-its memory grows all day, and says nothing about ours. `docs/notes/stage-1b-results.md` has the
-numbers to compare with.
+All but the first open windows of the app on the screen, with a home and data of their own. With
+`--browser` the long day takes the browser of the tests instead. Its own processes grew to 2 GB in a
+squeezed day, and those of the app didn't, so that says nothing about our memory.
+`docs/notes/stage-1b-results.md` has the numbers to compare with.
 
 If you changed something under `web/`, also run these there. `npm ci` comes first.
 `web/.node-version` says which Node.
