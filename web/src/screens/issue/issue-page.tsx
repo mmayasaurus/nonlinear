@@ -213,6 +213,7 @@ function OneIssue(props: IssuePageProps) {
                       talkHref={props.talkHref}
                       underComment={props.underComment}
                       onOlder={props.onOlder}
+                      onShowTexts={props.onShowTexts}
                       onComment={props.onComment}
                       onEditComment={props.onEditComment}
                       onTrashComment={props.onTrashComment}

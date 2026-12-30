@@ -15,7 +15,7 @@ function made() {
     arrives: (parts: readonly These[], gone: readonly string[] = []) => {
       for (const part of parts) {
         const rows = part.window.rows.these.filter((id) => !gone.includes(id)).map((id) => ({ id, title: `Title of ${id}` }) as IssueRow)
-        here.set(JSON.stringify(part), { ...nothing, answer: { rows, gone: [...gone], at: 1 } })
+        here.set(JSON.stringify(part), { ...nothing, data: 0, answer: { rows, gone: [...gone], at: 1 } })
       }
     },
   }
