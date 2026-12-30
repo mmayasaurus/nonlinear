@@ -21,7 +21,6 @@ use crate::window::{STARTS, Window};
 pub(crate) const OWNER: &str = OWNER_FILE;
 const READ: &str = READ_FILE;
 const CREW: &str = CREW_FILE;
-pub(crate) const SERVER: &str = SERVER_FILE;
 
 /// How many letters and digits at random the name of an unfinished file ends with.
 const RANDOM: usize = 6;
@@ -353,7 +352,7 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
 /// its own, and only the server that holds the lock writes here.
 fn take_away_unfinished(dir: &Path) {
     let ours = |name: &str| {
-        let random = [OWNER, READ, CREW, SERVER]
+        let random = [OWNER, READ, CREW, SERVER_FILE]
             .iter()
             .find_map(|file| name.strip_prefix(&unfinished(file)));
         random.is_some_and(|random| {
@@ -562,7 +561,8 @@ fn cant_start(name: &str, why: &Unsaved) -> CoreError {
 
 /// Says where the server listens, for the programs that look for it.
 pub(crate) fn say_where(store: &Store, here: &ServerFile) -> Result<(), CoreError> {
-    write_private(store, SERVER, &serde_json::to_vec(here)?).map_err(|why| cant_start(SERVER, &why))
+    write_private(store, SERVER_FILE, &serde_json::to_vec(here)?)
+        .map_err(|why| cant_start(SERVER_FILE, &why))
 }
 
 /// What `server.json` says, if it is there and can be read.

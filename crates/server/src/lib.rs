@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CantUse, CoreError, Moved, Store, without_path};
-use nonlinear_wire::ServerFile;
+use nonlinear_wire::{SERVER_FILE, ServerFile};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -85,7 +85,7 @@ use jobs::{end_what_has_gone, save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
-const STAYS: &str = "server.json couldn't be taken away. If it stays, the next start will say \
+const STAYS: &str = "couldn't be taken away. If it stays, the next start will say \
                      that Nonlinear was cut off";
 
 /// How long is waited at the end until everything is in the database itself.
@@ -244,7 +244,7 @@ pub async fn serve_until(
     let tidied = timeout(Duration::from_secs(1), tidying).await;
     if let Err(error) = tidied.unwrap_or_else(|_| Err(too_long())) {
         let why = without_folder(&store, &error.to_string());
-        log.line(format!("{STAYS}. What went wrong: {why}"));
+        log.line(format!("{SERVER_FILE} {STAYS}. What went wrong: {why}"));
     }
     let _ = finish.send(());
     let finished = async {
@@ -402,7 +402,7 @@ pub fn close(store: Store, log: &Log) {
     let ours = here.filter(|here| here.pid == process::id());
     if let Some(Err(error)) = ours.map(|here| gone(&home.dir, &here)) {
         let why = without_path(&error.to_string(), &home.dir, "(the data folder)");
-        log.line(format!("{STAYS}. What went wrong: {why}"));
+        log.line(format!("{SERVER_FILE} {STAYS}. What went wrong: {why}"));
     }
 }
 
@@ -412,7 +412,7 @@ pub fn close(store: Store, log: &Log) {
 /// If it stays, it names a process that isn't there, and programs notice that. But the
 /// next start takes a run that has left one for a run that was cut off.
 fn gone(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
-    let file = dir.join(keyring::SERVER);
+    let file = dir.join(SERVER_FILE);
     let done = match keyring::where_it_is(dir) {
         Some(found) if found == *here => fs::remove_file(file),
         Some(_) => Ok(()),

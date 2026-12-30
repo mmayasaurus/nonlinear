@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx};
 use nonlinear_core::{Home, InboxKind, Store, SystemClock};
-use nonlinear_wire::ServerFile;
+use nonlinear_wire::{SERVER_FILE, ServerFile};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -630,7 +630,7 @@ fn the_page_gets_the_key_once_for_each_load_and_it_works() {
     // Neither in the log nor in a file.
     assert!(!app.log().contains("nlw_"));
     let files = files_in(mac.dir.path());
-    assert!(files.iter().any(|file| file.ends_with("server.json")));
+    assert!(files.iter().any(|file| file.ends_with(SERVER_FILE)));
     for file in files {
         // A socket can't be read, and a file may be gone by now.
         let has_it = fs::read(&file).is_ok_and(|all| holds(&all, key.as_bytes()));
@@ -1479,7 +1479,7 @@ fn quitting_asks_first_while_agents_work() {
     app.press("Quit");
     assert!(app.ended().success());
     // The server has ended as it should.
-    assert!(!mac.data().join("server.json").exists());
+    assert!(!mac.data().join(SERVER_FILE).exists());
     assert!(app.log().contains("stopping"), "{}", app.log());
 }
 
@@ -1530,7 +1530,7 @@ fn quitting_with_nobody_at_work_just_quits() {
     app.page();
     app.tell(&json!({ "do": "menu_key", "key": "q" }));
     assert!(app.ended().success());
-    assert!(!mac.data().join("server.json").exists());
+    assert!(!mac.data().join(SERVER_FILE).exists());
     assert!(app.asked_nothing("ask"));
 }
 
@@ -1550,7 +1550,7 @@ fn a_mac_that_shuts_down_ends_it_in_an_orderly_way() {
         app.page();
         assert!(app.signal(name));
         assert!(app.ended().success(), "{name}");
-        assert!(!mac.data().join("server.json").exists(), "{name}");
+        assert!(!mac.data().join(SERVER_FILE).exists(), "{name}");
         assert!(app.log().contains("stopping"), "{name}: {}", app.log());
         // The database was closed, and all of it is in one file.
         assert!(mac.data().join("nonlinear.db").exists());
@@ -2147,7 +2147,7 @@ fn ending_in_the_middle_of_the_start_leaves_a_closed_database() {
         assert!(app.shut_down());
         assert!(app.ended().success(), "{after}: {}", app.log());
         assert!(!mac.data().join("nonlinear.db-wal").exists(), "{after}");
-        assert!(!mac.data().join("server.json").exists(), "{after}");
+        assert!(!mac.data().join(SERVER_FILE).exists(), "{after}");
     }
 }
 
@@ -2166,7 +2166,7 @@ fn quitting_waits_for_a_start_as_long_as_for_a_server_that_runs() {
     assert!(app.ended().success());
     assert!(!app.log().contains("without waiting"), "{}", app.log());
     assert!(mac.data().join("nonlinear.db").exists(), "{}", app.log());
-    for left in ["nonlinear.db-wal", "server.json"] {
+    for left in ["nonlinear.db-wal", SERVER_FILE] {
         assert!(!mac.data().join(left).exists(), "{left}: {}", app.log());
     }
 }
@@ -2241,7 +2241,7 @@ fn trying_again_while_the_data_is_away_begins_nothing_new() {
             problem = app.next_problem(&problem);
             assert_eq!(data.exists(), only_the_database);
             assert!(!data.join("nonlinear.db").exists());
-            assert!(!data.join("server.json").exists());
+            assert!(!data.join(SERVER_FILE).exists());
         }
         let shown = app.text(&problem);
         assert!(
@@ -2294,7 +2294,7 @@ fn with_an_old_start() -> (Mac, String) {
 /// Nothing that begins an empty Nonlinear is there.
 #[track_caller]
 fn nothing_has_begun(data: &Path) {
-    for made in ["nonlinear.db-wal", "keys.json", "server.json"] {
+    for made in ["nonlinear.db-wal", "keys.json", SERVER_FILE] {
         assert!(!data.join(made).exists(), "{made}");
     }
 }
@@ -4407,7 +4407,7 @@ fn quitting_asks_the_pages_first_and_a_second_quit_right_after_goes_through() {
     // Once more: the page is told to keep what it can, and the app waits for that.
     app.tell(&json!({ "do": "quit" }));
     assert!(app.ended().success());
-    assert!(!mac.data().join("server.json").exists());
+    assert!(!mac.data().join(SERVER_FILE).exists());
     let app = mac.start();
     let page = app.page();
     let basics = app.call(&page, &json!({ "window": "basics" }));
@@ -4454,5 +4454,5 @@ fn quitting_waits_a_moment_for_what_a_page_still_saves() {
     app.js(&page, "window.soon = 300; 1");
     app.tell(&json!({ "do": "quit" }));
     assert!(app.ended().success());
-    assert!(!mac.data().join("server.json").exists());
+    assert!(!mac.data().join(SERVER_FILE).exists());
 }

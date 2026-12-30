@@ -206,6 +206,7 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
 }
 
 const UNDO = 'Undo the last change'
+const undoOf = (event?: number) => `undo of ${String(event)}`
 
 /** What can be done on every screen. `last`: `null` if there is nothing to undo, and `none` says why. Another change
     is another line, so the line goes when a newer one comes while the menu is open. */
@@ -217,7 +218,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
     },
   })
   const undo: Command = {
-    id: `undo of ${String(last?.event)}`, words: UNDO, icon: 'undo', caps: capsFor('undo'), changes: true,
+    id: undoOf(last?.event), words: UNDO, icon: 'undo', caps: capsFor('undo'), changes: true,
     note: last ? changeInWords(last) : undefined,
     off: off ?? (last ? undefined : none),
     onDo: () => {
@@ -264,9 +265,14 @@ export const lineOfIssue = (id: string) => ISSUE + id
 
 /** The groups as they were when the menu opened, with what is so now. A line that isn't
     there any more is gone: it would mean something else, or nothing. A new one doesn't come
-    in under somebody's hands. */
+    in under somebody's hands. Only "Undo" that nobody could press yet, because the last change
+    wasn't known right after the start, says which one it is once that is known. */
 export function stillTrue(opened: readonly CommandGroup[], now: readonly CommandGroup[]): CommandGroup[] {
-  const all = new Map(now.flatMap(({ commands }) => commands).map((one) => [one.id, one]))
+  const all = new Map<string, Command>()
+  for (const one of now.flatMap(({ commands }) => commands)) {
+    all.set(one.id, one)
+    if (one.words === UNDO) all.set(undoOf(), one)
+  }
   return opened.map((group) => ({ ...group, commands: group.commands.flatMap(({ id }) => all.get(id) ?? []) }))
 }
 

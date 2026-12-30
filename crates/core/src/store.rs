@@ -256,8 +256,14 @@ impl Store {
                 Some(found) => found,
                 None => found.insert(before_start::look(&home, migrations, clock.now())?),
             };
-            let mut writer =
-                open_database(&home, migrations, clock.now(), &last_chat_in_copies, found)?;
+            let mut writer = open_database(
+                &home,
+                migrations,
+                clock.now(),
+                &last_chat_in_copies,
+                found,
+                limits.keep_free,
+            )?;
             let allowed = Arc::clone(&may_commit);
             // Returning true turns the commit into a rollback.
             writer.commit_hook(Some(move || !allowed.load(Ordering::SeqCst)))?;
@@ -1175,6 +1181,7 @@ fn open_database(
     now: Ms,
     chats: &OnceLock<i64>,
     found: &mut Found,
+    keep_free: u64,
 ) -> Result<Connection, CoreError> {
     // If that fails, its connection is closed by now.
     open_and_upgrade(home, migrations, now, chats, found)
@@ -1212,35 +1219,61 @@ fn open_and_upgrade(
 
     // This comes first, so the copy below is written safely.
     write_safely(&conn)?;
-    if version > 0 && version < migrations.len() {
-        copy_aside(&conn, home, version)?;
-    }
-    bring_up_to_date(&mut conn, migrations)?;
-    // One from before there was such a mark. Every other one has it by now.
-    shape::note(&conn, &shape::mark_after(migrations)?)?;
-    if version > 0 {
-        put_back::note(&mut conn, &home.dir, now, chats, found)?;
-    }
+    let upgrading = version > 0 && version < migrations.len();
+    // A refused upgrade never gets to tell_cut_off. Keep the notice for the next start too.
+    let missing_log = upgrading && !found.to_tell.is_empty();
+    let warn = |error| {
+        if !missing_log {
+            return error;
+        }
+        name_folder(error, &home.dir)
+            .at_the_start(&home.dir)
+            .with_missing_log()
+    };
+    let finish = || {
+        if upgrading {
+            if let Some(needed) = crate::room::short_for_upgrade(&conn, &home.dir, keep_free)? {
+                let message = format!(
+                    "The database update hasn't started. Free up space on the disk with \
+                     Nonlinear's data folder until about {needed} is free, then try again."
+                );
+                return Err(CantUse::UpgradeSpace {
+                    needed,
+                    missing_log,
+                }
+                .because(message));
+            }
+            copy_aside(&conn, home, version, sync_folder)?;
+        }
+        bring_up_to_date(&mut conn, migrations)?;
+        // Putting a backup back can already change rows before the switch to WAL.
+        conn.pragma_update(None, "foreign_keys", true)?;
+        // One from before there was such a mark. Every other one has it by now.
+        shape::note(&conn, &shape::mark_after(migrations)?)?;
+        if version > 0 {
+            put_back::note(&mut conn, &home.dir, now, chats, found)?;
+        }
 
-    let journal: String =
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
-    if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CantUse::UnsafeDisk.because(about_path(
-            "The disk with the folder below can't keep the database safe. Choose a folder on this \
-             computer.",
-            &home.dir,
-        )));
-    }
-    conn.pragma_update(None, "foreign_keys", true)?;
-    // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
-    conn.pragma_update(None, "recursive_triggers", true)?;
-    conn.pragma_update(None, "temp_store", TEMPORARY)?;
-    // SQLite makes the log only when it first reads or writes with one. From here
-    // on it is there, and `Home` can note which file it is.
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // Again, because a backup has had no log until now.
-    before_start::goes_by_its_own_log(&conn, home)?;
-    Ok(conn)
+        let journal: String =
+            conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+        if !journal.eq_ignore_ascii_case("wal") {
+            return Err(CantUse::UnsafeDisk.because(about_path(
+                "The disk with the folder below can't keep the database safe. Choose a folder on \
+                 this computer.",
+                &home.dir,
+            )));
+        }
+        // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
+        conn.pragma_update(None, "recursive_triggers", true)?;
+        conn.pragma_update(None, "temp_store", TEMPORARY)?;
+        // SQLite makes the log only when it first reads or writes with one. From here
+        // on it is there, and `Home` can note which file it is.
+        conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        // Again, because a backup has had no log until now.
+        before_start::goes_by_its_own_log(&conn, home)?;
+        Ok(conn)
+    };
+    finish().map_err(warn)
 }
 
 /// The version of the database, which is refused if it is newer than the newest that is
@@ -1309,7 +1342,12 @@ fn open_reader(home: &Home) -> Result<Connection, CoreError> {
 /// Keeps a copy of the database as it was before an upgrade. An earlier copy is
 /// never written over. If one of them has the same in it, that one is enough: an upgrade that
 /// fails is tried again at every start, and would fill the disk.
-fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), CoreError> {
+fn copy_aside(
+    conn: &Connection,
+    home: &Home,
+    version: usize,
+    sync: fn(&Path) -> io::Result<()>,
+) -> Result<(), CoreError> {
     let failed = |error: io::Error| CoreError::Internal(disk_words(&home.dir, &error));
     let mut copy = home.dir.join(format!("{BEFORE_UPGRADE}-{version}.db"));
     let mut number = 1;
@@ -1323,12 +1361,13 @@ fn copy_aside(conn: &Connection, home: &Home, version: usize) -> Result<(), Core
     let partial = before_start::unfinished(&home.dir, &[]).map_err(failed)?;
     copy_database(conn, partial.path(), &home.dir)?;
     if has_the_same(home, version, partial.path()).map_err(failed)? {
-        return Ok(());
+        // The previous start may have stopped just after giving it its name.
+        return sync(&home.dir).map_err(failed);
     }
     partial
         .persist_noclobber(&copy)
         .map_err(|error| failed(error.error))?;
-    sync_folder(&home.dir).map_err(failed)?;
+    sync(&home.dir).map_err(failed)?;
     if let Some(name) = copy.file_name().and_then(|name| name.to_str()) {
         crate::backup_opened::note_upgrade(&home.dir, name).map_err(failed)?;
     }

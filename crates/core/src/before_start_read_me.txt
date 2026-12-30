@@ -41,6 +41,15 @@ nonlinear.db, and nonlinear.db-wal with the newest changes, if there were any.
 The highest number is the newest. Don't open anything in here with a database
 program, not even to look. That changes it.
 
+A file whose name begins with before-upgrade- is a copy from before an update.
+It is in the data folder and already has the changes from the log in it.
+Never put nonlinear.db-wal beside that copy or a backup. If a missing log turns
+up, use WHICH FOLDER TO TAKE below.
+
+Nonlinear clears unfinished update copies when it starts or needs room to update.
+If there isn't enough room for the update, free up space on the disk and try
+again. Keep the copies and backups.
+
 
 WHICH FOLDER TO TAKE
 

@@ -1162,12 +1162,24 @@ pub(crate) fn opened_after_clearing<T>(
     dir: &Path,
     mut open: impl FnMut() -> Result<T, CoreError>,
 ) -> Result<T, CoreError> {
+    let clear = || {
+        remove_unfinished(dir, &|| true)
+            | crate::before_start::take_away_unfinished(dir, false, &|| true)
+    };
     let mut opened = open();
-    if matches!(opened, Err(CoreError::Internal(_))) && remove_unfinished(dir, &|| true) {
+    if matches!(
+        opened,
+        Err(CoreError::Internal(_)
+            | CoreError::CantUse {
+                why: crate::CantUse::UpgradeSpace { .. },
+                ..
+            })
+    ) && clear()
+    {
         opened = open();
     }
     let opened = opened?;
-    remove_unfinished(dir, &|| true);
+    clear();
     Ok(opened)
 }
 

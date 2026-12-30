@@ -23,14 +23,15 @@ function lines(file: string): Record<string, unknown>[] {
   }
 }
 
-/** Nonlinear makes no two by hand within a minute, and a backup is as old as its folder says. */
-function anHourPasses({ folder }: Nonlinear) {
+/** Nonlinear makes no two by hand within a minute, and a backup is as old as its folder says. An
+    hour would be too much: then it makes one by itself. */
+function fiveMinutesPass({ folder }: Nonlinear) {
   const all = join(folder, 'backups')
   for (const name of readdirSync(all)) {
-    const [, day, hour, rest] = /^(\d{4}-\d\d-\d\d)T(\d\d)-(.*)$/.exec(name) ?? []
-    if (day === undefined || hour === undefined || rest === undefined) continue
-    const before = new Date(Date.parse(`${day}T${hour}:00:00Z`) - 3_600_000).toISOString()
-    renameSync(join(all, name), join(all, `${before.slice(0, 13)}-${rest}`))
+    const [, day, hour, minute, rest] = /^(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)(.*)$/.exec(name) ?? []
+    if (day === undefined || hour === undefined || minute === undefined || rest === undefined) continue
+    const before = new Date(Date.parse(`${day}T${hour}:${minute}:00Z`) - 5 * 60_000).toISOString()
+    renameSync(join(all, name), join(all, `${before.slice(0, 13)}-${before.slice(14, 16)}${rest}`))
   }
 }
 
@@ -56,7 +57,7 @@ const file = (nonlinear: Nonlinear, title: string) =>
   nonlinear.call({ create: { issue: { team: 'TST', title, description: '', kind: null, priority: 0, area: null, status: null, project: null, parent: null, labels: [], outside: false, owners: [], due_on: null, touches: [], done_means: [], files: [] }, anyway: true } })
 
 test('a backup is made, the second folder is chosen and its disk goes away, and Nonlinear stops answering', async ({ nonlinear, openWindow }, testInfo) => {
-  anHourPasses(nonlinear)
+  fiveMinutesPass(nonlinear)
   const page = await openWindow({ path: '/waiting', mayComplain: true })
   await page.getByRole('link', { name: 'Look at the backups' }).click()
   await expect(heading(page)).toBeVisible()
@@ -96,10 +97,10 @@ test('a backup is made, the second folder is chosen and its disk goes away, and 
 test('a damaged file is put back, and the page leads to which one', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear, 'Dye the wool')
   const sha = await attach(nonlinear, id, 'recipe.txt', 'indigo')
-  anHourPasses(nonlinear)
+  fiveMinutesPass(nonlinear)
   await nonlinear.call({ owner: 'back_up_now' })
   writeFileSync(join(nonlinear.folder, 'files', sha.slice(0, 2), sha), 'spoiled')
-  anHourPasses(nonlinear)
+  fiveMinutesPass(nonlinear)
   const page = await openWindow({ path: '/preferences/backups' })
   await button(page, 'Back up now').click()
   const found = page.getByRole('list', { name: 'Attached files' })
