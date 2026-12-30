@@ -2120,7 +2120,9 @@ async fn where_backups_go() {
     let copies = || std::fs::read_dir(&second).unwrap().count();
     let () = owner(&s, choose(Some(&second))).await;
     // The first copy goes there by itself, and two backups at once are refused.
+    let begun = std::time::Instant::now();
     while s.store.snapshots().unwrap().is_empty() || s.store.is_backing_up() {
+        assert!(begun.elapsed().as_secs() < 60, "no copy came");
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     s.clock.advance(61_000);
