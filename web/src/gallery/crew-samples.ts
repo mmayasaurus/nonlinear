@@ -49,7 +49,7 @@ const claim = (crew: string, minutes: number, kind = 'work') => ({
 })
 const work = ({ has = [], checks = [], owns = [], lately = [], waiting_on_you = 0 }: Partial<AgentWork>): AgentWork => ({
   has, checks, owns, lately, waiting_on_you, pulls: has.flatMap(({ pulls }) => pulls), pulls_in_all: has.reduce((sum, one) => sum + one.pulls_in_all, 0),
-  held_by: [...has, ...checks].map(({ id }) => [id, `session-${id}`]), all: has.length + checks.length + owns.length + lately.length,
+  held_by: [...has, ...checks].map(({ id }) => [id, `session-${id}`]),
 })
 const agent = (id: number, letter: string, family: string, portrait: FaceName, strengths: string, account: string): CrewView => ({
   id, name: `agent-${letter}`, family, portrait, strengths, account, teams: [], teams_in_trash: [], on_shift: true,
@@ -113,16 +113,17 @@ export const longMembers = members.map((one, i): CrewMember => (i > 1 ? one : {
 
 /** Two agents that own very many issues each. */
 export const manyIssues = (all: CrewMember[]) => all.map((one, i): CrewMember => (i > 1 ? one : {
-  ...one, work: { ...one.work, all: one.work.all - one.work.owns.length + 80, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
+  ...one, work: { ...one.work, owns: Array.from({ length: 80 }, (_, n) => row(100 + 100 * i + n, `Issue ${String(n + 1)} of many`, 'todo')) },
 }))
 
-/** As the crew list brings them: only the first 20 issues of each agent, and of an issue only the
-    first of its pull requests. */
+/** As the crew list brings them: only what each agent does now, and of an issue only the first of its
+    pull requests. */
 export const onlyFirst = (all: CrewMember[]) => manyIssues(all).map((one, i): CrewMember => (i > 0 ? one : {
   ...one, work: {
     ...one.work,
     has: one.work.has.map((has) => ({ ...has, pulls_in_all: has.pulls.length + 3 })),
-    owns: one.work.owns.slice(0, 20 - one.work.has.length - one.work.checks.length - one.work.lately.length),
+    owns: [],
+    lately: [],
   },
 }))
 

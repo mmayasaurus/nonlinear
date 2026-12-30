@@ -264,7 +264,6 @@ const blankWork: AgentWork = {
   pulls_in_all: 0,
   waiting_on_you: 0,
   held_by: [],
-  all: 0,
 }
 
 const makeRow = (flags: IssueRow['flags']): IssueRow =>

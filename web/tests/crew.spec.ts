@@ -210,7 +210,6 @@ test('what changes meanwhile shows: an issue goes to somebody else, in another s
   await expect(row(page, 'agent-a')).toContainText('Has nothing now')
   await expect(strip(page, 'agent-a')).toContainText('agent-a has nothing now')
   await expect(strip(page, 'agent-a').locator('h3').first()).toHaveText('Also owns')
-  await expect(strip(page, 'agent-a')).not.toContainText('are shown here')
   await expect(row(page, 'agent-b')).toContainText('Stuck on TST-14')
   await row(page, 'agent-b').getByRole('link').press('Enter')
   await expect(strip(page, 'agent-b').getByRole('img', { name: 'In review' })).toBeVisible()
@@ -1044,16 +1043,14 @@ test('once the server has said that old hooks can’t be written over, the quest
   await expect(dialog(page)).not.toContainText('somebody else may be given its issue')
 })
 
-test('a strip that has only the first issues of an agent says so', async ({ page }) => {
+test('a strip shows what an agent does now, and then all of its work', async ({ page }) => {
   await open(page, 'crew/1', { first: '1' })
   const work = strip(page, 'agent-a')
-  await expect(work.locator('.work-line')).toHaveCount(20)
-  await expect(work).toContainText('Only 20 of 83 issues are shown here.')
+  await expect(work.locator('.work-line')).not.toHaveCount(0)
+  await expect(work.getByRole('heading', { name: 'Also owns' })).toHaveCount(0)
   await expect(work.locator('.work-line').first()).toContainText('And 3 more pull requests')
-  // With all of them there it says nothing.
   await open(page, 'crew/1', { many: '1' })
   await expect(work.locator('.work-line')).toHaveCount(83)
-  await expect(work).not.toContainText('are shown here')
   await expect(work).not.toContainText('more pull request')
 })
 
