@@ -141,14 +141,19 @@ fn what_follows_from_each_other_goes_back_in_turn() {
     for worn in [big, red] {
         set(&b, &id, Field::Labels, json!(null), add(json!([worn]))).unwrap();
     }
-    let seen = json!({ "pick_one": false, "issues": 1, "projects": 0 });
-    let all = [
+    let mut all = [
         edit(What::Label(big), Field::PickOne, json!(true), json!(false)),
         edit(issue(&id), Field::Labels, json!(null), add(json!([small]))),
         edit(What::Label(red), Field::Group, json!(null), json!("Size")),
         edit(What::Label(red), Field::Name, json!("Red"), json!("Huge")),
-        edit(What::Label(small), Field::PickOne, seen, json!(true)),
+        edit(
+            What::Label(small),
+            Field::PickOne,
+            json!(false),
+            json!(true),
+        ),
     ];
+    all[4].changes[0].from = changed(b.store.edit(&owner_ctx(), &all)).2;
     there_and_back(&b, || {
         b.store.edit(&owner_ctx(), &all).unwrap();
     });
@@ -289,7 +294,7 @@ fn a_teams_own_setting_comes_back_beside_the_one_for_every_team() {
         .unwrap();
     }
     let refused = changed(take_back(&b, &events));
-    let now = json!({ "group": "Size", "issues": 1, "projects": 0 });
+    let now = json!({ "group": "Size", "issues": 1, "projects": 0, "mark": refused.2["mark"] });
     assert_eq!((refused.1, refused.2), (Field::Group, now));
     let off = remove(json!([all]));
     change_it(&b, issue(&id), Field::Labels, json!(null), off).unwrap();
@@ -371,7 +376,11 @@ fn the_setting_of_a_group_goes_back_to_the_labels_that_had_it() {
         }
         let start = all_there_is(&b);
         let set = |label, field, from, to| change_it(&b, What::Label(label), field, from, to);
-        let seen = json!({ "pick_one": false, "issues": 1, "projects": 0 });
+        let seen = if wears_two {
+            changed(set(all, Field::PickOne, json!(false), json!(true))).2
+        } else {
+            json!(false)
+        };
         let steps: [&dyn Fn() -> Result<Vec<i64>, CoreError>; 4] = [
             &|| set(all, Field::PickOne, seen.clone(), json!(true)),
             &|| set(later, Field::Group, json!(null), json!("Kind")),

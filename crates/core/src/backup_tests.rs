@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -71,6 +71,11 @@ fn made(missing: &[&str]) -> Made {
             bytes: 0,
         },
         version: 1,
+        mend: Default::default(),
+        mend_why: None,
+        is_usable: true,
+        read_parts: Vec::new(),
+        checked_doubted: Default::default(),
         missing: missing.iter().map(|sha| (*sha).to_owned()).collect(),
     }
 }
@@ -157,11 +162,11 @@ fn a_second_copy_keeps_its_place_until_it_is_told_of() {
     let disk = TempDir::new().unwrap();
     let own = choose(&b, disk.path());
     let running = &b.store.running;
-    let first = made(&[]);
+    let mut first = made(&[]);
     // It fails, because there is nothing to copy.
     let fails = || {
         b.store
-            .second_step(&first, 0, b.store.now(), &|_| (), &Meddle::NOT)
+            .second_step(&mut first, 0, b.store.now(), &|_| (), &Meddle::NOT)
             .unwrap();
     };
     while_it_waits(&b.store, fails, || {
@@ -185,10 +190,10 @@ fn a_second_copy_that_ends_meanwhile_isnt_called_late() {
         let own = choose(&b, disk.path());
         let now = b.store.now();
         let place = b.store.running.begin(&own, now - LATE).unwrap();
-        let first = made(&[]);
+        let mut first = made(&[]);
         let finds_it_busy = || {
             b.store
-                .second_step(&first, 0, now, &|_| (), &Meddle::NOT)
+                .second_step(&mut first, 0, now, &|_| (), &Meddle::NOT)
                 .unwrap();
         };
         while_it_waits(&b.store, finds_it_busy, || {
@@ -226,6 +231,36 @@ fn an_older_backup_says_nothing_of_the_files_once_a_newer_one_counts() {
         });
         assert_eq!(told(&b).len(), usize::from(!newer), "{:?}", told(&b));
     }
+}
+
+#[test]
+fn a_newer_report_wins_even_between_the_notice_and_the_note() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let store = Arc::new(b.store);
+    // Only the live file needs mending, so neither backup changes the counts.
+    let mut first = made(&[]);
+    first.mend.insert(sha);
+    let weak = Arc::downgrade(&store);
+    let (sent, reported) = mpsc::channel();
+    store.when_changed(Box::new(move |_| {
+        let store = weak.upgrade().unwrap();
+        if store.running.made.load(Ordering::SeqCst) == 0 {
+            sent.send(store.back_up()).unwrap();
+        }
+    }));
+    store
+        .tell(&first, Some(0), store.now(), None, Second::NotChosen)
+        .unwrap();
+    reported.try_recv().unwrap().unwrap();
+    assert_eq!(store.read(Lacking::of).unwrap(), Lacking::default());
+    let open = store.open_asks().unwrap();
+    assert!(
+        !open.iter().any(|ask| ask.question.contains("a.txt")),
+        "{open:?}"
+    );
 }
 
 /// The same for a choice.
@@ -419,10 +454,10 @@ fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
     choose(&b, disk.path());
     let current = b.store.second_choice().unwrap();
     let latest = || b.store.second_folder().unwrap().unwrap().last_copy;
-    b.store.note_second_copy(&current, 20, false).unwrap();
-    b.store.note_second_copy(&current, 10, false).unwrap();
+    b.store.note_second_copy(&current, 20, false, None).unwrap();
+    b.store.note_second_copy(&current, 10, false, None).unwrap();
     assert_eq!(latest(), Some(20));
-    b.store.note_second_copy(&old, 30, false).unwrap();
+    b.store.note_second_copy(&old, 30, false, None).unwrap();
     assert_eq!(latest(), Some(20));
 }
 
@@ -443,6 +478,115 @@ fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files()
     assert!(!before.all().is_empty());
     store.copy_after_going_back(snapshot, &folder).unwrap();
     assert_eq!(store.read(Lacking::of).unwrap(), before);
+}
+
+#[test]
+fn a_missing_second_disk_during_mending_says_to_connect_the_second_disk() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let disk = TempDir::new().unwrap();
+    let own = choose(&b, disk.path());
+    let choice = b.store.second_choice().unwrap();
+    let mut first = made(&[&sha]);
+    first.mend.insert(sha.clone());
+    // The second disk disappeared right before mending from it.
+    let missing = disk.path().join("gone");
+    b.store.mend_files(&mut first, &missing, true);
+    let copied = Second::Copied(made(&[]));
+    b.store
+        .tell(&first, Some(0), b.store.now(), Some(&choice), copied)
+        .unwrap();
+    let notices = told(&b);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(
+        notices[0].contains("Connect the disk with your second backups"),
+        "expected second-disk advice, got: {}",
+        notices[0]
+    );
+    let _ = own;
+}
+
+/// Minor 7 check 1: `mend_files` checks `is_in_place` before `checked_copy` writes into `files/tmp`.
+#[test]
+fn mending_checks_in_place_before_copying_a_replacement() {
+    let b = Bench::new();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    b.store.back_up().unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"bad").unwrap();
+
+    let mut first = made(&[]);
+    first.mend.insert(sha.clone());
+    let swapped = Swapped::new(&b, |_| ());
+    let own_backups = swapped.aside.path().join("own/backups");
+    b.store.mend_files(&mut first, &own_backups, false);
+    assert_eq!(
+        fs::read_dir(b.dir.path()).unwrap().count(),
+        0,
+        "swapped folder was written into before the check"
+    );
+    assert!(first.mend.contains(&sha));
+    swapped.put_back(&b);
+}
+
+/// Minor 7 check 2: `mend_files` rechecks `is_in_place` inside `put_back` after waiting for
+/// `while_no_first_copy`, even when the swapped folder already holds a whole copy so `put_file_back`
+/// would not even run.
+#[test]
+fn mending_from_second_rechecks_in_place_after_waiting_for_first_copy() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let own = choose(&b, disk.path());
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    b.store.back_up().unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    fs::write(&live, b"bad").unwrap();
+    fs::write(
+        b.store.backups().join("files").join(&sha[..2]).join(&sha),
+        b"bad",
+    )
+    .unwrap();
+
+    let mut first = made(&[&sha]);
+    first.mend.insert(sha.clone());
+    let held = lock(&b.store.running.first);
+    thread::scope(|s| {
+        let store = &b.store;
+        let own = &own;
+        let first = &mut first;
+        let worker = s.spawn(move || {
+            store.mend_files(first, own, true);
+        });
+        // `checked_copy` creates a temporary copy in `files/tmp` before blocking on `running.first`.
+        let tmp = b.dir.path().join("files/tmp");
+        until("replacement copy written", || {
+            fs::read_dir(&tmp)
+                .ok()
+                .is_some_and(|mut entries| entries.next().is_some())
+        });
+        // Swap the folder for another that already has a whole file, so `is_whole` would be true
+        // and `put_file_back` would be skipped if `put_back` did not recheck `is_in_place`.
+        let swapped = Swapped::new(&b, |other| {
+            let folder = other.join("files").join(&sha[..2]);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(&sha), b"right").unwrap();
+        });
+        drop(held);
+        worker.join().unwrap();
+        assert!(
+            !b.dir.path().join("backups").exists(),
+            "swapped folder received a backup file copy"
+        );
+        swapped.put_back(&b);
+    });
+    assert!(first.mend.contains(&sha));
+    assert!(first.missing.contains(&sha));
 }
 
 /// If the backup folder can't be read when `tell` checks whether the clock jumped ahead,
@@ -487,4 +631,372 @@ fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
         "unreadable backup folder closed the clock notice: {:?}",
         told(&b)
     );
+}
+
+#[test]
+fn a_copy_after_going_back_is_not_a_success_after_release() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let folder = choose(&b, disk.path());
+    let snapshot = b.store.backup_of_now().unwrap().snapshot;
+    let result = b.store.copy_after_in_steps(snapshot, &folder, &|_| {
+        assert!(b.store.end_without_waiting());
+    });
+    assert!(
+        matches!(result, Err(crate::CoreError::Stopping)),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn after_release_even_cleanup_leaves_a_sleeping_disk_alone() {
+    let b = Bench::new();
+    let disk = TempDir::new().unwrap();
+    let folder = choose(&b, disk.path());
+    let snapshot = b.store.backup_of_now().unwrap().snapshot;
+    let (asleep, sleeping) = mpsc::channel();
+    let (done, finished) = mpsc::channel();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let _ = b.store.copy_after_in_steps(snapshot, &folder, &|_| {
+                assert!(b.store.end_without_waiting());
+                asleep
+                    .send(crate::disk_look::stand_in::a_disk_that_hangs(&folder))
+                    .unwrap();
+            });
+            done.send(()).unwrap();
+        });
+        let _disk = sleeping.recv_timeout(LONG).unwrap();
+        finished.recv_timeout(Duration::from_secs(2)).unwrap();
+    });
+}
+
+#[test]
+fn a_disk_that_wakes_after_release_gets_no_more_instructions() {
+    let disk = TempDir::new().unwrap();
+    let folder = disk.path();
+    // The disk first stopped answering while making the temporary file.
+    let ours = || fs::read_dir(folder).unwrap().next().is_none();
+    let error = crate::backup_second::explain(folder, &ours).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    let left = fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+    assert_eq!(left.metadata().unwrap().len(), 0);
+}
+
+#[test]
+fn an_interrupted_read_never_blames_the_copy_from_before_a_start() {
+    for close in [false, true] {
+        let b = Bench::quick();
+        let top = b.store.backups();
+        let part = top.join("files/aa");
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("a".repeat(64)), "unused").unwrap();
+        let copies = b.dir.path().join("before-start");
+        let copy = copies.join("3");
+        fs::create_dir_all(&copy).unwrap();
+        for name in [DATABASE, "nonlinear.db-wal"] {
+            fs::copy(b.dir.path().join(name), copy.join(name)).unwrap();
+        }
+
+        let swapped = std::cell::Cell::new(None);
+        let meddle = Meddle {
+            before: &|_, step| {
+                if step != crate::LetGoStep::Copying || !b.store.may_go_on() {
+                    return;
+                }
+                // Pause inside through_a_copy, between copying the database and its log.
+                if fs::read_dir(&copies).unwrap().flatten().any(|entry| {
+                    crate::before_start::is_unfinished(&entry.file_name().to_string_lossy())
+                        && entry.path().join(DATABASE).exists()
+                }) {
+                    if close {
+                        assert!(b.store.end_without_waiting());
+                    } else {
+                        swapped.set(Some(Swapped::new(&b, |_| ())));
+                    }
+                }
+            },
+            ..Meddle::NOT
+        };
+        let look = b.store.let_go_in(
+            super::BackupFolder::First,
+            &top,
+            &b.store.running.known,
+            &meddle,
+        );
+        assert!(!b.store.may_go_on());
+        if let Some(other) = swapped.take() {
+            other.put_back(&b);
+        }
+        if let Some(went) = look {
+            b.store.note_let_go(went, None);
+        }
+        let warnings = b.store.files_may_stay_longer();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(b.store.take_let_go().is_empty());
+    }
+}
+
+#[test]
+fn clearing_checks_before_each_look_at_the_disk() {
+    let top = TempDir::new().unwrap();
+    for allowed in [false, true] {
+        let checks = std::cell::Cell::new(0);
+        super::clear_old(top.path(), 0, top.path(), &[], &|| {
+            checks.set(checks.get() + 1);
+            allowed
+        });
+        // Even an empty folder gets listed twice if the disk is still ours.
+        assert_eq!(checks.get(), if allowed { 2 } else { 1 });
+    }
+}
+
+fn second_disappears(during: &str) {
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    let top = choose(&b, disk.path());
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
+    b.store
+        .attach(&owner_ctx(), &b.issue("one"), "one.txt", &sha)
+        .unwrap();
+    let made = b.store.back_up().unwrap();
+    let db = top.join(made.dir.file_name().unwrap()).join(DATABASE);
+    let away = disk.path().join("unplugged");
+    let meddle = Meddle {
+        only_by_name: &|path| {
+            let at = match during {
+                "list" => path == top.join("files"),
+                "backup" => path == db,
+                _ => path == top,
+            };
+            if at && !away.exists() {
+                fs::rename(&top, &away).unwrap();
+                if during == "swap" {
+                    fs::create_dir(&top).unwrap();
+                }
+            }
+            false
+        },
+        ..Meddle::NOT
+    };
+    let look = b
+        .store
+        .let_go_in(
+            super::BackupFolder::Second,
+            &top,
+            &super::Known::default(),
+            &meddle,
+        )
+        .unwrap();
+    assert!(away.is_dir());
+    assert_eq!(look.nothing_because, Some(crate::Doubt::Moved), "{look:?}");
+}
+
+#[test]
+fn unplugged_while_listing_files() {
+    second_disappears("list");
+}
+
+#[test]
+fn unplugged_while_reading_a_good_backup() {
+    second_disappears("backup");
+}
+
+#[test]
+fn an_empty_replacement_is_not_a_clean_look() {
+    second_disappears("swap");
+}
+
+#[test]
+fn release_during_the_first_look_at_the_folder_counts_for_nothing() {
+    for present in [true, false] {
+        let b = Bench::quick();
+        let disk = TempDir::new().unwrap();
+        let top = disk.path().join("second");
+        if present {
+            fs::create_dir(&top).unwrap();
+        }
+        let once = std::cell::Cell::new(true);
+        let meddle = Meddle {
+            keep_going: &|| {
+                if once.replace(false) {
+                    assert!(b.store.end_without_waiting());
+                }
+                true
+            },
+            ..Meddle::NOT
+        };
+        let look = b.store.let_go_in(
+            super::BackupFolder::Second,
+            &top,
+            &super::Known::default(),
+            &meddle,
+        );
+        assert!(look.is_none(), "{look:?}");
+    }
+}
+
+#[test]
+fn closing_the_writer_does_not_blame_an_empty_reader() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    let b = Bench::quick();
+    let store = Arc::new(b.store);
+    let top = store.backups();
+    fs::create_dir_all(&top).unwrap();
+    let (send, got) = mpsc::channel();
+    let closing = Arc::clone(&store);
+    let listen = move |_: TraceEvent<'_>| {
+        let result = closing.needed_in(
+            super::BackupFolder::First,
+            &top,
+            &closing.running.known,
+            &Meddle::NOT,
+        );
+        let _ = send.send(result.map_err(|why| why.doubt));
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_CLOSE, Some(listen))?))
+        .unwrap();
+    assert!(store.end_without_waiting());
+    assert_eq!(got.try_recv().unwrap(), Ok(None));
+}
+
+#[test]
+fn cleanup_stops_even_among_names_it_will_leave_alone() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path();
+    for name in ["one", "two", "three"] {
+        fs::write(top.join(name), "").unwrap();
+    }
+    let calls = std::cell::Cell::new(0);
+    let more = || calls.replace(calls.get() + 1) == 0;
+    crate::backup_keep::take_away_emptied(top, 0, top, &more);
+    let emptied = calls.replace(0);
+    crate::backup_keep::take_away_unfinished(top, &more);
+    let partial = calls.replace(0);
+    crate::before_start::take_away_unfinished(top, false, &more);
+    let text = calls.replace(0);
+    crate::files::remove_named(top, "save-", &more);
+    let named = calls.replace(0);
+    crate::files::remove_unfinished(top, &more);
+    assert_eq!(
+        [emptied, partial, text, named, calls.get()],
+        [2, 2, 2, 2, 1]
+    );
+}
+
+#[test]
+fn stopped_cleanup_does_not_look_for_instructions() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path().join("unavailable");
+    fs::write(&top, "").unwrap();
+    let first = std::cell::Cell::new(true);
+    crate::backup_second::explain(&top, &|| first.replace(false)).unwrap();
+}
+
+#[test]
+fn stopping_in_a_list_skips_the_rest_and_the_files_set_aside() {
+    for ahead in [true, false] {
+        let b = Bench::quick();
+        let disk = TempDir::new().unwrap();
+        let top = disk.path();
+        let files = top.join("files");
+        fs::create_dir_all(files.join("aa")).unwrap();
+        fs::create_dir(top.join("set-aside")).unwrap();
+        let meddle = Meddle {
+            only_by_name: &|path| {
+                assert!(b.store.may_go_on(), "looked at {path:?} after release");
+                if path == files {
+                    assert!(b.store.end_without_waiting());
+                }
+                false
+            },
+            ..Meddle::NOT
+        };
+        let folder = super::BackupFolder::Second;
+        let known = &b.store.running.known;
+        if ahead {
+            b.store.read_ahead(folder, top, known, &meddle);
+        } else {
+            assert!(b.store.let_go_in(folder, top, known, &meddle).is_none());
+        }
+        assert!(!b.store.may_go_on());
+    }
+}
+
+#[test]
+fn a_pause_during_the_scratch_copy_stops_before_reading_it() {
+    let b = Bench::quick();
+    let top = b.store.backups();
+    fs::create_dir_all(&top).unwrap();
+    let copy = b.dir.path().join("before-start/3");
+    fs::create_dir_all(&copy).unwrap();
+    for name in [DATABASE, "nonlinear.db-wal"] {
+        fs::copy(b.dir.path().join(name), copy.join(name)).unwrap();
+    }
+    let paused = std::cell::Cell::new(false);
+    let meddle = Meddle {
+        keep_going: &|| !paused.get(),
+        before: &|_, step| {
+            if step == crate::LetGoStep::Copying {
+                paused.set(true);
+            }
+            assert_ne!(step, crate::LetGoStep::CopyRead);
+        },
+        ..Meddle::NOT
+    };
+    let result = b.store.needed_in(
+        super::BackupFolder::First,
+        &top,
+        &b.store.running.known,
+        &meddle,
+    );
+    assert!(paused.get());
+    assert_eq!(result, Ok(None));
+}
+
+#[test]
+fn clearing_checks_each_entry_in_both_lists() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path();
+    for name in ["one", "two", "three"] {
+        fs::write(top.join(name), "").unwrap();
+    }
+    let calls = std::cell::Cell::new(0);
+    super::clear_old(top, 0, top, &[], &|| {
+        calls.set(calls.get() + 1);
+        true
+    });
+    // Opening the folder and visiting its three entries, twice.
+    assert_eq!(calls.get(), 8);
+}
+
+#[test]
+fn a_pause_at_opening_leaves_the_file_unread() {
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    let top = disk.path();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap();
+    let part = top.join("files").join(&sha[..2]);
+    fs::create_dir_all(&part).unwrap();
+    fs::write(part.join(&sha), "one").unwrap();
+    let paused = std::cell::Cell::new(false);
+    let meddle = Meddle {
+        keep_going: &|| !paused.get(),
+        before: &|_, step| {
+            if step == crate::LetGoStep::Opening {
+                paused.set(true);
+            }
+            assert_ne!(step, crate::LetGoStep::Read);
+        },
+        ..Meddle::NOT
+    };
+    let look = b.store.let_go_in(
+        super::BackupFolder::Second,
+        top,
+        &b.store.running.known,
+        &meddle,
+    );
+    assert!(paused.get());
+    assert!(look.is_none());
 }

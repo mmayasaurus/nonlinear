@@ -81,6 +81,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat model': 'passed over',
   'chat rename': 'passed over',
   'chat usual': 'passed over',
+  'chat mac_add': 'passed over',
+  'chat mac_change': 'passed over',
   sign_on: 'passed over',
   sign_off: 'passed over',
   claim: 'passed over',
