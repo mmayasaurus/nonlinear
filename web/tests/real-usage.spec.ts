@@ -490,7 +490,7 @@ test.describe('the page of a file', () => {
       await route.continue()
     })
     for (const name of ['Save as…', 'Open', 'Show in Finder']) {
-      await button(page, name).focus()
+      await page.getByRole('button', { name, exact: true }).focus()
       await page.keyboard.press('Enter')
       await page.keyboard.press('Enter')
     }
