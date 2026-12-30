@@ -935,6 +935,7 @@ class Bringing:
         self.ids = board.brought(team)
         self.missing = set()  # Tasks that this run couldn't add, and what waits for them.
         self.refused = []
+        self.open = {}
         self.issues = [issue for issue in all_of_it.issues.values() if issue.project in names]
         self.did = {"new": 0, "changed": 0, "asked": 0}
 
@@ -1060,19 +1061,26 @@ class Bringing:
                 return
             self.ids[issue.key] = (identity, "", "")
             self.say(f"new      {identity}  {issue.title}  ({issue.key}){later}")
+        self.open[self.ids[issue.key][0]] = True
         self.did["new"] += 1
         for question in issue.questions if self.is_time(issue) else []:
             self.question(issue, question)
 
     def is_time(self, issue, view=None):
         """Whether the owner is asked now what this issue needs."""
-        if self.asks != "in turn" or not issue.questions:
-            return self.asks != "none"
-        if any(key in self.all.issues and key not in self.ids for key in issue.waits):
+        if self.asks != "in turn":
+            return self.asks == "all"
+        # By the plan and not only by the links: one that was added a moment ago isn't in the view.
+        waits = [key for key in issue.waits if key in self.all.issues]
+        if any(key not in self.ids or self.is_open(self.ids[key][0]) for key in waits):
             return False
-        if view is None and not self.really:
-            return not any(key in self.all.issues for key in issue.waits)
-        return not (view or self.board.ask("view", self.ids[issue.key][0]))["blocked_by"]
+        return not (view and view["blocked_by"])
+
+    def is_open(self, identity):
+        """Whether an issue isn't finished. What this run made, or would make, isn't."""
+        if identity not in self.open:
+            self.open[identity] = self.board.ask("view", identity)["status_kind"] not in OVER
+        return self.open[identity]
 
     def question(self, issue, question):
         if self.really:
@@ -1119,7 +1127,7 @@ class Bringing:
         text = self.all.text(issue)
         rest = self.rest(issue)
         same = (number_of_text(issue.title, text), rest) == (text_then, rest_then)
-        if same and not issue.questions:
+        if same and (not issue.questions or self.asks == "none"):
             return
         view = self.board.ask("view", identity)
         if view["status_kind"] in OVER:
