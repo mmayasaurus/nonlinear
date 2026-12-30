@@ -594,7 +594,7 @@ fn what_waits_for_something_filed_by_hand_is_held_back_until_that_is_settled() {
     let by_hand = other.ok(&["create", "--team", "TST", "--desc", "By hand.", title]);
     let by_hand = by_hand.as_str().unwrap();
     // One that is there already waits for it, too.
-    board.changes("issues.md", "| 15/8 |", "| 15/8 | | 15/1, 15/2 |");
+    board.changes("issues.md", "| 15/8 |", "| 15/8 | | 15/6, 15/2 |");
     let mut mark = String::new();
     for _ in 0..2 {
         let said = board.brings(&[WINDOWS]);
@@ -627,13 +627,26 @@ fn what_waits_for_something_filed_by_hand_is_held_back_until_that_is_settled() {
     // The owner says that it is the same work. From then on it stands for the task.
     let view = board.agent.ok(&["view", by_hand]);
     writes_below(&board, &view, &mark);
-    let said = board.runs(&["--do", "--only", WINDOWS]);
-    assert!(said.out.contains("1 issues were added, "), "{said:?}");
+    // Whoever files for the script may not change an issue of somebody else. So that is said, and
+    // is a failure until the owner has added the link.
+    let first = &issues["15 1"]["id"];
+    let missing = format!("By the plan it waits for {} now.", first.as_str().unwrap());
+    let refused = format!("Nonlinear refused to change {by_hand}, ");
+    for added in ["1 issues were added, ", "0 issues were added, "] {
+        let said = board.runs(&["--do", "--only", WINDOWS]);
+        assert_eq!(said.code, Some(1), "{said:?}");
+        assert!(said.out.contains(added), "{said:?}");
+        assert!(said.out.contains(&missing), "{said:?}");
+        assert!(said.err.contains(&refused), "{said:?}");
+    }
     let now = board.issues();
     assert_eq!(now["15 2"]["id"], by_hand);
     assert_eq!(now["15 7"]["blocked_by"], json!([by_hand]));
     let waits = now["15 8"]["blocked_by"].as_array().unwrap();
     assert!(waits.contains(&json!(by_hand)), "{waits:?}");
+    let link = json!({ "from": first, "kind": "blocks", "to": by_hand });
+    board.owner(json!({ "relate": link }));
+    assert!(board.brings(&[WINDOWS]).contains(NOTHING));
 }
 
 #[test]

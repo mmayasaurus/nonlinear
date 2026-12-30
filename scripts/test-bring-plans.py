@@ -363,6 +363,41 @@ class Reading(unittest.TestCase):
         self.assertIn("2 issues were added, 0 changed, 0 questions asked.", said.getvalue())
 
 
+    def test_a_text_that_changed_a_moment_ago_is_no_failure(self):
+        read = self.read()
+        issue = read.issues["2/1"]
+
+        class Changes(bring.Board):
+            """One issue whose text is an older one, and an answer to each edit."""
+
+            def __init__(self, error):
+                super().__init__("non")
+                self.error = error
+
+            def ask(self, *words):
+                if words[0] == "projects":
+                    return [{"id": 1, "team": "TST", "name": "Tea"}]
+                above = bring.with_mark("2/1", "An old title", "An old text.", "0" * 8)
+                if words[0] == "search":
+                    return [{"kind": "issue", "id": "TST-1", "snippet": above}]
+                if words[0] == "view":
+                    return {"id": "TST-1", "title": "An old title", "description": above, "status_kind": "todo",
+                            "asks": [], "links": [], "blocked_by": [], "seen": 7, "project": 1,
+                            "done_means": [{"text": line} for line in issue.lines]}
+                raise bring.No("`non edit` said no: another text", self.error)
+
+        read.issues = {"2/1": issue}
+        for detail, fails in (({"seen": 8}, False), ({"field": "description"}, False), ({}, True), (None, True)):
+            said = io.StringIO()
+            with self.subTest(detail), contextlib.redirect_stdout(said):
+                run = bring.Bringing(read, Changes({"stand_down": None, "detail": detail}), ["Tea"], None, True).run
+                if fails:
+                    self.assertRaisesRegex(bring.Wrong, "refused to change TST-1", run)
+                else:
+                    run()
+            self.assertIn("TST-1 stays as it is for now.", said.getvalue())
+
+
 class ThePlans(unittest.TestCase):
     """What a pull request that changes a plan can break. Each message says what to do."""
 

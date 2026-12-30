@@ -1107,6 +1107,9 @@ class Bringing:
                 words.append(f"--project={goes['id']}")
         if not words:
             return
+        what = [f"waits for {one} now" for one in added]
+        what += ["has the plan's text of today"] if any(word.startswith("--desc") for word in words) else []
+        what += [f"goes to the project \"{issue.project}\""] if goes else []
         if self.really:
             try:
                 self.board.ask("edit", *words, identity)
@@ -1115,11 +1118,10 @@ class Bringing:
                 # While it waits for a check, nobody may change what was asked for.
                 if not no.is_expected() and view["status_kind"] != "needs_check":
                     self.refused.append(identity)
+                    self.say(f"         By the plan it {' and '.join(what)}. That is for the owner, or "
+                             "for whoever has the issue.")
                 return
         self.did["changed"] += 1
-        what = [f"waits for {one} now" for one in added]
-        what += ["has the plan's text of today"] if any(word.startswith("--desc") for word in words) else []
-        what += [f"goes to the project \"{issue.project}\""] if goes else []
         self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
 
 
