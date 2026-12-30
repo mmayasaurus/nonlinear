@@ -224,9 +224,9 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
 
 /** Whether it is the key for this, for a dialog with keys of its own: "Create issue" in
     `NewIssue`. */
-export function isKeyFor(id: Does, press: KeyPress): boolean {
+export function isKeyFor(id: Does, press: KeyPress, { repeats = false }: { repeats?: boolean } = {}): boolean {
   const key = written(press)
-  return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
+  return (repeats || !press.repeat) && bindings.some((one) => one.id === id && one.keys.includes(key))
 }
 
 /** `⌘K` as two caps, and `⇧⌘Enter` as three. */

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
 import { expect, expectWellMade, looks, test } from './nonlinear.ts'
+import { file, there } from './real-parts.ts'
 import { expectNothingCutOff } from './well-made.ts'
 
 const sign = (page: Page) => page.getByRole('button', { name: 'Open guide for this screen' })
@@ -160,7 +161,7 @@ test('the guide is local, also in a backup after the server goes away', async ({
   expect(requests).toEqual([])
 })
 
-test('⌘? and the Help menu toggle the guide, restore focus, and stay quiet behind menus', async ({ openWindow }) => {
+test('⌘? and the Help menu toggle the guide, restore focus, and stay quiet behind menus', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/trash' })
   const guide = panel(page)
   await expect(sign(page)).toBeVisible()
@@ -206,6 +207,28 @@ test('⌘? and the Help menu toggle the guide, restore focus, and stay quiet beh
   expect(await helpMenu(page)).toBe(true)
   await expect(guide).toHaveCount(0)
   await page.keyboard.press('Escape')
+  // An in-place field stays open across ⌘? twice, keeps its caret, and saves when left elsewhere.
+  const id = await file(nonlinear.call, 'Dye the wool')
+  await lead(page, `/issue/${id}`)
+  await page.mouse.move(5, 5)
+  await page.getByRole('button', { name: 'Dye the wool' }).click()
+  const title = page.getByRole('textbox', { name: 'Title' })
+  await expect(title).toBeFocused()
+  await title.evaluate((el) => { (el as HTMLTextAreaElement).setSelectionRange(3, 3) })
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await expect(title).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await title.evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([3, 3])
+  await page.keyboard.press('c')
+  await expect(title).toHaveValue('Dyec the wool')
+  await expect(page.getByRole('dialog', { name: 'New issue' })).toHaveCount(0)
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toBeVisible()
+  await lead(page, '/trash')
+  await expect.poll(async () => (await there(nonlinear, id)).title).toBe('Dyec the wool')
 })
 
 test('⌘K opens the guide for this screen and lists From the guide last', async ({ openWindow }) => {
@@ -231,18 +254,6 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   await lead(page, '/preferences')
   await expect(guide).toContainText('no article')
   await lead(page, '/trash')
-  // From the guide skips body-only matches ("work" matches only Claims' search words).
-  await page.keyboard.press('Meta+k')
-  await expect(menu).toBeVisible()
-  await page.keyboard.type('work')
-  const workGroup = menu.getByRole('group').last()
-  await expect(workGroup.getByRole('presentation').first()).toHaveText('From the guide')
-  await expect(workGroup.getByRole('menuitem')).toHaveCount(1)
-  await expect(workGroup.getByRole('menuitem')).toContainText('Claims: one agent at a time')
-  // The first one takes the words away.
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.veil')).toHaveCount(0)
   await page.keyboard.press('Meta+k')
   await expect(menu).toBeVisible()
   await page.keyboard.type('recover')

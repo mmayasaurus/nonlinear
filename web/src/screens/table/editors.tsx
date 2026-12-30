@@ -257,21 +257,6 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
     if (!emptyTitle && 'wrong' in read) leftWrong(read.wrong)
     else leftUnsaved()
   })
-  // The press that takes the field away can still have a blur waiting for it.
-  const mounted = useRef(false)
-  useLayoutEffect(() => {
-    mounted.current = true
-    isOver.current = false
-    return () => {
-      mounted.current = false
-      const wasOver = isOver.current
-      isOver.current = true
-      // In Strict Mode the field comes straight back with its draft.
-      if (!wasOver) queueMicrotask(() => {
-        if (!mounted.current) lost()
-      })
-    }
-  }, [])
 
   const giveUp = (way?: Way) => {
     isOver.current = true
@@ -326,6 +311,22 @@ export function Typed({ row, rows, column, change, drafts, off, onSave, onClose,
   const onBlur = useLeaving(() => {
     commit('leaving')
   })
+  // After useLeaving so a field waiting beside the guide commits once on unmount before this
+  // marks the edit over and warns that it wasn't saved.
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    isOver.current = false
+    return () => {
+      mounted.current = false
+      const wasOver = isOver.current
+      isOver.current = true
+      // In Strict Mode the field comes straight back with its draft.
+      if (!wasOver) queueMicrotask(() => {
+        if (!mounted.current) lost()
+      })
+    }
+  }, [])
   // One and the same function, or it would move the caret with each letter.
   const [place] = useState(() => (field: HTMLInputElement | null) => {
     if (change.as === 'number') field?.select()

@@ -12,7 +12,7 @@ import { isComposing } from '../../parts/composing.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
-import { captureFocus, useGuide } from '../guide/use-guide.ts'
+import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -289,6 +289,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
+  const beforeAlways = useRef<FocusBack>(undefined)
   const isMenuOrList = open !== undefined && always.some(({ name, key }) => name === open && (key === 'command' || key === 'shortcuts'))
   const canGuideHere = () => {
     if (document.querySelector('.pop:not([data-exiting])') !== null) return false
@@ -300,7 +301,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (!canGuideHere()) return
     if (isMenuOrList) {
       setOpen(undefined)
-      openGuide(undefined, { takes: true })
+      openGuide(undefined, { takes: true, returnTo: beforeAlways.current })
       return
     }
     if (isOpen) {
@@ -315,13 +316,26 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     const openOnly = typeof detail === 'object' && detail !== null && 'open' in detail && detail.open === true
     actGuide(openOnly)
   })
+  // Capture phase so a list or cell that stops keys from bubbling still lets the page handle ⌘?
+  // and swallow its repeats instead of letting them reach the Mac's Help menu.
+  const onGuideKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isComposing(event) || !isKeyFor('guide', event, { repeats: true })) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) actGuide(false)
+  })
   useEffect(() => {
     const onGuide = (event: Event) => {
       onMenuGuide(event)
     }
+    const onKey = (event: KeyboardEvent) => {
+      onGuideKey(event)
+    }
     window.addEventListener('nonlinear:guide', onGuide)
+    window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('nonlinear:guide', onGuide)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [])
   const newWindow = useCallback((to: string) => store.call({ window: { new_window: { address: to } } }), [store])
@@ -346,6 +360,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
     const piece = always.find(({ key }) => key === does)
     if (piece) {
+      if (open === undefined) beforeAlways.current = captureFocus(isOver)
       setOpen(piece.name)
       return true
     }
@@ -358,23 +373,6 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
-  // After useShortcuts: when a screen's own dialog, ⌘K or Shortcuts is open, useShortcuts sees a
-  // veil and leaves ⌘? alone. Handle it here (and swallow it behind menus/questions so the Mac
-  // Help menu doesn't fire needlessly either).
-  const onGuideKey = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isComposing(event) || !isKeyFor('guide', event)) return
-    event.preventDefault()
-    actGuide(false)
-  })
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      onGuideKey(event)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [])
   const reach = useMemo(() => (isAlone ? [] : reachOf(offered, team)), [isAlone, offered, team])
 
   // ---- What every screen needs around it ----
@@ -494,7 +492,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, { takes: true }) }} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, { takes: true, returnTo: beforeAlways.current }) }} />
             </Broke>
           )
         })}

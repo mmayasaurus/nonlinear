@@ -24,6 +24,7 @@ export interface OpenGuide {
 export function captureFocus(dialog: boolean): FocusBack | undefined {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || el === document.body || el.closest('.guide')) return undefined
+  if (!dialog && el.closest('.veil')) return undefined
   const line = lineOf(el)
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
     try {
@@ -100,7 +101,7 @@ export function useGuide(shown: Leads) {
   )
   const article = id ? articleById(id) : from
   return {
-    isOpen, dialog, article, from, follows: !id, turn, open, close, toggle, back: () => { open() },
+    isOpen, dialog, article, from, follows: !id, turn, open, close, toggle,
     takesFocus, tookFocus: () => { setTakesFocus(false) }, wasClosed, restore,
   }
 }
