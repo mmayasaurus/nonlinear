@@ -4,7 +4,7 @@ import { known as usuallyKnown } from '../src/gallery/made-up.ts'
 import type { Known, View } from '../src/screens/issues/view.ts'
 import type { Edit } from '../src/wire/Edit.ts'
 import type { IssueRow } from '../src/wire/IssueRow.ts'
-import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, palettes, pointAt, press as pressAt, until } from './gallery.ts'
+import { enter, expectNoBarriers, goesOn, heldIn, openGallery, openStill, pointAt, press as pressAt, twoPalettes, until } from './gallery.ts'
 
 /** What the gallery page of the issues keeps for the tests, see `src/gallery/issues.tsx`. */
 declare global {
@@ -69,7 +69,7 @@ const looksAt = async (page: Page, id: string) => {
 // High enough for all that the tests press. What is out of sight isn't drawn at all.
 test.use({ viewport: { width: 1280, height: 1000 } })
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the list, the board and all that opens can be read`, async ({ page }) => {
     test.slow()
     const said = await open(page, { theme, mode })

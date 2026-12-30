@@ -56,13 +56,6 @@ fn the_event_and_call_checks_read_files_below_the_source_folder() {
 }
 
 #[test]
-fn the_list_of_calls_includes_both_ways_to_save_a_preference() {
-    let calls = all_calls();
-    assert!(calls.contains("set_pref"));
-    assert!(calls.contains("set_draft"));
-}
-
-#[test]
 fn saving_a_draft_says_why_it_cannot_be_taken_back() {
     let b = Bench::quick();
     common::keep(
@@ -263,7 +256,9 @@ fn every_kind_and_every_call_is_thought_of() {
         }
     }
     // And each call that can't says why, in words of its own.
-    for call in all_calls() {
+    let calls = all_calls();
+    assert!(calls.contains("set_pref") && calls.contains("set_draft"));
+    for call in calls {
         let at = newest_event(&b);
         b.store
             .write(&owner_ctx(), &call, &(), |tx| {

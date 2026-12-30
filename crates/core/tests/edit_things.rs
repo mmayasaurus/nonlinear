@@ -296,11 +296,14 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
         json!([{}]),
         json!(["a", 1]),
     ];
+    let before = all_there_is(&b);
+    let at = newest_event(&b);
     for (what, field, from, to) in &cases {
         for odd in &odd {
             for (from, to) in [(from, odd), (odd, to)] {
                 let edit = [edit(what.clone(), *field, from.clone(), to.clone())];
-                let error = nothing_changes(&b, &owner_ctx(), |ctx| b.store.edit(ctx, &edit));
+                let error = b.store.edit(&owner_ctx(), &edit).unwrap_err();
+                assert_eq!(newest_event(&b), at, "{field:?} {odd}");
                 let CoreError::Invalid(message) = &error else {
                     panic!("{field:?} {odd}: {error:?}")
                 };
@@ -309,6 +312,8 @@ fn what_makes_no_sense_is_refused_and_changes_nothing() {
             }
         }
     }
+    assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+
     // Only the owner, whatever it is, and an agent hears what it can do.
     for (what, field, from, to) in &cases {
         let edits = [edit(what.clone(), *field, from.clone(), to.clone())];
@@ -414,6 +419,18 @@ fn a_renamed_status_changes_no_rule() {
     let id = b.issue("An issue");
     let kind = || row(&b, &id).status_kind;
     assert_eq!(kind(), "todo");
+    let list = b
+        .store
+        .list_issues(&owner_ctx(), Default::default())
+        .unwrap();
+    assert_eq!(
+        (
+            &list[0].id,
+            list[0].status.as_str(),
+            list[0].status_kind.as_str()
+        ),
+        (&id, "To do once more", "todo")
+    );
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     assert_eq!(kind(), "progress");
     b.store.done(&a.ctx(), &id, "Did it.").unwrap();
@@ -422,6 +439,8 @@ fn a_renamed_status_changes_no_rule() {
     b.store.check(&z.ctx(), &id, true, "It works.").unwrap();
     assert_eq!(kind(), "done");
     assert_eq!(b.store.view_issue(&id).unwrap().status, "Done once more");
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert_eq!(b.store.view_issue(&id).unwrap().status, "To do once more");
 
     let [first, second, ..] = &statuses(&b)[..] else {
         panic!()

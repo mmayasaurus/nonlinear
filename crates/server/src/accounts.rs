@@ -109,8 +109,7 @@ impl Asked {
         true
     }
 
-    /// Nobody asks any of them for as long as this is held, because an account goes. What they
-    /// said last is forgotten.
+    /// Keep new chats and account checks out while the folder goes. Forget the last answer too.
     pub(crate) fn alone(
         &self,
         which: WhichAccount,
@@ -164,7 +163,7 @@ impl Drop for Checking<'_> {
     }
 }
 
-/// An account goes, and nobody else is asked anything.
+/// An account goes. The list and its folders stay put until then.
 pub(crate) struct Alone<'a> {
     of: &'a Asked,
     _folders: RwLockWriteGuard<'a, ()>,
@@ -220,11 +219,21 @@ pub(crate) fn ask(app: &App, since: Instant) -> Result<Accounts, CoreError> {
                 .collect()
         }
     };
+    if going.is_none() {
+        crate::usage::ask_again(app);
+    }
     // Last, because the programs can have taken their time.
     let runs = app.store.at_work_on()?;
     let all = accounts.into_iter().zip(programs);
     let answer = Accounts {
-        accounts: all.map(|one| view(one, &runs)).collect(),
+        accounts: all
+            .map(|one| {
+                let (allowances, _) = crate::usage::plan(app, &one.0)?;
+                let mut account = view(one, &runs);
+                account.allowances = allowances;
+                Ok::<_, CoreError>(account)
+            })
+            .collect::<Result<_, _>>()?,
         asked_at,
         usual: app.store.usual_sign_ins()?,
         going,
@@ -239,6 +248,7 @@ fn view((account, program): (Account, Program), runs: &[(WhichAccount, AtWorkOn)
     let its = runs.iter().filter(|(on, _)| *on == account.which());
     let its: Vec<AtWorkOn> = its.map(|(_, who)| who.clone()).collect();
     AccountView {
+        allowances: None,
         held: held_words(&its),
         sign_out_warning: crate::removed::sign_out_warning(account.which()),
         at_work: its,

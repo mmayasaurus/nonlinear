@@ -731,7 +731,10 @@ impl Store {
             if !self.may_go_on() || self.is_going_back() {
                 return Ok(Err(PutBackWhy::Stopped));
             }
-            if !crate::sent::is_named(conn, sha)? {
+            // A new issue that isn't filed yet has its files only in its draft.
+            if !crate::sent::is_named(conn, sha)?
+                && files_in_drafts(conn, "prefs")?.get(sha) != Some(&true)
+            {
                 return Ok(Ok(PutBack::Unneeded));
             }
             if whole {

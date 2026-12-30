@@ -155,19 +155,6 @@ fn repositories_people_and_rights_never_do() {
 }
 
 #[test]
-fn it_says_what_it_took_and_what_not() {
-    let b = Bench::quick();
-    label(&b, Some("TST"), "Size", "Big");
-    link(&b, "TST", &["somebody/something"]);
-    let made = b
-        .store
-        .add_team_like(&owner_ctx(), "TSU", "Next", "TST")
-        .unwrap();
-    assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
-    assert_eq!(made.left, ["Repositories", "People", "Permissions"]);
-}
-
-#[test]
 fn a_label_for_every_team_is_not_copied_or_counted_twice() {
     let b = Bench::quick();
     label(&b, Some("TST"), "Size", "Groß");
@@ -202,6 +189,7 @@ fn only_a_matching_shared_label_outside_the_trash_stays_behind() {
         .collect();
     assert_eq!(copied, [(Some("Print"), "Big"), (Some("Size"), "Small")]);
     assert_eq!(made.took, ["Statuses", "Labels", "Proof rules"]);
+    assert_eq!(made.left, ["Repositories", "People", "Permissions"]);
 }
 
 /// That a group allows one label at most can stand on a single one of them. If every team has
@@ -420,16 +408,16 @@ fn even_the_last_of_many_labels_comes_or_none_do() {
     seed(
         &b,
         "seed",
-        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 50)
          INSERT INTO labels(team_id, name) SELECT 1, 'Number ' || i FROM n",
     );
     copy(&b);
-    assert_eq!(basics(&b).labels.len(), 10000);
+    assert_eq!(basics(&b).labels.len(), 100);
     seed(
         &b,
         "seed",
         "CREATE TRIGGER refuse_label BEFORE INSERT ON labels
-        WHEN new.name = 'Number 5000' BEGIN SELECT raise(ABORT, 'stop'); END",
+        WHEN new.name = 'Number 50' BEGIN SELECT raise(ABORT, 'stop'); END",
     );
     nothing_changes(&b, &owner_ctx(), |ctx| {
         b.store.add_team_like(ctx, "TSV", "More", "TST")

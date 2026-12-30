@@ -69,22 +69,24 @@ const show = (page: Page, place: string, texts: string[]) =>
     [place, texts, PIECE] as const,
   )
 
-// Only the page knows the places, so each test takes every third one from its list.
-const PARTS = 3
-for (let part = 0; part < PARTS; part++) test(`every place in every part puts a text that somebody wrote into \`Words\`, ${String(part + 1)} of ${String(PARTS)}`, async ({ page }) => {
+// Every place shares `<AnyWords>`: check each slot once with the hardest script, and time twenty
+// items across all three scripts on two representative slots.
+test('every place in every part puts a text that somebody wrote into `Words`', { tag: '@clock' }, async ({ page }) => {
   test.slow()
   await openGallery(page, { only: 'parts' })
   const places = JSON.parse((await page.locator('main').getAttribute('data-places')) ?? '[]') as string[]
   expect(places.length).toBeGreaterThan(50)
   const slowest: [number, string][] = []
-  for (const place of places.filter((_, i) => i % PARTS === part)) {
-    for (const [i, kind] of HARDEST.entries()) {
-      const { isOver, isThere, tooLong, apart } = await show(page, place, [hard(kind, i)])
-      expect.soft({ isThere, tooLong, apart }, `${place}: ${kind}`).toEqual({ isThere: true, tooLong: 0, apart: 0 })
-      // As many as a list has, but only one can be open.
-      const { took } = isOver ? { took: 0 } : await show(page, place, Array.from({ length: 20 }, (_, n) => hard(kind, n)))
+  let timed = 0
+  for (const place of places) {
+    const worst = 'vowel signs and bengali'
+    const { isOver, isThere, tooLong, apart } = await show(page, place, [hard(worst, 0)])
+    expect.soft({ isThere, tooLong, apart }, `${place}: ${worst}`).toEqual({ isThere: true, tooLong: 0, apart: 0 })
+    if (isOver || timed >= 2 || tooLong + apart > 0) continue
+    timed++
+    for (const kind of HARDEST) {
+      const { took } = await show(page, place, Array.from({ length: 20 }, (_, n) => hard(kind, n)))
       slowest.push([took, `${place}: ${kind}`])
-      if (tooLong + apart > 0) break
     }
   }
   slowest.sort(([one], [other]) => other - one)

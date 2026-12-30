@@ -64,6 +64,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   end_claim: wentOn('Give the issue to somebody instead.'),
   // A model may have read it, or begun to answer.
   'chat new': isNew(),
+  // No page of this window shows the owner's own models yet.
+  'chat mac_add': isNew(),
   'chat say': isGone,
   'chat go_on': isGone,
   'chat ask_again': isGone,
@@ -81,7 +83,6 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat model': 'passed over',
   'chat rename': 'passed over',
   'chat usual': 'passed over',
-  'chat mac_add': 'passed over',
   'chat mac_change': 'passed over',
   sign_on: 'passed over',
   sign_off: 'passed over',

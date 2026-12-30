@@ -2,12 +2,16 @@
 //! on like this.
 
 use jiff::tz::TimeZone;
-use nonlinear_wire::is_readable_line;
+use nonlinear_wire::{USAGE_LOOK_BACK, USAGE_OLD, is_readable_line};
+use rusqlite::types::Value;
 use rusqlite::{Connection, params};
 
 use crate::days::day_of;
 use crate::sizes::NAME;
-use crate::{AiProgram, CoreError, KnownLimits, Limit, LimitView, Ms, Store};
+use crate::{
+    AiProgram, Allowance, AllowanceHolds, AllowanceLeft, CoreError, ForModels, KnownAllowances, Ms,
+    NotKnownWhy, Reading, Store, is_a_models_name, runs_out,
+};
 
 const MINUTE: Ms = 60_000;
 const HOUR: Ms = 60 * MINUTE;
@@ -16,148 +20,194 @@ const DAY: Ms = 24 * HOUR;
 /// How long every reading is kept. After that the last one of each day stays.
 const ALL_KEPT: Ms = 8 * DAY;
 
-/// How far back the speed is taken from: the last hours, and nothing else. A whole day has long
-/// pauses in it. Whatever is too slow to be seen in these few hours hardly runs out within a
-/// week.
-const LOOK_BACK: Ms = 3 * HOUR;
-/// With less than this nobody can tell a speed: readings, the time between them, and how much
-/// was used meanwhile, in percent. The programs say whole percents, so one more can be next to
-/// nothing.
-const READINGS: usize = 3;
-const APART: Ms = 30 * MINUTE;
-const GREW: f64 = 2.0;
-/// A newest reading that is older than this says nothing about now.
-const OLD: Ms = HOUR;
-/// So much less used than before isn't a number that was rounded. The limit has begun again.
-const FELL: f64 = 1.0;
-
-/// What a program said once about one limit.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Reading {
-    /// In percent.
-    pub used: f64,
-    /// When it begins again, if the program said so.
-    pub full_again: Option<Ms>,
-    pub at: Ms,
-}
-
-/// When a limit is used up, if it goes on being used as fast as in the last three hours. Nothing
-/// if it begins again before that, if hardly anything of it was used in these hours, if it is
-/// used up already, and whenever there is too little to tell. The readings are those of one
-/// limit, in any order.
-pub fn runs_out(readings: &[Reading], now: Ms) -> Option<Ms> {
-    let known = |one: &&Reading| one.used.is_finite() && one.at <= now;
-    let mut readings: Vec<&Reading> = readings.iter().filter(known).collect();
-    readings.sort_by_key(|one| one.at);
-    let last = *readings.last()?;
-    let is_over = last.full_again.is_some_and(|again| again <= now);
-    if now - last.at > OLD || last.used >= 100.0 || is_over {
-        return None;
-    }
-    // Only since it began the last time.
-    let began = readings
-        .windows(2)
-        .rposition(|two| began_again(two[0], two[1]))
-        .map_or(0, |before| before + 1);
-    let since = &readings[began..];
-    let from = since.partition_point(|one| one.at < last.at - LOOK_BACK);
-    let seen = &since[from..];
-    let first = *seen.first()?;
-    let (grew, took) = (last.used - first.used, last.at - first.at);
-    if seen.len() < READINGS || took < APART || grew < GREW {
-        return None;
-    }
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-    let left = ((100.0 - last.used) / grew * took as f64) as Ms;
-    // By the last reading it can be over already. Nobody has said so yet.
-    let at = last.at.saturating_add(left).max(now + MINUTE);
-    last.full_again.is_none_or(|again| at < again).then_some(at)
-}
-
-fn began_again(before: &Reading, after: &Reading) -> bool {
-    after.used < before.used - FELL || before.full_again.is_some_and(|again| again <= after.at)
-}
-
 impl Store {
-    /// Keeps what an account's program has just said about its limits. `account` is the number
-    /// of an account that Nonlinear knows, or nothing for the program's usual sign-in.
-    pub fn save_limits(
+    /// A program that took a turn for a reading must not be tried on the next account
+    /// either, even if the first account has since gone away.
+    pub fn stopped_asking(&self, program: AiProgram) -> Result<Option<Ms>, CoreError> {
+        self.read(|conn| {
+            let sql = "SELECT max(at) FROM limit_readings WHERE left_note = ?1
+                        AND (account = ?2 OR account GLOB ?3)";
+            let note = serde_json::to_string(&NotKnownWhy::UsedModel)?;
+            let name = program.word();
+            Ok(
+                conn.query_row(sql, params![note, name, format!("{name}/*")], |row| {
+                    row.get(0)
+                })?,
+            )
+        })
+    }
+
+    /// A reading is a whole answer. A window that isn't in it isn't current any more.
+    pub fn save_allowances(
         &self,
         program: AiProgram,
         account: Option<i64>,
-        limits: &[Limit],
+        all: &[Allowance],
     ) -> Result<(), CoreError> {
-        self.save_limits_in(&TimeZone::system(), program, account, limits)
+        self.save_allowances_in(&TimeZone::system(), program, account, all)
     }
 
-    /// The same by the days of another time zone: of old readings one of each day stays.
-    pub fn save_limits_in(
+    pub fn save_allowances_in(
         &self,
         zone: &TimeZone,
         program: AiProgram,
         account: Option<i64>,
-        limits: &[Limit],
+        all: &[Allowance],
     ) -> Result<(), CoreError> {
-        for limit in limits {
-            fits(limit)?;
-        }
-        if limits.is_empty() {
+        if all.is_empty() {
             return Ok(());
         }
         let account = key(program, account);
-        // A reading, so it has no event.
         self.without_history(|tx| {
-            let mut save = tx.conn.prepare(
-                "INSERT INTO limit_readings(account, name, used, window_minutes, full_again, at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT DO UPDATE SET used = excluded.used,
-                     window_minutes = excluded.window_minutes, full_again = excluded.full_again",
+            // Two answers can have the same time. Never mix their windows.
+            tx.conn.execute(
+                "DELETE FROM limit_readings WHERE account = ?1 AND at = ?2",
+                params![account, tx.now],
             )?;
-            for limit in limits {
-                let Limit {
-                    name,
-                    used,
-                    window,
-                    full_again,
-                } = limit;
-                save.execute(params![account, name, used, window, full_again, tx.now])?;
+            let mut save = tx.conn.prepare(
+                "INSERT INTO limit_readings(account, name, models, left_kind, left_value, left_of,
+                    left_note, window_minutes, starts_anew, holds, costs_money, at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            for one in all {
+                if !fits(one) {
+                    return Err(odd());
+                }
+                let (kind, value, of, note) = match &one.left {
+                    AllowanceLeft::Percent(n) => ("percent", Value::Real(*n), None, None),
+                    AllowanceLeft::Credits(n) => ("credits", Value::Real(*n), None, None),
+                    AllowanceLeft::Money { left, of } => (
+                        "money",
+                        Value::Integer(i64::try_from(*left).map_err(|_| odd())?),
+                        *of,
+                        None,
+                    ),
+                    AllowanceLeft::Requests { left, of } => {
+                        ("requests", Value::from(*left), Some(u64::from(*of)), None)
+                    }
+                    AllowanceLeft::NotKnown(why) => (
+                        "unknown",
+                        Value::Null,
+                        None,
+                        Some(serde_json::to_string(why)?),
+                    ),
+                };
+                let holds = match one.holds {
+                    AllowanceHolds::Together => "together",
+                    AllowanceHolds::After => "after",
+                };
+                save.execute(params![
+                    account,
+                    one.name,
+                    serde_json::to_string(&one.models)?,
+                    kind,
+                    value,
+                    of.map(i64::try_from).transpose().map_err(|_| odd())?,
+                    note,
+                    one.window,
+                    one.starts_anew,
+                    holds,
+                    one.costs_money,
+                    tx.now
+                ])?;
             }
             thin_out(tx.conn, &account, tx.now - ALL_KEPT, zone)
         })
     }
 
     /// What an account's program said last up to now. The clock may have run ahead.
-    pub fn known_limits(
+    pub fn known_allowances(
         &self,
         program: AiProgram,
         account: Option<i64>,
-    ) -> Result<Option<KnownLimits>, CoreError> {
+    ) -> Result<Option<KnownAllowances>, CoreError> {
         let (account, now) = (key(program, account), self.now());
         self.read(|conn| {
             let sql = "SELECT max(at) FROM limit_readings WHERE account = ?1 AND at <= ?2";
-            let Some(at) =
-                conn.query_row(sql, params![account, now], |r| r.get::<_, Option<Ms>>(0))?
-            else {
-                return Ok(None);
-            };
-            let mut names = conn.prepare(
-                "SELECT name FROM limit_readings WHERE account = ?1 AND at = ?2 ORDER BY name",
+            let at: Option<Ms> = conn.query_row(sql, params![account, now], |r| r.get(0))?;
+            let Some(at) = at else { return Ok(None) };
+            let mut statement = conn.prepare(
+                "SELECT name, models, left_kind, left_value, left_of, left_note,
+                        window_minutes, starts_anew, holds, costs_money
+                 FROM limit_readings WHERE account = ?1 AND at = ?2 ORDER BY name",
             )?;
-            let names: Vec<String> = names
-                .query_map(params![account, at], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            let mut limits = Vec::new();
-            for name in names {
-                let readings = readings(conn, &account, &name, at)?;
-                let newest = readings.last();
-                limits.extend(newest.map(|one| LimitView {
+            let mut rows = statement.query(params![account, at])?;
+            let mut allowances = Vec::new();
+            while let Some(row) = rows.next()? {
+                let name: String = row.get(0)?;
+                let models = serde_json::from_str(&row.get::<_, String>(1)?)?;
+                let mut left = match row.get::<_, String>(2)?.as_str() {
+                    "percent" => AllowanceLeft::Percent(row.get(3)?),
+                    "money" => AllowanceLeft::Money {
+                        left: u64::try_from(row.get::<_, i64>(3)?).map_err(|_| odd())?,
+                        of: row
+                            .get::<_, Option<i64>>(4)?
+                            .map(u64::try_from)
+                            .transpose()
+                            .map_err(|_| odd())?,
+                    },
+                    "credits" => AllowanceLeft::Credits(row.get(3)?),
+                    "requests" => AllowanceLeft::Requests {
+                        left: row.get(3)?,
+                        of: row.get(4)?,
+                    },
+                    "unknown" => {
+                        AllowanceLeft::NotKnown(serde_json::from_str(&row.get::<_, String>(5)?)?)
+                    }
+                    _ => return Err(odd()),
+                };
+                let starts_anew: Option<Ms> = row.get(7)?;
+                let holds = match row.get::<_, String>(8)?.as_str() {
+                    "together" => AllowanceHolds::Together,
+                    "after" => AllowanceHolds::After,
+                    _ => return Err(odd()),
+                };
+                let stale = now - at > USAGE_OLD || starts_anew.is_some_and(|reset| reset <= now);
+                if stale && !matches!(left, AllowanceLeft::NotKnown(_)) {
+                    left = AllowanceLeft::NotKnown(NotKnownWhy::Stale);
+                }
+                let runs_out = if matches!(left, AllowanceLeft::Percent(_)) && starts_anew.is_some()
+                {
+                    runs_out(&readings(conn, &account, &name, at)?, now)
+                } else {
+                    None
+                };
+                allowances.push(Allowance {
                     name,
-                    used: one.used,
-                    full_again: one.full_again,
-                    runs_out: runs_out(&readings, now),
-                }));
+                    models,
+                    left,
+                    window: row.get(6)?,
+                    starts_anew,
+                    holds,
+                    costs_money: row.get(9)?,
+                    runs_out,
+                });
             }
-            Ok(Some(KnownLimits { at, limits }))
+            // Used up first, then those predicted to run out, then the least left.
+            let order = |one: &Allowance| {
+                (
+                    matches!(one.left, AllowanceLeft::NotKnown(_)),
+                    one.holds == AllowanceHolds::After || one.costs_money,
+                    one.left.fraction() != Some(0.0),
+                    one.runs_out.unwrap_or(Ms::MAX),
+                )
+            };
+            allowances.sort_by(|a, b| {
+                order(a)
+                    .cmp(&order(b))
+                    .then_with(|| {
+                        a.left
+                            .fraction()
+                            .unwrap_or(1.0)
+                            .total_cmp(&b.left.fraction().unwrap_or(1.0))
+                    })
+                    .then_with(|| {
+                        a.starts_anew
+                            .unwrap_or(Ms::MAX)
+                            .cmp(&b.starts_anew.unwrap_or(Ms::MAX))
+                    })
+            });
+            Ok(Some(KnownAllowances { at, allowances }))
         })
     }
 }
@@ -175,22 +225,38 @@ pub(crate) fn number_in(key: &str) -> Option<i64> {
     key.split_once('/')?.1.parse().ok()
 }
 
-/// Refuses what is no limit. It doesn't say what it got: that came from a program, and could
-/// have anything in it.
-fn fits(limit: &Limit) -> Result<(), CoreError> {
-    let name = &limit.name;
-    let named = !name.trim().is_empty()
-        && name.chars().count() <= NAME
-        && !name.contains('@')
-        && is_readable_line(name);
-    if named && limit.used.is_finite() && limit.used >= 0.0 {
-        return Ok(());
-    }
-    Err(CoreError::Invalid(
-        "What the program said about its limits has a form that Nonlinear doesn't know, so \
-         nothing was kept."
+fn fits(one: &Allowance) -> bool {
+    const MOST: u64 = 1 << 53;
+    let named = |name: &str| {
+        !name.trim().is_empty()
+            && name.chars().count() <= NAME
+            && !name.contains('@')
+            && is_readable_line(name)
+    };
+    let models = match &one.models {
+        ForModels::All | ForModels::Free => true,
+        ForModels::Named(names) | ForModels::Families(names) => {
+            !names.is_empty() && names.iter().all(|name| is_a_models_name(name))
+        }
+    };
+    let valid = match &one.left {
+        AllowanceLeft::Percent(n) => (0.0..=100.0).contains(n),
+        AllowanceLeft::Money { left, of } => {
+            *left <= MOST && of.is_none_or(|of| *left <= of && of <= MOST)
+        }
+        AllowanceLeft::Requests { left, of } => left <= of,
+        AllowanceLeft::Credits(n) => n.is_finite() && *n >= 0.0,
+        AllowanceLeft::NotKnown(NotKnownWhy::NoAnswer(why)) => named(why),
+        AllowanceLeft::NotKnown(_) => true,
+    };
+    valid && named(&one.name) && models && one.window != Some(0)
+}
+
+fn odd() -> CoreError {
+    CoreError::Invalid(
+        "The answer about this plan has a form Nonlinear doesn't know yet. Nothing was kept."
             .into(),
-    ))
+    )
 }
 
 fn readings(
@@ -200,11 +266,11 @@ fn readings(
     at: Ms,
 ) -> Result<Vec<Reading>, CoreError> {
     let mut statement = conn.prepare(
-        "SELECT used, full_again, at FROM limit_readings
-         WHERE account = ?1 AND name = ?2 AND at BETWEEN ?3 AND ?4 ORDER BY at",
+        "SELECT 100 - left_value, starts_anew, at FROM limit_readings
+         WHERE account = ?1 AND name = ?2 AND left_kind = 'percent' AND at BETWEEN ?3 AND ?4 ORDER BY at",
     )?;
     let readings = statement
-        .query_map(params![account, name, at - LOOK_BACK, at], |r| {
+        .query_map(params![account, name, at - USAGE_LOOK_BACK, at], |r| {
             Ok(Reading {
                 used: r.get(0)?,
                 full_again: r.get(1)?,

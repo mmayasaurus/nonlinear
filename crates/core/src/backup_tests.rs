@@ -99,7 +99,7 @@ fn the_last_days(top: &Path) {
 /// waits for the next backup, because nothing more is done in a folder like that.
 #[test]
 fn a_backup_with_its_name_counts_even_if_a_file_goes_then() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let top = b.store.backups();
     // Of two in one hour that long ago, the older one isn't kept.
     let [old, _] = ["2001-01-01T00-00-00Z", "2001-01-01T00-30-00Z"].map(|name| {
@@ -158,7 +158,7 @@ fn a_slow_first_copy_does_not_leave_newer_work_only_in_the_log_at_a_stop() {
 
 #[test]
 fn a_second_copy_keeps_its_place_until_it_is_told_of() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let disk = TempDir::new().unwrap();
     let own = choose(&b, disk.path());
     let running = &b.store.running;
@@ -173,7 +173,6 @@ fn a_second_copy_keeps_its_place_until_it_is_told_of() {
         until("copied", || {
             lock(&running.second).get(&own).is_some_and(Option::is_none)
         });
-        thread::sleep(SOON);
         assert!(running.begin(&own, 0).is_none(), "it isn't told of yet");
         assert!(!running.is_late(&own, b.store.now() + LATE), "it has ended");
     });
@@ -185,7 +184,7 @@ fn a_second_copy_keeps_its_place_until_it_is_told_of() {
 #[test]
 fn a_second_copy_that_ends_meanwhile_isnt_called_late() {
     for ends in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let disk = TempDir::new().unwrap();
         let own = choose(&b, disk.path());
         let now = b.store.now();
@@ -209,7 +208,7 @@ fn a_second_copy_that_ends_meanwhile_isnt_called_late() {
 #[test]
 fn an_older_backup_says_nothing_of_the_files_once_a_newer_one_counts() {
     for newer in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let id = b.issue("one");
         let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
         b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
@@ -267,7 +266,7 @@ fn a_newer_report_wins_even_between_the_notice_and_the_note() {
 #[test]
 fn what_came_of_a_folder_concerns_nobody_once_another_is_chosen() {
     for chosen in [false, true] {
-        let b = Bench::new();
+        let b = Bench::quick();
         let disk = TempDir::new().unwrap();
         choose(&b, disk.path());
         // As the backup read it.
@@ -302,7 +301,7 @@ fn what_came_of_a_folder_concerns_nobody_once_another_is_chosen() {
     }
 
     // Also if it is chosen while the backup waits to tell.
-    let b = Bench::new();
+    let b = Bench::quick();
     let disk = TempDir::new().unwrap();
     choose(&b, disk.path());
     let choice = b.store.second_choice().unwrap();
@@ -382,7 +381,7 @@ impl Swapped {
 /// Checking a large database takes a while.
 #[test]
 fn a_folder_that_was_swapped_during_the_check_gets_nothing() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let conn = b.store.own_reader().unwrap();
     let copy = || b.store.copy_checked(&conn, b.store.now(), &|_| ());
     let swapped = Swapped::new(&b, |_| ());
@@ -396,7 +395,7 @@ fn a_folder_that_was_swapped_during_the_check_gets_nothing() {
 
 #[test]
 fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let made = b.store.back_up().unwrap();
     // Two of the same hour, and only the newer one of them stays.
     let old = Path::new("backups/2023-10-20T10-10-00Z");
@@ -421,7 +420,7 @@ fn old_backups_in_a_folder_that_was_swapped_are_left_alone() {
 /// Two programs that start in the same second name their backups alike.
 #[test]
 fn a_second_copy_is_never_made_of_another_folders_backup() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let first = b.store.first_copy(b.store.now(), &|_| ()).unwrap();
     let disk = TempDir::new().unwrap();
     let own = choose(&b, disk.path());
@@ -447,7 +446,7 @@ fn a_second_copy_is_never_made_of_another_folders_backup() {
 
 #[test]
 fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let disk = TempDir::new().unwrap();
     choose(&b, disk.path());
     let old = b.store.second_choice().unwrap();
@@ -463,7 +462,7 @@ fn only_a_newer_copy_of_the_current_choice_moves_the_clock() {
 
 #[test]
 fn the_copy_after_going_back_does_not_clear_a_warning_about_the_restored_files() {
-    let b = Bench::new();
+    let b = Bench::quick();
     let disk = TempDir::new().unwrap();
     let folder = choose(&b, disk.path());
     let snapshot = b.store.backup_of_now().unwrap().snapshot;
@@ -602,7 +601,7 @@ fn an_unreadable_backup_folder_does_not_close_the_clock_notice() {
     }
 
     const DAY: crate::Ms = 24 * 60 * 60_000;
-    let b = Bench::new();
+    let b = Bench::quick();
     // Two backups in the same hour so stage pruning would drop the earlier one once old.
     b.store.back_up().unwrap();
     b.clock.advance(60_000);

@@ -84,13 +84,15 @@ pub(crate) fn copy_files(
             (order.may_count)()?;
             if !(order.fetch)(&file.sha)? {
                 (order.forget)(&file.sha);
+                // Nobody has lost what only looks like the hash of a file.
                 if file.of != Of::MaybeDraft {
                     missing.insert(file.sha.clone());
                 }
                 return Ok(());
             }
         }
-        if bad {
+        // And nobody misses it here, even if a backup from before has such a file.
+        if bad && file.of != Of::MaybeDraft {
             mend.insert(file.sha.clone());
         }
         Ok(())

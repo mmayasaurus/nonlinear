@@ -1,5 +1,6 @@
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { listed } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { counted } from '../said/said.ts'
 import './backups.css'
@@ -10,7 +11,11 @@ export interface KeptCopiesProps {
   folder: string
   /** How many files in it the owner has unpacked or changed. */
   files: number
-  onShow: () => void
+  /** How many other things the owner has put beside that folder. They stay too, with the folder
+      that they are in. */
+  others?: number
+  /** Only where the Finder can show it. */
+  onShow?: () => void
   /** Closes the window. The folder stays. */
   onCloseWindow: () => void
   /** Goes on looking. Esc does the same. */
@@ -19,7 +24,11 @@ export interface KeptCopiesProps {
 
 /** Before the window of a backup closes, if there is work of the owner's in its `copies`. The
     rest of what was opened goes with the window. This doesn't. */
-export function KeptCopies({ isOpen, folder, files, onShow, onCloseWindow, onStay }: KeptCopiesProps) {
+export function KeptCopies({ isOpen, folder, files, others = 0, onShow, onCloseWindow, onStay }: KeptCopiesProps) {
+  const did = [
+    files > 0 && `unpacked or changed ${counted(files, 'file')}`,
+    others > 0 && `put ${counted(others, 'thing')} beside its folder “copies”`,
+  ].filter((one) => one !== false)
   return (
     <Dialog
       title="What you changed here is kept"
@@ -28,7 +37,7 @@ export function KeptCopies({ isOpen, folder, files, onShow, onCloseWindow, onSta
       onClose={onStay}
       actions={
         <>
-          <Button onPress={onShow}>Show in Finder</Button>
+          {onShow && <Button onPress={onShow}>Show in Finder</Button>}
           <Button look="primary" onPress={onCloseWindow}>
             Close the window
           </Button>
@@ -36,12 +45,12 @@ export function KeptCopies({ isOpen, folder, files, onShow, onCloseWindow, onSta
       }
     >
       <p>
-        You unpacked or changed {counted(files, 'file')} while you looked inside this backup. When the window closes,
-        Nonlinear takes its copy of the backup away, but not this folder:
+        You {listed(did)} while you looked inside this backup. When the window closes, Nonlinear takes its copy of the backup away,
+        but not this folder:
       </p>
       <p className="kept-folder">
         <code>
-          <Words>{folder}</Words>
+          <Words>{others > 0 ? folder.replace(/\/copies$/, '') : folder}</Words>
         </code>
       </p>
       <p>The backup itself stays as it was. Nonlinear never touches this folder again, so it is yours to keep.</p>

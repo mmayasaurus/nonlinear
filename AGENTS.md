@@ -56,14 +56,14 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs, but no page offers that yet. So no message
-  names a screen for it, and all of them still say the way by hand. Whoever
-  wires that page changes what is read while Nonlinear runs, so that it names
-  the app's way first and keeps the way by hand below it. Change `DAMAGED` and
-  `WRONG_WORD` in `error.rs`, `damaged` in `backup_notices.rs`, and the text, with a test that
-  ties the words to the labels on the page. What is said when a start is
-  refused stays by hand, since there is no window then: `go_on_from` in
-  `error.rs`, and `by_hand` in the app's `reasons.rs`.
+  go back to a backup while it runs: Preferences, Backups, "Look inside", then
+  "Go back to this backup…". What is read while Nonlinear runs names that way
+  first and keeps the way by hand below it, because that is what is left if
+  Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
+  `damaged` in `backup_notices.rs`, and the text. If a label on those screens
+  changes, `web/src/screens/backups/in-the-app.test.ts` says so. What is said when a
+  start is refused stays by hand, since there is no window with Preferences
+  then: `go_on_from` in `error.rs`, and `by_hand` in the app's `reasons.rs`.
 - **Going back to a backup never removes anything, and never leaves less than a
   whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
   the disk after each step. A folder whose name begins with `.restoring-` is
@@ -179,6 +179,13 @@ all pull requests together: workspace clippy, `nonlinear-app` and what goes by t
 finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up
 (`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
 kind of file belongs in it.
+
+`scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
+at the clock. Give a test that measures time the tag `@clock`: `test('…', { tag: '@clock' }, …)`. The tests
+of very long texts run on Linux only if something changes that lays them out. On a pull request a browser
+test that fails is tried once more, and the list at the end calls it "flaky" if it passes then. That is for
+a busy computer, not for a mistake that comes and goes: `main` and the night try nothing twice, and what
+they find gets its cause looked for.
 
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
 gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite

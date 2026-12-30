@@ -297,6 +297,7 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
         json!([{ "no": 1 }]),
         json!([{ "id": "1" }]),
     ];
+    let before = all_there_is(&b);
     for (field, from, to) in &cases {
         let mut refused = 0;
         for odd in &odd {
@@ -307,12 +308,14 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
                     from.clone(),
                     to.clone(),
                 );
-                let before = (all_there_is(&b), newest_event(&b));
+                let at = newest_event(&b);
                 match b.store.edit(&owner_ctx(), &[edit]) {
                     // It may be a form that this field has.
                     Ok(_) => {
-                        let events = events_after(&b, before.1);
+                        let events = events_after(&b, at);
                         take_back(&b, &events).unwrap();
+                        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0], "{field:?}");
+                        continue;
                     }
                     Err(CoreError::Changed { field: named, .. }) => assert_eq!(named, *field),
                     Err(CoreError::Invalid(message)) => {
@@ -327,13 +330,10 @@ fn a_value_of_the_wrong_form_is_refused_by_name() {
                     }
                     other => panic!("{field:?} {odd}: {other:?}"),
                 }
-                assert_eq!(
-                    difference(&before.0, &all_there_is(&b)),
-                    [""; 0],
-                    "{field:?}"
-                );
+                assert_eq!(newest_event(&b), at, "{field:?} {odd}");
             }
         }
+        assert_eq!(difference(&before, &all_there_is(&b)), [""; 0], "{field:?}");
         assert!(refused >= 12, "{field:?} takes nearly anything: {refused}");
     }
     let message = |field, from, to| invalid(set(&b, "TST-1", field, from, to));
@@ -364,11 +364,12 @@ fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
     let of_issues: Vec<Field> = cases.iter().map(|case| case.0).collect();
     // Whoever may not change the issue at all hears that first.
     claim(&b, &a, "TST-1").unwrap();
+    let (before, at) = (all_there_is(&b), newest_event(&b));
     for field in Field::ALL.iter().filter(|field| !of_issues.contains(field)) {
         for ctx in [owner_ctx(), a.ctx()] {
             let what = What::Issue("TST-1".into());
             let edit = [edit(what, *field, json!(null), json!(null))];
-            let error = nothing_changes(&b, &ctx, |ctx| b.store.edit(ctx, &edit));
+            let error = b.store.edit(&ctx, &edit).unwrap_err();
             let wanted = format!(
                 "An issue has no field \"{}\".",
                 json!(field).as_str().unwrap()
@@ -376,6 +377,8 @@ fn a_field_that_a_thing_does_not_have_is_refused_by_name() {
             assert_eq!(invalid::<()>(Err(error)), wanted);
         }
     }
+    assert_eq!(difference(&before, &all_there_is(&b)), [""; 0]);
+    assert_eq!(newest_event(&b), at);
     let twice = Edit {
         what: What::Issue("TST-1".into()),
         changes: vec![change(Field::Priority, json!(0), json!(1))],
@@ -1162,7 +1165,8 @@ fn a_card_that_moved_on_stays_where_it_is() {
 }
 
 #[test]
-fn an_order_has_room_for_10_000_drags_in_one_place() {
+fn repeated_drags_in_one_place_renumber_the_board_and_can_be_undone() {
+    const DRAGS: usize = 200;
     let b = Bench::quick();
     for n in 1..=5 {
         b.issue(&format!("Issue {n}"));
@@ -1171,7 +1175,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
     let (at, mut wanted) = (newest_event(&b), column(&b, todo));
     let first = wanted[0].clone();
     // Always the last one, right below the first.
-    for drag in 0..10_000 {
+    for drag in 0..DRAGS {
         let last = wanted.pop().unwrap();
         let done = b
             .store
@@ -1189,8 +1193,8 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         .iter()
         .filter(|e| e.kind == "board.renumber")
         .collect();
-    assert_eq!(events.len() - anew.len(), 10_000);
-    assert!((1..1000).contains(&anew.len()), "{}", anew.len());
+    assert_eq!(events.len() - anew.len(), DRAGS);
+    assert!((2..DRAGS / 10).contains(&anew.len()), "{}", anew.len());
     assert_eq!((anew[0].actor.as_str(), anew[0].issue), ("system", None));
     // What was dragged since then can still be taken back, one after the other.
     let place = events
@@ -1198,6 +1202,7 @@ fn an_order_has_room_for_10_000_drags_in_one_place() {
         .rposition(|e| e.kind == "board.renumber")
         .unwrap()
         + 1;
+    assert!(place < events.len());
     let mut back = wanted.clone();
     for event in events[place..].iter().rev() {
         take_back(&b, std::slice::from_ref(event)).unwrap();

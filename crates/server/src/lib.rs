@@ -13,6 +13,7 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+pub mod fit;
 mod gh;
 mod git;
 mod github;
@@ -192,6 +193,7 @@ pub async fn serve_until(
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
+    let plans = task::spawn(usage::plans(Arc::clone(&app)));
     let counting = task::spawn(usage::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
@@ -263,6 +265,7 @@ pub async fn serve_until(
     let _ = timeout(CLEARING, asking).await;
     // A look at the session files ends within a moment too, and saves what it has.
     let _ = timeout(CLEARING, counting).await;
+    let _ = timeout(CLEARING, plans).await;
     let _ = timeout(CLEARING, leaving).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
