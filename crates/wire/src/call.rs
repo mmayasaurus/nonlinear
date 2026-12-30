@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Change, Edit, Had, ListFilter, Ms, NewAsk, NewCrew, NewHandoff, NewIssue, NewLabel, NewProject,
-    Notice, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
+    Notice, Process, ProofFile, Report, ShownInTrash, Sign, Snapshot, ToTrash, TrashId, WindowOp,
 };
 
 /// The largest call, in bytes.
@@ -119,6 +119,12 @@ pub enum Op {
         wrapped: bool,
         #[serde(default)]
         take_over: bool,
+    },
+    /// Only from the companion of `non run`: which process its program is, or that nobody can
+    /// say. If the end of the program is never said, the server finds it out by that. Answers
+    /// whether it is noted.
+    RunsAs {
+        process: Option<Process>,
     },
     /// Which account the agent that asks runs on. Answers `RunsOn`.
     RunsOn,
@@ -511,6 +517,12 @@ pub enum OwnerOp {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         blocked_by: Vec<String>,
     },
+    /// Begins a team with the settings of the team whose prefix is `like`. Answers `MadeLike`.
+    AddTeamLike {
+        prefix: String,
+        name: String,
+        like: String,
+    },
     /// Says what the agents call the owner, by the rules for a crew member's name. With
     /// `null` they have no name for them. Answers what `Op::Edit` does, and refuses it as
     /// that does if the name isn't `from` any more: the one that was shown, `null` for none.
@@ -534,6 +546,15 @@ pub enum OwnerOp {
     /// Answers `BackedUp`. Refused within a minute of the newest snapshot: each
     /// is a whole copy of the database.
     BackUpNow,
+}
+
+/// The new team's number and the names of what came along and what stayed behind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MadeLike {
+    pub team: i64,
+    pub took: Vec<String>,
+    pub left: Vec<String>,
 }
 
 /// What came of a backup that was asked for.

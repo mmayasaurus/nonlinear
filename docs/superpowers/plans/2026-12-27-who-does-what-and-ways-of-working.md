@@ -677,6 +677,8 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 ### Task 34: Web: the page "Rules", and "Custom instructions"
 
+*Also see [Watching agents](2026-12-29-watching-agents.md): its Task 3b puts the part "Browser and websites" on this page, beside "What protects you".*
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 takes "Look for contradictions" on to pages, with candidates from the search by meaning.*
 
 **Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/OwnPart.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the list of "Crew and accounts", `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`
@@ -870,6 +872,8 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 - [ ] **Step 3: Run, implement, run.** Expected: 11 for handing on, 9 for the helper. `for_run(Works, ..)` gets this one entry, and stage 6's sentence "nothing that starts" gets "but a helper that can only answer". **Step 4: Commit.** `git commit -m "server, non: hand questions on, and offer work with a button"`
 
 ### Task 41: Web: the page "Who does what"
+
+*(Which helpers work right now stands beside a chat and in Crew, by [Watching agents](2026-12-29-watching-agents.md). Here it is said who may start them, and how many.)*
 
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` sits under **Crew** in Crew and accounts' grouped left list once it passes six sections, waiting for the owner. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
 

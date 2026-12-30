@@ -329,3 +329,14 @@ test('what is held when the server goes away isn’t moved', async ({ page }) =>
   await page.keyboard.press('Alt+KeyF')
   await expectSent(page)
 })
+
+test('the name of a folder that nobody made is named when the sidebar goes', async ({ page }) => {
+  await openYours(page, 'favorites')
+  await page.getByRole('button', { name: 'New folder' }).click()
+  await page.getByRole('textbox', { name: 'Name of the folder' }).fill('Someday')
+  await page.keyboard.press('Escape')
+  // Preferences have a sidebar of their own.
+  await others(page, 'preferences')
+  await expect(page.getByRole('status').filter({ hasText: '“Someday” wasn’t saved' })).toContainText('You went on before the folder was made.')
+  await expectSent(page)
+})

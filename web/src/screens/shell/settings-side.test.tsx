@@ -1,3 +1,5 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react'
+import { TooltipTrigger } from 'react-aria-components/Tooltip'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import { fonts } from '../../theme/fonts.ts'
@@ -27,7 +29,7 @@ import {
   type SettingsGroup,
 } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { nextAgentAfter } from './sidebar.tsx'
+import { AgentsOnShift, nextAgentAfter, RovingLink } from './sidebar.tsx'
 
 const Nothing = () => null
 
@@ -623,5 +625,62 @@ test('nextAgentAfter moves focus to the agent standing in that spot, or returns 
   expect(nextAgentAfter(four, [{ id: 4 }, { id: 2 }, { id: 1 }, { id: 3 }], 2)).toBe(2)
   // Only agent goes off shift -> undefined (caller focuses "Waiting on you").
   expect(nextAgentAfter([{ id: 1 }], [], 1)).toBeUndefined()
+})
+
+test('AgentsOnShift keeps the same RovingLink subtree mounted across isRow layout changes', () => {
+  const agents = [
+    { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut' as const, loud: false, href: '/crew' },
+    { id: 2, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck' as const, loud: true, href: '/crew' },
+  ]
+
+  function pathToLink(isRow: boolean) {
+    const types: unknown[] = []
+    let triggerProps: { isDisabled?: boolean; isOpen?: boolean } | undefined
+    let linkProps: { className?: string; 'aria-label'?: string; 'data-agent-id'?: number } | undefined
+
+    function expand(node: ReactNode): boolean {
+      if (Array.isArray(node)) return (node as readonly ReactNode[]).some(expand)
+      if (!isValidElement<Record<string, unknown>>(node)) return false
+      if (node.type === RovingLink) {
+        types.push(node.type)
+        linkProps = node.props
+        return true
+      }
+      if (node.type === TooltipTrigger) {
+        types.push(node.type)
+        triggerProps = node.props
+        return expand(node.props['children'] as ReactNode)
+      }
+      types.push(node.type)
+      if (typeof node.type === 'function') {
+        return expand((node.type as (props: Record<string, unknown>) => ReactNode)(node.props))
+      }
+      return expand(node.props['children'] as ReactNode)
+    }
+
+    function Inspect() {
+      const tree = AgentsOnShift({ agents, isRow }) as ReactElement<{ children?: ReactNode }>
+      const items = tree.props.children as readonly ReactElement<{ children?: ReactNode }>[]
+      const first = items[0]
+      if (!first) throw new Error('Expected first agent item.')
+      types.push(tree.type, first.type)
+      expand(first.props.children)
+      return null
+    }
+    renderToStaticMarkup(<Inspect />)
+    return { types, triggerProps, linkProps }
+  }
+
+  const list = pathToLink(false)
+  const row = pathToLink(true)
+  // Identical element types down to RovingLink mean React keeps the focused <a> mounted on resize.
+  expect(list.types).toEqual(row.types)
+  expect(list.types.at(-1)).toBe(RovingLink)
+  expect(list.triggerProps?.isDisabled).toBe(true)
+  expect(list.triggerProps?.isOpen).toBe(false)
+  expect(row.triggerProps?.isDisabled).toBe(false)
+  expect(list.linkProps).toMatchObject({ className: 'set-side-agent', 'data-agent-id': 1 })
+  expect(list.linkProps?.['aria-label']).toBeUndefined()
+  expect(row.linkProps).toMatchObject({ className: 'side-face', 'aria-label': 'agent-a: Working', 'data-agent-id': 1 })
 })
 

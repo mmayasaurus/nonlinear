@@ -53,12 +53,13 @@ export function Rename({ name, taken, what, onName, onClose, off: own }: RenameP
   const lose = useEffectEvent((isLineGone: boolean) => {
     if (isOver.current || now === '' || now === name) return
     isOver.current = true
-    toast({ text: `“${now}” wasn’t saved`, note: isLineGone ? `“${name}” isn’t there any more.` : `“${name}” keeps its name, because you went on before Enter.` })
+    toast({ text: `“${now}” wasn’t saved`, note: isLineGone ? `“${name}” isn’t there any more.` : off === undefined ? `“${name}” keeps its name, because you went on before Enter.` : `“${name}” keeps its name. ${off}.` })
   })
   useEffect(() => {
-    const list = box.current?.closest('[role=grid], ul')
+    const [list, line] = [box.current?.closest('[role=grid], ul'), box.current?.closest('[data-key]')]
     return () => {
-      lose(list?.isConnected === true)
+      // If only this field goes, as when the window around the list closes, the line is still there.
+      lose(list?.isConnected === true && line?.isConnected !== true)
     }
   }, [])
   return (

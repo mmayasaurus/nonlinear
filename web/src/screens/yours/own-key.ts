@@ -15,7 +15,7 @@ export function useOwnKey(own: OwnKey, act: (() => boolean) | undefined) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || isComposing(event)) return
     if ('place' in own ? event.code !== own.place : letterOf(event) !== own.letter) return
-    if (event.altKey !== 'place' in own || event.metaKey || event.ctrlKey || event.shiftKey) return
+    if (event.altKey !== ('place' in own) || event.metaKey || event.ctrlKey || event.shiftKey) return
     if (event.target instanceof Element && event.target.closest(WRITING)) return
     if (document.querySelector('.veil, .pop') !== null) return
     if (act?.()) event.preventDefault()

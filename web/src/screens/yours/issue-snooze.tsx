@@ -112,7 +112,7 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
     hanging: (
       <SnoozeAt
         id={issue.id}
-        claim={issue.claim && { crew: issue.claim.crew, face: <Face of={issue.claim.crew} people={people} size={22} /> }}
+        claim={issue.claim && { crew: issue.claim.crew, since: issue.claim.since, face: <Face of={issue.claim.crew} people={people} size={22} /> }}
         anchor={anchor}
         isOpen={at !== null}
         isFinished={isOver}

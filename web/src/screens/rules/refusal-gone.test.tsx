@@ -239,3 +239,73 @@ test('a refusal to change hand-ons shows a toast if its draft disappears before 
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(toasts).toEqual([{ text: 'How often an issue may be handed on wasn’t changed.', note: 'Refused.', wrong: true, stays: true }])
 })
+
+test('a second hand-on save waits for the first and rebases onto 3 if the first is refused', async () => {
+  vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
+  const asked: { count: number; from: number; yes: () => void; no: () => void }[] = []
+  const putAwayCalls: [string, string][] = []
+  let stage = 0
+
+  function Harness() {
+    const [drafts, setDrafts] = useState<Record<string, Draft>>({ 'hand on': { from: '3', text: '4' } })
+    const tree = Rules({
+      team,
+      known,
+      types: ['docs'],
+      areas: [],
+      tabs: [],
+      rules: sampleRules,
+      timesHref: ({ id }) => `#rule-${String(id)}`,
+      onSave: () => Promise.resolve(1),
+      onTurn: () => Promise.resolve(),
+      onMove: () => Promise.resolve(),
+      tried: null,
+      onTry: () => undefined,
+      handOns: 3,
+      onHandOns: (count, from) => new Promise<void>((yes, no) => {
+        asked.push({ count, from, yes, no: () => { no(new Error('Refused.')) } })
+      }),
+      useDrafts: () => ({
+        drafts,
+        write: () => undefined,
+        putAway: (name, text) => { putAwayCalls.push([name, text]) },
+        throwAway: () => undefined,
+      }),
+      write: () => undefined,
+    })
+    const more = findElement<{ children?: ReactElement<Record<string, unknown>> }>(tree, (el) => el.type === MoreOptions)
+    const handOns = more?.props.children
+    let onKeyDown: ((event: { key: string }) => void) | undefined
+    if (handOns && typeof handOns.type === 'function') {
+      const handOnsTree = (handOns.type as (props: Record<string, unknown>) => ReactNode)(handOns.props)
+      const boxEl = findElement<{ onKeyDown?: (event: { key: string }) => void }>(handOnsTree, (el) => typeof el.props.onKeyDown === 'function')
+      onKeyDown = boxEl?.props.onKeyDown
+    }
+    flush()
+    if (stage === 0) {
+      stage = 1
+      if (!onKeyDown) throw new Error('HandOns.onKeyDown not found.')
+      onKeyDown({ key: 'Enter' })
+      setDrafts({ 'hand on': { from: '3', text: '5' } })
+    } else if (stage === 1) {
+      stage = 2
+      if (!onKeyDown) throw new Error('HandOns.onKeyDown not found.')
+      onKeyDown({ key: 'Enter' })
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<Harness />)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // The second save must wait for the first instead of sending immediately with unconfirmed `from: 4`.
+  expect(asked.map(({ count, from }) => ({ count, from }))).toEqual([{ count: 4, from: 3 }])
+  asked[0]?.no()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // After the first save is refused, the second starts from 3, not 4.
+  expect(asked.map(({ count, from }) => ({ count, from }))).toEqual([{ count: 4, from: 3 }, { count: 5, from: 3 }])
+  asked[1]?.yes()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(putAwayCalls).toEqual([['hand on', '5']])
+})

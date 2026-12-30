@@ -25,3 +25,8 @@ test('nothing typed finds nothing, and a letter that fits hundreds shows the fir
   expect(names('   ')).toEqual([])
   expect(byName(Array.from({ length: 500 }, (_, i) => one(String(i), `A ${String(i)}`)), 'a')).toHaveLength(MOST)
 })
+
+test('a hyphen counts as a space, in what is typed too', () => {
+  expect(names('thumbs-up')).toEqual(['Thumbs up'])
+  expect(names('-')).toEqual([])
+})

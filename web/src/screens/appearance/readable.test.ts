@@ -56,3 +56,23 @@ test('what the mending did, in words', () => {
 test('a color has a name in one word', () => {
   expect(['#744bbb', '#7a5b00', '#04703f', '#b3372f', '#2560b8', '#777777', '#d02a90'].map(hueOf)).toEqual(['violet', 'gold', 'green', 'red', 'blue', 'gray', 'pink'])
 })
+
+test('words go first: marks are named only if they are the ones that fail', () => {
+  // Marks lack more of what they need here, and the words can't be read either.
+  const both = { ...base, prog: '#8a8a8a', soft: '#a8a8a8', sel: '#a8a8a8' }
+  expect(looked('prog', both)).toMatchObject({ isGood: false })
+  expect(looked('prog', both).says).toMatch(/^Too pale for words: 3\.\d to 1$/)
+  const marks = { ...base, soft: '#8a8a8a', sel: '#8a8a8a' }
+  expect(looked('prog', marks).says).toMatch(/^Too \w+ for marks: [12]\.\d to 1$/)
+})
+
+test('too pale or too dark goes by the ground on which it can’t be read', () => {
+  const gray = Object.fromEntries(Object.keys(base).map((color) => [color, '#767676'])) as typeof base
+  const colors = { ...gray, panel: '#ffffff', card: '#ffffff', well: '#ffffff', soft: '#ffffff', side: '#000000', sel: '#ffffff', onacc: '#ffffff' }
+  expect(looked('done', { ...colors, done: '#333333' }).says).toMatch(/^Too dark for words: 1\.\d to 1$/)
+  expect(looked('done', { ...colors, done: '#cccccc' }).says).toMatch(/^Too pale for words: 1\.\d to 1$/)
+  const black = { ...colors, ink: '#000000', mut: '#000000' }
+  expect(troubled({ ...black, done: '#333333' })).toEqual({ colors: ['ink', 'done'], says: 'They are too dark on the sidebar.' })
+  // The text is too dark for the one, and this is too pale for the other.
+  expect(troubled({ ...black, done: '#cccccc' }).says).toBe('They are hard to read on the sidebar and on the page.')
+})

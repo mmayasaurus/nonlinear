@@ -6,6 +6,8 @@ import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
 import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
+import { DocsScreens } from './docs.tsx'
+import { FolderScreens } from './folders.tsx'
 import { Gallery } from './gallery.tsx'
 import { IconSets } from './icon-sets.tsx'
 import { IssueGallery } from './issue.tsx'
@@ -43,6 +45,8 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },
   there: { about: 'Who is there, pausing, talk between agents, and taking back', show: () => <ThereGallery /> },
+  docs: { about: 'The pages of a project, one page with what an agent changed, and Docs', show: () => <DocsScreens /> },
+  folders: { about: 'A folder of the Mac in Docs, its files, adding one, and the way back', show: () => <FolderScreens /> },
   chats: { about: 'Chats: one or several, a new one, finding one, and how a model is set', show: () => <ChatScreens /> },
   lead: { about: 'A project’s orchestrator: talking with it, its plan and its goals', show: () => <LeadScreens /> },
   settings: { about: 'The settings left list, search, and pages', show: () => <SettingsSideGallery /> },

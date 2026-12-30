@@ -138,6 +138,9 @@ function Picture({ look: { look }, own }: { look: SavedLook; own: readonly OwnFo
 }
 
 interface SaveLookProps {
+  /** What is typed as its name. The page keeps it: in a small window this goes with the list around it. */
+  name: string
+  onType: (change: (name: string) => string) => void
   taken: readonly string[]
   /** `then`: once the server has it, and not before. */
   onSave: (name: string, then: () => void) => void
@@ -147,15 +150,14 @@ interface SaveLookProps {
 }
 
 /** "Save this look…" with the question what it is called. */
-export function SaveLook({ taken, onSave, isSaving, refused, off }: SaveLookProps) {
+export function SaveLook({ name, onType, taken, onSave, isSaving, refused, off }: SaveLookProps) {
   const [isOpen, setOpen] = useState(false)
-  const [name, setName] = useState('')
   const now = name.trim()
   const isTwice = taken.some((one) => one.trim().toLowerCase() === now.toLowerCase())
   const save = () => {
     if (now === '' || isTwice || isSaving) return
     onSave(now, () => {
-      setName((is) => (is.trim() === now ? '' : is))
+      onType((is) => (is.trim() === now ? '' : is))
       setOpen(false)
     })
   }
@@ -187,7 +189,7 @@ export function SaveLook({ taken, onSave, isSaving, refused, off }: SaveLookProp
           look="medium"
           autoFocus
           value={name}
-          onChange={setName}
+          onChange={(to) => { onType(() => to) }}
           {...(isTwice && now !== '' && { error: 'Another look is called that already.' })}
         />
         <Refused what="Not saved." isKept>{refused}</Refused>

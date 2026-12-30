@@ -69,8 +69,9 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
       component that has a `useSend()` of its own, with `key={askKey(ask)}`, as on "Waiting on
       you". The same question is answered in both places at once. */
   question: (ask: AskView) => ReactNode
-  /** `then` once the server has it, and not before. */
-  onSay: (say: Say, then: () => void) => void
+  /** `files` are the keys of what goes along (`GoingAlong`). `then` once the server has it, and not
+      before. */
+  onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: () => void) => void
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   /** `then` once the server has it, also if the page shows it only a moment later. */

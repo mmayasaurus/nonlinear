@@ -1,6 +1,8 @@
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
+import { Button } from '../../parts/button.tsx'
+import { DayPick } from '../../parts/day-pick.tsx'
 import type { Draft } from '../../parts/drafts.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { Chip } from '../../parts/tick.tsx'
@@ -128,11 +130,15 @@ test('undoing a thrown-away multi-select orphan answer restores the original arr
 
 const chips: { label: string; isOn: boolean; onChange: (isOn: boolean) => void }[] = []
 const segments: { label: string; value: string | null; onChange: (value: string) => void }[] = []
+const dayPicks: { label: string; value: string | null; buttonText: unknown; onChange: (day: string | null) => void }[] = []
+const buttons: { text: unknown; isDisabled?: boolean | undefined }[] = []
 
 function inspectFill(form: typeof form5, draft: FormDraft, onChange: (next: FormDraft) => void) {
   captured.length = 0
   chips.length = 0
   segments.length = 0
+  dayPicks.length = 0
+  buttons.length = 0
   function walk(node: ReactNode) {
     if (Array.isArray(node)) {
       for (const child of node as readonly ReactNode[]) walk(child)
@@ -152,6 +158,23 @@ function inspectFill(form: typeof form5, draft: FormDraft, onChange: (next: Form
         label: node.props['label'] as string,
         value: node.props['value'] as string | null,
         onChange: node.props['onChange'] as (value: string) => void,
+      })
+      return
+    }
+    if (node.type === DayPick) {
+      const btn = node.props['button'] as ReactElement<{ children?: unknown }> | undefined
+      dayPicks.push({
+        label: node.props['label'] as string,
+        value: node.props['value'] as string | null,
+        buttonText: btn?.props.children,
+        onChange: node.props['onChange'] as (day: string | null) => void,
+      })
+      return
+    }
+    if (node.type === Button) {
+      buttons.push({
+        text: node.props['children'],
+        isDisabled: node.props['isDisabled'] as boolean | undefined,
       })
       return
     }
@@ -181,7 +204,7 @@ function inspectFill(form: typeof form5, draft: FormDraft, onChange: (next: Form
   renderToStaticMarkup(<Harness />)
   const latest = captured.at(-1)
   if (!latest) throw new Error('YouWereWriting did not render.')
-  return { lost: latest, chips: [...chips], segments: [...segments] }
+  return { lost: latest, chips: [...chips], segments: [...segments], dayPicks: [...dayPicks], buttons: [...buttons] }
 }
 
 const orphansOf = (lost: LostProps) =>
@@ -306,4 +329,32 @@ test('choosing another option on a single-choice question or one changed from mu
   const narrowUndone = inspectFill(narrowed, draft, onChange)
   expect(narrowUndone.segments[0]?.value).toBe('My agents')
   expect(orphansOf(narrowUndone.lost).map((o) => o.draft.text)).toEqual(['Me'])
+})
+
+test('an impossible date answer counts as missing, shows Pick a day, and keeps the old text visible until thrown away', () => {
+  const dateForm = {
+    id: 5,
+    name: 'Report a bug',
+    asks: [{ name: 'Since when?', kind: 'date', needed: true, help: '', fills: 'text' }] as readonly Ask[],
+  }
+  let draft: FormDraft = {
+    id: 'one',
+    template: 5,
+    answers: [{ template: 5, answers: { 'Since when?': '2026-02-30' } }],
+    files: [],
+  }
+  const onChange = (next: FormDraft) => { draft = next }
+
+  const before = inspectFill(dateForm, draft, onChange)
+  expect(before.dayPicks[0]?.value).toBeNull()
+  expect(before.dayPicks[0]?.buttonText).toBe('Pick a day')
+  expect(before.buttons.find((b) => b.text === 'Create issue')?.isDisabled).toBe(true)
+  expect(orphansOf(before.lost).map((o) => o.draft.text)).toEqual(['2026-02-30'])
+
+  // Picking a real day enables Create while keeping the earlier invalid value shown until thrown away.
+  before.dayPicks[0]?.onChange('2026-02-28')
+  const afterPick = inspectFill(dateForm, draft, onChange)
+  expect(afterPick.dayPicks[0]?.value).toBe('2026-02-28')
+  expect(afterPick.buttons.find((b) => b.text === 'Create issue')?.isDisabled).toBe(false)
+  expect(orphansOf(afterPick.lost).map((o) => o.draft.text)).toEqual(['2026-02-30'])
 })

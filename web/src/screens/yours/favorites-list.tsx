@@ -23,6 +23,7 @@ import { AgentsOnShift } from '../shell/sidebar.tsx'
 import { focusAfterMove } from './after-move.ts'
 import { hasEnd, keyOf, linesOf, placeOf, type DropTarget, type FavoriteLine } from './favorites.ts'
 import type { Favorite, FavoriteFolder, FavoriteMove } from './made-of.ts'
+import { useNotSaved } from './not-saved.ts'
 import { useOwnKey } from './own-key.ts'
 import './favorites-list.css'
 
@@ -211,6 +212,7 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   const [isOpen, setOpen] = useState(false)
   const [name, setName] = useState('')
   const isTwice = taken.some((one) => one.trim().toLowerCase() === name.trim().toLowerCase())
+  useNotSaved(() => (isSaving ? null : { words: name, why: off === undefined ? 'You went on before the folder was made.' : `${off}.` }))
   const add = () => {
     const now = name.trim()
     if (now === '' || isTwice || isSaving) return

@@ -668,3 +668,32 @@ test('in a low window the agents are one row of faces, with a sign for who waits
   await page.keyboard.press('ArrowLeft')
   if (faces[2]) await expect(faces[2]).toBeFocused()
 })
+
+test('resizing across the small-window breakpoint keeps focus on the focused agent link in both directions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const said = await openGallery(page)
+  const side = nav(page)
+  const list = side.getByRole('list', { name: 'Agents on shift' })
+
+  // Focus agent-c in the tall list, then shrink below the small-window breakpoint.
+  await list.getByRole('link', { name: /agent-c/ }).focus()
+  await expect(list.getByRole('link', { name: /agent-c/ })).toBeFocused()
+  await page.setViewportSize({ width: 960, height: 640 })
+  await expect(list).toHaveClass(/side-faces/)
+  await expect(list.getByRole('link', { name: 'agent-c: Working', exact: true })).toBeFocused()
+
+  // ArrowRight moves along the face row; growing back keeps focus and leaves no tooltip open.
+  await page.keyboard.press('ArrowRight')
+  await expect(list.getByRole('link', { name: 'agent-d: Waiting on you', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(list).toHaveClass(/set-side-agents/)
+  await expect(list.getByRole('link', { name: /agent-d/ })).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+  // ArrowDown and Enter continue working on the list after resizing back.
+  await page.keyboard.press('ArrowDown')
+  await expect(list.getByRole('link', { name: /agent-b/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'Crew')).toBeVisible()
+  expect(said).toEqual([])
+})

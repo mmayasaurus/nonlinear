@@ -73,18 +73,24 @@ export function Become({ kind, said, face, owner, project, projects, decisions, 
   const [forProject, setProject] = useState(project ?? ALL)
   const [again, setAgain] = useState<number>(3)
   const [instead, setInstead] = useState(ALL)
-  /** What the field says when the answer comes. */
-  const latest = useRef(words)
-  useLayoutEffect(() => { latest.current = words })
+  /** What stands here when the answer comes. Nothing once this is closed. */
+  const latest = useRef<{ kind: typeof kind; words: string } | null>(null)
+  useLayoutEffect(() => {
+    latest.current = { kind, words }
+    return () => { latest.current = null }
+  })
   const isGoing = saving.isSaving
   const send = () => {
     if (words.trim() === '' || isGoing || off !== undefined) return
     const one = { text: words.trim(), from: said.id, project: forProject === ALL ? null : forProject }
     const then = () => {
-      // Whoever has written on meanwhile still has that before them.
-      const isSame = latest.current === words
+      const there = latest.current
+      // It is about to become something else as well, with these words.
+      if (there && there.kind !== kind) return
       writing.putAway(draft, words)
-      if (isSame) onClose()
+      // Whoever has written on meanwhile still has that before them, and another question may be
+      // open by now.
+      if (there?.words === words) onClose()
     }
     if (kind === 'decision') onSave({ decision: { ...one, instead_of: instead === ALL ? null : instead } }, then)
     else onSave({ fact: { ...one, check_again_on: again === 0 ? null : later(dayAt(now), { months: again }) } }, then)

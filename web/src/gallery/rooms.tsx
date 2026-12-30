@@ -115,9 +115,9 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   const [rooms, setRooms] = useState(() => (asked.has('long') ? allRooms.map((one) => ({ ...one, name: `${one.name}, ${'and everything that belongs to it '.repeat(4)}told` })) : allRooms))
   const [circle, setCircle] = useState<typeof theCircle | null>(theCircle)
   const [off, setOff] = useState(asked.has('away') ? AWAY : undefined)
-  const [hides, setHides] = useState(false)
+  const [hides, setHides] = useState<Readonly<Record<string, boolean>>>({})
   const [search, setSearch] = useState('')
-  const [files, setFiles] = useState<readonly GoingAlong[]>([])
+  const [files, setFiles] = useState<Readonly<Record<string, readonly GoingAlong[]>>>({})
   const [first, setFirst] = useState(howMany(asked.get('first')) || 50)
   const [making, setMaking] = useState<{ kind: 'decision' | 'fact'; said: SaidView } | null>(null)
   const [retired, setRetired] = useState<readonly number[]>([])
@@ -141,6 +141,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
   // The same page as long as nothing changed in it, as the store has it.
   const page = useMemo(() => ({ lines: (said ?? []).slice(-first), more: (said ?? []).length > first }), [said, first])
   const writing = store.useDrafts(key)
+  const roomFiles = files[key] ?? []
   const agents = (inRoom[key] ?? []).filter(({ id }) => !retired.includes(id))
 
   const add = (to: string, by: string, text: string, more: Partial<SaidView> = {}) => {
@@ -215,10 +216,10 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     circle: here.hasCircle ? circle : null,
     writing,
     saying: sendings[`say ${key}`] ?? none,
-    files,
+    files: roomFiles,
     settling: sendings,
     leaving: sendings['circle'] ?? none,
-    hidesSettled: hides,
+    hidesSettled: hides[key] ?? false,
     off,
     issue: issueOf,
     fileHref: (file) => `#file-${String(file.id)}`,
@@ -227,21 +228,27 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     useUnsaved: store.useUnsaved,
     write: store.write,
     question: (ask) => <Asking key={askKey(ask)} ask={ask} store={store} off={off} onTaken={answered} />,
-    onSay: (what, then) => {
-      send(`say ${key}`, JSON.stringify({ say: what }), () => {
+    onSay: (what, going, then) => {
+      const along = roomFiles.filter((file) => going.includes(file.key))
+      const sentKeys = new Set(going)
+      send(`say ${key}`, JSON.stringify({ say: what, ...(along.length > 0 && { files: along.map(({ name }) => name) }) }), () => {
         add(key, 'owner', what.text, {
           names: what.names.map((who) => {
             const agent = typeof who === 'object' && 'crew' in who ? everybody.find((one) => one.id === who.crew) : undefined
             return { who, to: agent?.id ?? null, state: { waits: agent ? whyOf(agent) : 'working' } }
           }),
+          files: along.map((file) => ({ id: next(), name: file.name, version: 1, newest: 1, outside: false })),
         })
         if (here.hasCircle) setCircle(null)
-        setFiles([])
+        if (sentKeys.size > 0) setFiles((now) => ({ ...now, [key]: (now[key] ?? []).filter((file) => !sentKeys.has(file.key)) }))
         then()
       })
     },
-    onAddFiles: (some) => { setFiles((now) => [...now, ...some.map((file) => ({ key: `${file.name} ${String(next())}`, name: file.name, state: 'here' as const }))]) },
-    onLeaveOut: (one) => { setFiles((now) => now.filter((file) => file.key !== one)) },
+    onAddFiles: (some) => {
+      const added = some.map((file) => ({ key: `${file.name} ${String(next())}`, name: file.name, state: 'here' as const }))
+      setFiles((now) => ({ ...now, [key]: [...(now[key] ?? []), ...added] }))
+    },
+    onLeaveOut: (one) => { setFiles((now) => ({ ...now, [key]: (now[key] ?? []).filter((file) => file.key !== one) })) },
     onSettle: (talk, settled, then) => {
       send(saidKey(talk), JSON.stringify({ settle: { talk, settled } }), () => {
         then()
@@ -267,7 +274,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     onCopyLine: (who) => { say(`Copied a line for ${everybody.find((one) => one.id === who)?.name ?? ''}`) },
     onCopyLink: (one) => { say(`Copied a link to ${saidKey(one)}`) },
     onMake: (kind, one) => { make(kind, one, one.text) },
-    onHideSettled: setHides,
+    onHideSettled: (to) => { setHides((now) => ({ ...now, [key]: to })) },
     agentWork: (agent, onClose) => {
       const one = members.find(({ crew }) => crew.id === agent)
       return one && <WorkStrip member={one} links={{ issue: (issue) => `#issue-${issue}`, pull: (pull) => `#pull-${String(pull.number)}`, questions: () => '#waiting' }} onClose={onClose} />

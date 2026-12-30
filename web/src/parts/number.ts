@@ -9,9 +9,18 @@ const inThousands = /^([-+]?)([1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?$/
 /** At most one mark. Many people write a comma for the point: "12,5". */
 const plain = /^([-+]?)(\d*)(?:([.,])(\d+))?$/
 
-const words = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 })
-/** "12,500" or "0.125", with all its digits. `readNumber` reads the same number out of it. */
-export const inNumbers = (much: number) => words.format(much)
+/** "12,500" or "0.125", with all its digits, however small or big it is: never "1e-7", and never rounded.
+    `readNumber` reads the same number out of it. */
+export function inNumbers(much: number): string {
+  // The shortest digits that mean this very number. Where the point stands can be said behind an "e".
+  const its = /^(-?)(\d+)(?:\.(\d+))?(?:e([-+]\d+))?$/.exec(String(much))
+  if (!its) return String(much)
+  const [, sign = '', whole = '', part = '', by = '0'] = its
+  const at = whole.length + Number(by)
+  const digits = `${'0'.repeat(Math.max(0, 1 - at))}${whole}${part}`.padEnd(at, '0')
+  const [before, after] = [digits.slice(0, Math.max(1, at)), digits.slice(Math.max(1, at))]
+  return `${sign}${before.replace(/\B(?=(?:\d{3})+$)/g, ',')}${after === '' ? '' : `.${after}`}`
+}
 
 function digitsOf(text: string): { sign: string; whole: string; part: string } | null {
   const big = inThousands.exec(text)

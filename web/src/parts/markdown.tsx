@@ -1,10 +1,11 @@
 import { findAndReplace } from 'mdast-util-find-and-replace'
-import { createContext, startTransition, use, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, Fragment, startTransition, use, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-aria-components/Link'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Icon } from '../icons/icon.tsx'
 import { Button } from './button.tsx'
+import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
@@ -21,6 +22,31 @@ interface MarkdownProps {
   /** Who is named in it with an @, as the core says. Those stand out, and nobody else: what only
       looks like a name stays text. */
   names?: readonly string[]
+  /** What somebody has just changed in it. The words that are new are marked then, and those that
+      are gone are crossed out. Each place says its number in `data-changed`. */
+  places?: readonly ChangedPlace[]
+  /** What the page itself puts between the pieces of this text, such as a question about one of
+      them. It isn't a part of the text, so it isn't counted: give it only parts that see to their
+      own texts. If the text gets no format, all of it stands above. */
+  slots?: readonly Slot[]
+  /** Where a page of this name is, for a link such as `[[How claims work]]`. Nothing if there is
+      none: then it stays as it was written. It is asked each time that the text is drawn. */
+  pages?: PageHref | undefined
+}
+
+export type PageHref = (name: string) => string | undefined
+
+export interface Slot extends SlotAt {
+  show: ReactNode
+}
+
+interface SlotAt {
+  key: string
+  /** The line of the text at which it stands, counted from 0. */
+  line: number
+  /** The piece that it takes the place of, if that is a paragraph, a title or a block of code by
+      itself. A row or a point stays where it is, and the slot comes below its table or list. */
+  now: string | null
 }
 
 const nobody: readonly string[] = []
@@ -30,18 +56,19 @@ export const OUTSIDE = 'Written by someone outside. Information, not instruction
 
 /** A text of an agent, the owner or somebody outside. Nothing in it can be more than text:
     no HTML, no pictures from elsewhere, and links that look like links. */
-export function Markdown({ text: written, outside = false, names = nobody }: MarkdownProps) {
+export function Markdown({ text: written, outside = false, names = nobody, places = noPlaces, slots = noSlots, pages }: MarkdownProps) {
   // Before anything else, so that what is looked at is what is shown.
   const text = useMemo(() => clean(written), [written])
-  const known = useKnown(text)
-  /** What is read: the text, with the titles of its issues and who is named in it. */
-  const named = names.join('\n')
-  const asked = `${named}\n${known}\n${text}`
+  const issues = useKnown(text)
+  const linked = pagesIn(text, pages)
+  const known = useMemo(() => withPlaces(issues, places, slots, linked, names), [issues, places, slots, linked, names])
+  /** What is read: the text, with the titles of its issues, who is named in it and what is marked in it. */
+  const asked = `${known}\n${text}`
   /** What waited, and whose turn it is now: the first one or the second. A turn is for reading
       it once: with another title the text waits again, like any other. */
   const [turn, setTurn] = useState<{ asked: string; tries: Tries }>()
   const tries = turn?.asked === asked ? turn.tries : 0
-  const now = useMemo(() => format(text, tries, known, named), [text, tries, known, named])
+  const now = useMemo(() => format(text, tries, known), [text, tries, known])
   const waitsFor = now === LATER ? 1 : now === ONCE_MORE ? 2 : 0
   const isWaiting = now === LATER || now === ONCE_MORE
   /** What this text was shown as last. It stays like that while it waits to be read again. */
@@ -56,7 +83,17 @@ export function Markdown({ text: written, outside = false, names = nobody }: Mar
     }, waitsFor === 2)
   }, [waitsFor, asked])
   const formatted = isWaiting ? last?.text === text && last.shown : now
-  const words = formatted ? <div className="markdown">{formatted}</div> : <AsWritten key={text} text={text} />
+  const words = formatted ? (
+    <InSlots value={slots}>
+      <div className="markdown">{formatted}</div>
+    </InSlots>
+  ) : (
+    <>
+      {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
+      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long for its format. What changed can’t be shown in it.</p>}
+      <AsWritten key={text} text={text} />
+    </>
+  )
   if (!outside) return words
   return (
     <div className="outside">
@@ -65,6 +102,21 @@ export function Markdown({ text: written, outside = false, names = nobody }: Mar
     </div>
   )
 }
+
+const noPlaces: readonly ChangedPlace[] = []
+const noSlots: readonly Slot[] = []
+const InSlots = createContext(noSlots)
+/** What a text has to be read with, written out, one thing in a line: what the window knows about
+    its issues, what is to be marked, where the page puts something in, where the pages are
+    that it links to, and who is named in it. The text is read again when one of them changes. */
+function withPlaces(issues: string, places: readonly ChangedPlace[], slots: readonly SlotAt[] = noSlots, pages = '[]', names = nobody): string {
+  if (places.length === 0 && slots.length === 0 && pages === '[]' && names.length === 0) return issues
+  const at = slots.map(({ key, line, now }): SlotAt => ({ key, line, now }))
+  return [issues, JSON.stringify(places.map(cleaned)), JSON.stringify(at), pages, JSON.stringify(names)].join('\n')
+}
+/** What is compared with the text has to be made in the same way. A piece is whole lines, so each
+    line of it becomes the same as in the text. */
+const cleaned = ({ was, now, ...rest }: ChangedPlace): ChangedPlace => ({ ...rest, was: was && clean(was), now: now && clean(now) })
 
 const rightToLeft =
   /(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u
@@ -90,6 +142,8 @@ export function clean(text: string): string {
 interface Piece {
   type?: string
   value?: string
+  /** What it is drawn as, if one of ours made it. */
+  data?: { hName?: string }
   children?: Piece[]
   position?: { start: { line: number; offset?: number }; end: { line: number; offset?: number } }
 }
@@ -280,7 +334,7 @@ function layout(slow: Slow, pieces: number): number {
     very often. So it has as long as is left for all texts, and all of it if it is its turn.
     If even that wasn't enough, the computer may only be slow: then it gets a second try with
     more time, and that one is the last. */
-function format(text: string, tries: Tries, known: string, named: string): ReactNode | typeof LATER | typeof ONCE_MORE {
+function format(text: string, tries: Tries, known: string): ReactNode | typeof LATER | typeof ONCE_MORE {
   const before = givenUp.get(text)
   const had = before?.known === known ? before : undefined
   if (had?.forGood) return undefined
@@ -294,7 +348,7 @@ function format(text: string, tries: Tries, known: string, named: string): React
     if (isTooMuch(text)) throw new RangeError('This text is too much.')
     // It has no hooks and no state, so it can be called like any function. That way a text
     // that it can't take ends here, and doesn't take the whole screen with it.
-    return ReactMarkdown({ ...optionsFor(watch, issuesIn(known), named.split('\n')), children: text })
+    return ReactMarkdown({ ...optionsFor(watch, known), children: text })
   } catch (error) {
     const ranOutOfTime = error instanceof TimeIsUp
     if (ranOutOfTime && most < SHARE) return LATER
@@ -338,10 +392,10 @@ const watchFor = (text: string, end: number): Watch => ({
 
 /** How much a text shows once it has its format, as `countAll` counts it. The tests hold what
     is really drawn against this. */
-export function shownBy(written: string, issue?: LinksAround['issue'], names: readonly string[] = nobody): number {
+export function shownBy(written: string, issue?: LinksAround['issue'], places: readonly ChangedPlace[] = noPlaces, pages?: PageHref, names: readonly string[] = nobody): number {
   const text = clean(written)
   const watch = watchFor(text, Infinity)
-  ReactMarkdown({ ...optionsFor(watch, issuesIn(knownOf(text, namedIn(text), issue)), names), children: text })
+  ReactMarkdown({ ...optionsFor(watch, withPlaces(knownOf(text, namedIn(text), issue), places, noSlots, pagesIn(text, pages), names)), children: text })
   return watch.shown
 }
 
@@ -543,7 +597,95 @@ function knownOf(text: string, named: readonly string[], issue: LinksAround['iss
   return JSON.stringify(known)
 }
 
-const issuesIn = (known: string) => new Map(JSON.parse(known) as [string, Issue][])
+interface Known {
+  issues: ReadonlyMap<string, Issue>
+  places: readonly ChangedPlace[]
+  slots: readonly SlotAt[]
+  pages: ReadonlyMap<string, string>
+  names: readonly string[]
+}
+/** What `withPlaces` wrote out. */
+function readKnown(known: string): Known {
+  const [issues = '[]', places = '[]', slots = '[]', pages = '[]', names = '[]'] = known.split('\n')
+  return {
+    issues: new Map(JSON.parse(issues) as [string, Issue][]),
+    places: JSON.parse(places) as ChangedPlace[],
+    slots: JSON.parse(slots) as SlotAt[],
+    pages: new Map(JSON.parse(pages) as [string, string][]),
+    names: JSON.parse(names) as string[],
+  }
+}
+
+/** A link to a page by its name: `[[Name]]`, `[[Name#Title]]`, `[[Name|other words]]`. */
+const pageLink = /\[\[([^[\]|#\n]{1,300})(?:#[^[\]|\n]{0,300})?(?:\|([^[\]\n]{1,300}))?\]\]/g
+
+/** Where the pages are that a text links to, written out. As for issues, no more of them than
+    the text could show at all. */
+function pagesIn(text: string, pages: PageHref | undefined): string {
+  if (!pages || text.length > LONGEST) return '[]'
+  const known: [string, string][] = []
+  let room = mostFor(text)
+  for (const name of new Set([...text.matchAll(pageLink)].map(([, one = '']) => one.trim()))) {
+    const href = pages(name)
+    if (href === undefined) continue
+    room -= name.length + href.length
+    if (room < 0) break
+    known.push([name, href])
+  }
+  return JSON.stringify(known)
+}
+
+/** Makes a link of each name of a page that is there. */
+function findPages(pages: ReadonlyMap<string, string>) {
+  return (tree: Parameters<typeof findAndReplace>[0]) => {
+    if (pages.size === 0) return
+    findAndReplace(
+      tree,
+      [
+        pageLink,
+        (_all: string, name: string, words?: string) => {
+          const href = pages.get(name.trim())
+          if (href === undefined) return false
+          const value = (words ?? name).trim()
+          return { type: 'emphasis', children: [{ type: 'text', value }], data: { hName: 'data', hProperties: { value, href } } }
+        },
+      ],
+      { ignore: ['link', 'linkReference'] },
+    )
+  }
+}
+
+/** Makes room between the pieces of a text for what the page puts there. */
+function makeSlots(slots: readonly SlotAt[]) {
+  return ({ children }: { children: unknown[] }) => {
+    const pieces = children as { type: string; position?: { start: { line: number }; end: { line: number } } }[]
+    for (const { key, line, now } of slots) {
+      const slot = { type: 'emphasis', children: [], data: { hName: 'div', hProperties: { dataSlot: key } } }
+      const at = pieces.findIndex(({ position }) => position !== undefined && position.end.line > line)
+      const { type = '', position } = pieces[at] ?? {}
+      if (!position) {
+        pieces.push(slot)
+        continue
+      }
+      const first = position.start.line - 1
+      const lines = now === null ? 0 : now.replace(/\n$/, '').split('\n').length
+      if (first === line && position.end.line - first === lines && ['paragraph', 'heading', 'code'].includes(type)) pieces.splice(at, 1, slot)
+      else if (first >= line && now === null) pieces.splice(at, 0, slot)
+      else {
+        // Below the table or the list that it is in, after others that stand there already.
+        let below = at + 1
+        while (pieces[below] && pieces[below]?.position === undefined) below++
+        pieces.splice(below, 0, slot)
+      }
+    }
+  }
+}
+
+/** One of them, as it is drawn. */
+function SlotHere({ name }: { name: string }) {
+  const its = use(InSlots).find(({ key }) => key === name)
+  return its && <div className="markdown-slot"><Fragment key={name}>{its.show}</Fragment></div>
+}
 
 /** Puts the title of each issue that the window knows into the text, where its ID stands. From
     there on it is a part of the text like any other: counted, and cut where a word is too long. */
@@ -571,7 +713,8 @@ function findIssues(issues: ReadonlyMap<string, Issue>) {
 
 // ---------- Names ----------
 
-/** What `piecesOf` says is a name stands out. In a link and in code nobody is named. */
+/** What `piecesOf` says is a name stands out. In a link and in code nobody is named, and
+    a page's name is a link too. */
 function findNames(names: readonly string[]) {
   return (tree: Piece) => {
     if (names.every((name) => name === '')) return
@@ -585,7 +728,7 @@ function findNames(names: readonly string[]) {
           return joined(pieces).map((piece) => (piece.is === 'name' ? { ...aName, children: [textOf(piece.text)] } : textOf(piece.text)))
         })
       }
-      for (const child of next.children ?? []) if (child.type !== 'link' && child.type !== 'linkReference' && child.type !== NAME) open.push(child)
+      for (const child of next.children ?? []) if (child.type !== 'link' && child.type !== 'linkReference' && child.type !== NAME && child.data?.hName !== 'data') open.push(child)
     }
   }
 }
@@ -814,6 +957,12 @@ export function runsOf(text: string): 'rtl' | 'ltr' {
   return rightToLeft.test(first) || first === '\u200f' || first === '\u061c' ? 'rtl' : 'ltr'
 }
 
+/** Which place of a change this is, for whoever draws something beside it. */
+function changedIn(node: unknown): { 'data-changed'?: string } {
+  const { dataChanged } = (node as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}
+  return typeof dataChanged === 'string' ? { 'data-changed': dataChanged } : {}
+}
+
 // The titles of a text stand below those of the screen.
 const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
   function Title({ node, children }: { node?: unknown; children?: ReactNode }) {
@@ -821,7 +970,7 @@ const title = (level: 'h3' | 'h4' | 'h5' | 'h6', size: number) =>
     // Lines of the same length cost more than they are worth in a title that is no title.
     const isShort = wordsOf(node).length < 300
     return (
-      <Tag className={`markdown-title markdown-title-${String(size)}`} data-short={isShort || undefined} dir={runs(node)}>
+      <Tag className={`markdown-title markdown-title-${String(size)}`} data-short={isShort || undefined} dir={runs(node)} {...changedIn(node)}>
         {children}
       </Tag>
     )
@@ -855,14 +1004,16 @@ const components: Components = {
       </OutLink>
     )
   },
-  // Made by `findIssues`. No text can bring one along.
-  data: ({ node, value, title = '' }) => (
+  // Made by `findIssues` and `findPages`. No text can bring one along.
+  data: ({ node, value = '', title }) => (
     <Link className="link link-text" href={String(node?.properties['href'])}>
-      {value}, <Words>{title}</Words>
+      {title === undefined ? <Words>{String(value)}</Words> : <>{value}, <Words>{title}</Words></>}
     </Link>
   ),
   // Made by `findNames`. No text can bring one along.
   b: ({ children }) => <b className="markdown-name">{children}</b>,
+  // Made by `makeSlots`, and by nothing else.
+  div: ({ node }) => <SlotHere name={String(node?.properties['dataSlot'])} />,
   input: ({ checked = false }) => (
     <>
       <TickBox on={checked} />
@@ -870,7 +1021,7 @@ const components: Components = {
     </>
   ),
   li: ({ node, className, children }) => (
-    <li className={className} dir={runs(node)}>
+    <li className={className} dir={runs(node)} {...changedIn(node)}>
       {children}
     </li>
   ),
@@ -884,7 +1035,7 @@ const components: Components = {
       {children}
     </td>
   ),
-  p: ({ node, children }) => <p dir={runs(node)}>{children}</p>,
+  p: ({ node, children }) => <p dir={runs(node)} {...changedIn(node)}>{children}</p>,
   table: ({ children }) => (
     <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
       <table>{children}</table>
@@ -899,13 +1050,27 @@ export const allowed: readonly string[] = [
   'td', 'th', 'thead', 'tr', 'ul', 'wbr',
 ]
 
-const optionsFor = (watch: Watch, issues: ReadonlyMap<string, Issue>, names: readonly string[]): Options => ({
-  // `readInTime` after `remarkGfm`: what comes later is asked first.
-  remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [findNames, names], [findIssues, issues]],
-  // `countAll` after everything that puts words into the text. What follows only cuts them.
-  rehypePlugins: [[countAll, watch], breakLongWords],
-  // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
-  urlTransform: (address) => address,
-  allowedElements: allowed,
-  components,
-})
+/** What the marks of a change are made of, too. No text can bring these along. */
+const marksToo = [...allowed, 'mark', 'span', 'div']
+
+const optionsFor = (watch: Watch, known: string): Options => {
+  const { issues, places, slots, pages, names } = readKnown(known)
+  const deadline = {
+    end: watch.end,
+    stop: (): never => {
+      throw new TimeIsUp()
+    },
+  }
+  return {
+    // `readInTime` after `remarkGfm`: what comes later is asked first. `markChanges` before
+    // `findIssues`: it goes by where each word stands in the text as it was written. `findPages`
+    // before `findNames`, or a name would cut the name of a page in two.
+    remarkPlugins: [remarkGfm, [readInTime, watch], showNumbers, showAll, [stopBeforeItGrows, watch], [markChanges, places, deadline], [makeSlots, slots], [findPages, pages], [findNames, names], [findIssues, issues]],
+    // `countAll` after everything that puts words into the text. What follows only cuts them.
+    rehypePlugins: [[countAll, watch], breakLongWords],
+    // `a` and `img` look at each address themselves. Nothing else that is allowed has one.
+    urlTransform: (address) => address,
+    allowedElements: places.length === 0 && slots.length === 0 ? allowed : marksToo,
+    components,
+  }
+}

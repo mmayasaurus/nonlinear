@@ -1,26 +1,20 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { toast } from '../../parts/toast.tsx'
-import type { WholeLook } from '../yours/made-of.ts'
+import { takeBack, type On, type Step } from './wear.ts'
 
-interface Now {
-  look: WholeLook
-  on: number | null
-}
-/** Brings back what was taken away, and leaves alone what somebody chose since. */
-type Back = (now: Now) => Now
 interface Message {
   text: string
   note: string
   /** What all of it brings back, the oldest first. */
-  backs: readonly Back[]
+  steps: readonly Step[]
 }
 
 /** For what throws away colors or fonts that nobody saved: a message with "Undo", the only way back.
     There is never more than one. If something else is thrown away while it shows, one new message
-    brings back all of it, the last first. `off`: the server is away. Then "Undo" says so, and stays
+    brings back all of it, the last first. What somebody chose since stays: `takeBack` sees to that. `off`: the server is away. Then "Undo" says so, and stays
     for later. */
-export function useWayBack(onBack: (change: Back) => void, off: string | undefined) {
-  const open = useRef<{ close: () => void; backs: readonly Back[] } | null>(null)
+export function useWayBack(onBack: (change: (now: On) => On) => void, off: string | undefined) {
+  const open = useRef<{ close: () => void; steps: readonly Step[] } | null>(null)
   const now = useRef({ onBack, off })
   useLayoutEffect(() => {
     now.current = { onBack, off }
@@ -34,8 +28,8 @@ export function useWayBack(onBack: (change: Back) => void, off: string | undefin
     }
   }, [])
   const say = (message: Message, why?: string) => {
-    const { text, note, backs } = message
-    const mine: { close: () => void; backs: readonly Back[] } = { close: () => undefined, backs }
+    const { text, note, steps } = message
+    const mine: { close: () => void; steps: readonly Step[] } = { close: () => undefined, steps }
     open.current = mine
     mine.close = toast({
       text,
@@ -45,7 +39,7 @@ export function useWayBack(onBack: (change: Back) => void, off: string | undefin
         icon: 'undo',
         onPress: () => {
           if (now.current.off !== undefined) say(message, now.current.off)
-          else now.current.onBack((so) => backs.reduceRight((all, one) => one(all), so))
+          else now.current.onBack((so) => steps.reduceRight(takeBack, so))
         },
       },
       onlyWayBack: true,
@@ -54,11 +48,11 @@ export function useWayBack(onBack: (change: Back) => void, off: string | undefin
       },
     })
   }
-  return (text: string, note: string, back: Back) => {
+  return (text: string, note: string, step: Step) => {
     const before = open.current
     // Before the old message goes, which would begin anew otherwise.
     open.current = null
     before?.close()
-    say({ text, note: before ? `${note} Undo brings back what was before that, too.` : note, backs: [...(before?.backs ?? []), back] })
+    say({ text, note: before ? `${note} Undo brings back what was before that, too.` : note, steps: [...(before?.steps ?? []), step] })
   }
 }

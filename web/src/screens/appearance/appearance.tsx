@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState }
 import { Icon } from '../../icons/icon.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { changed } from '../../theme/derive.ts'
 import { themes } from '../../theme/palettes.ts'
 import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
@@ -13,6 +14,7 @@ import { Fonts, type BadFont } from './fonts.tsx'
 import { IconsAndRows } from './icons.tsx'
 import { LooksList, SaveLook } from './looks-list.tsx'
 import { Preview } from './preview.tsx'
+import { useNotSaved } from '../yours/not-saved.ts'
 import { useWayBack } from './way-back.ts'
 import { chooseSaved, lostBy, nameOfLook, ownOf, saidLost, themeAlone, useMoreContrast, useSide, wearing, withBothSides, withOwn } from './wear.ts'
 import './appearance.css'
@@ -39,6 +41,9 @@ export interface AppearanceProps {
   onWear: (look: WholeLook | null) => void
   /** What the look is from now on. `on`: the saved one that it comes from. */
   onLook: (look: WholeLook, on: number | null) => void
+  /** This page is left with a color that was picked, while the server is away. Keep it, and do it to the look as
+      that is once the server answers again. It goes to the theme that it was picked for. */
+  onLater: (change: (look: WholeLook) => WholeLook) => void
   /** With both sides. `then`: once the server has it, and not before. */
   onSave: (name: string, look: WholeLook, then: () => void) => void
   isSaving?: boolean
@@ -56,7 +61,12 @@ export interface AppearanceProps {
 
 const none: readonly BadFont[] = []
 const nameOfTheme = (theme: string) => themes.find(({ id }) => id === theme)?.name ?? 'this theme'
-const withMoved = (look: WholeLook, { side, color, hex }: Moved) => withOwn(look, side, changed(ownOf(look, side), color, hex))
+/** Each color goes to the theme that it was picked for. Which one is on stays. */
+const withMoved = (look: WholeLook, all: readonly Moved[]) => all.reduce((now, { side, color, hex, theme }) => {
+  const its = { ...now, theme }
+  return { ...withOwn(its, side, changed(ownOf(its, side), color, hex)), theme: look.theme }
+}, look)
+const noneMoved: readonly Moved[] = []
 
 /** Preferences, Appearance: theme and colors, fonts, icons and rows, and the looks that were saved. */
 export function Appearance(props: AppearanceProps) {
@@ -64,11 +74,11 @@ export function Appearance(props: AppearanceProps) {
   /** What was changed here and hasn't come back yet, and the saved look that it comes from. */
   const [draft, setDraft] = useState<{ look: WholeLook; on: number | null } | null>(null)
   const on = draft ? draft.on : props.on
-  /** The one color that somebody moves right now. It isn't sent yet. */
-  const [moved, setMoved] = useState<Moved | null>(null)
+  /** The color that somebody moves right now. It isn't sent yet. While the server is away there can be more than one. */
+  const [moved, setMoved] = useState(noneMoved)
   const base = draft?.look ?? props.look
   // It goes on top of whatever is there, also of what another window chose in the middle of it.
-  const look = useMemo(() => (moved ? withMoved(base, moved) : base), [base, moved])
+  const look = useMemo(() => withMoved(base, moved), [base, moved])
   /** What the server had when that was begun. When that changes, the server has the last word. */
   const [seen, setSeen] = useState({ look: props.look, saving })
   if (seen.look !== props.look || seen.saving !== saving) {
@@ -77,28 +87,37 @@ export function Appearance(props: AppearanceProps) {
   }
   const set = (next: WholeLook, from: number | null = on) => {
     setDraft({ look: next, on: from })
-    setMoved(null)
+    setMoved(noneMoved)
     props.onLook(next, from)
   }
   const move = (next: Moved) => {
+    const others = moved.filter(({ side: on, color, theme }) => color !== next.color || on !== next.side || theme !== next.theme)
     // Another color begins: the one before is done.
-    if (moved && (moved.color !== next.color || moved.side !== next.side)) set(look)
-    setMoved(next)
+    if (others.length > 0 && off === undefined) {
+      set(look)
+      setMoved([next])
+    } else setMoved([...others, next])
   }
   const send = useEffectEvent(() => { set(look) })
   useEffect(() => {
     // What is moved when the server goes away stays, and goes out once it is back.
-    if (!moved || off !== undefined) return
+    if (moved.length === 0 || off !== undefined) return
     const timer = setTimeout(() => { send() }, RESTS)
     return () => { clearTimeout(timer) }
   }, [moved, off])
   // The window wears each step. Once there is nothing of its own here, it wears what the server has.
-  const isOwn = draft !== null || moved !== null
+  const isOwn = draft !== null || moved.length > 0
   const wear = useEffectEvent(() => { props.onWear(isOwn ? look : null) })
   useLayoutEffect(() => { wear() }, [look, isOwn])
   // Whoever leaves the page in the middle of a move means what they see.
   const leave = useEffectEvent(() => {
-    if (moved) props.onLook(look, on)
+    if (moved.length > 0) {
+      if (off === undefined) props.onLook(look, on)
+      else {
+        props.onLater((its) => withMoved(its, moved))
+        toast({ text: `Your ${moved.length === 1 ? 'color is' : 'colors are'} saved once Nonlinear answers.`, icon: 'brush' })
+      }
+    }
     props.onWear(null)
   })
   useEffect(() => () => { leave() }, [])
@@ -112,6 +131,10 @@ export function Appearance(props: AppearanceProps) {
     const { look: to, on: from } = change(now.current)
     set(to, from)
   }, off)
+  /** The name for a new look, and the one that was sent last. */
+  const [newName, setNewName] = useState('')
+  const sentName = useRef<string | null>(null)
+  useNotSaved(() => (props.isSaving && newName.trim() === sentName.current ? null : { words: newName, why: off === undefined ? 'You went on before the look was saved.' : `${off}.` }))
   const [notes, setNotes] = useState<Notes>({ kept: null, mended: null })
 
   const shown = useSide(look.mode)
@@ -121,35 +144,36 @@ export function Appearance(props: AppearanceProps) {
   const isSmall = useSmallWindow()
   const { name, id } = nameOfLook(look, saved, on)
   const isAsSaved = saved.some((one) => one.name === name)
+  /** Changes the look, and offers to take exactly that back. */
+  const setWithUndo = (next: WholeLook, from: number | null, text: string, note: string) => {
+    set(next, from)
+    offerBack(text, note, { before: { look, on }, after: { look: next, on: from } })
+  }
   const choose = ({ id: to, name: called, look: its }: SavedLook) => {
-    const before = look
-    const wasOn = on
-    set(chooseSaved(look, its), to)
+    const next = chooseSaved(look, its)
     // What nobody saved would be gone.
     const lost = lostBy(look, its, saved, on)
-    if (lost.length > 0) {
-      offerBack(`${called} is on`, saidLost(lost), ({ look: { mode } }) => ({ look: { ...before, mode }, on: wasOn }))
-    }
+    if (lost.length > 0) setWithUndo(next, to, `${called} is on`, saidLost(lost))
+    else set(next, to)
   }
   const toTheme = (its: Side) => {
-    const { theme } = look
-    const own = ownOf(look, its)
-    set(withOwn(look, its, {}))
-    offerBack(`${nameOfTheme(theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`, ({ look: to, on: since }) => ({ look: { ...withOwn({ ...to, theme }, its, own), theme: to.theme }, on: since }))
+    setWithUndo(withOwn(look, its, {}), on, `${nameOfTheme(look.theme)} has its own colors again`, `The colors that you picked for the ${its} side are off.`)
   }
   const toOneFont = () => {
     const { app, ...parts } = look.fonts
     const count = Object.keys(parts).length
-    set({ ...look, fonts: app ? { app } : {} })
-    offerBack('One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`, ({ look: to, on: since }) => ({ look: { ...to, fonts: { ...parts, ...to.fonts } }, on: since }))
+    setWithUndo({ ...look, fonts: app ? { app } : {} }, on, 'One font is everywhere now', `${String(count)} ${count === 1 ? 'part' : 'parts'} had one of ${count === 1 ? 'its' : 'their'} own.`)
   }
   const save = (
     <SaveLook
+      name={newName}
+      onType={setNewName}
       taken={[...saved, ...themes].map((one) => one.name)}
       isSaving={props.isSaving ?? false}
       refused={props.saveRefused}
       off={off}
       onSave={(called, then) => {
+        sentName.current = called
         props.onSave(called, withBothSides(look), then)
       }}
     />

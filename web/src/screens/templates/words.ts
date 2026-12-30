@@ -1,3 +1,4 @@
+import { isDay } from '../../parts/ago.tsx'
 import type { Answers, Ask, DefaultFor, FormDraft, IssueShape, TemplateView } from './made-of.ts'
 
 /** A piece of a text. `isHole`: it stands in square brackets, and is filled in each time. */
@@ -133,7 +134,7 @@ export function answerTo({ name, kind }: Pick<Ask, 'name' | 'kind'>, answers: An
     return fits.length === 1 ? fits[0] : undefined
   }
   if (typeof answer !== 'string' || answer.trim() === '') return undefined
-  if (kind === 'date' && !/^\d{4}-\d\d-\d\d$/.test(answer)) return undefined
+  if (kind === 'date' && !isDay(answer)) return undefined
   return answer
 }
 
@@ -263,21 +264,44 @@ function answerLeft(answer: AnswerValue, went: AnswerValue | undefined): AnswerV
   return keptKey(went) === keptKey(answer) ? undefined : answer
 }
 
+/** Whether `went` takes anything off `answer`. */
+function didTake(answer: AnswerValue | undefined, went: AnswerValue): boolean {
+  if (answer === undefined || !isAnswer(answer)) return false
+  if (typeof answer !== 'string') {
+    const sentItems = typeof went === 'string' ? [went] : went
+    return answer.some((one) => sentItems.includes(one))
+  }
+  return keptKey(went) === keptKey(answer)
+}
+
 /** What a draft is once an issue was made with it: `putAway` for a form. What went out goes, and
     all else stays, such as the words of another form and what was written on. `null`: nothing is
     left. Do it to the draft as it is when the server has answered. */
-export function draftLeft(now: FormDraft, sent: { answers: Answers; files: FormDraft['files'] }): FormDraft | null {
+export function draftLeft(now: FormDraft, sent: { template: number; answers: Answers; files: FormDraft['files'] }): FormDraft | null {
+  // Each filed answer comes off the filed form's own entry. Only if the filed form had no answer
+  // of its own for that question (so `answersIn` borrowed it) does it come off the single latest
+  // entry that supplied it.
+  const own = now.answers.find((one) => one.template === sent.template)
+  const suppliedBy = new Map<string, number>()
+  for (const [name, went] of Object.entries(sent.answers)) {
+    if (own && Object.hasOwn(own.answers, name)) {
+      suppliedBy.set(name, sent.template)
+      continue
+    }
+    const lender = now.answers.findLast((one) => one.template !== sent.template && didTake(one.answers[name], went))
+    if (lender) suppliedBy.set(name, lender.template)
+  }
   const answers = now.answers.flatMap(({ template, answers: its, kept: saved }) => {
     const promoted: Record<string, AnswerValue> = {}
     for (const [name, answer] of Object.entries(its)) {
-      const rest = answerLeft(answer, sent.answers[name])
+      const rest = answerLeft(answer, suppliedBy.get(name) === template ? sent.answers[name] : undefined)
       if (rest !== undefined) promoted[name] = rest
     }
     const remainingKept: [string, AnswerValue][] = []
     for (const [name, answer] of Object.entries(saved ?? {})) {
-      const rest = answerLeft(answer, sent.answers[name])
+      const rest = answerLeft(answer, template === sent.template ? sent.answers[name] : undefined)
       if (rest === undefined) continue
-      if (promoted[name] === undefined) promoted[name] = rest
+      if (suppliedBy.get(name) === template && promoted[name] === undefined) promoted[name] = rest
       else remainingKept.push([name, rest])
     }
     if (Object.keys(promoted).length === 0 && remainingKept.length === 0) return []

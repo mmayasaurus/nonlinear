@@ -21,7 +21,7 @@ import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
-import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveInTurn } from './in-turn.ts'
+import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
 import type { RuleKnown } from './kinds.tsx'
 import type { RuleDraft, RuleView, Tried } from './made-of.ts'
@@ -382,7 +382,7 @@ export function Rules(props: RulesProps) {
       <Refused what="The order wasn’t changed.">{problem}</Refused>
       <p className="rules-foot">The history of an issue says which rule changed it, and you can undo that. What comes from somebody you don’t know always waits for you.</p>
       <MoreOptions count={1} about="How often an issue may be handed from team to team. You don’t need this." isBegun={writing.drafts[HAND_ON] !== undefined}>
-        <HandOns {...props} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />
+        <HandOns {...props} about={about} writing={writing} onDrop={() => { kept.drop(HAND_ON) }} />
       </MoreOptions>
       <RuleForm
         {...{ known, team, types, areas, draft, rules, tried, onTry, off }}
@@ -512,19 +512,19 @@ function WhyItIsOff({ why: { at, why }, returnTo, children }: { why: NonNullable
 
 const isCount = (text: string) => Number.isSafeInteger(Number(text)) && Number(text) >= 1
 
-function HandOns({ handOns, onHandOns, off, writing, onDrop }: Pick<RulesProps, 'handOns' | 'onHandOns' | 'off'> & { writing: StepWriting; onDrop: () => void }) {
+function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<RulesProps, 'handOns' | 'onHandOns' | 'off'> & { about: string; writing: StepWriting; onDrop: () => void }) {
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(HAND_ON)
   const box = useRef<HTMLDivElement>(null)
   const hasDraft = useRef(false)
   const { draft, shown, write, save } = useWritten({
-    name: HAND_ON, text: String(handOns), writing, isSending, off, isWhole: isCount,
+    name: HAND_ON, text: String(handOns), writing, isSending, off, isWhole: isCount, inTurn: true,
     clean: (text) => text.trim(),
     onSave: (from, to, then) => {
       send(HAND_ON, {
         no: 'How often an issue may be handed on wasn’t changed.',
         isSeen: () => hasDraft.current,
-      }, () => onHandOns(Number(to), Number(from)), then, true)
+      }, () => saveHandOnsInTurn(`${about} ${HAND_ON}`, Number(to), Number(from), onHandOns), then, true)
     },
   })
   useLayoutEffect(() => {

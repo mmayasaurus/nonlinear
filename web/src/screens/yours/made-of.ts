@@ -1,5 +1,6 @@
 import type { FlagKind } from '../../icons/marks.tsx'
 import type { Color, Colors } from '../../theme/palettes.ts'
+import type { Had } from '../../wire/Had.ts'
 
 // What makes Nonlinear one's own: snoozing, reactions, favorites, fields and looks. The core has
 // nothing of this yet. These are the forms that its plan names for it, as the window would get
@@ -18,9 +19,9 @@ export interface Snoozed {
 
 export interface SnoozeOp {
   until: Ms | null
-  /** Whose claim ends with it, as it was asked. If somebody else has the issue by now, the
-      server has to refuse. `null`: nobody had it. */
-  end_claim: string | null
+  /** Which claim ends with it, as it was asked: whose, and since when. If somebody else has the issue by now,
+      or the same agent with a later claim, the server has to refuse. `null`: nobody had it. */
+  end_claim: Had | null
 }
 
 // ---- Reactions

@@ -67,11 +67,17 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
   }
   const chosenFor = (one: Job): string => {
     const ref = look.fonts[one]
-    // One that is in the trash is the usual one, as the page shows it.
-    const isThere = ref && ('own' in ref ? own.some(({ id }) => id === ref.own) : [...fonts, ...codeFonts].some(({ id }) => id === ref.built))
+    // One that is in the trash is the usual one, as the page shows it. So is a font for code that the whole app is to have.
+    const isThere = ref && stackOf(ref, own, '') !== undefined && !(one === 'app' && codeFonts.some(({ id }) => id === idOf(ref)))
     return isThere ? idOf(ref) : one === 'code' ? codeFonts[0].id : one === 'app' ? fonts[0].id : SAME
   }
-  const choicesFor = (one: Job): Choice[] => [
+  const choicesFor = (one: Job): Choice[] => {
+    const offered = offeredFor(one)
+    if (offered.some(({ id }) => id === chosenFor(one))) return offered
+    // A look from somewhere else can have a font here that isn't offered for this part. The page shows it, so it stands here too.
+    return [...offered, ...[...fonts, ...codeFonts].filter(({ id }) => id === chosenFor(one)).map(({ id, name }) => ({ id, name, family: `var(--stack-${id})`, isAfter: true }))]
+  }
+  const offeredFor = (one: Job): Choice[] => [
     ...(one === 'app' || one === 'code' ? [] : [{ id: SAME, name: 'Same as the whole app' }]),
     ...(one === 'code' ? codeFonts : fonts.filter(({ id }) => id !== 'mac')).map(({ id, name }) => ({ id, name, family: `var(--stack-${id})` })),
     ...(one === 'app' ? fonts.filter(({ id }) => id === 'mac').map(({ id, name }) => ({ id, name, family: 'var(--stack-mac)', isAfter: true })) : []),
@@ -94,11 +100,10 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
   )
   const opener = (one: Job) => {
     const its = choicesFor(one).find(({ id }) => id === chosenFor(one))
-    const isOn = one === job && (!isSmall || isOpen)
     return (
       <Opener
         label={`Font for ${forJob[one]}: ${its?.name ?? ''}`}
-        isOn={isOn}
+        state={isSmall ? { 'aria-expanded': one === job && isOpen } : { 'aria-current': one === job || undefined }}
         off={off}
         onPress={(at) => {
           button.current = at
@@ -304,13 +309,14 @@ function FontList({ ref, title, choices, value, onChange, onLeave, autoFocus, of
 
 interface OpenerProps {
   label: string
-  isOn: boolean
+  /** It opens a list, or it says which part the list beside it is about. */
+  state: { 'aria-expanded': boolean } | { 'aria-current': true | undefined }
   onPress: (at: HTMLButtonElement) => void
   off: string | undefined
   children: ReactNode
 }
 
-function Opener({ label, isOn, onPress, off, children }: OpenerProps) {
+function Opener({ label, state, onPress, off, children }: OpenerProps) {
   const at = useRef<HTMLButtonElement>(null)
   const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
@@ -320,7 +326,7 @@ function Opener({ label, isOn, onPress, off, children }: OpenerProps) {
         {...whileOff}
         className="looks-opener"
         aria-label={label}
-        aria-expanded={isOn}
+        {...state}
         isPending={isOff}
         {...(describedBy !== undefined && { 'aria-describedby': describedBy })}
         onPress={() => {
