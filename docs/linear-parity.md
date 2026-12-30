@@ -102,7 +102,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Sharing a document with someone outside | 9d, as a page behind a link. With somebody who has a Nonlinear, too: as a locked file 9e, live 9f |
 | Document automations | 9b, Task 18b |
 | Bringing documents over from Notion, Confluence and Google Docs | 9h, Task 35, from the files that each of them hands out |
-| File uploads | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116), [#214](https://github.com/mmayasaurus/nonlinear/pull/214)) |
+| File uploads | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116), [#215](https://github.com/mmayasaurus/nonlinear/pull/215)) |
 
 ## Agents and automation
 
