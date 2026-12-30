@@ -750,3 +750,253 @@ fn clearing_checks_before_each_look_at_the_disk() {
         assert_eq!(checks.get(), if allowed { 2 } else { 1 });
     }
 }
+
+fn second_disappears(during: &str) {
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    let top = choose(&b, disk.path());
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
+    b.store
+        .attach(&owner_ctx(), &b.issue("one"), "one.txt", &sha)
+        .unwrap();
+    let made = b.store.back_up().unwrap();
+    let db = top.join(made.dir.file_name().unwrap()).join(DATABASE);
+    let away = disk.path().join("unplugged");
+    let meddle = Meddle {
+        only_by_name: &|path| {
+            let at = match during {
+                "list" => path == top.join("files"),
+                "backup" => path == db,
+                _ => path == top,
+            };
+            if at && !away.exists() {
+                fs::rename(&top, &away).unwrap();
+                if during == "swap" {
+                    fs::create_dir(&top).unwrap();
+                }
+            }
+            false
+        },
+        ..Meddle::NOT
+    };
+    let look = b
+        .store
+        .let_go_in(
+            super::BackupFolder::Second,
+            &top,
+            &super::Known::default(),
+            &meddle,
+        )
+        .unwrap();
+    assert!(away.is_dir());
+    assert_eq!(look.nothing_because, Some(crate::Doubt::Moved), "{look:?}");
+}
+
+#[test]
+fn unplugged_while_listing_files() {
+    second_disappears("list");
+}
+
+#[test]
+fn unplugged_while_reading_a_good_backup() {
+    second_disappears("backup");
+}
+
+#[test]
+fn an_empty_replacement_is_not_a_clean_look() {
+    second_disappears("swap");
+}
+
+#[test]
+fn release_during_the_first_look_at_the_folder_counts_for_nothing() {
+    for present in [true, false] {
+        let b = Bench::quick();
+        let disk = TempDir::new().unwrap();
+        let top = disk.path().join("second");
+        if present {
+            fs::create_dir(&top).unwrap();
+        }
+        let once = std::cell::Cell::new(true);
+        let meddle = Meddle {
+            keep_going: &|| {
+                if once.replace(false) {
+                    assert!(b.store.end_without_waiting());
+                }
+                true
+            },
+            ..Meddle::NOT
+        };
+        let look = b.store.let_go_in(
+            super::BackupFolder::Second,
+            &top,
+            &super::Known::default(),
+            &meddle,
+        );
+        assert!(look.is_none(), "{look:?}");
+    }
+}
+
+#[test]
+fn closing_the_writer_does_not_blame_an_empty_reader() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    let b = Bench::quick();
+    let store = Arc::new(b.store);
+    let top = store.backups();
+    fs::create_dir_all(&top).unwrap();
+    let (send, got) = mpsc::channel();
+    let closing = Arc::clone(&store);
+    let listen = move |_: TraceEvent<'_>| {
+        let result = closing.needed_in(
+            super::BackupFolder::First,
+            &top,
+            &closing.running.known,
+            &Meddle::NOT,
+        );
+        let _ = send.send(result.map_err(|why| why.doubt));
+    };
+    store
+        .with_writer(|c| Ok(c.trace_v2(TraceEventCodes::SQLITE_TRACE_CLOSE, Some(listen))?))
+        .unwrap();
+    assert!(store.end_without_waiting());
+    assert_eq!(got.try_recv().unwrap(), Ok(None));
+}
+
+#[test]
+fn cleanup_stops_even_among_names_it_will_leave_alone() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path();
+    for name in ["one", "two", "three"] {
+        fs::write(top.join(name), "").unwrap();
+    }
+    let calls = std::cell::Cell::new(0);
+    let more = || calls.replace(calls.get() + 1) == 0;
+    crate::backup_keep::take_away_emptied(top, 0, top, &more);
+    let emptied = calls.replace(0);
+    crate::backup_keep::take_away_unfinished(top, &more);
+    let partial = calls.replace(0);
+    crate::before_start::take_away_unfinished(top, false, &more);
+    let text = calls.replace(0);
+    crate::files::remove_named(top, "save-", &more);
+    let named = calls.replace(0);
+    crate::files::remove_unfinished(top, &more);
+    assert_eq!(
+        [emptied, partial, text, named, calls.get()],
+        [2, 2, 2, 2, 1]
+    );
+}
+
+#[test]
+fn stopped_cleanup_does_not_look_for_instructions() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path().join("unavailable");
+    fs::write(&top, "").unwrap();
+    let first = std::cell::Cell::new(true);
+    crate::backup_second::explain(&top, &|| first.replace(false)).unwrap();
+}
+
+#[test]
+fn stopping_in_a_list_skips_the_rest_and_the_files_set_aside() {
+    for ahead in [true, false] {
+        let b = Bench::quick();
+        let disk = TempDir::new().unwrap();
+        let top = disk.path();
+        let files = top.join("files");
+        fs::create_dir_all(files.join("aa")).unwrap();
+        fs::create_dir(top.join("set-aside")).unwrap();
+        let meddle = Meddle {
+            only_by_name: &|path| {
+                assert!(b.store.may_go_on(), "looked at {path:?} after release");
+                if path == files {
+                    assert!(b.store.end_without_waiting());
+                }
+                false
+            },
+            ..Meddle::NOT
+        };
+        let folder = super::BackupFolder::Second;
+        let known = &b.store.running.known;
+        if ahead {
+            b.store.read_ahead(folder, top, known, &meddle);
+        } else {
+            assert!(b.store.let_go_in(folder, top, known, &meddle).is_none());
+        }
+        assert!(!b.store.may_go_on());
+    }
+}
+
+#[test]
+fn a_pause_during_the_scratch_copy_stops_before_reading_it() {
+    let b = Bench::quick();
+    let top = b.store.backups();
+    fs::create_dir_all(&top).unwrap();
+    let copy = b.dir.path().join("before-start/3");
+    fs::create_dir_all(&copy).unwrap();
+    for name in [DATABASE, "nonlinear.db-wal"] {
+        fs::copy(b.dir.path().join(name), copy.join(name)).unwrap();
+    }
+    let paused = std::cell::Cell::new(false);
+    let meddle = Meddle {
+        keep_going: &|| !paused.get(),
+        before: &|_, step| {
+            if step == crate::LetGoStep::Copying {
+                paused.set(true);
+            }
+            assert_ne!(step, crate::LetGoStep::CopyRead);
+        },
+        ..Meddle::NOT
+    };
+    let result = b.store.needed_in(
+        super::BackupFolder::First,
+        &top,
+        &b.store.running.known,
+        &meddle,
+    );
+    assert!(paused.get());
+    assert_eq!(result, Ok(None));
+}
+
+#[test]
+fn clearing_checks_each_entry_in_both_lists() {
+    let dir = TempDir::new().unwrap();
+    let top = dir.path();
+    for name in ["one", "two", "three"] {
+        fs::write(top.join(name), "").unwrap();
+    }
+    let calls = std::cell::Cell::new(0);
+    super::clear_old(top, 0, top, &[], &|| {
+        calls.set(calls.get() + 1);
+        true
+    });
+    // Opening the folder and visiting its three entries, twice.
+    assert_eq!(calls.get(), 8);
+}
+
+#[test]
+fn a_pause_at_opening_leaves_the_file_unread() {
+    let b = Bench::quick();
+    let disk = TempDir::new().unwrap();
+    let top = disk.path();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"one"[..]).unwrap();
+    let part = top.join("files").join(&sha[..2]);
+    fs::create_dir_all(&part).unwrap();
+    fs::write(part.join(&sha), "one").unwrap();
+    let paused = std::cell::Cell::new(false);
+    let meddle = Meddle {
+        keep_going: &|| !paused.get(),
+        before: &|_, step| {
+            if step == crate::LetGoStep::Opening {
+                paused.set(true);
+            }
+            assert_ne!(step, crate::LetGoStep::Read);
+        },
+        ..Meddle::NOT
+    };
+    let look = b.store.let_go_in(
+        super::BackupFolder::Second,
+        top,
+        &b.store.running.known,
+        &meddle,
+    );
+    assert!(paused.get());
+    assert!(look.is_none());
+}

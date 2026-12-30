@@ -245,11 +245,13 @@ impl Home {
         (!log).then_some(Moved::Log)
     }
 
+    /// Once the readers start closing, they can no longer tell a backup what to keep.
+    pub(crate) fn begin_let_go(&self) {
+        self.let_go.store(true, Ordering::SeqCst);
+    }
+
     /// Lets another program have the folder, although this is still there. For the very end.
     pub(crate) fn let_go(&self) {
-        // A backup can finish during an ordinary quit. Once the lock goes back,
-        // even the very same files can belong to the next run.
-        self.let_go.store(true, Ordering::SeqCst);
         let _ = self.lock.unlock();
     }
 

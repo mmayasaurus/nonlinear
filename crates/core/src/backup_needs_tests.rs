@@ -99,3 +99,67 @@ fn every_column_that_can_name_a_file_is_known() {
         }
     }
 }
+
+#[test]
+fn a_stopped_list_does_not_open_the_backup_folder() {
+    let disk = tempfile::TempDir::new().unwrap();
+    let stopped = super::Meddle {
+        keep_going: &|| false,
+        ..super::Meddle::NOT
+    };
+    assert_eq!(
+        super::backups_in(
+            super::BackupFolder::Second,
+            &disk.path().join("gone"),
+            &stopped
+        ),
+        Ok(None)
+    );
+}
+
+#[test]
+fn stopping_at_a_snapshot_skips_its_contents() {
+    let disk = tempfile::TempDir::new().unwrap();
+    let copy = disk.path().join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::write(copy.join(".DS_Store"), "").unwrap();
+    for allowed in [0, 1] {
+        let left = std::cell::Cell::new(usize::MAX);
+        let meddle = super::Meddle {
+            keep_going: &|| left.replace(left.get().saturating_sub(1)) > 0,
+            only_by_name: &|_| {
+                left.set(allowed);
+                false
+            },
+            ..super::Meddle::NOT
+        };
+        let listed = super::backups_in(super::BackupFolder::Second, disk.path(), &meddle);
+        assert_eq!(left.get(), 0);
+        assert_eq!(listed, Ok(None));
+    }
+}
+
+#[test]
+fn a_pause_at_the_database_stops_before_reading_it() {
+    let b = Bench::quick();
+    let first = b.store.backup_of_now().unwrap();
+    let db = first.snapshot.dir.join(super::DATABASE);
+    let paused = std::cell::Cell::new(false);
+    let meddle = super::Meddle {
+        keep_going: &|| !paused.get(),
+        only_by_name: &|path| {
+            paused.set(path == db);
+            false
+        },
+        before: &|_, step| assert_ne!(step, crate::LetGoStep::CopyRead),
+        ..super::Meddle::NOT
+    };
+    let needed = b.store.needed_in(
+        super::BackupFolder::First,
+        &b.store.backups(),
+        &super::Known::default(),
+        &meddle,
+    );
+    assert!(paused.get());
+    assert_eq!(needed, Ok(None));
+}

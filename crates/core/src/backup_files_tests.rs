@@ -170,3 +170,34 @@ fn a_missing_file_is_not_fetched_after_release() {
         Err(crate::CoreError::Stopping)
     ));
 }
+
+#[test]
+fn a_file_already_there_is_not_checked_after_release() {
+    let top = TempDir::new().unwrap();
+    let sha = "a".repeat(64);
+    let part = top.path().join("files/aa");
+    fs::create_dir_all(&part).unwrap();
+    fs::write(part.join(&sha), "kept").unwrap();
+    let file = StoredFile {
+        of: Of::Attachment(1),
+        name: "a.txt".into(),
+        sha,
+        size: 4,
+    };
+    let order = Order {
+        top: top.path(),
+        live: None,
+        is_usable: true,
+        now: 1000,
+        version: 1,
+        fetch: &|_| unreachable!(),
+        doubted: &BTreeSet::new(),
+        read_parts: &[Some(1000); 256],
+        within_budget: &|| true,
+        may_count: &|| Err(crate::CoreError::Stopping),
+    };
+    assert!(matches!(
+        copy_files(vec![file], &order, &mut BTreeSet::new()),
+        Err(crate::CoreError::Stopping)
+    ));
+}

@@ -66,6 +66,7 @@ pub(crate) fn copy_files(
     }
     let mut missing = BTreeSet::new();
     let mut check = |file: &StoredFile, read: bool| -> Result<(), CoreError> {
+        (order.may_count)()?;
         let has = |top: &Path, read| {
             is_kept(top, &file.sha, file.size) && (!read || is_whole(top, &file.sha))
         };

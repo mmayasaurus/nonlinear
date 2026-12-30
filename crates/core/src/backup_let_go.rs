@@ -290,6 +290,9 @@ fn listed(place: &Path, meddle: &Meddle, recover: bool) -> Result<Listed, InTheW
     };
     let files = place.join("files");
     for folder in [place, &files] {
+        if !(meddle.keep_going)() {
+            return Ok(all);
+        }
         match fs::symlink_metadata(folder) {
             Ok(found) if found.is_dir() && !meddle.is_only_by_name(folder, &found) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(all),
@@ -304,6 +307,9 @@ fn listed(place: &Path, meddle: &Meddle, recover: bool) -> Result<Listed, InTheW
             }
             Err(_) => return Err(Doubt::CantLook.into()),
         }
+    }
+    if !(meddle.keep_going)() {
+        return Ok(all);
     }
     for part in fs::read_dir(&files).map_err(|_| Doubt::CantLook)? {
         if !(meddle.keep_going)() {
@@ -334,6 +340,9 @@ impl Listed {
         if !is_part || !found.is_dir() || meddle.is_only_by_name(&part.path(), &found) {
             self.others += 1;
             self.skipped_part |= is_part;
+            return Ok(());
+        }
+        if !(meddle.keep_going)() {
             return Ok(());
         }
         for entry in fs::read_dir(part.path()).map_err(|_| Doubt::CantLook)? {
@@ -419,6 +428,9 @@ fn look_at(
     known: &Known,
     meddle: &Meddle,
 ) -> Looked {
+    if !(meddle.keep_going)() {
+        return Looked::NotRead;
+    }
     let Some(path) = kept_at(place, &named.name) else {
         return Looked::NotRead;
     };
@@ -436,6 +448,9 @@ fn look_at(
         return Looked::NotItself;
     }
     (meddle.before)(who, LetGoStep::Opening);
+    if !(meddle.keep_going)() {
+        return Looked::NotRead;
+    }
     // Refuses a link that was put there since.
     let nofollow = i32::try_from(OFlags::NOFOLLOW.bits()).unwrap_or(0);
     let opened = File::options()
@@ -452,8 +467,9 @@ fn look_at(
     {
         return Looked::Failed;
     }
-    match hash_of(&mut file) {
-        Ok(hash) if hash == named.hash => {
+    match hash_of(&mut file, meddle.keep_going) {
+        Ok(None) => Looked::NotRead,
+        Ok(Some(hash)) if hash == named.hash => {
             (meddle.before)(who, LetGoStep::Read);
             Looked::Whole(Whole { path, found })
         }
@@ -465,10 +481,13 @@ fn look_at(
     }
 }
 
-fn hash_of(file: &mut File) -> io::Result<Hash> {
+fn hash_of(file: &mut File, keep_going: &dyn Fn() -> bool) -> io::Result<Option<Hash>> {
     let mut piece = vec![0; PIECE];
     let mut hash = Sha256::new();
     loop {
+        if !keep_going() {
+            return Ok(None);
+        }
         match file.read(&mut piece) {
             Ok(0) => break,
             Ok(read) => hash.update(&piece[..read]),
@@ -476,7 +495,7 @@ fn hash_of(file: &mut File) -> io::Result<Hash> {
             Err(error) => return Err(error),
         }
     }
-    Ok(hash.finalize().into())
+    Ok(Some(hash.finalize().into()))
 }
 
 /// Whether what is at a path is still the file that was looked at, unchanged since.
@@ -791,10 +810,16 @@ impl Store {
         known: &Known,
         meddle: &Meddle,
     ) {
-        let has_files =
-            |place: &Path| listed(place, meddle, false).is_ok_and(|there| !there.named.is_empty());
+        let more = || self.may_go_on() && (meddle.keep_going)();
+        let listing = Meddle {
+            keep_going: &more,
+            ..*meddle
+        };
+        let has_files = |place: &Path| {
+            listed(place, &listing, false).is_ok_and(|there| !there.named.is_empty())
+        };
         // Without a file there is nothing to ask the copies for.
-        if has_files(top) || has_files(&top.join(ASIDE)) {
+        if (has_files(top) || has_files(&top.join(ASIDE))) && more() {
             let _ = self.needed_in(folder, top, known, meddle);
         }
     }
@@ -817,8 +842,11 @@ impl Store {
         // A folder that isn't there, as on a disk that isn't connected, is left alone and
         // tried again after the next backup.
         let Some(this) = fs::symlink_metadata(top).ok().filter(Metadata::is_dir) else {
-            return Some(out);
+            return more().then_some(out);
         };
+        if !more() {
+            return None;
+        }
         let in_place = || {
             if !self.may_go_on() {
                 return false;
@@ -828,36 +856,46 @@ impl Store {
         };
         if !in_place() {
             out.stopped_by(Doubt::Moved.into());
-            return Some(out);
+            return more().then_some(out);
         }
+        // A disk can disappear during a read. That says nothing about the backup
+        // we were reading, and an empty replacement says nothing about its files.
+        let finished = |why: Option<InTheWay>| {
+            if !more() {
+                return None;
+            }
+            let mut out = LetGo::of(folder);
+            if !in_place() {
+                out.stopped_by(Doubt::Moved.into());
+            } else if let Some(why) = why {
+                out.stopped_by(why);
+            }
+            more().then_some(out)
+        };
         if meddle.is_only_by_name(top, &this) {
-            out.stopped_by(Doubt::OnlyByName(CopyOf::Backup).into());
-            return Some(out);
+            return finished(Some(Doubt::OnlyByName(CopyOf::Backup).into()));
         }
         let aside = top.join(ASIDE);
-        let all =
-            listed(top, meddle, false).and_then(|here| Ok((here, listed(&aside, meddle, false)?)));
-        if !more() {
-            return None;
-        }
+        let listing = Meddle {
+            keep_going: &more,
+            ..*meddle
+        };
+        let all = listed(top, &listing, false)
+            .and_then(|here| Ok((here, listed(&aside, &listing, false)?)));
         let (here, there) = match all {
             Ok(all) => all,
-            Err(why) => {
-                out.stopped_by(why);
-                return Some(out);
-            }
+            Err(why) => return finished(Some(why)),
         };
         // Without a file there is nothing to ask the copies for, and that takes long.
         if here.named.is_empty() && there.named.is_empty() {
-            return Some(out);
+            return finished(None);
+        }
+        if !more() {
+            return None;
         }
         let needed = match self.needed_in(folder, top, known, meddle) {
             Ok(needed) => needed?,
-            Err(_) if !more() => return None,
-            Err(why) => {
-                out.stopped_by(why);
-                return Some(out);
-            }
+            Err(why) => return finished(Some(why)),
         };
         (meddle.before)(folder, LetGoStep::Known);
         out.left_alone = here.others + there.others;
@@ -867,7 +905,7 @@ impl Store {
             now: self.now(),
             needed,
             known,
-            meddle,
+            meddle: &listing,
             in_place: &in_place,
             touched: BTreeSet::new(),
             out,
@@ -902,11 +940,14 @@ pub(crate) fn take_back(
         name: sha.to_owned(),
     };
     let aside = top.join(ASIDE);
-    if !crate::backup_opened::is_real_folder(&aside) {
+    if !keep_going() || !crate::backup_opened::is_real_folder(&aside) {
         return false;
     }
-    let Looked::Whole(whole) = look_at(&aside, &named, BackupFolder::First, known, &Meddle::NOT)
-    else {
+    let meddle = Meddle {
+        keep_going,
+        ..Meddle::NOT
+    };
+    let Looked::Whole(whole) = look_at(&aside, &named, BackupFolder::First, known, &meddle) else {
         return false;
     };
     let (folder, to) = belongs(top, sha);

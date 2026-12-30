@@ -191,3 +191,12 @@ fn removal_after_release_does_not_even_look_for_the_folder() {
     let top = TempDir::new().unwrap();
     take_away(&top.path().join("gone"), &[], &|| false).unwrap();
 }
+
+#[test]
+fn clearing_checks_before_inspecting_an_unknown_entry() {
+    let top = TempDir::new().unwrap();
+    fs::write(top.path().join("unknown"), "").unwrap();
+    let calls = std::cell::Cell::new(0);
+    take_away(top.path(), &[], &|| calls.replace(calls.get() + 1) == 0).unwrap();
+    assert_eq!(calls.get(), 2);
+}

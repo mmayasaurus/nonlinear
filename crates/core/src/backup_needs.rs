@@ -375,6 +375,9 @@ pub(crate) struct Reader<'a> {
 impl Reader<'_> {
     /// What is at a path, if it is a plain file with something in it. No link is followed.
     fn plain(&self, path: &Path, copy: CopyOf) -> Result<Option<Metadata>, Doubt> {
+        if !(self.meddle.keep_going)() {
+            return Err(Doubt::Moved);
+        }
         let found = match fs::symlink_metadata(path) {
             Ok(found) => found,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -417,6 +420,9 @@ impl Reader<'_> {
         }
         let needs = match log {
             None => {
+                if !(self.meddle.keep_going)() {
+                    return Err(Doubt::Moved);
+                }
                 let conn = open_as_it_is(db).map_err(|_| Doubt::CantRead(copy))?;
                 asked(&conn, copy)?
             }
@@ -428,7 +434,7 @@ impl Reader<'_> {
                 &|| {
                     #[cfg(test)]
                     (self.meddle.before)(self.folder, LetGoStep::Copying);
-                    self.store.may_go_on()
+                    (self.meddle.keep_going)()
                 },
                 |conn| asked(conn, copy),
             )?,
@@ -496,6 +502,9 @@ fn backups_in(
     top: &Path,
     meddle: &Meddle,
 ) -> Result<Option<Vec<PathBuf>>, InTheWay> {
+    if !(meddle.keep_going)() {
+        return Ok(None);
+    }
     let mut found = Vec::new();
     for entry in fs::read_dir(top).map_err(|_| Doubt::CantLook)? {
         if !(meddle.keep_going)() {
@@ -527,11 +536,17 @@ fn backups_in(
         if meddle.is_only_by_name(&path, &folder) {
             return Err(is(Doubt::OnlyByName(CopyOf::Backup)));
         }
+        let holds = |names: &[&str]| {
+            holds_only(&path, names, meddle.keep_going).map_err(|_| is(Doubt::CantLook))
+        };
         // What a crash left of a backup that was let go.
-        if holds_only(&path, &[]).map_err(|_| is(Doubt::CantLook))? {
+        if holds(&[])? {
             continue;
         }
-        if !holds_only(&path, &[DATABASE]).map_err(|_| is(Doubt::CantLook))? {
+        if !holds(&[DATABASE])? {
+            if !(meddle.keep_going)() {
+                return Ok(None);
+            }
             return Err(is(Doubt::NotABackup));
         }
         found.push(path.join(DATABASE));

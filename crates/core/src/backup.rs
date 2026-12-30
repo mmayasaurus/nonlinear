@@ -1159,15 +1159,13 @@ fn clear_old(top: &Path, now: Ms, made: &Path, held: &[Ms], keep_going: &dyn Fn(
     if !keep_going() {
         return;
     }
-    if let Ok(all) = snapshots_in(top) {
+    if let Ok(all) = crate::backup_keep::snapshots_in_while(top, keep_going) {
         let times: Vec<Ms> = all.iter().map(|snapshot| snapshot.at).collect();
         let mut gone = no_longer_needed(&times, now);
         gone.retain(|at| !held.contains(at));
         take_away_old(&all, made, &gone, keep_going);
     }
-    if keep_going() {
-        take_away_emptied(top, now, made, keep_going);
-    }
+    take_away_emptied(top, now, made, keep_going);
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {

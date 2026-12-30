@@ -568,6 +568,7 @@ impl Store {
         let Some(mut writer) = lock_now(&self.writer) else {
             return false;
         };
+        self.home.begin_let_go();
         // As in `fold_in_the_log`: the log stays with the database that was opened.
         if self.is_in_place() {
             let close = |conn: &mut Connection| {

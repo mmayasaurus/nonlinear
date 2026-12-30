@@ -368,7 +368,13 @@ pub(crate) fn take_away_unfinished(
     also_copies: bool,
     keep_going: &dyn Fn() -> bool,
 ) {
+    if !keep_going() {
+        return;
+    }
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if !keep_going() {
+            break;
+        }
         if !entry.file_name().to_str().is_some_and(is_unfinished) {
             continue;
         }

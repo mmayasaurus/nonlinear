@@ -187,11 +187,11 @@ fn read_choice(kept: Option<&str>) -> Result<Option<Chosen>, CoreError> {
 /// but this folder. If there is anything with that name it stays, because somebody may have
 /// written into it.
 pub(crate) fn explain(folder: &Path, keep_going: &dyn Fn() -> bool) -> io::Result<()> {
+    // A late copy can leave unfinished steps even after another run wrote the text.
+    take_away_unfinished(folder, false, keep_going);
     if !keep_going() {
         return Ok(());
     }
-    // A late copy can leave unfinished steps even after another run wrote the text.
-    take_away_unfinished(folder, false, keep_going);
     let text = folder.join(TEXT_NAME);
     match fs::symlink_metadata(&text) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}

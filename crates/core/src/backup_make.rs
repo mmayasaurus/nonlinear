@@ -84,7 +84,7 @@ pub(crate) fn make(
     remove_unfinished(top, &keep_going);
 
     let at = order.now.div_euclid(1000).saturating_mul(1000);
-    let (dir, partial) = free_place(top, at)?;
+    let (dir, partial) = free_place(top, at, order.may_count)?;
     // Never with the folders above it. If those are gone, a disk isn't
     // connected, and it must not turn into a folder on this one.
     (order.may_count)()?;
@@ -149,9 +149,10 @@ fn fill(
 
 /// The first name for this time that nothing has, neither a snapshot nor one
 /// that isn't finished, and the name to use until it is.
-fn free_place(top: &Path, at: Ms) -> Result<(PathBuf, PathBuf), CoreError> {
+fn free_place(top: &Path, at: Ms, check: BeforePause<'_>) -> Result<(PathBuf, PathBuf), CoreError> {
     let mut number = 1;
     loop {
+        check()?;
         let name = name_of(at, number)?;
         let dir = top.join(&name);
         let partial = top.join(format!("{name}{PARTIAL}"));

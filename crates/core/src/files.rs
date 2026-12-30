@@ -1096,6 +1096,9 @@ pub(crate) fn opened_after_clearing<T>(
 /// time. What can't be removed stays: a save into a folder that is closed says
 /// so itself. Says whether anything was removed.
 pub(crate) fn remove_unfinished(dir: &Path, keep_going: &dyn Fn() -> bool) -> bool {
+    if !keep_going() {
+        return false;
+    }
     let files = dir.join("files");
     let tmp = files.join("tmp");
     // A link isn't followed.
@@ -1106,11 +1109,17 @@ pub(crate) fn remove_unfinished(dir: &Path, keep_going: &dyn Fn() -> bool) -> bo
 /// Removes the files in a folder whose names start like this. Says whether anything was
 /// removed.
 pub(crate) fn remove_named(folder: &Path, start: &str, keep_going: &dyn Fn() -> bool) -> bool {
+    if !keep_going() {
+        return false;
+    }
     let Ok(entries) = fs::read_dir(folder) else {
         return false;
     };
     let mut removed = false;
     for entry in entries.flatten() {
+        if !keep_going() {
+            break;
+        }
         let ours = entry
             .file_name()
             .as_encoded_bytes()
