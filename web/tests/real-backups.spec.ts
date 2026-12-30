@@ -162,6 +162,10 @@ test('from looking inside a backup to going back to it: the question counts what
     await expect(ask).toContainText('Nonlinear starts again in a moment.', { timeout: 500 })
   }).toPass()
   await expect.poll(() => asked(nonlinear).at(-1)).toMatchObject({ go_back: { to: backup.at } })
+  // The app asks the windows once more, and one of them has something that isn't saved.
+  await question.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:leaving', { detail: { how: 'stayed' } })))
+  await expect(ask).toContainText('Nonlinear then starts again.')
+  await expect(ask.getByRole('button', { name: 'Cancel' })).toBeEnabled()
 })
 
 test('the real page has room in the smallest window', async ({ nonlinear, openWindow }, testInfo) => {

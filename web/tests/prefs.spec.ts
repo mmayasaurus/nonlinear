@@ -339,7 +339,7 @@ test('going back says what is lost and what is kept, and nothing can stop or rep
 
   await openStill(page, 'GoBack', { wait: '200' })
   await expect(ask).toContainText('What happened since then isn’t in it: 2 new issues, 9 comments and 31 other changes.')
-  await expect(ask).toContainText('You can come back. Nonlinear first makes a backup of how it is now.')
+  await expect(ask).toContainText('Nonlinear first makes a backup of how it is now')
   await expect(ask).toContainText('“Nonlinear before December 26”')
   await expect(ask).toContainText('7 agents are working now. Their claims end, and Nonlinear tells them why.')
   // A press beside it is no answer, and Esc is a no. A window that is still coming up takes

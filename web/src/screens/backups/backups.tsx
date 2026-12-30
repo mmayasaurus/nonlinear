@@ -45,6 +45,8 @@ export interface BackupsProps {
   bytes: number
   /** The last one didn't work: why and what to do, in the server's words. */
   failed: string | null
+  /** The folder of the backups on this Mac can't be read: why. Then nobody knows which there are. */
+  unread?: string | null
   second: SecondPlace | null
   /** What a backup that was being put back left behind when Nonlinear was cut off. */
   leftover: { bytes: number; at: number } | null
@@ -75,7 +77,7 @@ const DAY = 24 * 60 * 60_000
 
 /** Preferences, the page of the backups. */
 export function Backups({
-  snapshots, bytes, failed, second, leftover, found = [], foundHref, isRunning,
+  snapshots, bytes, failed, unread = null, second, leftover, found = [], foundHref, isRunning,
   onBackUp, onShowInFinder, onChooseSecond, isChoosing = false, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
@@ -84,8 +86,8 @@ export function Backups({
   const groups = useGroups(snapshots)
   const places = useRef<HTMLUListElement>(null)
   // The backups are made, but something about the second place is wrong.
-  const warned = failed === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed')
-  const state = failed !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
+  const warned = failed === null && unread === null && newest !== null && (second?.state === 'same_disk' || second?.state === 'failed')
+  const state = failed !== null || unread !== null ? 'trouble' : newest === null ? 'none' : warned ? 'warned' : 'fine'
   return (
     <div className="prefs">
       <PreferencesHead on="backups" />
@@ -95,7 +97,9 @@ export function Backups({
           <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />
           <p role="status">
             <strong>
-              {failed !== null
+              {unread !== null
+                ? 'Nonlinear can’t read your backups.'
+                : failed !== null
                 ? 'The last backup didn’t work.'
                 : newest === null
                   ? 'There is no backup yet.'
@@ -103,7 +107,9 @@ export function Backups({
                     ? 'Backups on this Mac are working.'
                     : 'Backups are working.'}
             </strong>{' '}
-            {failed !== null ? (
+            {unread !== null ? (
+              'So it can’t say which there are.'
+            ) : failed !== null ? (
               newest === null ? 'There is no earlier one either.' : 'Your earlier ones are still there.'
             ) : newest === null ? (
               'The first one is made within the hour.'
@@ -125,10 +131,12 @@ export function Backups({
         {/* It can have the focus, for the moment after what is left over went. */}
         <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Where your backups are">
           <Place
-            mark={<StatusMark kind={failed === null ? 'done' : 'stuck'} silent />}
+            mark={<StatusMark kind={failed === null && unread === null ? 'done' : 'stuck'} silent />}
             name="On this Mac"
             says={
-              failed === null ? (
+              unread !== null ? (
+                'The folder can’t be read'
+              ) : failed === null ? (
                 newest === null || oldest === null ? (
                   'Nothing yet.'
                 ) : (
@@ -145,8 +153,8 @@ export function Backups({
                 </>
               )
             }
-            tone={failed === null ? 'quiet' : 'stuck'}
-            because={failed ?? undefined}
+            tone={failed === null && unread === null ? 'quiet' : 'stuck'}
+            because={unread ?? failed ?? undefined}
           >
             <Button look="quiet" onPress={onShowInFinder} off={off}>
               Show in Finder

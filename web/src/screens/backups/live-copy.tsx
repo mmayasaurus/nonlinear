@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { toast } from '../../parts/toast.tsx'
 import { useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import type { KeptCopies as Kept } from '../../wire/KeptCopies.ts'
 import { KeptCopies } from './kept-copies.tsx'
+import { failed } from './says.ts'
 
 /** The two buttons in the bar of a window that looks into a backup. */
 export function BackupActions() {
@@ -13,13 +13,11 @@ export function BackupActions() {
   const off = useStanding().is === 'here' ? undefined : notNow
   const [doing, setDoing] = useState<'going back' | 'closing'>()
   const [kept, setKept] = useState<Kept>()
-  const does = (what: 'going back' | 'closing', call: () => Promise<unknown>, failed: string) => {
+  const does = (what: 'going back' | 'closing', call: () => Promise<unknown>, not: string) => {
     if (doing !== undefined) return
     setDoing(what)
     call()
-      .catch((why: unknown) => {
-        toast({ text: failed, note: why instanceof Error ? why.message : String(why), wrong: true })
-      })
+      .catch(failed(not))
       .finally(() => {
         setDoing(undefined)
       })

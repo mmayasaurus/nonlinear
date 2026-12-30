@@ -13,14 +13,10 @@ import { addressOf } from '../shell/screen.ts'
 import { Backups } from './backups.tsx'
 import { filesFound, secondOf, sinceOf, whyOf } from './from-server.ts'
 import { GoBack, type GoBackProps } from './go-back.tsx'
+import { failed, wordsOf } from './says.ts'
 import { useChooseSecond } from './second-folder.ts'
 
 // The page of the backups, with what the server knows.
-
-const wordsOf = (why: unknown) => (why instanceof Error ? why.message : String(why))
-const failed = (text: string) => (why: unknown) => {
-  toast({ text, note: wordsOf(why), wrong: true })
-}
 
 export function LiveBackups() {
   const { copy } = useBasics()
@@ -101,7 +97,7 @@ function Real() {
     } catch (why) {
       // Why it didn't work stands on the page then.
       const now = await look()
-      if (now?.failed !== wordsOf(why)) failed('No backup was made.')(why)
+      if (now?.failed !== wordsOf(why)) failed('No backup was made.', 'Nobody knows yet whether a backup was made.')(why)
     }
   }
   const takeAway = async () => {
@@ -128,6 +124,7 @@ function Real() {
         snapshots={view.snapshots}
         bytes={view.bytes}
         failed={whyOf(view.failed)}
+        unread={view.cant_be_read}
         second={secondOf(view.second)}
         leftover={view.leftover}
         found={filesFound(asks ?? [])}
@@ -145,24 +142,29 @@ function Real() {
         opening={opening}
         off={off}
       />
-      <Asked snapshots={view.snapshots} />
+      <Asked view={view} />
     </>
   )
 }
 
 /** The question about going back to a backup, for as long as the address names one. The window of a
     backup opens this page with the time of that backup, see `GO_BACK_PAGE` in crates/wire. */
-function Asked({ snapshots }: { snapshots: readonly Snapshot[] }) {
+function Asked({ view: { snapshots, cant_be_read } }: { view: BackupsView }) {
   const [asked, setAsked] = useWords('go_back')
   const backup = snapshots.find(({ at }) => String(at) === asked)
-  const isGone = asked !== '' && backup === undefined
+  // While the folder can't be read, nobody knows whether it is there.
+  const isGone = asked !== '' && backup === undefined && cant_be_read === null
   const close = useEffectEvent(() => { setAsked('') })
   useEffect(() => {
     if (!isGone) return
     toast({ text: 'That backup isn’t there any more.', note: 'Look inside another one.', wrong: true })
     close()
   }, [isGone])
-  return backup && <Question key={backup.dir} backup={backup} onClose={() => { setAsked('') }} />
+  // A question that is open stays while the folder can't be read for a moment.
+  const [open, setOpen] = useState(backup)
+  if (backup !== undefined && backup.dir !== open?.dir) setOpen(backup)
+  const shown = backup ?? (asked !== '' && String(open?.at) === asked && cant_be_read !== null ? open : undefined)
+  return shown && <Question key={shown.dir} backup={shown} onClose={() => { setAsked('') }} />
 }
 
 /** Everything that can change what the question counts. */
@@ -174,6 +176,15 @@ function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose:
   const standing = useStanding()
   const { answer, problem } = useAnswer({ window: { before_going_back: { backup: dir } } }, { anyIssue: true, parts: anything })
   const [state, setState] = useState<GoBackProps['state']>('asks')
+  // The server has said yes, and then the app asks every window once more. If one has something that
+  // isn't saved, nothing comes of it: the app says so, and tells each window that it stays.
+  useEffect(() => {
+    const onLeaving = ({ detail }: Event & { detail?: { how?: unknown } }) => {
+      if (detail?.how === 'stayed') setState((now) => (now === 'goes' ? 'asks' : now))
+    }
+    window.addEventListener('nonlinear:leaving', onLeaving)
+    return () => { window.removeEventListener('nonlinear:leaving', onLeaving) }
+  }, [])
   const goBack = () => {
     setState('goes')
     store.call({ window: { go_back: { backup: dir } } }).catch((why: unknown) => {
@@ -194,8 +205,9 @@ function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose:
       to={at}
       since={answer ? sinceOf(answer) : null}
       keptAs={answer?.kept_as ?? null}
-      working={answer?.working ?? 0}
-      state={state === 'asks' && problem !== undefined && answer === undefined ? { failed: problem } : state}
+      notCounted={answer === undefined ? problem : undefined}
+      working={answer ? answer.working : 0}
+      state={state}
       onClose={onClose}
       onGoBack={goBack}
       off={off}
