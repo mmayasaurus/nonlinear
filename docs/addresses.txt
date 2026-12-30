@@ -31,9 +31,10 @@ https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.r
 
 claude.ai | only text, never called (crates/server/src/programs.rs: matches the authMethod string printed locally by claude auth status)
 cli.github.com | only text, never called (crates/core/src/troubles.rs and crates/server/src/github.rs: help text telling the owner where to install gh)
+example.com | only text, never called (crates/server/src/talk/splash_options.rs: example of a host name in an error message)
 https://app.example | only text, never called (crates/carrier/src/boxes.rs and online/src/boxes.ts: example address in an error message for app_at)
 https://docs.z.ai/devpack/tool/claude* | only text, never called (crates/server/src/programs.rs: link to the GLM setup guide for own-key GLM accounts, opened in the browser only when clicked; * covers adjacent binary bytes)
-https://example.com | only text, never called (web/src/screens/table/typed.ts: an example in the sentence about a link that isn't whole)
+https://example.com | only text, never called (crates/server/src/talk/splash_options.rs: example of a web page that may use a model; web/src/screens/table/typed.ts: an example in the sentence about a link that isn't whole)
 https://example.org | only text, never called (crates/core/src/pages/samples.rs: a link in a made-up page that only the tests read)
 https://github.com/ | only text, never called (crates/core/src/pulls.rs: prefix for pull-request links shown in the window and opened in the browser only when clicked)
 https://github.com/{repo}/pull/{number} | only text, never called (crates/core/src/pulls.rs source format template for pull-request links shown in the window and opened in the browser only when clicked)

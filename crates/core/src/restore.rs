@@ -182,7 +182,7 @@ impl Filling<'_> {
         }
         let new = self.build.join(DATABASE);
         new_file(&new).map_err(failed)?;
-        let copied_all = copy_file(self.db, &new, self.above);
+        let copied_all = copy_file(self.db, &new, self.above, &|| Ok(()));
         // Even a failed copy left a file that we created.
         made.record(self.build, &new).map_err(failed)?;
         copied_all?;
