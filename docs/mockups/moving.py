@@ -33,7 +33,7 @@ def MoveReady():
     p = Page()
     ok = p.st("done", 20)
     b = lambda t: f'<button style="{SEC}; height: 30px">{t}</button>'
-    rows = [item(ok, "You rehearsed it", "The whole way in and back, in the practice copy, on December 24. That counts for 7 days.", b("Open the practice copy"), True, 62),
+    rows = [item(ok, "You rehearsed it", "The whole way in and back, in Practice, on December 24. That counts for 7 days.", b("Open Practice"), True, 62),
             item(ok, "Nothing was missing", "In Linear and in the copy there was the same number of everything.", b("Show the report"), high=62),
             item(ok, "You compared 20 issues by eye", "Picked by chance. You said “Right” to all 20.", high=62),
             item(ok, "Your backups go to a second place, too", "The last one there is from today, 1:10 PM.", high=62)]
@@ -61,9 +61,9 @@ def MoveReport(small=False):
 def MoveTry():
     """The rehearsal: the same steps and the same report, under the bar of the practice copy."""
     p = Page()
-    b = bar(p, "--rev", "cloud", "Practice copy of Linear, a rehearsal", "Nothing in here is real. Linear, your real board and your agents never notice.", f'<button style="{ONBAR}">Close</button>')
+    b = bar(p, "--rev", "cloud", "Practice: rehearsal from Linear", "Nothing in here is real. Linear, your real board and your agents never notice.", f'<button style="{ONBAR}">Close</button>')
     foot = f'{small_("The rehearsal goes the same way as the real move, step by step, and back again at the end.")}<button style="{SEC}; height: 36px">Compare 20</button><button style="{GO}">Go on with the rehearsal</button>'
-    return page("The move from Linear: the rehearsal", p, over(b, mover(p, 2, "Everything has arrived", "This is what is in Linear, and what arrived in the practice copy.", result(p) + report(p) + notes(p), foot, name="Rehearsing Website")))
+    return page("The move from Linear: the rehearsal", p, over(b, mover(p, 2, "Everything has arrived", "This is what is in Linear, and what arrived in Practice.", result(p) + report(p) + notes(p), foot, name="Rehearsing Website")))
 
 # ------------------------------------------------ The yes
 def MoveYes():

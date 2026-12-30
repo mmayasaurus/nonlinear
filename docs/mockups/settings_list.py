@@ -30,7 +30,7 @@ from more import half
 from profiles import SHARED, pic
 from rest import saved
 from rooms import LEAD, stopmark
-from routing import B, INFO, RULES, card, column, far, flip, fold, info, intro, sure, told, wishbox
+from routing import B, INFO, card, column, far, flip, fold, info, intro, told
 from screens import MUT
 from teams import adding, form, write
 from together import find
@@ -75,7 +75,7 @@ CREW_GROUPS = [
   ("who", "Who is there", "CrewList.dc.html"),
   ("does", "Who does what", "Jobs.dc.html"),
   ("ways", "Ways of working", "Ways.dc.html"),
-  ("rules", "Rules", "CrewRules.dc.html"),
+  ("rules", "Rules", "RulePage.dc.html"),
  ]),
  ("Accounts", [
   ("accounts", "AI accounts", "CrewAccounts.dc.html"),
@@ -311,9 +311,10 @@ def general_body(p, small=False, wide=None):
         shortcut_ctrl,
     )
     r_practice = row(
-        "Bring a practice copy from Linear",
-        "Copy chosen Linear teams into a separate practice board. Nothing in Linear changes.",
-        f'<a href="PracticeKey.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 11px; {SMALL}">Start a practice copy…</a>',
+        "Practice",
+        "A separate window and board, filled with made-up issues or a copy from Linear. Nothing in Linear changes.",
+        f'<a href="PracticeBoard.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 11px; {SMALL}">Open</a>'
+        f'<a href="PracticeKey.dc.html" style="{SEC}; height: {28 if small else 30}px; padding: 0 11px; {SMALL}">Fill it with…</a>',
     )
     r_style = row(
         "Settings pages",
@@ -759,81 +760,7 @@ def CrewAccounts(mode="Light"):
     )
     return page("Crew and accounts: AI accounts", p, body, mode=mode)
 
-# ------------------------------------------------ 7. CrewRules
-def CrewRules():
-    """Section 2.4: Rules with top switch Rules | Instructions, Wish box, What protects you in sight, Your rules, and folded numbers."""
-    p = Page()
-    top_switch = (
-        f'<div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px">'
-        f'{rad(p, "Rules or instructions", "Rules", "Rules", "Instructions")}</div>'
-    )
-    wish = (
-        wishbox(p, "", "Ask me before you add a package")
-        .replace("margin-bottom: 22px", "margin-bottom: 14px")
-        .replace("min-height: 42px", "min-height: 38px")
-    )
-
-    # What protects you — rights, ALWAYS in sight, never folded
-    def prot_row(first, label, sub, right):
-        return (
-            f'<li style="display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 6px 14px 6px 16px'
-            f'{"" if first else "; border-top: 1px solid var(--line)"}">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.35">'
-            f'<span style="display: block; font-size: 14px; font-weight: 700">{label}</span>'
-            f'<span style="display: block; {SMALL}; {MUT}">{sub}</span></span>'
-            f'<span style="flex: none">{right}</span></li>'
-        )
-    prot_rows = [
-        prot_row(True, "Somebody else reviews", "Whoever built the work doesn’t review it or accept their own proof.", f'<span style="margin-right: -6px">{flip(True, "Somebody else reviews")}</span>'),
-        prot_row(False, "No force on GitHub", "Nothing on GitHub is overwritten by force, so saved work isn’t wiped out.", f'<span style="margin-right: -6px">{flip(True, "No force on GitHub")}</span>'),
-        prot_row(False, "Also for agents I open myself", "Agents you start in Terminal or another app follow these same rules.", f'<span style="margin-right: -6px">{flip(True, "Also for agents I open myself")}</span>'),
-        prot_row(False, "Automatic reviews", "Pull requests of agents you opened start a review by themselves.", f'<a href="RepoSyncFull.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Per repository…</a>'),
-        f'<li style="display: flex; align-items: center; gap: 14px; min-height: 34px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}">'
-        f'<span style="{MUT}">Also protects your work:</span>'
-        f'<a href="TeamProofChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
-        f'<span aria-hidden="true" style="{MUT}">·</span>'
-        f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
-    ]
-    prot_head = (
-        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 6px">'
-        f'<h2 style="margin: 0; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px">'
-        f'{p.ic("seal", 17, "color: var(--done)")}What protects you</h2>'
-        f'<span style="{SMALL}; {MUT}">Nothing here is locked. You can change any of these.</span></div>'
-    )
-    prot_sec = prot_head + card(prot_rows, "What protects you")
-
-    # Your rules
-    dots = lambda t: (
-        f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; '
-        f'display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
-    )
-    rule_rows = [
-        f'<li style="display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 0 14px 0 16px'
-        f'{"" if i == 0 else "; border-top: 1px solid var(--line)"}">'
-        f'<span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</li>'
-        for i, (t, yes) in enumerate(RULES)
-    ] + [adding(p, "New rule…")]
-    rules_sec = (
-        f'<h2 style="margin: 15px 0 6px; font-size: 15px; font-weight: 700">Your rules</h2>'
-        + card(rule_rows, "Your rules")
-        + f'<p style="margin: 6px 2px 0; {SMALL}; line-height: 1.42; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
-    )
-
-    # Folded numbers behind rules (none of them about Quiet hours)
-    nums_card = (
-        f'<div style="margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; '
-        f'background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 5, "Review rounds (3), daily cap (10), goal share (80%), rest at 95%, hanging (10 min).", pad=16, small=True)}</div>'
-    )
-
-    body = settings_frame(
-        p, "crew", "rules", "Rules",
-        column(top_switch + wish + prot_sec + rules_sec + nums_card, wide=820, pad=14),
-        right=saved(p),
-    )
-    return page("Crew and accounts: Rules", p, body)
-
-# ------------------------------------------------ 8. SettingsFind
+# ------------------------------------------------ 7. SettingsFind
 def SettingsFind():
     """Somebody typed 'night' into Find a setting: three hits with their way, first marked, list below grayed."""
     p = Page()
@@ -932,7 +859,6 @@ SL = [
   ("CrewListSmall", "Crew and accounts: Who is there, small window", lambda: CrewList(True), True)],
  [("CrewAccounts", "Crew and accounts: AI accounts (with Hooks card)", CrewAccounts, False),
   ("CrewAccountsDark", "Crew and accounts: AI accounts, dark", lambda: CrewAccounts("Dark"), False),
-  ("CrewRules", "Crew and accounts: Rules (with Rules | Instructions and What protects you)", CrewRules, False),
   ("SettingsFind", "Finding a setting: night", SettingsFind, False),
   ("SettingsBeside", "Preferences beside the sidebar (comparison)", SettingsBeside, False),
   ("SettingsToday", "Settings on the first day (stage 1)", SettingsToday, False)],
