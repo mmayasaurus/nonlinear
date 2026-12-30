@@ -205,6 +205,41 @@ test.describe('the list and the board', () => {
     await drag(row(page, first), column(page, 'To do').locator('.issue-cards'))
     await ask.getByRole('button', { name: 'Move it, end the claim' }).click()
     await has(nonlinear, first).toBe({ status: 'To do', claim: null })
+    // With the keys, as fast as they go. The question hangs on a card that has just gone back to its
+    // column, and nothing takes the keyboard out of it again.
+    await agent.call({ claim: { id: first, anyway: false, with: [] } })
+    await expect(column(page, 'In progress').locator(`[data-issue="${first}"]`)).toBeVisible()
+    await seen(page)
+    await row(page, first).focus()
+    await page.keyboard.press('Alt+ArrowLeft')
+    await expect(ask).toBeVisible()
+    await seen(page)
+    await expect(ask).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('p[role=status].unseen')).toHaveText(`${first} is back where it was.`)
+    await expect(row(page, first)).toBeFocused()
+    await has(nonlinear, first).toBe({ status: 'In progress' })
+  })
+
+  test('a window that opens over the board gets the keys, and the card that somebody holds goes back', async ({ nonlinear, openWindow }) => {
+    const { first } = await two(nonlinear)
+    const page = await openWindow({ path: '/team/TST/issues?view=board' })
+    await expect(row(page, first)).toBeVisible()
+    await seen(page)
+    await row(page, first).focus()
+    await page.keyboard.down('Alt')
+    await page.keyboard.press('ArrowRight')
+    await expect(column(page, 'In progress').locator(`[data-issue="${first}"]`)).toBeVisible()
+    // As the menu of the Mac does it.
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent('nonlinear:go', { detail: '/new', cancelable: true })) })
+    const title = page.getByRole('dialog').getByRole('textbox', { name: 'Title' })
+    await expect(title).toBeFocused()
+    await expect(page.locator('.toast')).toContainText(`${first} is back where it was.`)
+    await page.keyboard.up('Alt')
+    await page.keyboard.type('Wash the wool')
+    await expect(title).toHaveValue('Wash the wool')
+    await seen(page)
+    await has(nonlinear, first).toBe({ status: 'To do' })
   })
 
   test('an agent moves a card while somebody holds it: it stays in the hand', async ({ nonlinear, openWindow }) => {

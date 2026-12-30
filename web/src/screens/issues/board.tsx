@@ -7,14 +7,18 @@ import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { onlyHeld } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
+import { toast } from '../../parts/toast.tsx'
 import type { Place } from '../../store/store.ts'
 import { claimIn, statusNumber } from '../../store/ops.ts'
+import type { Edit } from '../../wire/Edit.ts'
 import type { Group } from './arrange.ts'
 import { pickUp, putDown, statusIn, step, wayOf, type Carried, type Way } from './carry.ts'
 import { useAsked } from './claim-question.tsx'
 import { toStatus } from './edits.ts'
+import { endings } from './ends.ts'
 import { finishes } from './flags.ts'
 import { GroupHead } from './list.tsx'
+import { OVER } from './look.tsx'
 import { roomOf, useNear, type Near } from './near.ts'
 import { CardInside, Look } from './row.tsx'
 import { useRows, type RowsProps } from './rows.ts'
@@ -84,8 +88,9 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ha
   const real = hand?.groups ?? groups
   const only = useMemo(() => (room === 'least' ? onlyOpen(real) : undefined), [room, real])
   // What is folded can't be chosen.
-  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room, only)) }, true)
-  const carrying = useCarrying({ hand, props, focusOn })
+  const opened = groups.filter((group) => isColumnOpen(group, open, room, only))
+  const { around, list } = useRows({ ...props, groups: opened }, true)
+  const carrying = useCarrying({ hand, props, focusOn, isInSight: (id) => opened.some(({ rows }) => rows.some((row) => row.id === id)) })
   const board = useRef<HTMLDivElement>(null)
   const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, room, only)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
@@ -310,6 +315,8 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
 const CARD = 'application/x-nonlinear-issue'
 /** In milliseconds. React Aria is done with a drop after 50. */
 const SETTLED = 150
+/** For so many pictures at most a question waits until its card stands where it was. */
+const HOME = 40
 /** For so many pictures a carried card is followed after each step. */
 const FOLLOWED = 12
 
@@ -317,6 +324,8 @@ interface CarryingProps {
   hand: Hand | undefined
   props: RowsProps
   focusOn: (id: string) => void
+  /** Whether the card stands in a column that is open now. */
+  isInSight: (id: string) => boolean
 }
 
 type Carrying = ReturnType<typeof useCarrying>
@@ -326,10 +335,30 @@ type Carrying = ReturnType<typeof useCarrying>
     is put down when that is let go. So a way over three columns is one change and not three, and
     whoever passes a column on the way isn't asked about it. Nothing is changed before the card is
     put down, and it is asked first if that ends a claim. */
-function useCarrying({ hand, props, focusOn }: CarryingProps) {
-  const { known, chosen, off } = props
-  const change = useAsked()
+function useCarrying({ hand, props, focusOn, isInSight }: CarryingProps) {
+  const { known, chosen, off, onEdit } = props
+  const ask = useAsked()
   const [said, setSaid] = useState('')
+  /** A question that waits. It hangs on its card, and that is on its way back to its old column. The
+      element in the column where it was held goes a picture later, and would take the question along. */
+  const [asking, setAsking] = useState<{ id: string; home: string | undefined; now: () => void } | null>(null)
+  useEffect(() => {
+    if (!asking) return
+    let left = HOME
+    let frame = requestAnimationFrame(function look() {
+      const all = [...document.querySelectorAll(`[data-column] [data-issue="${CSS.escape(asking.id)}"]`)]
+      const isHome = all.length === 1 && all[0]?.closest<HTMLElement>('[data-column]')?.dataset['column'] === asking.home
+      if (!isHome && --left > 0) {
+        frame = requestAnimationFrame(look)
+        return
+      }
+      setAsking(null)
+      asking.now()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [asking])
   /** Where a card was dropped a moment ago. React Aria chooses what was dropped, so that one sees
       where it is, and it asks again until that is so. It leaves it at the focus if nothing can be
       chosen in the list, and that is all we want. */
@@ -350,36 +379,65 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     return group ? groupHead(group.of, known).title : ''
   }
 
-  const put = (card: Carried) => {
+  /** Puts a card down. `then` hears whether it stays there: at once, or once it was asked whether a
+      claim may end. */
+  const put = (card: Carried, then: (isThere: boolean) => void = () => undefined) => {
     if (!hand) return
     hand.onCarry(null)
     const { row, to } = card
+    let isThere = false
+    const send = () => {
+      isThere = true
+      then(true)
+    }
+    // The question is over, by an answer or by itself.
+    const over = () => {
+      if (!isThere) then(false)
+    }
     const column = hand.groups.find(({ id }) => id === to)
     const on = {
       get current() {
         return document.querySelector(`[data-issue="${CSS.escape(row.id)}"]`)
       },
     }
+    const all = hand.groups.flatMap(({ rows }) => rows)
+    const change = (edits: Edit[], also: { send: (edits: Edit[]) => void; then: () => void }) => {
+      const now = () => {
+        ask(edits, on, also)
+      }
+      // The pointer leaves the card where it is until it is let go.
+      if (card.by === 'pointer' || endings(all, edits, known).length === 0) now()
+      else setAsking({ id: row.id, home: hand.groups.find(({ rows }) => rows.some(({ id }) => id === row.id))?.id, now })
+    }
     // Several that are chosen go together, and then each gets only the status.
     if (chosen.has(row.id) && chosen.size > 1) {
-      const all = hand.groups.flatMap(({ rows }) => rows).filter(({ id }) => chosen.has(id))
-      if (column?.of.by === 'status') change(toStatus(all, column.of.statuses, known), on)
+      const edits = column?.of.by === 'status' ? toStatus(all.filter(({ id }) => chosen.has(id)), column.of.statuses, known) : []
+      if (edits.length === 0) then(false)
+      else change(edits, { send: (confirmed) => { onEdit(confirmed); send() }, then: over })
       return
     }
     const place = putDown(hand.groups, card, known, hand.isByHand)
-    if (!place) return
-    if (place.status === place.from) {
-      hand.onPlace(place)
+    if (!place) {
+      then(false)
       return
     }
-    change(toStatus([row], [place.status], known), on, { send: ([edit]) => {
+    if (place.status === place.from) {
+      hand.onPlace(place)
+      send()
+      return
+    }
+    change(toStatus([row], [place.status], known), { send: ([edit]) => {
       // With whoever the question named, if there was one.
       const from = edit?.changes[0]?.from ?? null
       const seen = statusNumber(from)
       hand.onPlace({ ...place, ...(typeof seen === 'number' && { from: seen }), had: claimIn(from) })
-    } })
+      send()
+    }, then: over })
   }
 
+  /** The card that the keys hold. It changes at once and not with the next picture: several things can
+      end this in the same moment, and the card is put down once. */
+  const inHand = useRef<Carried | null>(null)
   /** One step from where the card is. `isFirst`: nobody held it before. */
   const move = (from: Carried, way: Way, isFirst: boolean) => {
     if (!hand) return
@@ -388,37 +446,64 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       if (isFirst) setSaid(`${from.row.id} can’t go there.`)
       return
     }
+    setAsking(null)
+    inHand.current = next
     hand.onCarry(next)
     const count = hand.groups.find(({ id }) => id === next.to)?.rows.filter(({ id }) => id !== next.row.id).length ?? 0
     const place = `${nameOf(next.to)}, ${String(next.at + 1)} of ${String(count + 1)}`
     setSaid(isFirst ? `${place}. Let go of Option to leave ${next.row.id} there, or press Esc to put it back.` : place)
   }
   const letGo = () => {
-    if (!carried) return
-    setSaid(`${carried.row.id} is put down in ${nameOf(carried.to)}.`)
-    put(carried)
+    const { current: card } = inHand
+    inHand.current = null
+    if (!card) return
+    const { row: { id }, to } = card
+    const name = nameOf(to)
+    // Not a word before that is so: whoever has it may be asked about first.
+    setSaid('')
+    put(card, (isThere) => {
+      setSaid(isThere ? `${id} is put down in ${name}.` : backSaid(id))
+    })
   }
   const leave = () => {
-    if (!carried) return
+    const { current: card } = inHand
+    inHand.current = null
+    if (!card) return
     hand?.onCarry(null)
-    setSaid(`${carried.row.id} is back where it was.`)
+    setSaid(backSaid(card.row.id))
+  }
+  /** Something opened over the board. What lies behind it isn't read out, so a message says it. */
+  const leaveFor = () => {
+    const { current: card } = inHand
+    leave()
+    if (card) toast({ text: backSaid(card.row.id) })
   }
   const isByKeys = carried?.by === 'keys'
+  // The board can also take it back by itself: when the server goes away, for example.
+  useLayoutEffect(() => {
+    if (!isByKeys) inHand.current = null
+  }, [isByKeys])
   // While a card is held, all keys are for it. Its line can be on its way to another column
   // then, and nothing has the focus for a moment. So the window is what listens.
   const onHeld = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (!carried || event.metaKey || event.ctrlKey || onlyHeld.has(event.key)) return
+    const { current: card } = inHand
+    if (!card || event.metaKey || event.ctrlKey || onlyHeld.has(event.key)) return
     event.preventDefault()
     event.stopImmediatePropagation()
     const way = wayOf(event)
-    if (way) move(carried, way, false)
+    if (way) move(card, way, false)
     else if (event.key === 'Escape') leave()
     // ⌥ was let go, and nobody heard it: the window can have been behind another one.
     else if (!event.altKey) letGo()
   })
   const onLetGo = useEffectEvent(letGo)
+  const onOver = useEffectEvent(leaveFor)
   useEffect(() => {
     if (!isByKeys) return
+    // A window or a question over the board has the keys that belong to it.
+    const come = ({ target }: FocusEvent) => {
+      if (target instanceof Element && target.closest(OVER)) onOver()
+    }
     const key = (event: globalThis.KeyboardEvent) => {
       onHeld(event)
     }
@@ -433,7 +518,9 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     window.addEventListener('keyup', up, true)
     window.addEventListener('pointerdown', elsewhere, true)
     window.addEventListener('blur', elsewhere)
+    window.addEventListener('focusin', come, true)
     return () => {
+      window.removeEventListener('focusin', come, true)
       window.removeEventListener('keydown', key, true)
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('pointerdown', elsewhere, true)
@@ -443,6 +530,7 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
   // The card has the focus wherever it goes, and stays in sight.
   const where = isByKeys ? `${carried.row.id} ${carried.to} ${String(carried.at)}` : ''
   const frame = useRef(0)
+  const isThere = useEffectEvent(isInSight)
   const follow = useEffectEvent(() => {
     if (!carried) return
     const { id } = carried.row
@@ -452,6 +540,8 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     let left = FOLLOWED
     const look = () => {
       const at = document.activeElement
+      // A question has come up, or a folded column has taken it in: nobody is led back to it.
+      if (at?.closest(OVER) || !isThere(id)) return
       if (at !== document.body && !(at instanceof HTMLElement && at.dataset['issue'] === id)) focusOn(id)
       if (--left > 0) frame.current = requestAnimationFrame(look)
     }
@@ -516,6 +606,8 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     }),
   }
 }
+
+const backSaid = (id: string) => `${id} is back where it was.`
 
 interface Beside {
   target: { key: string | number; dropPosition: string }
