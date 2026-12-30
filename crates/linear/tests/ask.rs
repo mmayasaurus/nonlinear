@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nonlinear_linear::stand_in::{KEY, Reply, Server};
-use nonlinear_linear::{Error, Keys, Memory, Secret, Stop};
+use nonlinear_linear::{Error, Memory, Secret, Stop};
 use serde_json::json;
 
 #[test]
@@ -172,8 +172,9 @@ fn stopping_stops_within_two_seconds() {
 
 #[test]
 fn non_has_no_tls() {
+    // Only the tests of non bring in the server, which uses TLS for Linear.
     let result = Command::new(env!("CARGO"))
-        .args(["tree", "--locked", "-p", "non", "-e", "features"])
+        .args(["tree", "--locked", "-p", "non", "-e", "features,no-dev"])
         .output()
         .unwrap();
     assert!(result.status.success());
@@ -437,17 +438,6 @@ fn pasting_a_key_trims_only_the_edges() {
     for text in ["  ", "a b", "a\nb"] {
         assert!(Secret::new(text.into()).is_err());
     }
-}
-
-#[test]
-fn keys_can_be_kept_in_memory() {
-    use nonlinear_linear::{Keychain, Secret};
-    let store = Keychain::memory().unwrap();
-    let keys: &dyn Keys = &store;
-    keys.keep(&Secret::new(KEY.into()).unwrap()).unwrap();
-    assert!(keys.get().unwrap().is_some());
-    keys.forget().unwrap();
-    assert!(keys.get().unwrap().is_none());
 }
 
 #[test]

@@ -216,10 +216,27 @@ impl<'a> Tx<'a> {
 
 /// A backup can predate the word. Never guess a replacement for a damaged one.
 pub(crate) fn word_in(conn: &Connection) -> Result<Option<String>, CoreError> {
-    let sql = "SELECT value FROM settings WHERE key = 'safe.word'";
-    let word: Option<String> = conn.query_row(sql, [], |row| row.get(0)).optional()?;
+    key_word(conn, "safe.word", "", 32)
+}
+
+pub(crate) fn linear_key_in(conn: &Connection) -> Result<Option<String>, CoreError> {
+    key_word(conn, "linear.key", "key.", 16)
+}
+
+fn key_word(
+    conn: &Connection,
+    setting: &str,
+    prefix: &str,
+    digits: usize,
+) -> Result<Option<String>, CoreError> {
+    let sql = "SELECT value FROM settings WHERE key = ?1";
+    let word: Option<String> = conn
+        .query_row(sql, [setting], |row| row.get(0))
+        .optional()?;
     if let Some(word) = &word
-        && (word.len() != 32 || !word.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        && !word.strip_prefix(prefix).is_some_and(|hex| {
+            hex.len() == digits && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
     {
         return Err(CoreError::Internal(WRONG_WORD.into()));
     }
@@ -334,16 +351,38 @@ impl Store {
     ///
     /// One from before there was such a word gets it now.
     pub fn word_for_names(&self) -> Result<String, CoreError> {
-        if let Some(word) = self.read(word_in)? {
+        self.keep_word(
+            word_in,
+            "INSERT OR IGNORE INTO settings
+             VALUES('safe.word', lower(hex(randomblob(16))))",
+        )
+    }
+
+    /// The name alone. Reading or forgetting a key never makes a name for it.
+    pub fn linear_key_name(&self) -> Result<Option<String>, CoreError> {
+        self.read(linear_key_in)
+    }
+
+    /// Keep the same name for a replacement, also when the last save never answered.
+    pub fn make_linear_key_name(&self) -> Result<String, CoreError> {
+        self.keep_word(
+            linear_key_in,
+            "INSERT OR IGNORE INTO settings
+             VALUES('linear.key', 'key.' || lower(hex(randomblob(8))))",
+        )
+    }
+
+    fn keep_word(
+        &self,
+        read: fn(&Connection) -> Result<Option<String>, CoreError>,
+        insert: &str,
+    ) -> Result<String, CoreError> {
+        if let Some(word) = self.read(read)? {
             return Ok(word);
         }
         self.without_history(|tx| {
-            tx.conn.execute(
-                "INSERT OR IGNORE INTO settings
-                 VALUES('safe.word', lower(hex(randomblob(16))))",
-                [],
-            )?;
-            word_in(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
+            tx.conn.execute(insert, [])?;
+            read(tx.conn)?.ok_or_else(|| CoreError::Internal(WRONG_WORD.into()))
         })
     }
 
