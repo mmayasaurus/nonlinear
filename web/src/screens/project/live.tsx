@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
+import type { NewProject as NewProjectOf } from '../../wire/NewProject.ts'
 import { ProjectBrain } from '../brain/live.tsx'
 import { useToday } from '../brain/today.ts'
 import { ProjectIssues } from '../issues/screen.tsx'
@@ -47,10 +49,12 @@ export function SettingsOfProject({ project }: ScreenProps) {
   )
 }
 
+let isAddingEach = false
+
 /** Over whatever screen was there. */
 export function NewProject({ close }: ScreenProps) {
   const store = useStore()
-  const { crew, teams } = useBasics()
+  const { crew, teams, projects } = useBasics()
   const off = useNotNow()
   const [asked] = useWords('team')
   const shown = useTeamShown()
@@ -81,5 +85,17 @@ export function NewProject({ close }: ScreenProps) {
   }
   // Not what the window has: that can be from before the answer.
   const isThere = async (id: number) => (await store.call({ window: 'basics' })).projects.some((one) => one.id === id)
-  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} />
+  const has = projects.filter((one) => one.team === team).map(({ name }) => name)
+  const onAddEach = async (all: readonly NewProjectOf[]) => {
+    // One list at a time, also if this small window was closed meanwhile and opened again.
+    if (isAddingEach) return
+    isAddingEach = true
+    try {
+      for (const project of all) await store.call({ owner: { add_project: project } })
+    } finally {
+      isAddingEach = false
+    }
+    toast({ text: all.length === 0 ? 'All of them are there.' : `${String(all.length)} ${all.length === 1 ? 'project was' : 'projects were'} added.` })
+  }
+  return <ProjectNew {...{ team, crew, off, useSend, useUnsaved, useDrafts }} isOpen onClose={close} isThere={isThere} has={has} onAddEach={onAddEach} />
 }

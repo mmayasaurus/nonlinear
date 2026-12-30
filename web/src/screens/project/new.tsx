@@ -5,6 +5,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf, type Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -16,6 +17,7 @@ import { notesOfThisWindow } from '../new/notes.ts'
 import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { LeadPick, markColors, MarkPick } from './pieces.tsx'
+import { asNew, projectsIn, type Listed } from './several.ts'
 
 export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts'> {
   /** The prefix of the team that gets it. */
@@ -25,6 +27,10 @@ export interface ProjectNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved
   onClose: () => void
   /** Asks the server itself whether it has a project of this number, and not only in the trash. */
   isThere?: (project: number) => Promise<boolean>
+  /** The names of the projects that the team has. */
+  has?: readonly string[]
+  /** Adds them one after the other, and stops at the first no. Without it no list can be pasted. */
+  onAddEach?: ((projects: readonly NewProject[]) => Promise<void>) | undefined
   off?: string | undefined
 }
 
@@ -47,7 +53,7 @@ export function ProjectNew(props: ProjectNewProps) {
   return props.isOpen ? <Making key={props.team} {...props} /> : null
 }
 
-function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
+function Making({ team, crew, onClose, isThere, has = [], onAddEach, off, useSend, useUnsaved, useDrafts }: ProjectNewProps) {
   const writing = useDrafts(aboutOf({ team }))
   const sending = useSend()
   const allOff = use(AllOff)
@@ -130,6 +136,23 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
         })
     }, { request, isRepeat })
   }
+  if (onAddEach !== undefined && name.includes('\n')) {
+    return (
+      <Several
+        listed={projectsIn(name)}
+        has={has}
+        off={off ?? allOff}
+        onAdd={(listed) => onAddEach(asNew(team, listed)).then(() => {
+          writing.putAway(NAME, name)
+          onClose()
+        })}
+        onLetGo={() => {
+          write(NAME, '')
+        }}
+        onClose={onClose}
+      />
+    )
+  }
   return (
     <Dialog
       title="Add a project"
@@ -152,10 +175,19 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
             event.preventDefault()
             make()
           }}
+          onPaste={(event) => {
+            const pasted = event.clipboardData.getData('text/plain').trim()
+            const { value, selectionStart, selectionEnd } = event.target as HTMLInputElement
+            // Into words that stay, a list goes as any other text does.
+            if (onAddEach === undefined || !/[\r\n]/.test(pasted) || selectionStart !== 0 || selectionEnd !== value.length) return
+            event.preventDefault()
+            write(NAME, pasted.replace(/\r\n?/g, '\n'))
+          }}
         >
           <Field
             label="Name"
             autoFocus
+            hint={onAddEach && 'Or paste a list: a name, below it what it is for, then an empty line.'}
             off={whileAway(off)}
             value={name}
             onChange={(text) => {
@@ -205,6 +237,68 @@ function Making({ team, crew, onClose, isThere, off, useSend, useUnsaved, useDra
         </div>
         <Refused what={found?.what ?? 'Not added.'} isKept>{found?.why ?? sending.refused}</Refused>
       </div>
+    </Dialog>
+  )
+}
+
+interface SeveralProps {
+  listed: readonly Listed[]
+  has: readonly string[]
+  off: string | undefined
+  onAdd: (listed: readonly Listed[]) => Promise<void>
+  onLetGo: () => void
+  onClose: () => void
+}
+
+/** What was pasted, whole, before anything is made. What the team has already is never added again,
+    so whoever was stopped in the middle goes on with the rest. */
+function Several({ listed, has, off, onAdd, onLetGo, onClose }: SeveralProps) {
+  const [isAdding, setAdding] = useState(false)
+  const [refused, setRefused] = useState<string>()
+  const left = listed.filter(({ name }) => !has.includes(name))
+  const many = (count: number) => (count === 1 ? '1 project' : `${String(count)} projects`)
+  return (
+    <Dialog
+      title={`Add ${many(listed.length)}`}
+      isOpen
+      onClose={onClose}
+      width={560}
+      note={left.length < listed.length ? `${String(listed.length - left.length)} of ${String(listed.length)} are there.` : 'Nothing is added until you press the button.'}
+      actions={
+        <>
+          <Button onPress={onLetGo} isDisabled={isAdding}>Write one instead</Button>
+          <Button
+            look="primary"
+            isPending={isAdding}
+            off={off}
+            onPress={() => {
+              if (off !== undefined || isAdding) return
+              setAdding(true)
+              setRefused(undefined)
+              onAdd(left)
+                .catch((why: unknown) => {
+                  setRefused(why instanceof Error ? why.message : String(why))
+                })
+                .finally(() => {
+                  setAdding(false)
+                })
+            }}
+          >
+            {left.length === 0 ? 'Done' : `Add ${many(left.length)}`}
+          </Button>
+        </>
+      }
+    >
+      <ul className="project-several">
+        {listed.map(({ name, goal }) => (
+          <li key={name}>
+            <strong><Words>{name}</Words></strong>
+            {has.includes(name) && <span className="project-several-there">Is there</span>}
+            {goal !== '' && <p><Words>{goal}</Words></p>}
+          </li>
+        ))}
+      </ul>
+      <Refused what="Not all were added." isKept>{refused}</Refused>
     </Dialog>
   )
 }
