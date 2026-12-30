@@ -37,6 +37,8 @@ struct Now {
     /// Every open line of these kinds, the oldest first.
     open: Vec<MacNotice>,
     waiting: u32,
+    /// The owner is still answering the first questions.
+    is_setting_up: bool,
     /// The last line that was told, also before this run.
     told: i64,
     pending: BTreeSet<i64>,
@@ -139,12 +141,14 @@ fn look(store: &Store) -> Result<Option<Now>, CoreError> {
         }
     }
     let waiting = store.numbers()?.waiting;
+    let is_setting_up = store.is_being_set_up()?;
     let (told, pending) = store.told_on_the_mac()?;
     // Asked last: then nothing of the above was left out because of it.
     Ok((!store.is_going_back()).then_some(Now {
         kinds,
         open,
         waiting,
+        is_setting_up,
         told,
         pending,
     }))
@@ -184,7 +188,10 @@ impl Told {
             // Whoever wants to hear of another kind from now on means what comes, and not all
             // that is there already.
             let is_new_kind = |kinds: &BTreeSet<InboxKind>| !kinds.contains(&one.kind);
-            if before.as_ref().is_some_and(is_new_kind) {
+            // While the owner is setting Nonlinear up, all that can come is about Nonlinear itself,
+            // such as that there is no second backup folder yet. The next question there asks for
+            // one, and it waits under "Waiting on you" in any case.
+            if now.is_setting_up || before.as_ref().is_some_and(is_new_kind) {
                 self.last = self.last.max(one.line);
                 continue;
             }

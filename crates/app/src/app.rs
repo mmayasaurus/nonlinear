@@ -450,9 +450,6 @@ impl Nonlinear {
                     format!("{why}\n\n{what_now}"),
                 );
             }
-            if is_new {
-                me.offer_the_link(false);
-            }
         });
     }
 
@@ -1328,7 +1325,7 @@ impl Nonlinear {
             }
             Entry::LinkToNon => {
                 let me = Arc::clone(self);
-                thread::spawn(move || me.offer_the_link(true));
+                thread::spawn(move || me.offer_the_link());
             }
         }
     }
@@ -1477,24 +1474,22 @@ impl Nonlinear {
 
     // ---- The link to `non` ----
 
-    /// Offers to put a link to `non` where agents find it. By itself only at the first start,
-    /// and only if there is something to do.
-    fn offer_the_link(self: &Arc<Self>, asked_for: bool) {
+    /// Offers to put a link to `non` where agents find it. Only from the menu: at the first start
+    /// the page asks, together with the first agent.
+    fn offer_the_link(self: &Arc<Self>) {
         let told = match (self.is_everyday(), env::home_dir(), link::program()) {
             (true, Some(user), Some(non)) => match link::look(&user, &non) {
-                Link::There if asked_for => Some(format!(
+                Link::There => Some(format!(
                     "The link at {} is there, and it leads to this Nonlinear. There is nothing to \
                      do.",
                     link::SHOWN
                 )),
-                Link::There => None,
-                Link::Taken if !asked_for => None,
                 _ => {
                     let made = self.ask(link::question()) == Some(Answer::First);
                     made.then(|| link::make(&user, &non).err()).flatten()
                 }
             },
-            (false, ..) if asked_for => Some(
+            (false, ..) => Some(
                 "This is a copy for tests. Only the Nonlinear that you use every day puts a link \
                  for your agents there."
                     .into(),

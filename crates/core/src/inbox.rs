@@ -746,6 +746,22 @@ impl Store {
         })
     }
 
+    /// Whether the owner is still at the first questions of Nonlinear. The page keeps under this key
+    /// how far they have come, and `web/src/screens/welcome/how-far.ts` reads it in the same way:
+    /// who has a team and never began the questions is from before there were any.
+    pub fn is_being_set_up(&self) -> Result<bool, CoreError> {
+        self.read(|conn| {
+            let step = crate::prefs::pref(conn, "welcome.step")?;
+            match step.as_ref().and_then(|step| step.as_str()) {
+                None | Some("") => {
+                    let sql = "SELECT NOT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)";
+                    Ok(conn.query_row(sql, [], |r| r.get(0))?)
+                }
+                Some(step) => Ok(step != "over"),
+            }
+        })
+    }
+
     /// What is worth a notice on the Mac and came after the line with this number, the
     /// oldest first: of the kinds that the owner wants one for, unread, and still so.
     pub fn worth_a_notice(&self, after: i64, limit: u32) -> Result<Vec<WorthNotice>, CoreError> {
