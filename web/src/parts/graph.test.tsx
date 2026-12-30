@@ -87,7 +87,7 @@ test('the graph lets go of the pointed day on pointercancel too', () => {
   expect(sliderOf().props.onPointerCancel).toBeTypeOf('function')
 })
 
-test('a second touch tap on the graph does nothing, while single taps, VoiceOver and Enter still open issues', () => {
+test('the second half of a double tap or click on the graph does nothing, while single taps, VoiceOver and Enter still open issues', () => {
   const onPick = vi.fn()
   const slider = sliderOf({ onPick })
   const box = { left: 0, top: 0, width: 100, height: 160 } as DOMRect
@@ -116,10 +116,14 @@ test('a second touch tap on the graph does nothing, while single taps, VoiceOver
   expect(onPick).toHaveBeenCalledTimes(3)
   expect(preventDefault).toHaveBeenCalledOnce()
 
-  // Mouse double click (detail > 1) still does nothing even without touch state.
-  second = false
+  // The second half of a double click with the mouse does nothing either.
   click(2)
   expect(onPick).toHaveBeenCalledTimes(3)
+
+  // A quick click that the browser counts as a second one, but that began on something else, opens.
+  second = false
+  click(2)
+  expect(onPick).toHaveBeenCalledTimes(4)
 
   // While off, neither pointer nor VoiceOver opens anything.
   const offPick = vi.fn()
