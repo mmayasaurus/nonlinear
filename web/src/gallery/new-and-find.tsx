@@ -140,7 +140,7 @@ interface Tried {
   /** And then it says no. */
   refuse?: boolean
   /** Where the keyboard is, for the shortcuts. */
-  where?: 'page' | 'list' | 'issue' | 'moving'
+  where?: 'page' | 'list' | 'issue'
   /** Search has no answer yet for what is typed from now on. */
   late?: boolean
   /** Search finds so many. */

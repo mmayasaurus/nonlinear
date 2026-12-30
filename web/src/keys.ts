@@ -2,19 +2,18 @@
 // keys in the command menu all come from here, so they can't say different things.
 
 /** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue' | 'triage' | 'chat'
+type Area = 'anywhere' | 'go' | 'list' | 'issue' | 'triage' | 'chat'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
-    `moving`: a card is picked up. `issue`: the page of an issue. `triage`: in Triage, while an
-    issue is open there. `chat`: the page of the chats. `dialog`: a dialog, a menu or anything else
-    is open over the page. `page`: anywhere else. */
-export type Where = 'page' | 'list' | 'moving' | 'issue' | 'triage' | 'chat' | 'dialog'
+    `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
+    page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
+    anywhere else. */
+export type Where = 'page' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
   page: ['anywhere'],
   list: ['anywhere', 'list', 'issue'],
-  moving: ['moving'],
   issue: ['anywhere', 'issue'],
   triage: ['anywhere', 'triage'],
   chat: ['anywhere', 'chat'],
@@ -24,8 +23,6 @@ export const areas: Record<Where, readonly Area[]> = {
 interface Binding<Id extends string> {
   id: Id
   area: Area
-  /** It counts there too. */
-  also?: Area
   /** Each does the same: `C`, `⌘K`, `↑`, `Enter`, `Space`, `Esc`. */
   keys: readonly string[]
   /** It counts while somebody types, too. */
@@ -60,7 +57,7 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
-      { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
+      { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
   },
   {
@@ -94,18 +91,20 @@ const all = [
         ],
       },
       { words: 'Open it', does: [{ id: 'open', area: 'list', keys: ['Enter'] }] },
+      { words: 'Look at it, without opening it', does: [{ id: 'look', area: 'list', keys: ['Space'] }] },
       { words: 'Select it', does: [{ id: 'select', area: 'list', keys: ['X'] }] },
       { words: 'Select all', does: [{ id: 'select-all', area: 'list', keys: ['⌘A'] }] },
-      { words: 'Pick a card up, and put it down', does: [{ id: 'pick-up', area: 'list', also: 'moving', keys: ['Space'] }] },
+      // A card moves for as long as ⌥ is held, and stays where it is when that is let go.
       {
-        words: 'Move the card you picked up',
+        words: 'Move a card',
         does: [
-          { id: 'move-left', area: 'moving', keys: ['←'], held: true },
-          { id: 'move-up', area: 'moving', keys: ['↑'], held: true },
-          { id: 'move-down', area: 'moving', keys: ['↓'], held: true },
-          { id: 'move-right', area: 'moving', keys: ['→'], held: true },
+          { id: 'move-left', area: 'list', keys: ['⌥←'], held: true },
+          { id: 'move-up', area: 'list', keys: ['⌥↑'], held: true },
+          { id: 'move-down', area: 'list', keys: ['⌥↓'], held: true },
+          { id: 'move-right', area: 'list', keys: ['⌥→'], held: true },
         ],
       },
+      { words: 'Search in this view', does: [{ id: 'search-here', area: 'list', keys: ['⌘F'], typing: true }] },
     ],
   },
   {
@@ -149,7 +148,7 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
   '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘F', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.', '⌘?',
+  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.', '⌘?',
 ]
 
 /** How long G waits for its letter, in milliseconds. */
@@ -231,17 +230,17 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
     if (isLetter || press.key === 'Escape') return { took: true }
   }
   const found = bindings.find(
-    ({ area, also, keys }) => (counts.includes(area) || (also && counts.includes(also))) && keys.includes(key),
+    ({ area, keys }) => counts.includes(area) && keys.includes(key),
   )
   if (!found || (isTyping && !found.typing) || (press.repeat && !found.held)) return {}
   return { does: found.id }
 }
 
-/** Whether it is the key for this, for a dialog with keys of its own: "Create issue" in
-    `NewIssue`. */
+/** Whether it is the key for this, for a part that hears it by itself: "Create issue" in
+    `NewIssue`, or a card that is moved. Held down it is so only for what goes on then. */
 export function isKeyFor(id: Does, press: KeyPress): boolean {
   const key = written(press)
-  return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
+  return bindings.some((one) => one.id === id && one.keys.includes(key) && (!press.repeat || one.held === true))
 }
 
 /** `⌘K` as two caps, and `⇧⌘Enter` as three. */
@@ -250,12 +249,14 @@ const apart = (key: string) => {
   return [...(held.match(/./gu) ?? []), cap]
 }
 
-/** The caps at the end of a line of the list: first one way to do it, then the other. */
+/** The caps at the end of a line of the list: first one way to do it, then the other. What is
+    held for all of them stands there once: `⌥ ← ↑ ↓ →`. */
 export function capsOfLine({ does }: Line<Does>): string[] {
   const most = Math.max(...does.map(({ keys }) => keys.length))
-  return Array.from({ length: most }, (_, i) => does.flatMap(({ keys }) => keys.slice(i, i + 1)))
-    .flat()
-    .flatMap(apart)
+  const caps = Array.from({ length: most }, (_, i) => does.flatMap(({ keys }) => keys.slice(i, i + 1))).flat().map(apart)
+  const [held] = caps[0] ?? []
+  const isShared = caps.length > 1 && caps.every((some) => some.length === 2 && some[0] === held)
+  return isShared && held !== undefined ? [held, ...caps.flatMap(([, cap = '']) => cap)] : caps.flat()
 }
 
 /** The caps for one thing to do, for the command menu and beside a button: `G` `W`. */

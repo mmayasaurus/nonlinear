@@ -24,7 +24,7 @@ test('each key does what the list says, in the place that it belongs to', () => 
   expect(does('⌘z', at('page'))).toBe('undo')
   expect(does('⇧?', at('page'))).toBe('shortcuts')
   expect(does('Escape', at('page'))).toBe('back')
-  for (const [key, what] of [['ArrowUp', 'up'], ['k', 'up'], ['ArrowDown', 'down'], ['j', 'down'], ['Enter', 'open'], ['x', 'select'], ['⌘a', 'select-all'], [' ', 'pick-up']] as const) {
+  for (const [key, what] of [['ArrowUp', 'up'], ['k', 'up'], ['ArrowDown', 'down'], ['j', 'down'], ['Enter', 'open'], ['x', 'select'], ['⌘a', 'select-all'], [' ', 'look'], ['⌥ArrowLeft', 'move-left'], ['⌥ArrowUp', 'move-up']] as const) {
     expect(does(key, at('list')), key).toBe(what)
     expect(does(key, at('page')), key).toBeUndefined()
     expect(does(key, at('issue')), key).toBeUndefined()
@@ -39,7 +39,7 @@ test('each key does what the list says, in the place that it belongs to', () => 
 test('in Triage the four keys are answers, and nowhere else', () => {
   for (const [key, what] of [['1', 'take'], ['2', 'decline'], ['3', 'duplicate'], ['h', 'put-away']] as const) {
     expect(does(key, at('triage')), key).toBe(what)
-    for (const where of ['page', 'list', 'issue', 'moving'] as const) expect(does(key, at(where)), `${where} ${key}`).toBeUndefined()
+    for (const where of ['page', 'list', 'issue'] as const) expect(does(key, at(where)), `${where} ${key}`).toBeUndefined()
     // Held down it answers once, and in a field it is a letter.
     expect(readKey({ ...press(key), repeat: true }, at('triage')), key).toEqual({})
     expect(readKey(press(key), at('triage', { isTyping: true })), key).toEqual({})
@@ -48,15 +48,6 @@ test('in Triage the four keys are answers, and nowhere else', () => {
   expect(does('⇧1', at('triage'))).toBe('take')
   // What an issue has on its own page isn't changed from here.
   for (const key of ['s', 'p', 'l', 'a', 'x']) expect(does(key, at('triage')), key).toBeUndefined()
-})
-
-test('while a card is picked up, the arrows move it and no letter changes anything', () => {
-  expect(does('ArrowLeft', at('moving'))).toBe('move-left')
-  expect(does('ArrowUp', at('moving'))).toBe('move-up')
-  expect(does('ArrowDown', at('moving'))).toBe('move-down')
-  expect(does('ArrowRight', at('moving'))).toBe('move-right')
-  expect(does(' ', at('moving'))).toBe('pick-up')
-  for (const key of ['c', 's', 'x', 'j', 'g', '/', '⌘k', 'Enter']) expect(readKey(press(key), at('moving')), key).toEqual({})
 })
 
 test('behind an open dialog or menu no key does anything', () => {
@@ -126,9 +117,8 @@ test('Caps Lock changes nothing, and Shift, Option and Control make it another k
 test('a key that is held down goes on only where that is wanted', () => {
   const held = (key: string, where: Situation['where'] = 'list') => readKey({ ...press(key), repeat: true }, at(where))
   for (const key of ['ArrowDown', 'j', 'k']) expect(held(key).does, key).toBeDefined()
-  expect(held('ArrowLeft', 'moving').does).toBe('move-left')
+  expect(held('⌥ArrowLeft').does).toBe('move-left')
   for (const key of ['x', 'c', 's', ' ', '⌘z', '⌘k', 'Enter']) expect(held(key), key).toEqual({})
-  expect(held(' ', 'moving')).toEqual({})
 })
 
 test('a keyboard that writes other letters counts by the place of its keys', () => {
@@ -160,7 +150,7 @@ test('after G only a letter, a sign or Esc is used up, and every other key does 
   expect(after('ArrowDown')).toEqual({ does: 'down' })
   expect(after('Enter')).toEqual({ does: 'open' })
   for (const key of ['F5', 'PageDown', 'Backspace', '⌃F2', '⌃a', '⌥s']) expect(after(key), key).toEqual({})
-  expect(after(' ')).toEqual({ does: 'pick-up' })
+  expect(after(' ')).toEqual({ does: 'look' })
 })
 
 const lines = keyGroups.flatMap(({ lines: some }) => some)
@@ -168,7 +158,7 @@ const bindings = lines.flatMap(({ does: some }) => some)
 
 test('no key is used twice where both would count', () => {
   for (const [where, some] of Object.entries(areas)) {
-    const used = bindings.filter(({ area, also }) => some.includes(area) || (also && some.includes(also))).flatMap(({ keys }) => keys)
+    const used = bindings.filter(({ area }) => some.includes(area)).flatMap(({ keys }) => keys)
     expect(used.length === 0, where).toBe(where === 'dialog')
     expect(used.filter((key, i) => used.indexOf(key) !== i), where).toEqual([])
   }
@@ -182,11 +172,11 @@ test('none is one that the Mac, the app’s menu or the web view needs', () => {
   for (const { keys } of bindings) for (const key of keys) expect(taken).not.toContain(key)
   // Without ⌘ these would take something away from whoever goes through the page by keyboard.
   for (const key of ['Tab', 'Backspace', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', '⇧Tab']) {
-    for (const where of ['page', 'list', 'issue', 'moving'] as const) expect(readKey(press(key), at(where)), key).toEqual({})
+    for (const where of ['page', 'list', 'issue'] as const) expect(readKey(press(key), at(where)), key).toEqual({})
   }
   for (const key of taken) {
     const said = key.replace(/.$/u, (last) => last.toLowerCase())
-    for (const where of ['page', 'list', 'issue', 'moving'] as const) expect(readKey(press(said), at(where)), key).toEqual({})
+    for (const where of ['page', 'list', 'issue'] as const) expect(readKey(press(said), at(where)), key).toEqual({})
   }
 })
 
@@ -198,7 +188,7 @@ test('every line of the list says something, once, and each of its keys works', 
   const names: Record<string, string> = { '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', Space: ' ', Esc: 'Escape' }
   for (const { id, area, keys } of bindings) {
     for (const key of keys) {
-      const [, sign = '', cap = ''] = /^(⇧?⌘?)(.+)$/u.exec(key) ?? []
+      const [, sign = '', cap = ''] = /^(⌥?⇧?⌘?)(.+)$/u.exec(key) ?? []
       const said = sign + (names[cap] ?? (cap.length === 1 ? cap.toLowerCase() : cap))
       const where = area === 'anywhere' || area === 'go' ? 'page' : area
       const begun = area === 'go' ? 900 : undefined
@@ -210,7 +200,7 @@ test('every line of the list says something, once, and each of its keys works', 
 test('the caps on the screen are those that the drawings have', () => {
   const shown = (words: string) => lines.filter((line) => line.words === words).map(capsOfLine)
   expect(shown('Up and down')).toEqual([['↑', '↓', 'K', 'J']])
-  expect(shown('Move the card you picked up')).toEqual([['←', '↑', '↓', '→']])
+  expect(shown('Move a card')).toEqual([['⌥', '←', '↑', '↓', '→']])
   expect(shown('Send, or create')).toEqual([['⌘', 'Enter']])
   expect(capsFor('waiting')).toEqual(['G', 'W'])
   expect(capsFor('undo')).toEqual(['⌘', 'Z'])
@@ -220,7 +210,7 @@ test('the caps on the screen are those that the drawings have', () => {
 
 test('a chat fills the page also while somebody writes in it, and nowhere else', () => {
   expect(does('⇧⌘Enter', at('chat', { isTyping: true }))).toBe('fill-page')
-  for (const where of ['page', 'list', 'issue', 'moving', 'dialog'] as const) expect(does('⇧⌘Enter', at(where)), where).toBeUndefined()
+  for (const where of ['page', 'list', 'issue', 'dialog'] as const) expect(does('⇧⌘Enter', at(where)), where).toBeUndefined()
   expect(does('⌘Enter', at('chat'))).toBeUndefined()
 })
 

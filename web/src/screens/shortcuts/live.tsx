@@ -9,8 +9,8 @@ const lists = ['/team/:team/issues', '/project/:project/:page?', '/mine'] as con
 const cards = ['/team/:team/issues', '/project/:project/:page?'] as const
 const issues = [...lists, '/issue/:issue'] as const
 const needs: Partial<Record<Does, readonly string[]>> = {
-  up: lists, down: lists, open: lists, select: cards, 'select-all': cards,
-  'pick-up': cards, 'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
+  up: lists, down: lists, open: lists, look: lists, select: cards, 'select-all': cards, 'search-here': cards,
+  'move-left': cards, 'move-up': cards, 'move-down': cards, 'move-right': cards,
   status: issues, priority: issues, label: issues, owner: issues,
   send: ['/issue/:issue', '/new'],
 }

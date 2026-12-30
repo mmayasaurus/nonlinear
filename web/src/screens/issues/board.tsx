@@ -4,12 +4,13 @@ import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
 import { Virtualizer } from 'react-aria-components/Virtualizer'
+import { onlyHeld } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { ListLayout } from '../../parts/list-layout.ts'
 import type { Place } from '../../store/store.ts'
 import { claimIn, statusNumber } from '../../store/ops.ts'
 import type { Group } from './arrange.ts'
-import { pickUp, putDown, statusIn, step, type Carried, type Way } from './carry.ts'
+import { pickUp, putDown, statusIn, step, wayOf, type Carried, type Way } from './carry.ts'
 import { useAsked } from './claim-question.tsx'
 import { toStatus } from './edits.ts'
 import { finishes } from './flags.ts'
@@ -294,7 +295,7 @@ function Cards({ group, props: { known, today, chosen }, lit, list, carrying, na
               <>
                 <CardInside row={row} isChosen={isSelected} />
                 {/* For VoiceOver, which has no pointer: React Aria's own way to drag. With the
-                    keys it is Space on the card itself, so Tab passes by. */}
+                    keys it is ⌥ and an arrow on the card itself, so Tab passes by. */}
                 {carrying.isOn && <Pressed slot="drag" className="unseen" excludeFromTabOrder>Move {row.id}</Pressed>}
               </>
             )}
@@ -311,7 +312,6 @@ const CARD = 'application/x-nonlinear-issue'
 const SETTLED = 150
 /** For so many pictures a carried card is followed after each step. */
 const FOLLOWED = 12
-const ways: Record<string, Way> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }
 
 interface CarryingProps {
   hand: Hand | undefined
@@ -321,9 +321,11 @@ interface CarryingProps {
 
 type Carrying = ReturnType<typeof useCarrying>
 
-/** Moving cards by hand. With the pointer it is React Aria's dragging. With the keys Space picks
-    a card up, the arrows move it, and Space puts it down: see `moving` in web/src/keys.ts. Nothing
-    is changed before it is put down, and it is asked first if that ends a claim. */
+/** Moving cards by hand. With the pointer it is React Aria's dragging. With the keys it is ⌥ and
+    an arrow, see `move-left` in web/src/keys.ts: the card goes along for as long as ⌥ is held, and
+    is put down when that is let go. So a way over three columns is one change and not three, and
+    whoever passes a column on the way isn't asked about it. Nothing is changed before the card is
+    put down, and it is asked first if that ends a claim. */
 function useCarrying({ hand, props, focusOn }: CarryingProps) {
   const { known, chosen, off } = props
   const change = useAsked()
@@ -378,11 +380,23 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     } })
   }
 
-  const move = (next: Carried) => {
-    if (!hand || next === carried) return
+  /** One step from where the card is. `isFirst`: nobody held it before. */
+  const move = (from: Carried, way: Way, isFirst: boolean) => {
+    if (!hand) return
+    const next = step(hand.groups, from, way, known, hand.isByHand)
+    if (next === from) {
+      if (isFirst) setSaid(`${from.row.id} can’t go there.`)
+      return
+    }
     hand.onCarry(next)
     const count = hand.groups.find(({ id }) => id === next.to)?.rows.filter(({ id }) => id !== next.row.id).length ?? 0
-    setSaid(`${nameOf(next.to)}, ${String(next.at + 1)} of ${String(count + 1)}`)
+    const place = `${nameOf(next.to)}, ${String(next.at + 1)} of ${String(count + 1)}`
+    setSaid(isFirst ? `${place}. Let go of Option to leave ${next.row.id} there, or press Esc to put it back.` : place)
+  }
+  const letGo = () => {
+    if (!carried) return
+    setSaid(`${carried.row.id} is put down in ${nameOf(carried.to)}.`)
+    put(carried)
   }
   const leave = () => {
     if (!carried) return
@@ -393,30 +407,37 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
   // While a card is held, all keys are for it. Its line can be on its way to another column
   // then, and nothing has the focus for a moment. So the window is what listens.
   const onHeld = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (!carried || !hand || event.metaKey || event.ctrlKey || event.key === 'Shift' || event.key === 'Alt') return
+    if (!carried || event.metaKey || event.ctrlKey || onlyHeld.has(event.key)) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    const way = ways[event.key]
-    if (way) move(step(hand.groups, carried, way, known, hand.isByHand))
-    else if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
-      setSaid(`${carried.row.id} is put down in ${nameOf(carried.to)}.`)
-      put(carried)
-    } else if (event.key === 'Escape' || event.key === 'Tab') leave()
+    const way = wayOf(event)
+    if (way) move(carried, way, false)
+    else if (event.key === 'Escape') leave()
+    // ⌥ was let go, and nobody heard it: the window can have been behind another one.
+    else if (!event.altKey) letGo()
   })
-  const onPress = useEffectEvent(leave)
+  const onLetGo = useEffectEvent(letGo)
   useEffect(() => {
     if (!isByKeys) return
     const key = (event: globalThis.KeyboardEvent) => {
       onHeld(event)
     }
-    const press = () => {
-      onPress()
+    const up = ({ altKey }: globalThis.KeyboardEvent) => {
+      if (!altKey) onLetGo()
+    }
+    // Whoever goes elsewhere leaves the card where they see it.
+    const elsewhere = () => {
+      onLetGo()
     }
     window.addEventListener('keydown', key, true)
-    window.addEventListener('pointerdown', press, true)
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('pointerdown', elsewhere, true)
+    window.addEventListener('blur', elsewhere)
     return () => {
       window.removeEventListener('keydown', key, true)
-      window.removeEventListener('pointerdown', press, true)
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('pointerdown', elsewhere, true)
+      window.removeEventListener('blur', elsewhere)
     }
   }, [isByKeys])
   // The card has the focus wherever it goes, and stays in sight.
@@ -460,16 +481,14 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
     drop,
     /** Says whether it was for this. */
     onKeyDown: (event: KeyboardEvent): boolean => {
-      const { key, target, metaKey, ctrlKey, altKey, shiftKey } = event
-      if (!isOn || key !== ' ' || metaKey || ctrlKey || altKey || shiftKey) return false
+      const { target } = event
+      const way = isOn ? wayOf(event) : undefined
       const id = target instanceof HTMLElement ? target.dataset['issue'] : undefined
-      const card = id === undefined ? null : pickUp(hand.groups, id, 'keys')
-      if (!card) return false
+      const card = way && id !== undefined ? pickUp(hand?.groups ?? [], id, 'keys') : null
+      if (!way || !card) return false
       event.preventDefault()
       event.stopPropagation()
-      hand.onCarry(card)
-      const count = hand.groups.find((one) => one.id === card.to)?.rows.length ?? 0
-      setSaid(`${card.row.id} is picked up. ${nameOf(card.to)}, ${String(card.at + 1)} of ${String(count)}. The arrow keys move it, Space puts it down, and Esc leaves it where it was.`)
+      move(card, way, true)
       return true
     },
     /** What React Aria's dragging needs for a column. */

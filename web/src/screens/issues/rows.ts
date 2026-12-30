@@ -4,6 +4,7 @@ import { letterOf } from '../../keys.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
+import { wayOf } from './carry.ts'
 import type { RowsLook } from './row.tsx'
 
 /** What the menu that a key opens changes. */
@@ -23,6 +24,8 @@ export interface RowsProps extends RowsLook {
   /** S, P, L or A was pressed on a row, or H where issues can be put away. It has the focus, so the menu hangs on the `line` of
       `useLines`. */
   onChange?: ((what: RowKey, row: IssueRow) => void) | undefined
+  /** The keys of the look at an issue, from `useLooking`. It says whether one was for that. */
+  onLookKey?: ((event: KeyboardEvent<HTMLElement>) => boolean) | undefined
 }
 
 const rowOf = (target: EventTarget) =>
@@ -35,7 +38,7 @@ const isOnIt = (row: HTMLElement | null, target: EventTarget) =>
 
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
-export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, off }: RowsProps, isBoard = false) {
+export function useRows({ groups, chosen, onChoose, onOpen, onChange, onLookKey, snoozing, off }: RowsProps, isBoard = false) {
   /** What Shift and the arrow keys have chosen so far, from where to where. It goes on only
       from there. */
   const span = useRef<{ from: string; to: string } | null>(null)
@@ -105,8 +108,16 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, 
         if (isChoosing(event)) event.stopPropagation()
       },
       /** Before React Aria. */
-      onKeyDownCapture: (event: KeyboardEvent) => {
+      onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
+        // By itself a list of React Aria chooses a line with Space.
+        if (onLookKey?.(event)) return
         const at = rowOf(event.target)
+        // It moves a card. Where none can be moved it does nothing, and doesn't go along the lines.
+        if (at === event.target && wayOf(event)) {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
         // React Aria sends an arrow key once more, to what is around the row.
         if (isOnIt(at, event.target)) {
           const now = byArrow(event)
