@@ -11,7 +11,7 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 ## How work fits together
 
-- A **team** holds projects and issues that belong together and gives every issue a short code like `TST-1`.
+- A **team** holds projects and issues that belong together and gives every issue a short code like `APP-1`.
 - An **issue** is a note about one piece of work, with a status (such as **To do** or **In progress**) and a **Done means** checklist of what has to work when it finishes.
 - An **agent** is an AI program (such as Claude or Codex) that takes a `word:claim` on one issue at a time, works on it, and records what it tried and proved.
 
