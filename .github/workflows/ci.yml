@@ -36,9 +36,9 @@ jobs:
       no_linux: ${{ steps.changes.outputs.no_linux }}
       no_rust: ${{ steps.changes.outputs.no_rust }}
       no_browser: ${{ steps.changes.outputs.no_browser }}
-      no_mac: ${{ steps.changes.outputs.no_mac }}
+      no_mac_rust: ${{ steps.changes.outputs.no_mac_rust }}
       no_app: ${{ steps.changes.outputs.no_app }}
-      no_page: ${{ steps.changes.outputs.no_page }}
+      no_windows: ${{ steps.changes.outputs.no_windows }}
       no_texts: ${{ steps.changes.outputs.no_texts }}
       all_macs: ${{ steps.changes.outputs.all_macs }}
     steps:
@@ -60,10 +60,11 @@ jobs:
               git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" -- > "$RUNNER_TEMP/changed"
               scripts/what-changed.sh < "$RUNNER_TEMP/changed"
               ;;
-            push) leave_out mac app page texts ;;
+            push) leave_out mac_rust app windows texts ;;
             *)
-              # Linux has had main at the push, and `checks` and `e2e` have all of `mac` and `texts`.
-              leave_out linux rust browser mac texts
+              # The full round has the Rust tests in `checks` and the long texts in `e2e`.
+              # Only the real windows still need `mac`.
+              leave_out linux rust browser mac_rust texts
               # The last commit that had a green round. After a red or a stopped one the next has it all again.
               tested=
               if [ "$GITHUB_EVENT_NAME" = schedule ]; then
@@ -72,7 +73,7 @@ jobs:
               if [ "$tested" != "$GITHUB_SHA" ]; then
                 echo 'all_macs=true'
               else
-                leave_out app page
+                leave_out app windows
               fi
               ;;
           esac | tee -a "$GITHUB_OUTPUT"
@@ -283,44 +284,116 @@ jobs:
 
   mac:
     needs: guards
-    if: needs.guards.outputs.no_mac != 'true'
+    if: needs.guards.outputs.no_mac_rust != 'true' || needs.guards.outputs.no_windows != 'true'
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      MAC_RUST: ${{ needs.guards.outputs.no_mac_rust != 'true' }}
+      WINDOWS: ${{ needs.guards.outputs.no_windows != 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: env.WINDOWS == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+          package-manager-cache: false
       - run: rustup toolchain install
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --package nonlinear-app --locked
-      # Only what goes by the Mac: its files, its folders that are watched, its programs, its sandbox.
-      # What is the same on every computer runs on Linux, and all of it in `checks`.
-      - run: |
-          cargo test --package nonlinear-core --locked --lib -- backup_keep before_start
-          cargo test --package nonlinear-core --locked \
-            --test before_start \
-            --test files \
-            --test home \
-            --test store
-          cargo test --package nonlinear-server --locked --lib \
-            --test calls_nobody \
-            --test copies \
-            --test safe \
-            --test watch \
-            --test window
-          cargo test --package non --locked --lib \
-            --test attaching \
-            --test everyday \
-            --test mcp \
-            --test run
-          cargo test --package nonlinear-proof --locked --test calls_nobody --test claims_race
-      - if: ${{ !cancelled() }}
+      - if: env.WINDOWS == 'true'
+        run: npm ci && npm run build
+        working-directory: web
+      # Stage a minimal Licenses page so `a_page_has_no_entrance_to_the_app` exercises the real
+      # Licenses window (without `<details>`, so `whole.rs` still rejects it for a release app).
+      - if: env.WINDOWS == 'true'
+        run: |
+          cat > crates/app/pages/licenses.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <title>Licenses</title>
+              <link rel="stylesheet" href="page.css" />
+            </head>
+            <body>
+              <main><h1>What is inside</h1></main>
+            </body>
+          </html>
+          HTML
+      # Tauri watches this folder. If it is missing, Cargo builds the app again on every call.
+      - run: mkdir crates/app/capabilities
+      # Keep the packages, features and targets together. Even leaving out --lib can build
+      # Tauri again. The runner picks which of those programs to start.
+      - name: Build the tests
+        id: build
+        run: |
+          packages=(--locked --package nonlinear-app)
+          targets=()
+          if [ "$MAC_RUST" = true ]; then
+            packages+=(--package nonlinear-core --package nonlinear-server --package non --package nonlinear-proof)
+            targets+=(--bin nonlinear-app --test rules --test whole --lib
+              --test before_start --test files --test home --test store
+              --test calls_nobody --test copies --test safe --test watch --test window
+              --test attaching --test everyday --test mcp --test run --test claims_race)
+          fi
+          if [ "$WINDOWS" = true ]; then
+            packages+=(--features "nonlinear-app/trial,nonlinear-app/pages")
+            targets+=(--test tries)
+          fi
+          echo "MAC_TESTS=${packages[*]} ${targets[*]}" >> "$GITHUB_ENV"
+          cargo test "${packages[@]}" "${targets[@]}" --no-run
+      # Only what goes by the Mac. What is the same on every computer runs on Linux.
+      - if: env.MAC_RUST == 'true'
+        run: |
+          read -ra tests <<< "$MAC_TESTS"
+          cargo test "${tests[@]}" --config 'target."cfg(unix)".runner = "scripts/mac-test.sh rust"'
+      - if: ${{ !cancelled() && env.MAC_RUST == 'true' }}
         run: cat target/tmp/proof-times.txt || echo "No proof has run."
+
+      # Whether this Mac opens a window at all isn't up to the code. If it doesn't, that is a
+      # warning, and the tries don't run. Once one has opened, a try that fails is a failure.
+      - id: window
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.WINDOWS == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          NONLINEAR_TRY_SECONDS: 60
+        run: |
+          read -ra tests <<< "$MAC_TESTS"
+          cargo test "${tests[@]}" --config 'target."cfg(unix)".runner = "scripts/mac-test.sh windows"' -- --exact a_window_opens_here
+      - if: ${{ !cancelled() && steps.window.outcome == 'failure' }}
+        run: echo "::warning::The app opened no window on this Mac, so the tries about the page didn't run. The step before says why."
+      - if: ${{ !cancelled() && steps.window.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          read -ra tests <<< "$MAC_TESTS"
+          cargo test "${tests[@]}" --config 'target."cfg(unix)".runner = "scripts/mac-test.sh windows"' -- --test-threads=1 --exact \
+            a_list_that_comes_late_reaches_the_window_that_is_there \
+            a_page_can_call_nothing_of_the_app \
+            a_page_cant_call_another_computer \
+            a_page_cant_send_anything_out_in_a_name \
+            a_page_has_no_entrance_to_the_app \
+            a_page_opens_no_window_by_itself \
+            a_window_goes_to_no_other_address_whoever_wants_it \
+            beginning_anew_takes_a_second_yes \
+            data_that_has_gone_since_the_last_start_is_never_begun_anew \
+            no_frame_gets_the_key \
+            the_first_window_waits_for_the_list_and_not_for_ever \
+            the_list_alone_keeps_a_page_from_calling_over_a_web_socket \
+            the_list_alone_keeps_a_page_from_connecting_ahead \
+            the_page_about_a_problem_can_call_nothing_either \
+            the_page_gets_the_key_once_for_each_load_and_it_works \
+            the_page_gets_the_region_as_it_gets_the_key \
+            the_page_offers_notices_and_hears_when_the_mac_allows_them \
+            trying_again_while_the_data_is_away_begins_nothing_new \
+            what_the_page_in_front_doesnt_take_comes_as_a_notice \
+            while_a_window_is_in_front_the_page_says_it \
+            without_the_list_a_window_comes_all_the_same
 
   app:
     needs: guards
     if: needs.guards.outputs.no_app != 'true'
-    # The Mac app as the owner gets it. Whether its windows hold what they should is the next job.
+    # The Mac app as the owner gets it. The real windows run in `mac`.
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -362,79 +435,12 @@ jobs:
       # What only a release build can do. HOME is a folder for tests in all of them.
       - run: cargo test --package nonlinear-core --test home --release --features everyday --locked
       - run: cargo test --package non --test everyday --release --features everyday --locked
-      - run: cargo clippy --package nonlinear-core --package non --all-targets --release --features nonlinear-core/everyday,non/everyday --locked -- -D warnings
-      - run: cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
-      - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
-
-  page:
-    needs: guards
-    if: needs.guards.outputs.no_page != 'true'
-    # What a page can reach, in real windows. The other tries are only run by hand: see AGENTS.md.
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: web/.node-version
-          package-manager-cache: false
-      - run: rustup toolchain install
-      - run: npm ci && npm run build
-        working-directory: web
-      # Stage a minimal Licenses page so `a_page_has_no_entrance_to_the_app` exercises the real
-      # Licenses window (without `<details>`, so `whole.rs` still rejects it for a release app).
-      - run: |
-          cat > crates/app/pages/licenses.html <<'HTML'
-          <!doctype html>
-          <html lang="en">
-            <head>
-              <meta charset="utf-8" />
-              <title>Licenses</title>
-              <link rel="stylesheet" href="page.css" />
-            </head>
-            <body>
-              <main><h1>What is inside</h1></main>
-            </body>
-          </html>
-          HTML
-      - run: cargo test --package nonlinear-app --features trial,pages --locked --test tries --no-run
-      # Whether this Mac opens a window at all isn't up to the code. If it doesn't, that is a
-      # warning, and the tries don't run. Once one has opened, a try that fails is a failure.
-      - id: window
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          NONLINEAR_TRY_SECONDS: 60
-        run: cargo test --package nonlinear-app --features trial,pages --locked --test tries -- --exact a_window_opens_here
-      - if: steps.window.outcome != 'success'
-        run: echo "::warning::The app opened no window on this Mac, so the tries about the page didn't run. The step before says why."
-      - if: steps.window.outcome == 'success'
-        timeout-minutes: 20
+      # The full round also checks the features of the finished app and the tries.
+      - if: needs.guards.outputs.all_macs == 'true'
         run: |
-          cargo test --package nonlinear-app --features trial,pages --locked --test tries -- --test-threads=1 --exact \
-            a_list_that_comes_late_reaches_the_window_that_is_there \
-            a_page_can_call_nothing_of_the_app \
-            a_page_cant_call_another_computer \
-            a_page_cant_send_anything_out_in_a_name \
-            a_page_has_no_entrance_to_the_app \
-            a_page_opens_no_window_by_itself \
-            a_window_goes_to_no_other_address_whoever_wants_it \
-            beginning_anew_takes_a_second_yes \
-            data_that_has_gone_since_the_last_start_is_never_begun_anew \
-            no_frame_gets_the_key \
-            the_first_window_waits_for_the_list_and_not_for_ever \
-            the_list_alone_keeps_a_page_from_calling_over_a_web_socket \
-            the_list_alone_keeps_a_page_from_connecting_ahead \
-            the_page_about_a_problem_can_call_nothing_either \
-            the_page_gets_the_key_once_for_each_load_and_it_works \
-            the_page_gets_the_region_as_it_gets_the_key \
-            the_page_offers_notices_and_hears_when_the_mac_allows_them \
-            trying_again_while_the_data_is_away_begins_nothing_new \
-            what_the_page_in_front_doesnt_take_comes_as_a_notice \
-            while_a_window_is_in_front_the_page_says_it \
-            without_the_list_a_window_comes_all_the_same
+          cargo clippy --package nonlinear-core --package non --all-targets --release --features nonlinear-core/everyday,non/everyday --locked -- -D warnings
+          cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
+          cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
 
   texts:
     needs: guards

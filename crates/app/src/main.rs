@@ -35,7 +35,12 @@ mod login;
 mod mac;
 mod menu;
 mod note;
-#[cfg(not(feature = "trial"))]
+// The unit tests only read and count. The app that the tries start never has this module.
+#[cfg_attr(
+    feature = "trial",
+    allow(dead_code, reason = "only the unit tests use it")
+)]
+#[cfg(any(test, not(feature = "trial")))]
 mod notice_center;
 mod notices;
 mod outside;
