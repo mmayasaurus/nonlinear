@@ -608,7 +608,7 @@ export function restPresses() {
 }
 
 // Whose doing it was that something went away: whoever sits here, or somebody else. After
-// one's own doing the keys go on at once, else they rest. There are three ways to know, and
+// one's own doing the keys go on at once, else they rest. There are four ways to know, and
 // each has its place:
 //
 // 1. Whoever knows says so. A part that sent something knows whether the server took it:
@@ -621,6 +621,9 @@ export function restPresses() {
 //    in the very same turn. That is `isAnswerInThisTurn` in hanging.ts. It is short, because
 //    a menu closes at once when its line is chosen, and a moment later an agent may have
 //    closed it.
+// 4. For all that goes with a whole page because somebody went to another one, by a key, a link
+//    or a step back: `hasLeftPage` in hanging.ts. The router says so. An answer of the server
+//    that leads to another page by itself is none of that.
 
 /** In milliseconds. Longer than a server takes to answer while it is there at all. */
 const LATELY = 10_000
