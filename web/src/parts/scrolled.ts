@@ -2,6 +2,8 @@ import { afterPress, isPressing, lineOf, WHEELED } from './press.ts'
 
 /** So many pictures after a change a list has measured its new lines, and stands still. */
 const CHANGES = 6
+/** So many after the focus came to a line, React Aria has scrolled there. */
+const LEADS = 4
 
 /** Where a line stands in what scrolls it, in pixels from the top of all that is in there. */
 interface Stands {
@@ -48,7 +50,17 @@ export function watchScrolling() {
   let scrolled = -Infinity
   /** So many pictures long a change of the lines can still move things. */
   let changing = 0
+  /** So many pictures long the page still scrolls to where the focus came. */
+  let leading = 0
   let picture = 0
+  const count = () => {
+    cancelAnimationFrame(picture)
+    picture = requestAnimationFrame(() => {
+      changing = Math.max(0, changing - 1)
+      leading = Math.max(0, leading - 1)
+      if (changing + leading > 0) count()
+    })
+  }
 
   const isMoving = () => performance.now() - scrolled < WHEELED
   const measure = (): Stands | null => {
@@ -73,6 +85,8 @@ export function watchScrolling() {
     const { box } = before
     if (box.scrollTop === before.at) return false
     note()
+    // A key led to the line, and the list goes along.
+    if (leading > 0 && !isMoving()) return false
     // The browser scrolls by itself, too. If the list got shorter, it has to go up to the new end,
     // and a picture later the end can be further down again, when the heights of the lines are known.
     const end = box.scrollHeight - box.clientHeight
@@ -91,12 +105,8 @@ export function watchScrolling() {
     note,
     /** The lines have changed. */
     changed: () => {
-      cancelAnimationFrame(picture)
       changing = CHANGES
-      const next = () => {
-        if (--changing > 0) picture = requestAnimationFrame(next)
-      }
-      picture = requestAnimationFrame(next)
+      count()
     },
     look,
     isAway: () => isAway,
@@ -106,11 +116,14 @@ export function watchScrolling() {
     },
     end: () => {
       cancelAnimationFrame(picture)
-      changing = 0
+      changing = leading = 0
     },
     /** The focus went to another line, or somebody asked for this one. */
     begin: () => {
       isAway = false
+      scrolled = -Infinity
+      leading = LEADS
+      count()
       note()
     },
     /** Whether nothing of the line shows. */

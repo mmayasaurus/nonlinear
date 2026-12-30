@@ -186,12 +186,6 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
     },
   }
 
-  /** Why the line is being kept in sight right now, if it is. */
-  const settling = useRef<'focus' | 'change' | null>(null)
-  /** Notices what somebody has scrolled by hand. While the focus settles, React Aria scrolls. */
-  const noticeHand = () => {
-    if (settling.current !== 'focus') scrolling.look()
-  }
   /** Nothing may scroll by itself: somebody has scrolled away, or holds something down. */
   const isStill = () => scrolling.isAway() || isHoldingDown()
   /** Gives the focus. The browser would scroll there by itself, too. */
@@ -212,7 +206,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
       if (at.current && lineOf(document.activeElement) !== at.current.key) at.current.hasFocus = false
     }
     const look = () => {
-      noticeHand()
+      scrolling.look()
       if (!isNowhere()) {
         // Somebody went somewhere else meanwhile.
         leave()
@@ -256,6 +250,8 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
     if (at.current) takeTo([at.current.key, ...at.current.next])
   }
   const sight = useRef(0)
+  /** As long as the line is being kept in sight: whether to scroll to it. */
+  const settling = useRef<(() => boolean) | null>(null)
   const letGo = () => {
     cancelAnimationFrame(sight.current)
     settling.current = null
@@ -264,34 +260,24 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
   /** Keeps the line in sight that has the focus. The list scrolls to where it must be by a
       guess, and lines that turn out to be higher push it out again. Whoever scrolls away
       meanwhile isn't taken back, and nothing moves while something is held down: then this
-      looks again after that. After a `change` by somebody else it only comes back into sight if
-      nothing of it shows any more. */
-  const stayInSight = (why: 'focus' | 'change' = 'focus', isMeant: () => boolean = () => true) => {
+      looks again after that. */
+  const stayInSight = (isMeant: () => boolean = () => true) => {
     letGo()
-    settling.current = why
+    settling.current = isMeant
     let left = SETTLES
     const look = () => {
-      const key = at.current?.key
-      if (key === undefined || lineOf(document.activeElement) !== key) {
-        settling.current = null
-        return
-      }
-      // React Aria scrolls to a line that the focus came to, too. After a change nobody does.
-      const isByHand = why === 'change' ? scrolling.look() || scrolling.isMoving() : false
+      const isByHand = scrolling.look() || scrolling.isMoving()
       if (isByHand && scrolling.isOut()) scrolling.goAway()
-      if (isByHand || scrolling.isAway()) {
+      if (!at.current || lineOf(document.activeElement) !== at.current.key || isByHand || scrolling.isAway()) {
         settling.current = null
-        return
+      } else if (isHoldingDown()) {
+        afterPress(sight, () => { stayInSight(isMeant) })
+      } else {
+        if (isMeant()) bring(at.current.key)
+        else scrolling.note()
+        if (--left > 0) sight.current = requestAnimationFrame(look)
+        else settling.current = null
       }
-      if (isHoldingDown()) {
-        settling.current = null
-        afterPress(sight, () => { stayInSight(why, isMeant) })
-        return
-      }
-      if (why === 'change' ? scrolling.isOut() : isMeant()) bring(key)
-      else scrolling.note()
-      if (--left > 0) sight.current = requestAnimationFrame(look)
-      else settling.current = null
     }
     sight.current = requestAnimationFrame(look)
   }
@@ -343,7 +329,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
         // can't have seen that, however long ago it was. So for them it goes now.
         if (line?.isGone) changes.current.push({ at: performance.now(), lists: [line.list] })
       }
-      noticeHand()
+      scrolling.look()
       const isAway = scrolling.isAway()
       const had = { list: list.id, box: (target as Element).closest('[role=grid], [role=listbox]'), one: target }
       at.current = { key, list: list.id, next: after(shown, key, nearest), hasFocus: true, had }
@@ -363,7 +349,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
       }
       // A line that was pressed stays where it is, also if its list cuts it. But the focus can also
       // come back from a menu to a line that an agent has moved far away meanwhile.
-      stayInSight('focus', () => its?.hasAttribute('data-focus-visible') === true || scrolling.isOut())
+      stayInSight(() => its?.hasAttribute('data-focus-visible') === true || scrolling.isOut())
     } else if (line) {
       line.hasFocus = false
     }
@@ -400,8 +386,8 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
     }
     const onScroll = (event: Event) => {
       if (!scrolling.isAbout(event)) return
-      // While the focus settles, React Aria scrolls too. And while it is on its way, no line shows.
-      if (settling.current === 'focus' || wanted.current) return
+      // While the focus is on its way, no line shows, and `give` looks by itself.
+      if (wanted.current) return
       scrolling.onScroll()
     }
     const lines = new MutationObserver(onOtherLine)
@@ -471,7 +457,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
 
   const onShown = useEffectEvent(() => {
     // The browser hasn't said it yet if they have scrolled in this very moment.
-    noticeHand()
+    scrolling.look()
     // Agents can work for hours beside somebody who presses no key, so what is old goes here.
     // A change counts for a pause before the focus comes, and that counts for a pause.
     changes.current = changes.current.filter(({ at }) => performance.now() - at < 2 * PAUSE)
@@ -509,8 +495,9 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
       return
     }
     if (line?.hasFocus && list?.id === line.list) {
-      // It stays the same element, but others can have pushed it out of sight.
-      if (lists.length > 0 && !scrolling.isAway()) stayInSight('change')
+      // It stays the same element, but others can have pushed it out of sight. If the focus has come
+      // to it only now, all of it has to show.
+      if (lists.length > 0 && !scrolling.isAway()) stayInSight(settling.current ?? scrolling.isOut)
       return
     }
     if (!line?.hasFocus) return
@@ -529,7 +516,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
   const returnTo = (): HTMLElement | null => {
     const line = at.current
     if (!line) return null
-    noticeHand()
+    scrolling.look()
     const keys = [line.key, ...line.next]
     const first = keys.find((key) => listOf(now.current, key))
     const its = first === undefined ? undefined : find(first)
