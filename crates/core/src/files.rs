@@ -1501,15 +1501,7 @@ fn add_version(
 ) -> Result<Attached, CoreError> {
     let (id, name, version) = match under {
         Under::File(id, first) => {
-            let newest: Option<(u32, String)> = tx
-                .conn
-                .query_row(
-                    "SELECT version, sha FROM attachment_versions
-                     WHERE attachment_id = ?1 ORDER BY version DESC LIMIT 1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
+            let newest = newest_version(tx, id)?;
             if let Some((version, sha)) = &newest
                 && *sha == saved.sha
             {
@@ -1535,12 +1527,7 @@ fn add_version(
         }
     };
     is_named_from_now(tx, dir, &saved.sha)?;
-    let size = size_column(saved.found.len());
-    tx.conn.execute(
-        "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-        params![id, version, saved.sha, size, tx.ctx.actor.author()?, tx.now],
-    )?;
+    keep_version(tx, id, version, saved, &tx.ctx.actor.author()?, tx.now)?;
     touch(tx, issue)?;
     let mut after = json!({ "attachment": id, "name": name, "version": version, "sha": saved.sha });
     if let Some(from) = from {
@@ -1562,6 +1549,80 @@ fn name_from_outside(conn: &Connection, id: i64) -> Result<bool, CoreError> {
         crate::views::file_is_outside("attachments")
     );
     Ok(conn.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
+}
+
+fn newest_version(tx: &Tx, id: i64) -> Result<Option<(u32, String)>, CoreError> {
+    let newest: Option<(u32, String)> = tx
+        .conn
+        .query_row(
+            "SELECT version, sha FROM attachment_versions
+                     WHERE attachment_id = ?1 ORDER BY version DESC LIMIT 1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(newest)
+}
+
+fn keep_version(
+    tx: &Tx,
+    id: i64,
+    version: u32,
+    saved: &Saved,
+    author: &str,
+    at: crate::Ms,
+) -> Result<(), CoreError> {
+    let size = size_column(saved.found.len());
+    tx.conn.execute(
+        "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![id, version, saved.sha, size, author, at],
+    )?;
+    Ok(())
+}
+
+/// The blob was sent as usual. Its name and first version belong to the original
+/// author, and importing it must not touch the issue's date or add a local event.
+pub(crate) fn import_file(
+    tx: &Tx,
+    dir: &Path,
+    issue: i64,
+    old: Option<i64>,
+    file: &crate::FileIn,
+    author: &str,
+    checked: Option<u64>,
+) -> Result<i64, CoreError> {
+    let name = file_name(&file.name)?;
+    let saved = saved(dir, &file.sha)?;
+    if !recorded(tx.conn, &saved)? && checked != Some(saved.found.len()) {
+        return Err(CoreError::Invalid(
+            "The saved file has changed. Save it again.".into(),
+        ));
+    }
+    if attachment_named(tx, issue, &name)?.is_some_and(|(id, _)| Some(id) != old) {
+        return Err(CoreError::Invalid(
+            "This issue has a file with that name. Choose another name.".into(),
+        ));
+    }
+    let id = tx.conn.query_row(
+        "INSERT INTO attachments(id,issue_id,name,outside) VALUES(?1,?2,?3,?4)
+        ON CONFLICT(id) DO UPDATE SET issue_id=excluded.issue_id,name=excluded.name,outside=excluded.outside
+        WHERE emptied_at IS NULL RETURNING id",
+        (old, issue, &name, file.by.outside(file.outside)),
+        |r| r.get(0),
+    )?;
+    if old.is_some() {
+        search::take_out(tx.conn, search::FILE, id)?;
+    }
+    search::add_file(tx.conn, id, &name)?;
+    let newest = newest_version(tx, id)?;
+    if newest.as_ref().is_none_or(|(_, sha)| *sha != saved.sha) {
+        let version = newest.map_or(1, |(version, _)| version + 1);
+        is_named_from_now(tx, dir, &saved.sha)?;
+        keep_version(tx, id, version, &saved, author, file.at)?;
+    }
+    is_attached(tx, &saved.sha)?;
+    Ok(id)
 }
 
 #[cfg(test)]

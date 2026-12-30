@@ -79,7 +79,7 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
   const server = new Listed([old])
   const ask: AskView = {
     id: 1, issue: 'TST-1', crew: 'agent-a', question: 'Blue or green?', choices: [], pick: null,
-    reason: null, meanwhile: null, asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null,
+    reason: null, meanwhile: null, asked_at: 1, answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
   }
   server.answers['ask_list'] = () => [ask]
   server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })

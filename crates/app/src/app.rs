@@ -62,7 +62,7 @@ const A_LIST: Duration = Duration::from_secs(5);
 const WAITING_ON_YOU: &str = "/waiting";
 const NEW_ISSUE: &str = "/new";
 const INBOX: &str = "/inbox";
-const AN_ISSUE: &str = "/issues/";
+const AN_ISSUE: &str = "/issue/";
 
 /// What a notice of a copy for tests says of itself.
 const A_COPY: &str = "A copy for tests";

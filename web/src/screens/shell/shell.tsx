@@ -22,6 +22,7 @@ import { AwayBar, CopyBar } from './bars.tsx'
 import { bringBack } from './bring-back.ts'
 import { Broke } from './broke.tsx'
 import { Nowhere, titleOf } from './nowhere.tsx'
+import { FromTheMac } from './from-the-mac.tsx'
 import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
@@ -500,6 +501,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
       </Around>
       <FilesFromBefore />
       <NameChanged />
+      <FromTheMac isStarting={start !== undefined} />
       <Toasts>
         <NotSaved />
       </Toasts>

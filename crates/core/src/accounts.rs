@@ -602,15 +602,19 @@ pub fn held_words(its: &[AtWorkOn]) -> Option<String> {
     (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// Refuses the name of an account that isn't there. The page that somebody chose it on can be
+/// The name of an account as the list spells it, so that the crew's pages find who runs on it
+/// by the same letters. Refuses one that isn't there. The page that somebody chose it on can be
 /// older than the list, and whoever is on such a name runs on the usual sign-in, or on another
 /// account that gets the name later.
-pub(crate) fn is_known(conn: &Connection, label: Option<&str>) -> Result<(), CoreError> {
+pub(crate) fn as_listed(
+    conn: &Connection,
+    label: Option<&str>,
+) -> Result<Option<String>, CoreError> {
     let Some(label) = label else {
-        return Ok(());
+        return Ok(None);
     };
     match with_label(all(conn)?, label) {
-        Some(_) => Ok(()),
+        Some(account) => Ok(Some(account.label)),
         None => Err(CoreError::Invalid(format!(
             "There is no account called \"{label}\" any more, so nothing was saved. Look at the \
              list again, and choose one."
@@ -759,7 +763,7 @@ pub(crate) fn set(
     if same(&before, label) {
         return Ok(());
     }
-    is_known(tx.conn, label.as_str())?;
+    let label = &json!(as_listed(tx.conn, label.as_str())?);
     let accounts = all(tx.conn)?;
     let which = |label: &Value| {
         let account = label

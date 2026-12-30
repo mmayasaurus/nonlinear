@@ -31,4 +31,4 @@ let_go: Array<string>,
  * The name of the issue's project if it is paused when the agent asks.
  * The agent may already have the issue when the owner pauses the project.
  */
-paused_project?: string | null, };
+paused_project?: string | null, pass_waits?: boolean, paused_project_outside: boolean, };

@@ -2,6 +2,7 @@
   .inbox-list {
     flex: none;
     display: flex;
+    flex-direction: column;
     width: 404px;
     min-height: 0;
 
@@ -11,6 +12,13 @@
 
     .pane-list-around {
       flex: 1;
+    }
+    .inbox-more {
+      display: flex;
+      justify-content: center;
+      padding: 8px;
+      border-right: 1px solid var(--line);
+      border-top: 1px solid var(--line);
     }
     .pane-item {
       padding: 6px 12px;
@@ -58,6 +66,12 @@
     align-items: center;
     color: var(--mut);
     font-size: 13px;
+  }
+
+  .news-now {
+    flex: none;
+    max-width: 50%;
+    margin-left: auto;
   }
 
   .news-dot {

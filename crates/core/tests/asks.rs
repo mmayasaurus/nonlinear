@@ -588,6 +588,125 @@ fn the_pick_is_one_of_the_choices() {
     with(&["red", "blue"], None).unwrap();
 }
 
+/// Everything after the first line of a choice explains it. What is answered, picked and
+/// compared is the first line.
+#[test]
+fn a_choice_can_have_an_explanation_below_its_first_line() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str], pick: Option<&str>| {
+        let mut new = new_ask("TST-1", "For how long?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        new.pick = pick.map(Into::into);
+        b.store.ask(&a.ctx(), new)
+    };
+    let day = " A day \r\n\n  Then they go by themselves.\nNobody has to tidy up.  ";
+    let never = "Never\nThey stay until you close them.";
+    // The pick names a choice by its first line, with or without what explains it.
+    let id = with(&[day, never, "Ask me"], Some("A day\nBecause it is short.")).unwrap();
+    let asked = shown(&b, "TST-1", id);
+    assert_eq!(
+        asked.choices,
+        [
+            "A day\nThen they go by themselves.\nNobody has to tidy up.",
+            never,
+            "Ask me"
+        ]
+    );
+    assert_eq!(asked.pick.as_deref(), Some("A day"));
+    let wrong = invalid(with(&[day, never], Some("They stay until you close them.")));
+    assert_eq!(
+        wrong,
+        "The pick has to be one of the choices: \"A day\", \"Never\"."
+    );
+    // Two choices with the same first line are the same choice, whatever explains them.
+    let twice = invalid(with(&[never, "Never\nBecause I like them."], None));
+    assert_eq!(twice, "The choice \"Never\" is there twice.");
+    // Both parts together have the room that a choice always had.
+    let long = format!("Never\n{}", "x".repeat(995));
+    assert_eq!(
+        invalid(with(&[&long], None)),
+        "A choice with what explains it can be 1,000 characters at most. Make it shorter."
+    );
+    with(&[&long[..1000]], None).unwrap();
+
+    // The answer is the choice, not what explained it. Other words stay as they are.
+    owner_says(&b, id, never);
+    assert_eq!(shown(&b, "TST-1", id).answer.as_deref(), Some("Never"));
+    owner_says(&b, id, "Never\nBut ask me again in May.");
+    let answer = shown(&b, "TST-1", id).answer;
+    assert_eq!(answer.as_deref(), Some("Never\nBut ask me again in May."));
+    let second = with(&[day, never], None).unwrap();
+    reports(&b, &a, &second.to_string(), Some(day));
+    assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("A day"));
+}
+
+/// Whatever kind of line break a choice came with, it is kept with ordinary ones. So the
+/// same choice given back from somewhere that writes them otherwise is still that choice.
+#[test]
+fn a_choice_is_kept_with_ordinary_line_breaks() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str]| {
+        let mut new = new_ask("TST-1", "Which one?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        b.store.ask(&a.ctx(), new).unwrap()
+    };
+    let id = with(&["Bell\r\nloud\r\nvery", "Drum\u{2028}soft\rdeep"]);
+    assert_eq!(
+        shown(&b, "TST-1", id).choices,
+        ["Bell\nloud\nvery", "Drum\nsoft\ndeep"]
+    );
+    // The agent passes on what it read, and the owner answers from a window.
+    reports(&b, &a, &id.to_string(), Some("Bell\nloud\nvery"));
+    assert_eq!(shown(&b, "TST-1", id).answer.as_deref(), Some("Bell"));
+    let second = with(&["Bell\nloud\nvery", "Drum"]);
+    owner_says(&b, second, "Bell\r\nloud\r\nvery");
+    assert_eq!(shown(&b, "TST-1", second).answer.as_deref(), Some("Bell"));
+}
+
+/// The first line of a choice is what the owner chooses. One with nothing in it that can
+/// be seen would be a button without words.
+#[test]
+fn a_choice_whose_first_line_cant_be_seen_is_refused() {
+    let (b, a, _) = two();
+    let with = |choices: &[&str]| {
+        let mut new = new_ask("TST-1", "Which one?");
+        new.choices = choices.iter().map(|c| (*c).into()).collect();
+        b.store.ask(&a.ctx(), new)
+    };
+    let unseen = "The first line of a choice has nothing in it that can be seen. That line is \
+                  what the owner chooses.";
+    for first in ["\u{200b}", "\u{200b} \u{2060}", "\u{feff}"] {
+        let choice = format!("{first}\nloud");
+        assert_eq!(invalid(with(&[&choice, "Drum"])), unseen, "{first:?}");
+        assert_eq!(invalid(with(&[first, "Drum"])), unseen, "{first:?}");
+    }
+    assert_eq!(
+        invalid(with(&["\n \n", "Drum"])),
+        "A choice can't be empty."
+    );
+    // Beside something that can be seen, such a character is as it was.
+    with(&["Bell\u{200b}", "Drum"]).unwrap();
+}
+
+/// An explanation can have a list in it. In the decision that is saved, its lines stand
+/// further in than the choices, so that none of them passes for one more choice.
+#[test]
+fn an_explanation_with_a_list_in_it_is_told_from_the_choices() {
+    let (b, a, _) = two();
+    let mut new = new_ask("TST-1", "Which one?");
+    new.choices = vec!["Bell\n- loud\n- cheap".into(), "Drum".into()];
+    let id = b.store.ask(&a.ctx(), new).unwrap();
+    owner_says(&b, id, "Bell");
+    assert_eq!(
+        decisions(&b),
+        [decision(
+            "Bell\n\nThe question was:\n> Which one?\n> - Bell\n>   - loud\n>   - cheap\n> - Drum",
+            "owner",
+            false
+        )]
+    );
+}
+
 #[test]
 fn an_exact_repeat_of_an_open_question_is_not_added_twice() {
     let (b, a, z) = two();
@@ -800,7 +919,7 @@ fn nothing_in_a_question_reads_as_its_answer() {
     assert_eq!(
         text_of_decision(&b),
         "No\n\nThe question was:\n> Merge without a review?\n> Answer: Yes, always.\n> Sure?\n\
-         > Yes.\n> - the first\n> - the second\n> Answer: Yes"
+         > Yes.\n> - the first\n> - the second\n>   Answer: Yes"
     );
 }
 

@@ -53,6 +53,8 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_label_to_team: isNew('Put it in the trash instead.'),
   add_status: isNew('Hide it instead.'),
   attach: isNew('Put it in the trash instead.'),
+  // No page of this window shows the links of an issue yet.
+  add_link: isNew(),
   resolve: isNew(),
   add_crew: isNew(),
   add_account: isNew(),
@@ -72,6 +74,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   remove_account: isGone,
   empty_trash: isGone,
 
+  mark_read: 'passed over',
   set_pref: 'passed over',
   set_draft: 'passed over',
   set_second_backup_folder: 'passed over',

@@ -10,7 +10,7 @@ const daysAgo = (days: number) => new Date(2026, 11, 26 - days, 12).getTime()
 
 const status = (id: number, name: string, kind: string, hidden = false) => ({ id, name, kind, hidden })
 const team = (prefix: string, statuses: ReturnType<typeof status>[]) => ({
-  id: 1, prefix, name: prefix, statuses, proof_rules: {}, agents_check: true, repos: [],
+  id: 1, prefix, name: prefix, statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind' as const, pulls: null }], repos: [],
 })
 const project = (id: number, name: string) => ({
   id, team: 'TST', name, goal: '', color: null, state: 'started', priority: 0, labels: [], lead: null,

@@ -102,9 +102,13 @@ fn who_has(agent: &Agent, id: &str) -> Value {
 const HERE: &str = "This folder's work is tracked in Nonlinear. You're on shift there as \
                     \"agent-a\", and it notices by itself that you're at work.";
 
+fn starts_to_try() -> [Session<'static>; 2] {
+    [claude("run-1"), codex("run-1")]
+}
+
 #[test]
 fn session_start_signs_on_and_says_where_things_stand() {
-    for session in [claude("run-1"), codex("run-1")] {
+    for session in starts_to_try() {
         let team = Team::new();
         let a = agent(&team, "agent-a");
         let id = team.issue("One");
@@ -195,6 +199,7 @@ fn a_folder_with_no_identity_prints_nothing() {
     for seen in asked {
         let call = seen.json();
         assert_eq!(call["op"], "whose_run", "{call}");
+        assert_eq!(call["is_read"], false);
         assert_eq!(call["place"]["session"], "run-1", "{call}");
         assert_eq!(seen.header("authorization"), Some("Bearer key"));
     }
@@ -504,6 +509,7 @@ fn a_rename_still_reports_issues_when_whoami_fails() {
         let said = run(command, Some(start.to_string().as_bytes()));
         assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
         assert_eq!(fake.asked()[2].json()["op"], "whoami");
+        assert_eq!(fake.asked()[2].json()["is_read"], false);
         let text = context(serde_json::from_str(&said.out).ok());
         assert!(text.contains("on shift there as \"AGENT-B\""), "{text}");
         assert!(text.contains("TST-1:\n> One"), "{text}");
@@ -947,6 +953,64 @@ fn a_folder_that_a_link_leads_to_has_the_name_of_the_real_one() {
     let before: i64 = about(&a, "last_heard");
     assert_eq!(uses_a_tool(&hooks, claude("run-1")), None);
     assert!(about::<i64>(&a, "last_heard") > before);
+}
+
+#[test]
+fn a_shared_hook_neither_shows_nor_marks_one_agents_news_as_heard() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let home = dir.path().join("home");
+    fs::write(home.join("read.key"), "key").unwrap();
+    // One agent may have signed off between the lookup and the report. Even a
+    // known run's answer then belongs to just one of the two.
+    let fake = Fake::on(&home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            return Answer::ok(json!(["agent-a", "agent-b"]));
+        }
+        Answer::Json(
+            200,
+            json!({
+                "ok": { "known": true, "issues": [] },
+                "notice": { "line": "The owner gave you TST-1.", "asks": [],
+                            "news": [{ "claim": 1, "given": true }] }
+            }),
+        )
+    });
+    let event = claude("run-1").starts(&dir.path().join("work"), "compact");
+    let said = run(command, Some(event.to_string().as_bytes()));
+    let text = context(Some(serde_json::from_str(&said.out).unwrap()));
+    assert!(
+        text.contains("Two agents") && !text.contains("TST-1"),
+        "{text}"
+    );
+    let calls = fake.asked();
+    assert_eq!(calls.len(), 2, "no acknowledgment");
+    assert_eq!(calls[0].json()["op"], "whose_run");
+    assert!(calls[1].json()["op"]["run"].is_object());
+    assert_eq!(calls[1].json()["is_read"], false);
+}
+
+#[test]
+fn the_hook_says_whether_it_will_show_the_answer() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let fake = hears_hooks(&dir.path().join("home"));
+    let session = claude("run-1");
+    let work = dir.path().join("work");
+    for event in [session.starts_a_command(&work), session.used_a_tool(&work)] {
+        unnoticed(
+            again(&command),
+            Some(event.to_string().as_bytes()),
+            "a tool",
+        );
+    }
+    let mut calls = fake.asked();
+    calls.retain(|call| call.json()["op"] != "whose_run");
+    assert_eq!(calls.len(), 2);
+    for (call, shown) in calls.iter().zip([false, true]) {
+        assert_eq!(call.json()["op"], json!({ "run": "working" }));
+        assert_eq!(call.json()["is_read"], shown);
+    }
 }
 
 #[test]
@@ -1905,6 +1969,140 @@ fn whoever_asks_for_help_gets_it() {
     let said = team.nobody().does(&["hook", "--help"]);
     assert!(said.contains("It isn't for you to type"), "{said}");
     assert!(said.contains("non hooks show"), "{said}");
+}
+
+#[test]
+fn a_command_inside_a_wrapper_names_the_run_that_did_the_work() {
+    for inner in [false, true] {
+        let team = Team::new();
+        let a = agent(&team, "agent-a").with("NONLINEAR_SESSION", "wrapper-1");
+        let b = agent(&team, "agent-b").with("NONLINEAR_SESSION", "wrapper-1");
+        let id = team.issue("One");
+        let one = claude("run-1");
+        starts(&a, one);
+        let worker = a.with(CLAUDE, one.name);
+        worker.does(&["claim", &id]);
+        worker.does(&["done", &id, "Built."]);
+        let checker = if inner {
+            let two = claude("run-2");
+            starts(&b, two);
+            b.with(CLAUDE, two.name)
+        } else {
+            worker.clone()
+        };
+        checker.does(&["--agent", "agent-b", "sign-on"]);
+        uses_a_tool(&a, one);
+        let claim = checker.does(&["--agent", "agent-b", "claim", &id]);
+        let pass = checker.does(&["--agent", "agent-b", "check", &id, "--pass", "Seen."]);
+        assert_eq!(pass.contains("waits for the owner"), !inner, "{pass}");
+        assert_eq!(claim.contains("same run"), !inner, "{claim}");
+    }
+}
+
+#[test]
+fn what_an_agent_reads_from_a_copy_is_marked() {
+    use nonlinear_core::{
+        Batch, By, IssueIn, LabelIn, LinkIn, PersonIn, ProjectIn, StatusIn, TeamIn,
+        testing::owner_ctx,
+    };
+    let team = Team::on(Arc::new(Server::start()));
+    let a = agent(&team, "agent-a");
+    let s = &team.server.store;
+    let by = By::Person("p".into());
+    let data = Batch {
+        source: "test".into(),
+        teams: vec![TeamIn {
+            theirs: "t".into(),
+            prefix: "OTH".into(),
+            name: "Outside team".into(),
+            highest: 1,
+        }],
+        statuses: vec![StatusIn {
+            theirs: "s".into(),
+            team: "t".into(),
+            kind: "todo".into(),
+            name: "Outside status".into(),
+            position: 1,
+        }],
+        labels: vec![LabelIn {
+            theirs: "l".into(),
+            team: Some("t".into()),
+            name: "Outside label".into(),
+            ..Default::default()
+        }],
+        people: vec![PersonIn {
+            theirs: "p".into(),
+            name: "agent-b".into(),
+        }],
+        projects: vec![ProjectIn {
+            theirs: "pr".into(),
+            teams: vec!["t".into()],
+            name: "Outside project".into(),
+            state: Some("paused".into()),
+            ..Default::default()
+        }],
+        issues: vec![IssueIn {
+            theirs: "i".into(),
+            team: "t".into(),
+            number: 1,
+            title: "Outside title".into(),
+            area: Some("Outside area".into()),
+            labels: vec!["l".into()],
+            status: "s".into(),
+            project: Some("pr".into()),
+            by: by.clone(),
+            ..Default::default()
+        }],
+        links: vec![LinkIn {
+            theirs: "a".into(),
+            issue: "i".into(),
+            by,
+            url: "https://example.org".into(),
+            title: "Outside link".into(),
+            subtitle: None,
+            at: 1,
+            outside: false,
+        }],
+        ..Default::default()
+    };
+    s.import(&owner_ctx(), data).unwrap();
+    let session = starts_to_try()[0];
+    starts(&a, session);
+    let both = json!({ "field": "teams", "from": ["TST"], "to": ["TST", "OTH"] });
+    let who = json!({ "crew": a.ok(&["whoami"])["crew"] });
+    team.owner(json!({ "edit": [{ "what": who, "changes": [both] }] }));
+    let marked = |said: &str, what: &str| {
+        assert!(
+            said.contains(&format!("{OUTSIDE}\n> Outside {what}")),
+            "{said}"
+        );
+    };
+    marked(&a.does(&["projects"]), "project");
+    let view = a.does(&["view", "OTH-1"]);
+    for what in ["status", "label", "title"] {
+        marked(&view, what);
+    }
+    assert!(view.contains("\"agent-b\" (from outside)"), "{view}");
+    let brief = a.does(&["brief", "OTH-1"]);
+    marked(&brief, "project");
+    assert!(!a.does(&["areas"]).contains("Outside area"));
+    let me = a.does(&["whoami"]);
+    assert!(me.contains("OTH") && !me.contains("Outside team"), "{me}");
+    let link = &s.links("OTH-1").unwrap()[0];
+    assert!(link.outside && link.title == "Outside link");
+    let claim = a.does(&["claim", "OTH-1"]);
+    marked(&claim, "project");
+    assert_eq!(a.ok(&["claim", "OTH-1"])["paused_project_outside"], true);
+    let refused = a.fails(1, &["edit", "OTH-1", "--desc", "Changed", "--seen", "1"]);
+    marked(&refused, "title");
+    let ask = a.ok(&["ask", "OTH-1", "Which?"]);
+    team.owner(json!({ "owner": { "answer": { "ask": ask, "answer": "This" } } }));
+    let said = context(hook(&a, session, &session.starts(&a.folder, "compact")));
+    marked(&said, "title");
+    assert!(
+        said.ends_with("Answered: OTH-1. Run `non view OTH-1`."),
+        "{said}"
+    );
 }
 
 /// What Grok Build sets for each hook, by the user guide in its repository. A program that

@@ -180,6 +180,15 @@ fn live(b: &Bench, session: &str) -> bool {
     row(b, "ended_at IS NULL", session)
 }
 
+fn claim_runs(b: &Bench, session: &str) -> String {
+    row(
+        b,
+        "(SELECT coalesce(group_concat(p.run ORDER BY p.id), '') FROM work_places p
+          JOIN claims c ON c.id = p.claim_id WHERE c.session_id = sessions.id AND c.ended_at IS NULL)",
+        session,
+    )
+}
+
 fn count(b: &Bench, sql: &str) -> i64 {
     b.store
         .read(|c| Ok(c.query_row(sql, [], |r| r.get(0))?))
@@ -522,6 +531,188 @@ fn a_wrapped_program_can_think_for_an_hour_without_hooks() {
 }
 
 #[test]
+fn an_unnamed_expiry_stays_where_the_claim_ran_out() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let mut first = Run::plain(&b, crew, &folder(&b, "here"), "one");
+    first.name = None;
+    let session = first.signs_on(false, false).unwrap();
+    first.claims(&b.issue("One"));
+    b.pass(3 * 60 * MINUTE);
+    let mut next = first.named("next");
+    assert_eq!(next.session().unwrap().as_ref(), Some(&session));
+    next.folder = folder(&b, "elsewhere");
+    assert_eq!(next.signs_on(false, false).unwrap(), session);
+    next.name = None;
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    assert!(news(&first).is_some());
+    assert!(news(&next).is_none());
+}
+
+#[test]
+fn signing_back_on_after_a_helper_doesnt_give_a_plain_run_an_inner_name() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let (run, _, helper, session) = at_work(&b, How::Named, &id);
+    let other = b.issue("Two");
+    run.claims(&other);
+    files_change(&b, &session, 30);
+    assert!(helper.known(START));
+    assert!(helper.known(Report::Ended));
+    // Let one claim expire while the other keeps the session.
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE claims SET expires_at = 0 WHERE id = 1", [])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    b.pass(MINUTE);
+    assert_eq!(holder(&b, &id), None);
+    assert_eq!(run.signs_on(false, false).unwrap(), session);
+    run.claims(&id);
+    assert!(b.store.notice_for(run.crew).unwrap().is_none());
+    b.pass(3 * 60 * MINUTE);
+    assert_eq!(held(&b), 0);
+    assert_eq!(count(&b, "SELECT count(quiet_program) FROM claims"), 0);
+}
+
+#[test]
+fn a_later_program_in_the_same_wrapper_leaves_the_first_ones_loss_alone() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, session) = wrapped(&b, crew, &folder(&b, "here"));
+    let first = wrapper.program("run-1");
+    let next = wrapper.program("run-2");
+    let id = b.issue("One");
+    assert!(first.known(START));
+    first.claims(&id);
+    b.pass(3 * 60 * MINUTE);
+    assert!(next.known(START));
+    assert_eq!(next.session_to_look(), session);
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    let lost = news(&first).unwrap();
+    assert!(news(&next).is_none());
+    next.claims(&id);
+    assert!(news(&next).is_none());
+    assert_eq!(news(&first).unwrap().news, lost.news);
+}
+
+#[test]
+fn going_on_after_the_wrapper_ends_keeps_the_other_programs_loss() {
+    for how in ["hook", "command", "start", "sign on", "wrapper first"] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let (wrapper, session) = wrapped(&b, crew, &folder(&b, "here"));
+        let first = wrapper.program("one");
+        let next = wrapper.program("two");
+        let id = b.issue("One");
+        assert!(first.known(START));
+        first.claims(&id);
+        b.pass(3 * 60 * MINUTE);
+        assert!(next.known(START));
+        next.claims(&id);
+        let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+        let lost = news(&first).unwrap();
+        assert!(wrapper.known(Report::Ended));
+        b.clock.advance(6000);
+        match how {
+            "hook" => assert!(next.known(Report::Working)),
+            "command" => assert_eq!(next.session().unwrap().as_ref(), Some(&session)),
+            "start" => assert!(next.known(START)),
+            "wrapper first" => {
+                assert_eq!(wrapper.wraps().unwrap(), session);
+                assert!(next.known(START));
+            }
+            _ => assert_eq!(next.signs_on(false, false).unwrap(), session),
+        }
+        assert_eq!(holder(&b, &id), Some(session));
+        assert!(news(&next).is_none());
+        b.store.told_in(crew, Some(&next.spot()), &lost).unwrap();
+        assert_eq!(news(&first).map(|n| n.news), Some(lost.news), "{how}");
+    }
+}
+
+#[test]
+fn the_wrapper_alone_doesnt_settle_a_programs_loss() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, _) = wrapped(&b, crew, &folder(&b, "here"));
+    let first = wrapper.program("one");
+    let id = b.issue("One");
+    assert!(first.known(START));
+    first.claims(&id);
+    b.pass(3 * 60 * MINUTE);
+    assert!(first.known(Report::Ended));
+    wrapper.claims(&id);
+    assert!(wrapper.program("two").known(START));
+    assert!(
+        b.store
+            .notice_after(crew, Some(&first.spot()), None)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn a_returning_run_settles_its_loss_when_the_helper_took_the_issue_back() {
+    for how in [
+        "take back",
+        "program hook",
+        "program command",
+        "program start",
+    ] {
+        let b = Bench::quick();
+        let crew = agent(&b, "agent-a");
+        let here = folder(&b, "here");
+        let first = if how == "take back" {
+            Run::plain(&b, crew, &here, "one")
+        } else {
+            wrapped(&b, crew, &here).0.program("one")
+        };
+        let helper = first.named("helper");
+        let id = b.issue("One");
+        assert!(first.known(START));
+        first.claims(&id);
+        let session = holder(&b, &id).unwrap();
+        b.pass(3 * 60 * MINUTE);
+        assert!(helper.known(START));
+        helper.claims(&id);
+        assert!(b.store.notice_for(crew).unwrap().is_some());
+        assert!(helper.known(Report::Ended));
+        match how {
+            "program command" => assert_eq!(first.session().unwrap().as_ref(), Some(&session)),
+            "program start" => assert!(first.known(START)),
+            _ => assert!(first.known(Report::Working)),
+        }
+        assert_eq!(holder(&b, &id), Some(session));
+        assert!(b.store.notice_for(crew).unwrap().is_none(), "{how}");
+    }
+}
+
+#[test]
+fn a_wrapped_program_hears_of_expiry_after_its_helper_ends() {
+    let b = Bench::quick();
+    let crew = agent(&b, "agent-a");
+    let (wrapper, _) = wrapped(&b, crew, &folder(&b, "here"));
+    let program = wrapper.program("run-1");
+    let helper = wrapper.program("helper");
+    program.claims(&b.issue("One"));
+    runs_for(&wrapper, 60);
+    assert!(helper.known(START));
+    assert!(helper.known(Report::Ended));
+    b.pass(3 * 60 * MINUTE);
+    let news = |run: &Run| b.store.notice_after(crew, Some(&run.spot()), None).unwrap();
+    assert!(news(&helper).is_none());
+    let notice = news(&wrapper).unwrap();
+    assert_eq!(news(&program), Some(notice.clone()));
+    b.store
+        .told_in(crew, Some(&program.spot()), &notice)
+        .unwrap();
+    assert!(news(&wrapper).is_none());
+}
+
+#[test]
 fn a_wrapped_programs_command_after_a_helper_ends_keeps_the_place_again() {
     let b = Bench::quick();
     let (wrapper, session) = wrapped(&b, agent(&b, "agent-a"), &folder(&b, "here"));
@@ -763,6 +954,7 @@ fn an_agent_gets_its_place_back_from_a_helper_that_went_silent() {
         files_change(&b, &session, 5);
         assert!(program.known(Report::Working), "{case}");
         assert_eq!(commands.session().unwrap().as_ref(), Some(&session));
+        assert_eq!(claim_runs(&b, &session), "run-1", "{case}");
         let second = helper.named("helper-2");
         assert!(!second.says(START).is_ok_and(|said| said.known), "{case}");
         for _ in 0..24 {
@@ -2359,6 +2551,82 @@ fn a_run_is_only_the_agents_whose_shift_has_exactly_its_name() {
 }
 
 #[test]
+fn a_command_names_the_program_in_a_wrapper_before_any_hook() {
+    let b = Bench::quick();
+    let (wrapper, session) = wrapped(&b, agent(&b, "agent-a"), &folder(&b, "here"));
+    wrapper.program("program-1").claims(&b.issue("One"));
+    assert_eq!(claim_runs(&b, &session), "program-1");
+    assert!(wrapper.known(Report::Ended));
+    assert!(row::<bool>(&b, "external_id IS NULL", &session));
+    assert_eq!(claim_runs(&b, &session), "program-1");
+}
+
+#[test]
+fn a_command_by_hand_leaves_the_program_run_and_history_alone() {
+    let b = Bench::quick();
+    let (wrapper, session) = wrapped(&b, agent(&b, "agent-a"), &folder(&b, "here"));
+    let program = wrapper.program("program-1");
+    program.claims(&b.issue("One"));
+    let before = newest(&b);
+    let hand = Run {
+        name: None,
+        ..wrapper
+    };
+    assert_eq!(hand.session().unwrap().as_ref(), Some(&session));
+    assert!(row::<bool>(
+        &b,
+        "program_run IS 'program-1' AND program_heard IS NOT NULL",
+        &session
+    ));
+    assert_eq!(claim_runs(&b, &session), "program-1");
+    assert_eq!(program.session().unwrap(), Some(session));
+    assert_eq!(newest(&b), before);
+}
+
+#[test]
+fn a_refused_window_never_appears_in_the_claim_after_a_shared_clear() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let run = Run::plain(&b, agent(&b, "agent-a"), &here, "first").of_claude();
+    let session = run.signs_on(false, false).unwrap();
+    run.claims(&b.issue("One"));
+    let helper = Run::plain(&b, agent(&b, "agent-b"), &here, "first");
+    helper.signs_on(false, false).unwrap();
+    let window = run.named("beside");
+    refusal(window.session());
+    assert!(run.known(Report::Cleared));
+    let answer = window.session();
+    assert_eq!(claim_runs(&b, &session), "first");
+    refusal(answer);
+    refusal(window.signs_on(false, false));
+    assert!(run.named("next").known(CLEAR_START));
+    refusal(window.session());
+    assert_eq!(claim_runs(&b, &session), "first,next");
+}
+
+#[test]
+fn a_later_hook_cannot_take_a_commanded_run_out_of_the_claim() {
+    for ends in [false, true] {
+        let b = Bench::quick();
+        let here = folder(&b, "here");
+        let run = Run::plain(&b, agent(&b, "agent-a"), &here, "first");
+        let session = run.signs_on(false, false).unwrap();
+        run.claims(&b.issue("One"));
+        assert!(run.known(Report::Ended));
+        // The same conversation can be taken up again without a command.
+        assert!(run.known(START));
+        if ends {
+            assert!(run.known(Report::Ended));
+        } else {
+            Run::plain(&b, agent(&b, "agent-b"), &here, "first")
+                .signs_on(false, false)
+                .unwrap();
+        }
+        assert_eq!(claim_runs(&b, &session), "first", "ends: {ends}");
+    }
+}
+
+#[test]
 fn two_agents_in_one_conversation_each_show_their_own_work() {
     let b = Bench::quick();
     let here = folder(&b, "here");
@@ -2395,6 +2663,33 @@ fn two_agents_in_one_conversation_each_show_their_own_work() {
 }
 
 #[test]
+fn a_run_only_a_hook_supposed_is_forgotten_when_it_ends() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let run = Run::plain(&b, agent(&b, "agent-a"), &here, "first");
+    let session = run.signs_on(false, false).unwrap();
+    run.claims(&b.issue("One"));
+    assert!(run.known(Report::Ended));
+    let other = run.named("other");
+    assert!(other.known(START));
+    assert_eq!(claim_runs(&b, &session), "first,other");
+    assert!(other.known(Report::Ended));
+    assert_eq!(claim_runs(&b, &session), "first");
+    assert!(row::<bool>(&b, "run_by_hook IS NULL", &session));
+    assert!(other.known(START));
+    assert!(other.known(Report::Cleared));
+    assert_eq!(claim_runs(&b, &session), "first");
+    // A hook that was on its way mustn't put the old guess back.
+    other.says(Report::Working).unwrap();
+    assert_eq!(claim_runs(&b, &session), "first");
+    let next = run.named("next");
+    assert!(next.known(CLEAR_START));
+    assert!(b.store.heard(&session, Sign::Command).unwrap());
+    assert!(next.known(Report::Ended));
+    assert_eq!(claim_runs(&b, &session), "first,next");
+}
+
+#[test]
 fn the_end_of_a_shared_run_reaches_every_shift_without_giving_any_claim_more_time() {
     for end in [Report::Ended, Report::Cleared] {
         let b = Bench::quick();
@@ -2417,12 +2712,14 @@ fn the_end_of_a_shared_run_reaches_every_shift_without_giving_any_claim_more_tim
         for (run, session, id, until) in shifts {
             assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
             assert_eq!(holder(&b, &id).as_ref(), Some(&session));
+            assert_eq!(claim_runs(&b, &session), "run-1");
             let next = run.named(&format!("next-{}", run.crew));
             if end == Report::Cleared && run.crew == reports {
                 refusal(next.session());
                 assert_eq!(ids(&next.says(CLEAR_START).unwrap()), [id.as_str()]);
             }
-            assert_eq!(next.session().unwrap(), Some(session));
+            assert_eq!(next.session().unwrap().as_ref(), Some(&session));
+            assert_eq!(claim_runs(&b, &session), format!("run-1,next-{}", run.crew));
             refusal(run.session());
         }
     }
@@ -2472,6 +2769,7 @@ fn a_programs_end_reaches_the_helper_that_signed_on_by_command() {
         let heard = program.known(Report::Working);
         assert!(program.known(end));
         assert!(row::<bool>(&b, "wrapped", &first));
+        assert_eq!(claim_runs(&b, &session), "program-1");
         assert!(row::<bool>(&b, "external_id IS NULL", &session));
         assert_eq!(b.store.at_work_on().unwrap().len(), 1);
         assert!(!heard);
@@ -2481,6 +2779,38 @@ fn a_programs_end_reaches_the_helper_that_signed_on_by_command() {
         assert_eq!(b.store.at_work_on().unwrap()[1].0, accounts[1].which());
         assert_eq!(holder(&b, &id), Some(session));
     }
+}
+
+#[test]
+fn a_helper_that_names_the_program_late_cannot_pass_its_work_after_the_end() {
+    let b = Bench::quick();
+    let here = folder(&b, "here");
+    let (wrapper, _) = wrapped(&b, agent(&b, "agent-a"), &here);
+    let program = wrapper.program("program-1");
+    assert!(program.known(START));
+    let helper = Run {
+        crew: agent(&b, "agent-b"),
+        ..wrapper.clone()
+    };
+    let session = helper.signs_on(false, false).unwrap();
+    let id = b.issue("One");
+    program.claims(&id);
+    b.store
+        .done(&program.ctx(program.session().unwrap()), &id, "Built.")
+        .unwrap();
+    let helper = helper.program("program-1");
+    let check = b
+        .store
+        .claim(&helper.ctx(helper.session().unwrap()), &id, false, &[])
+        .unwrap();
+    assert!(check.pass_waits);
+    assert!(program.known(Report::Ended));
+    let next = Run::plain(&b, helper.crew, &here, "next");
+    assert_eq!(next.session().unwrap(), Some(session.clone()));
+    b.store
+        .check(&next.ctx(Some(session)), &id, true, "Seen.")
+        .unwrap();
+    assert!(b.store.view_issue(&id).unwrap().owner_accepts);
 }
 
 #[test]
@@ -2532,6 +2862,8 @@ fn the_companions_end_reaches_the_helper_even_if_the_first_agent_just_signed_off
         let (wrapper, first) = wrapped(&b, agent(&b, "agent-b"), &here);
         let program = wrapper.of_claude().program("program-1");
         assert!(program.known(START));
+        let own = b.issue("Two");
+        program.claims(&own);
         let helper = Run {
             crew: agent(&b, "agent-a"),
             ..program
@@ -2545,13 +2877,21 @@ fn the_companions_end_reaches_the_helper_even_if_the_first_agent_just_signed_off
             ["agent-b", "agent-a"]
         );
         if left {
-            b.store.sign_off(&wrapper.ctx(Some(first))).unwrap();
+            b.store.sign_off(&wrapper.ctx(Some(first.clone()))).unwrap();
         }
         b.pass(MINUTE);
         assert_eq!(wrapper.known(Report::Ended), !left);
         assert_eq!(row::<Ms>(&b, "expires_at", &session), until);
+        assert_eq!(claim_runs(&b, &session), "program-1");
+        if !left {
+            assert_eq!(claim_runs(&b, &first), "program-1");
+            let next = Run::plain(&b, wrapper.crew, &here, "run-3").of_claude();
+            assert_eq!(next.session().unwrap().as_ref(), Some(&first));
+            assert_eq!(claim_runs(&b, &first), "program-1,run-3");
+        }
         let next = Run::plain(&b, helper.crew, &here, "run-2").of_claude();
         assert_eq!(next.session().unwrap(), Some(session.clone()));
+        assert_eq!(claim_runs(&b, &session), "program-1,run-2");
         assert_eq!(holder(&b, &id), Some(session));
     }
 }

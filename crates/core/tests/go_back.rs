@@ -1251,6 +1251,33 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
     assert!(p.store.after_going_back().unwrap().is_some());
 }
 
+#[test]
+fn going_back_keeps_both_sources_of_the_same_record() {
+    let mut p = place();
+    use nonlinear_core::LINEAR;
+    let page = |source: &str, number| nonlinear_core::RawPage {
+        source: source.into(),
+        kind: "issues".into(),
+        of: None,
+        records: vec![("i".into(), json!({"id":"i","number":number}))],
+        cursor: None,
+        done: true,
+    };
+    p.store.keep_raw(&owner_ctx(), &page(LINEAR, 1)).unwrap();
+    p.store.keep_raw(&owner_ctx(), &page("other", 2)).unwrap();
+    let saved = p.store.back_up().unwrap();
+    p.store.keep_raw(&owner_ctx(), &page(LINEAR, 3)).unwrap();
+    goes_back(&mut p, &saved);
+    assert_eq!(
+        p.store.raw(LINEAR, "issues").unwrap(),
+        page(LINEAR, 1).records
+    );
+    assert_eq!(
+        p.store.raw("other", "issues").unwrap(),
+        page("other", 2).records
+    );
+}
+
 /// The same agent after Nonlinear went back: it has its name, and no session until it signs
 /// on again.
 fn by_name(store: &Store, name: &str) -> Ctx {
@@ -1408,6 +1435,27 @@ fn going_back_keeps_the_account_of_a_run_separate_from_the_crews_choice() {
     assert!(text.contains("Check each agent's account"), "{text}");
 }
 
+fn spot(p: &Place, crew: i64, run: Option<(&str, &str)>) -> nonlinear_core::Spot {
+    nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+        program: "test".into(),
+        folder: p.top.path().join(format!("work-{crew}")),
+        worktree: None,
+        session: run.map(|(wrapper, _)| wrapper.to_owned()),
+        program_run: run.map(|(_, inner)| inner.to_owned()),
+        settings: None,
+    })
+    .unwrap()
+}
+
+fn notice_at(p: &Place, ctx: &Ctx) -> Option<nonlinear_core::Notice> {
+    let Actor::Crew(crew) = ctx.actor else {
+        panic!("not on the crew")
+    };
+    p.store
+        .notice_after(crew, Some(&spot(p, crew, None)), None)
+        .unwrap()
+}
+
 /// A claim that was taken after the backup isn't in it. Its agent is at work all the same,
 /// and has to hear at its next word on the issue that the claim is gone and why, as one
 /// does whose claim the backup has.
@@ -1431,13 +1479,13 @@ fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
     assert_eq!(open_claims(&p.store), 0);
     let ended = "SELECT count(*) FROM claims WHERE end_reason = 'went back'";
     assert_eq!(one::<i64>(&p.store, ended), 2, "one each, and no more");
-    let said = p.store.lost_claim(&a, &id).unwrap().expect("it is told");
+    let said = notice_at(&p, &a).expect("it is told").line;
     assert_eq!(
         said,
         "Your claim on TST-1 ended less than a minute ago: Nonlinear went back to a backup. \
          Nobody has it now. If you're still working on it, claim it again."
     );
-    assert!(p.store.lost_claim(&c, &other).unwrap().is_some());
+    assert!(notice_at(&p, &c).unwrap().line.contains(&other));
     // The handoff says that the claim was taken after the backup, and what that means.
     let why: String = one(
         &p.store,
@@ -1459,7 +1507,7 @@ fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
     });
     p.store.comment(&again(&a), &id, "I go on").unwrap();
     p.store.claim(&again(&c), &id, false, &[]).unwrap();
-    let said = p.store.lost_claim(&again(&a), &id).unwrap().unwrap();
+    let said = notice_at(&p, &a).unwrap().line;
     assert!(said.contains("\"agent-c\" has it now"), "{said}");
     // Nobody is named to the owner: Nonlinear tells them itself.
     let told = the_notice(&p.store);
@@ -1467,6 +1515,200 @@ fn a_claim_from_after_the_backup_is_ended_and_its_agent_hears_why() {
         !told.contains("agent-a") && !told.contains("agent-c"),
         "{told}"
     );
+}
+
+#[test]
+fn going_back_keeps_what_the_agent_knew_of_its_assignments() {
+    let mut p = place();
+    let id = issue(&p.store, "one");
+    let other = issue(&p.store, "two");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    p.store.end_claim(&owner_ctx(), &id, Some(1), None).unwrap();
+    let snapshot = p.store.back_up().unwrap();
+    let given = p.store.notice_to_send(1, None, None).unwrap().unwrap();
+    assert!(given.line.contains(&id));
+    p.store
+        .end_claim(&owner_ctx(), &other, Some(1), None)
+        .unwrap();
+    goes_back(&mut p, &snapshot);
+    let lost = notice_at(&p, &a).unwrap();
+    assert!(
+        lost.line.contains(&id) && !lost.line.contains(&other),
+        "{lost:?}"
+    );
+}
+
+#[test]
+fn only_the_run_that_claimed_after_the_backup_hears_the_loss() {
+    let mut p = place();
+    let id = issue(&p.store, "one");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let snapshot = p.store.back_up().unwrap();
+    let on = SignOn {
+        program: "test".into(),
+        folder: p.top.path().join("work-1"),
+        worktree: None,
+        external_id: Some("one".into()),
+        hooked: false,
+        wrapped: true,
+        take_over: false,
+    };
+    let mut here = again(&a);
+    let mine = spot(&p, 1, Some(("one", "first")));
+    let other = spot(&p, 1, Some(("one", "second")));
+    here.session = Some(p.store.sign_on_at(&again(&a), &on, &mine).unwrap());
+    p.store.claim(&here, &id, false, &[]).unwrap();
+    goes_back(&mut p, &snapshot);
+    let hears = |spot| p.store.notice_after(1, Some(spot), None).unwrap();
+    assert!(hears(&other).is_none());
+    let loss = hears(&mine).unwrap();
+    assert!(loss.line.contains(WENT_BACK), "{loss:?}");
+    p.store.told_in(1, Some(&other), &loss).unwrap();
+    assert!(hears(&mine).is_some());
+    p.store.told_in(1, Some(&mine), &loss).unwrap();
+    assert!(hears(&mine).is_none());
+}
+
+#[test]
+fn going_back_keeps_an_earlier_shifts_loss_when_another_shift_later_held_the_issue() {
+    for claimed_by_second in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let a = agent(&p.store, p.top.path(), "agent-a");
+        let f1 = p.top.path().join("shift-1");
+        let f2 = p.top.path().join("shift-2");
+        fs::create_dir_all(&f1).unwrap();
+        fs::create_dir_all(&f2).unwrap();
+        let spot_for = |folder: &Path, run: &str| {
+            nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+                program: "claude".into(),
+                folder: folder.to_owned(),
+                worktree: None,
+                session: Some(run.into()),
+                program_run: None,
+                settings: None,
+            })
+            .unwrap()
+        };
+        let sign_on = |store: &Store, folder: &Path, run: &str| {
+            let on = SignOn {
+                program: "claude".into(),
+                folder: folder.to_owned(),
+                worktree: None,
+                external_id: Some(run.into()),
+                hooked: true,
+                wrapped: false,
+                take_over: true,
+            };
+            let s = spot_for(folder, run);
+            let mut ctx = again(&a);
+            ctx.session = Some(store.sign_on_at(&again(&a), &on, &s).unwrap());
+            (ctx, s)
+        };
+
+        let (s1, spot1) = sign_on(&p.store, &f1, "run-1");
+        p.store.claim(&s1, &id, false, &[]).unwrap();
+        let snapshot = p.store.back_up().unwrap();
+
+        let (s2, spot2) = sign_on(&p.store, &f2, "run-2");
+        if claimed_by_second {
+            p.store.claim(&s2, &id, false, &[]).unwrap();
+        } else {
+            p.store.end_claim(&owner_ctx(), &id, Some(1), None).unwrap();
+        }
+
+        goes_back(&mut p, &snapshot);
+
+        let hears = |s: &nonlinear_core::Spot| p.store.notice_after(1, Some(s), None).unwrap();
+        let lost1 = hears(&spot1).expect("earlier shift from backup still hears it lost the issue");
+        assert!(lost1.line.contains(WENT_BACK), "{lost1:?}");
+
+        if claimed_by_second {
+            let lost2 = hears(&spot2)
+                .expect("later shift that claimed after the backup also hears it lost the issue");
+            assert!(lost2.line.contains(WENT_BACK), "{lost2:?}");
+            p.store.told_in(1, Some(&spot2), &lost2).unwrap();
+            assert!(hears(&spot2).is_none());
+            assert!(hears(&spot1).is_some());
+        } else {
+            assert!(hears(&spot2).is_none());
+        }
+        p.store.told_in(1, Some(&spot1), &lost1).unwrap();
+        assert!(hears(&spot1).is_none());
+    }
+}
+
+#[test]
+fn nothing_is_told_while_going_back_to_a_backup() {
+    let mut p = place();
+    let one_id = issue(&p.store, "one");
+    let two_id = issue(&p.store, "two");
+    let a = agent(&p.store, p.top.path(), "agent-a");
+    let ask = p
+        .store
+        .ask(
+            &again(&a),
+            nonlinear_core::NewAsk {
+                issue: two_id.clone(),
+                question: "Which one?".into(),
+                choices: Vec::new(),
+                pick: None,
+                reason: None,
+                meanwhile: None,
+            },
+        )
+        .unwrap();
+    let snapshot = p.store.back_up().unwrap();
+
+    // Everything below happens after the backup, so going back will take it away again.
+    p.store
+        .end_claim(&owner_ctx(), &one_id, Some(1), None)
+        .unwrap();
+    p.store.answer(&owner_ctx(), ask, "The first.").unwrap();
+    p.store
+        .stuck(&again(&a), &two_id, Some("Waiting."))
+        .unwrap();
+
+    let s = spot(&p, 1, None);
+    let saw_during = std::cell::Cell::new(false);
+    let ready = p
+        .store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::Copied {
+                saw_during.set(true);
+                assert_eq!(p.store.notice_to_send(1, Some(&s), None).unwrap(), None);
+                assert_eq!(p.store.notice_after(1, Some(&s), None).unwrap(), None);
+                assert_eq!(p.store.worth_a_notice(0, 10).unwrap(), []);
+            }
+        })
+        .unwrap();
+    assert!(saw_during.get());
+    assert_eq!(
+        one::<i64>(&p.store, "SELECT given FROM claims WHERE ended_at IS NULL"),
+        0
+    );
+
+    // If going back is given up, the notices come through again.
+    ready.give_up();
+    let after_abort = p.store.notice_after(1, Some(&s), None).unwrap().unwrap();
+    assert!(after_abort.line.contains(&one_id), "{after_abort:?}");
+    assert!(after_abort.line.contains(&two_id), "{after_abort:?}");
+    assert!(!p.store.worth_a_notice(0, 10).unwrap().is_empty());
+
+    // Going all the way back leaves the unheard assignment unheard.
+    let ready = p
+        .store
+        .get_ready_to_go_back_with(&snapshot.dir, |step| {
+            if step == Step::Copied {
+                assert_eq!(p.store.notice_to_send(1, Some(&s), None).unwrap(), None);
+            }
+        })
+        .unwrap();
+    p.close();
+    go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+    p.again();
+    p.store.after_going_back().unwrap();
+    assert_eq!(p.store.notice_after(1, Some(&s), None).unwrap(), None);
 }
 
 /// What Nonlinear can't tell an agent, the owner has to: an issue that the backup doesn't
@@ -3167,7 +3409,7 @@ fn housekeeping_during_preparation_cannot_hide_a_claim() {
     p.again();
     p.store.after_going_back().unwrap();
     let a = by_name(&p.store, "agent-a");
-    let said = p.store.lost_claim(&a, &id).unwrap();
+    let said = notice_at(&p, &a);
     assert!(said.is_some() || the_notice(&p.store).contains("agent-a"));
 }
 
@@ -4630,4 +4872,110 @@ fn an_unreadable_parent_folder_does_not_close_the_leftover_notice() {
         "unreadable parent folder closed NOT_GONE_BACK in take_away_what_going_back_left"
     );
     drop(guard);
+}
+
+/// The backup has the agent's claim. The agent let it go and took it again since: that is one
+/// loss, and it hears of it once.
+#[test]
+fn a_claim_taken_again_since_the_backup_is_lost_only_once() {
+    for new_shift in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let a = agent(&p.store, p.top.path(), "agent-a");
+        p.store.claim(&again(&a), &id, false, &[]).unwrap();
+        let snapshot = p.store.back_up().unwrap();
+        p.store.unclaim(&again(&a), &id, None).unwrap();
+        let mut now = again(&a);
+        if new_shift {
+            p.store.sign_off(&again(&a)).unwrap();
+            let on = SignOn {
+                program: "test".into(),
+                folder: p.top.path().join("work-1"),
+                worktree: None,
+                external_id: None,
+                hooked: true,
+                wrapped: false,
+                take_over: false,
+            };
+            now.session = None;
+            now.session = Some(p.store.sign_on(&again(&now), on).unwrap());
+        }
+        p.store.claim(&again(&now), &id, false, &[]).unwrap();
+        goes_back(&mut p, &snapshot);
+        let a = by_name(&p.store, "agent-a");
+        let said = notice_at(&p, &a).unwrap();
+        assert_eq!(said.news.len(), 1, "{new_shift}: {}", said.line);
+        let count = |sql| one::<i64>(&p.store, sql);
+        assert_eq!(
+            [
+                count("SELECT count(*) FROM claims WHERE end_reason = 'went back'"),
+                count("SELECT count(*) FROM handoffs"),
+            ],
+            [1, 1],
+            "{new_shift}"
+        );
+    }
+}
+
+/// A shift asks a question again right after Nonlinear began to go back. A repeated request
+/// stands for that: it gives the number of the question, as asking a moment earlier would.
+#[test]
+fn a_question_asked_again_as_going_back_begins_is_answered_to_that_shift_too() {
+    for goes in [false, true] {
+        let mut p = place();
+        let id = issue(&p.store, "one");
+        let first = again(&agent(&p.store, p.top.path(), "agent-a"));
+        let question = nonlinear_core::NewAsk {
+            issue: id.clone(),
+            question: "Use JSON or TOML?".into(),
+            choices: Vec::new(),
+            pick: None,
+            reason: None,
+            meanwhile: None,
+        };
+        let ask = p.store.ask(&first, question.clone()).unwrap();
+        let elsewhere = p.top.path().join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let there = nonlinear_core::Spot::look_up(&nonlinear_wire::Place {
+            program: "test".into(),
+            folder: elsewhere.clone(),
+            worktree: None,
+            session: None,
+            program_run: None,
+            settings: None,
+        })
+        .unwrap();
+        let on = SignOn {
+            program: "test".into(),
+            folder: elsewhere,
+            worktree: None,
+            external_id: None,
+            hooked: true,
+            wrapped: false,
+            take_over: true,
+        };
+        let mut second = again(&first);
+        second.session = None;
+        second.session = Some(p.store.sign_on(&again(&second), on).unwrap());
+        second.request_id = first.request_id;
+        let snapshot = p.store.back_up().unwrap();
+        let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
+        assert_eq!(p.store.ask(&second, question).unwrap(), ask);
+        if goes {
+            // What was noted meanwhile is in nobody's way.
+            p.close();
+            go_back(ready, Home::open(&p.data).unwrap()).unwrap();
+            p.again();
+            assert_eq!(p.store.open_asks().unwrap().len(), 1);
+            continue;
+        }
+        ready.give_up();
+        p.store.answer(&owner_ctx(), ask, "JSON").unwrap();
+        let Actor::Crew(crew) = second.actor else {
+            panic!("not on the crew")
+        };
+        let said = p.store.notice_after(crew, Some(&there), None).unwrap();
+        let said = said.expect("the shift that asked again hears the answer");
+        assert!(said.line.contains(&format!("Answered: {id}")), "{said:?}");
+    }
 }
