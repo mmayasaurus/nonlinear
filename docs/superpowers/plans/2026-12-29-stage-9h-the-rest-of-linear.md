@@ -381,7 +381,7 @@ The text is short: `non start TST-12`, `non brief TST-12`, then the owner's own 
 
 **Files:** Modify: `proof.rs`, `crates/wire/src/asked.rs`, `crates/non/src/{args,commands}.rs`, `runs.rs` (11b), `means.tsx`; `NNNN_before_after.sql`. Test: `crates/core/tests/before_after.rs`, `crates/app/src/runs_tests.rs`, `web/tests/before-after.spec.ts`. **Waits for:** 11b's Task 12
 
-Many agents have a tool that drives a browser. What is missing is the address, and a proof that one can look at.
+An agent uses the app in the Browser of [Watching agents](2026-12-29-watching-agents.md), by `non web`, or with a tool that it has already. What this task adds is the address, and a proof that one can look at.
 
 **Interfaces. Consumes:** `ProofFile { id, version }`, as every proof does. **Produces:** `BeforeAfter { before: Option<ProofFile>, after: ProofFile, commit: String, line: Option<u32> }`; its table has the numbers of both attachments and their versions and no `sha`, so backups, the trash and `sent.rs` know the pictures already; `non prove TST-12 --line 2 --before a.png --after b.png`; `non app TST-12`, which answers where the app of this worktree runs.
 

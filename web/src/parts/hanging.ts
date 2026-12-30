@@ -2,6 +2,7 @@ import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useStat
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
 import { lineOf, wasPressedIn } from './press.ts'
+import { bringIntoSight } from './scrolled.ts'
 
 export { lineOf }
 
@@ -67,7 +68,7 @@ export function keepBack(event: KeyboardEvent) {
 /** Whether this key only writes into what has the focus: a field or a text. A box to tick is
     none. Enter is a new line in a text of several lines. In a field of one line it does
     something: it chooses a line of a menu, or leads to what was found. */
-function isWrittenIn(target: EventTarget | null, key: string): boolean {
+export function isWrittenIn(target: EventTarget | null, key: string): boolean {
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }
@@ -83,7 +84,7 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
     Elsewhere an arrow can open something, as on a button with a menu. With ⌥ it moves the thing
     itself, such as a bar of the timeline by a day, and that changes something. */
 function isMove({ key, altKey, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
+  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
@@ -179,7 +180,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const isBrought = useEffectEvent(() => {
     if (bring) return bring()
     const its = on()
-    its?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (its) bringIntoSight(its)
     return its?.isConnected ?? false
   })
 
@@ -259,28 +260,34 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
   return (button?.props as CanBeOff | undefined)?.off
 }
 
-/** What got the focus last. It may be gone by now. */
-let latest: Element | null = null
+/** What got the focus last, and the small window that it was in. Both may be gone by now, and
+    then they no longer say that they belong together. */
+let latest: { one: Element | null; pop: Element | null } = { one: null, pop: null }
 if (typeof window !== 'undefined') {
   window.addEventListener('focusin', ({ target }) => {
-    latest = target instanceof Element ? target : null
+    const one = target instanceof Element ? target : null
+    latest = { one, pop: one?.closest('.pop') ?? null }
   }, true)
 }
 
 /** Knows whether somebody has gone on since something closed. Going from one line of a menu to
-    another isn't that, if the menu has gone with both. */
-function sinceItClosed() {
-  let atEnd: { had: Element | null } | undefined
+    another isn't that, if the menu has gone with both. The line that was pressed can go before the
+    menu does, and then the menu itself has the focus for a moment. */
+export function sinceItClosed(focused: () => typeof latest = () => latest) {
+  let atEnd: typeof latest | undefined
   return {
     opens: () => {
       atEnd = undefined
     },
     closes: () => {
-      atEnd = { had: latest }
+      atEnd = focused()
     },
     hasGoneOn: () => {
-      if (!atEnd || latest === atEnd.had) return false
-      return latest?.isConnected !== false || latest.getRootNode() !== atEnd.had?.getRootNode()
+      const now = focused()
+      if (!atEnd || now.one === atEnd.one) return false
+      if (now.pop !== null && now.pop === atEnd.pop) return false
+      if (now.one?.isConnected !== false) return true
+      return now.one.getRootNode() !== atEnd.one?.getRootNode()
     },
   }
 }

@@ -83,7 +83,7 @@ pub(crate) async fn save(
     // kept, whatever comes of saying so.
     let _ = seen_at(app, caller, Needs::Works, headers).await;
     let saved = serde_json::to_value(Saved { sha, size }).map_err(CoreError::from)?;
-    Ok(Good::Answer(saved, None, None))
+    Ok(Good::Answer((saved, None, None, None)))
 }
 
 /// Passes on what arrives, piece by piece, and says when that was all. Without
@@ -116,9 +116,9 @@ async fn pass_on(app: &App, body: &mut Body, to: mpsc::Sender<Piece>) -> Result<
 
 fn too_large(max: u64) -> Refusal {
     Refusal::too_large(format!(
-        "That file is too big, so nothing was saved. A file can be {} MB at most. Make it \
+        "That file is too big, so nothing was saved. A file can be {} at most. Make it \
          smaller, or attach only the part that matters.",
-        max.div_ceil(1024 * 1024)
+        nonlinear_wire::size_down(max)
     ))
 }
 

@@ -1,0 +1,149 @@
+@layer parts {
+  .page-text,
+  .page-plain textarea {
+    font-family: var(--font-docs);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  /* A page is read for longer than a comment, so all of it is a little larger. No `text-wrap:
+     pretty`: with it WebKit takes over a second for a long text in Arabic. */
+  .page-text .markdown {
+    font-size: inherit;
+    line-height: inherit;
+
+    p,
+    ul,
+    ol,
+    pre,
+    blockquote,
+    .markdown-table {
+      margin-block: 0 16px;
+    }
+    > :last-child,
+    li > :last-child,
+    blockquote > :last-child {
+      margin-bottom: 0;
+    }
+
+    .task-list-item {
+      min-height: 32px;
+      line-height: 32px;
+
+      + .task-list-item {
+        margin-top: 0;
+      }
+    }
+
+    .markdown-table {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+    }
+    table {
+      width: 100%;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    th,
+    td {
+      padding: 8px 14px;
+
+      + :is(th, td) {
+        border-inline-start: 1px solid var(--line);
+      }
+    }
+    th {
+      background: var(--well);
+      font-weight: 600;
+    }
+    tr:last-child td {
+      border-bottom: 0;
+    }
+  }
+  .page-text .markdown-title {
+    margin-block: 24px 9px;
+    font-size: 17px;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+  .page-text .markdown-title-1 {
+    font-size: 20px;
+  }
+  .page-text .markdown-title-2 {
+    font-size: 18px;
+  }
+
+  .page-plain textarea {
+    font-family: var(--font-code);
+    font-size: 14px;
+  }
+
+  /* What is new has a ground, and what is gone a line through it. So nobody needs the color. */
+  .changed-new {
+    padding: 1px 2px;
+    border-radius: 3px;
+    background: var(--soft);
+    color: inherit;
+    --ko: var(--soft);
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .changed-gone {
+    color: var(--mut);
+    text-decoration: line-through;
+  }
+  /* A whole block of code. */
+  :is(.changed-new, .changed-gone):has(> pre) {
+    display: block;
+    padding: 0;
+    margin-bottom: 16px;
+
+    pre {
+      margin-bottom: 0;
+    }
+  }
+  .changed-new:has(> pre) pre {
+    background: var(--soft);
+    --ko: var(--soft);
+  }
+
+  .page-changed {
+    position: relative;
+
+    /* What the page itself crosses out is still there, and must not look like what is gone. */
+    del:not(.changed-gone) {
+      text-decoration-style: dotted;
+    }
+  }
+  .page-beside {
+    position: absolute;
+    left: 0;
+    pointer-events: none;
+  }
+  .page-place {
+    position: absolute;
+    left: -18px;
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--acc);
+
+    > span {
+      position: absolute;
+      top: 3px;
+      right: 11px;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 4px;
+      border-radius: 10px;
+      background: var(--soft);
+      color: var(--acc);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 20px;
+      text-align: center;
+    }
+  }
+}

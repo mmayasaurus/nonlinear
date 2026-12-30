@@ -7,17 +7,18 @@
 mod common;
 
 use std::cell::Cell;
-use std::fs::{self, OpenOptions, Permissions};
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::slice;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::open::{LONG, Open, until};
-use nonlinear_core::testing::owner_ctx;
+use nonlinear_core::testing::{owner_ctx, stand_in};
 use nonlinear_core::{Change, Edit, Field, NewIssue, What};
 use nonlinear_server::{Asking, Settings};
 use nonlinear_wire::{CopyKind, PullState};
@@ -35,8 +36,7 @@ const BEFORE: &str = "2026-12-27T00:59:00Z";
 
 /// Writes down what it was asked, and gives the answer that was prepared for that address. As
 /// GitHub does, it says that nothing has changed if it is given the tag of the answer.
-const SCRIPT: &str = r#"#!/bin/sh
-d="$(dirname "$0")"
+const SCRIPT: &str = r#"d="$(dirname "$0")"
 n=$(ls "$d/calls" | wc -l | tr -d ' ')
 {
     for word in "$@"; do printf '%s\n' "$word"; done
@@ -63,6 +63,22 @@ fi
 cat "$a/printed"
 exit "$(cat "$a/exit")"
 "#;
+
+/// The script, which has been started once. macOS looks at each new file when it is started for
+/// the first time, and that can take longer than a test waits. So all tests here share one, and
+/// nobody measures anything before this gives it back.
+fn started() -> &'static Path {
+    static STARTED: OnceLock<PathBuf> = OnceLock::new();
+    STARTED.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
+        // In a folder of its own first, because these tests may run twice at the same time.
+        let own = TempDir::new_in(folder).unwrap();
+        stand_in(&own.path().join("gh"), SCRIPT);
+        let script = folder.join("gh-for-tests");
+        fs::rename(own.path().join("gh"), &script).unwrap();
+        script
+    })
+}
 
 struct Gh {
     dir: TempDir,
@@ -101,16 +117,10 @@ impl Gh {
         self.dir.path().join("gh")
     }
 
+    /// A link, so that the script finds what belongs to this test beside the name that it was
+    /// started by.
     fn install(&self) {
-        self.install_as(SCRIPT);
-    }
-
-    /// Under another name first, because nobody may start half of it.
-    fn install_as(&self, script: &str) {
-        let new = self.dir.path().join("new");
-        fs::write(&new, script).unwrap();
-        fs::set_permissions(&new, Permissions::from_mode(0o755)).unwrap();
-        fs::rename(new, self.path()).unwrap();
+        symlink(started(), self.path()).unwrap();
     }
 
     fn prints_with(&self, address: &str, tag: Option<&str>, exit: i32, printed: &str) {
@@ -467,7 +477,7 @@ fn one_that_isnt_there_is_looked_for_as_seldom_as_everything_else() {
     // The notice itself is a change too, after which it looks once more.
     thread::sleep(A_WHILE);
     gh.install();
-    // The Mac can hold up the first start of a new script.
+    // Long enough for a call that shouldn't come.
     thread::sleep(4 * A_WHILE);
     assert_eq!(gh.calls().len(), 0);
     // Whoever opens the page doesn't wait for that.
@@ -597,7 +607,6 @@ fn one_that_hangs_isnt_ended_and_no_second_one_starts() {
     let mut s = open_with(&gh, |asking| asking.patience = Duration::from_millis(300));
     link(&s, &[], &[REPO]);
     until("it to be away", || now(&s)["gh"]["away"].is_object());
-    // The first start of a new program can take the Mac longer than anybody is patient here.
     until("it to begin", || gh.calls().len() == 1);
     // Whoever asks meanwhile gets no answer, and no other one starts.
     s.asks(&json!("repos_to_choose")).refused(502);
@@ -1451,8 +1460,8 @@ fn a_backup_that_is_looked_into_asks_nobody() {
     }
 }
 
-/// With the times of the finished app, but for one: the Mac can hold up the first start of a new
-/// script for longer than the app is patient. Then the next try comes a minute later.
+/// With the times of the finished app, but for one: a busy Mac can take longer to start a script
+/// than the app is patient. Then the next try comes a minute later.
 #[test]
 fn nobody_is_asked_before_somebody_wants_to_know() {
     let starts = |gh: &Gh| {
@@ -1541,7 +1550,7 @@ fn one_that_is_always_too_slow_holds_up_no_other() {
         1,
     );
     assert_ne!(script, SCRIPT);
-    gh.install_as(&script);
+    stand_in(&gh.path(), &script);
     // It is asked to end at once then, because only one is ever at work.
     let s = open_with(&gh, |asking| {
         asking.patience = Duration::from_secs(3);

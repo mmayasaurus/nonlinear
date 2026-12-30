@@ -156,6 +156,16 @@ const rows: Record<string, string> = {
   'Arabic letters and numbers': many('ب1'),
   'a long run of quotes in an address': `www.a.com/${'"'.repeat(48_900)}a`,
   'a long run of dots in an address': `https://a.com/${'.'.repeat(30_000)}a`,
+  'a run of entities and semicolons just below the limit': `${'&a;'.repeat(30)}${';'.repeat(939)}`,
+  'a near-limit run of entities before a long run of semicolons': `${'&a;'.repeat(20)}${';'.repeat(959)} https://a.com/${';'.repeat(30_000)}a`,
+  'semicolons before a long entity in an address': `https://a.com/${';'.repeat(998)}&${'a'.repeat(48_900)}`,
+  'semicolons before a long closed entity in an address': `https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`,
+  'repeated bounded semicolon runs in an address': `https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`,
+  'repeated semicolon-and-entity chunks in an address': `https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`,
+  'mixed brackets and semicolons near the work limit in an address': `https://a.com/${`${']'.repeat(265)}a`.repeat(56)}${';a'.repeat(13_140)}${'a'.repeat(8_810)}`,
+  'short semicolon runs near the work limit in an address': `https://a.com/${`${';'.repeat(80)}a`.repeat(617)}`,
+  'many addresses separated by < near the work limit': `<http://a/${';'.repeat(998)}&${'a'.repeat(1_500)}0`.repeat(19),
+  'many failed www prefixes before dot runs': `${'_www.'.repeat(1_000)}${`${'.'.repeat(80)}a`.repeat(550)}_a`,
   'dots after an open bracket': `[${'. '.repeat(24_900)}`,
   'much to strike out, and much code': `${'~a '.repeat(990)}\`${'x'.repeat(43_000)}\` ${'a~ '.repeat(990)}`,
   'one word of many short ones': many('a.'),
@@ -595,4 +605,35 @@ test('the rest of a very long text comes when it is asked for', async ({ page })
   await more.click()
   await expect(written(page)).toHaveCount(before + 1)
   await expect(more).toBeVisible()
+})
+
+test('entities and semicolons near the limit hold nothing up and cannot bypass the check', async ({ page }) => {
+  await openGallery(page, { only: 'texts' })
+  // In WebKit, the old regex hit its backtracking cap on each near-limit run (~0.5 s each)
+  // and returned false without checking the rest of the text.
+  const almost = `${'&a;'.repeat(25)}${';'.repeat(949)}`
+  await expectSoon(
+    page,
+    'twenty texts of entities and semicolons near the limit',
+    Array.from({ length: 20 }, (_, i) => `${String(i)} ${almost}`),
+  )
+  await expect(written(page)).toHaveCount(0)
+  const bypassed = `${almost} https://a.com/${';'.repeat(1_500)}a`
+  await expectSoon(page, 'near-limit entities before a long run of semicolons', [bypassed])
+  await expect(written(page)).toHaveCount(1)
+  // A long `&aaaa...` entity after many semicolons is stopped, while a lone one after `?&` keeps its format.
+  await expectSoon(page, 'semicolons before a long entity in an address', [`https://a.com/${';'.repeat(997)}&${'a'.repeat(48_900)};a`])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'repeated semicolon-and-entity chunks in an address', [
+    `https://a.com/${(`${';'.repeat(998)}&${'a'.repeat(1_003)}0`).repeat(24)}${';'.repeat(998)}&${'a'.repeat(915)}`,
+  ])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'repeated bounded semicolon runs in an address', [`https://a.com/${`${';'.repeat(999)}a`.repeat(49)}`])
+  await expect(written(page)).toHaveCount(1)
+  await expectSoon(page, 'mixed brackets and semicolons near the work limit in an address', [
+    `https://a.com/${`${']'.repeat(265)}a`.repeat(56)}${';a'.repeat(13_140)}${'a'.repeat(8_810)}`,
+  ])
+  await expect(written(page)).toHaveCount(0)
+  await expectSoon(page, 'a lone long query parameter after `&`', [`https://a.com/?&${'a'.repeat(48_900)};a`])
+  await expect(written(page)).toHaveCount(0)
 })

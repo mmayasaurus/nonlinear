@@ -2,12 +2,12 @@
 // keys in the command menu all come from here, so they can't say different things.
 
 /** A key counts in one of these. `go` is what comes after G. */
-type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue'
+type Area = 'anywhere' | 'go' | 'list' | 'moving' | 'issue' | 'chat'
 
 /** Where the keyboard is. `list`: at an issue in a list or on the board, or some are selected.
-    `moving`: a card is picked up. `issue`: the page of an issue. `dialog`: a dialog, a menu or
-    anything else is open over the page. `page`: anywhere else. */
-export type Where = 'page' | 'list' | 'moving' | 'issue' | 'dialog'
+    `moving`: a card is picked up. `issue`: the page of an issue. `chat`: the page of the chats.
+    `dialog`: a dialog, a menu or anything else is open over the page. `page`: anywhere else. */
+export type Where = 'page' | 'list' | 'moving' | 'issue' | 'chat' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
@@ -15,6 +15,7 @@ export const areas: Record<Where, readonly Area[]> = {
   list: ['anywhere', 'list', 'issue'],
   moving: ['moving'],
   issue: ['anywhere', 'issue'],
+  chat: ['anywhere', 'chat'],
   dialog: [],
 }
 
@@ -40,6 +41,9 @@ interface Group<Id extends string> {
   title: string
   /** On the screen: the left column or the right one. */
   side: 'left' | 'right'
+  /** Its screen can't be reached in the window yet, so the list on the screen leaves it out.
+      Whoever puts that screen in takes this away, and sees to it that all still has room. */
+  waits?: true
   lines: readonly Line<Id>[]
 }
 
@@ -66,6 +70,14 @@ const all = [
       { words: 'My issues', does: [{ id: 'mine', area: 'go', keys: ['M'] }] },
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
+    ],
+  },
+  {
+    title: 'In Chats',
+    side: 'left',
+    waits: true,
+    lines: [
+      { words: 'Fill the page with a chat, or go back', does: [{ id: 'fill-page', area: 'chat', keys: ['⇧⌘Enter'], typing: true }] },
     ],
   },
   {
@@ -110,10 +122,11 @@ const all = [
 /** What a shortcut does. */
 export type Does = (typeof all)[number]['lines'][number]['does'][number]['id']
 
+const groups: readonly Group<Does>[] = all
 /** The list as it stands on the screen. */
-export const keyGroups: readonly Group<Does>[] = all
+export const keyGroups = groups.filter(({ waits }) => !waits)
 
-const bindings = keyGroups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
+const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
 
 /** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
@@ -211,8 +224,11 @@ export function isKeyFor(id: Does, press: KeyPress): boolean {
   return !press.repeat && bindings.some((one) => one.id === id && one.keys.includes(key))
 }
 
-/** `⌘K` as two caps. */
-const apart = (key: string) => (key.startsWith('⌘') ? ['⌘', key.slice(1)] : [key])
+/** `⌘K` as two caps, and `⇧⌘Enter` as three. */
+const apart = (key: string) => {
+  const [, held = '', cap = key] = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(key) ?? []
+  return [...(held.match(/./gu) ?? []), cap]
+}
 
 /** The caps at the end of a line of the list: first one way to do it, then the other. */
 export function capsOfLine({ does }: Line<Does>): string[] {

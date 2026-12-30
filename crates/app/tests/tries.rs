@@ -3297,6 +3297,67 @@ fn more_windows_open_and_each_has_its_own_connections() {
     assert_eq!(new("/")["status"], 200);
 }
 
+/// A chat stands in one place only, and its window is small, also after it was out of sight.
+#[test]
+fn a_chat_has_one_small_window() {
+    let mac = Mac::new();
+    let app = mac.start();
+    let page = app.page();
+    let open = |address: &str| {
+        let answer = app.call(
+            &page,
+            &json!({ "window": { "new_window": { "address": address } } }),
+        );
+        assert_eq!(answer["status"], 200, "{answer}");
+    };
+    let more = || {
+        let all = app.windows();
+        let all = all.as_object().unwrap().keys();
+        all.filter(|label| label.starts_with("more-")).count()
+    };
+    let small = |what: &str| {
+        // The page has the size of its window without the bar above it.
+        let size = app.js("more-0", "[innerWidth, innerHeight]");
+        let is = |at: usize| size[at].as_u64().unwrap();
+        assert!(
+            is(0) == 620 && (580..=640).contains(&is(1)),
+            "{what}: {size}"
+        );
+    };
+    open("/chat/12");
+    app.loaded("more-0");
+    small("at first");
+    app.js("more-0", "window.mark = 'the same page'");
+
+    // Behind another one, and in the Dock: it is the same window that comes.
+    open("/issues/TST-1");
+    app.loaded("more-1");
+    app.with("more-0", "minimize");
+    until("a window in the Dock", || {
+        (app.windows()["more-0"]["visible"] == false).then_some(())
+    });
+    open("/chat/12");
+    until("the window to be back", || {
+        (app.windows()["more-0"]["visible"] == true).then_some(())
+    });
+    assert_eq!(more(), 2);
+    assert_eq!(app.js("more-0", "window.mark"), "the same page");
+    small("after it was in the Dock");
+
+    // Another chat has another one, and an issue can be open twice.
+    open("/chat/13");
+    open("/issues/TST-1");
+    assert_eq!(more(), 4);
+
+    // Once it is closed, it opens anew.
+    app.with("more-0", "red");
+    until("a closed window", || {
+        app.windows().get("more-0").is_none().then_some(())
+    });
+    open("/chat/12");
+    assert_eq!(more(), 4);
+}
+
 #[test]
 fn a_copy_for_tests_never_starts_at_login() {
     let mac = Mac::new();

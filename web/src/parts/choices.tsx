@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import { Label, RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
@@ -26,8 +26,9 @@ interface ChoicesProps<K extends string> extends CanBeOff {
   value: K | null
   onChange: (value: K) => void
   /** `cards` for big answers with a sentence about each. `lines` for more of them, in one
-      box, with a word at the right. */
-  look?: 'cards' | 'lines'
+      box, with a word at the right. `beside` for two or three with a sentence about each, side
+      by side. */
+  look?: 'cards' | 'lines' | 'beside'
 }
 
 /** A few answers with a word about each, one below the other. One of them is chosen, and
@@ -73,6 +74,11 @@ export function Choices<K extends string>({
                     <Lead icon={icon} size={18} />
                     <span className="choice-line-name"><AnyWords>{name}</AnyWords></span>
                     {note && <span className="choice-line-note"><AnyWords>{note}</AnyWords></span>}
+                  </>
+                ) : look === 'beside' ? (
+                  <>
+                    <span className="choice-ring" />
+                    <NameAndNote name={name} note={note} />
                   </>
                 ) : (
                   <>
@@ -167,12 +173,14 @@ interface AnswerProps extends CanBeOff {
   isDisabled?: boolean
   /** An answer is on its way. It keeps the focus, and can't be pressed again. */
   isPending?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** An answer to a question. One press gives it. */
-export function Answer({ children, note, icon, pick, onPress, isDisabled, isPending, off }: AnswerProps) {
+export function Answer({ children, note, icon, pick, onPress, isDisabled, isPending, off, ref }: AnswerProps) {
   return (
     <MayBeOff
+      ref={ref}
       className="choice choice-answer"
       data-pick={pick ? true : undefined}
       onPress={onPress}
