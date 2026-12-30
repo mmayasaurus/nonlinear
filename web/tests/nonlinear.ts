@@ -290,6 +290,10 @@ interface Shared {
   finished: Finished
 }
 
+/** A connection to a model on this Mac goes through a file whose whole path may have 103 bytes, and
+    the Mac's own folder for temporary things takes up half of that. */
+const SHORT = process.platform === 'darwin' ? '/private/tmp' : tmpdir()
+
 async function inScratch(parent: string, use: (scratch: string) => Promise<void>) {
   const scratch = realpathSync(mkdtempSync(join(parent, 'nonlinear-window-')))
   try {
@@ -302,7 +306,7 @@ async function inScratch(parent: string, use: (scratch: string) => Promise<void>
 export const test = base.extend<Tools, Shared>({
   finished: [
     // eslint-disable-next-line no-empty-pattern -- Playwright wants to see what it takes
-    async ({}, use) => inScratch(tmpdir(), (scratch) => use(new Finished(scratch))),
+    async ({}, use) => inScratch(SHORT, (scratch) => use(new Finished(scratch))),
     { scope: 'worker' },
   ],
   issues: [0, { option: true }],
