@@ -86,7 +86,7 @@ test('a backup is made, the second folder is chosen and its disk goes away, and 
   // Nobody tells of a disk that is pulled out. Whoever comes back to the window sees it.
   renameSync(second, `${second}-away`)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(places(page)).toContainText('It can’t be reached')
+  await expect(places(page)).toContainText('It isn’t connected now. The last copy is from today')
   await expect(state(page)).toContainText('Backups are working. The last one is from')
 
   await button(page, 'Show in Finder').click()
