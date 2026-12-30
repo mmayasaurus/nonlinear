@@ -4,7 +4,7 @@ chapter: Working with agents
 words: [add account, sign in, claude, codex, glm, antigravity, paid key]
 files: [web/src/screens/crew/live-accounts.tsx, web/src/screens/crew/accounts-page.tsx, web/src/screens/crew/account-add.tsx, web/src/screens/crew/account-rename.tsx, web/src/screens/crew/account-remove.tsx, web/src/screens/crew/sign-ins.ts]
 gallery: [crew]
-checked: 2026-12-30 2bca44ef07
+checked: 2026-12-30 9e850f702e
 tried: not yet
 ---
 You can add extra Claude, Codex, or GLM accounts so different agents can use separate plans side by side. Each account you add gets its own folder and stays signed in beside your usual one.
@@ -22,5 +22,7 @@ You can add extra Claude, Codex, or GLM accounts so different agents can use sep
 ## Good to know
 
 - While a sign-in is open in Terminal, you can press `button:Open it again` to relaunch it or `button:Never mind` to stop waiting (this does not close Terminal).
+- If you took a program’s own sign-in out of the list, adding an account for that program brings it back first. The form says so, and you press `button:Add it`. If its line then says that it isn’t signed in, press `button:Sign in…` there.
 - For **GLM**, press `button:Its maker’s guide` on its line to see where to put your plan’s key. Nonlinear never reads or checks that key.
-- If you pick another program or edit the suggested name and close the form with `button:Cancel`, Nonlinear keeps your changes as a draft (`button:Go on writing`). Adding an account cannot be undone with `key:undo`—to change or remove an account you added, open its three-dots menu and choose `button:Rename…` (which can be undone with `key:undo`) or `button:Take out of Nonlinear…`.
+- If you pick another program or edit the suggested name and close the form with `button:Cancel`, Nonlinear keeps your changes as a draft (`button:Go on writing`).
+- Adding an account cannot be undone with `key:undo`. To change or remove one, open its three-dots menu and choose `button:Rename…` (which can be undone) or `button:Take out of Nonlinear…`.

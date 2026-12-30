@@ -17,7 +17,7 @@ Each agent in your crew has its own name, face, AI account, and team access so y
 4. Optionally fill in **Good at** to help you remember what work fits this agent.
 5. Under **May work in**, keep `button:Every team` or switch to `button:Only some` and pick at least one team.
 6. Press `button:Add` (the button shows your agent’s name).
-7. In the sign-on dialog that opens next, press `button:Copy the text`—or, for a separate account folder, `button:Copy` on the Terminal command and then on the first message—and paste it into a new session. If you chose **No account yet**, the dialog tells you the agent needs an account first and offers `button:Choose an account…` until one is assigned. Press `button:Done`.
+7. In the sign-on dialog that opens next, press `button:Copy the text`—or, for a separate account folder, `button:Copy` on the Terminal command and then on the first message—and paste it into a new session. If you chose **No account yet**, the dialog tells you the agent needs an account first and offers `button:Choose an account…`. After you choose one, the dialog comes back with the text to copy. Press `button:Done`.
 
 ## Good to know
 
