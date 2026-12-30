@@ -33,6 +33,17 @@ test('an address gets its beginning, and only one of the internet is taken', () 
   }
   expect(['example.com', 'http://a.example/x', ''].map(read)).toEqual(['https://example.com', 'http://a.example/x', null])
   expect(['javascript:alert(1)', 'ftp://a.example', 'two words', 'word'].map(read)).toEqual(['no', 'no', 'no', 'no'])
+  // The dot belongs into the name of the place, with something behind it.
+  expect(['http://a/b.c', 'http://a.', 'a.example/two words'].map(read)).toEqual(['no', 'no', 'no'])
+})
+
+test('a very long address is read without slowing down', () => {
+  const link = as('link')
+  const dots = `https://${'a.'.repeat(50_000)}`
+  const began = performance.now()
+  expect(readTyped(`${dots}com`, link)).toEqual({ to: `${dots}com` })
+  expect(readTyped(`${dots}/ b`, link)).toHaveProperty('wrong')
+  expect(performance.now() - began).toBeLessThan(200)
 })
 
 test('a text loses the space around it, and one that has to be there can’t be empty', () => {

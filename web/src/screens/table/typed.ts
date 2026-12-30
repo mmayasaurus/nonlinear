@@ -14,7 +14,7 @@ export function readTyped(typed: string, change: Extract<Changes, { edits: (rows
   }
   if (change.as === 'link') {
     const address = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
-    const isWhole = URL.canParse(address) && /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(address)
+    const isWhole = URL.canParse(address) && /^https?:\/\/(?=[^\s/]+\.\S)\S+$/i.test(address)
     return isWhole ? { to: address } : { wrong: 'Write a whole address, such as https://example.com.' }
   }
   return { to: text }

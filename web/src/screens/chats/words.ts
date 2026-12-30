@@ -285,7 +285,7 @@ export function numberTrouble(typed: string, { from, to }: { from: number; to: n
 /** "48,000" and "0.95" as numbers. */
 export function asNumber(typed: string): number | undefined {
   const plain = typed.trim().replaceAll(',', '')
-  return /^-?(?:\d+\.?\d*|\.\d+)$/.test(plain) ? Number(plain) : undefined
+  return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(plain) ? Number(plain) : undefined
 }
 
 export const inNumbers = (number: number) => number.toLocaleString('en-US', { maximumFractionDigits: 4 })
