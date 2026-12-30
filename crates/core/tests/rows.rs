@@ -232,7 +232,7 @@ fn what_the_window_asks_reads_no_long_table_through() {
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
     b.store.write(&owner_ctx(), "seed", &0, |tx| {
-        tx.conn.execute("INSERT INTO imported_history(issue_id,at,who,what,theirs) VALUES(1,1,'system','x','y')", [])?;
+        tx.conn.execute("INSERT INTO imported_history(source,issue_id,at,who,what,theirs) VALUES(?1,1,1,'system','x','y')", [nonlinear_core::LINEAR])?;
         tx.event("import.batch", None, json!(null), json!({"count":1}))
     }).unwrap();
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));

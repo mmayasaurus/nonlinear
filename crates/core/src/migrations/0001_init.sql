@@ -206,16 +206,16 @@ CREATE INDEX replies_by_age ON requests(at) WHERE reply IS NOT NULL;
 CREATE VIRTUAL TABLE search USING fts5(kind UNINDEXED, ref UNINDEXED, title, body, lines, tokenize = 'porter unicode61');
 
 -- A page and the place to go on from are saved together, before translation.
-CREATE TABLE linear_raw(kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
-  PRIMARY KEY(kind, id)) STRICT;
+CREATE TABLE import_raw(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+  PRIMARY KEY(source, kind, id)) STRICT;
 -- A record can also hold the first page of another list.
-CREATE TABLE linear_refs(kind TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
-  PRIMARY KEY(kind,id,parent), FOREIGN KEY(kind,id) REFERENCES linear_raw ON DELETE CASCADE) STRICT;
-CREATE INDEX raw_by_parent ON linear_refs(parent);
+CREATE TABLE import_refs(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, parent TEXT NOT NULL,
+  PRIMARY KEY(source, kind, id, parent), FOREIGN KEY(source, kind, id) REFERENCES import_raw ON DELETE CASCADE) STRICT;
+CREATE INDEX raw_by_parent ON import_refs(source, parent, kind, id);
 -- Keep only source IDs, including history lines that have no local row left.
-CREATE TABLE linear_removed(kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind,id)) STRICT;
-CREATE TABLE linear_marks(kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY(kind, of)) STRICT;
+CREATE TABLE import_removed(source TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(source, kind, id)) STRICT;
+CREATE TABLE import_marks(source TEXT NOT NULL, kind TEXT NOT NULL, of TEXT NOT NULL DEFAULT '', cursor TEXT, done INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(source, kind, of)) STRICT;
 CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, theirs TEXT NOT NULL, name TEXT NOT NULL,
   UNIQUE(source, theirs)) STRICT;
 -- The hash is of the translated record. Replaying a page must not overwrite later local edits.
@@ -235,8 +235,8 @@ CREATE TABLE import_issues(issue_id INTEGER NOT NULL REFERENCES issues, event IN
 CREATE INDEX batches_by_time ON import_issues(issue_id, at, event);
 CREATE TABLE imported_history(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,
   at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, before TEXT, after TEXT,
-  outside INTEGER NOT NULL DEFAULT 1, theirs TEXT NOT NULL, emptied_at INTEGER) STRICT;
-CREATE UNIQUE INDEX imported_history_once ON imported_history(issue_id, theirs, what) WHERE emptied_at IS NULL;
+  outside INTEGER NOT NULL DEFAULT 1, source TEXT NOT NULL, theirs TEXT NOT NULL, emptied_at INTEGER) STRICT;
+CREATE UNIQUE INDEX imported_history_once ON imported_history(source, issue_id, theirs, what) WHERE emptied_at IS NULL;
 CREATE INDEX imported_history_by_issue ON imported_history(issue_id, at DESC, id) WHERE emptied_at IS NULL;
 CREATE INDEX imported_history_by_time ON imported_history(at DESC, id) WHERE emptied_at IS NULL;
 CREATE TABLE links(id INTEGER PRIMARY KEY AUTOINCREMENT, issue_id INTEGER NOT NULL REFERENCES issues,

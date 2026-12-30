@@ -1210,14 +1210,19 @@ fn blank(conn: &Connection, condition: &str, of: impl rusqlite::ToSql) -> Result
 // The same link or relation can be on a page of its own and inside another
 // issue's first page. Keep the other issue, without that copy of the words.
 fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
-    let mut gone = Removed::new();
+    // Follow references only within the source that supplied the ID.
+    let mut pending: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     // A separate history record can identify the issue only through its translation.
-    let history = conn.prepare(
-        "SELECT theirs FROM imported_history WHERE issue_id IN (SELECT value FROM json_each(?1)) AND emptied_at IS NULL",
-    )?.query_map([going.list(TrashKind::Issue)], |r| r.get::<_, String>(0))?
-        .collect::<Result<HashSet<_>, _>>()?;
-    if !history.is_empty() {
-        gone.insert("history".into(), history);
+    let mut history = conn.prepare(
+        "SELECT source,theirs FROM imported_history
+         WHERE issue_id IN (SELECT value FROM json_each(?1)) AND emptied_at IS NULL",
+    )?;
+    let mut rows = history.query([going.list(TrashKind::Issue)])?;
+    while let Some(row) = rows.next()? {
+        pending
+            .entry(row.get(0)?)
+            .or_default()
+            .push(("history".into(), row.get(1)?));
     }
     for (kind, of) in [
         (TrashKind::Issue, "issue"),
@@ -1229,29 +1234,30 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
         (TrashKind::Label, "label"),
     ] {
         let mut statement = conn.prepare_cached(
-            "SELECT theirs FROM imported_ids WHERE kind=?1
+            "SELECT source,theirs FROM imported_ids WHERE kind=?1
             AND ours IN (SELECT value FROM json_each(?2))",
         )?;
-        let ids = statement
-            .query_map((of, going.list(kind)), |r| r.get::<_, String>(0))?
-            .collect::<Result<HashSet<_>, _>>()?;
-        // Two teams can have a label from the same record. It goes with the last of them.
-        let mut last = HashSet::new();
-        for id in ids {
-            if kind != TrashKind::Label || !other_copy(conn, None, of, &id, &going.list(kind))? {
-                last.insert(id);
+        let list = going.list(kind);
+        let mut rows = statement.query((of, &list))?;
+        let mut found = false;
+        while let Some(row) = rows.next()? {
+            let source: String = row.get(0)?;
+            let id: String = row.get(1)?;
+            // Two teams can have a label from the same record. It goes with the last of them.
+            if kind == TrashKind::Label && other_copy(conn, &source, of, &id, &list)? {
+                continue;
             }
+            pending.entry(source).or_default().push((of.into(), id));
+            found = true;
         }
-        let ids = last;
-        if !ids.is_empty() {
+        if found {
             // Going already includes the issues and projects that go with a team.
             conn.execute(
                 "DELETE FROM import_waiting WHERE (source,kind,theirs) IN
                  (SELECT source,kind,theirs FROM imported_ids WHERE kind=?1
                   AND ours IN (SELECT value FROM json_each(?2)))",
-                (of, going.list(kind)),
+                (of, &list),
             )?;
-            gone.insert(of.into(), ids);
         }
     }
     let none = BTreeSet::new();
@@ -1286,20 +1292,17 @@ fn imported_words(conn: &Connection, going: &Going) -> Result<(), CoreError> {
             }
         }
     }
-    let mut pending = vec![];
-    for (kind, ids) in gone {
-        for id in ids {
-            pending.push((kind.clone(), id));
-        }
+    for (source, records) in pending {
+        forget_raw(conn, &source, &mut Removed::new(), records)?;
     }
-    forget_raw(conn, &mut Removed::new(), pending)
+    Ok(())
 }
 
 // The source may have moved a record to a team we emptied. Only
 // emptying the local record itself can remove its ID for good.
 pub(crate) fn has_copy(
     conn: &Connection,
-    source: Option<&str>,
+    source: &str,
     kind: &str,
     id: &str,
 ) -> Result<bool, CoreError> {
@@ -1309,7 +1312,7 @@ pub(crate) fn has_copy(
 /// The same, besides those that go right now: a list of our own numbers as JSON.
 fn other_copy(
     conn: &Connection,
-    source: Option<&str>,
+    source: &str,
     kind: &str,
     id: &str,
     going: &str,
@@ -1322,7 +1325,7 @@ fn other_copy(
     };
     let sql = format!(
         "SELECT EXISTS(SELECT 1 FROM imported_ids m JOIN {table} it ON it.id=m.ours
-        WHERE m.kind=?1 AND m.theirs=?2 AND (?3 IS NULL OR m.source=?3) AND it.emptied_at IS NULL
+        WHERE m.kind=?1 AND m.theirs=?2 AND m.source=?3 AND it.emptied_at IS NULL
           AND it.id NOT IN (SELECT value FROM json_each(?4)))"
     );
     Ok(conn
@@ -1355,18 +1358,19 @@ fn dropped(kind: &str, id: &str, value: &Value) -> Vec<(String, String)> {
 // to. Follow the same index here and at emptying, one generation at a time.
 pub(crate) fn forget_raw(
     conn: &Connection,
+    source: &str,
     gone: &mut Removed,
     mut pending: Vec<(String, String)>,
 ) -> Result<(), CoreError> {
     let mut find = conn.prepare_cached(
-        "SELECT kind,id,json FROM linear_raw WHERE (kind,id) IN
-           (SELECT kind,id FROM linear_refs WHERE parent=?1)",
+        "SELECT kind,id,json FROM import_raw WHERE source=?1 AND (kind,id) IN
+           (SELECT kind,id FROM import_refs WHERE source=?1 AND parent=?2)",
     )?;
     // These can speak of a project without naming it in a field of its own.
     let mut speaks = conn.prepare_cached(
-        "SELECT kind,id,json FROM linear_raw
-         WHERE kind IN ('initiatives','initiative updates','projects')
-           AND (kind<>'projects' OR instr(json,?1)>0)",
+        "SELECT kind,id,json FROM import_raw
+         WHERE source=?1 AND kind IN ('initiatives','initiative updates','projects')
+           AND (kind<>'projects' OR instr(json,?2)>0)",
     )?;
     while !pending.is_empty() {
         let mut changed = BTreeMap::new();
@@ -1374,10 +1378,10 @@ pub(crate) fn forget_raw(
             if !gone.entry(of.clone()).or_default().insert(id.clone()) {
                 continue;
             }
-            conn.prepare_cached("INSERT OR IGNORE INTO linear_removed VALUES(?1,?2)")?
-                .execute((&of, &id))?;
+            conn.prepare_cached("INSERT OR IGNORE INTO import_removed VALUES(?1,?2,?3)")?
+                .execute((source, &of, &id))?;
             let mut look = |statement: &mut CachedStatement| -> Result<(), CoreError> {
-                let mut rows = statement.query([&id])?;
+                let mut rows = statement.query((source, &id))?;
                 while let Some(row) = rows.next()? {
                     changed.insert(
                         (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
@@ -1393,14 +1397,17 @@ pub(crate) fn forget_raw(
         }
         for ((kind, id), text) in changed {
             let mut value = serde_json::from_str(&text)?;
-            if !keep_record(conn, &kind, &id, &mut value, gone, None)? {
+            if !keep_record(conn, source, &kind, &id, &mut value, gone, None)? {
                 let of = raw_of(&kind);
                 if gone.get(of).is_some_and(|ids| ids.contains(&id))
-                    || !has_copy(conn, None, of, &id)?
+                    || !has_copy(conn, source, of, &id)?
                 {
                     pending.extend(dropped(&kind, &id, &value));
                 }
-                conn.execute("DELETE FROM linear_raw WHERE kind=?1 AND id=?2", (kind, id))?;
+                conn.execute(
+                    "DELETE FROM import_raw WHERE source=?1 AND kind=?2 AND id=?3",
+                    (source, kind, id),
+                )?;
             }
         }
     }
@@ -1409,27 +1416,28 @@ pub(crate) fn forget_raw(
 
 pub(crate) fn keep_fetched(
     conn: &Connection,
+    source: &str,
     kind: &str,
     id: &str,
     value: &Value,
     gone: &mut Removed,
     at: Ms,
 ) -> Result<bool, CoreError> {
-    if keep_record(conn, kind, id, &mut value.clone(), gone, Some(at))? {
+    if keep_record(conn, source, kind, id, &mut value.clone(), gone, Some(at))? {
         return Ok(true);
     }
-    if !has_copy(conn, None, raw_of(kind), id)? {
-        forget_raw(conn, gone, dropped(kind, id, value))?;
+    if !has_copy(conn, source, raw_of(kind), id)? {
+        forget_raw(conn, source, gone, dropped(kind, id, value))?;
     }
     Ok(false)
 }
 
 pub(crate) type Removed = BTreeMap<String, HashSet<String>>;
 
-pub(crate) fn removed_records(conn: &Connection) -> Result<Removed, CoreError> {
+pub(crate) fn removed_records(conn: &Connection, source: &str) -> Result<Removed, CoreError> {
     let mut gone = Removed::new();
-    let mut statement = conn.prepare("SELECT kind,id FROM linear_removed")?;
-    let mut rows = statement.query([])?;
+    let mut statement = conn.prepare("SELECT kind,id FROM import_removed WHERE source=?1")?;
+    let mut rows = statement.query([source])?;
     while let Some(row) = rows.next()? {
         gone.entry(row.get(0)?).or_default().insert(row.get(1)?);
     }
@@ -1479,6 +1487,7 @@ fn names_one_of(value: &Value, ids: &HashSet<String>) -> bool {
 // page can disagree about which words go with an issue.
 fn keep_record(
     conn: &Connection,
+    source: &str,
     kind: &str,
     id: &str,
     v: &mut Value,
@@ -1602,21 +1611,21 @@ fn keep_record(
     let text = serde_json::to_string(v)?;
     if let Some(at) = fetched {
         conn.prepare_cached(
-            "INSERT INTO linear_raw(kind,id,json,fetched_at) VALUES(?1,?2,?3,?4)
-            ON CONFLICT(kind,id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
+            "INSERT INTO import_raw(source,kind,id,json,fetched_at) VALUES(?1,?2,?3,?4,?5)
+            ON CONFLICT(source,kind,id) DO UPDATE SET json=excluded.json,fetched_at=excluded.fetched_at",
         )?
-        .execute((kind, id, &text, at))?;
+        .execute((source, kind, id, &text, at))?;
     } else {
         conn.execute(
-            "UPDATE linear_raw SET json=?1 WHERE kind=?2 AND id=?3",
-            (&text, kind, id),
+            "UPDATE import_raw SET json=?1 WHERE source=?2 AND kind=?3 AND id=?4",
+            (&text, source, kind, id),
         )?;
     }
-    conn.prepare_cached("DELETE FROM linear_refs WHERE kind=?1 AND id=?2")?
-        .execute((kind, id))?;
-    let mut add = conn.prepare_cached("INSERT INTO linear_refs VALUES(?1,?2,?3)")?;
+    conn.prepare_cached("DELETE FROM import_refs WHERE source=?1 AND kind=?2 AND id=?3")?
+        .execute((source, kind, id))?;
+    let mut add = conn.prepare_cached("INSERT INTO import_refs VALUES(?1,?2,?3,?4)")?;
     for parent in refs {
-        add.execute((kind, id, parent))?;
+        add.execute((source, kind, id, parent))?;
     }
     Ok(true)
 }

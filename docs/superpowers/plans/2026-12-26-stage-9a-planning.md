@@ -464,7 +464,7 @@ usual_is_what_was_really_done()                            // fewer than three: 
 ### Task 18: What came from Linear
 **Files:** Create: `crates/core/src/from_linear.rs`. Modify: 1c's `import` and its report. Test: `crates/core/tests/from_linear.rs`, with 1c's made-up records. **Waits for:** Tasks 3, 8, 10, 15, 16; 1c merged
 
-1c keeps every record as it came in `linear_raw`. This reads milestones, cycles, project updates, initiatives and templates from there. Linear isn't asked again.
+1c keeps every record as it came in `import_raw` under the source `linear`. This reads milestones, cycles, project updates, initiatives and templates from there. Linear isn't asked again.
 - [ ] **Step 1: Look at the shape of each record** as 1c fetched it, and write down what it lacks. If the way a template or an update is stored isn't documented, it is shown as text and said so.
 - [ ] **Step 2: Write the failing tests:** `each_kind_arrives_and_twice_changes_nothing`; `issues_are_in_their_milestone_and_cycle`; `an_update_keeps_its_day_its_words_and_who_wrote_them`, and its count says "Counted by Linear, not by Nonlinear"; `a_finished_cycle_shows_what_is_known` (new and done; begun: not known); `a_template_that_cant_be_read_whole_is_kept_as_text`; `what_was_changed_here_since_isnt_overwritten`; `the_report_counts_what_came_and_what_didnt`; `what_has_to_be_set_up_by_hand_is_named` (Triage rules, reminders, recurring issues).
 - [ ] **Step 3: Implement, run, commit.** Expected: 8 passed. `git commit -m "core: bring over milestones, cycles, updates, initiatives and templates"`

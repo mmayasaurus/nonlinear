@@ -362,7 +362,7 @@ search_finds_a_piece_and_names_its_heading()   five_thousand_pages_list_in_under
 one_word_of_the_name_and_one_of_the_text_find_the_page()   // each word may stand in either
 a_new_name_doesnt_index_the_text_again()        // a page of 1 MB is renamed as quickly as one of 1 KB
 ```
-- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `linear_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 17 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
+- [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `import_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 17 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
 
 ### Task 6: `non` and MCP: agents read and write pages
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`

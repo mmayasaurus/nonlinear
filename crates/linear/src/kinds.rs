@@ -1,6 +1,7 @@
 //! The store saves each page and its marker together.
 
 use crate::Error;
+use nonlinear_core::LINEAR;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -147,6 +148,7 @@ pub struct Pages<'a> {
 impl Raw for Pages<'_> {
     fn keep(&self, page: &Page) -> Result<(), Error> {
         let raw = nonlinear_core::RawPage {
+            source: LINEAR.into(),
             kind: page.kind.to_string(),
             of: page.of.clone(),
             cursor: page.cursor.clone(),
@@ -166,7 +168,7 @@ impl Raw for Pages<'_> {
 
     fn marks(&self) -> Result<BTreeMap<(Kind, String), Mark>, Error> {
         let mut marks = BTreeMap::new();
-        for saved in self.store.raw_marks().map_err(|_| Error::Save)? {
+        for saved in self.store.raw_marks(LINEAR).map_err(|_| Error::Save)? {
             let kind = Kind::ALL
                 .iter()
                 .find(|kind| kind.to_string() == saved.kind)
@@ -186,10 +188,12 @@ impl Raw for Pages<'_> {
 impl RawRead for Pages<'_> {
     fn get(&self, kind: Kind, id: &str) -> Result<Option<Value>, Error> {
         self.store
-            .raw_record(&kind.to_string(), id)
+            .raw_record(LINEAR, &kind.to_string(), id)
             .map_err(|_| Error::Save)
     }
     fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error> {
-        self.store.raw(&kind.to_string()).map_err(|_| Error::Save)
+        self.store
+            .raw(LINEAR, &kind.to_string())
+            .map_err(|_| Error::Save)
     }
 }

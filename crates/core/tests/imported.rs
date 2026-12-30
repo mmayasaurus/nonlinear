@@ -13,10 +13,10 @@ use serde_json::json;
 fn the_copy_keeps_its_own_tables() {
     let b = Bench::empty();
     for name in [
-        "linear_raw",
-        "linear_refs",
-        "linear_removed",
-        "linear_marks",
+        "import_raw",
+        "import_refs",
+        "import_removed",
+        "import_marks",
         "people",
         "imported_history",
         "import_issues",
@@ -42,7 +42,7 @@ const ID: &str = "TST-7";
 fn batch() -> Batch {
     let by = By::Person("user:1".into());
     Batch {
-        source: "test".into(),
+        source: LINEAR.into(),
         teams: vec![TeamIn {
             theirs: "t".into(),
             prefix: "TST".into(),
@@ -375,6 +375,7 @@ fn times_before_1970_and_ahead_are_kept() {
 
 fn page(kind: &str, records: Vec<(&str, serde_json::Value)>) -> RawPage {
     RawPage {
+        source: LINEAR.into(),
         kind: kind.into(),
         of: None,
         records: records.into_iter().map(|(id, v)| (id.into(), v)).collect(),
@@ -382,6 +383,132 @@ fn page(kind: &str, records: Vec<(&str, serde_json::Value)>) -> RawPage {
         done: false,
     }
 }
+#[test]
+fn two_sources_can_use_the_same_history_id_on_one_issue() {
+    let b = loaded();
+    let s = &b.store;
+    // Both imports point to this local issue.
+    s.write(&owner_ctx(), "seed", &0, |tx| {
+        tx.conn.execute(
+            "INSERT INTO imported_ids SELECT 'other',kind,theirs,team_id,ours,hash,event
+             FROM imported_ids WHERE kind='issue'",
+            [],
+        )?;
+        tx.event("import.batch", None, json!(null), json!({"count":1}))
+    })
+    .unwrap();
+    let mut other = Batch {
+        source: "other".into(),
+        history: batch().history,
+        ..Default::default()
+    };
+    other.history[0].by = By::System;
+    other.history[0].before = Some("Earlier".into());
+    assert_eq!(s.import(&owner_ctx(), other).unwrap().changed, 1);
+    for (source, expected) in [(LINEAR, "Vanishingpast"), ("other", "Earlier")] {
+        let before = s
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT before FROM imported_history WHERE source=?1 AND theirs='h'",
+                    [source],
+                    |r| r.get::<_, String>(0),
+                )?)
+            })
+            .unwrap();
+        assert_eq!(before, expected);
+    }
+}
+
+#[test]
+fn raw_lookups_use_the_source_and_kind_index() {
+    let b = Bench::empty();
+    let heard = common::listen_to_reading(&b);
+    b.store.raw(LINEAR, "issues").unwrap();
+    b.store.raw_record(LINEAR, "issues", "i").unwrap();
+    let queries = std::mem::take(&mut *heard.lock().unwrap());
+    let plans: Vec<_> = queries
+        .iter()
+        .filter(|q| q.contains("FROM import_raw"))
+        .flat_map(|q| common::plan(&b, q, Some(1)))
+        .collect();
+    assert_eq!(
+        plans
+            .iter()
+            .filter(|p| p.starts_with("SEARCH import_raw") && p.contains("source=? AND kind=?"))
+            .count(),
+        2,
+        "{plans:?}"
+    );
+    assert!(plans.iter().any(|p| p.contains("AND id=?")), "{plans:?}");
+}
+
+#[test]
+fn the_same_record_and_cursor_can_come_from_two_sources() {
+    let b = Bench::empty();
+    let s = &b.store;
+    let first = page("issues", vec![("i", json!({"id":"i","number":1}))]);
+    let mut other = page("issues", vec![("i", json!({"id":"i","number":2}))]);
+    other.source = "other".into();
+    other.cursor = Some("later".into());
+    s.keep_raw(&owner_ctx(), &first).unwrap();
+    s.keep_raw(&owner_ctx(), &other).unwrap();
+    assert_eq!(s.raw(LINEAR, "issues").unwrap(), first.records);
+    assert_eq!(s.raw_marks(LINEAR).unwrap()[0].cursor, first.cursor);
+    let again = page("issues", vec![("i", json!({"id":"i","number":3}))]);
+    s.keep_raw(&owner_ctx(), &again).unwrap();
+    assert_eq!(s.raw(LINEAR, "issues").unwrap(), again.records);
+    assert_eq!(
+        s.raw_record("other", "issues", "i").unwrap().unwrap()["number"],
+        2
+    );
+    assert_eq!(s.raw_marks("other").unwrap()[0].cursor, other.cursor);
+}
+
+#[test]
+fn emptying_one_source_leaves_the_other_sources_records_and_references() {
+    let b = loaded();
+    let s = &b.store;
+    let issues = page("issues", vec![("i", json!({"id":"i"}))]);
+    let comments = page(
+        "comments",
+        vec![("reply", json!({"id":"reply","issueId":"i"}))],
+    );
+    let history = page("history", vec![("h", json!({"id":"h"}))]);
+    let mut pages = [issues, comments, history];
+    for p in &mut pages {
+        s.keep_raw(&owner_ctx(), p).unwrap();
+        p.source = "other".into();
+        s.keep_raw(&owner_ctx(), p).unwrap();
+    }
+    trash(&b, TrashKind::Issue, ID);
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    let still_linked = s.read(|c| Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM import_refs WHERE source=?1 AND kind='comments' AND id='reply' AND parent='i')",
+        ["other"], |r| r.get::<_, bool>(0)
+    )?)).unwrap();
+    assert!(still_linked);
+    for p in &mut pages {
+        assert!(s.raw(LINEAR, &p.kind).unwrap().is_empty());
+        assert_eq!(s.raw("other", &p.kind).unwrap(), p.records);
+        assert_eq!(s.keep_raw(&owner_ctx(), p).unwrap(), 0);
+        p.source = LINEAR.into();
+        assert_eq!(s.keep_raw(&owner_ctx(), p).unwrap(), 1);
+    }
+}
+
+#[test]
+fn an_emptied_issue_does_not_stop_another_source_using_its_id() {
+    let b = loaded();
+    trash(&b, TrashKind::Issue, ID);
+    empty(&b, &[(TrashKind::Issue, &ID)]);
+    let mut other = batch();
+    other.source = "other".into();
+    other.teams[0].prefix = "TST2".into();
+    other.issues[0].aliases.clear();
+    b.store.import(&owner_ctx(), other).unwrap();
+    assert!(b.store.view_issue("TST2-7").is_ok());
+}
+
 #[test]
 fn emptying_the_trash_takes_the_words_out_of_the_raw_record_too() {
     let b = loaded();
@@ -419,9 +546,9 @@ fn emptying_the_trash_takes_the_words_out_of_the_raw_record_too() {
     }
     trash(&b, TrashKind::Issue, ID);
     empty(&b, &[(TrashKind::Issue, &ID)]);
-    assert_eq!(s.raw("issues").unwrap()[0].1["title"], "Kept");
-    assert!(s.raw("comments").unwrap().is_empty());
-    assert!(s.raw("history").unwrap().is_empty());
+    assert_eq!(s.raw(LINEAR, "issues").unwrap()[0].1["title"], "Kept");
+    assert!(s.raw(LINEAR, "comments").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "history").unwrap().is_empty());
     assert!(s.search("Vanishingtitle", 10).unwrap().is_empty());
     s.fold_in_the_log().unwrap();
     let db = b.dir.path().join("nonlinear.db");
@@ -444,8 +571,8 @@ fn whoever_follows_the_changes_loads_all_rows_anew() {
     s.keep_raw(&owner_ctx(), &p).unwrap();
     let c = s.changes_since(0).unwrap();
     assert!(!c.too_many && c.issues.is_empty() && c.parts.is_empty());
-    assert_eq!(s.raw_marks().unwrap()[0].cursor, p.cursor);
-    assert_eq!(s.raw("cycles").unwrap(), p.records);
+    assert_eq!(s.raw_marks(LINEAR).unwrap()[0].cursor, p.cursor);
+    assert_eq!(s.raw(LINEAR, "cycles").unwrap(), p.records);
     s.import(&owner_ctx(), batch()).unwrap();
     assert!(s.changes_since(c.at).unwrap().too_many);
 }
@@ -478,7 +605,7 @@ fn size_and_time_on_disk() {
     let make = |start: i64, n: i64, per: i64| {
         let base = batch();
         let mut d = Batch {
-            source: "test".into(),
+            source: LINEAR.into(),
             ..Default::default()
         };
         for k in start..start + n {
@@ -529,8 +656,8 @@ fn size_and_time_on_disk() {
                     .unwrap();
                 b.store.import(&owner_ctx(), d).unwrap();
             }
-            assert_eq!(b.store.raw("comments").unwrap().len(), 20000);
-            assert_eq!(b.store.raw("issues").unwrap().len(), 5000);
+            assert_eq!(b.store.raw(LINEAR, "comments").unwrap().len(), 20000);
+            assert_eq!(b.store.raw(LINEAR, "issues").unwrap().len(), 5000);
             b.store
                 .with_writer(|c| Ok(c.execute_batch("PRAGMA wal_checkpoint(RESTART)")?))
                 .unwrap();
@@ -590,7 +717,7 @@ fn size_and_time_on_disk() {
 fn a_late_page_does_not_create_another_default_status() {
     let b = loaded();
     let mut data = Batch {
-        source: "test".into(),
+        source: LINEAR.into(),
         ..Default::default()
     };
     data.statuses.push(StatusIn {
@@ -718,10 +845,10 @@ fn emptying_one_link_keeps_the_issue_and_other_links() {
     empty(&b, &[(TrashKind::Link, &link)]);
     assert_eq!(s.links(ID).unwrap()[0].title, "Keep");
     assert_eq!(
-        s.raw("issues").unwrap()[0].1["attachments"]["nodes"],
+        s.raw(LINEAR, "issues").unwrap()[0].1["attachments"]["nodes"],
         json!([{"id":"other","title":"Keep"}])
     );
-    assert!(s.raw("links").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "links").unwrap().is_empty());
 }
 
 #[test]
@@ -730,7 +857,7 @@ fn an_imported_comment_is_never_a_handoff_on_a_local_claim() {
     let a = b.agent("agent-a", "one");
     b.store.claim(&a.ctx(), ID, false, &[]).unwrap();
     let mut data = Batch {
-        source: "test".into(),
+        source: LINEAR.into(),
         ..Default::default()
     };
     data.comments.push(CommentIn {
@@ -893,7 +1020,7 @@ fn what_was_removed_for_good_never_comes_back() {
             .to_lowercase()
             .contains("vanishing")
     );
-    assert_eq!(s.raw("issues").unwrap().len(), 1);
+    assert_eq!(s.raw(LINEAR, "issues").unwrap().len(), 1);
 }
 
 fn with_project() -> Batch {
@@ -1018,7 +1145,7 @@ fn raw_children_go_with_their_parent() {
     ] {
         trash(&b, kind, &id);
         quiet_copy(&b, &with_project());
-        assert_eq!(s.raw("cycles").unwrap().len(), 1);
+        assert_eq!(s.raw(LINEAR, "cycles").unwrap().len(), 1);
         empty(&b, &[(kind, &id)]);
     }
     let left: Vec<_> = [
@@ -1033,7 +1160,7 @@ fn raw_children_go_with_their_parent() {
         "custom emoji",
     ]
     .into_iter()
-    .filter(|k| !s.raw(k).unwrap().is_empty())
+    .filter(|k| !s.raw(LINEAR, k).unwrap().is_empty())
     .collect();
     assert_eq!(left, ["custom emoji"]);
 }
@@ -1065,7 +1192,7 @@ fn a_shared_project_outlives_the_first_team() {
 #[test]
 fn a_team_can_be_found_before_its_number_is_known() {
     let b = loaded();
-    assert_eq!(b.store.ours("test", "team", "t", 0).unwrap(), Some(1));
+    assert_eq!(b.store.ours(LINEAR, "team", "t", 0).unwrap(), Some(1));
 }
 
 #[test]
@@ -1171,7 +1298,7 @@ fn imported_colors_are_hex_colors() {
         assert!(
             b.store
                 .ours(
-                    "test",
+                    LINEAR,
                     if project { "project" } else { "label" },
                     if project { "p" } else { "l" },
                     1
@@ -1232,7 +1359,7 @@ fn a_later_parent_pass_does_not_rewrite_the_child() {
     });
     b.store.import(&owner_ctx(), d).unwrap();
     let d = Batch {
-        source: "test".into(),
+        source: LINEAR.into(),
         parents: vec![ParentIn {
             child: "i".into(),
             parent: Some("other".into()),
@@ -1495,7 +1622,7 @@ fn emptying_finds_raw_records_by_index_and_blanks_a_link_once() {
     let queries = heard.lock().unwrap();
     let raw: Vec<_> = queries
         .iter()
-        .filter(|q| q.contains("FROM linear_raw"))
+        .filter(|q| q.contains("FROM import_raw"))
         .flat_map(|q| common::plan(&b, q, Some(1)))
         .collect();
     let blank = queries
@@ -1504,7 +1631,11 @@ fn emptying_finds_raw_records_by_index_and_blanks_a_link_once() {
         .count();
     assert!(
         !raw.is_empty()
-            && !raw.iter().any(|step| step.starts_with("SCAN linear_raw"))
+            && raw.iter().any(
+                |step| step.contains("raw_by_parent") && step.contains("source=? AND parent=?")
+            )
+            && raw.iter().any(|step| step.starts_with("SEARCH import_raw"))
+            && !raw.iter().any(|step| step.starts_with("SCAN import_"))
             && blank == 1,
         "{raw:?}, {blank} passes"
     );
@@ -1733,7 +1864,7 @@ fn two_issues() -> Batch {
 
 fn ties() -> Batch {
     Batch {
-        source: "test".into(),
+        source: LINEAR.into(),
         parents: vec![ParentIn {
             child: "i".into(),
             parent: Some("j".into()),
@@ -1918,7 +2049,7 @@ fn added_and_renamed_statuses_are_never_taken_over() {
         });
         let r = s.import(&owner_ctx(), d.clone()).unwrap();
         let team = &s.basics(CopyKind::Test).unwrap().teams[0];
-        let other = s.ours("test", "status", "later", team.id).unwrap().unwrap();
+        let other = s.ours(LINEAR, "status", "later", team.id).unwrap().unwrap();
         assert_ne!(id, other);
         assert!(team.statuses.iter().any(|x| x.id == id && x.name == "Ours"));
         assert!(
@@ -2138,7 +2269,7 @@ fn comments_follow_updates_and_document_contents_through_emptying() {
     .unwrap();
     trash(&b, TrashKind::Project, p);
     empty(&b, &[(TrashKind::Project, &p)]);
-    assert!(s.raw("comments").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "comments").unwrap().is_empty());
     assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 2);
 }
 
@@ -2279,7 +2410,7 @@ fn a_wrong_raw_id_is_counted_and_never_saved_under_either_id() {
         vec![("bad", json!({"id":"other"})), ("ok", json!({"id":"ok"}))],
     );
     assert_eq!(s.keep_raw(&owner_ctx(), &p).unwrap(), 1);
-    assert_eq!(s.raw("comments").unwrap(), [p.records[1].clone()]);
+    assert_eq!(s.raw(LINEAR, "comments").unwrap(), [p.records[1].clone()]);
 }
 
 #[test]
@@ -2374,7 +2505,7 @@ fn a_skipped_raw_parent_also_removes_comments_that_came_first() {
         .unwrap(),
         1
     );
-    assert!(s.raw("comments").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "comments").unwrap().is_empty());
     assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
 }
 
@@ -2559,11 +2690,11 @@ fn comments_follow_the_content_of_issues_and_projects() {
     }
     trash(&b, TrashKind::Issue, ID);
     empty(&b, &[(TrashKind::Issue, &ID)]);
-    assert_eq!(s.raw("comments").unwrap().len(), 1);
+    assert_eq!(s.raw(LINEAR, "comments").unwrap().len(), 1);
     assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
     trash(&b, TrashKind::Project, p);
     empty(&b, &[(TrashKind::Project, &p)]);
-    assert!(s.raw("comments").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "comments").unwrap().is_empty());
     assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 2);
 }
 
@@ -2599,8 +2730,8 @@ fn a_move_to_an_emptied_team_does_not_remove_a_live_issue_or_project() {
         let listed = s
             .read(|c| {
                 Ok(c.query_row(
-                    "SELECT count(*) FROM linear_removed WHERE kind IN ('issue','project')",
-                    [],
+                    "SELECT count(*) FROM import_removed WHERE source=?1 AND kind IN ('issue','project')",
+                    [LINEAR],
                     |r| r.get::<_, i64>(0),
                 )?)
             })
@@ -3780,9 +3911,9 @@ fn a_moved_issue_is_found_under_its_source_and_keeps_its_team() {
     let away = [ID.to_owned()];
     s.move_to_team(&owner_ctx(), &away, "TST2", &b.shown_all(&away))
         .unwrap();
-    assert_eq!(s.ours("test", "issue", "i", 2).unwrap(), Some(1));
+    assert_eq!(s.ours(LINEAR, "issue", "i", 2).unwrap(), Some(1));
     assert_eq!(s.ours("another", "issue", "i", 2).unwrap(), None);
-    assert_eq!(s.ours("test", "status", "s", 2).unwrap(), None);
+    assert_eq!(s.ours(LINEAR, "status", "s", 2).unwrap(), None);
     d.issues[0].title = "Changed".into();
     let r = s.import(&owner_ctx(), d).unwrap();
     assert_eq!(s.view_issue(ID).unwrap().id, "TST2-1");
@@ -3878,7 +4009,7 @@ fn a_comment_refusal_quotes_the_person_only_once() {
 fn the_source_lookup_uses_the_import_index() {
     let b = loaded();
     let heard = common::listen_to_reading(&b);
-    b.store.ours("test", "issue", "i", 1).unwrap();
+    b.store.ours(LINEAR, "issue", "i", 1).unwrap();
     let queries = heard.lock().unwrap().clone();
     let steps: Vec<_> = queries
         .iter()
@@ -3932,7 +4063,7 @@ fn what_a_repeat_can_fill_in() {
                 let label = |name| basics.labels.iter().find(|l| l.name == name).unwrap().id;
                 let project = basics.projects[0].id;
                 let mut d = Batch {
-                    source: "test".into(),
+                    source: LINEAR.into(),
                     issues: with_project().issues,
                     ..Default::default()
                 };
@@ -4705,8 +4836,8 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
     trash(&b, TrashKind::Label, project_label);
     empty(&b, &[(TrashKind::Label, &project_label)]);
     assert!(
-        s.raw("project labels").unwrap().is_empty(),
-        "project label stayed in linear_raw"
+        s.raw(LINEAR, "project labels").unwrap().is_empty(),
+        "project label stayed in import_raw"
     );
     assert_eq!(s.keep_raw(&owner_ctx(), &pl_page).unwrap(), 1);
 
@@ -4721,7 +4852,7 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
         ],
     );
     let points = |key: &str| {
-        let needs = s.raw("customer needs").unwrap();
+        let needs = s.raw(LINEAR, "customer needs").unwrap();
         assert_eq!(needs.len(), 2, "a request that somebody typed went");
         needs.iter().any(|(_, need)| need[key]["id"].is_string())
     };
@@ -4735,7 +4866,7 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
     trash(&b, TrashKind::Project, project_id);
     empty(&b, &[(TrashKind::Project, &project_id)]);
     assert!(
-        s.raw("project relations").unwrap().is_empty(),
+        s.raw(LINEAR, "project relations").unwrap().is_empty(),
         "project relation by milestone stayed"
     );
     assert_eq!(s.keep_raw(&owner_ctx(), &prel_page).unwrap(), 1);
@@ -4743,13 +4874,13 @@ fn emptying_clears_cycle_and_nested_documents_project_labels_and_hanging_raw() {
     // Emptying the team drops its cycles, cycle documents, nested documents, and their comments.
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
-    assert!(s.raw("cycles").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "cycles").unwrap().is_empty());
     assert!(
-        s.raw("documents").unwrap().is_empty(),
+        s.raw(LINEAR, "documents").unwrap().is_empty(),
         "cycle or nested documents stayed"
     );
     assert!(
-        s.raw("comments").unwrap().is_empty(),
+        s.raw(LINEAR, "comments").unwrap().is_empty(),
         "document comments stayed"
     );
     assert_eq!(s.keep_raw(&owner_ctx(), &docs_page).unwrap(), 2);
@@ -5599,8 +5730,8 @@ fn comments_on_the_text_of_a_milestone_go_with_its_project() {
         trash(&b, TrashKind::Project, p);
         empty(&b, &[(TrashKind::Project, &p)]);
         assert_eq!(s.keep_raw(&owner_ctx(), &milestones).unwrap(), 1);
-        assert!(s.raw("milestones").unwrap().is_empty());
-        assert!(s.raw("comments").unwrap().is_empty());
+        assert!(s.raw(LINEAR, "milestones").unwrap().is_empty());
+        assert!(s.raw(LINEAR, "comments").unwrap().is_empty());
         assert_eq!(s.keep_raw(&owner_ctx(), &comments).unwrap(), 1);
     }
 }
@@ -5651,7 +5782,7 @@ fn a_customers_request_stays_as_long_as_its_issue() {
                 let left = s.keep_raw(&owner_ctx(), &p).unwrap();
                 assert_eq!(left, usize::from(!stays), "{what} {body}");
             }
-            let kept = s.raw("customer needs").unwrap();
+            let kept = s.raw(LINEAR, "customer needs").unwrap();
             assert_eq!(kept.len(), usize::from(stays), "{what} {body}");
             let Some((_, need)) = kept.first() else {
                 continue;
@@ -5679,7 +5810,7 @@ fn a_customers_request_stays_as_long_as_its_issue() {
     let project = s.view_issue(ID).unwrap().project.unwrap();
     trash(&b, TrashKind::Project, project);
     empty(&b, &[(TrashKind::Project, &project)]);
-    assert!(s.raw("customer needs").unwrap().is_empty());
+    assert!(s.raw(LINEAR, "customer needs").unwrap().is_empty());
 }
 
 #[test]
@@ -5721,8 +5852,8 @@ fn what_was_written_about_changes_doesnt_name_a_project_that_went() {
         ),
     ];
     let words = || {
-        let all =
-            ["initiative updates", "initiatives", "projects"].map(|kind| s.raw(kind).unwrap());
+        let all = ["initiative updates", "initiatives", "projects"]
+            .map(|kind| s.raw(LINEAR, kind).unwrap());
         serde_json::to_string(&all).unwrap()
     };
     for p in &pages {
@@ -5798,7 +5929,7 @@ fn a_label_of_two_teams_keeps_its_record_until_the_last_one_goes() {
     for (label, left) in labels.iter().zip([1, 0]) {
         trash(&b, TrashKind::Label, label.id);
         empty(&b, &[(TrashKind::Label, &label.id)]);
-        assert_eq!(s.raw("labels").unwrap().len(), left);
+        assert_eq!(s.raw(LINEAR, "labels").unwrap().len(), left);
         assert_eq!(s.keep_raw(&owner_ctx(), &raw).unwrap(), 1 - left);
     }
 }

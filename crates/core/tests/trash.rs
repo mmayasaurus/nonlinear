@@ -1882,12 +1882,12 @@ fn every_column_with_a_text_is_thought_of() {
         ("people", "name source theirs"),
         ("imported_ids", "kind source theirs"),
         ("import_waiting", "kind source theirs parts"),
-        ("imported_history", "who what before after theirs"),
+        ("imported_history", "source who what before after theirs"),
         ("links", "title subtitle url author"),
-        ("linear_raw", "kind id json"),
-        ("linear_refs", "kind id parent"),
-        ("linear_removed", "kind id"),
-        ("linear_marks", "kind of cursor"),
+        ("import_raw", "source kind id json"),
+        ("import_refs", "source kind id parent"),
+        ("import_removed", "source kind id"),
+        ("import_marks", "source kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),

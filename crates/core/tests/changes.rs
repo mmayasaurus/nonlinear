@@ -708,6 +708,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         assert_eq!(lines, wanted.collect::<Vec<_>>());
     };
     let raw = nonlinear_core::RawPage {
+        source: nonlinear_core::LINEAR.into(),
         kind: "cycles".into(),
         of: None,
         records: vec![],
@@ -724,7 +725,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 .import(
                     &owner(),
                     nonlinear_core::Batch {
-                        source: "test".into(),
+                        source: nonlinear_core::LINEAR.into(),
                         people: vec![
                             nonlinear_core::PersonIn {
                                 theirs: "1".into(),

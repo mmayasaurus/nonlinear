@@ -1116,6 +1116,33 @@ fn goes_back(p: &mut Place, to: &Snapshot) {
     assert!(p.store.after_going_back().unwrap().is_some());
 }
 
+#[test]
+fn going_back_keeps_both_sources_of_the_same_record() {
+    let mut p = place();
+    use nonlinear_core::LINEAR;
+    let page = |source: &str, number| nonlinear_core::RawPage {
+        source: source.into(),
+        kind: "issues".into(),
+        of: None,
+        records: vec![("i".into(), json!({"id":"i","number":number}))],
+        cursor: None,
+        done: true,
+    };
+    p.store.keep_raw(&owner_ctx(), &page(LINEAR, 1)).unwrap();
+    p.store.keep_raw(&owner_ctx(), &page("other", 2)).unwrap();
+    let saved = p.store.back_up().unwrap();
+    p.store.keep_raw(&owner_ctx(), &page(LINEAR, 3)).unwrap();
+    goes_back(&mut p, &saved);
+    assert_eq!(
+        p.store.raw(LINEAR, "issues").unwrap(),
+        page(LINEAR, 1).records
+    );
+    assert_eq!(
+        p.store.raw("other", "issues").unwrap(),
+        page("other", 2).records
+    );
+}
+
 /// The same agent after Nonlinear went back: it has its name, and the session that the
 /// backup has for it, if that is still on.
 fn by_name(store: &Store, name: &str) -> Ctx {

@@ -12,6 +12,8 @@ use crate::issues::{self, one_line};
 use crate::sizes::{self, SHORTER, at_most};
 use crate::{Actor, CoreError, Ctx, Field, Ms, Store, Tx, What, projects, search, teams};
 
+pub const LINEAR: &str = "linear";
+
 #[derive(Clone, Default, Serialize)]
 pub struct Batch {
     pub source: String,
@@ -169,6 +171,7 @@ pub struct Imported {
 
 #[derive(Serialize)]
 pub struct RawPage {
+    pub source: String,
     pub kind: String,
     pub of: Option<String>,
     pub records: Vec<(String, Value)>,
@@ -205,26 +208,37 @@ fn hash(value: &impl Serialize) -> Result<Vec<u8>, CoreError> {
     Ok(Sha256::digest(serde_json::to_vec(value)?).to_vec())
 }
 
+fn check_source(source: &str) -> Result<(), CoreError> {
+    one_line(source, "The source")?;
+    if source.trim().is_empty() {
+        return Err(invalid("Name the source of the import."));
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn keep_raw(&self, ctx: &Ctx, page: &RawPage) -> Result<usize, CoreError> {
         owner(ctx)?;
+        let source = &page.source;
+        check_source(source)?;
         let kind = &page.kind;
         one_line(kind, "The kind of record")?;
         self.write(ctx, "keep_raw", &(kind, hash(page)?), |tx| {
-            let mut gone = crate::emptying::removed_records(tx.conn)?;
+            let mut gone = crate::emptying::removed_records(tx.conn, source)?;
             let mut skipped = 0;
             for (id, value) in &page.records {
                 if id.is_empty()
                     || value["id"].as_str() != Some(id)
-                    || !crate::emptying::keep_fetched(tx.conn, kind, id, value, &mut gone, tx.now)?
+                    || !crate::emptying::keep_fetched(tx.conn, source, kind, id, value, &mut gone, tx.now)?
                 {
                     skipped += 1;
                 }
             }
             tx.conn.execute(
-                "INSERT INTO linear_marks(kind,of,cursor,done) VALUES(?1,?2,?3,?4)
-                ON CONFLICT(kind,of) DO UPDATE SET cursor=excluded.cursor,done=excluded.done",
+                "INSERT INTO import_marks(source,kind,of,cursor,done) VALUES(?1,?2,?3,?4,?5)
+                ON CONFLICT(source,kind,of) DO UPDATE SET cursor=excluded.cursor,done=excluded.done",
                 (
+                    source,
                     kind,
                     page.of.as_deref().unwrap_or_default(),
                     &page.cursor,
@@ -241,12 +255,12 @@ impl Store {
         })
     }
 
-    pub fn raw(&self, kind: &str) -> Result<Vec<(String, Value)>, CoreError> {
+    pub fn raw(&self, source: &str, kind: &str) -> Result<Vec<(String, Value)>, CoreError> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT id,json FROM linear_raw WHERE kind=?1 ORDER BY json ->> 'number',id",
+                "SELECT id,json FROM import_raw WHERE source=?1 AND kind=?2 ORDER BY json ->> 'number',id",
             )?;
-            let mut rows = statement.query([kind])?;
+            let mut rows = statement.query([source, kind])?;
             let mut records = Vec::new();
             while let Some(row) = rows.next()? {
                 records.push((
@@ -258,12 +272,17 @@ impl Store {
         })
     }
 
-    pub fn raw_record(&self, kind: &str, id: &str) -> Result<Option<Value>, CoreError> {
+    pub fn raw_record(
+        &self,
+        source: &str,
+        kind: &str,
+        id: &str,
+    ) -> Result<Option<Value>, CoreError> {
         self.read(|conn| {
             let text: Option<String> = conn
                 .query_row(
-                    "SELECT json FROM linear_raw WHERE kind=?1 AND id=?2",
-                    (kind, id),
+                    "SELECT json FROM import_raw WHERE source=?1 AND kind=?2 AND id=?3",
+                    (source, kind, id),
                     |r| r.get(0),
                 )
                 .optional()?;
@@ -271,12 +290,13 @@ impl Store {
         })
     }
 
-    pub fn raw_marks(&self) -> Result<Vec<RawMark>, CoreError> {
+    pub fn raw_marks(&self, source: &str) -> Result<Vec<RawMark>, CoreError> {
         self.read(|conn| {
-            let mut statement =
-                conn.prepare("SELECT kind,of,cursor,done FROM linear_marks ORDER BY kind,of")?;
+            let mut statement = conn.prepare(
+                "SELECT kind,of,cursor,done FROM import_marks WHERE source=?1 ORDER BY kind,of",
+            )?;
             Ok(statement
-                .query_map([], |r| {
+                .query_map([source], |r| {
                     Ok(RawMark {
                         kind: r.get(0)?,
                         of: r.get(1)?,
@@ -639,10 +659,7 @@ impl By {
 impl Store {
     pub fn import(&self, ctx: &Ctx, batch: Batch) -> Result<Imported, CoreError> {
         owner(ctx)?;
-        one_line(&batch.source, "The source")?;
-        if batch.source.trim().is_empty() {
-            return Err(invalid("Name the source of the import."));
-        }
+        check_source(&batch.source)?;
         let records = batch.teams.len()
             + batch.statuses.len()
             + batch.labels.len()
@@ -1346,7 +1363,7 @@ impl Copying<'_> {
 
     // Even a record without a local row can be named by later pages.
     fn remember_removal(&self, kind: &str, theirs: &str) -> Result<(), CoreError> {
-        if crate::emptying::has_copy(self.tx.conn, Some(self.source), kind, theirs)? {
+        if crate::emptying::has_copy(self.tx.conn, self.source, kind, theirs)? {
             let id = crate::given_back(&search::one_line(theirs));
             self.stays.borrow_mut().push(format!(
                 "The {kind} {id:?} stays here. Its new team was removed for good."
@@ -1355,6 +1372,7 @@ impl Copying<'_> {
         }
         crate::emptying::forget_raw(
             self.tx.conn,
+            self.source,
             &mut crate::emptying::Removed::new(),
             vec![(kind.into(), theirs.into())],
         )?;
@@ -1636,11 +1654,11 @@ impl Copying<'_> {
                         // The same assignment keeps its time. With another one its line would
                         // move, and a page of the history could show lines twice.
                         self.tx.conn.execute(
-                            "INSERT INTO imported_history(issue_id,at,who,what,after,theirs)
-                            VALUES(?1,?2,'system','assigned',?3,?4)
-                            ON CONFLICT(issue_id,theirs,what) WHERE emptied_at IS NULL
+                            "INSERT INTO imported_history(source,issue_id,at,who,what,after,theirs)
+                            VALUES(?1,?2,?3,'system','assigned',?4,?5)
+                            ON CONFLICT(source,issue_id,theirs,what) WHERE emptied_at IS NULL
                             DO UPDATE SET after=excluded.after",
-                            (id, i.updated_at, name, &theirs),
+                            (self.source, id, i.updated_at, name, &theirs),
                         )?;
                         kept_assignments.push(theirs);
                         continue;
@@ -1651,10 +1669,10 @@ impl Copying<'_> {
             if old.is_some() {
                 self.tx.conn.execute(
                     "UPDATE imported_history SET who='',what='',before=NULL,after=NULL,theirs='',emptied_at=?2
-                     WHERE issue_id=?1 AND what='assigned' AND theirs LIKE 'assignment:%'
+                     WHERE source=?4 AND issue_id=?1 AND what='assigned' AND theirs LIKE 'assignment:%'
                        AND emptied_at IS NULL
                        AND theirs NOT IN (SELECT value FROM json_each(?3))",
-                    (id, self.tx.now, serde_json::to_string(&kept_assignments)?),
+                    (id, self.tx.now, serde_json::to_string(&kept_assignments)?, self.source),
                 )?;
             }
             if let Some(was) = &was_named
@@ -1670,8 +1688,10 @@ impl Copying<'_> {
         Ok(self
             .tx
             .conn
-            .prepare_cached("SELECT EXISTS(SELECT 1 FROM linear_removed WHERE kind=?1 AND id=?2)")?
-            .query_row((kind, theirs), |r| r.get(0))?)
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM import_removed WHERE source=?1 AND kind=?2 AND id=?3)",
+            )?
+            .query_row((self.source, kind, theirs), |r| r.get(0))?)
     }
 
     fn issue_ref(&self, theirs: &str) -> Result<Option<(i64, i64)>, CoreError> {
@@ -1880,12 +1900,12 @@ impl Copying<'_> {
         }
         let saved = self.save("history", &key, Some(team), h, |_| {
             Ok(self.tx.conn.prepare_cached(
-                "INSERT INTO imported_history(issue_id,at,who,what,before,after,outside,theirs)
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-                 ON CONFLICT(issue_id,theirs,what) WHERE emptied_at IS NULL
+                "INSERT INTO imported_history(source,issue_id,at,who,what,before,after,outside,theirs)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+                 ON CONFLICT(source,issue_id,theirs,what) WHERE emptied_at IS NULL
                  DO UPDATE SET at=excluded.at,who=excluded.who,
                     before=excluded.before,after=excluded.after,outside=excluded.outside RETURNING id"
-            )?.query_row(params![issue, h.at, self.author(&h.by)?, what, before, after,
+            )?.query_row(params![self.source, issue, h.at, self.author(&h.by)?, what, before, after,
                 h.by.outside(h.outside), h.theirs], |r|r.get(0))?)
         })?;
         Ok(usize::from(self.on_issues(saved, &[issue])))
