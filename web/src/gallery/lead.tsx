@@ -326,7 +326,7 @@ function usePlanTalk(talk: Omit<TalkProps, 'place'>) {
         returning.current = false
         toTalk()?.focus()
       } else if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) {
-        const line = document.querySelector<HTMLElement>('.lead-talk textarea')
+        const line = document.querySelector<HTMLElement>('.lead-talk .chat-write textarea')
         ;(line && isShown(line) ? line : toTalk())?.focus()
       }
     }

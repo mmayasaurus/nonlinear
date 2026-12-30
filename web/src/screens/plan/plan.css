@@ -376,6 +376,12 @@
       font-size: 15px;
       text-wrap: pretty;
     }
+    > .question-ways {
+      margin-top: 13px;
+    }
+    > .question-own {
+      margin-top: 10px;
+    }
     > .lead-card-foot {
       margin-top: 10px;
       color: var(--mut);
@@ -511,6 +517,20 @@
         font-size: 15px;
       }
       .field-box > .icon-button {
+        margin-left: auto;
+      }
+    }
+    .lead-card-asks .question-own {
+      .field-box {
+        flex-wrap: wrap;
+        gap: 6px 8px;
+        padding: 6px 6px 6px 10px;
+      }
+      textarea {
+        flex: 1 0 100%;
+        padding: 5px 2px;
+      }
+      .button {
         margin-left: auto;
       }
     }

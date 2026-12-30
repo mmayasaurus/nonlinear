@@ -214,7 +214,7 @@ function Failed({ failed, lead, crew, ownerName, writing, sending, off, onAnswer
   )
 }
 
-export const mainDraft = ({ since }: Pick<MainFailsView, 'since'>) => `main ${String(since?.pull ?? 0)} way`
+export const mainDraft = ({ since }: Pick<MainFailsView, 'since'>, part: 'way' | 'to' = 'way') => `main ${String(since?.pull ?? 0)} ${part}`
 
 interface MainFailsProps extends AskedPageProps {
   fails: MainFailsView
@@ -232,7 +232,8 @@ export function MainFails(props: MainFailsProps) {
 
 function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }: MainFailsProps) {
   const { since, checks, mender, would: pick } = fails
-  const name = mainDraft(fails)
+  const [way, to] = (['way', 'to'] as const).map((part) => writing.drafts[mainDraft(fails, part)]?.text)
+  const set = (part: 'way' | 'to', text: string) => { writing.write(mainDraft(fails, part), text) }
   const time = useClock((now) => (since === null ? '' : atTime(since.at, now)))
   const mends = crew.find(({ id }) => id === mender)?.name
   const all: readonly MainWay[] = ['mend', 'take_back', 'myself']
@@ -241,7 +242,9 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
     ...(since !== null ? [{ id: 'take_back' as const, name: `Take pull request ${String(since.pull)} back`, note: `As one more step too, in a new pull request. Nothing is overwritten.${would(lead, pick === 'take_back')}`, icon: <Sign name="undo" /> }] : []),
     { id: 'myself' as const, name: 'I’ll look at it myself', note: `Nothing is merged until you say so.${would(lead, pick === 'myself')}`, icon: <Sign name="person" /> },
   ]
-  const chosen = all.find((one) => one === writing.drafts[name]?.text && answers.some(({ id }) => id === one)) ?? null
+  // Whoever was chosen isn't there any more, or another one took their place. Nobody else takes it without a word.
+  const isLost = way === 'mend' && (mender === null || mends === undefined || to !== String(mender))
+  const chosen = isLost ? null : (all.find((one) => one === way && answers.some(({ id }) => id === one)) ?? null)
   return (
     <Several<MainWay>
       title={checks.length < 2 ? 'The main branch fails a check. What now?' : `The main branch fails ${String(checks.length)} checks. What now?`}
@@ -252,13 +255,18 @@ function Main({ fails, lead, crew, ownerName, writing, sending, off, onAnswer }:
         </>
       }
       way={chosen}
-      onWay={(way) => { writing.write(name, way) }}
-      lost={mender !== null && mends === undefined && writing.drafts[name]?.text === 'mend' ? LOST : undefined}
+      onWay={(one) => {
+        // Who mends it is whoever stood there in this moment, and not whoever takes their place later.
+        if (one === 'mend' && mender !== null) set('to', String(mender))
+        set('way', one)
+      }}
+      lost={isLost ? LOST : undefined}
       answers={() => answers}
       {...{ sending, off }}
-      onDo={(way, then) => {
-        onAnswer(way, () => {
-          writing.putAway(name, way)
+      onDo={(one, then) => {
+        const kept = (['way', 'to'] as const).map((part) => [mainDraft(fails, part), textOf(writing, mainDraft(fails, part))] as const)
+        onAnswer(one, () => {
+          for (const [name, text] of kept) writing.putAway(name, text)
           then()
         })
       }}

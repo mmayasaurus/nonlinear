@@ -2,7 +2,7 @@ import { use, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useStat
 import { isComposing } from './composing.ts'
 import { AllOff, type CanBeOff } from './off.tsx'
 import { lineOf, wasPressedIn } from './press.ts'
-import { isShown } from './stays-shown.ts'
+import { ifShown, isShown } from './stays-shown.ts'
 
 export { lineOf }
 
@@ -29,9 +29,6 @@ function asItIs(one: Element | null | undefined): () => HTMLElement | null {
   const line = lineOf(one)
   return () => (one instanceof HTMLElement && one !== document.body && one.isConnected && isShown(one) && lineOf(one) === line ? one : null)
 }
-
-/** The same place, if it is drawn. Else it counts as gone. */
-const ifShown = (one: HTMLElement | null | undefined) => (one && isShown(one) ? one : null)
 
 /** To call when something closes by itself. Somebody may be typing into it, and the rest of the
     word would go to whatever has the focus then: it could give an issue to somebody else. So
@@ -327,7 +324,7 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
 /** While a window is open, nothing behind it can take the focus: React Aria sets `inert` there. It
     gives the focus back in the next picture, but takes `inert` away in an effect, and on a slow
     computer that comes later. Then the focus would be nowhere. */
-function focusOnceFree(to: HTMLElement) {
+export function focusOnceFree(to: HTMLElement) {
   if (!to.closest('[inert]')) return
   const stop = () => {
     looking.disconnect()
@@ -336,8 +333,8 @@ function focusOnceFree(to: HTMLElement) {
   const looking = new MutationObserver(() => {
     if (to.isConnected && to.closest('[inert]')) return
     stop()
-    // It may have gone meanwhile.
-    ;(to.isConnected ? to : document.querySelector('main'))?.focus()
+    // It may have gone or been hidden meanwhile.
+    ;(ifShown(to) ?? document.querySelector('main'))?.focus()
   })
   // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
   // in the place of this one, and knows by itself where the focus goes from there.

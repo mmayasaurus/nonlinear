@@ -1,22 +1,26 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
+import { answerDraft } from '../../parts/question.tsx'
 import { draftAfter, type Draft, type Drafting } from '../../parts/drafts.ts'
 import type { ChatDoes } from '../chats/props.ts'
 import { accounts, models, more } from '../../gallery/chats-samples.ts'
-import { goal, leadSamples, live, notes as sampleNotes, plan as samplePlan, running, shown as sampleShown } from '../../gallery/lead-samples.ts'
+import { goal, leadSamples, live, mainFails, mainPieces, notes as sampleNotes, plan as samplePlan, question as sampleQuestion, running, shown as sampleShown } from '../../gallery/lead-samples.ts'
 import { known } from '../../gallery/made-up.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { AskAbout } from './beside.tsx'
 import { PlanFrame, Tell } from './frame.tsx'
 import type { NotesTaken, RunningPiece } from './made-of.ts'
+import { Asks } from './offer.tsx'
 import { PlanRuns } from './plan-runs.tsx'
 import { PlanWaits } from './plan-waits.tsx'
+import { mainDraft, MainFails } from './several.tsx'
 import { ABOUT, Talk } from './talk.tsx'
 import { leadName, noteDraft } from './words.ts'
 
-// Capture button presses so we can drive Notes submission without a DOM.
+// Capture button presses and choice selections so we can drive forms without a DOM.
 const pressed: Record<string, () => void> = {}
+let pickedWay: ((value: string) => void) | undefined
 vi.mock('../../parts/button.tsx', async (original) => {
   const real = await original<typeof import('../../parts/button.tsx')>()
   return {
@@ -26,6 +30,20 @@ vi.mock('../../parts/button.tsx', async (original) => {
         pressed[props.children] = props.onPress as () => void
       }
       return real.Button(props)
+    },
+  }
+})
+vi.mock('../../parts/choices.tsx', async (original) => {
+  const real = await original<typeof import('../../parts/choices.tsx')>()
+  return {
+    ...real,
+    Choices: <K extends string>(props: Parameters<typeof real.Choices<K>>[0]) => {
+      pickedWay = props.onChange as (value: string) => void
+      return real.Choices(props)
+    },
+    Answer: (props: Parameters<typeof real.Answer>[0]) => {
+      pressed[props.children] = props.onPress
+      return real.Answer(props)
     },
   }
 })
@@ -372,4 +390,186 @@ test('PlanFrame exposes data-open when the chat is opened in a narrow window', (
   )
   expect(renderToStaticMarkup(draw(false))).not.toContain('data-open')
   expect(renderToStaticMarkup(draw(true))).toContain('data-open="true"')
+})
+
+// ---------------------------------------------------------------- Asks: free-text, choices, explanations, and drafts
+
+test('Asks without choices answers via the shared typed field and puts away its draft', () => {
+  const openAsk = { ...sampleQuestion, id: 41, choices: [] }
+  const writing = makeDrafts({ [answerDraft(41)]: '  Wait until Friday  ' })
+  let sent = ''
+  let confirm: () => void = nothing
+  const html = renderToStaticMarkup(
+    <ul>
+      <Asks
+        ask={openAsk}
+        lead={lead}
+        face={null}
+        returnTo={() => null}
+        off={undefined}
+        writing={writing}
+        sending={undefined}
+        onAnswer={(answer, then) => {
+          sent = answer
+          confirm = then
+        }}
+      />
+    </ul>,
+  )
+  expect(html).not.toContain('lead-card-acts')
+  expect(html).toContain('class="question-own"')
+  expect(html).toContain('aria-label="Your answer"')
+  expect(html).toContain('An answer is only an answer. It starts nothing and changes nothing.')
+  pressed['Answer']?.()
+  expect(sent).toBe('Wait until Friday')
+  confirm()
+  expect(writing.drafts[answerDraft(41)]).toBeUndefined()
+
+  // While remounted mid-save, a question with choices disables every button without showing spinners on all of them.
+  const savingChoices = renderToStaticMarkup(
+    <ul>
+      <Asks ask={sampleQuestion} lead={lead} face={null} returnTo={() => null} off={undefined} writing={makeDrafts({ [answerDraft(31)]: 'typed' })} sending={{ isSaving: true, refused: undefined }} onAnswer={nothing} />
+    </ul>,
+  )
+  expect(savingChoices).not.toContain('Working on it')
+  // A refusal says "What you wrote is still here." only when text is in the field.
+  const refusedWithText = renderToStaticMarkup(
+    <ul>
+      <Asks ask={sampleQuestion} lead={lead} face={null} returnTo={() => null} off={undefined} writing={makeDrafts({ [answerDraft(31)]: 'typed' })} sending={{ isSaving: false, refused: 'Gone.' }} onAnswer={nothing} />
+    </ul>,
+  )
+  expect(refusedWithText).toContain('What you wrote is still here.')
+  const refusedBlank = renderToStaticMarkup(
+    <ul>
+      <Asks ask={sampleQuestion} lead={lead} face={null} returnTo={() => null} off={undefined} writing={makeDrafts()} sending={{ isSaving: false, refused: 'Gone.' }} onAnswer={nothing} />
+    </ul>,
+  )
+  expect(refusedBlank).not.toContain('What you wrote is still here.')
+})
+
+test('Asks keeps plain buttons for bare choices, shows explanations like Question, and keeps unsent drafts in Talk', () => {
+  const writing = makeDrafts({ [answerDraft(31)]: 'Something else' })
+  const plain = renderToStaticMarkup(
+    <ul>
+      <Asks ask={sampleQuestion} lead={lead} face={null} returnTo={() => null} off={undefined} writing={writing} sending={undefined} onAnswer={nothing} />
+    </ul>,
+  )
+  expect(plain).toContain('class="lead-card-acts"')
+  expect(plain).not.toContain('class="question-ways"')
+  expect(plain).toContain('aria-label="Or say it your way"')
+
+  const explained = { ...sampleQuestion, id: 42, choices: ['Keep it\nNothing is lost.', 'Drop it'] }
+  let sent = ''
+  const withNotes = renderToStaticMarkup(
+    <ul>
+      <Asks
+        ask={explained}
+        lead={lead}
+        face={null}
+        returnTo={() => null}
+        off={undefined}
+        writing={makeDrafts()}
+        sending={undefined}
+        onAnswer={(answer) => { sent = answer }}
+      />
+    </ul>,
+  )
+  expect(withNotes).toContain('class="question-ways"')
+  expect(withNotes).toContain('class="choice-note"')
+  expect(withNotes).toContain('Nothing is lost.')
+  pressed['Keep it']?.()
+  expect(sent).toBe('Keep it')
+
+  // Once answered, a typed draft beside the choice shows in Talk's YouWereWriting.
+  const answeredBelow = Object.fromEntries(
+    Object.entries(leadSamples.offers.below).map(([id, its]) => [
+      id,
+      { ...its, asks: (its.asks ?? []).map((one) => (one.id === 31 ? { ...one, answer: 'How it looks', answered_at: 1 } : one)) },
+    ]),
+  )
+  const talkHtml = renderToStaticMarkup(
+    <Talk
+      lead={lead}
+      face={null}
+      project="Claims and status"
+      chat={{ page: leadSamples.offers.page, models, accounts, more, writing, does: dummyDoes, off: undefined }}
+      below={answeredBelow}
+      foot="Footer"
+      onChats={nothing}
+      place={{ is: 'beside', onClose: nothing, returnTo: () => null }}
+      issueOf={(id) => live.find((row) => row.id === id)}
+      hrefOf={(id) => `#${id}`}
+      known={known}
+      ownerName="Owner"
+      faceOf={() => null}
+      saving={{}}
+      changed={undefined}
+      onKeep={nothing}
+      onTakeOffer={nothing}
+      onLeaveOffer={nothing}
+      onAnswer={nothing}
+      onUndo={nothing}
+    />,
+  )
+  expect(talkHtml).toContain('You were writing')
+  expect(talkHtml).toContain('as an answer to “What matters more to you until the holidays?”, which is over')
+  expect(talkHtml).toContain('Something else')
+})
+
+// ---------------------------------------------------------------- MainFails: mend bound to mender ID
+
+test('MainFails binds mend to the mender ID and treats a changed mender as lost', () => {
+  const writing = makeDrafts()
+  let sent: string | undefined
+  let confirm: () => void = nothing
+  const draw = (fails = mainFails) =>
+    renderToStaticMarkup(
+      <MainFails
+        goal={{ ...goal, state: 'waits_for_you' }}
+        pieces={mainPieces}
+        fails={fails}
+        lead={lead}
+        face={null}
+        crew={crew}
+        ownerName="Owner"
+        writing={writing}
+        saving={{}}
+        sending={undefined}
+        off={undefined}
+        onPause={nothing}
+        onGoOn={nothing}
+        onStop={nothing}
+        onTalk={nothing}
+        onAnswer={(way, then) => {
+          sent = way
+          confirm = then
+        }}
+      />,
+    )
+
+  draw()
+  pickedWay?.('mend')
+  expect(writing.drafts[mainDraft(mainFails, 'way')]?.text).toBe('mend')
+  expect(writing.drafts[mainDraft(mainFails, 'to')]?.text).toBe('1')
+  expect(draw()).not.toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+
+  // If no mender is offered any more, the choice counts as lost too.
+  expect(draw({ ...mainFails, mender: null })).toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+
+  // Another crew member takes over as mender: the old choice is lost instead of silently meaning them.
+  const otherMender = { ...mainFails, mender: 2 }
+  const lostHtml = draw(otherMender)
+  expect(lostHtml).toContain('Let agent-b mend it first')
+  expect(lostHtml).toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  expect(lostHtml).toMatch(/<button[^>]*disabled=""[^>]*><span>Do that…<\/span><\/button>/)
+
+  // Choosing again binds to the new mender, clears the notice, and submits cleanly.
+  pickedWay?.('mend')
+  expect(writing.drafts[mainDraft(otherMender, 'to')]?.text).toBe('2')
+  expect(draw(otherMender)).not.toContain('Whoever you chose isn’t in the crew any more. Choose again.')
+  pressed['Do that…']?.()
+  expect(sent).toBe('mend')
+  confirm()
+  expect(writing.drafts[mainDraft(otherMender, 'way')]).toBeUndefined()
+  expect(writing.drafts[mainDraft(otherMender, 'to')]).toBeUndefined()
 })

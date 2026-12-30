@@ -166,7 +166,7 @@ async function setupLead(search: string, elements: { talkBtn?: FakeEl; heading?:
       if (selector === '.lead-top-talk button') return elements.talkBtn ?? null
       if (selector === '.lead-top h2') return elements.heading ?? null
       if (selector === 'main') return elements.main
-      if (selector === '.lead-talk textarea') return elements.textarea
+      if (selector === '.lead-talk .chat-write textarea') return elements.textarea
       if (selector === '.lead-plan') return makeEl('lead-plan')
       return null
     },

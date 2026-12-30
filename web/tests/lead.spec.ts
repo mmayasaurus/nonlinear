@@ -188,7 +188,7 @@ test('two quick presses of Enter send one message, and a no keeps the words and 
 
 test('a file that is pasted into its line goes along, and isn’t attached to the issue beside it', async ({ page }) => {
   await open(page, 'issue')
-  await paste(page, ['who-has-it.png'], '.lead-talk textarea')
+  await paste(page, ['who-has-it.png'], '.lead-talk .chat-write textarea')
   await expect(panel(page).getByRole('list', { name: 'Goes along' })).toContainText('who-has-it.png')
   expect(await did(page)).toEqual([['files', ['who-has-it.png']]])
 })
@@ -438,7 +438,7 @@ test('writing “yes” takes no offer', async ({ page }) => {
 
 test('no answer to a question is pushed: all of them look the same, and as a plain button', async ({ page }) => {
   await open(page, 'offers')
-  const answers = await question(page).getByRole('button').all()
+  const answers = await question(page).locator('.lead-card-acts').getByRole('button').all()
   expect(answers).toHaveLength(3)
   const plain = await lookOf(button(page, 'Leave it'))
   expect(plain).not.toEqual(await lookOf(button(page, 'Put TST-19 in the trash')))
@@ -2325,7 +2325,7 @@ test('the number of an issue goes along to another model, and isn’t left for t
   await open(page, 'issue')
   await page.evaluate(() => { window.lead.page((now) => ({ ...now, chat: { ...now.chat, model: 'Gemma 27B', place: { mac: { model: 1 } } } })) })
   await field(page).fill('What is this?')
-  await paste(page, ['who-has-it.png'], '.lead-talk textarea')
+  await paste(page, ['who-has-it.png'], '.lead-talk .chat-write textarea')
   await press(page, 'Ask a model that sees pictures…')
   await expect(page.getByRole('dialog', { name: 'Ask a model that sees pictures' })).toBeVisible()
   await page.keyboard.press('Enter')

@@ -1,14 +1,16 @@
-import { useRef, useState, type RefObject } from 'react'
+import { use, useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
-import type { Sending } from '../../parts/drafts.ts'
+import { Answer } from '../../parts/choices.tsx'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { askKey, choiceOf, questionOf } from '../../parts/question.tsx'
+import { AllOff } from '../../parts/off.tsx'
+import { answerDraft, askKey, choiceOf, OwnAnswer, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import type { AskView } from '../../wire/AskView.ts'
 import { DoesMark } from './does.tsx'
@@ -145,6 +147,7 @@ function Open({ offer, lead, face, returnTo, off, taking, leaving, onTake, onLea
 
 interface AsksProps extends CardProps {
   ask: AskView
+  writing: Drafting
   sending: Sending | undefined
   onAnswer: (answer: string, then: () => void) => void
 }
@@ -174,7 +177,7 @@ function ShowAll({ text, onPress }: { text: RefObject<HTMLElement | null>; onPre
 }
 
 /** A question of its own. The answers stand side by side, and none is pushed: an answer allows
-    nothing. Whoever wants to say something else writes it into the line below. */
+    nothing. A field below takes a typed answer, with or without choices. */
 export function Asks(props: AsksProps) {
   const { ask, lead } = props
   return (
@@ -187,17 +190,47 @@ export function Asks(props: AsksProps) {
   )
 }
 
-function Asked({ ask, lead, returnTo, off, sending, onAnswer }: AsksProps) {
+function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksProps) {
+  const name = answerDraft(ask.id)
+  const text = textOf(writing, name)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const allOff = use(AllOff)
+  const mayNot = off !== undefined || allOff !== undefined
   const isGoing = sending?.isSaving ?? false
   const [isTaken, setTaken] = useState(false)
-  /** The answer that was pressed. The others wait with it. */
-  const [pressed, setPressed] = useState<string | null>(null)
+  /** Which answer was sent. The others wait with it. */
+  const [pressed, setPressed] = useState<{ is: 'choice'; answer: string } | { is: 'own' } | null>(null)
   const sent = useSentIt(isGoing)
   const box = useGoesAway<HTMLElement>(returnTo, sent.isOwn)
   const isBusy = isGoing || isTaken
   const { asked, more } = questionOf(ask.question)
   const answers = ask.choices.map(choiceOf)
+  const hasWhy = answers.some(({ why }) => why !== '')
+  const isOwnBusy = isBusy && (pressed?.is === 'own' || (pressed === null && answers.length === 0))
   const [isAll, setAll] = useState(false)
+
+  const choose = (answer: string) => {
+    if (mayNot || isBusy) return
+    setPressed({ is: 'choice', answer })
+    sent.sent()
+    onAnswer(answer, () => {
+      sent.taken()
+      setTaken(true)
+    })
+  }
+  const own = () => {
+    if (mayNot || isBusy || text.trim() === '') return
+    setPressed({ is: 'own' })
+    sent.sent()
+    onAnswer(text.trim(), () => {
+      sent.taken()
+      setTaken(true)
+      writing.putAway(name, text)
+    })
+    // The button turns itself off once the field is empty, and would lose the focus.
+    field.current?.focus()
+  }
+
   return (
     <section ref={box} className="lead-card lead-card-asks" aria-label={`${lead.start} asks you`}>
       <h3>
@@ -205,29 +238,59 @@ function Asked({ ask, lead, returnTo, off, sending, onAnswer }: AsksProps) {
         <span><Words>{`${lead.start} asks you`}</Words></span>
       </h3>
       <p><Words>{more === '' ? asked : `${asked} ${more}`}</Words></p>
-      <div className="lead-card-acts">
-        {answers.map(({ answer }) => (
-          <Button
-            key={answer}
-            off={off}
-            isPending={isBusy && pressed === answer}
-            isDisabled={isBusy && pressed !== answer}
-            onPress={() => {
-              if (isBusy || off !== undefined) return
-              setPressed(answer)
-              sent.sent()
-              onAnswer(answer, () => {
-                sent.taken()
-                setTaken(true)
-              })
-            }}
-          >
-            {isAll ? answer : cut(answer, ANSWER)}
-          </Button>
-        ))}
-      </div>
-      {!isAll && answers.some(({ answer }) => cut(answer, ANSWER) !== answer) && <More onPress={() => { setAll(true) }}>Show all of it</More>}
-      <Refused>{sending?.refused}</Refused>
+      {answers.length > 0 && (
+        hasWhy ? (
+          <div className="question-ways">
+            {answers.map(({ answer, why }) => {
+              const isThis = pressed?.is === 'choice' && pressed.answer === answer
+              return (
+                <Answer
+                  key={answer}
+                  note={why === '' ? undefined : isAll ? why : cut(why, TEXT)}
+                  off={off}
+                  isPending={isBusy && isThis}
+                  isDisabled={isBusy && !isThis}
+                  onPress={() => { choose(answer) }}
+                >
+                  {isAll ? answer : cut(answer, ANSWER)}
+                </Answer>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="lead-card-acts">
+            {answers.map(({ answer }) => {
+              const isThis = pressed?.is === 'choice' && pressed.answer === answer
+              return (
+                <Button
+                  key={answer}
+                  off={off}
+                  isPending={isBusy && isThis}
+                  isDisabled={isBusy && !isThis}
+                  onPress={() => { choose(answer) }}
+                >
+                  {isAll ? answer : cut(answer, ANSWER)}
+                </Button>
+              )
+            })}
+          </div>
+        )
+      )}
+      {!isAll && answers.some(({ answer, why }) => cut(answer, ANSWER) !== answer || cut(why, TEXT) !== why) && <More onPress={() => { setAll(true) }}>Show all of it</More>}
+      <OwnAnswer
+        hasChoices={answers.length > 0}
+        value={text}
+        onChange={(now) => {
+          sent.typed()
+          writing.write(name, now)
+        }}
+        onSend={own}
+        isPending={isOwnBusy}
+        isDisabled={isBusy && !isOwnBusy}
+        off={off}
+        inputRef={field}
+      />
+      <Refused isKept={text.trim() !== ''}>{sending?.refused}</Refused>
       <p className="lead-card-foot">An answer is only an answer. It starts nothing and changes nothing.</p>
     </section>
   )

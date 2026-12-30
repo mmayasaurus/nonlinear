@@ -7,7 +7,7 @@ import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { questionOf } from '../../parts/question.tsx'
+import { askOfDraft, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { isShown } from '../../parts/stays-shown.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
@@ -51,7 +51,7 @@ export function writeInto(writing: Pick<ChatWriting, 'write' | 'drafts'>, words:
 export function goToLine(elsewhere?: () => void) {
   // The words that were just written into it come first.
   requestAnimationFrame(() => {
-    const line = document.querySelector<HTMLTextAreaElement>('.lead-talk textarea')
+    const line = document.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')
     if (!line || !isShown(line)) {
       elsewhere?.()
       return
@@ -116,8 +116,15 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
   const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
-  /** What was typed for a setting that this model doesn't have. */
+  /** What was typed for a question that is over, or for a setting that this model doesn't have. */
   const gone = (draft: string) => {
+    const asked = askOfDraft(draft)
+    if (asked !== null) {
+      const one = said.flatMap((it) => below[it.id]?.asks ?? []).find(({ id }) => id === asked)
+      if (one?.answer === null || sent[askPlace(asked)]?.isSaving) return null
+      if (one) return `as an answer to “${questionOf(one.question).asked}”, which is over`
+      return page.more ? null : 'as an answer to a question that is over'
+    }
     const setting = settingOfDraft(draft)
     if (setting === undefined || model?.can.some((one) => plainSetting(one).name === setting)) return null
     const label = models.flatMap(({ can }) => can.map(plainSetting)).find((one) => one.name === setting)?.label ?? setting
@@ -219,7 +226,7 @@ function One({ id, lead, face, project, chat: { page, models, accounts, more = {
                   />
                 )),
                 ...(its?.asks ?? []).map((one) => (
-                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => { onAnswer(one.id, words, then) }} />
+                  <Asks key={`ask ${String(one.id)}`} {...card} ask={one} writing={writing} sending={sent[askPlace(one.id)]} onAnswer={(words, then) => { onAnswer(one.id, words, then) }} />
                 )),
               ]
             })}

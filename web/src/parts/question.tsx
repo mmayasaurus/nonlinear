@@ -1,4 +1,4 @@
-import { use, useRef, useState, type ReactNode } from 'react'
+import { use, useRef, useState, type ReactNode, type Ref } from 'react'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
 import { AnyWords } from './any-words.tsx'
@@ -94,6 +94,50 @@ export interface QuestionProps {
 export function Question(props: QuestionProps) {
   // Another question, or the same one asked anew, begins anew: nothing is carried over.
   return <Asked key={askKey(props.ask)} {...props} />
+}
+
+export interface OwnAnswerProps {
+  /** Whether there are choices above this field. */
+  hasChoices: boolean
+  value: string
+  onChange: (text: string) => void
+  onSend: () => void
+  /** This answer is on its way: keeps focus on the button and blocks repeat presses. */
+  isPending: boolean
+  /** Another answer to the same question is on its way, so this button waits. */
+  isDisabled?: boolean
+  off?: string | undefined
+  inputRef?: Ref<HTMLTextAreaElement>
+}
+
+/** The field for typing one’s own answer to a question, with `⌘ Enter` and its "Answer" button. */
+export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDisabled = false, off, inputRef }: OwnAnswerProps) {
+  const label = hasChoices ? 'Or say it your way' : 'Your answer'
+  return (
+    <div
+      className="question-own"
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || !event.metaKey) return
+        event.preventDefault()
+        onSend()
+      }}
+    >
+      <Field
+        label={label}
+        hideLabel
+        placeholder={label}
+        lines={1}
+        {...(inputRef !== undefined && { inputRef })}
+        value={value}
+        onChange={onChange}
+        end={
+          <Button icon="send" isDisabled={isDisabled || value.trim() === ''} isPending={isPending} off={off} keys="⌘ Enter" onPress={onSend}>
+            Answer
+          </Button>
+        }
+      />
+    </div>
+  )
 }
 
 /** The `key` for the component around a question, the one that has its `useSend()`. Another
@@ -200,32 +244,18 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
           <Words>{`Your answer so far: “${before}”`}</Words>
         </p>
       )}
-      <div
-        className="question-own"
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !event.metaKey) return
-          event.preventDefault()
-          own()
+      <OwnAnswer
+        hasChoices={choices.length > 0}
+        value={text}
+        onChange={(now) => {
+          sentIt.typed()
+          writing.write(name, now)
         }}
-      >
-        <Field
-          label={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
-          hideLabel
-          placeholder={choices.length > 0 ? 'Or say it your way' : 'Your answer'}
-          lines={1}
-          inputRef={field}
-          value={text}
-          onChange={(now) => {
-            sentIt.typed()
-            writing.write(name, now)
-          }}
-          end={
-            <Button icon="send" isDisabled={text.trim() === ''} isPending={isBusy} off={off} keys="⌘ Enter" onPress={own}>
-              Answer
-            </Button>
-          }
-        />
-      </div>
+        onSend={own}
+        isPending={isBusy}
+        off={off}
+        inputRef={field}
+      />
       {/* Own words still stand in the field, unless somebody has written on. A choice doesn't say
           it itself: with other words it is another button for press.ts, and after the server's no
           it would take no press from a pointer that rests. */}

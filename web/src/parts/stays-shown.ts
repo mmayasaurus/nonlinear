@@ -4,6 +4,9 @@ import type { ReturnTo } from './hanging.ts'
 /** Whether it is drawn at all. What isn't can't have the focus. */
 export const isShown = (one: Element) => one.getClientRects().length > 0
 
+/** The same place, if it is connected and drawn. Else it counts as gone. */
+export const ifShown = (one: HTMLElement | null | undefined) => (one && one.isConnected && isShown(one) ? one : null)
+
 /** For a box that hides some of its parts when it gets narrower or wider. If the focus was on one
     of those, nothing would have it. It goes where `returnTo` says then, or else to the page.
     Whoever sits here changed the size by hand and isn't in the middle of a word, so the keys
@@ -34,7 +37,7 @@ export function useStaysShown<E extends HTMLElement>(returnTo?: ReturnTo): RefOb
       // What was taken away wasn't hidden by the new size, and whoever took it away saw to the focus.
       if (!isHidden) return
       const has = document.activeElement
-      if (!has || has === document.body || !isShown(has)) (where() ?? document.querySelector('main'))?.focus()
+      if (!has || has === document.body || !isShown(has)) (ifShown(where()) ?? document.querySelector('main'))?.focus()
     })
     sizes.observe(around)
     around.addEventListener('focusin', come)
