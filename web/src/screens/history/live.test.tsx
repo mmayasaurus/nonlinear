@@ -1,4 +1,4 @@
-import type { EffectCallback } from 'react'
+import type { EffectCallback, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
@@ -45,6 +45,9 @@ vi.mock('../../store/hooks.tsx', () => ({
   usePref: () => [''],
   useUnsaved: () => [],
 }))
+vi.mock('../../parts/dialog.tsx', () => ({
+  Dialog: ({ isOpen, children }: { isOpen: boolean; children: ReactNode }) => isOpen ? children : null,
+}))
 vi.mock('../shell/around.ts', () => ({ useIsBuilt: () => () => true, useKept: () => [lines.length, () => undefined] }))
 vi.mock('../shell/router.tsx', () => ({ useChoice: () => ['everyone', () => undefined] }))
 const undo = vi.fn()
@@ -62,7 +65,29 @@ function draw() {
   renderToStaticMarkup(<AllHistory />)
   for (const start of effects.splice(0)) start()
 }
-beforeEach(() => { here = new Set() })
+beforeEach(() => {
+  here = new Set()
+  effects.length = 0
+})
+
+test('only a change with more text to read offers both texts', async () => {
+  const { History } = await vi.importActual<typeof import('./history.tsx')>('./history.tsx')
+  const preview = 'a'.repeat(299) + '…'
+  lines = about(2).map((line, i) => ({ ...line, what: 'issue.description', before: preview, after: 'Short now.', more_text: i === 0 }))
+  draw()
+  const line = shown?.lines[0]
+  if (!shown?.texts || !line) throw new Error('The history has no lines.')
+  const page = renderToStaticMarkup(<History {...shown} />)
+  expect(page.match(/Show both texts/g)).toHaveLength(1)
+
+  // A few megabytes, with a change inside one sentence. Only the first part goes on the page.
+  const rest = ' A sentence.'.repeat(250_000) + ' Last of all.'
+  const answer = { ...line, before: `One 🌑.${rest}`, after: `One 🌕.${rest}` }
+  const both = renderToStaticMarkup(<History {...shown} texts={{ ...shown.texts, line, answer }} />)
+  expect(both).toContain('<mark>🌑</mark>')
+  expect(both).toContain('<mark>🌕</mark>')
+  expect(both).not.toContain('Last of all.')
+})
 
 test('Undo goes by the data that the line came from, even if the store has moved on before the press', () => {
   lines = about(1)

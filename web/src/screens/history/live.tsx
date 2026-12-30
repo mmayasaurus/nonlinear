@@ -12,6 +12,7 @@ import { anything } from './anything.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
 import { reader, STEP, type Part, type Read } from './reader.ts'
+import { useHistoryTexts } from './texts.tsx'
 import { useOlderRows } from './titles.ts'
 
 // The history of everything, and of one issue, with what the store has.
@@ -71,6 +72,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
   const { parts, lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
+  const texts = useHistoryTexts(lines, data)
   const takenBack = useUntilShown<number>(at, data)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
@@ -91,6 +93,7 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
     <History
       above={above}
       lines={lines}
+      texts={texts}
       data={data}
       {...(isEverything && { issueOf })}
       ownerName={owner ?? 'You'}

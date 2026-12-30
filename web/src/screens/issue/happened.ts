@@ -11,7 +11,7 @@ import { knownInWords, whoDid } from '../history/past.ts'
 
 /** One thing under "Activity". */
 export type Happened = { key: string; at: number; by: string } & (
-  | { is: 'change'; says: string; outside: boolean }
+  | { is: 'change'; says: string; outside: boolean; texts: number | undefined }
   | { is: 'comment'; comment: CommentView; title: string | null }
   | { is: 'ask'; ask: AskView }
   | { is: 'handoff'; handoff: Handoff; title: string }
@@ -94,7 +94,7 @@ export function whatHappened(
       if (what.startsWith('check.') && comments.some((comment) => verdictOf(comment) === line)) return []
       // Without a line it is what somebody said when they finished, and that is a comment.
       if (what === 'proof.add' && !line.after?.startsWith('Line ')) return []
-      return [{ is: 'change', key: `event ${String(event)}`, at, by, says: sentence(line), outside }]
+      return [{ is: 'change', key: `event ${String(event)}`, at, by, says: sentence(line), outside, texts: line.more_text ? event : undefined }]
     }),
   ]
   const days: OneDay[] = []

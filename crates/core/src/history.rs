@@ -19,7 +19,7 @@ use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::{Verdict, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
+use crate::{Actor, CoreError, Ctx, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -149,11 +149,6 @@ impl Store {
             let mut history = Vec::new();
             let mut read = |table: &str, event: &str| -> Result<(), CoreError> {
                 let past = table == "imported_history";
-                let from = if table == "import_issues" {
-                    "import_issues JOIN events ON events.id=import_issues.event"
-                } else {
-                    table
-                };
                 // One issue has its own index. For all local events, use history_by.
                 // Earlier lines can also be by people outside the crew.
                 let theirs = match (past, issue, by) {
@@ -162,30 +157,12 @@ impl Store {
                     (true, _, HistoryBy::Owner) => "AND who = 'owner'",
                     (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
                     (false, Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
-                    (false, None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
-                    (false, None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
-                };
-                // Even after undo clears the warning, later lines can quote the old words.
-                // The first text of the edit can precede its warning in the same step.
-                let (columns, step, undoes, visible) = if past {
-                    (
-                        "who,what,before,after,imported_history.outside",
-                        "NULL",
-                        "NULL",
-                        "AND imported_history.emptied_at IS NULL",
-                    )
-                } else {
-                    (
-                        "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
-                            SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
-                            AND m.kind='issue.outside' AND m.step <= events.id)",
-                        "step",
-                        "undoes",
-                        "AND events.kind <> 'draft.set'
-                         AND NOT (events.kind='note' AND events.op IS 'keep_state')
-                         AND NOT (kind='issue.outside' AND before=after
-                            AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
-                    )
+                    (false, None, HistoryBy::Agents) => {
+                        "AND actor <> 'system' AND (actor = 'owner') = 0"
+                    }
+                    (false, None, HistoryBy::Owner) => {
+                        "AND actor <> 'system' AND (actor = 'owner') = 1"
+                    }
                 };
                 let order = if past {
                     "imported_history.id ASC".into()
@@ -198,20 +175,19 @@ impl Store {
                     String::new()
                 };
                 let (range, sort) = if timed {
-                    (format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"), format!("{table}.at DESC,"))
+                    (
+                        format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"),
+                        format!("{table}.at DESC,"),
+                    )
                 } else {
                     (format!("{event}<?2"), String::new())
                 };
-                let sql = format!(
-                    "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}
-                     FROM {from}
-                     LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
-                     WHERE {range} {one} {theirs} {visible}
-                     ORDER BY {sort}{order} LIMIT ?3"
-                );
+                let select = history_select(table, event);
+                let sql =
+                    format!("{select} AND {range} {one} {theirs} ORDER BY {sort}{order} LIMIT ?3");
                 let part = match issue {
-                    Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
-                    None => lines(conn, &sql, params![at, number, limit])?,
+                    Some(id) => lines(conn, &sql, params![at, number, limit, id], false)?,
+                    None => lines(conn, &sql, params![at, number, limit], false)?,
                 };
                 history.extend(part);
                 Ok(())
@@ -230,12 +206,97 @@ impl Store {
             Ok((history, crate::changes::newest(conn)?))
         })
     }
+
+    /// The same words and warnings as in the list, without shortening either side.
+    pub fn history_texts(&self, ctx: &Ctx, event: i64) -> Result<HistoryLine, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can read earlier texts. Ask the owner to look in History.".into(),
+            ));
+        }
+        self.read(|conn| {
+            let (select, which) = if event < 0 {
+                (history_select("imported_history", "-imported_history.id"), "imported_history.id=-?1")
+            } else {
+                (history_select("events", "events.id"), "events.id=?1")
+            };
+            lines(conn, &format!("{select} AND {which}"), [event], true)?
+                .pop()
+                .filter(has_texts)
+                .ok_or_else(|| CoreError::NotFound(
+                    "These texts are no longer available. Close this window and check the history.".into(),
+                ))
+        })
+    }
 }
 
-fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {
+// Both ways of reading a line leave out the same private and removed words.
+fn history_select(table: &str, event: &str) -> String {
+    let past = table == "imported_history";
+    let from = if table == "import_issues" {
+        "import_issues JOIN events ON events.id=import_issues.event"
+    } else {
+        table
+    };
+    // Even after undo clears the warning, later lines can quote the old words.
+    // The first text of the edit can precede its warning in the same step.
+    let (columns, step, undoes, visible) = if past {
+        (
+            "who,what,before,after,imported_history.outside",
+            "NULL",
+            "NULL",
+            "imported_history.emptied_at IS NULL",
+        )
+    } else {
+        (
+            "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
+                SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+                AND m.kind='issue.outside' AND m.step <= events.id)",
+            "step",
+            "undoes",
+            "events.kind <> 'draft.set'
+             AND NOT (events.kind='note' AND events.op IS 'keep_state')
+             AND NOT (kind='issue.outside' AND before=after
+                AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
+        )
+    };
+    format!(
+        "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}
+         FROM {from}
+         LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
+         WHERE {visible}"
+    )
+}
+
+// An edit can also put words into an empty field or clear it. A new comment or a filing
+// has no earlier version.
+fn has_texts(line: &HistoryLine) -> bool {
+    (line.before.is_some() && line.after.is_some())
+        || ((line.before.is_some() || line.after.is_some())
+            && (field_of(&line.what).is_some() || (line.imported && line.what == "description")))
+}
+
+fn lines(
+    conn: &Connection,
+    sql: &str,
+    values: impl Params,
+    whole: bool,
+) -> Result<Vec<HistoryLine>, CoreError> {
     let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
+    let mut push = |mut line: HistoryLine| {
+        if !whole {
+            let mut cut = false;
+            for text in [&mut line.before, &mut line.after].into_iter().flatten() {
+                let start = given_back(text);
+                cut |= start != *text;
+                *text = start;
+            }
+            line.more_text = cut && has_texts(&line);
+        }
+        lines.push(line);
+    };
     // What one call did stands together, and is judged once.
     let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
     // An agent can have many lines on one page, all under the same current name.
@@ -252,10 +313,9 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
         if event < 0 {
-            let side = |value: Option<String>| value.map(|v| given_back(&v));
             let actor: String = row.get(2)?;
             let by_person = actor.starts_with("person:");
-            lines.push(HistoryLine {
+            push(HistoryLine {
                 imported: true,
                 event,
                 step: None,
@@ -264,8 +324,9 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 by_person,
                 issue: row.get(7)?,
                 what,
-                before: side(row.get(4)?),
-                after: side(row.get(5)?),
+                before: row.get(4)?,
+                after: row.get(5)?,
+                more_text: false,
                 outside: row.get(6)?,
                 together: 0,
                 undone_by: None,
@@ -313,7 +374,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         };
         let actor: String = row.get(2)?;
         let by_person = actor.starts_with("person:");
-        lines.push(HistoryLine {
+        push(HistoryLine {
             imported: false,
             event,
             step,
@@ -323,8 +384,9 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             issue: row.get(7)?,
             outside: was_outside || is_outside || named,
             what,
-            before: before.map(|text| given_back(&text)),
-            after: after.map(|text| given_back(&text)),
+            before,
+            after,
+            more_text: false,
             can_undo: why_not.is_none(),
             together: issues.saturating_sub(usize::from(issue.is_some())),
             undone: undone_by.is_some(),
@@ -444,7 +506,12 @@ fn words(
         return Ok((None, false));
     }
     if let Some(field) = field_of(kind) {
-        let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
+        let value = &side["fields"][name_of_field(field)];
+        // A blank field says nothing in an undo question. Copy still needs every line break.
+        let said = match value.as_str() {
+            Some(text) if !text.is_empty() && text.trim().is_empty() => Some(text.to_owned()),
+            _ => field_words(conn, field, value)?,
+        };
         return match kind {
             "comment.body" => {
                 let outside = said.is_some() && comment_is_outside(conn, number("comment"))?;

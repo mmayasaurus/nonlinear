@@ -5,7 +5,7 @@ import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
-import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
 import { askAgain } from '../crew/live-asks.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
@@ -20,6 +20,8 @@ import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
+import { useHistoryUndo } from '../history/history.tsx'
+import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
@@ -181,6 +183,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const [lines, setLines] = useKept('history', PAGE)
   // While more of them come, those that are there stay.
   const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
+  const data = useWhichData()
+  const texts = useHistoryTexts(past, data)
+  const { undo, question } = useHistoryUndo({
+    lines: past, data, off,
+    onUndo: (line) => { undoing.undo(line.event, 0, undefined, data) },
+  })
   const spent = useSpent(id)
   const [typed, setTyped] = useState('')
   const found = useFound(typed)
@@ -278,6 +286,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}
         history={past}
+        onShowTexts={texts.show}
         isMoreHistory={past.length >= lines}
         onOlder={lines < MOST_LINES ? () => { setLines(Math.min(MOST_LINES, lines * 4)) } : undefined}
         owner={owner ?? 'You'}
@@ -344,6 +353,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           }).answer)
         }}
       />
+      <HistoryTexts texts={texts} onUndo={undo} off={off} />
+      {question}
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}
     </div>
   )

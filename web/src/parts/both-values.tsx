@@ -28,7 +28,7 @@ interface LongValue extends Value {
   /** Such as "There now" and "Yours". */
   title: string
   /** Whose it is: a `Portrait`, 32 pixels. */
-  face: ReactElement
+  face: ReactElement | null
   /** The whole text, as it was written. */
   text: string
 }
@@ -89,30 +89,8 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
   return (
     <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
-        {texts.map(({ title: name, face, note, text, press, onPress, off, isPending, isDisabled }, side) => (
-          <section key={press} className="both-text" aria-label={name}>
-            <header>
-              {face}
-              <h3>
-                <AnyWords>{name}</AnyWords>
-                <small><AnyWords>{note}</AnyWords></small>
-              </h3>
-            </header>
-            {text === '' ? (
-              // An empty box would look as if something were missing on the screen.
-              <p className="both-words both-nothing">Nothing</p>
-            ) : (
-              <InParts
-                key={text}
-                label={`${name}, the text`}
-                text={text}
-                pieces={pieces?.[side as 0 | 1]}
-              />
-            )}
-            <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
-              {press}
-            </Button>
-          </section>
+        {texts.map((value, side) => (
+          <BothText key={value.press} {...value} pieces={pieces?.[side as 0 | 1]} />
         ))}
       </div>
       {onBoth && (
@@ -123,6 +101,32 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
         </div>
       )}
     </Dialog>
+  )
+}
+
+/** One side of a choice between two texts or a comparison in the history. */
+export function BothText({ title, face, note, text, press, onPress, off, isPending, isDisabled, pieces }: LongValue & {
+  pieces: readonly Piece[] | undefined
+}) {
+  return (
+    <section className="both-text" aria-label={title}>
+      <header>
+        {face}
+        <h3>
+          <Words>{title}</Words>
+          {note && <small><AnyWords>{note}</AnyWords></small>}
+        </h3>
+      </header>
+      {text === '' ? (
+        // An empty box would look as if something were missing on the screen.
+        <p className="both-words both-nothing">Nothing</p>
+      ) : (
+        <InParts key={text} label={`${title}, the text`} text={text} pieces={pieces} />
+      )}
+      <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
+        {press}
+      </Button>
+    </section>
   )
 }
 

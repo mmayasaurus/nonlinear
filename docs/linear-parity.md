@@ -26,7 +26,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Copy issue as Markdown | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116)) |
 | Response-time targets (SLAs) | 9b |
 | History of every change | **done** ([#3](https://github.com/mmayasaurus/nonlinear/pull/3), [#111](https://github.com/mmayasaurus/nonlinear/pull/111)) |
-| Earlier versions of a description, to look at and take back | 1b, change by change in the history |
+| Earlier versions of a description, to look at and take back | **done** (#NNN), change by change in the history |
 | Time in each status: sort by it, filter by it, "in review for more than 7 days" | 9h, Task 8 |
 | Reminders on an issue, a document or a project. It stays in sight, while snooze hides it | 9h, Task 12 |
 | Comment threads that can be settled | 5 |
