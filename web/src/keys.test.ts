@@ -243,6 +243,7 @@ const enterOn = (target: EventTarget | null, more: Partial<SendKeyEvent> = {}): 
 })
 
 test('sendsHere follows the chosen key, only in a text box, and never while composing or picking', () => {
+  expect(isSendWith('usual')).toBe(true)
   expect(isSendWith('command')).toBe(true)
   expect(isSendWith('enter')).toBe(true)
   expect(isSendWith('other')).toBe(false)
@@ -261,6 +262,10 @@ test('sendsHere follows the chosen key, only in a text box, and never while comp
   // Bare Enter sends only when "Enter" is chosen, and only in a text box itself.
   expect(sendsHere(enterOn(field), 'command')).toBe(false)
   expect(sendsHere(enterOn(field), 'enter')).toBe(true)
+  // A held-down repeat still belongs to the send key so callers preventDefault() without inserting
+  // newlines, while skipping the duplicate send via `event.repeat`.
+  expect(sendsHere(enterOn(field, { repeat: true }), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(field, { metaKey: true, repeat: true }), 'command')).toBe(true)
   expect(sendsHere(enterOn(textInput), 'enter')).toBe(true)
   expect(sendsHere(enterOn(editable), 'enter')).toBe(true)
   expect(sendsHere(enterOn(button), 'enter')).toBe(false)

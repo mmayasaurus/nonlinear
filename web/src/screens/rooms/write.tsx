@@ -6,6 +6,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { sendKeyHint, sendsHere } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { isComposing } from '../../parts/composing.ts'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { PAUSE } from '../../parts/hanging.ts'
@@ -15,7 +16,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
-import { useSendWith } from '../../parts/send-with.ts'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
@@ -100,9 +101,11 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
   const isEmpty = text.trim() === '' && files.length === 0
   const held = files.some(({ state }) => state === 'sending') ? 'Not before the files are here' : files.some(({ state }) => state !== 'here') ? 'Leave out the file that didn’t get here' : undefined
   const why = off ?? held
+  const guard = useSendGuard(`${text}\0${files.map(({ key }) => key).join('\0')}`, saying.isSaving, saying.refused)
   const send = () => {
     // A key sends as little as the button does.
-    if (isEmpty || saying.isSaving || why !== undefined || around !== undefined) return
+    if (isEmpty || saying.isSaving || why !== undefined || around !== undefined || guard.isHeld()) return
+    guard.hold()
     onSay(text.trim(), chosen.map(({ name }) => name), files.map(({ key }) => key), () => {
       writing.putAway(WORDS, text)
       // Whoever has written on meanwhile keeps the names, also in another field for the same room.
@@ -122,9 +125,9 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       onBlur={names.leave}
       onFocus={names.look}
       onKeyDown={(event) => {
-        if (names.onKeyDown(event) || !sendsHere(event, sendWith)) return
+        if (isComposing(event) || names.onKeyDown(event) || !sendsHere(event, sendWith)) return
         event.preventDefault()
-        send()
+        if (!event.repeat) send()
       }}
     >
       <p className="unseen" role="status">{names.said}</p>
@@ -320,7 +323,7 @@ function useNames({ text, all, active, tooLong, field, onTake }: UseNames) {
     if (event.key === 'ArrowDown') move(1)
     else if (event.key === 'ArrowUp') move(-1)
     else if (event.key === 'Enter' || event.key === 'Tab') {
-      if (!isUnseen(performance.now(), came.current, changes.current, LIST)) take(marked)
+      if (!event.repeat && !isUnseen(performance.now(), came.current, changes.current, LIST)) take(marked)
     } else if (event.key === 'Escape') setClosed({ at: open.at, text })
     else return false
     event.preventDefault()

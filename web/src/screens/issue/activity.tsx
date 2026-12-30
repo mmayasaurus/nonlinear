@@ -11,7 +11,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { useSendWith } from '../../parts/send-with.ts'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
@@ -297,13 +297,16 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
   const field = commentField ?? ownField
   const draft = writing.drafts.comment?.text ?? ''
   const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
+  const refused = writing.saving.comment?.state === 'refused' ? writing.saving.comment.says : undefined
   const off = use(AllOff)
   const sendWith = useSendWith()
+  const guard = useSendGuard(draft, isSaving, refused)
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a
     // no the same words are tried again. Other words are another comment.
-    if (draft.trim() === '' || isSaving || off !== undefined) return
+    if (draft.trim() === '' || isSaving || off !== undefined || guard.isHeld()) return
+    guard.hold()
     if (sentFrom(writing, 'comment') === draft.trim()) writing.onAgain('comment')
     else {
       onComment(draft.trim(), () => {
@@ -319,7 +322,7 @@ function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pic
       onKeyDown={(event) => {
         if (!sendsHere(event, sendWith)) return
         event.preventDefault()
-        send()
+        if (!event.repeat) send()
       }}
     >
       <Field

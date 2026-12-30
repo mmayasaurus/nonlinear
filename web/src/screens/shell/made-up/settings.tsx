@@ -86,7 +86,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [atLogin, setAtLogin] = useState(false)
-  const [sendWith, setSendWith] = useState<'command' | 'enter'>('command')
+  const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   const [look, setLook] = useState<Look>(usualLook)
   const [rowHeight, setRowHeight] = useState<RowHeight>('roomy')

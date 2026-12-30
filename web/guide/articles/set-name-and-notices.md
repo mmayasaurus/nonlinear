@@ -24,4 +24,4 @@ Set the name your agents call you, choose whether Nonlinear launches when you lo
 - Five start off by default: **Somebody finished an issue**, **A pull request is merged**, **Work was sent back**, **An issue needs somebody**, and **An agent passed on my answer**.
 - Your name cannot be empty. Press `key:back` while typing to revert unsaved letters, or `key:undo` after saving to restore your previous name.
 - Notice switches save automatically and are changed back here rather than with `key:undo`.
-- Under **Send with**, choose whether `key:send` or Enter sends comments, replies, answers, and verdict send-backs; `screen:/new` and editing in place always keep `key:send`.
+- Under **Send with**, choose the default (`key:send` in comments and Enter in chats), `key:send` everywhere, or Enter everywhere; `screen:/new` and editing in place always keep `key:send`.

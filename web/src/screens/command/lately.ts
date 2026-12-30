@@ -204,7 +204,6 @@ export function resolveLately(addresses: readonly string[], current: string, { b
 interface PendingKeep {
   id: number
   address: string
-  sent: boolean
 }
 
 /** Watches the shared "Lately" list and records the current page once the owner stays on it for
@@ -225,29 +224,31 @@ export function useLately({
   const [pending, setPending] = useState<{ data: number; items: readonly PendingKeep[] }>({ data, items: [] })
   if (pending.data !== data) setPending({ data, items: [] })
   const nextId = useRef(0)
+  // Bookkeeping for which pending entries are already on the wire. Kept in a ref (never rendered)
+  // so flushing on reconnect never sets React state synchronously inside an effect.
+  const inFlight = useRef(new Set<number>())
+
+  useEffect(() => {
+    inFlight.current.clear()
+  }, [data])
 
   const sendOne = (item: PendingKeep) => {
-    setPending((now) => ({
-      ...now,
-      items: now.items.map((one) => (one.id === item.id ? { ...one, sent: true } : one)),
-    }))
+    inFlight.current.add(item.id)
     store
       .call({ window: { keep_lately: { address: item.address } } })
       .then(() => store.askAgain(LATELY_OP))
       .then(() => {
+        inFlight.current.delete(item.id)
         setPending((now) => ({ ...now, items: now.items.filter((one) => one.id !== item.id) }))
       })
       .catch(() => {
         // The server went away or refused it: keep it locally so it shows now and retries when back.
-        setPending((now) => ({
-          ...now,
-          items: now.items.map((one) => (one.id === item.id ? { ...one, sent: false } : one)),
-        }))
+        inFlight.current.delete(item.id)
       })
   }
 
   const keepNow = useEffectEvent((address: string) => {
-    const item: PendingKeep = { id: ++nextId.current, address, sent: false }
+    const item: PendingKeep = { id: ++nextId.current, address }
     setPending((now) => ({
       ...now,
       items: [item, ...now.items.filter((one) => one.address !== address)].slice(0, MOST_KEPT),
@@ -267,24 +268,19 @@ export function useLately({
 
   // Flush addresses kept while the server was away once it answers again.
   const flushUnsent = useEffectEvent(() => {
-    const unsent = pending.items.filter((one) => !one.sent).toReversed()
+    const unsent = pending.items.filter((one) => !inFlight.current.has(one.id)).toReversed()
     if (unsent.length === 0) return
     const ids = new Set(unsent.map(({ id }) => id))
-    setPending((now) => ({
-      ...now,
-      items: now.items.map((one) => (ids.has(one.id) ? { ...one, sent: true } : one)),
-    }))
+    for (const id of ids) inFlight.current.add(id)
     ;(async () => {
       for (const item of unsent) {
         await store.call({ window: { keep_lately: { address: item.address } } })
       }
       await store.askAgain(LATELY_OP)
+      for (const id of ids) inFlight.current.delete(id)
       setPending((now) => ({ ...now, items: now.items.filter((one) => !ids.has(one.id)) }))
     })().catch(() => {
-      setPending((now) => ({
-        ...now,
-        items: now.items.map((one) => (ids.has(one.id) ? { ...one, sent: false } : one)),
-      }))
+      for (const id of ids) inFlight.current.delete(id)
     })
   })
 

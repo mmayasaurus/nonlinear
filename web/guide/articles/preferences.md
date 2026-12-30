@@ -15,7 +15,7 @@ This screen sets what agents call you, whether Nonlinear starts when you log in 
 ## Good to know
 
 - Your save status appears at the top right (**Everything is saved**, **Saving…**, or a warning if a change failed or your name is still unsaved).
-- **Send with** switches comments, replies, answers to questions, and verdict send-backs between `key:send` and Enter (with Shift and Enter for a new line). `screen:/new` and editing text in place always keep `key:send`.
+- **Send with** has three choices: `key:send` in comments, replies, answers, and verdict send-backs with Enter in rooms and chats (the default), `key:send` everywhere, or Enter everywhere (with Shift and Enter for a new line). `screen:/new` and editing text in place always keep `key:send`.
 - Notices on your Mac are optional—`screen:/inbox` and `screen:/waiting` always show everything even if every notice switch is turned off.
 - To protect privacy on a locked screen, a notice on your Mac never includes issue descriptions or comments—only what happened, which agent acted, and the issue title.
 - Use **Find a setting** in the settings list on the left to jump to any setting in Preferences or Crew and accounts, and press `button:Back to app` or `key:back` (outside a text field) to return to the screen you left.

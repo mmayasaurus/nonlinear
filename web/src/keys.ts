@@ -275,13 +275,17 @@ export function capsFor(id: Does): string[] {
   return area === 'go' ? [GO, ...apart(first)] : apart(first)
 }
 
-/** Which key sends comments, replies, answers and messages. */
-export type SendWith = 'command' | 'enter'
+/** The key that sends in a specific field. */
+export type SendKey = 'command' | 'enter'
+
+/** Preference value for "Send with" in Preferences, General. `usual`: ⌘Enter in comments,
+    replies, answers and verdict send-backs, Enter in rooms and chats. */
+export type SendWith = 'usual' | SendKey
 
 /** Preference key for "Send with" in Preferences, General. */
 export const SEND_WITH_PREF = 'send_with'
 
-export const isSendWith = (value: unknown): value is SendWith => value === 'command' || value === 'enter'
+export const isSendWith = (value: unknown): value is SendWith => value === 'usual' || value === 'command' || value === 'enter'
 
 /** As much of a DOM or React keyboard event as `sendsHere` looks at. */
 export interface SendKeyEvent {
@@ -290,6 +294,7 @@ export interface SendKeyEvent {
   ctrlKey?: boolean
   altKey?: boolean
   shiftKey?: boolean
+  repeat?: boolean
   defaultPrevented?: boolean
   isDefaultPrevented?: () => boolean
   isComposing?: boolean
@@ -330,11 +335,12 @@ function hasOpenSuggestions(target: unknown): boolean {
   return (autocomplete === 'list' || autocomplete === 'both') && controls !== null && controls !== ''
 }
 
-/** Whether this key sends what is written here. ⌘Enter always sends. A bare Enter sends only
-    when "Send with" is "Enter", only in the text box itself (never on a button beside it), never
-    while an input method is putting a word together, and never while a list of suggestions hangs
-    open at the caret. ⇧Enter and ⌥Enter always begin a new line. */
-export function sendsHere(event: SendKeyEvent, sendWith: SendWith): boolean {
+/** Whether this key belongs to sending here (so the caller should `preventDefault()` and, unless
+    `event.repeat`, send). ⌘Enter always sends. A bare Enter sends only when `sendWith` is
+    `'enter'`, only in the text box itself (never on a button beside it), never while an input
+    method is putting a word together, and never while a list of suggestions hangs open at the
+    caret. ⇧Enter and ⌥Enter always begin a new line. */
+export function sendsHere(event: SendKeyEvent, sendWith: SendKey): boolean {
   if (event.key !== 'Enter') return false
   if (event.defaultPrevented === true || event.isDefaultPrevented?.() === true) return false
   if (isComposing(event)) return false
@@ -345,8 +351,8 @@ export function sendsHere(event: SendKeyEvent, sendWith: SendWith): boolean {
 }
 
 /** The key cap shown on a Send button for the chosen send key. */
-export const sendKeyCaps = (sendWith: SendWith): string => (sendWith === 'enter' ? 'Enter' : '⌘ Enter')
+export const sendKeyCaps = (sendWith: SendKey): string => (sendWith === 'enter' ? 'Enter' : '⌘ Enter')
 
 /** The small line under each send field, from one place so every field says the same. */
-export const sendKeyHint = (sendWith: SendWith): string =>
+export const sendKeyHint = (sendWith: SendKey): string =>
   sendWith === 'enter' ? 'Enter sends. ⇧Enter begins a new line.' : '⌘Enter sends.'

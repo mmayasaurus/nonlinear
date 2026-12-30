@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '../../parts/button.tsx'
-import { placeQuote, readQuotableSelection, registerQuoteReader, type Box, type Point } from './quote.ts'
+import { placeQuote, readQuotableSelection, registerQuoteReader, type Box } from './quote.ts'
 
 interface QuoteInCommentProps {
   /** The issue's scrollable article containing the description and comments. */
@@ -24,7 +24,6 @@ interface Chosen {
     can be written. */
 export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInCommentProps) {
   const [chosen, setChosen] = useState<Chosen | null>(null)
-  const [point, setPoint] = useState<Point | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const isDragging = useRef(false)
   const latestOnQuote = useRef(onQuote)
@@ -32,10 +31,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
     latestOnQuote.current = onQuote
   })
 
-  if (disabled && (chosen !== null || point !== null)) {
-    setChosen(null)
-    setPoint(null)
-  }
+  if (disabled && chosen !== null) setChosen(null)
 
   const refresh = useEffectEvent(() => {
     if (disabled) {
@@ -107,26 +103,27 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
     }
   }, [disabled, container, field])
 
+  // Position the portal directly before paint so it never flickers or shows an old spot.
   useLayoutEffect(() => {
-    if (!chosen || disabled) {
-      setPoint(null)
-      return
-    }
+    const el = box.current
     const boundsEl = container.current
-    if (!boundsEl) {
-      setPoint(null)
-      return
-    }
+    if (!el || !boundsEl || !chosen || disabled) return
     const rect = boundsEl.getBoundingClientRect()
-    const measured = box.current?.getBoundingClientRect()
-    const size = measured && measured.width > 0 ? { width: measured.width, height: measured.height } : { width: 170, height: 30 }
+    const measured = el.getBoundingClientRect()
+    const size = measured.width > 0 ? { width: measured.width, height: measured.height } : { width: 170, height: 30 }
     const next = placeQuote(
       chosen.rect,
       size,
       { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width, height: rect.height },
       { width: window.innerWidth, height: window.innerHeight },
     )
-    setPoint((prev) => (prev && next && prev.left === next.left && prev.top === next.top ? prev : next))
+    if (next) {
+      el.style.left = `${String(Math.round(next.left))}px`
+      el.style.top = `${String(Math.round(next.top))}px`
+      el.style.visibility = 'visible'
+    } else {
+      el.style.visibility = 'hidden'
+    }
   }, [chosen, disabled, container])
 
   if (!chosen || disabled || typeof document === 'undefined') return null
@@ -135,11 +132,6 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
     <div
       ref={box}
       className="issue-quote"
-      style={
-        point
-          ? { left: `${String(Math.round(point.left))}px`, top: `${String(Math.round(point.top))}px` }
-          : { left: '-9999px', top: '-9999px', visibility: 'hidden' }
-      }
       // Keep the browser selection alive until onPress runs.
       onMouseDown={(event) => {
         event.preventDefault()

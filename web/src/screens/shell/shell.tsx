@@ -114,7 +114,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   // ---- The team that the sidebar shows ----
 
   const [keptTeam, keepTeam] = usePref<string>(prefs.team, '')
-  const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'command', isSendWith)
+  const [sendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [chosenTeam, setTeam] = useState(keptTeam)
   const team = (basics.teams.find(({ prefix }) => prefix === chosenTeam) ?? basics.teams[0])?.prefix
   const home = homeOf(built, team)
@@ -467,7 +467,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
 
   return (
-    <SendWithContext value={sendWith}>
+    <SendWithContext value={sendWith === 'usual' ? undefined : sendWith}>
     <LinksProvider openLink={openLink} issue={issue} agent={agent}>
       <Around value={around}>
         <div className="window">

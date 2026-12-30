@@ -12,7 +12,7 @@ import { Words } from './long-words.tsx'
 import { AllOff, StillWrites } from './off.tsx'
 import type { CheckOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
-import { useSendWith } from './send-with.ts'
+import { useSendGuard, useSendWith } from './send-with.ts'
 import './verdict.css'
 
 type Kind = 'check' | 'send back'
@@ -120,6 +120,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
   const sendWith = useSendWith()
+  const guard = useSendGuard(lacks, isBusy, sending.refused)
   const mayNot = off !== undefined || allOff !== undefined
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
@@ -134,7 +135,8 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
     onAccept(seen.trim() || ACCEPTED, sent(saw, seen))
   }
   const sendBack = () => {
-    if (mayNot || isBusy || lacks.trim() === '') return
+    if (mayNot || isBusy || lacks.trim() === '' || guard.isHeld()) return
+    guard.hold()
     sentIt.sent()
     onSendBack(lacks.trim(), sent(missing, lacks))
   }
@@ -153,8 +155,9 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
         ref={box}
         className="verdict"
         onKeyDown={(event) => {
-          if (sendsHere(event, sendWith)) sendBack()
-          else if (event.key === 'Escape') cancel()
+          if (sendsHere(event, sendWith)) {
+            if (!event.repeat) sendBack()
+          } else if (event.key === 'Escape') cancel()
           else return
           event.preventDefault()
           event.stopPropagation()

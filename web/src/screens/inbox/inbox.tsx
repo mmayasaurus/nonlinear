@@ -14,7 +14,7 @@ import { flagWords } from '../../parts/flag-words.ts'
 import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
-import { useSendWith } from '../../parts/send-with.ts'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -448,12 +448,14 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
   const op: Op = { comment: { id: issue, body: text.trim() } }
   // Also if it was sent before somebody looked at another line and came back.
   const isGoing = isOnItsWay(useUnsaved(), op) || sending.isSaving
+  const guard = useSendGuard(text, isGoing, sending.refused)
   const field = useRef<HTMLTextAreaElement>(null)
   const sentIt = useSentIt(isGoing)
   // The field goes when nobody has the issue any more and nothing is written.
   const box = useGoesAway<HTMLDivElement>(undefined, sentIt.isOwn)
   const write = () => {
-    if (off !== undefined || isGoing || text.trim() === '') return
+    if (off !== undefined || isGoing || text.trim() === '' || guard.isHeld()) return
+    guard.hold()
     sentIt.sent()
     // It isn't said here that the server took it: the field stays, and what goes on in it
     // later has nothing to do with this one.
@@ -470,7 +472,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
       onKeyDown={(event) => {
         if (!sendsHere(event, sendWith)) return
         event.preventDefault()
-        write()
+        if (!event.repeat) write()
       }}
     >
       <Field

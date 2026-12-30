@@ -648,7 +648,10 @@
   }
   .issue-quote {
     position: fixed;
+    top: -9999px;
+    left: -9999px;
     z-index: 12;
+    visibility: hidden;
     border-radius: 8px;
     background: var(--card);
     box-shadow: var(--shadow-menu);

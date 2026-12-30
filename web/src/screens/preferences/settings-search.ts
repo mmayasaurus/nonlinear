@@ -22,7 +22,7 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
       {
         id: 'send-with',
         name: 'Send with',
-        words: ['enter', 'command enter', 'keyboard', 'comment', 'reply', 'message', 'send'],
+        words: ['enter', 'command enter', 'keyboard', 'comment', 'reply', 'message', 'chat', 'chats', 'send', 'everywhere'],
       },
       { id: 'the-command-non', name: 'The command non', words: ['terminal', 'link', 'path', 'agents'] },
       {

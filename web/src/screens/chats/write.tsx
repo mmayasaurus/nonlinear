@@ -10,7 +10,7 @@ import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useSendWith } from '../../parts/send-with.ts'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
 import { Goes, useKeepsFocus } from './keeps-focus.tsx'
@@ -59,10 +59,12 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
 
   const isNothing = isEmpty && why === undefined && around === undefined
   const sending = useKeepsFocus<HTMLDivElement>(isNothing, () => field.current)
+  const guard = useSendGuard(`${text}\0${files.map(({ key }) => key).join('\0')}`, isSaving, saving.say?.refused)
 
   const send = () => {
     // A key sends as little as the button does.
-    if (isEmpty || isSaving || why !== undefined || around !== undefined) return
+    if (isEmpty || isSaving || why !== undefined || around !== undefined || guard.isHeld()) return
+    guard.hold()
     does.onSay(text, () => { writing.takeOut(WORDS, text) })
     // The button turns itself off when the field is empty again.
     field.current?.focus()
@@ -107,7 +109,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           if (typeof Node !== 'undefined' && event.target instanceof Node && !event.currentTarget.contains(event.target)) return
           if (!sendsHere(event, sendWith)) return
           event.preventDefault()
-          send()
+          if (!event.repeat) send()
         }}
       >
         <Field

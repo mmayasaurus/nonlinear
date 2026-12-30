@@ -14,7 +14,7 @@ import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
 import type { AnswerOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
-import { useSendWith } from './send-with.ts'
+import { useSendGuard, useSendWith } from './send-with.ts'
 import './question.css'
 
 /** The name of the draft of an answer, among the drafts of its issue. */
@@ -123,7 +123,7 @@ export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDi
       onKeyDown={(event) => {
         if (!sendsHere(event, sendWith)) return
         event.preventDefault()
-        onSend()
+        if (!event.repeat) onSend()
       }}
     >
       <Field
@@ -164,6 +164,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
   const isBusy = isGoing || isTaken
+  const guard = useSendGuard(text, isBusy, sending.refused)
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
@@ -181,7 +182,8 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
     })
   }
   const own = () => {
-    if (mayNot || isBusy || text.trim() === '') return
+    if (mayNot || isBusy || text.trim() === '' || guard.isHeld()) return
+    guard.hold()
     sentIt.sent()
     onAnswer(text.trim(), () => {
       sentIt.taken()

@@ -12,6 +12,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { answerDraft, askKey, choiceOf, OwnAnswer, questionOf } from '../../parts/question.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendGuard } from '../../parts/send-with.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import { DoesMark } from './does.tsx'
 import { More } from './from-chats.ts'
@@ -203,6 +204,7 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
   const sent = useSentIt(isGoing)
   const box = useGoesAway<HTMLElement>(returnTo, sent.isOwn)
   const isBusy = isGoing || isTaken
+  const guard = useSendGuard(text, isBusy, sending?.refused)
   const { asked, more } = questionOf(ask.question)
   const answers = ask.choices.map(choiceOf)
   const hasWhy = answers.some(({ why }) => why !== '')
@@ -219,7 +221,8 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
     })
   }
   const own = () => {
-    if (mayNot || isBusy || text.trim() === '') return
+    if (mayNot || isBusy || text.trim() === '' || guard.isHeld()) return
+    guard.hold()
     setPressed({ is: 'own' })
     sent.sent()
     onAnswer(text.trim(), () => {

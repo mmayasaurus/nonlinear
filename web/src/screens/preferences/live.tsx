@@ -94,7 +94,7 @@ function General() {
   useEffect(() => leave, [leave])
   const mac = useMac()
   const [notices, setNotice] = useNotices()
-  const [sendWith, setSendWith] = usePref<SendWith>(SEND_WITH_PREF, 'command', isSendWith)
+  const [sendWith, setSendWith] = usePref<SendWith>(SEND_WITH_PREF, 'usual', isSendWith)
   const [asks, setAsks] = useState(false)
   return (
     <>
