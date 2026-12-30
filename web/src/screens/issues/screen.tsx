@@ -10,6 +10,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { copyLater } from '../copying.ts'
+import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { Screen } from '../panes/panes.tsx'
 import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
@@ -81,6 +82,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   const onNew = useNewIssueIn(project)
   const undoing = useUndoing()
   const [view, onView] = useKeptView(place)
+  const work = useWorkBeside()
   const [open, onOpenColumns] = useKept<Readonly<Record<string, boolean>>>('columns', {})
   /** The issues that are about to go to another team, by their IDs. */
   const [moving, setMoving] = useState<readonly string[]>([])
@@ -120,6 +122,7 @@ function Place({ place, label, kept, team, project }: PlaceProps) {
   return (
     <>
       <Issues
+        {...work}
         {...{ label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, onTrash, off }}
         usual={usualView}
         showsProject={project === undefined}

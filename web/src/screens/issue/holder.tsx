@@ -210,7 +210,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   const last = finishedBy(issue)
   if (kind === 'needs_check' && issue.owner_accepts && last) {
     return alone(
-      <Face of={last.author} people={people} size={44} />,
+      <Face of={last.author} people={people} size={44} plain={last.outside || last.author_is_person} />,
       `${called(last.author)} did this`,
       <>
         It waits for you

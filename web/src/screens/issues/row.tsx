@@ -195,7 +195,7 @@ function Who({ row: { claim }, size }: { row: IssueRow; size: number }) {
   if (!claim) return null
   const { crew } = claim
   const face = <Face name={crew} known={known} size={size} />
-  if (!onWho) return face
+  if (!onWho || !known.crew.some((one) => one.name === crew)) return face
   return (
     <Pressed
       className="issue-face"

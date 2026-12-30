@@ -25,6 +25,8 @@ interface WorkStripProps {
   /** The crew list brings only what an agent does now. `WindowOp::WorkOf` brings all of its work, so
       ask that for the one whose strip is open. */
   member: CrewMember
+  /** Whether even the crew list has said what this agent is doing. */
+  isKnown?: boolean
   /** All of its work isn't there: it is on its way, or why it couldn't be loaded. */
   missing?: 'loading' | { problem: string } | undefined
   links: Pick<CrewLinks, 'issue' | 'pull' | 'questions'>
@@ -49,7 +51,7 @@ export function WorkStrip(props: WorkStripProps) {
   return <Strip key={props.member.crew.id} {...props} />
 }
 
-function Strip({ member, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
+function Strip({ member, isKnown = true, missing, links, saidOf, statusName, isAskedToStop, onClose, place }: WorkStripProps) {
   const { crew, last_heard, work } = member
   const now = doingNow(work, crew.on_shift, isAskedToStop)
   const line = (row: IssueRow, note: ReactNode, some: Partial<LineProps> = {}) => (
@@ -67,9 +69,11 @@ function Strip({ member, missing, links, saidOf, statusName, isAskedToStop, onCl
             <h2>
               <Words>{crew.name}</Words> <small>{crew.family}</small>
             </h2>
-            <p>
-              <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
-            </p>
+            {isKnown && (
+              <p>
+                <Heard word={now.word} color={now.color} isOnShift={crew.on_shift} at={last_heard} />
+              </p>
+            )}
           </div>
           {onClose && (
             <span className="work-close">
@@ -86,7 +90,7 @@ function Strip({ member, missing, links, saidOf, statusName, isAskedToStop, onCl
             </span>
           </Asks>
         )}
-        {isIdle && (
+        {isKnown && isIdle && (
           <Empty title={`${crew.name} has nothing now`}>
             {crew.on_shift
               ? 'It can take one by itself. You can also make it the owner of one.'

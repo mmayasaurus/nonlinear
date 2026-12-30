@@ -6,6 +6,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { hadOf } from '../../store/ops.ts'
 import { useBasics, useNotNow, useRows, useStore } from '../../store/hooks.tsx'
 import { copyLater } from '../copying.ts'
+import { useWorkBeside } from '../crew/live-crew.tsx'
 import { arrange } from '../issues/arrange.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { useKeptView } from '../issues/kept-view.ts'
@@ -36,6 +37,7 @@ export function Mine() {
   // For what got done in the last 2 weeks: to the hour is enough.
   const now = useClock((at) => Math.floor(at / HOUR) * HOUR)
   const [view, onView] = useKeptView('mine')
+  const work = useWorkBeside()
   const [moving, setMoving] = useState<readonly string[]>([])
 
   const all = useMemo(() => {
@@ -76,6 +78,7 @@ export function Mine() {
   return (
     <>
       <MyIssues
+        {...work}
         {...groups}
         {...{ known, today, off, onEdit, onTrash, onCopy }}
         looks={LiveLook}

@@ -4,6 +4,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Overdue, When } from '../../parts/ago.tsx'
+import { AgentPortrait } from '../../parts/agent-portrait.tsx'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Sending } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -268,7 +269,7 @@ function Shown({ line, crew, teams, crewNow, row: rowNamed, hrefOf, today, onGiv
       face={
         line.by === null
           ? <span className="news-face"><NewsMark line={line} /></span>
-          : <span className="opened-face"><Portrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} silent /></span>
+          : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
       about={issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
