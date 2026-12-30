@@ -17,9 +17,8 @@
 # change everything, so a new kind of file is never left out by mistake.
 set -euo pipefail
 
-all='linux rust browser mac app page texts'
-# shellcheck disable=SC2086
-unset $all
+all=(linux rust browser mac app page texts)
+unset "${all[@]}"
 some=
 needs() { local job; for job in "$@"; do printf -v "$job" 1; done; }
 while IFS= read -r -d '' file; do
@@ -31,12 +30,13 @@ while IFS= read -r -d '' file; do
     *.md) needs linux rust ;;
 
     # What lays out a long text, and the tests of that.
-    web/src/parts/markdown.*|web/src/parts/*-words.tsx|web/src/gallery/any-texts.tsx) needs linux browser page texts ;;
+    web/src/parts/markdown.*|web/src/parts/*-words.tsx|web/src/parts/share.ts|web/src/parts/in-parts.ts|web/src/parts/page/page-text.tsx|web/src/gallery/any-texts.tsx) needs linux browser page texts ;;
     web/tests/texts*|web/tests/gallery.ts|web/playwright.config.ts) needs linux browser texts ;;
     web/fonts/*|web/unicode/*) needs linux browser app page texts ;;
     web/tests/*) needs linux browser ;;
     web/scripts/*.test.ts|web/src/*.test.ts|web/src/*.test.tsx) needs linux ;;
     # The crates have the same names and addresses.
+    web/src/theme/fonts.css) needs linux rust browser page texts ;;
     web/src/theme/*|web/src/wire/*|web/src/*.txt) needs linux rust browser page ;;
     web/src/*) needs linux browser page ;;
 
@@ -44,16 +44,17 @@ while IFS= read -r -d '' file; do
     crates/core/src/home.rs|crates/core/tests/home.rs|crates/non/src/client.rs|crates/non/tests/everyday.rs) needs linux rust browser mac app page ;;
     crates/app/*) needs linux mac app page ;;
     crates/*/Cargo.toml|crates/*/build.rs) needs linux rust browser mac app page ;;
+    # The browser job runs it, with the page that it builds.
+    crates/server/tests/pages.rs) needs linux rust browser mac ;;
     crates/*/tests/*) needs linux rust mac ;;
     crates/core/*|crates/non/*|crates/server/*|crates/wire/*) needs linux rust browser mac page ;;
     crates/*) needs linux rust mac ;;
 
-    # shellcheck disable=SC2086
-    *) needs $all ;;
+    *) needs "${all[@]}" ;;
   esac
 done
 # No names at all: something went wrong before this, so everything runs.
 [ -n "$some" ] || exit 0
-for job in $all; do
+for job in "${all[@]}"; do
   [ -n "${!job:-}" ] || echo "no_$job=true"
 done

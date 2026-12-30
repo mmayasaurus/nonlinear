@@ -144,8 +144,8 @@ It builds a temporary copy and tries one fault at a time.
 cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
 ```
 
-On GitHub, every pull request runs the guards, licenses, holes and web checks. Of the longer jobs it gets
-only those in which its files can change something: the seven Linux Rust parts (`scripts/rust-part.sh`),
+On GitHub, every pull request runs the guards. One that isn't only plans and notes also runs the licenses,
+holes and web checks. Of the longer jobs it gets only those in which its files can change something: the seven Linux Rust parts (`scripts/rust-part.sh`),
 all browser tests in eight Linux shards, and four jobs on Macs, of which GitHub gives five at a time for
 all pull requests together: workspace clippy, `nonlinear-app` and what goes by the Mac (`mac`), the
 finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up

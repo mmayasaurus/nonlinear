@@ -22,6 +22,10 @@ concurrency:
 jobs:
   guards:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Which commit of `main` had a green round on Macs.
+      actions: read
     timeout-minutes: 15
     outputs:
       no_linux: ${{ steps.changes.outputs.no_linux }}
@@ -43,6 +47,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           leave_out() { printf 'no_%s=true\n' "$@"; }
           case "$GITHUB_EVENT_NAME" in
@@ -54,8 +59,12 @@ jobs:
             *)
               # Linux has had main at the push, and `checks` and `e2e` have all of `mac` and `texts`.
               leave_out linux rust browser mac texts
-              # Five hours and not four, because a round can begin late.
-              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ -n "$(git log -1 --since='5 hours ago' --format=%h)" ]; then
+              # The last commit that had a green round. After a red or a stopped one the next has it all again.
+              tested=
+              if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+                tested="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')"
+              fi
+              if [ "$tested" != "$GITHUB_SHA" ]; then
                 echo 'all_macs=true'
               else
                 leave_out app page
@@ -199,7 +208,7 @@ jobs:
     name: browser (${{ matrix.shard }}/8)
     needs: guards
     if: needs.guards.outputs.no_browser != 'true'
-    # All browser tests run on Linux in eight parts. Mac-only layout checks run in `look`,
+    # All browser tests run on Linux in eight parts. How long the Mac's own letters hold a page up is in `texts`,
     # and the full Mac browser suite runs on main.
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -278,6 +287,7 @@ jobs:
       # Only what goes by the Mac: its files, its folders that are watched, its programs, its sandbox.
       # What is the same on every computer runs on Linux, and all of it in `checks`.
       - run: |
+          cargo test --package nonlinear-core --locked --lib -- backup_keep before_start
           cargo test --package nonlinear-core --locked \
             --test before_start \
             --test files \

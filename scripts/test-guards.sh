@@ -2071,8 +2071,10 @@ leaves_out 'rust browser mac app page texts ' docs/mockups/kit.py docs/superpowe
 leaves_out 'browser mac app page texts ' AGENTS.md
 leaves_out 'rust mac app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
 leaves_out 'rust mac app ' web/src/parts/markdown.tsx
+leaves_out 'mac app ' web/src/theme/fonts.css
 leaves_out 'app texts ' crates/core/src/claims.rs
 leaves_out 'browser app page texts ' crates/server/tests/watch.rs
+leaves_out 'app page texts ' crates/server/tests/pages.rs
 leaves_out 'rust browser texts ' crates/app/src/app.rs
 leaves_out 'texts ' crates/core/src/home.rs
 for file in Cargo.lock Cargo.toml rust-toolchain.toml web/package-lock.json web/index.html web/scripts/licenses.ts scripts/build-app.sh .github/workflows/ci.yml docs/addresses.txt new-thing docs/notes; do
