@@ -353,16 +353,21 @@ impl App {
         )
     }
 
-    /// The question that comes next, when it is on the screen.
-    fn alert(&self) -> Value {
-        let next = self.questions.get() + 1;
-        until("a question", || {
+    /// A second press must wait for its own answer.
+    fn asked_times(&self, what: &str, count: usize) {
+        until(what, || {
             let lines = self.heard.0.lock().unwrap();
             let asked = lines
                 .iter()
-                .filter(|line| line["asked"].get("ask").is_some());
-            (asked.count() >= next).then_some(())
+                .filter(|line| line["asked"].get(what).is_some());
+            (asked.count() >= count).then_some(())
         });
+    }
+
+    /// The question that comes next, when it is on the screen.
+    fn alert(&self) -> Value {
+        let next = self.questions.get() + 1;
+        self.asked_times("ask", next);
         self.questions.set(next);
         let alert = until("a question", || {
             Some(self.does("alert")).filter(Value::is_object)
@@ -2386,12 +2391,11 @@ fn data_that_has_gone_since_the_last_start_is_never_begun_anew() {
             "Try again"
         };
         // Whatever is pressed without looking.
-        for _ in 0..2 {
+        for press in 1..=2 {
             app.keys(&problem, &["Enter"]);
             if data.exists() {
                 // That button shows the folder.
-                thread::sleep(A_MOMENT);
-                app.asked("show_in_finder");
+                app.asked_times("show_in_finder", press);
             } else {
                 problem = app.next_problem(&problem);
             }
