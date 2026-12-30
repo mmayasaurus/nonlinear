@@ -1,10 +1,10 @@
 ---
 title: Start here
 chapter: Getting started
-words: [intro, overview, beginner, getting started, basics, first]
-files: [web/src/screens/welcome/welcome.tsx, web/src/screens/welcome/live.tsx, web/src/screens/all.ts, web/src/screens/shell/sidebar.tsx]
+words: [intro, overview, beginner, getting started, basics, first, sidebar, fold]
+files: [web/src/screens/welcome/welcome.tsx, web/src/screens/welcome/live.tsx, web/src/screens/all.ts, web/src/screens/shell/sidebar.tsx, web/src/screens/shell/shell.tsx, web/src/screens/shell/settings-side.tsx]
 gallery: [prefs?show=StartYou, prefs?show=StartTeam]
-checked: 2026-12-30 2bca44ef07
+checked: 2026-12-30 7afb26e771
 tried: not yet
 ---
 Nonlinear is a workspace on your Mac that keeps track of work for you and your AI agents, so no two agents do the same job at once. Everything stays on your Mac and costs nothing.
@@ -25,5 +25,6 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 ## Finding your way around
 
+- Press `button:Projects` or `button:On shift now` in the sidebar to fold or reopen the list while keeping your open project in sight.
 - Press `key:command` anywhere to open the [command menu](guide:command-menu) and jump to any screen or issue.
 - Press `key:shortcuts` when not typing to see all keyboard shortcuts (see [How keyboard shortcuts work](guide:shortcuts)), or press `key:guide` or the **?** at the right end of any screen’s head to open this guide.
