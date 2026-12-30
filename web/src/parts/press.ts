@@ -369,8 +369,11 @@ function writeDown(by: number | 'page' | 'agent') {
     const wasThere = before && last && isSame(before.what, what) && isIn(before.box, last)
     return [one, { what, box: one.getBoundingClientRect(), brought: wasThere ? before.brought : now }]
   }))
-  // WebKit may have said what lies there before the page heard of the scroll.
-  if (layOf(under)) comeUp(under)
+  // WebKit may have said what lies there before the page heard of the scroll. Or it hasn't yet:
+  // what it said last is the row then, and its button lies there now.
+  if (!last || !layOf(under)) return
+  const there = whatTakes(document.elementFromPoint(last.x, last.y))
+  comeUp(layOf(there) ? there : under)
 }
 
 /** What is written about this, if it still lies where the pointer is. */

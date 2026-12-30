@@ -1004,6 +1004,34 @@ for (const removed of [true, false]) {
   })
 }
 
+test('a button in a row that the wheel brought takes the press, also if an agent changes the list before the page hears of the pointer', async () => {
+  const h = await harness()
+  const { list, at, shift } = h.makeList('line', 6, 'row')
+  const button = at(1).append(new h.Element('button', 'Open'))
+  button.rect = { left: 0, right: 200, top: 66, bottom: 80 }
+  h.pointer('pointerover', at(1), 50, 60)
+
+  // The row still lies there after a short scroll, but its button lies on it now.
+  h.wheel(list)
+  list.scrollTop = 15
+  shift(-15)
+  button.rect = { left: 0, right: 200, top: 51, bottom: 65 }
+  h.scroll(list)
+  h.scrollEnd(list)
+  h.flushMessages()
+  h.flushFrame()
+  h.flushFrame()
+
+  // WebKit hasn't said yet what lies there.
+  h.advance(50)
+  at(4).append(new h.Element('span', 'Later'))
+  h.notify(list, 'childList')
+  await h.flushMicrotasks()
+  h.pointer('pointerover', button, 50, 60)
+  h.advance(100)
+  expect(h.pointer('pointerdown', button, 50, 60)).toBe(true)
+})
+
 test('watching a button ignores changes inside another row', async () => {
   const h = await harness()
   const { at } = h.makeList('line', 6, 'row')
