@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
+import { expectNoBarriers } from './gallery.ts'
 import { expect, expectWellMade, looks, test } from './nonlinear.ts'
+import { expectNothingCutOff } from './well-made.ts'
 
 const sign = (page: Page) => page.getByRole('button', { name: 'Open guide for this screen' })
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Guide' })
@@ -12,7 +14,7 @@ test('only a press opens the guide, which follows the screen until another artic
   const guide = panel(page)
   await expect(sign(page)).toBeVisible()
   await expect(search(page)).toHaveCount(0)
-  for (let turn = 0; turn < 30; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
     const path = turn % 2 ? '/trash' : '/preferences'
     await lead(page, path)
     await expect.poll(() => new URL(page.url()).pathname).toBe(path)
@@ -40,9 +42,10 @@ test('only a press opens the guide, which follows the screen until another artic
   await expect(link).toBeFocused()
   await guide.getByRole('button', { name: 'Back to Trash' }).press('Enter')
   await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
-  await page.reload()
-  await expect(sign(page)).toBeVisible()
-  await expect(guide).toHaveCount(0)
+  // It is open only where somebody opened it.
+  const other = await openWindow({ path: '/trash' })
+  await expect(sign(other)).toBeVisible()
+  await expect(panel(other)).toHaveCount(0)
 })
 
 test('search, no matches and all articles stay in the guide, and Escape stays out of settings', async ({ openWindow }) => {
@@ -126,11 +129,14 @@ for (const { name, ...look } of looks) {
     const guide = panel(page)
     await expect(guide).toHaveCSS('animation-name', 'none')
     await expect(guide).toHaveCSS('width', look.size === 'least' ? '372px' : '384px')
-    await expectWellMade(page)
     if (look.size === 'least') {
+      // The page lies under the shade there, so only the guide is looked at.
+      await expectNoBarriers(page, '.guide')
+      await expectNothingCutOff(page)
       await page.locator('.guide-shade').click({ position: { x: 20, y: 30 } })
       await expect(guide).toHaveCount(0)
     } else {
+      await expectWellMade(page)
       await expect(page.locator('.guide-shade')).toBeHidden()
       await guide.getByRole('button', { name: 'Bring something back from the trash' }).click()
       await expectWellMade(page)

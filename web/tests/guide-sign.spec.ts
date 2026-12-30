@@ -29,17 +29,22 @@ test('each screen has one quiet sign at the edge, and opening the guide leaves i
       await expect(sign, path).toHaveCount(1)
       await expect(sign).toHaveAttribute('aria-expanded', 'false')
       await expect(sign).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      const head = page.locator(where === '.nowhere' ? '.page-head' : where)
+      // The head of the screen before can still be there: some have the same.
+      await expect.poll(async () => {
+        const edge = await head.evaluate((one) => one.getBoundingClientRect().right - one.clientLeft)
+        return Math.round(edge - ((await sign.boundingBox())?.x ?? 0) - 32)
+      }, path).toBe(width === 960 ? 14 : 18)
       const before = await sign.boundingBox()
       expect(before).toMatchObject({ width: 32, height: 32 })
-      const head = page.locator(where === '.nowhere' ? '.page-head' : where)
-      const edge = await head.evaluate((one) => one.getBoundingClientRect().right - one.clientLeft)
-      expect(edge - (before?.x ?? 0) - 32).toBeCloseTo(width === 960 ? 14 : 18, 0)
-      const original = await head.boundingBox()
+      // While a screen reads what it shows, its head can be drawn anew.
+      let original: Awaited<ReturnType<typeof head.boundingBox>> = null
+      await expect.poll(async () => (original = await head.boundingBox())).not.toBeNull()
       await sign.press('Enter')
       await expect(guide).toBeVisible()
       const close = page.getByRole('main').getByRole('button', { name: 'Close guide', expanded: true })
       expect(await close.boundingBox(), path).toEqual(before)
-      expect(await head.boundingBox(), path).toEqual(original)
+      await expect.poll(() => head.boundingBox(), path).toEqual(original)
       await close.press('Space')
       await expect(guide).toHaveCount(0)
     }

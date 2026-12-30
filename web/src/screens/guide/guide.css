@@ -180,9 +180,10 @@
     }
     h3[data-good] {
       margin-top: 12px;
+      padding-bottom: 1px;
     }
     h3[data-good] + ul {
-      padding: 3px 13px 10px 30px;
+      padding: 2px 13px 10px 30px;
       border-top: 0;
       border-bottom: 1px solid var(--line);
       border-radius: 0 0 9px 9px;
