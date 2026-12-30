@@ -14,6 +14,10 @@ interface LinesProps {
   shown: readonly ShownLines[]
   /** Whether whoever sits here took this line away, and not an agent. */
   isOwn: (key: string) => boolean
+  /** Which part of a line takes the focus that comes back to it: in a table the cell of the
+      column that somebody is in. Without it, the cell in the column that had the focus,
+      or where there are no columns the line itself. */
+  takes?: ((line: HTMLElement) => HTMLElement) | undefined
   /** The other lists of this one, by their ids, the nearest first: for the focus, if a line goes
       and none is left in its list. What came into that list in the same moment comes before them. Without it they come in the order in which they stand. */
   nearest?: (list: string) => readonly string[]
@@ -119,7 +123,7 @@ export function useVirtualLines(list: string, keys: readonly string[], isAnswere
 
     `line` and `returnTo` are for what hangs on the line that had the focus, as its `anchor`,
     and for the focus after it: that finds the line wherever it is by then, or the next one. */
-export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
+export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesProps) {
   /** The line that somebody works on, in which list it is, and what comes after it if it goes.
       `had` is where it had the focus: the element, and the list. */
   const at = useRef<{
@@ -174,8 +178,9 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     bring: () => at.current !== null && bring(at.current.key),
   }
 
-  /** In a table focus lives on a cell of the row, so keep the same column when moving to a row. */
-  const toFocus = (one: HTMLElement) => {
+  /** What the list says, or in a table the cell of the row in the same column as before. */
+  const takes = (one: HTMLElement) => {
+    if (given) return given(one)
     const column = at.current?.had.one instanceof Element ? at.current.had.one.closest<HTMLElement>('[data-column-index]')?.dataset['columnIndex'] : undefined
     return column === undefined ? one : ([...one.querySelectorAll<HTMLElement>('[data-column-index]')].find((cell) => cell.dataset['columnIndex'] === column) ?? one)
   }
@@ -201,7 +206,7 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
       const line = key === undefined ? undefined : find(key)
       if (line) {
         wanted.current = null
-        const target = toFocus(line)
+        const target = takes(line)
         target.focus()
         target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       } else if (++tries > TRIES) {
@@ -432,10 +437,11 @@ export function useLines({ around, shown, isOwn, nearest }: LinesProps) {
     const its = first === undefined ? undefined : find(first)
     // A list of React Aria doesn't let the focus come back to a line that it is told. It
     // gives it to the one that had it last in that list, or to none. So this does it.
-    if (its) toFocus(its).focus()
+    const to = its && takes(its)
+    if (to) to.focus()
     // It isn't drawn yet, or it is far down. The page itself has the focus until then.
     else give(keys)
-    return its ? toFocus(its) : null
+    return to ?? null
   }
   return {
     line,

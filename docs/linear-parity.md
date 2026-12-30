@@ -57,7 +57,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | My issues | 1b |
 | Favorites with folders | 4 |
 | Custom views, shareable filtered views | 4 |
-| A notice when an issue enters a saved view | 9h, Task 13. As an automation: 9b, Task 2 |
+| A notice when an issue enters a saved view | 9h, Task 13: the bell at the view, which is two lines on the page "Automations" (9b, Task 2) |
 | Timeline | 4 |
 | Tabs, pinned tabs, reopening a closed tab | 4 |
 | Inbox and notification settings | 1b on the Mac, 2 on the phone |
@@ -86,7 +86,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Initiatives, sub-initiatives, team initiatives, initiative properties | 9a |
 | Cycles, with a break between two, how much usually gets done in one, and unfinished work that moves on | 9a |
 | Cycles in another calendar program | 9a, Task 17, as a file; 9e, Task 10e, as an address that a calendar program follows |
-| Triage, triage rules, triage responsibility | 9a |
+| Triage, triage rules, triage responsibility | 9a. What happens in Triage by itself are lines on the page "Automations" |
 | Triage suggestions (duplicates, related issues, team, project, labels, owner), each with its reason | Likely duplicates 1a, the rest 9a, Task 6, also for issues that aren't in Triage |
 | For each kind of suggestion: show it, do it by itself, or hide it | 9h, Task 28 |
 | Releases and release pipelines, a stage that takes nothing new any more, and a list of what is new for each release. In Linear the build reports what went out; here Nonlinear looks at GitHub | 9b |
@@ -115,10 +115,10 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Connecting outside tools to agents (MCP connectors) | [Tools and skills](superpowers/plans/2026-12-27-tools-and-skills.md), part B |
 | A built-in agent to talk to | 6a, as the orchestrator's chat |
 | Skills: a chat that went well is saved as a way of working, for you or for a team | Skills: the same plan, part C. Making one from a chat: 9h, Task 26 |
-| Instructions for agents: for everything, for a team, for one person | For a project 1b, as "How to work here". For everything, a team and one agent: 6c. For a second person: 9f, Task 7e |
+| Instructions for agents: for everything, for a team, for one person | 6c, on the one page "Rules": for every agent, or for a team, a project, a model, one agent and more. "Custom instructions" where a model is picked is a door to it. Until its Task 34 a project has 1b's "How to work here". For a second person: 9f, Task 7e |
 | A summary of a long discussion, with its sources | 9h, Task 17 |
 | Workbench: running several coding agents side by side | 12b |
-| Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | 9h, Task 19. `non start` (3) makes the branch and the folder |
+| Opening an issue in your own coding tool, with the prompt filled in and your own words around it; copying it as a prompt; a link or a script of your own | 9h, Task 19: "Open in…", with "Copy for an agent". `non start` (3) makes the branch and the folder |
 | The next message waits in line while an agent works | 9h, Task 20. Speaking to an agent in the middle of its work: 12b, and 6b for a goal |
 | Following, steering and starting an agent from the phone | Who is at work 2, writing to the orchestrator 6a, stopping a goal 6b, changes and notes on them 11a. If the phone may: saying yes to a plan 6b, and to what an agent asks 12b. Other chats, and giving an issue to an agent that then begins: 9h, Task 21 |
 | Cloud coding agent, coding environments | 6b on the Mac; cloud agents 10, also started from here if you put in an API key of Anthropic, OpenAI or Google |
@@ -139,7 +139,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 |---|---|
 | Pull requests linked to issues, status moves by itself | Basic 1b, full 3 |
 | Four kinds of link: finishes the issue, part of it, only related, not this one | The database has all four since 1b, but only words such as "Fixes" are read, and a bare number counts as "finishes it". Reading the others: 9h, Task 4. By hand: 3, Task 4 |
-| Words in a commit, and a status for each target branch ("in testing", "out") | 9b, Task 4, also for a merge that takes work back |
+| Words in a commit, and a status for each target branch ("in testing", "out") | 9b, Task 4, as "Branch checks" under a team's "Proof", also for a merge that takes work back |
 | Canceling an issue closes its pull requests | 9h, Task 31, after a question |
 | Pull requests without an issue, and making an issue from one | 3 |
 | Two-way sync with GitHub issues | 3 |
@@ -148,7 +148,7 @@ Four of Linear's AI features use Linear's credits: the cloud agent, automations,
 | Files sorted into code, tests and generated ones | 9c |
 | Differences by meaning instead of by line, one commit at a time, putting a review off | One commit at a time, and putting a review off: 9c, Task 6b. By meaning: 9h, Task 32 |
 | Guided reviews | 9c |
-| Review agent with your own rules, and how risky a change is, in four steps | 9c |
+| Review agent with your own rules, and how risky a change is, in four steps | 9c. The rules stand on the page "Rules" (6c) |
 | The review agent approves changes by itself, up to a risk that you choose. In another mode it only shows what it would approve | 9c, last and off: GitHub lets nobody approve their own pull request, and all agents use the owner's account |
 | Stacked pull requests | 9c |
 | Reviewing and merging from the phone | 9c |
@@ -222,7 +222,7 @@ What people have built on top of Linear. The Raycast extension's store page show
 | Daily standups and check-ins (DailyBot, One Horizon, Range) | "While you were away" and a daily report | 2 and 9b |
 | Cycle and progress reports (Screenful, Cycle Report) | Scheduled reports | 9b |
 | Bug reports with a screenshot or recording (Jam, Marker.io, Midge) | Capture button: picture, recording, notes | 9d |
-| Required fields and rules before an issue moves (Required, LineGuard) | Team rules | 9b |
+| Required fields and rules before an issue moves (Required, LineGuard) | "Required before moving", under a team's "Proof" | 9b |
 | Daily backups with restore (BackupLatte, ProBackup, SimpleBackups) | Built in | 1a |
 | Turning code comments into issues (Todo comments) | `non` command | 9e |
 | Hold an issue until a date (SnoozeThis) | Snooze | 4 |

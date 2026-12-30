@@ -110,12 +110,15 @@ class FakeNode extends EventTarget {
     return this.children.some((kid) => kid.contains(node))
   }
   matches(selector: string): boolean {
+    const but = /^\[data-key\]:not\((.*)\)$/.exec(selector)
+    if (but) return 'key' in this.dataset && !this.matches(but[1] ?? '')
     return selector.split(',').some((part) => {
       const s = part.trim()
       if (s === '[data-key]') return 'key' in this.dataset
       if (s === '[role=row][data-key]') return this.role === 'row' && 'key' in this.dataset
       if (s === '[role=gridcell]') return this.role === 'gridcell'
       if (s === '[role=rowheader]') return this.role === 'rowheader'
+      if (s === '[role=columnheader]') return this.role === 'columnheader'
       if (s === '[role=grid]') return this.role === 'grid'
       if (s === '[role=treegrid]') return this.role === 'treegrid'
       if (s === '[data-cell]') return 'cell' in this.dataset
