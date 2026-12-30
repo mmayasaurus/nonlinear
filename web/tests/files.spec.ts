@@ -313,8 +313,10 @@ test('a picture fits its place, or has its real size', async ({ page }) => {
 test('a PDF has pages, words to copy and a link that only opens by asking the Mac', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Dye the wool')
   const url = 'https://example.com/notes'
-  const link = `<< /Type /Annot /Subtype /Link /Rect [52 510 184 540] /A << /S /URI /URI (${url}) >> >>`
-  await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`)))
+  const action = `/A << /S /URI /URI (${url}) >>`
+  // The second link has no place on the paper. Tab must skip it.
+  const link = `<< /Type /Annot /Subtype /Link /Rect [52 510 184 540] ${action} >> << /Type /Annot /Subtype /Link ${action} >>`
+  await attach(nonlinear, id, 'guide.pdf', paper(Array.from({ length: 1000 }, (_, i) => `Sheet ${String(i + 1)}`), link))
   await attach(nonlinear, id, 'guide.pdf', paper(['Fleece', 'Wool'], link))
   const page = await openWindow({ path: `/issue/${id}` })
   const asks: unknown[] = []
@@ -326,6 +328,9 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   })
   await page.locator('.file-chip').filter({ hasText: 'guide.pdf' }).click()
   await expect(about(page)).toContainText('Page 1 of 2')
+  const head = await page.locator('.file-top').boundingBox()
+  const sign = await page.getByRole('button', { name: 'Open guide for this screen' }).boundingBox()
+  expect(sign && sign.y + sign.height / 2).toBe(head && head.y + head.height / 2)
   const notes = page.getByRole('link', { name: url })
   await expect(notes).toBeVisible()
   await expect(notes).not.toHaveAttribute('href')
@@ -341,6 +346,10 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   await page.keyboard.press('ControlOrMeta+c')
   await expect(page.locator('body')).toHaveAttribute('data-copied', 'Fleece')
   expect(asks).toEqual([])
+  const pages = page.locator('.pdf-pages')
+  await pages.press('Tab')
+  await expect(notes).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveText(url)
   await notes.press('Enter')
   await expect.poll(() => asks).toEqual([{ window: { open_link: { url } } }])
   expect(outside).toEqual([])
@@ -350,8 +359,8 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   await button(page, 'Bigger').click()
   await expect.poll(() => first.evaluate((at) => at.clientWidth)).toBeGreaterThan(width)
   await button(page, 'Smaller').click()
-  await expect(about(page)).toContainText('100%')
-  const end = () => page.locator('.pdf-pages').evaluate((at) => { at.scrollTop = at.scrollHeight })
+  await expect(about(page).getByRole('status').filter({ hasText: '100%' })).toBeVisible()
+  const end = () => pages.evaluate((at) => { at.scrollTop = at.scrollHeight })
   await end()
   await expect(about(page)).toContainText('Page 2 of 2')
   await expect(page.getByText('Wool', { exact: true })).toBeVisible()
@@ -359,8 +368,12 @@ test('a PDF has pages, words to copy and a link that only opens by asking the Ma
   await page.getByRole('link', { name: /^Version 1/ }).click()
   await expect(page.getByText('Sheet 1', { exact: true })).toBeVisible()
   const canvas = await first.locator('canvas').elementHandle()
+  await notes.focus()
   await end()
+  await expect(pages).toBeFocused()
+  await page.keyboard.press('PageUp')
   await expect(page.getByText('Sheet 1000', { exact: true })).toBeVisible()
+  await expect.poll(() => pages.evaluate((at) => at.scrollTop + at.clientHeight < at.scrollHeight)).toBe(true)
   expect(await page.locator('.pdf-page').count()).toBeLessThan(5)
   expect(await canvas.evaluate((one) => (one as HTMLCanvasElement).width)).toBe(0)
 })

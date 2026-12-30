@@ -2,6 +2,7 @@ import { useCallback, useMemo, type KeyboardEvent } from 'react'
 import { ProgressBar } from 'react-aria-components/ProgressBar'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway } from '../../parts/hanging.ts'
 import type { IconName } from '../../icons/icons.ts'
 import { isArchive, opensOnMac, pieces, playsFor, textParts, typed } from './kinds.ts'
 
@@ -77,7 +78,7 @@ export function PlayView({ blob, name, kind, onKnown, onOdd }: ShownProps & { ki
       else player.pause()
     },
   } as const
-  return <div className="play" data-kind={kind}>{kind === 'film' ? <video {...all} playsInline /> : <audio {...all} />}</div>
+  return <div ref={useGoesAway<HTMLDivElement>()} className="play" data-kind={kind}>{kind === 'film' ? <video {...all} playsInline /> : <audio {...all} />}</div>
 }
 
 /** A text as it is, with the number of each line. Nothing in it is ever run or followed. */

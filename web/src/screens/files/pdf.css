@@ -24,6 +24,7 @@
       outline-offset: -2px;
     }
     > div {
+      overflow: clip;
       margin-inline: auto;
       position: relative;
     }
@@ -71,6 +72,11 @@
     &[data-main-rotation='270'] {
       transform: rotate(270deg) translateX(-100%);
     }
+    /* The selection is above the ink on the canvas, even in a dark window. */
+    ::selection {
+      color: transparent;
+      background: color-mix(in srgb, var(--acc) 25%, transparent);
+    }
     :is(span, br) {
       --font-height: 0px;
       --rotate: 0deg;
@@ -88,6 +94,9 @@
     }
   }
 
+  .pdf-address {
+    overflow-wrap: anywhere;
+  }
   .pdf-link {
     position: absolute;
   }

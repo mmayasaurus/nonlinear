@@ -964,7 +964,19 @@ test.describe('Waiting on you', () => {
       expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
       return media.elementHandle()
     }
-    await player(await openWindow({ path: `/issue/${good}` }), 'video')
+    const issue = await openWindow({ path: `/issue/${good}` })
+    const before = await player(issue, 'video')
+    await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
+    await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
+      top.style.minHeight = '200vh'
+      top.closest('.issue-page')?.scrollTo(0, 0)
+    })
+    await expect.poll(() => before.getAttribute('src')).toBeNull()
+    const back = await player(issue, 'video')
+    await expect.poll(() => back.evaluate((one) => (one as HTMLVideoElement).currentTime)).toBeCloseTo(2, 1)
+    await back.focus()
+    await back.dispatchEvent('error')
+    await expect(issue.getByRole('main')).toBeFocused()
     await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')

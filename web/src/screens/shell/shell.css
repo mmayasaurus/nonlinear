@@ -808,7 +808,7 @@
   .screen-frame > .main {
     position: relative;
     --guide-edge: 18px;
-    --guide-corner: 12px;
+    --guide-corner: calc(var(--guide-middle, 28px) - 16px);
 
     @media (max-width: 1100px), (max-height: 700px) {
       --guide-edge: 14px;
@@ -834,9 +834,6 @@
     }
     &:has(.page-head) > [data-guide-sign] {
       display: none;
-    }
-    &:has(.issue-head) {
-      --guide-corner: 8px;
     }
     &:has(> .start) {
       --guide-corner: calc(9px + var(--guide-edge));

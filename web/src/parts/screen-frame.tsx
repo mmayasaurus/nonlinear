@@ -20,32 +20,42 @@ export function ScreenFrame({ frame, path, panel, children, ...props }: FramePro
   useLayoutEffect(() => {
     const main = frame.current
     const box = outside.current
-    if (!main || !box || !open) return
+    if (!main || !box) return
     let head: Element | null = null
     const sizes = new ResizeObserver(measure)
     function measure() {
       if (!main || !box) return
-      const card = main.querySelector('.start-page') ?? main
       const next = headOf(main)
       if (head !== next) {
         if (head) sizes.unobserve(head)
         head = next
         if (head) sizes.observe(head)
       }
-      setHow(howItStands(card.clientWidth))
-      if (head) box.style.setProperty('--guide-top', String(head.getBoundingClientRect().bottom - box.getBoundingClientRect().top) + 'px')
-      else box.style.removeProperty('--guide-top')
+      if (open) setHow(howItStands((main.querySelector('.start-page') ?? main).clientWidth))
+      if (head) {
+        const bounds = head.getBoundingClientRect()
+        box.style.setProperty('--guide-top', String(bounds.bottom - box.getBoundingClientRect().top) + 'px')
+        // The sign is inside main's border. Some heads grow to fit a second line.
+        const middle = bounds.top - main.getBoundingClientRect().top - main.clientTop + bounds.height / 2
+        box.style.setProperty('--guide-middle', String(middle) + 'px')
+      } else {
+        box.style.removeProperty('--guide-top')
+        box.style.removeProperty('--guide-middle')
+      }
     }
     sizes.observe(main)
     // A screen can turn into an error page, finish loading, or lose its file to the trash without
     // changing address. Its head can stand anywhere in it.
-    const changes = new MutationObserver(() => { if (headOf(main) !== head) measure() })
+    const changes = new MutationObserver(() => {
+      if (head ? !main.contains(head) : headOf(main)) measure()
+    })
     changes.observe(main, { childList: true, subtree: true })
     measure()
     return () => {
       sizes.disconnect()
       changes.disconnect()
       box.style.removeProperty('--guide-top')
+      box.style.removeProperty('--guide-middle')
     }
   }, [frame, path, open])
   // Under the shade nothing can be seen, so neither the keys nor VoiceOver get there. The head

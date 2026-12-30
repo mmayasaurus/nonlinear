@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { VersionView } from '../../wire/VersionView.ts'
@@ -25,19 +24,43 @@ interface PlayerProps {
 function Player(props: PlayerProps) {
   // A long discussion can have many films. Don't fetch one until it comes into view.
   const [near, setNear] = useState(false)
-  const box = useGoesAway<HTMLDivElement>()
+  const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const at = box.current
     if (!at) return
-    const seen = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) {
-        seen.disconnect()
-        setNear(true)
+    let visible = false
+    let time = 0
+    const check = () => {
+      const media = at.querySelector<HTMLMediaElement>('video, audio')
+      if (!visible && media) {
+        if (!media.paused && !media.ended && !media.error) return
+        if (media.readyState > 0) time = media.ended ? 0 : media.currentTime
+        // Taking away a film above the reader shouldn't move the discussion.
+        at.style.minHeight = String(at.offsetHeight) + 'px'
       }
+      setNear(visible)
+    }
+    const resume = ({ target }: Event) => {
+      if (!(target instanceof HTMLMediaElement)) return
+      at.style.removeProperty('min-height')
+      if (time > 0 && time < target.duration) target.currentTime = time
+    }
+    const seen = new IntersectionObserver((entries) => {
+      visible = entries.at(-1)?.isIntersecting ?? false
+      check()
     })
     seen.observe(at)
-    return () => { seen.disconnect() }
-  }, [box])
+    const until = new AbortController()
+    const options = { capture: true, signal: until.signal }
+    at.addEventListener('loadedmetadata', resume, options)
+    at.addEventListener('pause', check, options)
+    at.addEventListener('ended', check, options)
+    at.addEventListener('error', check, options)
+    return () => {
+      until.abort()
+      seen.disconnect()
+    }
+  }, [])
   return <div ref={box} className="file-player">{near && <Playing {...props} />}</div>
 }
 
