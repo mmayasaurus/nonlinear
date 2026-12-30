@@ -298,17 +298,19 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return veils <= (isOver ? 1 : 0) + (isMenuOrList ? 1 : 0)
   }
   const actGuide = (openOnly: boolean) => {
+    // First of all: an open guide closes also behind a list or ⌘K, which stay with their keys.
+    // Whoever only wants it open keeps the article that they were reading.
+    if (isOpen) {
+      if (!openOnly) closeGuide()
+      return
+    }
     if (!canGuideHere()) return
     if (isMenuOrList) {
       setOpen(undefined)
       openGuide(undefined, { takes: true, returnTo: beforeAlways.current })
       return
     }
-    if (isOpen) {
-      if (!openOnly) closeGuide()
-    } else {
-      openGuide(undefined, { returnTo: captureFocus(isOver) })
-    }
+    openGuide(undefined, { returnTo: captureFocus(isOver) })
   }
   const onMenuGuide = useEffectEvent((event: Event) => {
     event.preventDefault()

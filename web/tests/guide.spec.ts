@@ -261,7 +261,16 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   await expect(lastGroup.getByRole('presentation').first()).toHaveText('From the guide')
   await lastGroup.getByRole('menuitem', { name: /Bring something back from the trash/ }).click()
   await expect(menu).toHaveCount(0)
-  await expect(guide.getByRole('heading', { name: 'Bring something back from the trash', exact: true })).toBeFocused()
+  const article = guide.getByRole('heading', { name: 'Bring something back from the trash', exact: true })
+  await expect(article).toBeFocused()
+  // Asked for again behind ⌘K, the article stays, and ⌘? closes the guide and not the menu.
+  await page.keyboard.press('Meta+k')
+  await expect(menu).toBeVisible()
+  expect(await helpMenu(page, { open: true })).toBe(true)
+  await expect(article).toBeVisible()
+  expect(await pressGuide(page)).toBe(true)
+  await expect(guide).toHaveCount(0)
+  await expect(menu).toBeVisible()
 })
 
 for (const { name, ...look } of looks) {
