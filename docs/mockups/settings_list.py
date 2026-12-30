@@ -30,7 +30,7 @@ from more import half
 from profiles import SHARED, pic
 from rest import saved
 from rooms import LEAD, stopmark
-from routing import B, INFO, RULES, card, column, far, flip, fold, info, intro, sure, told, wishbox
+from routing import B, INFO, card, column, far, flip, fold, info, intro, told
 from screens import MUT
 from teams import adding, form, write
 from together import find

@@ -2790,6 +2790,7 @@ dependencies = [
  "futures-util",
  "http-body-util",
  "nonlinear-wire",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -2928,6 +2929,7 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "unicode-normalization",
+ "unicode-segmentation",
  "uuid",
 ]
 

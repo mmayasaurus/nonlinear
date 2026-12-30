@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
     AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NameCounts,
@@ -258,8 +258,12 @@ impl Ready {
         if let Command::Save { to, .. } = command {
             save::must_be_free(to)?;
         }
-        input::fill(command, &home, dash_is_text, json)?;
-        let (ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        let from = input::fill(command, &home, dash_is_text, json)?;
+        let (mut ready, only_reads) = Ready::signed_in(command, Client::new(home), place, named)?;
+        if let Some(from) = from {
+            let (works, _) = ready.works_in()?;
+            from.must_be_below(&works)?;
+        }
         if let Some(only_reads) = only_reads
             && !json
         {
@@ -870,6 +874,7 @@ impl Ready {
         let Command::Create {
             outside,
             title,
+            from,
             team,
             desc,
             description_file,
@@ -892,25 +897,89 @@ impl Ready {
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
+        let issue = NewIssue {
+            team: team.clone(),
+            title: title.join(" "),
+            description: desc.clone().unwrap_or_default(),
+            kind: kind.clone(),
+            area: area.clone(),
+            priority: priority.unwrap_or_default(),
+            project: *project,
+            parent: parent.clone(),
+            labels,
+            done_means: done_means.clone(),
+            touches: touches.clone(),
+            outside: *outside,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
+        };
+        if let Some(text) = from {
+            let mut issues = Vec::new();
+            let mut under = Vec::new();
+            let mut shown: Vec<(usize, String)> = Vec::new();
+            // Map even skipped lines to the nearest parent that will be filed.
+            let mut chosen: Vec<Option<usize>> = Vec::new();
+            let (lines, heading) = nonlinear_wire::pasted::read_with_heading(text);
+            for line in lines {
+                let above = line.under.and_then(|i| chosen[i]);
+                if line.ticked {
+                    chosen.push(above);
+                    continue;
+                }
+                chosen.push(Some(issues.len()));
+                let mut new = issue.clone();
+                new.title = line.title;
+                new.description = line.text;
+                if above.is_some() {
+                    new.parent = None;
+                    new.labels.clear();
+                }
+                let depth = above.map_or(0, |i| shown[i].0 + 1);
+                shown.push((depth, new.title.clone()));
+                issues.push(new);
+                under.push(above);
+            }
+            if issues.is_empty() {
+                return Err(Failed::new(
+                    "There are no unticked lines. Give a list with at least one issue to file.",
+                ));
+            }
+            let op = Op::CreateMany {
+                issues,
+                under,
+                anyway: *anyway,
+            };
+            return self.change(command, op, |_, ids: Vec<String>| {
+                let mismatch = ids.len() != shown.len();
+                let mut text = if mismatch {
+                    "Nonlinear sent the wrong number of issue IDs. Check `non list` before filing again.".into()
+                } else if ids.len() == 1 {
+                    "Filed one issue.".into()
+                } else {
+                    format!("Filed {} issues.", ids.len())
+                };
+                if *outside {
+                    text.push('\n');
+                    text.push_str(nonlinear_wire::OUTSIDE);
+                }
+                if let Some(title) = heading {
+                    text.push_str("\nTaken as a heading:\n");
+                    text.push_str(&quoted("", &title));
+                }
+                if mismatch {
+                    return text;
+                }
+                for (id, (depth, title)) in ids.iter().zip(shown) {
+                    let indent = "  ".repeat(depth);
+                    text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
+                }
+                text
+            });
+        }
         let op = Op::Create {
-            issue: NewIssue {
-                team: team.clone(),
-                title: title.join(" "),
-                description: desc.clone().unwrap_or_default(),
-                kind: kind.clone(),
-                area: area.clone(),
-                priority: priority.unwrap_or_default(),
-                project: *project,
-                parent: parent.clone(),
-                labels,
-                done_means: done_means.clone(),
-                touches: touches.clone(),
-                outside: *outside,
-                status: None,
-                owners: Vec::new(),
-                due_on: None,
-                files: Vec::new(),
-            },
+            issue,
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };
@@ -922,6 +991,19 @@ impl Ready {
             }
             format!("{id}\nIt is filed. To take it once what blocks it is finished: non claim {id}")
         })
+    }
+
+    /// The folder where the agent works, and whether it is on shift there. That is where the shift
+    /// is, and not where this was typed: whoever goes to another folder for one command still
+    /// works in the first.
+    fn works_in(&mut self) -> Result<(PathBuf, bool), Failed> {
+        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
+        let on_shift = me.session.is_some();
+        let (folder, worktree) = match me.session {
+            Some(shift) => (shift.folder, shift.worktree),
+            None => (self.place.folder.clone(), self.place.worktree.clone()),
+        };
+        Ok((worktree.unwrap_or(folder), on_shift))
     }
 
     /// Sends the file first, and then puts it on the issue.
@@ -937,15 +1019,7 @@ impl Ready {
             with_option(&mut all, "--name", name);
             all + " --anyway"
         };
-        // Where the shift is, and not where this was typed: whoever goes to another folder for
-        // one command still works in the first.
-        let me: Me = found(&self.call(&Command::Whoami, Op::Whoami)?.ok)?;
-        let on_shift = me.session.is_some();
-        let (folder, worktree) = match me.session {
-            Some(shift) => (shift.folder, shift.worktree),
-            None => (self.place.folder.clone(), self.place.worktree.clone()),
-        };
-        let works = worktree.unwrap_or(folder);
+        let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;
         if !on_shift {
             // Nobody knows where the agent works, so the history says where the file was.

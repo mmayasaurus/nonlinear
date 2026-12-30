@@ -30,7 +30,9 @@ import type { IssueRow } from '../wire/IssueRow.ts'
 import type { IssueView } from '../wire/IssueView.ts'
 import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
+import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MacShows } from '../wire/MacShows.ts'
+import type { MadeLike } from '../wire/MadeLike.ts'
 import type { Me } from '../wire/Me.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
@@ -67,6 +69,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only an agent's program asks this. */
   runs_on: RunsOn
   sign_on: string
+  /** Only the companion of `non run` says this: whether it is noted. */
+  runs_as: boolean
   sign_off: null
   next: NextItem[]
   list: IssueView[]
@@ -91,6 +95,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask_answered: AskView
   stuck: null
   create: string
+  create_many: string[]
   edit: number[]
   edit_issue: number[]
   relate: null
@@ -106,6 +111,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
+  add_team_like: MadeLike
   add_project: number
   add_status: number
   add_label_to_team: number
@@ -153,6 +159,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
+  read_list: ListPreview[]
   time_spent: Spent
   as_text: string
   trash: Trash
@@ -227,6 +234,7 @@ const kinds = {
   name_in_folder: 'looks',
   runs_on: 'looks',
   sign_on: 'changes',
+  runs_as: 'changes',
   sign_off: 'changes',
   next: 'looks',
   list: 'looks',
@@ -250,6 +258,7 @@ const kinds = {
   ask_answered: 'changes',
   stuck: 'changes',
   create: 'changes',
+  create_many: 'changes',
   edit: 'changes',
   edit_issue: 'changes',
   relate: 'changes',
@@ -264,6 +273,7 @@ const kinds = {
 
 const ownerKinds = {
   add_team: 'changes',
+  add_team_like: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   add_label_to_team: 'changes',
@@ -310,6 +320,7 @@ const windowKinds = {
   changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',
+  read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   trash: 'looks',

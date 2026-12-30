@@ -28,7 +28,7 @@ from routing import (
     ALWAYS, B, CAREFUL, CHANGES, INFO, JOBS, LAST, LEAD, NEW, NEWS, OURS, OUT,
     RULES, TOLD, WAYS, card, changed, column, count as word_count, far, flip,
     fold, gone, info, intro, jobrow, leadcard, mine, named, picking, radiogroup,
-    radios, rounds, sign_, stepper, sure, told, waybar, wishbox,
+    radios, rounds, sign_, stepper, sure, told, waybar,
 )
 from screens import H2, MUT, top
 from settings_list import _fold_row, settings_frame
@@ -598,35 +598,35 @@ def IssueRunsOnNow():
 
 # ------------------------------------------------ 6. WaysMoreNow (+ Small, + Dark) (Stage 6d)
 def WaysMoreNow(small=False, mode="Light"):
-    """Updated Rules page: Your rules above, What protects you ALWAYS in sight under the rules
-    (with 'Also for agents that I open myself' off at first), and More options OPEN with all protection numbers."""
+    """Updated Rules page: scrolled down to What protects you (with 'Also for agents that I open myself'
+    and 'Several agents on one issue', both off at first) and More options OPEN with all protection numbers."""
     p = Page()
 
-    # Top: Your rules (scrolled slightly so bottom two rules stand cleanly above What protects you)
+    # Top: bottom of For every agent (scrolled cleanly so the last rule stands above What protects you, no second Add a rule button)
     dots = lambda t: (
         f'<button aria-label="More about “{t}”" style="flex: none; width: 26px; height: 26px; margin-right: -4px; '
         f'display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 16)}</button>'
     )
-    shown_rules = RULES[:2] if small else RULES[1:]
+    shown_rules = RULES[2:]
     rule_rows = [
         f'<li style="display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px'
         f'{"" if i == 0 else "; border-top: 1px solid var(--line)"}">'
         f'<span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{t}</span>'
         f'{"" if small else sure(p, yes)}{dots(t)}</li>'
         for i, (t, yes) in enumerate(shown_rules)
-    ] + [adding(p, "Add a rule")]
+    ]
     rules_sec = (
-        f'<h2 style="margin: 0 0 5px; font-size: 15px; font-weight: 700">Your rules</h2>'
-        + card(rule_rows, "Your rules")
+        f'<h2 style="margin: 0 0 5px; font-size: 15px; font-weight: 700">For every agent</h2>'
+        + card(rule_rows, "For every agent")
         + ("" if small else f'<p style="margin: 5px 2px 0; {SMALL}; {MUT}">What Nonlinear makes sure of is checked before work goes on. What agents are told, nobody can promise.</p>')
     )
 
-    # Middle: What protects you (ALWAYS in sight under Your rules!)
+    # Middle: What protects you (ALWAYS in sight under For every agent!)
     def prot_row(first, label, sub, right):
         return (
-            f'<li style="display: flex; align-items: center; gap: 12px; min-height: {34 if small else 36}px; '
-            f'padding: {4 if small else 5}px 14px {4 if small else 5}px 15px{"" if first else "; border-top: 1px solid var(--line)"}">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.3">'
+            f'<li style="display: flex; align-items: center; gap: 12px; min-height: {34 if small else 35}px; '
+            f'padding: {4 if small else 4}px 14px {4 if small else 4}px 15px{"" if first else "; border-top: 1px solid var(--line)"}">'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.28">'
             f'<span style="display: block; font-size: 14px; font-weight: 700">{label}</span>'
             f'<span style="display: block; {SMALL}; {MUT}; text-wrap: pretty">{sub}</span></span>'
             f'<span style="flex: none">{right}</span></li>'
@@ -642,7 +642,10 @@ def WaysMoreNow(small=False, mode="Light"):
         prot_row(False, "Reviews for pull requests of agents that you opened",
                  "A press begins them, or by themselves (10 a day). They use your plan while nobody looks.",
                  f'<a href="RepoSyncFull.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Per repository…</a>'),
-        f'<li style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 31px; '
+        prot_row(False, "Several agents on one issue",
+                 "Off at first. One has the issue and the others join it. Only the one that has it finishes it. Each team can have its own.",
+                 f'<span style="margin-right: -6px">{flip(False, "Several agents on one issue")}</span>'),
+        f'<li style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; '
         f'padding: 3px 15px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}">'
         f'<span style="{MUT}">Also protects your work:</span>'
         f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Proof</a>'
@@ -650,7 +653,7 @@ def WaysMoreNow(small=False, mode="Light"):
         f'<a href="ProjectSettings.dc.html" style="{LINK}; {SMALL}">What agents may change</a></li>',
     ]
     prot_head = (
-        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: {9 if small else 10}px 0 5px">'
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: {8 if small else 9}px 0 5px">'
         f'<h2 style="margin: 0; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px">'
         f'{p.ic("seal", 17, "color: var(--done)")}What protects you</h2>'
         f'<span style="{SMALL}; {MUT}">Nothing here is locked.</span></div>'
@@ -679,21 +682,21 @@ def WaysMoreNow(small=False, mode="Light"):
                 f'<span style="display: block; margin-top: 1px; {SMALL}; {MUT}">{sub}</span></li>'
             )
         return (
-            f'<li style="display: flex; align-items: center; gap: 12px; padding: 4px 14px 4px 15px; border-top: 1px solid var(--line)">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.26">'
+            f'<li style="display: flex; align-items: center; gap: 12px; padding: 3px 14px 3px 15px; border-top: 1px solid var(--line)">'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.24">'
             f'<span style="font-size: 14px; font-weight: 600">{label}</span>'
             f'<span style="display: block; {SMALL}; {MUT}">{sub}</span></span>'
             f'<span style="flex: none">{rad(p, label, picked, *opts, pad=7)}</span></li>'
         )
     shown_nums = NUM_ROWS
     nums_foot = (
-        f'<li style="padding: 6px 15px 7px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
+        f'<li style="padding: 5px 15px 6px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
         f'Raising a number confirms in the pane. <strong>Stop</strong> is a button and has no setting.</li>'
     )
     nums_card = (
-        f'<div style="margin-top: {9 if small else 10}px; border: 1px solid var(--line); border-radius: 10px; '
+        f'<div style="margin-top: {8 if small else 9}px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card); overflow: hidden">'
-        f'{fold(p, "More options", len(NUM_ROWS), "Numbers behind rules and goals. You don’t need these.", open_=True, pad=15).replace("min-height: 43px", "min-height: 36px")}'
+        f'{fold(p, "More options", len(NUM_ROWS), "Numbers behind rules and goals. You don’t need these.", open_=True, pad=15).replace("min-height: 43px", "min-height: 34px")}'
         f'<ul aria-label="Protection numbers" style="{UL}">'
         f'{"".join(num_row(*r, i == 0) for i, r in enumerate(shown_nums))}{nums_foot}</ul></div>'
     )
@@ -702,7 +705,7 @@ def WaysMoreNow(small=False, mode="Light"):
         rules_sec + prot_sec + nums_card,
         small,
         wide=696 if small else 920,
-        up=124 if small else 128,
+        up=68 if small else 68,
         pad=10,
     )
     if small:

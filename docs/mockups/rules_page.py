@@ -102,17 +102,26 @@ def kept_btn(p, how, on=True, small=False):
         f'{DOWN(p, 10)}</button>'
     )
 
-def rule_row(p, text, how, on, first=False, small=False):
+def rule_row(p, text, how, on, first=False, small=False, extra=""):
     h = 35 if small else 39
     pad = "0 10px 0 13px" if small else "0 12px 0 16px"
     tone = "" if on else f"; {MUT}"
-    return (
-        f'<li style="display: flex; align-items: center; gap: {8 if small else 12}px; '
-        f'min-height: {h}px; padding: {pad}{"" if first else "; border-top: 1px solid var(--line)"}">'
+    top_b = "" if first else "; border-top: 1px solid var(--line)"
+    inner = (
         f'<span style="flex: 1; min-width: 0; font-weight: 500; line-height: 1.35; '
         f'white-space: nowrap; overflow: hidden; text-overflow: ellipsis{tone}">{text}</span>'
         f'{kept_btn(p, how, on, small)}'
-        f'<span style="flex: none; margin-right: -4px">{flip(on, text)}</span></li>'
+        f'<span style="flex: none; margin-right: -4px">{flip(on, text)}</span>'
+    )
+    if extra:
+        return (
+            f'<li style="{top_b.lstrip("; ")}">'
+            f'<div style="display: flex; align-items: center; gap: {8 if small else 12}px; '
+            f'min-height: {h}px; padding: {pad}">{inner}</div>{extra}</li>'
+        )
+    return (
+        f'<li style="display: flex; align-items: center; gap: {8 if small else 12}px; '
+        f'min-height: {h}px; padding: {pad}{top_b}">{inner}</li>'
     )
 
 def top_wish(p, hint="For example: Ask me before you add a package", scope="Every agent", small=False):
@@ -136,17 +145,20 @@ def top_wish(p, hint="For example: Ask me before you add a package", scope="Ever
         f'{scope_btn}</div></section>'
     )
 
-def every_section(p, small=False):
+def every_section(p, small=False, rules=None, offers=None):
+    items = EVERY_RULES if rules is None else rules
+    offers = offers or {}
+    on_n = sum(1 for _, _, on in items if on)
     head = (
         f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; '
         f'margin: 0 0 {5 if small else 7}px">'
         f'<h2 style="margin: 0; font-size: 15px; font-weight: 700">For every agent '
-        f'<span style="font-weight: 400; {SMALL}; {MUT}">{EVERY_ON} on</span></h2>'
+        f'<span style="font-weight: 400; {SMALL}; {MUT}">{on_n} on</span></h2>'
         f'<span style="display: inline-flex; align-items: center; gap: 2px; '
         f'margin-right: {54 if small else 58}px; {SMALL}; {MUT}">'
         f'{named("How it is kept")}</span></div>'
     )
-    rows = [rule_row(p, *r, first=(i == 0), small=small) for i, r in enumerate(EVERY_RULES)]
+    rows = [rule_row(p, *r, first=(i == 0), small=small, extra=offers.get(r[0], "")) for i, r in enumerate(items)]
     return f'<section style="margin-bottom: {12 if small else 16}px">{head}{card(rows, "Rules for every agent")}</section>'
 
 def some_picker(p, lead, label, count_str, open_=False, small=False):

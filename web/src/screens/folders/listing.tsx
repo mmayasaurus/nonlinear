@@ -1,0 +1,156 @@
+import { useRef, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Day, useClock, When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import { dayAt } from '../../parts/days.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { useNextLine } from '../../parts/lines.ts'
+import { Leads, TextLink } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import { Title } from '../../parts/title.tsx'
+import { Strip } from '../docs/panel.tsx'
+import { useSending } from '../panes/sending.tsx'
+import { Refused } from '../said/refused.tsx'
+import type { Away, Folder, FolderEntry } from './made-of.ts'
+import { toOpen } from './places.ts'
+import { agentsInWords, iconOf, kindInWords } from './words.ts'
+
+/** So many show at first, and so many more each time. */
+const FIRST = 100
+
+interface ListingProps {
+  folder: Folder
+  /** The name of the folder that is open. */
+  name: string
+  /** `undefined` while they are looked for. */
+  entries: readonly FolderEntry[] | undefined
+  hrefOf: (path: string) => string
+  settingsHref: string
+  onOpen: (path: string) => void
+  onLookAgain: () => Promise<void>
+  /** Why it wasn't looked into, if that is so. */
+  problem: string | undefined
+  onLook: () => void
+}
+
+/** What is in a folder, with what it is and when it was changed. */
+export function Listing({ folder, name, entries, hrefOf, settingsHref, onOpen, onLookAgain, problem, onLook }: ListingProps) {
+  const [most, setMost] = useState(FIRST)
+  const lines = useNextLine()
+  const all = useRef<HTMLDivElement>(null)
+  const rest = (entries?.length ?? 0) - most
+  return (
+    <Scroller label={name} className="folder-scroll">
+      <div className="folder-column">
+        <h2><Words>{name}</Words></h2>
+        {folder.away ? (
+          <IsAway away={folder.away} onLookAgain={onLookAgain} />
+        ) : (
+          <p className="folder-who">
+            <span><strong>{folder.write ? 'Nonlinear can write here.' : 'Nonlinear only looks here.'}</strong> {agentsInWords[folder.agents]}</span>
+            <TextLink look="words" href={settingsHref}>Settings of this folder</TextLink>
+          </p>
+        )}
+        {entries === undefined && problem !== undefined ? (
+          <NotLooked onLook={onLook}>{problem}</NotLooked>
+        ) : entries === undefined ? (
+          <p className="docs-about-note" aria-busy="true">Looking into the folder…</p>
+        ) : entries.length === 0 ? (
+          <p className="docs-about-note">There is nothing in this folder yet.</p>
+        ) : (
+          <div ref={all} className="folder-card">
+            <table>
+              <thead>
+                <tr><th scope="col">Name</th><th scope="col">What it is</th><th scope="col">Last change</th></tr>
+              </thead>
+              <tbody ref={lines}>
+                {entries.slice(0, most).map((entry) => (
+                  <tr key={entry.path} data-key={entry.path} tabIndex={-1}>
+                    <th scope="row">
+                      <span>
+                        <Icon name={iconOf[entry.kind]} size={20} />
+                        {entry.kind === 'keys' ? (
+                          <>
+                            <span><Title>{entry.name}</Title></span>
+                            <Button look="text" label={`Show it anyway, ${entry.name}`} onPress={() => { onOpen(entry.path) }}>Show it anyway</Button>
+                          </>
+                        ) : (
+                          <Leads href={hrefOf(entry.path)} className="docs-table-name"><Title>{entry.name}</Title></Leads>
+                        )}
+                      </span>
+                    </th>
+                    <td>{kindInWords(entry)}</td>
+                    <td><LastChange at={entry.at} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {rest > 0 && (
+          <More
+            count={Math.min(rest, FIRST)}
+            onPress={() => {
+              setMost(most + FIRST)
+            }}
+            returnTo={() => all.current?.querySelector<HTMLElement>(`tbody > tr:nth-child(${String(most + 1)})`)}
+          />
+        )}
+        <p className="folder-note">
+          {folder.away
+            ? 'You can read them, but not change them. It goes on by itself when the disk is back.'
+            : entries?.some(({ kind }) => kind === 'keys') === true && (
+              folder.agents !== 'no' && folder.agents_see_keys
+                ? 'At first, only the name of a file that may hold passwords is shown. You let agents see it.'
+                : 'At first, only the name of a file that may hold passwords is shown. Agents don’t see it at all, unless you let them.'
+            )}
+        </p>
+      </div>
+    </Scroller>
+  )
+}
+
+/** With the time if it was today, and else only the day. */
+function LastChange({ at }: { at: number }) {
+  const isToday = useClock((now) => dayAt(now) === dayAt(at))
+  return <When at={at} form={isToday ? 'line' : 'day'} />
+}
+
+/** The button for more of a list. With the last of them it goes, and `returnTo` says which new line
+    has the focus then. */
+export function More({ count, onPress, returnTo }: { count: number; onPress: () => void; returnTo: ReturnTo }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
+  return (
+    <div ref={box} className="folder-more"><Button again onPress={onPress}>{`Show ${String(count)} more`}</Button></div>
+  )
+}
+
+function NotLooked({ onLook, children }: { onLook: () => void; children: string }) {
+  const box = useGoesAway<HTMLDivElement>(toOpen)
+  return (
+    <div ref={box} className="folder-refused">
+      <Refused what="It wasn’t looked into.">{children}</Refused>
+      <Button size="small" onPress={onLook}>Look again</Button>
+    </div>
+  )
+}
+
+/** The disk of the folder isn't here. What was seen last still is. */
+export function IsAway({ away: { disk, seen_at: seenAt }, onLookAgain }: { away: Away; onLookAgain: () => Promise<void> }) {
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('look')
+  const box = useGoesAway<HTMLDivElement>(toOpen)
+  return (
+    <div ref={box} className="docs-changed">
+      <Strip
+        isQuiet
+        lead={<span className="docs-strip-icon"><Icon name="folder" size={20} /></span>}
+        acts={<Button look="text" isPending={isSending} onPress={() => { send('look', onLookAgain) }}>Look again</Button>}
+      >
+        <strong><Words>{`The disk “${disk}” isn’t here.`}</Words></strong> You see the notes as they were on <Day on={dayAt(seenAt)} form="plain" />.
+      </Strip>
+      {problem !== undefined && <Refused what="It isn’t here yet.">{problem}</Refused>}
+    </div>
+  )
+}
