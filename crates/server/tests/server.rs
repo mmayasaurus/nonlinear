@@ -3366,6 +3366,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Basics
         | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
+        | WindowOp::CanGoBack { .. }
         | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }
         | WindowOp::Brain { .. }

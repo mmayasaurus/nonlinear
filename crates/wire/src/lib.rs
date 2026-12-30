@@ -73,7 +73,7 @@ pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
     quoted_from,
 };
-pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
+pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks, WhoChecksLine,

@@ -182,7 +182,7 @@ const takenIn = (store: Store, taken: typeof takenBack, unsaved = store.unsaved(
 
 type History = Here & { data: number }
 
-const asks = (limit: number) => ({ window: { history: { issue: null, before: null, limit, by: 'can_go_back' } } }) as const
+const asks = (limit: number) => ({ window: { can_go_back: { limit } } }) as const
 
 // Where there is no window, as in tests, nobody can look away.
 const hasFocus = () => typeof document === 'undefined' || document.hasFocus()
@@ -227,17 +227,18 @@ function useLastOne(): [LastOne & { lines: History | undefined }, freshen: () =>
   // While more lines come, keep only those from this data. A number in a backup can mean another change.
   const answer = read?.data === data ? read.answer : undefined
   let lines = kept?.data === data ? kept : undefined
-  if (answer && answer !== lines?.lines) {
-    lines = { lines: answer, isAll: answer.length < limit, data }
+  if (answer && answer.lines !== lines?.lines) {
+    lines = { lines: answer.lines, lookedTo: answer.looked_to, data }
     setKept(lines)
   }
   const { last, needsMore } = useMemo(() => lines
     ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
     : { last: null, needsMore: false }, [store, its, over, unsaved, lines])
-  const none = !lines ? words.noAnswerToThis : lines.lines.length > 0 ? 'None of your last changes can go back. Look in the history.' : 'There is nothing to undo'
-  if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
+  const none = !lines ? words.noAnswerToThis : lines.lookedTo === null ? 'There is nothing to undo' : 'None of your last 1,000 changes can go back. Look in the history.'
+  // With fewer lines than asked for, the server has looked at all that it ever looks at.
+  if (answer && needsMore && answer.lines.length >= limit && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
-  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over, unsaved)).needsMore) setStep(0)
+  else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.lines.slice(0, LINES[0]), lookedTo: answer.lines.at(LINES[0] - 1)?.event ?? 0 }, takenIn(store, over, unsaved)).needsMore) setStep(0)
   const lastOne = useMemo(() => ({ last, none, lines }), [last, none, lines])
   return [lastOne, freshen]
 }

@@ -577,7 +577,7 @@ test.describe('⌘Z', () => {
     const before = await nonlinear.copyData()
     const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
-    const owner = '"by":"can_go_back"'
+    const owner = '"can_go_back"'
     const read = page.waitForResponse((one) => (one.request().postData() ?? '').includes(owner))
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye it twice' }] }] })
     await (await read).finished()

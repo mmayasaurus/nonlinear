@@ -169,6 +169,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
         Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
         // ---- What the screens read beside the rows ----

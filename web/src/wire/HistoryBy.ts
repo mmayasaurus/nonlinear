@@ -3,4 +3,4 @@
 /**
  * Whose lines of the history are wanted.
  */
-export type HistoryBy = "everyone" | "local" | "agents" | "owner" | "can_go_back";
+export type HistoryBy = "everyone" | "local" | "agents" | "owner";

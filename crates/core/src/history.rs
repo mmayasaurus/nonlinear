@@ -19,7 +19,7 @@ use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::{Verdict, goes_back, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
+use crate::{CanGoBack, CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -108,6 +108,16 @@ impl Store {
             .map(|(lines, _)| lines)
     }
 
+    /// What of the owner's changes can still be taken back, and the newest event in the same
+    /// snapshot.
+    pub fn can_go_back(&self, limit: u32) -> Result<(CanGoBack, crate::Newest), CoreError> {
+        at_once(limit as usize, "lines of the history")?;
+        self.read(|conn| {
+            let found = can_go_back(conn, limit as usize)?;
+            Ok((found, crate::changes::newest(conn)?))
+        })
+    }
+
     /// The newest event in the same snapshot, even for the history of just one issue.
     pub fn history_at(
         &self,
@@ -121,10 +131,6 @@ impl Store {
             let issue = issue
                 .map(|id| find_issue(conn, id).map(|i| i.id))
                 .transpose()?;
-            if by == HistoryBy::CanGoBack {
-                let lines = can_go_back(conn, issue, before.unwrap_or(i64::MAX), limit as usize)?;
-                return Ok((lines, crate::changes::newest(conn)?));
-            }
             // Local event numbers stay in order even when the clock goes backwards.
             let timed = by != HistoryBy::Local
                 && conn.query_row(
@@ -162,7 +168,7 @@ impl Store {
                 // One issue has its own index. For all local events, use history_by.
                 // Earlier lines can also be by people outside the crew.
                 let theirs = match (past, issue, by) {
-                    (_, _, HistoryBy::Everyone | HistoryBy::Local | HistoryBy::CanGoBack) => "",
+                    (_, _, HistoryBy::Everyone | HistoryBy::Local) => "",
                     (true, _, HistoryBy::Agents) => "AND who LIKE 'crew:%'",
                     (true, _, HistoryBy::Owner) => "AND who = 'owner'",
                     (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
@@ -182,9 +188,7 @@ impl Store {
                         LOCAL,
                         "step",
                         "undoes",
-                        "AND events.kind <> 'draft.set'
-                            AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0)) AND NOT (kind='issue.outside' AND before=after
-                            AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
+                        SHOWN,
                     )
                 };
                 let order = if past {
@@ -232,6 +236,12 @@ impl Store {
     }
 }
 
+/// The local events that have a line. Nobody chose the others: a window saves them by itself.
+const SHOWN: &str = "AND events.kind <> 'draft.set'
+    AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0))
+    AND NOT (kind='issue.outside' AND before=after
+        AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))";
+
 /// Who, what, from what and to what, and whether it can have words from outside, of a local event.
 /// Even after undo clears the warning, later lines can quote the old words. The first text of the
 /// edit can precede its warning in the same step.
@@ -239,30 +249,30 @@ const LOCAL: &str = "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
     SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
     AND m.kind='issue.outside' AND m.step <= events.id)";
 
-/// What ⌘Z goes by. Whoever only answers and claims has many lines, and none of them goes back: they
-/// are left out by their call, before anything else is looked up. A window has to know how far the
-/// history is, so the newest line always comes along.
-fn can_go_back(
-    conn: &Connection,
-    issue: Option<i64>,
-    before: i64,
-    limit: usize,
-) -> Result<Vec<HistoryLine>, CoreError> {
-    let mut statement = conn.prepare_cached(
+/// So many lines of the owner's are looked at to find what goes back.
+const LOOKED_AT: usize = 1000;
+
+/// Whoever only answers and claims has many lines, and none of them goes back: they are left out by
+/// their call, before anything else is looked up.
+fn can_go_back(conn: &Connection, limit: usize) -> Result<CanGoBack, CoreError> {
+    let mut statement = conn.prepare_cached(&format!(
         "SELECT id, step, op FROM events
-         WHERE actor <> 'system' AND (actor = 'owner') = 1 AND kind <> 'draft.set'
-             AND id < ?1 AND (?2 IS NULL OR issue_id = ?2)
-         ORDER BY id DESC LIMIT 1000",
-    )?;
-    let mut rows = statement.query(params![before, issue])?;
+         WHERE actor <> 'system' AND (actor = 'owner') = 1 {SHOWN} ORDER BY id DESC"
+    ))?;
+    let mut rows = statement.query([])?;
+    let (mut looked_at, mut last) = (0, None);
+    let mut looked_to = None;
     // All of a call goes back together, so its lines stay together too.
     let mut steps: HashMap<i64, bool> = HashMap::new();
     let mut shown: Vec<i64> = Vec::new();
     while let Some(row) = rows.next()? {
-        if shown.len() >= limit {
+        if shown.len() >= limit || looked_at == LOOKED_AT {
+            looked_to = last;
             break;
         }
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(1)?);
+        looked_at += 1;
+        last = Some(event);
         let op = row.get::<_, Option<String>>(2)?.unwrap_or_default();
         let goes = match step
             .filter(|_| goes_back(&op))
@@ -290,7 +300,8 @@ fn can_go_back(
          FROM events LEFT JOIN issues i ON i.id=events.issue_id LEFT JOIN teams t ON t.id=i.team_id
          WHERE events.id IN (SELECT value FROM json_each(?1)) ORDER BY events.id DESC"
     );
-    lines(conn, &sql, [json!(shown).to_string()])
+    let lines = lines(conn, &sql, [json!(shown).to_string()])?;
+    Ok(CanGoBack { lines, looked_to })
 }
 
 fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {

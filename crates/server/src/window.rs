@@ -152,6 +152,12 @@ pub(crate) async fn answer(
             *newest = Some(at);
             value(Ok(lines))
         }
+        WindowOp::CanGoBack { limit } => {
+            let (found, at) =
+                at_the_store(app, move |app| Ok(app.store.can_go_back(limit)?)).await?;
+            *newest = Some(at);
+            value(Ok(found))
+        }
         WindowOp::HasEvent(seen) => {
             at_the_store(app, move |app| value(app.store.has_event(&seen))).await
         }

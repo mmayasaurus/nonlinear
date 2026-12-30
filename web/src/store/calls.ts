@@ -11,6 +11,7 @@ import type { BeforeGoingBack } from '../wire/BeforeGoingBack.ts'
 import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
+import type { CanGoBack } from '../wire/CanGoBack.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
@@ -185,6 +186,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   basics: Basics
   waiting_on_you: WaitingOnYou
   history: HistoryLine[]
+  can_go_back: CanGoBack
   has_event: boolean
   changes_since: Changes
   brain: BrainPage
@@ -374,6 +376,7 @@ const windowKinds = {
   basics: 'looks',
   waiting_on_you: 'looks',
   history: 'looks',
+  can_go_back: 'looks',
   has_event: 'looks',
   changes_since: 'looks',
   brain: 'looks',

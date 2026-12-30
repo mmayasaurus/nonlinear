@@ -30,13 +30,13 @@ vi.mock('../shortcuts/use-shortcuts.ts', () => ({
   useShortcuts: (_where: unknown, act: ScreenKeys['act']) => { press = act },
 }))
 
-const history = { window: { history: { issue: null, before: null, limit: 20, by: 'can_go_back' } } } as const
+const history = { window: { can_go_back: { limit: 20 } } } as const
 
 test('⌘Z waits for the history of the backup even when only that read failed', async () => {
   const server = new Listed([])
   const store = new Store(server, { first: 5, longest: 10 })
   const line = { event: 7, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0 }
-  server.answers['history'] = () => [line]
+  server.answers['can_go_back'] = () => ({ lines: [line], looked_to: null })
   const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))
   server.answers['undo'] = undo
   let undoing: Undoing | undefined
@@ -56,9 +56,9 @@ test('⌘Z waits for the history of the backup even when only that read failed',
     await vi.waitFor(() => { expect(draw()).toBe('7') })
     server.goAway()
     await vi.waitFor(() => { expect(store.standing().is).toBe('away') })
-    server.byHand.add('history')
+    server.byHand.add('can_go_back')
     server.comeBack('two', { rows: [], at: 1 })
-    await vi.waitFor(() => { expect(server.held[0]?.name).toBe('history') })
+    await vi.waitFor(() => { expect(server.held[0]?.name).toBe('can_go_back') })
     server.held[0]?.refuse(500, 'Try again.')
     await vi.waitFor(() => { expect(store.standing().is).toBe('here') })
     expect(store.whichData()).toBe(1)
@@ -73,8 +73,8 @@ test('⌘Z waits for the history of the backup even when only that read failed',
     expect(draw()).toBe(words.noAnswerToThis)
     expect(pressKey()).toBe(true)
     expect(undo).not.toHaveBeenCalled()
-    await vi.waitFor(() => { expect(server.held[0]?.name).toBe('history') })
-    server.held[0]?.answer([{ ...line, event: 8 }])
+    await vi.waitFor(() => { expect(server.held[0]?.name).toBe('can_go_back') })
+    server.held[0]?.answer({ lines: [{ ...line, event: 8 }], looked_to: null })
     await vi.waitFor(() => { expect(draw()).toBe('8') })
     expect(pressKey()).toBe(true)
     await vi.waitFor(() => { expect(undo).toHaveBeenCalledExactlyOnceWith({ owner: { undo: { event: 8, anyway: null } } }) })
@@ -86,7 +86,7 @@ test('⌘Z waits for the history of the backup even when only that read failed',
 test('⌘Z without an Undo message waits for the last change even on a page with no undo key of its own', async () => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), addEventListener: () => undefined })
   const server = new Listed([])
-  server.answers['history'] = () => []
+  server.answers['can_go_back'] = () => ({ lines: [], looked_to: null })
   const undo = vi.fn(() => ({ events: [], message: 'Taken back.', needs_account: [] }))
   server.answers['undo'] = undo
   const store = new Store(server)
@@ -99,7 +99,7 @@ test('⌘Z without an Undo message waits for the last change even on a page with
   try {
     await vi.waitFor(() => { expect(store.standing().is).toBe('here') })
     store.watch(history, { anyIssue: true })
-    await vi.waitFor(() => { expect(store.answered(history).answer).toEqual([]) })
+    await vi.waitFor(() => { expect(store.answered(history).answer).toEqual({ lines: [], looked_to: null }) })
     renderToStaticMarkup(
       <StoreProvider store={store} starting={() => null}>
         <Shell lines={[{ address: '/mine', name: 'My issues', screen: Screen }]} />
@@ -128,7 +128,7 @@ async function withHistory(events: readonly number[]) {
   vi.mocked(toast).mockClear()
   const server = new Listed([])
   const store = new Store(server, { first: 5, longest: 10 })
-  server.answers['history'] = () => events.map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null }))
+  server.answers['can_go_back'] = () => ({ lines: events.map((event) => ({ event, by: 'owner', issue: 'TST-1', what: 'issue.priority', can_undo: true, together: 0, step: null })), looked_to: null })
   let undoing: Undoing | undefined
   function Screen() {
     undoing = useUndoing()

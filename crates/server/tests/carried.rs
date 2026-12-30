@@ -101,6 +101,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
+            | WindowOp::CanGoBack { .. }
             | WindowOp::HasEvent(_)
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. }

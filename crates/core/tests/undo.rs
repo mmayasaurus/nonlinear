@@ -282,12 +282,22 @@ fn every_kind_and_every_call_is_thought_of() {
     assert_eq!(invalid(undo(&b, unknown)), "This can't be taken back.");
 
     // Whoever asks only for what can go back gets the newest line and all of those.
-    let of = |by| b.store.history_by(None, None, 1000, by).unwrap();
-    let mut can = of(HistoryBy::Owner);
+    let mut can = b
+        .store
+        .history_by(None, None, 1000, HistoryBy::Owner)
+        .unwrap();
     let newest = can[0].event;
     can.retain(|line| line.can_undo || line.event == newest);
     assert!(can.len() > 2 && !can[0].can_undo);
-    assert_eq!(of(HistoryBy::CanGoBack), can);
+    let (found, _) = b.store.can_go_back(1000).unwrap();
+    assert_eq!((found.lines, found.looked_to), (can, None));
+    // To have looked at a thousand is another answer than that there is nothing older.
+    for _ in 0..1000 {
+        event_by(&b, "comment");
+    }
+    let (found, _) = b.store.can_go_back(20).unwrap();
+    assert_eq!(found.lines.len(), 1);
+    assert_eq!(found.looked_to, Some(found.lines[0].event - 999));
 }
 
 /// The history shows the sentence beside a line, so nobody has to try it to read it.

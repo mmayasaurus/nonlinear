@@ -45,6 +45,9 @@ pub enum WindowOp {
         #[serde(default)]
         by: HistoryBy,
     },
+    /// Answers a `CanGoBack`, with `limit` lines at most: what of the owner's changes can still be
+    /// taken back.
+    CanGoBack { limit: u32 },
     /// Whether the event the window saw before a restart still has the same time and kind.
     HasEvent(Newest),
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.

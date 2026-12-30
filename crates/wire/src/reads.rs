@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Ms;
+use crate::{HistoryLine, Ms};
 
 /// One line of the shared brain: a decision, a rule, or something that an agent learned. The
 /// owner or somebody of the crew wrote it, so none of it is from outside.
@@ -117,6 +117,16 @@ pub enum HistoryBy {
     Agents,
     /// What the owner did.
     Owner,
-    /// The owner's newest line, and of their last 1,000 those that can still go back.
-    CanGoBack,
+}
+
+/// What "Undo the last change" goes by.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CanGoBack {
+    /// The owner's newest line, so that a window knows how far the history is, and of the older
+    /// ones those that can still go back. The newest first.
+    pub lines: Vec<HistoryLine>,
+    /// Every line of the owner's down to this event was looked at, and none that is older: as many
+    /// were found as were asked for, or 1,000 were looked at. `null`: there is nothing older.
+    pub looked_to: Option<i64>,
 }
