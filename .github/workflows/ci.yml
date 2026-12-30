@@ -47,6 +47,8 @@ jobs:
       - run: scripts/check-private.sh
       - run: scripts/rust-part.sh --check
       - run: scripts/test-guards.sh
+      # Also whether the plans still fit together. A pull request with papers only runs this, too.
+      - run: scripts/test-bring-plans.py
       # Scans crates/app/pages (skipping generated licenses.html) and quoted strings across all
       # crate sources, web/src and online/src. carry-kit is a carrier test harness with .example
       # URLs; linear is not wired into the app yet.
