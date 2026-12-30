@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Portrait } from '../icons/portraits.tsx'
 import type { Sending } from '../parts/drafts.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -180,7 +181,7 @@ function Now({ store, place }: { store: MadeUp; place: string }) {
     'agent-back': () => { setRetired([]) },
     shows: () => { shows.current?.() },
     'answered': () => { answered('All 60') },
-    away: () => { setOff(AWAY) },
+    away: () => { flushSync(() => { setOff(AWAY) }) },
     fails: () => { store.fail(true) },
     works: () => { store.fail(false) },
     holds: () => { store.hold(true) },

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { IconsProvider } from '../icons/ink.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
@@ -72,10 +73,11 @@ export function useOthers(does: Record<string, (...what: never[]) => void>) {
 /** How long an answer takes. Without `save` it comes at once. */
 export const how = from.get('save') ?? 'yes'
 
-/** Whether the server is away. The tests can change that. */
+/** Whether the server is away. The tests can change that, and the page knows it at once: the next
+    key of a test can come before React has drawn anything. */
 function useAway() {
   const [isAway, setAway] = useState(from.has('off'))
-  return { off: isAway ? AWAY : undefined, away: (is: boolean) => { setAway(is) } }
+  return { off: isAway ? AWAY : undefined, away: (is: boolean) => { flushSync(() => { setAway(is) }) } }
 }
 
 /** What a made-up server answers if it says no. */

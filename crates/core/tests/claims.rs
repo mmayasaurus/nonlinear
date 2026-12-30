@@ -366,6 +366,8 @@ fn thirty_quiet_minutes_ends_it() {
     assert!(!held(&b, &id));
     let v = view(&b, &id);
     assert_eq!(v.status_kind, "todo");
+    assert_eq!(v.status_since, v.handoffs[0].at);
+    assert_eq!(b.store.in_statuses(&id).unwrap().len(), 2);
     assert!(v.handoffs[0].automatic);
     assert_eq!(reasons(&b), [Some("quiet".into())]);
     let ended = events(&b, "claim.end");

@@ -558,8 +558,9 @@ fn one_that_was_claimed_only_after_it_was_done_took_no_time() {
     claim(&b, &a, &id);
     b.pass(MINUTE);
     b.store.unclaim(&a.ctx(), &id, None).unwrap();
-    // It was a mistake to open it: it has been done since then.
-    undo(&b, opened).unwrap();
+    // It was a mistake to open it: it has been done since then. The claim moved it and its end
+    // moved it back, so the owner is asked first.
+    undo_anyway(&b, opened).unwrap();
     let all = stats(&b);
     just(&all.finished, &[&id]);
     assert_eq!(all.took, None);

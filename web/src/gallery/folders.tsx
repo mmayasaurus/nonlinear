@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -153,7 +154,7 @@ export function FolderScreens() {
       setOff(undefined)
     },
     away: () => {
-      setOff(AWAY)
+      flushSync(() => { setOff(AWAY) })
     },
     'disk-back': () => {
       setFolder({ ...folder, away: null })

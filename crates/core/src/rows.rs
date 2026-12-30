@@ -195,7 +195,7 @@ fn numbered_where(
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
-             {WAITING_PASS} IS NOT NULL
+             {WAITING_PASS} IS NOT NULL, i.status_since
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -284,6 +284,7 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         created_at: r.get(14)?,
         updated_at: r.get(15)?,
         finished_at: r.get(16)?,
+        status_since: r.get(32)?,
     };
     Ok(Made {
         id: r.get(0)?,

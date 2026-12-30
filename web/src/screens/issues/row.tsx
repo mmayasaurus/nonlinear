@@ -21,7 +21,7 @@ import { ordinal } from '../planning/words.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
-import { Face, FlagWords, flagWhy, statusOf, whoName } from './words.tsx'
+import { Face, FlagWords, flagWhy, statusOf, waited, waitedSaid, whoName } from './words.tsx'
 
 /** What all rows and cards of a list have in common. It comes to them past the list, so a
     change here draws only those that are in sight. */
@@ -98,12 +98,22 @@ export function RowInside({ row, isChosen }: InsideProps) {
           {row.claim && <><Who row={row} size={20} /><span className="issue-row-name">{whoName(row.claim.crew)}</span></>}
         </span>
       )}
-      {!snoozed && (
+      {!snoozed && (show.includes('in_status') ? <Waited row={row} /> :
         <span className="issue-row-when">
           <When at={row.updated_at} form="day" />
         </span>
       )}
     </>
+  )
+}
+
+function Waited({ row }: { row: IssueRow }) {
+  const { today } = use(Look)
+  const says = waitedSaid(row, today)
+  return (
+    <span className="issue-waited" role="img" aria-label={says} title={says}>
+      <Icon name="away" size={14} />{waited(row.status_since, today)}
+    </span>
   )
 }
 
@@ -134,10 +144,13 @@ export function CardInside({ row, isChosen }: InsideProps) {
   const project = showsProject ? known.projects.find(({ id }) => id === row.project) : undefined
   return (
     <>
-      {(isChoosing || show.includes('number') || show.includes('priority')) && (
+      {(isChoosing || show.includes('number') || show.includes('priority') || show.includes('in_status')) && (
         <span className="issue-card-top">
           {isChoosing && <TickBox on={isChosen} />}
-          <span className="issue-card-number">{show.includes('number') && <Key row={row} />}</span>
+          <span className="issue-card-number">
+            {show.includes('number') && <Key row={row} />}
+            {show.includes('in_status') && <Waited row={row} />}
+          </span>
           {show.includes('priority') && <PriorityMark level={row.priority} />}
         </span>
       )}

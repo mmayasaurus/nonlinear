@@ -22,7 +22,7 @@ import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
 import { Turns } from './turns.ts'
-import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type Seen, type SharedBasics, type There } from './seen.ts'
+import { byTeamAndNumber, isView, nothingSeen, see, viewSeen, type OnTop, type Seen, type SharedBasics, type There } from './seen.ts'
 import { plain, same, thingOf } from './shown.ts'
 import { words } from './words.ts'
 
@@ -2009,8 +2009,8 @@ export class Store {
   }
 }
 
-const isSameList = (some: readonly Op[], others: readonly Op[]) =>
-  some.length === others.length && some.every((one, i) => one === others[i])
+const isSameList = (some: readonly OnTop[], others: readonly OnTop[]) =>
+  some.length === others.length && some.every(({ op, at }, i) => op === others[i]?.op && at === others[i].at)
 
 const isCurrent = ({ finished_at }: IssueRow, now: number) => finished_at === null || finished_at >= now - LINGERS
 

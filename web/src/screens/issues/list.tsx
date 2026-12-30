@@ -23,6 +23,7 @@ interface ListProps extends RowsProps {
     another group stays the same element then, and keeps the focus. */
 export function IssueList({ label, ...props }: ListProps) {
   const { groups, chosen, known, today, snoozing, estimates } = props
+  const waiting = props.show.includes('in_status')
   const { around, list } = useRows(props)
   const lines = useMemo(
     () => groups.flatMap((group): (Group | IssueRow)[] => (groups.length === 1 && group.of.by === 'nothing' ? group.rows : [group, ...group.rows])),
@@ -33,15 +34,16 @@ export function IssueList({ label, ...props }: ListProps) {
       <div className="issue-list-around" {...around}>
         <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 40 }} shouldObserveItemSize>
           <GridList aria-label={label} className="issue-list" data-place="issues"
-            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates]} {...list}>
+            data-choosing={chosen.size > 0 || undefined} items={lines} dependencies={[known, today, snoozing, estimates, waiting]} {...list}>
             {(line) =>
               'of' in line ? (
                 <GridListItem id={line.id} isDisabled textValue={[headSaid(line, known), ...(estimates ? [sumSaid(line, estimates.of)] : [])].filter((part) => part !== '').join(', ')} className="issue-group">
                   <GroupHead group={line} known={known} />
                   {estimates && <GroupSum group={line} of={estimates.of} />}
+                  {waiting && line === groups[0] && <span className="issue-waited-head">In this status for</span>}
                 </GridListItem>
               ) : (
-                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id)) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
+                <GridListItem id={line.id} textValue={rowSaid(line, known, today, snoozing?.of.get(line.id), waiting) + sizeSaid(estimates?.of.get(line.id), estimates?.as)} className="issue-row" data-issue={line.id}>
                   {({ isSelected }) => <RowInside row={line} isChosen={isSelected} />}
                 </GridListItem>
               )

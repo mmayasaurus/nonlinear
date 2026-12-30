@@ -33,7 +33,7 @@ fn issue(with: Value) -> Value {
         "who_checks": { "who": "other_kind", "from": "team", "set_for": "the team TST" },
         "waiting": false, "branch_name": "tst-1-a-title", "links": [], "pulls": [], "created_by": "owner",
         "described_by": null,
-        "created_at": NOW - DAY, "updated_at": NOW, "finished_at": null,
+        "created_at": NOW - DAY, "updated_at": NOW, "status_since": NOW - DAY, "finished_at": null,
     });
     issue["status_outside"] = json!(false);
     issue["project_outside"] = json!(false);
