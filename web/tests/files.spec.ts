@@ -155,9 +155,9 @@ test('while Nonlinear doesn’t answer nothing can be attached, and it says why'
   await expect(page.locator('.drop-over')).toHaveCount(0)
   // What is attached stands here in the same moment.
   await expect(page.locator('.files-going')).toHaveCount(0)
-  await expect(said(page).getByText('Nothing was attached')).toHaveCount(1)
+  await expect(said(page).getByText('The file wasn’t added')).toHaveCount(1)
   await paste(page, ['image.png'])
-  await expect(said(page).getByText('Nothing was attached')).toHaveCount(2)
+  await expect(said(page).getByText('The file wasn’t added')).toHaveCount(2)
   await button(page, 'Attach').hover()
   await expect(page.getByRole('tooltip')).toHaveText(AWAY)
   let choosers = 0
@@ -325,7 +325,7 @@ test('a text has the number of each line, and only its words are copied', async 
   })))
   expect(parts.flatMap(({ numbers }) => numbers)).toEqual(Array.from({ length: 401 }, (_, i) => i + 1))
   for (const { numbers, lines } of parts) expect(lines).toHaveLength(numbers.length)
-  expect(parts[8]?.lines).toEqual(['agent-b,200,TST-14,refused,agent-a,3'])
+  expect(parts.at(-1)?.lines.at(-1)).toBe('agent-b,200,TST-14,refused,agent-a,3')
   const copied = await page.locator('.text-view code').evaluate((code) => {
     getSelection()?.selectAllChildren(code)
     return getSelection()?.toString().split('\n').slice(0, 2)

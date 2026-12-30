@@ -3,7 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
-import { AllOff } from '../../parts/off.tsx'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
 import { freeLine, newLineOf, sentFrom, type Place, type Writing } from './props.ts'
 
 /** What a note says. */
@@ -70,9 +70,11 @@ export function SavingNote({ place, writing, isWriting = false, isElsewhere = fa
           {isMine && !isWriting && (
             <Acts at={note}>
               {onGoOn && (
-                <Button look="text" onPress={onGoOn}>
-                  Go on writing
-                </Button>
+                <StillWrites>
+                  <Button look="text" onPress={onGoOn}>
+                    Go on writing
+                  </Button>
+                </StillWrites>
               )}
               {onSave && off === undefined && (
                 <Button look="text" onPress={onSave}>

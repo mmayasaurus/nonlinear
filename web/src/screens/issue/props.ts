@@ -13,6 +13,7 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
+import type { FilesProps } from '../files/files.tsx'
 import type { PairView } from '../rooms/made-of.ts'
 import type { IssueYours } from '../yours/of-issue.ts'
 
@@ -164,9 +165,10 @@ export interface To {
   file: (id: number, version: number | null) => string
   /** `null`: it has no project. */
   project: string | null
-  history: string
+  /** `null` for this one and the next: that page isn't there yet. */
+  history: string | null
   /** Where labels are made. */
-  labels: string
+  labels: string | null
 }
 
 /** What somebody does with the lines of "Done means". */
@@ -188,24 +190,19 @@ export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'rel
 
 export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
 
-/** Two people changed the same text. */
-export interface TwoTexts {
-  place: 'title' | 'description'
-  there: string
-  by: string
-  at: number
-  mine: string
-}
-
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
+  /** From `useSameIssue`: it stays the same if the issue gets another ID. Without it the ID counts. */
+  name?: string
   /** As in its `IssueRow`. */
   flags: readonly Flag[]
   /** What `history` gives: the newest first. */
   history: readonly HistoryLine[]
   /** There is more history than what is here. */
   isMoreHistory?: boolean
+  /** Shows older ones too. Without it only the page with the whole history has them. */
+  onOlder?: (() => void) | undefined
   choices: Choices
   crew: readonly CrewNow[]
   /** The name of the owner, for the letter in their portrait. */
@@ -218,7 +215,6 @@ export interface IssuePageProps {
   off?: string | undefined
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
-  two?: TwoTexts | null
   /** Snoozing, reactions and fields of the owner's own. What isn't given isn't there. */
   yours?: IssueYours | undefined
   /** The talks of two agents that are about this issue. Only the owner reads them here. */
@@ -248,17 +244,18 @@ export interface IssuePageProps {
   /** `to`: the name of somebody of the crew. `from`: who had it when the owner said so, or
       `null` if nobody did. If that isn't so any more, the server has to refuse. */
   onGive: (to: string, from: string | null) => void
-  onAttach: (files: File[]) => void
-  onAddSubIssue: () => void
+  /** Files on their way to it, and what can be done about them. */
+  uploads: Pick<FilesProps, 'going' | 'onAttach' | 'onStop' | 'onStopAll' | 'onAgain' | 'onTakeAway'>
+  /** Without it there is no place to write one. */
+  onAddSubIssue?: (() => void) | undefined
   onSearch: (typed: string) => void
   onTie: (kind: TieKind, other: string) => void
   onUntie: (link: Link) => void
-  onMoveTeam: () => void
+  /** Without it there is no other team. */
+  onMoveTeam?: (() => void) | undefined
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void
-  /** `null`: closed without an answer. Both texts are still there then. */
-  onTwo?: (stays: 'theirs' | 'mine' | 'both' | null) => void
 }
 
 /** The places of an issue page for estimates, votes, steps and cycles. */

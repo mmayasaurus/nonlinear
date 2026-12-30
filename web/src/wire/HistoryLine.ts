@@ -48,6 +48,10 @@ undone: boolean,
  */
 undone_by: string | null, 
 /**
+ * It is itself an undo: the `step` that it takes back. Left out of every other line.
+ */
+undoes?: number | null, 
+/**
  * Some of what is in `before` or `after` may be from somebody outside.
  */
 outside: boolean, 

@@ -62,7 +62,7 @@ pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, Rep
 pub use quote::{
     OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
 };
-pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, Spent};
+pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
     ProjectView, Rows, RowsPage, StatusView, TeamView,
@@ -86,9 +86,10 @@ pub use trash::{
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
-    AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts, HowLong, IssueTokens,
-    KnownLimits, Lasted, Limit, LimitView, ModelTokens, OtherTokens, ProgramTokens, ProjectStats,
-    StuckTimes, TokenDay, Tokens, Took, WorkDay, WorkStats,
+    AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Behind, Checks, Counts,
+    FilesRead, HowLong, IssueTokens, KnownLimits, Lasted, Limit, LimitView, ModelTokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, ProjectStats, SessionFolder, StuckTimes, TokenDay,
+    Tokens, Took, WorkDay, WorkStats,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,

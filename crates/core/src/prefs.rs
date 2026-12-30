@@ -213,6 +213,57 @@ impl Store {
     }
 }
 
+/// The files that drafts name, by their hashes. A new issue that isn't filed yet has its files
+/// only there. Everybody who asks which files a database needs gets these through
+/// `files::files_in_use` or `backup_needs.rs`.
+///
+/// Whatever looks like the hash of a file counts, wherever it stands in a draft: only the
+/// window knows the form of one. But then it can be anything, such as a checksum that somebody
+/// has pasted. `true`: it surely is a file, because the window wrote it as one that was put on a
+/// new issue (`picksOf` in `web/src/screens/new/kept.ts`). Only of such a one can anybody say
+/// that it is missing.
+///
+/// `prefs`: the table, or how it is to be read.
+pub(crate) fn files_in_drafts(
+    conn: &Connection,
+    prefs: &str,
+) -> rusqlite::Result<BTreeMap<String, bool>> {
+    let mut files = BTreeMap::new();
+    let sql = format!("SELECT key, value FROM {prefs} WHERE {DRAFTS}");
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        // One that can't be read as a text is still no reason to have no backup.
+        let text =
+            |at| Ok::<_, rusqlite::Error>(String::from_utf8_lossy(row.get_ref(at)?.as_bytes()?));
+        let (key, stored) = (text(0)?, text(1)?);
+        for word in stored.split(|c: char| !c.is_ascii_hexdigit()) {
+            if word.len() == 64 {
+                files.entry(word.to_ascii_lowercase()).or_default();
+            }
+        }
+        if key.ends_with(PICKS) {
+            let draft = stored_draft(stored.into_owned());
+            let (_, picks) = as_draft(&draft).unwrap_or_default();
+            for sha in picks.lines().filter_map(file_in) {
+                files
+                    .entry(sha.to_owned())
+                    .and_modify(|is_file| *is_file = true);
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// How the name of the draft ends that has what was picked for a new issue.
+const PICKS: &str = ".picks";
+
+/// The hash in a line such as `file 0a1b… notes.txt`.
+fn file_in(line: &str) -> Option<&str> {
+    let (sha, _name) = line.trim().strip_prefix("file ")?.split_once(' ')?;
+    Some(sha)
+}
+
 /// What is kept under a name. Nonlinear only writes JSON there: what isn't is as good as
 /// nothing, and `unread` names it.
 fn pref(conn: &Connection, key: &str) -> Result<Option<Value>, CoreError> {
@@ -275,7 +326,9 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         return Ok(Unknown);
     };
     // No item in the trash can own these, whatever the stored value looks like.
-    if about == "welcome" || (about == "owner" && without_copy_number(field) == "name") {
+    if ["welcome", "add-team"].contains(&about)
+        || (about == "owner" && without_copy_number(field) == "name")
+    {
         return Ok(Absent);
     }
     if about == "chat" {
@@ -513,6 +566,9 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-one-4.comment names",
                 "draft.room-one-4.become m41",
                 "draft.room-pair-4-5.comment",
+                "draft.add-team.name",
+                "draft.add-team.name-2",
+                "draft.add-team.prefix",
                 "draft.page-100.name",
                 "draft.page-100.text",
                 "draft.page-100.how",
@@ -526,6 +582,10 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.d1",
                 "draft.new.7",
                 "draft.new.title",
+                "draft.new-1c3d.title",
+                "draft.new-1c3d.description",
+                "draft.new-1c3d.done_means",
+                "draft.new-1c3d.picks",
                 "draft.new.one",
                 "draft.new.two",
                 "draft.new.three",
@@ -614,6 +674,9 @@ fn independent(name: &str, from: &str) -> bool {
     matches!(about, "new" | "crew" | "made-up")
         || (about.starts_with("crew-")
             && matches!(field, "name" | "strengths" | "account" | "family"))
+        // screens/new/kept.ts keeps a new issue in parts, under a name of its own.
+        || (about.starts_with("new-")
+            && matches!(field, "title" | "description" | "done_means" | "picks"))
         || (from.is_empty() && !about.is_empty() && field.split('.').next() == Some(about))
 }
 

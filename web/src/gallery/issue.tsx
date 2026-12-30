@@ -5,7 +5,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
-import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving } from '../screens/issue/props.ts'
 import { HowFar } from '../screens/rooms/talk.tsx'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
@@ -22,8 +22,8 @@ import './issue.css'
 // The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`,
 // or `of=stuck` where `show` says something else. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
-// `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
-// changed the description. `crew=0`: there is no crew yet. `talk=1`: two agents talk about it.
+// `saving`, `only_here` or `refused`. `off=1`: the server is away. `crew=0`: there is no crew yet.
+// `talk=1`: two agents talk about it.
 //
 // What happens meanwhile, an agent that changes the issue or a server that goes away, comes
 // through `window.madeUp`, which is there for the tests.
@@ -66,8 +66,6 @@ export interface MadeUp {
   off: (why: string | null) => void
   /** Another one of the made-up issues shows, or with `null` nothing at all. */
   show: (sample: string | null) => void
-  /** Two people changed the same text. */
-  two: (two: TwoTexts | null) => void
   /** Another theme, light or dark. */
   look: (theme: string, mode: 'light' | 'dark') => void
   /** The drafts of the issue that shows. */
@@ -122,9 +120,6 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
   const waiting = useRef(new Map<Place, () => void>())
   const sample = show === null ? undefined : samples[show]
   const issue = show === null ? undefined : issues[show]
-  const [two, setTwo] = useState<TwoTexts | null>(
-    from.get('two') === null || !issue ? null : { place: 'description', there: `${issue.description} The database decides.`, by: 'agent-a', at: began - 60_000, mine: `${issue.description} The first one wins.` },
-  )
   const about = issue?.id ?? ''
   const drafts = draftsOf[about] ?? {}
   const setIssue = (by: (now: IssueView) => Partial<IssueView>) => {
@@ -182,7 +177,6 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
           setShow(sample)
         })
       },
-      two: setTwo,
       look: (theme, mode) => {
         wear({ ...look, theme, mode })
       },
@@ -197,6 +191,9 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
 
   const note = (...call: unknown[]) => {
     setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
+  }
+  const noted = (name: string) => (key?: string) => {
+    note(name, key)
   }
   /** Does it, unless the page is to show how it looks when that takes long or fails. The
       draft goes as the rule has it: only if it still says what was sent. */
@@ -248,7 +245,6 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
     crew: from.get('crew') === '0' ? [] : crew,
     owner: 'Owner',
     spent: sample.spent,
-    two,
     to: {
       issue: (id) => `#${id}`,
       file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,
@@ -345,9 +341,16 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
       note('give', to, whose)
       does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false, ends_at: Date.now() + 30 * 60_000 } }))
     },
-    onAttach: (files) => {
-      note('attach', files.map(({ name }) => name))
-      does('files')
+    uploads: {
+      going: [],
+      onAttach: (files) => {
+        note('attach', files.map(({ name }) => name))
+        does('files')
+      },
+      onStop: noted('stop'),
+      onStopAll: noted('stop all'),
+      onAgain: noted('send again'),
+      onTakeAway: noted('take the line away'),
     },
     onAddSubIssue: () => {
       note('add a sub-issue')
@@ -375,10 +378,6 @@ export function OneIssue({ onLook = noLook, around, yours, planning, sample: beg
     },
     onTrash: () => {
       note('trash')
-    },
-    onTwo: (stay) => {
-      note('two', stay)
-      setTwo(null)
     },
   }
   const tools: YoursTools = {

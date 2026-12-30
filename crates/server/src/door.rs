@@ -43,6 +43,7 @@ use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
 use crate::turns::Turns;
+use crate::usage::Counting;
 use crate::watch::Watching;
 use crate::window::Window;
 use crate::{blobs, call, live, pages};
@@ -100,6 +101,9 @@ pub struct Settings {
     /// Where the AI programs and their settings are. Without it, no program is started and no
     /// settings are opened: only the finished app gets the real ones.
     pub places: Option<Places>,
+    /// How often is looked for something new in the session files of the AI programs, as long as
+    /// the owner wants tokens counted.
+    pub counting: Duration,
     /// Without a provider the window can still read its chats.
     pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
     pub chats_at_once: usize,
@@ -127,6 +131,7 @@ impl Default for Settings {
             cloud: cloud_folder(),
             github: Asking::default(),
             places: None,
+            counting: Duration::from_secs(3 * 60),
             talk_with: None,
             chats_at_once: 6,
             keep_chat: Some(Duration::from_secs(600)),
@@ -176,6 +181,8 @@ pub struct App {
     pub(crate) github: GitHub,
     /// What the AI programs said last.
     pub(crate) asked: Asked,
+    /// The looks at the session files of the AI programs.
+    pub(crate) counting: Counting,
     pub(crate) talks: crate::chats::Talks,
     /// Where requests come from, while that is looked up.
     pub(crate) looking_up: LookingUp,
@@ -261,6 +268,7 @@ impl App {
             copies: Copies::default(),
             inside: Inside::default(),
             asked: Asked::default(),
+            counting: Counting::default(),
             talks: crate::chats::Talks::default(),
             looking_up: LookingUp::default(),
         })

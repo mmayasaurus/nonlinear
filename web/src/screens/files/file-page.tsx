@@ -35,6 +35,8 @@ export interface FilePageProps {
   /** A copy, too. */
   onShowInFinder: () => void
   onAddVersion: (file: File) => void
+  /** New versions that are on their way, as `GoingFiles`. */
+  going?: ReactNode
   /** The lines of the menu behind the three dots, as `MenuItem`s. */
   more?: ReactNode
   /** What shows a PDF, once there is something. Gets the whole place. */
@@ -145,10 +147,10 @@ function Note({ icon, children, end }: { icon: IconName; children: ReactNode; en
 }
 
 /** Its versions, what it proves, and what happens to a copy. */
-function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAddVersion, off }: FilePageProps) {
+function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAddVersion, going, off }: FilePageProps) {
   const { versions, name } = file
   return (
-    <aside className="file-beside" aria-label="About this file">
+    <aside className="file-beside" aria-label="About this file" data-place="file-beside">
       <section>
         <h2>{versions.length > 1 ? 'Versions' : 'Version'}</h2>
         <ul>
@@ -167,6 +169,7 @@ function Beside({ issue, file, version, versionHref, proves, owner, faceOf, onAd
         <FileTrigger onSelect={(chosen) => { if (chosen?.[0]) onAddVersion(chosen[0]) }}>
           <Button look="quiet" size="small" icon="plus" off={off}>Add a new version</Button>
         </FileTrigger>
+        {going}
       </section>
       {proves.map(({ version: proved, line, text }) => (
         <section key={`${String(proved)} ${String(line)}`} className="file-proves">

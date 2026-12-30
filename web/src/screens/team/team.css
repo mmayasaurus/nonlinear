@@ -35,4 +35,25 @@
       color: var(--ink);
     }
   }
+
+  /* What becomes of issues that go to another team. */
+  .move-what {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 14px 0 0;
+    padding: 0;
+    line-height: 1.45;
+    list-style: none;
+
+    li {
+      display: flex;
+      gap: 10px;
+    }
+
+    .icon {
+      flex: none;
+      margin-top: 2px;
+    }
+  }
 }
