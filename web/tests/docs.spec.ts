@@ -1,5 +1,5 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, palettes, press, pointAt, twice, until } from './gallery.ts'
+import { enter, expectNoBarriers, heldIn, MOST, openGallery, openStill, press, pointAt, twice, twoPalettes, until } from './gallery.ts'
 import { letters, words } from './texts.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -34,11 +34,10 @@ const states: Record<string, string>[] = [
   { page: '1' }, { page: 'changed', about: '' }, { empty: '' }, { home: '' }, { page: 'both' }, { page: 'out' }, { page: '4' }, { page: 'private' }, { page: '1', versions: '' },
   { page: 'private', due: '' }, { page: 'both', due: '' },
 ]
-for (const { theme, mode } of palettes) {
-  // The usual theme with every state, and the one with the most colors in all the others.
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the pages can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const state of theme === palettes[0]?.theme ? states : states.slice(1, 2)) {
+    for (const state of states) {
       const said = await open(page, { theme, mode, ...state })
       await expectNoBarriers(page)
       expect(said).toEqual([])
@@ -52,7 +51,7 @@ for (const { name, size, ...look } of looks) {
     if (size === 'least') await page.setViewportSize({ width: 960, height: 640 })
     for (const state of [...states, {}]) {
       await openGallery(page, {
-        only: 'docs', mode: look.colorScheme, ...('theme' in look && { theme: look.theme }), ...('font' in look && { font: look.font }), ...state,
+        only: 'docs', mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state,
       })
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
@@ -1067,13 +1066,16 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await meanwhile(page, 'open-goes')
     }, (page) => page.locator('.docs-open')],
   ]
-  for (const [what, look, does, has] of goes) {
-    test(what, async ({ page }) => {
-      await open(page, look)
-      await does(page)
-      await expect(has(page)).toBeFocused()
-    })
-  }
+  test('every button, link and part hands focus on when it goes', async ({ page }) => {
+    test.slow()
+    for (const [what, look, does, has] of goes) {
+      await test.step(what, async () => {
+        await open(page, look)
+        await does(page)
+        await expect(has(page)).toBeFocused()
+      })
+    }
+  })
 })
 
 test('the versions close when their page goes, and the next page shows itself', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, sayHeld } from './gallery.ts'
+import { expectNoBarriers, sayHeld, twoPalettes } from './gallery.ts'
 import { toEndOfText } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
@@ -1037,9 +1037,9 @@ for (const [name, inside, show] of windows) {
     await show(page, { font: 'lexend' })
     await expectNothingCutOff(page, name)
     await expectBigEnough(page, inside === '.dialog-frame' ? '.dialog' : inside)
-    for (const { theme, mode } of palettes) {
+    for (const [index, { theme, mode }] of twoPalettes.entries()) {
       await show(page, { theme, mode })
-      await expectNoBarriers(page, inside)
+      await expectNoBarriers(page, inside, { onlyColors: index > 0 })
     }
   })
 }

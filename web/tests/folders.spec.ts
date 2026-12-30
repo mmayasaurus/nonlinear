@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { enter, expectNoBarriers, MOST, openGallery, openStill, palettes, until } from './gallery.ts'
+import { enter, expectNoBarriers, MOST, openGallery, openStill, twoPalettes, until } from './gallery.ts'
 import { toEndOfLine } from './keys.ts'
 import { expectBigEnough, expectNothingCutOff, looks } from './well-made.ts'
 
@@ -31,10 +31,10 @@ const states: Record<string, string>[] = [
   { add: '' }, { open: 'Work' }, { open: KEYS }, { open: IDEAS }, { open: CODE }, { changes: '' }, { open: COSTS }, { open: IDEAS, out: '' }, { away: '' },
   { open: 'Recipes', fails: '' }, { open: KEYS, agents: '' },
 ]
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the folders can be read, and have nothing to complain about`, async ({ page }) => {
     test.slow()
-    for (const state of theme === palettes[0]?.theme ? states : [{ open: COSTS }, { add: '' }]) {
+    for (const state of states) {
       const said = await open(page, { theme, mode, ...state })
       await expect(where(page)).toBeVisible()
       await expectNoBarriers(page)
@@ -48,7 +48,7 @@ for (const { name, size, ...look } of looks) {
     test.slow()
     if (size === 'least') await page.setViewportSize({ width: 960, height: 640 })
     for (const state of [...states, {}]) {
-      await open(page, { mode: look.colorScheme, ...('theme' in look && { theme: look.theme }), ...('font' in look && { font: look.font }), ...state })
+      await open(page, { mode: look.colorScheme, theme: look.theme, ...('font' in look && { font: look.font }), ...state })
       await expect(where(page)).toBeVisible()
       await expectNothingCutOff(page, `${name}, ${JSON.stringify(state)}`)
       expect(await expectBigEnough(page)).toBeGreaterThan(4)
@@ -1618,13 +1618,16 @@ test.describe('the focus is somewhere when what had it goes', () => {
       await meanwhile(page, 'disk-back')
     }, pane],
   ]
-  for (const [what, look, does, has] of goes) {
-    test(what, async ({ page }) => {
-      await open(page, look)
-      await does(page)
-      await expect(has(page)).toBeFocused()
-    })
-  }
+  test('every button, line and part hands focus on when it goes', async ({ page }) => {
+    test.slow()
+    for (const [what, look, does, has] of goes) {
+      await test.step(what, async () => {
+        await open(page, look)
+        await does(page)
+        await expect(has(page)).toBeFocused()
+      })
+    }
+  })
 
   test('a line that opens something in the smallest window, where the list goes then', async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })

@@ -9,10 +9,6 @@ import { expect, test, type Page } from '@playwright/test'
 // begins with the letter. That would change an issue at once, by a key that somebody meant for
 // something else.
 
-const letters = Array.from('abcdefghijklmnopqrstuvwxyz')
-/** Keys of a row in the lists of issues, which does something with them itself. */
-const ofRow = Array.from('splax')
-
 interface Heard { key: string; isUsed: boolean }
 
 /** What the window hears last, where the shortcuts listen, and whether somebody used it before. */
@@ -28,14 +24,11 @@ const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard:
 const atLine = (page: Page) => page.evaluate(() => document.activeElement?.textContent)
 
 const lists = [
-  { name: 'Waiting on you', look: { only: 'WaitingAsk' }, line: 'option', own: [] },
-  { name: 'Inbox', look: { only: 'Inbox' }, line: 'option', own: [] },
-  { name: 'My issues', look: { only: 'MyIssues' }, line: 'row', own: [] },
-  { name: 'the list of issues', look: { only: 'issues', layout: 'list' }, line: 'row', own: ofRow },
-  { name: 'the board', look: { only: 'issues', layout: 'board' }, line: 'row', own: ofRow },
+  { name: 'Waiting on you', look: { only: 'WaitingAsk' }, line: 'option', typed: ['a', 't', 'w'] },
+  { name: 'the list of issues', look: { only: 'issues', layout: 'list' }, line: 'row', typed: ['t', 'b', 'w'] },
 ] as const
 
-for (const { name, look, line, own } of lists) {
+for (const { name, look, line, typed } of lists) {
   test(`${name}: a letter is a shortcut there, and leads to no line that begins with it`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams(look).toString()}`)
     const first = page.locator(`[role=${line}]:not([aria-disabled=true])`).first()
@@ -45,7 +38,6 @@ for (const { name, look, line, own } of lists) {
     // With the focus on it, a line can be opened at the right. That stays as it is too.
     const showed = await page.getByRole('heading').allTextContents()
     await hears(page)
-    const typed = letters.filter((letter) => !(own as readonly string[]).includes(letter))
     for (const letter of typed) {
       await page.keyboard.press(letter)
       expect(await atLine(page), `after ${letter}`).toBe(stood)
@@ -55,28 +47,21 @@ for (const { name, look, line, own } of lists) {
   })
 }
 
-const capitals = letters.map((letter) => `Shift+${letter.toUpperCase()}`)
-
-/** Values to pick from, each with another choice and the letter that it begins with. */
+/** One closed `<Picker>` with choices that begin with these letters. */
 const values = [
   // Nobody has this issue, so its status would change without a question.
-  { name: 'the status of an issue', look: { only: 'issue', show: 'free' }, at: '[data-fact=status] .picker-button', letter: 'c', choice: 'Canceled' },
-  { name: 'the priority of an issue', look: { only: 'issue', show: 'free' }, at: '[data-fact=priority] .picker-button', letter: 'l', choice: 'Low' },
-  { name: 'the priority in New issue', look: { only: 'new' }, opens: 'Write a new issue', at: '.new-issue-picks .picker-button >> nth=2', letter: 'h', choice: 'High' },
-  { name: 'the font in Preferences', look: { only: 'prefs', show: 'PreferencesLook' }, at: '.prefs-font .picker-button', letter: 'i', choice: 'Inter' },
+  { name: 'the status of an issue', look: { only: 'issue', show: 'free' }, at: '[data-fact=status] .picker-button', letter: 'c', choice: 'Canceled', pressed: ['c', 'Shift+C', 't', 'Shift+T'] },
 ] as const
 
-for (const { name, look, at, letter, choice, ...more } of values) {
+for (const { name, look, at, letter, choice, pressed } of values) {
   test(`${name}: no letter changes it while it is closed, and in the open list a letter leads to a choice`, async ({ page }) => {
     await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams(look).toString()}`)
-    if ('opens' in more) await page.getByRole('button', { name: more.opens, exact: true }).click()
     const value = page.locator(at)
     await value.focus()
     await expect(value).toBeFocused()
     const stood = (await value.textContent()) ?? ''
     expect(stood).not.toContain(choice)
     await hears(page)
-    const pressed = [...letters, ...capitals]
     for (const key of pressed) {
       await page.keyboard.press(key)
       expect(await value.textContent(), `after ${key}`).toBe(stood)

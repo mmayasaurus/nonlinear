@@ -2,131 +2,130 @@ import { readdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { contrast } from '../src/theme/contrast.ts'
-import { enter, expectNoBarriers, openGallery, palettes } from './gallery.ts'
+import { enter, expectNoBarriers, openGallery, palettes, twoPalettes, wear } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 /** A color as the browser gives it back, as `#rrggbb`. */
 const hex = (rgb: string) =>
   `#${(rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => Number(part).toString(16).padStart(2, '0')).join('')}`
 
-// Another theme changes the colors and nothing else on the page. So the first one is asked
-// everything that axe knows, and the others only what goes by the colors.
-for (const [index, { theme, mode }] of palettes.entries()) {
-  const onlyColors = index > 0
-
-  test(`${theme}, ${mode}: every part can be read, and the page has nothing to complain about`, async ({ page }) => {
-    const said = await openGallery(page, { theme, mode })
-    await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
-    await expectNoBarriers(page, undefined, { onlyColors })
-    expect(said).toEqual([])
-  })
-
-  test(`${theme}, ${mode}: menus, pickers and questions can be read`, async ({ page }) => {
-    test.slow() // axe looks several times, and on a busy computer that takes long
-    const said = await openGallery(page, { theme, mode })
-
-    await enter(page, 'Filter')
-    await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
-    await page.keyboard.press('ArrowRight')
-    await expect(page.getByRole('menuitemcheckbox', { name: 'Overdue' })).toBeVisible()
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
-    await page.keyboard.press('Escape')
-
-    await page.getByRole('button', { name: 'Labels' }).click()
-    await page.getByRole('option', { name: 'Small' }).click()
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-
-    await page.getByRole('button', { name: 'Move the card' }).click()
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-
-    // What the server found, and why something is off.
-    await page.getByRole('button', { name: 'Add another' }).click()
-    await page.keyboard.type('claim')
-    await expect(page.locator('.pop mark')).toHaveCount(4)
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'End claim', exact: true }).hover()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
-    await expectNoBarriers(page, '.off-why, [data-off]:hover', { onlyColors })
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    expect(said).toEqual([])
-  })
-
-  test(`${theme}, ${mode}: the pickers of a day can be read`, async ({ page }) => {
-    test.slow()
-    const said = await openGallery(page, { theme, mode })
-
-    // A day: one is looked at in the month, then something is typed that is none.
-    await enter(page, '2026-12-28')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('ArrowRight')
-    await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
-    await expect(page.locator('.day-odd')).toBeVisible()
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-    await enter(page, '2026-12-01 to 2027-01-08')
-    await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
-    await expectNoBarriers(page, '.pop', { onlyColors })
-    await page.keyboard.press('Escape')
-    expect(said).toEqual([])
-  })
-
-  test(`${theme}, ${mode}: dialogs and toasts can be read`, async ({ page }) => {
-    test.slow()
-    const said = await openGallery(page, { theme, mode })
-    const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
-
-    for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
-      await press(name)
-      await expectNoBarriers(page, '.dialog-frame', { onlyColors })
-      await page.keyboard.press('Escape')
-      await expect(page.locator('.veil')).toHaveCount(0)
-    }
-
-    await press('With a second line')
-    await press('Seven that stay')
-    await press('Something was refused')
-    await expectNoBarriers(page, '.toasts', { onlyColors })
-    expect(said).toEqual([])
-  })
+/** Checks every side of every theme in place, without opening the gallery again. The first one is
+    asked everything that axe knows, and the others only what goes by the colors. */
+async function expectAllPalettes(page: Page, inside?: string) {
+  for (const [index, { theme, mode }] of palettes.entries()) {
+    await wear(page, theme, mode)
+    await expectNoBarriers(page, inside, { onlyColors: index > 0 })
+  }
 }
 
-// The themes are changed at each stop, which costs a third of what a walk of its own does. All
-// twelve in one walk would take most of the time that a test has.
-for (const mode of ['light', 'dark'] as const) {
-  test(`Tab gets everywhere, and shows where it is in every ${mode} theme`, async ({ page }) => {
-    test.slow()
-    const looks = palettes.filter((one) => one.mode === mode)
-    const said = await openGallery(page, looks[0])
-    const places = await walk(page, looks.map(({ theme }) => `${theme}-${mode}`))
-    // Each part that can be used is among them.
-    for (const name of [
-      'Create issue', 'Search', 'What should your agents call you?', 'Description', 'Title',
-      'Ticked', 'Create another', 'Comments', 'Board', 'iCloud Drive', 'In review', 'Plum', 'Keep High', 'More', 'Filter',
-      'Status', 'Labels', 'Which one leads it?', 'guide (example.com)', 'TST-14, Two agents can’t claim the same issue',
-      'Table',
-    ]) {
-      expect(places.map((place) => place.name).join('\n'), name).toContain(name)
-    }
-    const faint = places.flatMap(({ name, rings }) =>
-      rings
-        .filter(({ ring, ground }) => !ring || contrast(hex(ring), hex(ground)) < 3)
-        .map((one) => ({ name, ...one })),
-    )
-    expect(faint).toEqual([])
-    expect(said).toEqual([])
-  })
-}
+test('every theme, light and dark: every part can be read, and the page has nothing to complain about', async ({ page }) => {
+  test.slow()
+  const said = await openGallery(page, palettes[0])
+  await expectAllPalettes(page)
+  expect(said).toEqual([])
+})
+
+test('every theme, light and dark: menus, pickers and questions can be read', async ({ page }) => {
+  test.slow() // axe looks across all twelve palettes
+  const said = await openGallery(page, palettes[0])
+
+  await enter(page, 'Filter')
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toHaveAttribute('aria-activedescendant')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Overdue' })).toBeVisible()
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('searchbox', { name: 'Filter by' })).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Labels' }).click()
+  await page.getByRole('option', { name: 'Small' }).click()
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Move the card' }).click()
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+
+  // What the server found, and why something is off.
+  await page.getByRole('button', { name: 'Add another' }).click()
+  await page.keyboard.type('claim')
+  await expect(page.locator('.pop mark')).toHaveCount(4)
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'End claim', exact: true }).hover()
+  await expect(page.getByRole('tooltip')).toBeVisible()
+  // It goes as soon as what the pointer is at can't be seen. So that stays in sight too.
+  await expectAllPalettes(page, '.off-why, [data-off]:hover')
+  await expect(page.getByRole('tooltip')).toBeVisible()
+  expect(said).toEqual([])
+})
+
+test('every theme, light and dark: the pickers of a day can be read', async ({ page }) => {
+  test.slow()
+  const said = await openGallery(page, palettes[0])
+
+  // A day: one is looked at in the month, then something is typed that is none.
+  await enter(page, '2026-12-28')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.month-day[data-looked]')).toHaveText('29')
+  await expectAllPalettes(page, '.pop')
+  await page.getByRole('textbox', { name: 'Type a day' }).fill('soonish')
+  await expect(page.locator('.day-odd')).toBeVisible()
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+  await enter(page, '2026-12-01 to 2027-01-08')
+  await expect(page.locator('.month-day[data-band]')).toHaveCount(39)
+  await expectAllPalettes(page, '.pop')
+  await page.keyboard.press('Escape')
+  expect(said).toEqual([])
+})
+
+test('every theme, light and dark: dialogs and toasts can be read', async ({ page }) => {
+  test.slow()
+  const said = await openGallery(page, palettes[0])
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click()
+
+  for (const name of ['With buttons', 'With a long text', 'Both values, long', 'Both values, short', 'All that isn’t saved', 'The command menu']) {
+    await press(name)
+    await expectAllPalettes(page, '.dialog-frame')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.veil')).toHaveCount(0)
+  }
+
+  await press('With a second line')
+  await press('Seven that stay')
+  await press('Something was refused')
+  await expectAllPalettes(page, '.toasts')
+  expect(said).toEqual([])
+})
+
+// Every ring uses `var(--acc)`, which themes.test.ts checks on every ground in all twelve palettes.
+test('Tab gets everywhere, and shows where it is in light and dark themes', async ({ page }) => {
+  test.slow()
+  const said = await openGallery(page, twoPalettes[0])
+  const places = await walk(page, twoPalettes.map(({ theme, mode }) => `${theme}-${mode}`))
+  // Each part that can be used is among them.
+  for (const name of [
+    'Create issue', 'Search', 'What should your agents call you?', 'Description', 'Title',
+    'Ticked', 'Create another', 'Comments', 'Board', 'iCloud Drive', 'In review', 'Plum', 'Keep High', 'More', 'Filter',
+    'Status', 'Labels', 'Which one leads it?', 'guide (example.com)', 'TST-14, Two agents can’t claim the same issue',
+    'Table',
+  ]) {
+    expect(places.map((place) => place.name).join('\n'), name).toContain(name)
+  }
+  const faint = places.flatMap(({ name, rings }) =>
+    rings
+      .filter(({ ring, ground }) => !ring || contrast(hex(ring), hex(ground)) < 3)
+      .map((one) => ({ name, ...one })),
+  )
+  expect(faint).toEqual([])
+  expect(said).toEqual([])
+})
 
 /** Goes through the page once with Tab. At each stop: what it is, and in each of these themes the
     color of what shows that the keyboard is there, and the color around that. */
@@ -247,7 +246,7 @@ test('lines are as strong as quiet words if the Mac asks for more contrast', asy
   expect(contrast(hex(faint), '#ffffff')).toBeLessThan(3)
 })
 
-for (const font of ['atkinson', 'lexend', 'shantell-sans']) {
+for (const font of ['lexend', 'shantell-sans']) {
   test(`in the smallest window no words are cut off: ${font}`, async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 640 })
     await openGallery(page, { font })

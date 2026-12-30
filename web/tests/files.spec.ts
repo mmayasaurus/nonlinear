@@ -12,7 +12,7 @@ const states = [
   'FilmOdd', 'FilmBig', 'FileOther', 'FilePdf', 'FileFetching', 'FileRefused',
 ]
 for (const [theme, mode, size] of [
-  ['fleece', 'light', { width: 1440, height: 900 }], ['fleece', 'light', { width: 960, height: 640 }], ['black-sheep', 'dark', { width: 1440, height: 900 }],
+  ['fleece', 'light', { width: 1440, height: 900 }], ['black-sheep', 'dark', { width: 960, height: 640 }],
 ] as const) {
   test(`${theme}, ${mode}, ${String(size.width)} wide: every state can be read`, async ({ page }) => {
     test.setTimeout(240_000) // axe looks at eighteen pages

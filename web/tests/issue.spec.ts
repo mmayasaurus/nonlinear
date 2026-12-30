@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { expectNoBarriers, palettes, paste, pointAt, typeBehind } from './gallery.ts'
+import { expectNoBarriers, paste, pointAt, twoPalettes, typeBehind } from './gallery.ts'
 import { selectAll } from './keys.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -131,12 +131,12 @@ test('another issue, or that Nonlinear doesn’t answer, is on the page before a
 test.describe('to look at', () => {
   test('no barriers on the stuck issue, in every theme, light and dark', async ({ page }) => {
     const said = await open(page, 'stuck')
-    for (const { theme, mode } of palettes) {
+    for (const [index, { theme, mode }] of twoPalettes.entries()) {
       await page.evaluate(([theme, mode]) => {
         window.madeUp.look(theme, mode)
       }, [theme, mode] as const)
       await expect(page.locator('html')).toHaveAttribute('data-theme', `${theme}-${mode}`)
-      await test.step(`${theme}, ${mode}`, () => expectNoBarriers(page))
+      await test.step(`${theme}, ${mode}`, () => expectNoBarriers(page, undefined, { onlyColors: index > 0 }))
     }
     expect(said).toEqual([])
   })

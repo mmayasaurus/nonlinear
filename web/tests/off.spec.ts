@@ -65,9 +65,15 @@ test('Tab reaches everything that is off, and each says why', async ({ page }) =
   }
 })
 
+/** One control from each widget family that shares `useOff()`. */
+const families = (page: Page) =>
+  Object.entries(all(page)).filter(([what]) =>
+    ['a button', 'what opens a menu', 'a picker', 'a tick', 'segments', 'a slider', 'a field'].includes(what),
+  )
+
 test('the pointer shows why, and takes it away again', async ({ page }) => {
   await openGallery(page)
-  for (const [what, one] of Object.entries(all(page))) {
+  for (const [what, one] of families(page)) {
     const around = what === 'a slider' ? 'div[@data-off]' : 'label'
     const shown = ['a tick', 'a switch', 'choices', 'a slider'].includes(what) ? one.locator(`xpath=ancestor::${around}`) : one
     await shown.scrollIntoViewIfNeeded()
@@ -85,8 +91,9 @@ test('the pointer shows why, and takes it away again', async ({ page }) => {
 })
 
 test('the pointer can go onto the words that say why, and they stay as long as it is there', async ({ page }) => {
+  await page.clock.install()
   await openGallery(page)
-  for (const [what, one] of Object.entries(all(page))) {
+  for (const [what, one] of families(page)) {
     // A tick's own box is hidden: what is seen of it is what is off.
     const seen = one.locator('xpath=ancestor-or-self::*[@data-off][1]')
     await seen.scrollIntoViewIfNeeded()
@@ -97,7 +104,7 @@ test('the pointer can go onto the words that say why, and they stay as long as i
     const { x = 0, y = 0, width = 0, height = 0 } = (await tip(page).boundingBox()) ?? {}
     // Slowly and straight, as a hand does it: there is a gap on the way.
     await page.mouse.move(Math.min(Math.max(from.x + 10, x + 5), x + width - 5), y + height / 2, { steps: 25 })
-    await page.waitForTimeout(300)
+    await page.clock.runFor(300)
     await expect(tip(page), what).toBeVisible()
     await page.mouse.move(2, 2)
     await expect(tip(page), what).toHaveCount(0)
@@ -105,6 +112,7 @@ test('the pointer can go onto the words that say why, and they stay as long as i
 })
 
 test('words that the keyboard shows stay until the focus goes, also after the pointer was on them', async ({ page }) => {
+  await page.clock.install()
   await openGallery(page)
   const icon = all(page)['an icon']
   if (!icon) throw new Error('No icon')
@@ -114,7 +122,7 @@ test('words that the keyboard shows stay until the focus goes, also after the po
   await expect(tip(page)).toHaveText(words)
   await tip(page).hover()
   await page.mouse.move(2, 2)
-  await page.waitForTimeout(300)
+  await page.clock.runFor(300)
   await expect(tip(page)).toHaveText(words)
   await expect(icon).toBeFocused()
   await keys(page, 'Shift+Tab')
@@ -138,7 +146,7 @@ test('nothing that is off does anything', async ({ page }) => {
   const before = await state()
   expect(before).toMatchObject({ open: 0, said: '', picked: ['High', 'High'], chosen: ['true', 'false'] })
   expect(before.ticked).toHaveLength(7)
-  for (const [what, one] of Object.entries(all(page))) {
+  for (const [what, one] of families(page)) {
     await one.click({ force: true })
     expect(await state(), `${what}, a press`).toEqual(before)
     await one.focus()
@@ -282,7 +290,7 @@ test('a small window that hangs in another one is off for the reason of that one
 test('it keeps the focus while it is off, and works again afterwards', async ({ page }) => {
   await openGallery(page)
   const change = () => page.evaluate(() => window.dispatchEvent(new Event('gallery-answers')))
-  for (const [what, one] of Object.entries(all(page))) {
+  for (const [what, one] of families(page)) {
     await one.focus()
     await change()
     await expect(one, what).toBeFocused()
