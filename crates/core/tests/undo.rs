@@ -1123,7 +1123,7 @@ fn taking_back_a_line_names_a_tick_even_without_proof() {
         &id,
         Field::DoneMeans,
         json!([]),
-        json!([{ "text": "It opens." }]),
+        json!([{ "text": "It opens. ".repeat(40) }]),
     )
     .unwrap()[0];
     let line = b.store.view_issue(&id).unwrap().done_means[0].id;
@@ -1135,6 +1135,7 @@ fn taking_back_a_line_names_a_tick_even_without_proof() {
         json!([{ "id": line, "met": {} }]),
     )
     .unwrap();
+    assert!(!b.store.history(Some(&id), None, 1).unwrap()[0].more_text);
     let asked = since(undo(&b, changed)).remove(0);
     let also = asked.also.unwrap_or_default();
     assert!(

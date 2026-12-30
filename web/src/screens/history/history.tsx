@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { OurPortrait, Portrait } from '../../icons/portraits.tsx'
@@ -20,6 +20,7 @@ import { counted } from '../said/said.ts'
 import {
   goesWithOthers, goingBack, hasValues, inDays, inSteps, isAllHere, isLong, isOf, pastInWords, takenBackBy, whichIssues, whoDid, whyNotUndone, type GoesWith, type PastLine, type Whose,
 } from './past.ts'
+import { HistoryTexts, ShowTexts, type Texts } from './texts.tsx'
 import './history.css'
 
 /** Something the history belongs to, and where it is. */
@@ -39,6 +40,7 @@ export interface HistoryProps {
   above: readonly Above[]
   /** The newest first. */
   lines: readonly PastLine[]
+  texts?: Texts
   /** Which data they are from: another number once the owner has gone back to a backup. */
   data?: number
   /** For the history of everything: the issue that stands before each line. Leave it out for
@@ -91,21 +93,15 @@ interface Asking {
 /** The line of the page that has this event. */
 const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
 
-/** The history of an issue, or of everything, with an Undo for what can be taken back. */
-export function History({
-  above, lines, data = 0, issueOf, ownerName, faceOf, statusKind, onUndo, undoing, togetherOf, error = null, whose: given, onWhose, hasMore,
-  onMore, isLoading = false, problem, off,
-}: HistoryProps) {
-  const [picked, setPicked] = useState<Whose>('everyone')
-  const whose = given ?? picked
+/** The comparison in Activity asks the same question as the history of one issue. */
+export function useHistoryUndo({ lines, data = 0, issueOf, togetherOf, onUndo, off }: Pick<HistoryProps, 'lines' | 'data' | 'issueOf' | 'togetherOf' | 'onUndo' | 'off'>) {
   // The line whose undo takes back more than itself, what the question said of it when it was
   // opened, and whether it is asked about now. The line can go out of the page meanwhile, and the
   // question stays as it is until somebody closes it. It stays on the page when it closes too: only
   // so the focus finds its way back.
   const [asking, setAsking] = useState<Asking | null>(null)
-  const shown = lines.filter((line) => isOf(whose, line))
-  const days = useDays(shown)
-  const goesWith = goingBack(lines, issueOf !== undefined)
+  const isEverything = issueOf !== undefined
+  const goesWith = useMemo(() => goingBack(lines, isEverything), [lines, isEverything])
   const asked = asking === null ? undefined : lines.find(({ event }) => event === asking.line.event)
   const titled = asking?.issues?.map(({ id, title }) => ({ id, title: issueOf?.(id)?.title ?? title }))
   // It is asked again only while the question is open. While it closes it still says the same.
@@ -123,6 +119,10 @@ export function History({
       isOpen: true,
     })
   }
+  const undo = (line: PastLine) => {
+    if (goesWithOthers(goesWith(line))) ask(line)
+    else onUndo(line)
+  }
   // Somebody else has taken it back meanwhile, so there is nothing left to say yes to.
   const [over, setOver] = useState<{ text: string; note?: string; wrong?: boolean } | null>(null)
   if (asking?.isOpen && asking.data !== data) {
@@ -139,6 +139,37 @@ export function History({
     restKeys()
     toast(over)
   }, [over])
+  const question = asking && (
+    <UndoAll
+      isOpen={asking.isOpen}
+      line={asking.line}
+      goes={asking.goes}
+      returnTo={() => pastLine(asking.line.event) ?? document.querySelector<HTMLButtonElement>(`[data-history-texts="${String(asking.line.event)}"]`)}
+      issues={issues}
+      isWhole={asking.isWhole}
+      isOfOne={togetherOf === undefined && issueOf === undefined}
+      onClose={close}
+      onUndo={() => {
+        close()
+        onUndo(asking.line)
+      }}
+      off={off}
+    />
+  )
+  return { goesWith, undo, question }
+}
+
+/** The history of an issue, or of everything, with an Undo for what can be taken back. */
+export function History(props: HistoryProps) {
+  const {
+    above, lines, texts, issueOf, ownerName, faceOf, statusKind, undoing, error = null, whose: given, onWhose, hasMore,
+    onMore, isLoading = false, problem, off,
+  } = props
+  const [picked, setPicked] = useState<Whose>('everyone')
+  const whose = given ?? picked
+  const shown = lines.filter((line) => isOf(whose, line))
+  const days = useDays(shown)
+  const { goesWith, undo, question } = useHistoryUndo(props)
   return (
     <div className="past">
       <header className="past-head">
@@ -192,7 +223,8 @@ export function History({
                     ownerName={ownerName}
                     face={faceOf(line.by)}
                     statusKind={statusKind}
-                    onUndo={goesWithOthers(goesWith(line)) ? ask : onUndo}
+                    onShowTexts={texts?.show}
+                    onUndo={undo}
                     isUndoing={undoing.includes(line.event)}
                     off={off}
                   />
@@ -224,22 +256,8 @@ export function History({
           ))}
         </div>
       </Scroller>
-      {asking && (
-        <UndoAll
-          isOpen={asking.isOpen}
-          line={asking.line}
-          goes={asking.goes}
-          issues={issues}
-          isWhole={asking.isWhole}
-          isOfOne={togetherOf === undefined && issueOf === undefined}
-          onClose={close}
-          onUndo={() => {
-            close()
-            onUndo(asking.line)
-          }}
-          off={off}
-        />
-      )}
+      {texts && <HistoryTexts texts={texts} onUndo={undo} isUndoing={!!texts.line && undoing.includes(texts.line.event)} off={off} />}
+      {question}
     </div>
   )
 }
@@ -382,12 +400,13 @@ interface PastProps {
   ownerName: string
   face: string | null
   statusKind: KindOf
+  onShowTexts: Texts['show'] | undefined
   onUndo: (line: PastLine) => void
   isUndoing: boolean
   off: string | undefined
 }
 
-function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerName, face, statusKind, onUndo, isUndoing, off }: PastProps) {
+function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerName, face, statusKind, onShowTexts, onUndo, isUndoing, off }: PastProps) {
   const { by, at, what, before, after, can_undo, undone, undone_by, outside } = line
   const { others, issues, isAll, isCut } = goes
   const words = pastInWords(line)
@@ -398,6 +417,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerNa
   const undo = !goesWithOthers(goes) ? 'Undo' : isAll ? `Undo all ${String(others + 1)}` : withOthers ? 'Undo all' : 'Undo…'
   const long = isLong(line)
   const has = !long && hasValues(line)
+  const show = line.more_text && onShowTexts
   return (
     // It can have the focus, for the moment after its button went.
     <li className="past-line" data-key={line.event} tabIndex={-1} data-further={isFurther || undefined}>
@@ -418,7 +438,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerNa
         <Words>{words}</Words>
         {more !== '' && <span className="past-with">{more}</span>}
       </div>
-      {(has || outside) && (
+      {(has || outside || show) && (
         <div className="past-values">
           {has && before !== null && (
             <>
@@ -434,6 +454,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerNa
             </span>
           )}
           {outside && <FromOutside />}
+          {show && <ShowTexts event={line.event} words={line.issue ? `${line.issue}, ${words}` : words} show={show} />}
         </div>
       )}
       <span className="past-when">
