@@ -395,8 +395,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "brain", "asks", "inbox", "backups", "prefs",
-            "drafts", "trash", "usage", "chats"
+            "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
+            "prefs", "drafts", "trash", "usage", "chats"
         ])
     );
 }
