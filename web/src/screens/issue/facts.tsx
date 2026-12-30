@@ -3,6 +3,7 @@ import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, priorities, PriorityMark, priorityName, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day, daysOver, useClock } from '../../parts/ago.tsx'
+import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { DayPick } from '../../parts/day-pick.tsx'
@@ -11,18 +12,22 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { Popup } from '../../parts/popup.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { typeName } from '../said/said.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { StatusView } from '../../wire/StatusView.ts'
+import { useToday } from '../brain/today.ts'
 import { useAsked } from '../issues/claim-question.tsx'
 import type { IssueYours } from '../yours/of-issue.ts'
 import { OwnFields } from '../yours/own-fields.tsx'
 import { labelInFull, onAndOff, pickedLabels } from '../issues/edits.ts'
 import { useAsSeen } from './as-seen.ts'
+import { formatStatusTime, statusSpans, waitedInline } from './in-statuses.ts'
 import { Face, type People } from './pieces.tsx'
-import { factKeys, isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type To, type Writing } from './props.ts'
+import { factKeys, isOnItsWay, sentFrom, type Choices, type OpenFact, type Place, type StatusTimes, type To, type Writing } from './props.ts'
 import { forget, SavingNote } from './saving.tsx'
 
 /** For a change that has no words to put away. */
@@ -33,6 +38,7 @@ interface FactsProps {
   choices: Choices
   people: People
   spent: string | null
+  statusTimes?: StatusTimes | undefined
   to: To
   writing: Writing
   onEdit: (change: Change, then: () => void) => void
@@ -63,8 +69,9 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
+export function Facts({ issue, choices, people, spent, statusTimes, to, writing, onEdit, snoozed, yours, planned, openFact, onOpenFact }: FactsProps) {
   const { statuses, labels, projects } = choices
+  const today = useToday()
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
   const own = labels.filter((label) => issue.labels.includes(labelInFull(label))).map(({ id }) => id)
@@ -141,20 +148,29 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
   const first = (
     <>
       <Fact name="Status" place="status" writing={writing} at={statusAt}>
-        <Picker
-          label="Status"
-          look="plain"
-          none={issue.status}
-          icon={<StatusMark kind={issue.status_kind} silent />}
-          choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
-          value={status?.id ?? null}
-          side={BESIDE}
-          {...openFor('status')}
-          onChange={(now) => {
-            const from = seen.status.from
-            if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
-          }}
-        />
+        <span className="issue-status-row">
+          <Picker
+            label="Status"
+            look="plain"
+            none={issue.status}
+            icon={<StatusMark kind={issue.status_kind} silent />}
+            choices={shown.map(({ id, name, kind }) => ({ id, name, icon: <StatusMark kind={kind} silent /> }))}
+            value={status?.id ?? null}
+            side={BESIDE}
+            {...openFor('status')}
+            onChange={(now) => {
+              const from = seen.status.from
+              if (now !== status?.id) ask([{ what: { issue: issue.id }, changes: [{ field: 'status', from, to: now }] }], statusAt)
+            }}
+          />
+          <StatusTime
+            since={issue.status_since}
+            today={today}
+            teamStatuses={statuses}
+            currentStatusId={status?.id ?? null}
+            statusTimes={statusTimes}
+          />
+        </span>
       </Fact>
       <Fact name="Priority" place="priority" writing={writing}>
         <Picker
@@ -353,6 +369,75 @@ function Fact({ name, place, writing, outside = false, at, isWriting = false, on
         <SavingNote place={place} writing={writing} isWriting={isWriting} onGoOn={onGoOn} onAgain={onAgain} />
       </dd>
     </div>
+  )
+}
+
+interface StatusTimeProps {
+  since: number
+  today: string
+  teamStatuses: readonly StatusView[]
+  currentStatusId: number | null
+  statusTimes: StatusTimes | undefined
+}
+
+/** How long the issue has been in its present status, and on press a small window with how long
+    it spent in each status from its history. */
+function StatusTime({ since, today, teamStatuses, currentStatusId, statusTimes }: StatusTimeProps) {
+  const around = use(AllOff)
+  const timeText = waitedInline(since, today)
+  if (!statusTimes) {
+    return (
+      <span className="issue-status-since">
+        <span className="issue-status-comma" aria-hidden="true">,</span>
+        <span className="issue-status-since-plain">{timeText}</span>
+      </span>
+    )
+  }
+  const label = timeText === 'today' ? 'In this status since today, show time in each status' : `In this status for ${timeText}, show time in each status`
+  const spans = statusTimes.entries ? statusSpans(statusTimes.entries, teamStatuses, currentStatusId, statusTimes.allStatuses ?? teamStatuses) : []
+  return (
+    <span className="issue-status-since">
+      <span className="issue-status-comma" aria-hidden="true">,</span>
+      {/* Reading history doesn't change anything, so it stays reachable while Nonlinear is away. */}
+      <AllOff value={undefined}>
+        <Popup
+          label="Time in each status"
+          side={BESIDE}
+          width={280}
+          {...(statusTimes.isOpen !== undefined && { isOpen: statusTimes.isOpen })}
+          onOpenChange={statusTimes.onOpenChange}
+          button={
+            <Button look="quiet" size="tiny" label={label}>
+              {timeText}
+            </Button>
+          }
+        >
+          <div className="issue-status-pop">
+            {statusTimes.problem !== undefined ? (
+              <div className="issue-status-pop-state">
+                <p role="alert" className="issue-note"><Words>{statusTimes.problem}</Words></p>
+                <Button look="quiet" size="small" off={whileAway(around)} onPress={statusTimes.again}>
+                  Try again
+                </Button>
+              </div>
+            ) : statusTimes.loading || statusTimes.entries === undefined ? (
+              <p role="status" className="issue-note issue-status-pop-state">Loading…</p>
+            ) : (
+              <ul className="issue-status-times" aria-label="Time in each status">
+                {spans.map((row) => (
+                  <li key={row.id} className="issue-status-times-row">
+                    <StatusMark kind={row.kind} silent />
+                    <span className="issue-status-times-name"><Words>{row.name}</Words></span>
+                    <span className="issue-status-times-time">{formatStatusTime(row.ms)}</span>
+                    {row.isCurrent && <span className="issue-status-times-now">now</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Popup>
+      </AllOff>
+    </span>
   )
 }
 

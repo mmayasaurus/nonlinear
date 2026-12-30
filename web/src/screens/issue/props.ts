@@ -201,6 +201,18 @@ export const factKeys = [
   ['owner', 'owners'],
 ] as const satisfies readonly (readonly [Does, OpenFact])[]
 
+/** How long the issue spent in each status (`WindowOp::InStatuses`), fetched only when opened. */
+export interface StatusTimes {
+  entries: readonly (readonly [number, number])[] | undefined
+  /** Statuses of every team, for an issue that was moved from another team earlier. */
+  allStatuses?: readonly StatusView[] | undefined
+  loading: boolean
+  problem: string | undefined
+  isOpen?: boolean | undefined
+  onOpenChange: (isOpen: boolean) => void
+  again: () => void
+}
+
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
@@ -221,6 +233,8 @@ export interface IssuePageProps {
   owner: string
   /** How long somebody worked on it, such as "29 min". `null`: nobody did yet. */
   spent: string | null
+  /** Time in each status from history, opened on press beside Status. */
+  statusTimes?: StatusTimes | undefined
   to: To
   writing: Writing
   /** Why nothing can be changed now, such as "Not while Nonlinear doesn’t answer". */

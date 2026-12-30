@@ -17,6 +17,7 @@ import { LeadScreens } from './lead.tsx'
 import { Lines } from './lines.tsx'
 import { MapPage } from './map.tsx'
 import { NewAndFindAlone } from './new-and-find.tsx'
+import { NewListGallery } from './new-list.tsx'
 import { NamesPage } from './part.tsx'
 import { PhoneScreens } from './phone.tsx'
 import { PlanCalendar, PlanTimeline } from './plan.tsx'
@@ -64,6 +65,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   phone: { about: 'The phone’s pages, each in a frame as big as an iPhone', show: () => <PhoneScreens /> },
   yours: { about: 'Snoozing, reactions, favorites, own fields, looks, and the small window', show: () => <Yours /> },
   new: { about: 'New issue, the command menu, Search and the shortcuts', show: () => <NewAndFindAlone /> },
+  'new-list': { about: 'Pasted list in New issue: loading, empty, refused, away, long word, 220 lines', show: () => <NewListGallery /> },
   icons: { about: 'Every icon in every set', show: () => <IconSets /> },
   shared: { about: 'What all screens share', show: () => <Shared /> },
   parts: { about: 'Every place where somebody’s text can stand', show: () => <AnyParts /> },

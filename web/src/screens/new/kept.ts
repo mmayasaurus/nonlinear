@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
@@ -35,6 +35,7 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     status !== null && `status ${String(status)}`,
     priority !== 0 && `priority ${String(priority)}`,
     dueOn !== null && `due ${dueOn}`,
+    list !== undefined && `list ${list}`,
     ...labels.map((label) => `label ${String(label)}`),
     ...owners.map((owner) => `owner ${owner}`),
     ...files.map(fileLine),
@@ -94,6 +95,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     return sha !== undefined && name !== undefined ? [{ sha, name }] : []
   })
   const priority = priorities.find((level) => String(level) === one('priority'))
+  const list = one('list')
   return {
     id,
     // Two windows, each with a title: the store puts them behind each other.
@@ -109,5 +111,6 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
     files,
+    ...(list === 'title' || list === 'description' ? { list } : {}),
   }
 }

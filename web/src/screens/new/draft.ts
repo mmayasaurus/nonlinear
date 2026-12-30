@@ -30,6 +30,9 @@ export interface IssueDraft {
   dueOn: string | null
   /** Sent already, see `Saved`. */
   files: readonly { sha: string; name: string }[]
+  /** When set, `description` holds a pasted list of issues, and this names which field it was
+      pasted into so "Write one instead" puts it back there. */
+  list?: 'title' | 'description' | undefined
 }
 
 /** One line in the list of drafts. */

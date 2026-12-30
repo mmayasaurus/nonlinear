@@ -1,0 +1,197 @@
+import type { Page } from '@playwright/test'
+import type { NewIssue } from '../src/wire/NewIssue.ts'
+import { oneLine } from '../src/screens/new/draft.ts'
+import { LIKE_NOTE } from '../src/screens/team/new.tsx'
+import { expect, test, type Asks, type Nonlinear } from './nonlinear.ts'
+import { selectAll } from './keys.ts'
+
+// Stage 9h tasks 3, 8 and 11 against the real server, each driven end-to-end by keyboard.
+
+const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
+  team: 'TST', title, description: '', kind: 'feature', area: null, priority: 0, project: null, parent: null, labels: [],
+  done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [], ...more,
+})
+const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
+const currentRows = (nonlinear: Nonlinear, team = 'TST') => nonlinear.call({ window: { rows: { current: { team } } } })
+const paste = (page: Page, text: string) =>
+  page.evaluate((it) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', it)
+    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, text)
+
+test('pasting a list into New issue lets you toggle parents and parts, keep a draft, add with ⌘Enter and undo all at once by keyboard', async ({ nonlinear, openWindow }) => {
+  const existing = await file(nonlinear.call, 'Wash the wool')
+  const page = await openWindow({ path: '/drafts' })
+  await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
+
+  // Open New issue by keyboard and paste a nested list with a ticked line and a duplicate.
+  await page.keyboard.press('c')
+  const single = page.getByRole('dialog', { name: 'New issue' })
+  await expect(single.getByRole('textbox', { name: 'Title' })).toBeFocused()
+  const listText = [
+    '- Prepare the dye bath',
+    '  - Heat the water',
+    '  - Dissolve the pigment',
+    '- [x] Weigh the yarn',
+    '- Wash the wool',
+  ].join('\n')
+  await paste(page, listText)
+
+  const many = page.getByRole('dialog', { name: 'New issues' })
+  await expect(many.getByRole('heading', { name: 'New issues in' })).toBeVisible()
+  await expect(many.locator('.unseen[role="status"]')).toHaveText('5 lines in the list')
+  const rows = many.getByRole('grid', { name: 'New issues' }).getByRole('row')
+  await expect(rows).toHaveCount(5)
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(3)).toContainText('Done already')
+  await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(4)).toContainText(`Looks like ${existing}: Wash the wool`)
+  await expect(many.getByText('Nothing is added until you press the button.')).toBeVisible()
+  await expect(many.getByRole('button', { name: 'Add 4 issues' })).toBeVisible()
+
+  // Unticking a parent unticks its parts; ticking a part ticks its parent above it.
+  await expect(rows.nth(0)).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'false')
+  await expect(many.getByRole('button', { name: 'Add 1 issue' })).toBeVisible()
+
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(2)).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+  await expect(many.getByRole('button', { name: 'Add 3 issues' })).toBeVisible()
+
+  // Closing keeps the pasted list as a draft and reopens it as a list.
+  await page.keyboard.press('Escape')
+  await expect(many).toHaveCount(0)
+  await page.keyboard.press('c')
+  await expect(many.getByRole('heading', { name: 'New issues in' })).toBeVisible()
+  await expect(rows).toHaveCount(5)
+
+  // "Write one instead" restores the pasted text into the ordinary dialog.
+  await many.getByRole('button', { name: 'Write one instead' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(single.getByRole('textbox', { name: 'Title' })).toBeFocused()
+  await expect(single.getByRole('textbox', { name: 'Title' })).toHaveValue(oneLine(listText))
+  await page.keyboard.press(selectAll)
+  await page.keyboard.press('Backspace')
+  await paste(page, listText)
+  await expect(rows).toHaveCount(5)
+
+  // Add all 4 ticked lines with ⌘Enter, verify parent-part links, then take all back with one Undo.
+  await page.keyboard.press('Meta+Enter')
+  await expect(many).toHaveCount(0)
+  const toast = page.locator('.toast').filter({ hasText: '4 issues added' })
+  await expect(toast).toBeVisible()
+
+  await expect.poll(async () => (await currentRows(nonlinear)).rows.length).toBe(5)
+  const created = (await currentRows(nonlinear)).rows
+  const bath = created.find(({ title }) => title === 'Prepare the dye bath')
+  const heat = created.find(({ title }) => title === 'Heat the water')
+  const pigment = created.find(({ title }) => title === 'Dissolve the pigment')
+  expect(bath).toBeDefined()
+  expect(heat?.parent).toBe(bath?.id)
+  expect(pigment?.parent).toBe(bath?.id)
+
+  await page.keyboard.press('Meta+z')
+  await expect.poll(async () => (await currentRows(nonlinear)).rows.map(({ id }) => id)).toEqual([existing])
+})
+
+test('status time on an issue page fetches lazily and opens the breakdown in team order with keyboard', async ({ nonlinear, openWindow }) => {
+  const { teams } = await nonlinear.call({ window: 'basics' })
+  const statuses = teams.find(({ prefix }) => prefix === 'TST')?.statuses ?? []
+  const statusId = (name: string) => statuses.find((one) => one.name === name)?.id ?? 0
+
+  const id = await file(nonlinear.call, 'Card the fleece')
+  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: null, to: statusId('In progress') }] }] })
+  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: null, to: statusId('In review') }] }] })
+
+  const page = await openWindow({ path: `/issue/${id}` })
+  let asked = 0
+  page.on('request', (req) => {
+    if ((req.postData() ?? '').includes('"in_statuses"')) asked += 1
+  })
+  // Reload with the listener attached so any eager fetch on load is caught.
+  await page.reload()
+
+  const statusFact = page.locator('[data-fact="status"]')
+  await expect(statusFact).toContainText('In review')
+  await expect(statusFact).toContainText('today')
+  expect(asked).toBe(0)
+
+  // Move from Status picker to the time button by keyboard and open the popup.
+  await statusFact.locator('.picker-button').focus()
+  await page.keyboard.press('Tab')
+  const trigger = statusFact.getByRole('button', { name: /show time in each status/ })
+  await expect(trigger).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  const pop = page.getByRole('dialog', { name: 'Time in each status' })
+  await expect(pop).toBeVisible()
+  expect(asked).toBeGreaterThan(0)
+  const items = pop.getByRole('list', { name: 'Time in each status' }).getByRole('listitem')
+  await expect(items).toHaveCount(3)
+  await expect(items.nth(0)).toContainText('To do')
+  await expect(items.nth(1)).toContainText('In progress')
+  await expect(items.nth(2)).toContainText('In review')
+  await expect(items.nth(2)).toContainText('now')
+
+  await page.keyboard.press('Escape')
+  await expect(pop).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})
+
+test('Add a team lets you start Like another team by keyboard and copies its statuses, labels and proof rules', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_status: { team: 'TST', name: 'Ready', kind: 'todo' } } })
+  await nonlinear.call({ owner: { add_label_to_team: { team: 'TST', group: null, name: 'Wool', color: null } } })
+
+  const page = await openWindow({ path: '/team/TST/issues' })
+  await expect(page.getByRole('heading', { name: 'All issues', level: 1 })).toBeVisible()
+
+  // Open Add a team from the command menu by keyboard.
+  await page.keyboard.press('Meta+k')
+  const command = page.getByRole('dialog', { name: 'Command menu' })
+  await expect(command).toBeVisible()
+  await page.keyboard.type('Add a team')
+  await expect(command.getByRole('menuitem', { name: 'Add a team' })).toBeVisible()
+  await page.keyboard.press('Enter')
+
+  const dialog = page.getByRole('dialog', { name: 'Add a team' })
+  await expect(dialog.getByRole('textbox', { name: 'What is it called?' })).toBeFocused()
+  await page.keyboard.type('Dye house')
+
+  // Tab to Like, pick Test by keyboard, verify the soft explanation line, then Tab to prefix and submit.
+  await page.keyboard.press('Tab')
+  const like = dialog.getByRole('button', { name: /Like/ })
+  await expect(like).toBeFocused()
+  await expect(like).toContainText('Nothing: the usual statuses')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(like).toContainText('Test')
+  await expect(dialog.getByText(LIKE_NOTE)).toBeVisible()
+
+  await page.keyboard.press('Tab')
+  const prefix = dialog.getByRole('textbox', { name: 'What do its issues begin with?' })
+  await expect(prefix).toBeFocused()
+  await expect(prefix).toHaveValue('DYE')
+  await page.keyboard.press('Enter')
+
+  await expect(page.locator('.toast').filter({ hasText: 'Dye house added.' })).toContainText('Statuses, labels and proof rules came along.')
+  await expect(page).toHaveURL(/\/team\/DYE\/issues/)
+
+  const after = await nonlinear.call({ window: 'basics' })
+  const dye = after.teams.find(({ prefix: p }) => p === 'DYE')
+  expect(dye?.statuses.map(({ name }) => name)).toContain('Ready')
+  expect(after.labels.some(({ team, name }) => team === 'DYE' && name === 'Wool')).toBe(true)
+})
