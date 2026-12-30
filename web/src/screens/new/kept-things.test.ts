@@ -33,8 +33,8 @@ test('each says what it belongs to, and where it is written on', () => {
     { title: 'The goal of Wool', words: 'Soft', at: { screen: '/project/:project/settings', parts: { project: 7 } } },
     { title: 'Something new for the shared brain of Wool', words: 'Wash first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
   ])
-  // What the form keeps for itself is nothing that anybody wrote.
-  expect(said(draft('crew', 'agent 3 was', '{"id":3}'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
+  // Of what was picked there the name says enough.
+  expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
 })
 
 test('what belongs to something that is gone says so, and keeps its words', () => {

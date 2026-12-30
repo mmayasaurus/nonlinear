@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Change } from '../../wire/Change.ts'
+import type { CommentView } from '../../wire/CommentView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { FileView } from '../../wire/FileView.ts'
 import type { Flag } from '../../wire/Flag.ts'
@@ -13,12 +14,14 @@ import type { Link } from '../../wire/Link.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import type { FilesProps } from '../files/files.tsx'
+import type { PairView } from '../rooms/made-of.ts'
+import type { IssueYours } from '../yours/of-issue.ts'
 
 /** The name of a place on the page where something is changed. What is written there and not
     saved yet is a draft with the same name, among the drafts of the issue.
 
     A field of the issue has its own name: `title`, `description`, `status`. Then there are
-    `comment` for a new one, `claim`, `ties`, `files` and `trash`, and by number `line 3`,
+    `comment` for a new one, `claim`, `ties`, `files`, `trash` and `snooze`, and by number `line 3`,
     `tick 3`, `comment 3` and `answer 3`. `tick 3` is for all that says whether line 3 is
     shown: a tick with words or without, and "It has to be shown again". A check is
     `checkPlace(checkedSince(issue))`. A new line of "Done means" is `new line`, and the next
@@ -212,6 +215,14 @@ export interface IssuePageProps {
   off?: string | undefined
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
+  /** Snoozing, reactions and fields of the owner's own. What isn't given isn't there. */
+  yours?: IssueYours | undefined
+  /** The talks of two agents that are about this issue. Only the owner reads them here. */
+  talks?: readonly PairView[]
+  /** Where the room of such a talk is. */
+  talkHref?: (talk: PairView) => string
+  /** Below a comment: how far it got for whoever is named in it, as `HowFar` says it. */
+  underComment?: (comment: CommentView) => ReactNode
 
   /** What planning adds, if the team has it on. */
   planning?: PlanningOfIssue | undefined
@@ -245,6 +256,10 @@ export interface IssuePageProps {
   onCopyMarkdown: () => void
   onCopyBranch: () => void
   onTrash: () => void
+  /** In the head: `AskAbout`, which opens the chat with the project's orchestrator. */
+  ask?: ReactNode
+  /** That chat, beside the issue, as long as it is open: a `Talk`. */
+  panel?: ReactNode
 }
 
 /** The places of an issue page for estimates, votes, steps and cycles. */

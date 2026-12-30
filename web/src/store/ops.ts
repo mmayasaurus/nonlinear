@@ -7,6 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
+import type { Draft } from './store.ts'
 
 // What a call is about, and what of it can be changed before it is sent.
 
@@ -133,6 +134,17 @@ export const prefThing = (key: string) => `pref ${key}`
 
 const ties = ['blocked_by', 'not_blocked_by', 'related', 'not_related', 'duplicate', 'not_duplicate'] as const
 
+/** Whether this answers for a folder. The number of one that isn't in a backup is given again after
+    going back to that, so in other data such an answer could be for another folder. */
+export const isForFolder = (op: Op): boolean =>
+  typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'answer_name_folder' in op.window
+
+/** The same answer about a folder, from somebody who has read by now which one is there. */
+export function hasSeen(op: Op, answered_at: number): Op {
+  if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object' || !('answer_name_folder' in op.window)) return op
+  return { window: { answer_name_folder: { ...op.window.answer_name_folder, seen: answered_at } } }
+}
+
 /** Links belong to the edit too, but aren't fields in changesOf. */
 export function changesLinks(op: Op): boolean {
   return typeof op === 'object' && 'edit_issue' in op && ties.some((key) => op.edit_issue[key]?.length)
@@ -149,8 +161,16 @@ export function linesShown(lines: readonly DoneMeans[]): JsonValue {
 /** A draft as it is kept. One that was kept without what stood there before began from nothing. */
 export function asDraft(value: JsonValue | undefined) {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  const { from, text } = value
-  return typeof text === 'string' ? { from: typeof from === 'string' ? from : '', text } : undefined
+  const { from, text, chosen } = value
+  if (typeof text !== 'string') return undefined
+  return { from: typeof from === 'string' ? from : '', text, ...(typeof chosen === 'number' && { chosen }) }
+}
+
+/** Whether nothing is lost of a draft if only the other one is kept. Of two choices only the
+    newer one counts, and half of each would be no choice at all. Words go by `isKeptIn`. */
+export function isDraftKept(kept: Draft, draft: Draft, name?: string): boolean {
+  if (kept.chosen === undefined && draft.chosen === undefined) return isKeptIn(kept.text, draft.text, name)
+  return (kept.chosen ?? 0) >= (draft.chosen ?? 0)
 }
 
 /** The text of a draft as it is kept. `null` if it is none: nothing is there. */
@@ -178,6 +198,8 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('answer_name_folder' in op.window) return `folder ${String(op.window.answer_name_folder.id)}`
+    if ('ask_about_folders' in op.window) return 'ask about folders'
     if ('count_tokens' in op.window) return 'count tokens'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
@@ -226,8 +248,12 @@ export function issuesOf(op: Op): string[] {
 export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
-  if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
-  if ('window' in op && typeof op.window === 'object' && 'count_tokens' in op.window) return 'usage'
+  if ('window' in op && typeof op.window === 'object') {
+    if ('change_hooks' in op.window) return 'crew'
+    if ('count_tokens' in op.window) return 'usage'
+    // Turned off, it closes the questions that are open. Whoever shows the folders goes by both.
+    if ('answer_name_folder' in op.window || 'ask_about_folders' in op.window) return 'asks'
+  }
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
     if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
@@ -368,7 +394,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
   'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
-  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'seen', 'crew', 'held_by', ...ties,
+  'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
 ])
 
 /** Every text in a call that somebody would have to write once more if it were gone. */

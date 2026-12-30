@@ -255,3 +255,17 @@ fn a_new_box_by_the_one_who_ticked_cant_take_that_tick() {
         }
     }
 }
+
+#[test]
+fn a_shared_rewrite_cannot_cancel_new_copies_above_it() {
+    let base = "## Keep\n\nold\n\n## Work\n\none two three\n\nfour five red\n";
+    let a = "## Keep\n\nold\n\n## Work\n\nnew words\n";
+    let b = "## Keep\n\nnew\n\none two three\n\none two three\n\n## Work\n\nnew words\n";
+    for (first, second) in [(a, b), (b, a)] {
+        tells(
+            [base, first, second],
+            b,
+            &b.replacen("one two three\n\n", "", 1),
+        );
+    }
+}

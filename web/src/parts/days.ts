@@ -32,6 +32,11 @@ export function friday(day: string): string {
   return later(day, { days: 6 - sinceSaturday })
 }
 
+/** The Monday after a day. After a Monday it is the one of the next week. */
+export function nextMonday(day: string): string {
+  return later(day, { days: 7 - getDayOfWeek(parseDate(day), 'en-US', 'mon') })
+}
+
 /** How many days there are from `today` to `day`. */
 export function daysTo(day: string, today: string): number {
   return parseDate(day).compare(parseDate(today))

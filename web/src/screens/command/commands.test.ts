@@ -102,6 +102,16 @@ test('“Undo the last change” says which one, takes back only that, and goes 
   expect(undoOf(null, 'Not now').off).toBe('Not now')
 })
 
+test('new work can be paused from anywhere, and that opens a choice', () => {
+  const did = vi.fn()
+  const pauseOf = (off?: string) => anywhere(did, null, off).flatMap(({ commands }) => commands).find(({ words }) => words === 'Pause new work…')
+  expect(pauseOf()?.changes).toBeUndefined()
+  expect(pauseOf()?.caps).toBeUndefined()
+  pauseOf()?.onDo()
+  expect(did).toHaveBeenLastCalledWith({ what: 'pause' })
+  expect(pauseOf('Not now')?.off).toBe('Not now')
+})
+
 test('what begins with the typed words stands first, whatever it is', () => {
   // The place, and not what puts an issue there.
   expect(words(arrange(all(), [], 'trash'))).toEqual(['Trash', 'Put it in the trash…'])
@@ -183,6 +193,7 @@ test('for several selected issues it offers what their bar offers, and says who 
 test('the guide is always in Anywhere, and “From the guide” stands last and opens its article', () => {
   const did = vi.fn()
   const [group] = anywhereAmong({ makes: [], places: [] }, did, null)
+  expect(group?.commands.map(({ words }) => words)).toEqual(['Undo the last change', 'Open the guide for this screen'])
   const open = group?.commands.find(({ id }) => id === 'guide')
   expect(open).toMatchObject({ words: 'Open the guide for this screen', caps: ['⌘', '?'] })
   expect(open?.off).toBeUndefined()

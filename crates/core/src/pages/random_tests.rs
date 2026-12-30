@@ -463,6 +463,179 @@ fn nothing_lost_doubled_or_mixed(
 }
 
 #[test]
+fn a_dispute_can_be_about_a_note_alone() {
+    let middle = "## A\n\n## B\n\nnote\n\n## C\n";
+    let left = "## A\n\nnote\n\n## B\n\n## C\n";
+    let right = "## A\n\n## B\n\n## C\n\nnote\n";
+    for (a, b) in [(left, right), (right, left)] {
+        let draft = Joined {
+            text: a.to_owned(),
+            places: vec![],
+            second: vec![],
+        };
+        assert!(heading_or_order_dispute([middle, a, b], &draft));
+    }
+    let base = "## Start\n\none\n\n## End\n\ntwo\n";
+    let first = base.replace("one", "one\n\nnote");
+    let second = base.replace("two", "two today");
+    let wrong = second.replace("today", "today\n\nnote");
+    for (a, b) in [(&first, &second), (&second, &first)] {
+        let inputs = [base, a.as_str(), b.as_str()];
+        let draft = Joined {
+            text: wrong.clone(),
+            places: vec![],
+            second: vec![],
+        };
+        assert!(heading_or_order_dispute(inputs, &draft));
+        assert!(!heading_or_order_dispute(inputs, &join(base, a, b)));
+    }
+}
+
+#[test]
+fn a_new_line_can_disagree_with_a_move_on_the_other_page() {
+    let base = "## A\n\none\n\ntwo\n";
+    let added = "## A\n\none\n\nnew\n\ntwo\n";
+    let moved = "## A\n\ntwo\n\none\n";
+    let draft = Joined {
+        text: format!("{moved}\nnew\n"),
+        places: vec![],
+        second: vec![],
+    };
+    for (a, b) in [(added, moved), (moved, added)] {
+        assert!(heading_or_order_dispute([base, a, b], &draft));
+    }
+}
+
+// Count a question as necessary only with evidence from the pages.
+// Here the random writers use ## headings and give each line its own words.
+fn heading_or_order_dispute([base, a, b]: [&str; 3], draft: &Joined) -> bool {
+    let saved = draft.text.as_str();
+    let surviving: HashSet<_> = saved.lines().filter(|s| s.starts_with("## ")).collect();
+    let [old, left, right, now] = [base, a, b, saved].map(|text| {
+        let mut title = "";
+        let mut lines = Vec::new();
+        for line in text.lines().filter(|s| !s.is_empty()) {
+            lines.push((line, title));
+            if surviving.contains(line) {
+                title = line;
+            }
+        }
+        lines
+    });
+    let named = |line: &str| {
+        draft
+            .places
+            .iter()
+            .flat_map(|p| [&p.first, &p.second])
+            .flatten()
+            .any(|s| s.lines().any(|l| l == line))
+    };
+    now.iter().enumerate().any(|(i, &(line, home))| {
+        if line.starts_with("## ") && base.lines().any(|s| s == line) || named(line) {
+            return false;
+        }
+        // A move can cross a line that only the other writer added.
+        // Try every pair independently on these short pages.
+        if !line.starts_with("## ")
+            && now[..i].iter().any(|&(earlier, title)| {
+                if title != home || earlier.starts_with("## ") || named(earlier) {
+                    return false;
+                }
+                let mut together = false;
+                for page in [&old, &left, &right] {
+                    if let (Some(x), Some(y)) = (
+                        page.iter().rposition(|p| p.0 == line),
+                        page.iter().position(|p| p.0 == earlier),
+                    ) {
+                        if x >= y {
+                            return false;
+                        }
+                        together = true;
+                    }
+                }
+                together
+            })
+        {
+            return true;
+        }
+        let [was, first, second] =
+            [&old, &left, &right].map(|page| page.iter().find(|p| p.0 == line).map(|p| p.1));
+        if let (Some(before), Some(x), Some(y)) = (was, first, second) {
+            if x == y {
+                return home != x;
+            }
+            if x != before && y != before && [x, y].iter().all(|h| old.iter().any(|p| p.0 == *h)) {
+                return true;
+            }
+        }
+        if [first, second].contains(&Some(home)) {
+            return was == Some(home) && [first, second].into_iter().flatten().any(|h| h != home);
+        }
+        // An earlier line shared with the other writer can bring a
+        // note under a new heading that split the section.
+        if home.is_empty() || old.iter().any(|p| p.0 == home) {
+            return first.is_some() || second.is_some();
+        }
+        for (writer, other) in [(&left, &right), (&right, &left)] {
+            if let Some(at) = writer.iter().position(|p| p.0 == line)
+                && writer[..at]
+                    .iter()
+                    .rev()
+                    .take_while(|p| !p.0.starts_with("## "))
+                    .any(|p| other.contains(&(p.0, home)) && old.contains(p))
+            {
+                return false;
+            }
+        }
+        first.is_some() || second.is_some()
+    })
+}
+
+// Between the same two headings, compare the order of the surviving
+// lines by their original numbers. A changed boundary touches both sides.
+fn rearranged_together(page: &[Line], first: &[Line], second: &[Line]) -> bool {
+    let heading = |line: &Line| line.text.starts_with("## ");
+    let surviving = |lines: &[Line], other: &[Line]| {
+        let mut ids: Vec<_> = lines
+            .iter()
+            .map(|l| l.id)
+            .filter(|&id| other.iter().any(|l| l.id == id))
+            .collect();
+        ids.dedup(); // A paragraph can be cut in two.
+        ids
+    };
+    let mut start = 0;
+    for end in (0..page.len())
+        .filter(|&i| heading(&page[i]))
+        .chain([page.len()])
+    {
+        let rearranged = |side: &[Line]| {
+            let position = |at: usize| side.iter().position(|l| l.text == page[at].text);
+            let from = if start == 0 {
+                Some(0)
+            } else {
+                position(start - 1).map(|n| n + 1)
+            };
+            let to = if end == page.len() {
+                Some(side.len())
+            } else {
+                position(end)
+            };
+            let Some(lines) = from.zip(to).and_then(|(a, b)| side.get(a..b)) else {
+                return true;
+            };
+            lines.iter().any(heading)
+                || surviving(lines, page) != surviving(&page[start..end], side)
+        };
+        if rearranged(first) && rearranged(second) {
+            return true;
+        }
+        start = end + 1;
+    }
+    false
+}
+
+#[test]
 fn nothing_is_ever_lost_or_doubled() {
     let mut dice = Dice::new("nothing_is_ever_lost_or_doubled");
     // The allowed rate of giving up is one in a thousand.
@@ -470,6 +643,7 @@ fn nothing_is_ever_lost_or_doubled() {
     // How often nothing was joined, and how often a place was named though the two had touched
     // different pieces.
     let (mut given_up, mut needless) = (0, 0);
+    let (mut asked, mut questions) = (0, 0);
     let (mut required_whole, mut required) = (0, 0);
     for _ in 0..all {
         let mut writer = Writer {
@@ -482,6 +656,7 @@ fn nothing_is_ever_lost_or_doubled() {
         let touched = writer.change(&mut first);
         let also = writer.change(&mut second);
         let is_halved = writer.is_halved;
+        let both_moved = rearranged_together(&page, &first, &second);
         let (page, first, mut second) = (write(&page), write(&first), write(&second));
         if dice.one_in(10) {
             // From a program that writes other line ends.
@@ -489,6 +664,8 @@ fn nothing_is_ever_lost_or_doubled() {
         }
         let joined = join(&page, &first, &second);
         nothing_lost_doubled_or_mixed([&page, &first, &second], &joined, is_halved);
+        asked += usize::from(!joined.places.is_empty());
+        questions += joined.places.len();
         let is_whole = joined.places.len() == 1
             && joined.places[0].second.as_deref() == Some(second.as_str())
             && joined.places[0].first.as_deref() == Some(first.as_str());
@@ -510,14 +687,17 @@ fn nothing_is_ever_lost_or_doubled() {
             // Keep the old totals. Separate questions that the four texts
             // require even when the two writers touched different lines.
             let draft = super::join::proposal(&page, &first, &second);
-            if !points_agree([&page, &first, &second], &draft) {
+            if both_moved
+                || !points_agree([&page, &first, &second], &draft)
+                || heading_or_order_dispute([&page, &first, &second], &draft)
+            {
                 required += u64::from(disjoint);
                 required_whole += u64::from(is_whole && !page.is_empty());
             }
         }
     }
     println!(
-        "{all} rounds, {given_up} given up ({required_whole} with a list dispute), {needless} asked on separate edits ({required} required by the lists)"
+        "{all} rounds, {asked} asked, {questions} questions, {given_up} given up ({required_whole} with a list, heading or order dispute), {needless} asked on separate edits ({required} required by the lists, headings or order)"
     );
     assert!(
         (given_up - required_whole) * 1_000 <= all,
@@ -945,14 +1125,51 @@ fn a_sort_can_also_tick_a_box_and_replace_one_line() {
     assert!(after_moves(&base, &other).contains(&vec![Some(2), Some(1), Some(0)]));
 }
 
+#[test]
+fn unchanged_ends_can_hide_a_swap() {
+    let mut base =
+        ["to do", "no", "no", "open", "to do", "done"].map(|words| (words.to_owned(), false));
+    base[0].1 = true;
+    let mut first = base.clone();
+    first.swap(2, 4);
+    first[3].1 = true;
+    let mut second = base.clone();
+    second[4].1 = true;
+    let swapped = [0, 1, 4, 3, 2, 5].map(Some).to_vec();
+    assert!(after_moves(&base, &first).contains(&swapped));
+    let stayed = (0..6).map(Some).collect();
+    let mut want = first.to_vec();
+    want[2].1 = true;
+    want.sort();
+    let a = (first.as_slice(), &swapped);
+    let b = (second.as_slice(), &stayed);
+    for sides in [[a, b], [b, a]] {
+        assert_eq!(told(&base, sides, true).as_ref(), Some(&want));
+    }
+}
+
 /// A sort can go with other changes. First put the unique labels back
 /// together, even across other lines. Try the same short stories on the
 /// lines left over. A move doesn't need a deletion and an insertion.
 fn after_moves(base: &[Short], side: &[Short]) -> Vec<Story> {
-    let fixed: Story = base
+    // Equal lines at either end are already paired, ticks and all.
+    // Their words can still be unique among the lines that changed.
+    let front = base.iter().zip(side).take_while(|(a, b)| a == b).count();
+    let back = base[front..]
         .iter()
-        .map(|was| once(base, &was.0).and_then(|_| once(side, &was.0)))
-        .collect();
+        .rev()
+        .zip(side[front..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let was = &base[front..base.len() - back];
+    let now = &side[front..side.len() - back];
+    let mut fixed: Story = (0..front).map(Some).collect();
+    fixed.extend(was.iter().map(|(words, _)| {
+        once(was, words)
+            .and_then(|_| once(now, words))
+            .map(|i| front + i)
+    }));
+    fixed.extend((side.len() - back..side.len()).map(Some));
     if fixed
         .iter()
         .enumerate()
@@ -1831,9 +2048,9 @@ fn the_beginning_of_a_paragraph_that_moves_is_there_once() {
 #[test]
 fn a_question_about_a_doubled_passage_shows_it_once_on_each_side() {
     let opening = "one two three four five six";
-    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\nBelow.\n\nEnd.\n";
+    let base = "---\np3: words to take away here.\n---\n\none two three four five six\nmore of this read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\n## End\n\nBelow.\n\nEnd.\n";
     let edited = base.replace("away here", "away right here");
-    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\nBelow.\n\nEnd.\n";
+    let split = "new read waits page the 👍🏽 waits waits has\n\n## Middle\n\n## Still here\n\n## Again\n\none two three four five six\nmore of this\n\n## End\n\nBelow.\n\nEnd.\n";
     let joined = join(base, &edited, split);
     assert_eq!(joined.text.matches(opening).count(), 1, "{joined:?}");
     let [place] = joined.places.as_slice() else {
@@ -1909,4 +2126,76 @@ fn named_copy_cannot_excuse_doubling_and_a_deletion_stays_deleted() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn both_move_lines_in_one_section() {
+    let mut dice = Dice::new("both_move_lines_in_one_section");
+    let mut asked = 0;
+    let all = rounds(1_000);
+    for round in 0..all {
+        let n = 4 + dice.below(8);
+        let order: Vec<_> = (0..n).collect();
+        let mut moved = || {
+            let mut order = order.clone();
+            let from = dice.below(n);
+            let to = (from + 1 + dice.below(n - 1)) % n;
+            let line = order.remove(from);
+            order.insert(to, line);
+            order
+        };
+        let a = moved();
+        let b = moved();
+        let page = |lines: &[usize]| {
+            let mut text = String::new();
+            if round % 2 == 0 {
+                text.push_str("## Work\n\n");
+            }
+            for i in lines {
+                match round % 3 {
+                    0 => text += &format!("- [ ] task w{i}w\n"),
+                    1 => text += &format!("paragraph w{i}w goes here\n\n"),
+                    _ => text += &format!("## Heading w{i}w\n\n"),
+                }
+            }
+            text
+        };
+        let [base, a, b] = [&order, &a, &b].map(|s| page(s));
+        for (first, second) in [(&a, &b), (&b, &a)] {
+            let joined = join(&base, first, second);
+            nothing_lost_doubled_or_mixed([&base, first, second], &joined, false);
+            asked += usize::from(!joined.places.is_empty());
+            if round % 3 == 2 {
+                // Even when only headings move, a pair in the same order on
+                // both pages must stay in that order or be in the question.
+                for (i, line) in joined.text.lines().filter(|s| !s.is_empty()).enumerate() {
+                    for earlier in joined.text.lines().filter(|s| !s.is_empty()).take(i) {
+                        if [first, second]
+                            .iter()
+                            .all(|s| s.find(line) < s.find(earlier))
+                        {
+                            assert!(
+                                joined.places.iter().any(|p| p
+                                    .first
+                                    .as_ref()
+                                    .is_some_and(|s| s.contains(line) && s.contains(earlier))),
+                                "{base:?} {a:?} {b:?} {joined:?}"
+                            );
+                        }
+                    }
+                }
+            } else {
+                assert_eq!(
+                    joined.text, *first,
+                    "round {round}: {base:?} {a:?} {b:?} {joined:?}"
+                );
+                assert_eq!(joined.places.len(), usize::from(a != b), "{joined:?}");
+                if let [p] = joined.places.as_slice() {
+                    assert_eq!(p.first.as_deref(), Some(first.trim_end()));
+                    assert_eq!(p.second.as_deref(), Some(second.trim_end()));
+                }
+            }
+        }
+    }
+    println!("{all} rounds both ways, {asked} asked");
 }

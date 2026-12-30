@@ -259,7 +259,7 @@ export function Timeline(props: TimelineProps) {
     groups: [{ id: 'timeline', of: { by: 'nothing' }, rows: shown }],
     chosen: NOTHING,
     onChoose: () => undefined,
-    onChange: (what, row) => { setOpen({ what, on: row.id }) },
+    onChange: (what, row) => { if (what !== 'snooze') setOpen({ what, on: row.id }) },
   })
   const filtering = { view, onView: setView, rows, known, today, showsProject }
   const shared: Around = { scale, isNarrow: width < NARROW, known, today, off, done, isFolded: (project) => folded.includes(project?.id ?? NO_PROJECT), onOpen, onMoved: move, onLostHold }

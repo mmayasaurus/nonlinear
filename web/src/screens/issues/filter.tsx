@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Button, IconButton, Lead } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Menu, SubMenu } from '../../parts/menu.tsx'
+import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { choicesFor, conditionBy, counted, filterKinds, filters, MANY, TickSections, withCondition, type Choice } from './choices.tsx'
@@ -17,10 +17,36 @@ export interface FilterProps {
   today: string
   /** Where the issues of several projects are together. */
   showsProject?: boolean | undefined
+  /** Whether issues can be put away here. Then what is snoozed is a filter too. */
+  canSnooze?: boolean | undefined
+}
+
+/** What the filter for snoozed issues can be. The first is the usual one. */
+const snoozed = [
+  { id: 'hide', name: 'Out of sight', says: '' },
+  { id: 'show', name: 'With the others', says: 'what is snoozed, too' },
+  { id: 'only', name: 'Only what is snoozed', says: 'only what is snoozed' },
+] as const
+
+/** Its lines. One is always chosen. */
+function SnoozedLines({ view, onView }: Pick<FilterProps, 'view' | 'onView'>) {
+  return (
+    <MenuSection
+      label="Snoozed"
+      value={view.snoozed ?? 'hide'}
+      onChange={(now) => {
+        onView({ ...view, snoozed: now })
+      }}
+    >
+      {snoozed.map(({ id, name }) => (
+        <MenuItem key={id} id={id}>{name}</MenuItem>
+      ))}
+    </MenuSection>
+  )
 }
 
 /** The button "Filter" with its menu: one line for each kind, and behind it what it can be. */
-export function FilterMenu({ view, onView, rows, known, today, showsProject = false }: FilterProps) {
+export function FilterMenu({ view, onView, rows, known, today, showsProject = false, canSnooze = false }: FilterProps) {
   const [isOpen, setIsOpen] = useState(false)
   const kinds = filterKinds.filter((by) => by !== 'project' || showsProject)
   return (
@@ -33,6 +59,9 @@ export function FilterMenu({ view, onView, rows, known, today, showsProject = fa
       button={<Button look="quiet" size="snug" icon="filter">Filter</Button>}
     >
       {isOpen && kinds.map((by) => <OneKind key={by} by={by} {...{ view, onView, rows, known, today }} />)}
+      {isOpen && canSnooze && (
+        <SubMenu label="Snoozed" icon="moon"><SnoozedLines view={view} onView={onView} /></SubMenu>
+      )}
     </Menu>
   )
 }
@@ -96,16 +125,41 @@ export function FilterBar({ found, of, ...props }: FilterProps & {
 }) {
   const { view, onView } = props
   const on = view.filter.filter(({ any }) => any.length > 0)
-  if (on.length === 0) return null
+  const away = props.canSnooze ? snoozed.find(({ id }) => id === view.snoozed && id !== 'hide') : undefined
+  if (on.length === 0 && !away) return null
   return (
     <div className="issue-filters" role="group" aria-label="Filters">
+      {away && (
+        <span className="issue-condition">
+          <Menu
+            label="Snoozed"
+            side="bottom start"
+            button={
+              <Button look="plain" size="small" icon={<Lead icon="moon" size={15} />}>
+                <span className="issue-condition-words"><span className="issue-condition-kind">Show</span> {away.says}</span>
+              </Button>
+            }
+          >
+            <SnoozedLines view={view} onView={onView} />
+          </Menu>
+          <IconButton
+            icon="close"
+            label="Take off the filter for what is snoozed"
+            size={26}
+            iconSize={13}
+            onPress={() => {
+              onView({ ...view, snoozed: 'hide' })
+            }}
+          />
+        </span>
+      )}
       {on.map(({ by }) => (
         <OneCondition key={by} by={by} {...props} />
       ))}
       <Button
         look="text"
         onPress={() => {
-          onView({ ...view, filter: [] })
+          onView({ ...view, filter: [], ...(away && { snoozed: 'hide' as const }) })
         }}
       >
         Show all

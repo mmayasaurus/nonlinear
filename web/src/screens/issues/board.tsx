@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -21,8 +21,8 @@ import { groupHead, issues, rowSaid } from './words.tsx'
 import './issues.css'
 
 interface BoardProps extends RowsProps {
-  /** There is little room, so only the columns where the work is are open. */
-  isNarrow: boolean
+  lit: readonly string[]
+  room: Room
   /** What somebody opened or folded, by the ID of the column. The others are as usual. */
   open: OpenColumns
   onOpenColumns: (open: OpenColumns) => void
@@ -46,20 +46,47 @@ export interface Hand {
 
 export type OpenColumns = Readonly<Record<string, boolean>>
 
-/** What is finished is folded to a narrow strip until somebody presses it. */
-export function isColumnOpen({ id, of }: Group, open: OpenColumns, isNarrow: boolean): boolean {
-  return open[id] ?? !(of.by === 'status' && (finishes(of.kind) || (isNarrow && of.kind === 'needs_check')))
+/** How much room a board has. `little`: only the columns where the work is are open. `least`, as
+    beside a chat in the smallest window: only the one with what comes next. */
+export type Room = 'enough' | 'little' | 'least'
+
+/** Which column opens by itself when there is only room for one: the first with what comes next,
+    and of several such the first with cards. Without one the first with cards, else the first. */
+export function onlyOpen(groups: readonly Group[]): string | undefined {
+  let todo: Group | undefined
+  let withCards: Group | undefined
+  for (const group of groups) {
+    if (group.of.by === 'status' && group.of.kind === 'todo') {
+      if (group.rows.length > 0) return group.id
+      todo ??= group
+    } else if (group.rows.length > 0) {
+      withCards ??= group
+    }
+  }
+  return (todo ?? withCards ?? groups[0])?.id
+}
+
+/** What is finished is folded to a narrow strip until somebody presses it.
+    `only`: the one column that opens by itself when `room` is `'least'`, from `onlyOpen(groups)`. */
+export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, only?: string): boolean {
+  const hand = Object.hasOwn(open, id) ? open[id] : undefined
+  if (hand !== undefined) return hand
+  if (room === 'least') return id === only
+  return !(of.by === 'status' && (finishes(of.kind) || (room === 'little' && of.kind === 'needs_check')))
 }
 
 /** The issues of a view as cards in columns. Each column scrolls by itself and draws only
     what is in sight. */
-export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, hand, ...props }: BoardProps) {
+export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, hand, ...props }: BoardProps) {
   const { groups, chosen } = props
+  // A card that is held has left its column only for the eye.
+  const real = hand?.groups ?? groups
+  const only = useMemo(() => (room === 'least' ? onlyOpen(real) : undefined), [room, real])
   // What is folded can't be chosen.
-  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, isNarrow)) }, true)
+  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room, only)) }, true)
   const carrying = useCarrying({ hand, props, focusOn })
   const board = useRef<HTMLDivElement>(null)
-  const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, isNarrow)).map(({ id }) => id))
+  const { isNear, watch, scrolled } = useNear(groups.filter((group) => isColumnOpen(group, open, room, only)).map(({ id }) => id))
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
   const turned = useRef<Group>(null)
@@ -69,7 +96,7 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
     turned.current = null
     const [first] = group.rows
     const buttons = [...(board.current?.parentElement?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])]
-    if (first && isColumnOpen(group, open, isNarrow)) focusOn(first.id)
+    if (first && isColumnOpen(group, open, room, only)) focusOn(first.id)
     // One that a team hides has no strip. It is only counted, at the end.
     else (buttons.find((one) => one.dataset['turns'] === group.id) ?? buttons.find((one) => one.dataset['turns'] === ''))?.focus()
   })
@@ -78,7 +105,8 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
     <Look value={{ ...props, isChoosing: chosen.size > 0 }}>
       <div
         className="issue-board"
-        data-narrow={isNarrow || undefined}
+        data-narrow={room !== 'enough' || undefined}
+        data-least={room === 'least' || undefined}
         ref={board}
         data-place="issues across"
         {...around}
@@ -94,12 +122,13 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
             key={group.id}
             group={group}
             props={props}
+            lit={lit}
             list={list}
             carrying={carrying}
             isNear={isNear(group.id)}
             {...{ watch, scrolled }}
-            isOpen={isColumnOpen(group, open, isNarrow)}
-            canFold={!isColumnOpen(group, {}, isNarrow) || open[group.id] !== undefined}
+            isOpen={isColumnOpen(group, open, room, only)}
+            canFold={!isColumnOpen(group, {}, room, only) || Object.hasOwn(open, group.id)}
             onTurn={(isOpen) => {
               turned.current = group
               onOpenColumns({ ...open, [group.id]: isOpen })
@@ -130,6 +159,7 @@ export function IssueBoard({ isNarrow, open, onOpenColumns, focusOn, hidden, han
 interface ColumnProps {
   group: Group
   props: RowsProps
+  lit: readonly string[]
   list: ReturnType<typeof useRows>['list']
   carrying: Carrying
   /** Near what is in sight, so its cards are drawn. */
@@ -142,7 +172,7 @@ interface ColumnProps {
   onTurn: (isOpen: boolean) => void
 }
 
-function Column({ group, props, list, carrying, isNear, watch, scrolled, isOpen, canFold, onTurn }: ColumnProps) {
+function Column({ group, props, lit, list, carrying, isNear, watch, scrolled, isOpen, canFold, onTurn }: ColumnProps) {
   const { known } = props
   const name = groupHead(group.of, known).title
   const said = `${name}, ${issues(group.rows.length)}`
@@ -187,13 +217,13 @@ function Column({ group, props, list, carrying, isNear, watch, scrolled, isOpen,
           />
         )}
       </h2>
-      {isNear ? <Cards {...{ group, props, list, carrying, name, scrolled }} /> : <Room {...{ group, scrolled }} />}
+      {isNear ? <Cards {...{ group, props, lit, list, carrying, name, scrolled }} /> : <FarCards {...{ group, scrolled }} />}
     </section>
   )
 }
 
 /** A column that is far away: as long as with its cards, and as far down as it was. */
-function Room({ group: { id, rows }, scrolled }: Pick<ColumnProps, 'group' | 'scrolled'>) {
+function FarCards({ group: { id, rows }, scrolled }: Pick<ColumnProps, 'group' | 'scrolled'>) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (box.current) box.current.scrollTop = scrolled.get(id) ?? 0
@@ -205,12 +235,12 @@ function Room({ group: { id, rows }, scrolled }: Pick<ColumnProps, 'group' | 'sc
   )
 }
 
-interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'list' | 'carrying' | 'scrolled'> {
+interface CardsProps extends Pick<ColumnProps, 'group' | 'props' | 'lit' | 'list' | 'carrying' | 'scrolled'> {
   name: string
 }
 
 /** The cards of a column. */
-function Cards({ group, props: { known, today, chosen }, list, carrying, name, scrolled }: CardsProps) {
+function Cards({ group, props: { known, today, chosen }, lit, list, carrying, name, scrolled }: CardsProps) {
   const { dragAndDropHooks } = useDragAndDrop(carrying.column(group))
   const cards = useRef<HTMLDivElement>(null)
   /** Where it stood. Its list says that it stands at the top while it has no lines yet. */
@@ -244,7 +274,7 @@ function Cards({ group, props: { known, today, chosen }, list, carrying, name, s
         data-choosing={chosen.size > 0 || undefined}
         items={group.rows}
         // A card that was picked up looks so at once, and not only once it has moved.
-        dependencies={[known, today, group.rows.some(({ id }) => carrying.isHeld(id))]}
+        dependencies={[known, today, lit.join(' '), group.rows.some(({ id }) => carrying.isHeld(id))]}
         // So that the arrow keys to the left and right are free for the next column.
         keyboardNavigationBehavior="tab"
         {...list}
@@ -257,6 +287,7 @@ function Cards({ group, props: { known, today, chosen }, list, carrying, name, s
             className="issue-card"
             data-issue={row.id}
             data-carried={carrying.isHeld(row.id) || undefined}
+            data-lit={lit.includes(row.id) || undefined}
             data-stuck={row.flags.includes('stuck') || undefined}
           >
             {({ isSelected }) => (

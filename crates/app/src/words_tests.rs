@@ -15,13 +15,14 @@ pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     }
 }
 
-const ALL: [InboxKind; 9] = [
+const ALL: [InboxKind; 10] = [
     InboxKind::Asked,
     InboxKind::Reported,
     InboxKind::Stuck,
     InboxKind::NeedsYourCheck,
     InboxKind::NeedsSomebody,
     InboxKind::FromNonlinear,
+    InboxKind::NewFolder,
     InboxKind::SentBack,
     InboxKind::Finished,
     InboxKind::PullMerged,
@@ -34,7 +35,8 @@ fn a_notice_says_what_happened_and_the_issue() {
         Card::of(&[notice(4, InboxKind::Asked)], "one", above).above,
         above
     );
-    let titles = ALL.map(|kind| {
+    let with_an_issue = ALL.iter().filter(|kind| **kind != InboxKind::NewFolder);
+    let titles = with_an_issue.map(|&kind| {
         let card = Card::of(&[notice(4, kind)], "one", None);
         assert_eq!(card.text, "TST-4, The issue 4");
         assert_eq!(card.above, None);
@@ -46,7 +48,7 @@ fn a_notice_says_what_happened_and_the_issue() {
         card.title
     });
     assert_eq!(
-        titles,
+        titles.collect::<Vec<_>>(),
         [
             "agent-a asks you something",
             "agent-a passed on your answer",
@@ -76,6 +78,45 @@ fn what_isnt_known_is_left_out() {
     let card = Card::of(&[own], "one", None);
     assert_eq!(card.text, "Open Nonlinear to see what it is.");
     assert_eq!(card.address, "/waiting");
+}
+
+/// Anybody can have named a folder, and the file in it. A locked screen shows neither of them, also
+/// if they come along by mistake.
+#[test]
+fn a_new_folder_is_never_named() {
+    let bare = MacNotice {
+        line: 4,
+        at: 1_000,
+        kind: InboxKind::NewFolder,
+        by: None,
+        issue: None,
+        title: None,
+    };
+    let card = Card::of(std::slice::from_ref(&bare), "one", None);
+    assert_eq!(card.title, "Nonlinear asks you something");
+    assert_eq!(card.text, "An agent has started in a new folder.");
+    assert_eq!(card.address, "/waiting");
+    let named = MacNotice {
+        by: Some("agent-a".into()),
+        issue: Some("TST-4".into()),
+        title: Some("/Users/somebody/A secret plan".into()),
+        ..bare.clone()
+    };
+    assert_eq!(Card::of(&[named], "one", None), card);
+    // Together with others it is one of those that need the owner.
+    let two = [bare, notice(5, InboxKind::Finished)];
+    let card = Card::of(&two, "one", None);
+    assert_eq!(
+        (&*card.title, &*card.text, &*card.address),
+        (
+            "1 thing needs you",
+            "And 1 more happened. Open Nonlinear to see them.",
+            "/waiting"
+        )
+    );
+    // Whatever issue comes along, it isn't about that.
+    let same = [notice(4, InboxKind::NewFolder), notice(4, InboxKind::Stuck)];
+    assert_eq!(Card::of(&same, "one", None).address, "/waiting");
 }
 
 #[test]
@@ -162,6 +203,7 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
         InboxKind::Reported,
         InboxKind::NeedsYourCheck,
         InboxKind::FromNonlinear,
+        InboxKind::NewFolder,
     ];
     for kind in ALL {
         let mut one = notice(4, kind);

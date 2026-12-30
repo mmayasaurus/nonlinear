@@ -13,6 +13,7 @@ import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
 import { captureFocus, useGuide, type FocusBack } from '../guide/use-guide.ts'
+import { byWork, CREW } from '../crew/live-asks.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -623,7 +624,7 @@ interface LiveSettingsSideProps {
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
-  const { answer: crew } = useAnswer({ window: 'crew' }, { parts: ['crew'], anyIssue: true })
+  const { answer: crew } = useAnswer(CREW, byWork)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)

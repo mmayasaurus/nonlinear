@@ -9,7 +9,7 @@ interface FrameProps extends ComponentProps<'main'> {
 }
 
 const headOf = (main: Element) =>
-  main.querySelector('.page-head') ?? main.querySelector('.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line')
+  main.querySelector('.page-head') ?? main.querySelector('.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .search-line, .room-head')
 
 /** The head keeps the width of the card. The rest of the screen, including its own
     side panes and container queries, gets the space left beside the guide. */

@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers, heldIn, pointAt, press, twoPalettes, typeBehind, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
+import { expectNothingCutOff } from './well-made.ts'
 
-const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
+const all = ['WaitingAsk', 'WaitingCheck', 'WaitingGone', 'WaitingLines', 'WaitingSaid', 'WaitingNotice', 'WaitingEmpty', 'Inbox', 'InboxCircle', 'InboxEmpty', 'MyIssues', 'BrainPage', 'TeamSwitch', 'ProjectNew', 'ProjectSettings']
 
 /** Opens one of the screens alone, and gives back everything that the page says. A press that
     was held back is said too: see src/parts/press.ts. */
@@ -1311,3 +1312,71 @@ test('that nothing was refused takes no room and has no edge', async ({ page }) 
   await expect(quiet).toBeAttached()
   expect(await quiet.evaluate((one) => [one.getBoundingClientRect().height, getComputedStyle(one).borderTopWidth])).toEqual([0, '0px'])
 })
+
+test('two agents that went back and forth: what they said last, a way to their room, and “Leave it”', async ({ page }) => {
+  await open(page, 'InboxCircle')
+  await option(page, /Went back and forth 3 times .* agent-g and agent-f, in the room of TST-34 New/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  const said = page.getByRole('list', { name: 'The last messages' }).getByRole('listitem')
+  await expect(said).toHaveCount(6)
+  await expect(said.last()).toContainText('Both can’t be right. Which one counts?')
+  await expect(page.locator('.opened')).toContainText('Nothing has changed on TST-34 in between.')
+  await expect(page.getByRole('link', { name: 'Say something' })).toHaveAttribute('href', '#room-TST-34')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+  // The next line has the focus. That one is in a room that is no issue's.
+  await expect(option(page, /in the room of Everyone/)).toBeFocused()
+  // Right after a line has gone, presses rest for a moment.
+  await expect(async () => {
+    await option(page, /in the room of Everyone/).click()
+    await expect(page.locator('.opened')).toContainText('Nothing else happened there in between.', { timeout: 500 })
+  }).toPass()
+  await expect(page.getByRole('link', { name: 'Everyone', exact: true })).toBeVisible()
+})
+
+test('“Leave it” in the Inbox goes out once, and a no is said beside it', async ({ page }) => {
+  await open(page, 'InboxCircle')
+  await option(page, /in the room of TST-34/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  await meanwhile(page, 'holds')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await expect(page.locator('.opened')).toContainText('Not left.')
+  await expect(button(page, 'Leave it')).toBeFocused()
+  await meanwhile(page, 'works')
+  await page.keyboard.press('Enter')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+})
+
+test('“Leave it” in the Inbox isn’t sent again before the line goes', async ({ page }) => {
+  await open(page, 'InboxCircle', { late: '1' })
+  await option(page, /in the room of TST-34/).click()
+  await title(page, 'agent-g and agent-f went back and forth 3 times')
+  await button(page, 'Leave it').focus()
+  await page.keyboard.press('Enter')
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  // The server has answered, and the line is still there.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 700)))
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)))
+  await expect(sent(page).filter({ hasText: 'leave_circle' })).toHaveCount(1)
+  await meanwhile(page, 'shows')
+  await expect(option(page, /in the room of TST-34/)).toHaveCount(0)
+})
+
+for (const [look, size] of [[{ mode: 'light' }, { width: 1280, height: 720 }], [{ mode: 'dark' }, { width: 1280, height: 720 }], [{ font: 'lexend' }, { width: 960, height: 640 }]] as const) {
+  test(`what two agents said when they went back and forth can be read, ${JSON.stringify(look)}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page, 'InboxCircle', look)
+    await option(page, /in the room of TST-34/).click()
+    await title(page, 'agent-g and agent-f went back and forth 3 times')
+    await standsStill(page)
+    await expectNoBarriers(page)
+    await expectNothingCutOff(page, '.opened')
+  })
+}

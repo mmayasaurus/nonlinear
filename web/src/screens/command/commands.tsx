@@ -155,6 +155,8 @@ export function onSeveral(rows: readonly IssueRow[], act: (what: OnSeveral, ids:
 
 export type OnAnywhere =
   | { what: Extract<Does, 'new' | 'search' | 'guide' | 'waiting' | 'inbox' | 'mine' | 'all' | 'crew'> | 'trash' }
+  /** Opens "Pause new work", `PauseNew` in `screens/crew/pause.tsx`: it asks what, and for how long. */
+  | { what: 'pause' }
   /** Undo this one, and no newer one that came since. */
   | { what: 'undo'; event: number }
   /** To a screen of the window. */
@@ -199,7 +201,8 @@ export function anywhereAmong({ makes, search, places }: { makes: readonly Reach
     },
   })
   const [first] = anywhere(act, last, off, none)
-  const always = first?.commands.filter(({ id }) => id !== 'new' && id !== 'search') ?? []
+  // "Pause new work…" isn't among them: the window can't do that yet.
+  const always = first?.commands.filter(({ id, words }) => id === 'guide' || words === UNDO) ?? []
   return [
     { title: 'Anywhere', commands: [...makes.map((one) => to(one)), ...(search ? [to(search, 'Search everything')] : []), ...always] },
     { title: 'Go to', commands: places.map((one) => to(one)) },
@@ -213,7 +216,7 @@ const undoOf = (event?: number) => `undo of ${String(event)}`
     is another line, so the line goes when a newer one comes while the menu is open. */
 export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | null, off?: string, none = 'There is nothing to undo'): CommandGroup[] {
   const one = (what: Exclude<OnAnywhere, { what: 'undo' | 'go' }>['what'], words: string, icon: IconName): Command => ({
-    id: what, words, icon, ...(what !== 'trash' && { caps: capsFor(what) }),
+    id: what, words, icon, ...(what !== 'trash' && what !== 'pause' && { caps: capsFor(what) }),
     onDo: () => {
       act({ what })
     },
@@ -232,6 +235,7 @@ export function anywhere(act: (does: OnAnywhere) => void, last: LastChange | nul
       commands: [
         one('new', 'New issue', 'write'),
         one('search', 'Search everything', 'search'),
+        { ...one('pause', 'Pause new work…', 'pause'), off },
         undo,
         one('guide', 'Open the guide for this screen', 'help'),
       ],

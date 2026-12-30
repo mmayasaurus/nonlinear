@@ -1,0 +1,257 @@
+/* The small window over any app, and the choice of its keys. */
+@layer screens {
+  .quick {
+    box-sizing: border-box;
+    width: 640px;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: var(--shadow-dialog);
+    outline: none;
+    --ko: var(--card);
+  }
+
+  .quick-words {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 18px 18px 12px 20px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+
+    > .field {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  /* As the app stands in the Dock: the other way round than among portraits. */
+  .quick-words > .portrait-ours {
+    border-color: var(--acc);
+    background: var(--acc);
+
+    > .mark {
+      --acc: var(--onacc);
+    }
+  }
+
+  .quick-picks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 0 20px 16px 67px;
+  }
+
+  .quick-found {
+    padding: 11px 10px 10px;
+    border-top: 1px solid var(--line);
+
+    > p {
+      margin: 0 0 4px;
+      padding: 0 10px;
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 600;
+    }
+  }
+
+  .quick-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: default;
+    outline: none;
+
+    &[aria-selected='true'],
+    &:hover {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+  }
+  .quick-id {
+    flex: none;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .quick-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .quick-does {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    min-height: 21px;
+    padding: 11px 20px 12px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 13px;
+
+    > span:not([role]) {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    > [data-last] {
+      margin-left: auto;
+    }
+  }
+
+  .quick-refused {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 0 14px 14px;
+    padding: 12px 12px 13px 15px;
+    border-radius: 10px;
+    background: var(--soft);
+    --ko: var(--soft);
+
+    > .mark {
+      flex: none;
+      align-self: flex-start;
+      margin-top: 1px;
+    }
+    > p {
+      flex: 1 1 240px;
+      line-height: 1.45;
+    }
+  }
+
+  .quick-added {
+    display: flex;
+    gap: 13px;
+    padding: 20px;
+
+    > .mark {
+      flex: none;
+      margin: 0 2px;
+    }
+    strong,
+    p > span {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-size: 20px;
+      font-weight: 600;
+      line-height: 1.5;
+    }
+    p > span {
+      margin-top: 6px;
+      color: var(--mut);
+      font-size: 15px;
+      line-height: 1.5;
+    }
+  }
+
+  /* ---- Its keys ---- */
+
+  .quick-shortcut {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .quick-none {
+    color: var(--mut);
+  }
+
+  .quick-keys-body {
+    padding: 24px 26px 22px;
+
+    > h2 {
+      font-size: 20px;
+    }
+  }
+  .quick-keys-sub {
+    margin-top: 5px;
+    color: var(--mut);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .quick-keys-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 20px;
+    padding: 26px 20px 24px;
+    border-radius: 12px;
+    background: var(--well);
+    text-align: center;
+    text-wrap: pretty;
+    outline: none;
+    --ko: var(--well);
+
+    &:focus-visible {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    [role='status'] > p {
+      margin-top: 3px;
+      color: var(--mut);
+      line-height: 1.5;
+    }
+    .about {
+      margin-left: -3px;
+      font-weight: 400;
+    }
+  }
+
+  .quick-caps {
+    display: inline-flex;
+    gap: 8px;
+    min-height: 46px;
+
+    kbd {
+      box-sizing: border-box;
+      min-width: 46px;
+      height: 46px;
+      display: grid;
+      place-items: center;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-bottom-width: 3px;
+      border-radius: 10px;
+      background: var(--card);
+      font-family: inherit;
+      font-size: 21px;
+      font-weight: 600;
+    }
+  }
+
+  .quick-keys-head {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 9px;
+    margin-top: 17px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .quick-keys-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .quick-keys-gap {
+    flex: 1;
+  }
+}

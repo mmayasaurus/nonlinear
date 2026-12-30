@@ -68,7 +68,7 @@ test('Undo that never wins over newer words in the same cell; the old words wait
       setChanges([newerDraft])
       setStep(2)
     } else if (step === 2) {
-      lost?.write('1', '99')
+      lost?.write('1', '99', '')
       setStep(3)
     } else {
       finalChanges = changes
@@ -272,7 +272,7 @@ test('throwing away drafts twice while the table disappears keeps both batches f
       setGone(false)
       setStep(3)
     } else if (step === 3) {
-      lost?.write('cells', 'Phone, column 2: 99\n\nCoffee, column 2: 28')
+      lost?.write('cells', 'Phone, column 2: 99\n\nCoffee, column 2: 28', '')
       setStep(4)
     } else {
       finalChanges = changes
@@ -317,7 +317,7 @@ test('Undo while a row is absent keeps older restored words copy-only so newer w
       setRows(withoutPhone)
       setStep(2)
     } else if (step === 2) {
-      lost?.write('1', '99')
+      lost?.write('1', '99', '')
       setRows(initial)
       setStep(3)
     } else {
