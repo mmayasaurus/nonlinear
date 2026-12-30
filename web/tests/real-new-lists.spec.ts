@@ -131,7 +131,7 @@ const hold = async (page: Page, has: string) => {
 }
 
 test('what is written right after a paste stays, and a list that was added before is never added again', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/drafts', mayComplain: true, size: 'least' })
+  const page = await openWindow({ path: '/drafts', mayComplain: true, causes: [/^info: Web Inspector blocked /], size: 'least' })
   const letGo = await hold(page, '"read_list"')
   await expect(page.getByRole('heading', { name: 'Drafts', level: 1 })).toBeVisible()
   await page.keyboard.press('c')
