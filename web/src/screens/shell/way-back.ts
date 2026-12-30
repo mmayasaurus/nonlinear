@@ -25,6 +25,12 @@ const isGone: NoWay = { last: 'came last.', why: 'It can’t be taken back.' }
     before. A setting is set back where it was set, and the rest are calls of agents. A call that
     is missing here doesn't compile. */
 export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' | NoWay>> = {
+  canvas_new: isNew(),
+  canvas_draw: 'goes back',
+  canvas_undo: 'goes back',
+  add_note: isNew(),
+  answer_note: isGone,
+  settle_note: 'passed over',
   edit: 'goes back',
   edit_issue: 'goes back',
   relate: 'goes back',

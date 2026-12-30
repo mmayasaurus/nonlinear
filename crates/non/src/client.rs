@@ -288,6 +288,13 @@ impl Client {
         }
     }
 
+    /// A quiet wait still needs time to bring back its answer.
+    pub(crate) fn allow_for_wait(&mut self, duration: Duration) {
+        if let Some(until) = &mut self.until {
+            *until = (*until).max(Instant::now() + duration + WAIT);
+        }
+    }
+
     /// Whether whoever waits has no time left for anything new.
     pub(crate) fn is_out_of_time(&self) -> bool {
         self.until.is_some_and(|until| until <= Instant::now())

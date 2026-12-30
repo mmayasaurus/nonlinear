@@ -1066,6 +1066,61 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("system", "ask.told", "", "agent-a")],
     );
+    says(
+        &|| {
+            common::bin::annotated(b, two);
+        },
+        &[
+            ("owner", "canvas.new", "", "Canvas 1"),
+            ("owner", "note.add", "", "Note 1"),
+        ],
+    );
+    says(
+        &|| {
+            b.store
+                .told(id(0), &b.store.notice_for(id(0)).unwrap().unwrap())
+                .unwrap();
+        },
+        &[("system", "note.seen", "", "Note 1")],
+    );
+    let drawing = json!({"canvas":1,"seen":0,"steps":[{"add":{"type":"rectangle","x":0,"y":0}}]});
+    says(
+        &|| {
+            done(
+                b.store
+                    .draw(&ctx(0), serde_json::from_value(drawing.clone()).unwrap())
+                    .unwrap(),
+            )
+        },
+        &[("agent-a", "canvas.change", "", "Canvas 1")],
+    );
+    says(
+        &|| {
+            done(
+                b.store
+                    .answer_note(&ctx(0), 1, "Added it.", true, Some("1"))
+                    .unwrap(),
+            )
+        },
+        &[("agent-a", "note.answer", "", "Note 1")],
+    );
+    says(
+        &|| b.store.settle_note(&owner(), 1, true).unwrap(),
+        &[("owner", "note.settle", "", "Note 1")],
+    );
+    for (kind, name, title) in [
+        (TrashKind::Note, "note", "Note 1"),
+        (TrashKind::Canvas, "canvas", "Canvas 1"),
+    ] {
+        says(
+            &|| trash(b, kind, 1),
+            &[("owner", &format!("{name}.trash"), title, "")],
+        );
+        says(
+            &|| put_back(b, kind, 1),
+            &[("owner", &format!("{name}.put_back"), "", title)],
+        );
+    }
     let file = |name: &str| {
         let (sha, _) = b.store.save_blob(&owner(), name.as_bytes()).unwrap();
         b.store.attach(&ctx(0), two, name, &sha).unwrap().id

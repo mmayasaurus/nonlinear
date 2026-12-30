@@ -34,12 +34,17 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 27] = [
+const TOOLS: [&str; 36] = [
     "areas",
     "ask",
     "ask_answered",
     "ask_list",
     "brief",
+    "canvas",
+    "canvas_draw",
+    "canvas_list",
+    "canvas_new",
+    "canvas_undo",
     "check",
     "claim",
     "comment",
@@ -52,6 +57,9 @@ const TOOLS: [&str; 27] = [
     "list",
     "mine",
     "next",
+    "note",
+    "note_new",
+    "notes",
     "projects",
     "prove",
     "resolve",
@@ -61,6 +69,7 @@ const TOOLS: [&str; 27] = [
     "stuck",
     "unclaim",
     "view",
+    "wait",
     "whoami",
 ];
 
@@ -91,8 +100,22 @@ fn it_offers_exactly_these_tools() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     let expected = [
-        "whoami", "next", "list", "areas", "projects", "mine", "view", "comments", "search",
-        "brief", "ask_list", "Hook",
+        "whoami",
+        "canvas",
+        "canvas_list",
+        "notes",
+        "wait",
+        "next",
+        "list",
+        "areas",
+        "projects",
+        "mine",
+        "view",
+        "comments",
+        "search",
+        "brief",
+        "ask_list",
+        "Hook",
     ];
     assert_eq!(looks, expected);
 }
@@ -112,7 +135,8 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
         read.to_string().chars().count()
     });
     let size: usize = read.sum();
-    assert!(size <= 10_500, "{size}");
+    // Nine drawing, note and wait tools share another 2,500 characters.
+    assert!(size <= 13_000, "{size}");
 }
 
 #[test]

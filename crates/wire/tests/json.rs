@@ -424,8 +424,8 @@ fn rows_and_what_they_come_with_look_like_this() {
     assert_eq!(
         to_value(Part::ALL).unwrap(),
         json!([
-            "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
-            "prefs", "drafts", "trash", "usage", "chats", "lately"
+            "canvases", "notes", "teams", "projects", "labels", "crew", "names", "brain", "asks",
+            "inbox", "backups", "prefs", "drafts", "trash", "usage", "chats", "lately"
         ])
     );
 }
@@ -692,7 +692,8 @@ fn the_trash_and_an_undo_look_like_this() {
     assert_eq!(
         to_value(TrashKind::ALL).unwrap(),
         json!([
-            "issue", "comment", "file", "link", "project", "label", "fact", "crew", "team", "chat"
+            "canvas", "note", "issue", "comment", "file", "link", "project", "label", "fact",
+            "crew", "team", "chat"
         ])
     );
     let holds = json!({

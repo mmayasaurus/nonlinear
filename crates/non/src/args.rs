@@ -87,6 +87,57 @@ pub(crate) enum Command {
     /// Say who you are, and whether you are on shift
     #[command(after_help = "Example:\n  non whoami")]
     Whoami,
+    /// Read a canvas, list canvases, draw or undo a change
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non canvas 7"
+    )]
+    Canvas {
+        #[command(subcommand)]
+        what: Option<CanvasCommand>,
+        /// Canvas number
+        #[arg(required = true, value_name = "NUMBER")]
+        id: Option<i64>,
+    },
+    /// Read notes and replies
+    #[command(after_help = "Example:\n  non notes --canvas 7")]
+    Notes {
+        /// Canvas number
+        #[arg(long)]
+        canvas: Option<i64>,
+    },
+    /// Reply to a note, or add one
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non note 4 \"Moved it.\" --did"
+    )]
+    Note {
+        #[command(subcommand)]
+        what: Option<NoteCommand>,
+        /// Note number
+        #[arg(required = true, value_name = "NUMBER")]
+        id: Option<i64>,
+        /// Your reply
+        #[arg(required = true)]
+        text: Option<String>,
+        /// Mark the work done
+        #[arg(long)]
+        did: bool,
+        /// Drawing change number
+        #[arg(long)]
+        change: Option<i64>,
+    },
+    /// Wait for a note, reply or drawing change
+    #[command(after_help = "Example:\n  non wait 7 --for 100s")]
+    Wait {
+        /// Canvas number
+        canvas: Option<i64>,
+        /// Time limit in seconds or minutes, like 30s or 5m
+        #[arg(long = "for", value_name = "TIME")]
+        duration: Option<String>,
+    },
     /// What you could claim now: answers and checks first, then new work
     #[command(after_help = "Example:\n  non next --area \"voice input\"")]
     Next {
@@ -576,6 +627,63 @@ pub(crate) enum Hooks {
         /// Which program it is for
         #[arg(long, value_enum, value_name = "PROGRAM")]
         program: Program,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum CanvasCommand {
+    /// List canvases
+    List {
+        /// Issue ID or project number
+        of: Option<String>,
+    },
+    /// Create a canvas
+    New {
+        /// Issue ID or project number
+        of: String,
+        /// Canvas title
+        title: String,
+    },
+    /// Draw shapes or edit them by ID, name or #number
+    #[command(
+        after_help = r##"Use - to read a JSON array from standard input. Send one step per shape.
+Example:
+  non canvas draw 7 --seen 2 '[{"type":"rectangle","x":30,"y":60,"width":80,"height":40},{"change":{"thing":"#1","to":{"x":10}}},{"remove":{"thing":"#2"}}]'"##
+    )]
+    Draw {
+        /// Canvas number
+        canvas: i64,
+        /// Last change you saw
+        #[arg(long)]
+        seen: i64,
+        /// Describe the change
+        #[arg(long)]
+        say: Option<String>,
+        /// Related note number
+        #[arg(long)]
+        note: Option<i64>,
+        /// JSON array of shapes or add, change and remove steps
+        steps: String,
+    },
+    /// Undo your latest drawing change
+    Undo {
+        /// Canvas number
+        canvas: i64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum NoteCommand {
+    /// Add a note to a canvas
+    New {
+        /// Canvas number
+        #[arg(long)]
+        canvas: i64,
+        /// Shape number
+        #[arg(long)]
+        thing: Option<u32>,
+        /// Note text
+        text: String,
     },
 }
 

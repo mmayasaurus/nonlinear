@@ -22,6 +22,16 @@ use crate::{AccountMove, HookDoes, InboxFilter, NewAccount, Newest, Rows, TrashI
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum WindowOp {
+    /// The changed things and history after this canvas change.
+    CanvasSince {
+        canvas: i64,
+        since: i64,
+    },
+    FinishShapes {
+        canvas: i64,
+        seen: i64,
+        whole: Vec<Value>,
+    },
     /// Only a window can see a chat or send a message.
     Chats(crate::ChatOp),
     /// Put a web link on an issue. Answers its number.

@@ -138,7 +138,7 @@ impl Store {
             }
         }
         // Three things can be said about each claim.
-        if notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
+        if notice.notes.len() > NEWS || notice.moves.len() > NEWS || notice.news.len() > 3 * NEWS {
             return Err(CoreError::Invalid(format!(
                 "A notice is about {NEWS} issues at most. Give back the one you got."
             )));
@@ -161,12 +161,13 @@ impl Store {
                     return Ok(true);
                 }
             }
-            Ok(false)
+            Ok(!notice.notes.is_empty())
         })?;
         if !left {
             return Ok(());
         }
         self.write(&SYSTEM, "told", &(crew, notice), |tx| {
+            crate::notes::heard(tx, crew, &notice.notes)?;
             let recipient = Recipient::new(tx.conn, crew, spot, (tx.now, tx.limits))?;
             for about in &notice.moves {
                 let Some(issue) = unheard(tx.conn, crew, &recipient, about)? else {
@@ -243,7 +244,8 @@ fn notice(
     let news = news(conn, crew, &recipient)?;
     let moves = moves(conn, crew, &recipient)?;
     let claims = of_claims(conn, crew, &recipient, when, said)?;
-    if news.is_empty() && moves.is_empty() && claims.is_empty() {
+    let notes = crate::notes::waiting(conn, crew, None)?;
+    if news.is_empty() && moves.is_empty() && claims.is_empty() && notes.is_empty() {
         return Ok(None);
     }
     let mut lines: Vec<String> = moves.iter().map(Move::line).collect();
@@ -263,7 +265,14 @@ fn notice(
     }
     let given = claims.iter().filter(|one| one.about.given);
     parts.extend(given.map(|one| one.says.clone()));
+    for (note, _, canvas) in &notes {
+        parts.push(format!("You have a new note or reply on canvas {canvas}. Read note {note} with `non notes --canvas {canvas}`."));
+    }
     Ok(Some(Notice {
+        notes: notes
+            .into_iter()
+            .map(|(note, reply, _)| (note, reply))
+            .collect(),
         line: parts.join("\n"),
         asks: news.into_iter().map(|one| one.about).collect(),
         moves: moves.into_iter().map(|one| one.about).collect(),

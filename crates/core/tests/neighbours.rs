@@ -266,6 +266,7 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
     for ((table, id), columns) in changed {
         let name = match table.as_str() {
             "attachment_versions" => continue,
+            "canvases" => "canvas",
             "brain" => "brain",
             table => &table[..table.len() - 1],
         };
@@ -312,6 +313,16 @@ fn only_what_was_chosen_goes() {
     for (kind, goes) in GOES {
         let (b, [one, two]) = twins();
         let id = match kind {
+            TrashKind::Canvas | TrashKind::Note => {
+                let (canvas, note) = common::bin::annotated(&b, &one.issue);
+                common::bin::annotated(&b, &two.issue);
+                if *kind == TrashKind::Canvas {
+                    canvas
+                } else {
+                    note
+                }
+                .to_string()
+            }
             TrashKind::Issue => one.issue,
             TrashKind::Comment => one.comments[0].to_string(),
             TrashKind::Link => b
@@ -383,6 +394,17 @@ fn only_what_was_chosen_goes() {
 /// Issue 1 is above the one that was chosen, which is 2, and 3 is below it. Issue 4 lies beside
 /// it in the same project. What the other team has begins behind the last number of each.
 const GOES: &[(TrashKind, &[&str])] = &[
+    (
+        TrashKind::Canvas,
+        &[
+            "canvases 1: emptied_at title trashed_at",
+            "notes 1: body emptied_at pin trashed_at",
+        ],
+    ),
+    (
+        TrashKind::Note,
+        &["notes 1: body emptied_at pin trashed_at"],
+    ),
     (
         TrashKind::Issue,
         &[

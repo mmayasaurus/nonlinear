@@ -111,6 +111,11 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
+| 8/2 | finished | #0 | Drawing, version reads, conflict handling and undo are in place. History groups consecutive edits by the owner on one canvas. |
+| 8/3 | begun | #0 | Free and shape notes, replies, receipts and settlement work. The part matcher is separate until working screens can supply their maps. |
+| 8/4 | begun | #0 | File retention, trash, undo, backups and restoring cover canvases and notes. Picking, making issues, search, briefs and inbox entries remain open. |
+| 8/5 | begun | #0 | The drawing and note calls, live changes, shape cache and waiting are in place. Frames, pointing, pictures and trying screens remain open. |
+| 8/6 | begun | #0 | The CLI and MCP read and edit drawings, handle notes and wait for activity. Screen commands, pictures, selection and making issues are missing. |
 
 ## Planning, and the rest of stage 9
 

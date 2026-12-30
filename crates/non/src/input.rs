@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{MAX_CALL, MAX_TEXT, quoted};
 
-use crate::args::{Asks, Command};
+use crate::args::{Asks, CanvasCommand, Command, NoteCommand};
 use crate::from_where::{ReadFrom, may_be_read};
 use crate::output::{To, What, print};
 use crate::words::{attach_line, id_of};
@@ -137,6 +137,16 @@ fn hint(terminal: bool, quietly: bool) -> Option<&'static str> {
 /// Every `-` that stands for a text.
 pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut String> {
     let (words, options): (Option<&mut Vec<String>>, Vec<&mut String>) = match command {
+        Command::Canvas {
+            what: Some(CanvasCommand::Draw { steps, .. }),
+            ..
+        } => (None, vec![steps]),
+        Command::Note {
+            what: Some(NoteCommand::New { text, .. }),
+            ..
+        } => (None, vec![text]),
+        Command::Note { text, .. } => (None, text.iter_mut().collect()),
+        Command::Wait { .. } | Command::Notes { .. } | Command::Canvas { .. } => (None, vec![]),
         Command::Comment { text, .. }
         | Command::Resolve { text, .. }
         | Command::Done { text, .. }

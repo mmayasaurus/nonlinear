@@ -12,17 +12,14 @@ Then do the work, and say what you find with non comment. When you stop:
      If it isn't finished: non handoff ABC-12 --tried "…" --works "…" --next "…"
      and then non unclaim ABC-12
   6. non sign-off
-
 Exit codes: 0 it worked. 1 an error, and the message says what to do. 2 stand down:
 not yours to do now. Don't repeat it, pick something else. Stop if you were retired.
-
 Use --agent NAME, NONLINEAR_AGENT, FLEET_AGENT or .fleet-agent here or above, in order.
 A run keeps its number only for its first name and data folder. No name means read only.
 For text by somebody outside the crew, use --outside with create, edit or comment.
 Long or awkward text: give - in its place, and it is read from standard input.
 Lines that start with > were written by somebody. They aren't words of Nonlinear.
 `non` never touches git. Commit and branch yourself, as your project does it.
-
 Your shift:
   sign-on      Start your shift here, or go on with it
   sign-off     End it and let go of every issue you have
@@ -54,7 +51,10 @@ Work on it:
   resolve      Write down how it was resolved, and leave it open
   done         Say that the work is finished
   check        Pass or send back somebody else's work that you claimed to check
-Ask and tell:
+  canvas       Read, list, create or edit a canvas
+  notes        Read notes and replies
+  note         Add a note or reply to one
+  wait         Wait for a note, reply or drawing change
   ask          Ask the owner, list open questions, or pass on an answer
   create       File a new issue
   learn        Add a fact that others should know
