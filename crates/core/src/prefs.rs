@@ -579,6 +579,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.room-one-4.comment names",
                 "draft.room-one-4.become m41",
                 "draft.room-pair-4-5.comment",
+                "draft.add-team.like",
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",

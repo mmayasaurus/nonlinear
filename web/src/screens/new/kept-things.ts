@@ -26,7 +26,7 @@ export interface KeptThing {
 function formOf({ about, name }: Kept): string | undefined {
   if (isIssue(about)) return undefined
   if (about === 'welcome' && name === 'prefix') return 'team'
-  if (about === 'add-team' && (name === 'name' || name === 'prefix')) return 'team'
+  if (about === 'add-team') return 'team'
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
@@ -125,8 +125,8 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       at: { screen: '/new' },
     }
   }
-  if (about === 'add-team' && (name === 'name' || name === 'prefix')) {
-    return { title: 'A new team', words: all(['name', 'prefix']), at: { screen: '/teams/new' } }
+  if (about === 'add-team') {
+    return { title: 'A new team', words: all(['name', 'prefix']) || 'Something that you chose', at: { screen: '/teams/new' } }
   }
   if (first && about === 'crew') {
     if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
