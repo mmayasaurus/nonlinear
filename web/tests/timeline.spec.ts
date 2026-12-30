@@ -399,7 +399,8 @@ test('5,000 issues open within a second, and scroll as smoothly as 1,000', async
   // Up to 32 ms is fine on any computer. A slow one needs longer for any list, and leaves out
   // pictures then. That is no fault of the long list. Its fault would be that it has more to do for
   // the same new lines, so the waiting for the picture, which is the same for all, is left out.
-  expect(many.half).toBeLessThan(Math.max(32, many.still + 2 * (few.half - few.still)))
+  // The clock counts whole milliseconds, so two more say nothing.
+  expect(many.half).toBeLessThanOrEqual(Math.max(32, many.still + 2 * Math.max(0, few.half - few.still) + 2))
   expect(await page.locator('.timeline-line').count()).toBeLessThan(60)
 })
 
