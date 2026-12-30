@@ -98,10 +98,10 @@ export function NewProject({ close }: ScreenProps) {
     try {
       added = await addEach(store, team, all)
     } catch (why) {
-      // The small window says it, if it is still there. The list is among the drafts.
-      if (!isGone.current) throw why
-      toast({ text: 'Not all projects were added.', note: `${why instanceof Error ? why.message : String(why)} The list is still in “Add a project”.`, wrong: true, stays: true })
-      return
+      // The small window says it, if it is still there. The list stays among the drafts, because
+      // this goes on being a no.
+      if (isGone.current) toast({ text: 'Not all projects were added.', note: `${why instanceof Error ? why.message : String(why)} The list is still in “Add a project”.`, wrong: true, stays: true })
+      throw why
     }
     toast({ text: added === 0 ? 'All of them were there already.' : `${String(added)} ${added === 1 ? 'project was' : 'projects were'} added.` })
   }
