@@ -282,8 +282,24 @@ fn readings(
     Ok(readings)
 }
 
+/// Whether a window began anew between two readings, each with its time and when it said that the
+/// window does. The program's clock can be another one than ours, so a new window can show a
+/// moment before the old one is over, and an old one a moment after. If in doubt it did: then one
+/// reading more stays.
+fn ends_between((at, anew): (Ms, Ms), (next, next_anew): (Ms, Option<Ms>)) -> bool {
+    // Some programs say it a second off each time.
+    const ABOUT: Ms = 5 * MINUTE;
+    let later = |new: Ms| {
+        let moved = new - anew;
+        // The end of a window that nobody uses can move along with the clock, and none ends then.
+        moved > ABOUT && (at >= anew || moved > next - at + ABOUT)
+    };
+    (at < anew && anew <= next) || next_anew.is_none_or(later)
+}
+
 /// Of each limit only the last reading of a day stays, of those from before then, and the last
-/// one before its window began anew.
+/// one before its window began anew. The answers that nobody could read are thinned out by
+/// themselves, so none of them stands in for a reading.
 fn thin_out(
     conn: &Connection,
     account: &str,
@@ -292,22 +308,24 @@ fn thin_out(
 ) -> Result<(), CoreError> {
     // With whatever can be on the same day as one of those.
     let mut readings = conn.prepare(
-        "SELECT name, at, lead(at) OVER (PARTITION BY name ORDER BY at), starts_anew
+        "SELECT name, at, starts_anew, lead(at) OVER later, lead(starts_anew) OVER later
          FROM limit_readings
-         WHERE account = ?1 AND at < ?2",
+         WHERE account = ?1 AND at < ?2
+         WINDOW later AS (PARTITION BY name, left_kind = 'unknown' ORDER BY at)",
     )?;
-    let readings: Vec<(String, Ms, Option<Ms>, Option<Ms>)> = readings
+    // When each was, when its window begins anew, and the same of the next one.
+    type Times = (Ms, Option<Ms>, Option<Ms>, Option<Ms>);
+    let readings: Vec<(String, Times)> = readings
         .query_map(params![account, before + 2 * DAY], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
         })?
         .collect::<Result<_, _>>()?;
     let mut forget =
         conn.prepare("DELETE FROM limit_readings WHERE account = ?1 AND name = ?2 AND at = ?3")?;
-    for (name, at, next, starts_anew) in readings {
+    for (name, (at, starts_anew, next, next_anew)) in readings {
         let has_a_later_one = next.is_some_and(|next| day_of(next, zone) == day_of(at, zone));
-        // By the times and not by the numbers: some programs say it a second off each time.
-        let is_the_last =
-            (next.zip(starts_anew)).is_some_and(|(next, anew)| at < anew && anew <= next);
+        let is_the_last = (next.zip(starts_anew))
+            .is_some_and(|(next, anew)| ends_between((at, anew), (next, next_anew)));
         if at < before && has_a_later_one && !is_the_last {
             forget.execute(params![account, name, at])?;
         }
