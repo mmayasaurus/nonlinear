@@ -294,7 +294,7 @@ def tools_updated_body(p, small=False):
         f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 11px 0 5px">'
         f'<h2 style="margin: 0; display: inline-flex; align-items: center; gap: 1px; font-size: 15px; font-weight: 700">'
         f'Sign-ins of other apps{info("Sign-ins of other apps")}</h2>'
-        f'<span style="{SMALL}; {MUT}">AI accounts keep this choice on their own page.</span></div>'
+        f'<span style="{SMALL}; {MUT}">“Yes, without asking” confirms in a small Mac window. AI accounts keep this choice on their own page.</span></div>'
     )
 
     content = (
@@ -1109,7 +1109,7 @@ def AddSkillOdd():
         ),
         purpose(
             False,
-            "That isn’t a key",
+            "Not a key",
             "Bring this text into the library as it is. A newer version of this guide will be checked again.",
         ),
     )

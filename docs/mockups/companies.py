@@ -373,10 +373,10 @@ def ChatGptAccount():
         rad(p, "What may run on this account", "Only what I start and follow", "Only what I start and follow", "Also by itself"),
     )
     credit_box = (
-        f'<section aria-label="Credits and usage" style="--ko: var(--well); display: flex; align-items: center; gap: 14px; padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--well)">'
+        f'<section aria-label="What may cost money" style="--ko: var(--well); display: flex; align-items: center; gap: 14px; padding: 14px 16px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--well)">'
         f'<span style="display: flex; align-self: flex-start; padding-top: 2px; color: var(--acc)">{p.ic("key", 18)}</span>'
         f'<div style="flex: 1; min-width: 0; line-height: 1.5">'
-        f'<p style="margin: 0; text-wrap: pretty"><strong>Credits in ChatGPT.</strong> If you let apps use credits in ChatGPT, this can go on with them when your plan is used up. Nonlinear can’t see that switch.</p>'
+        f'<p style="margin: 0; text-wrap: pretty"><strong>What may cost money · Paid credits of this account.</strong> If you let apps use credits in ChatGPT, this can go on with them when your plan is used up. This is real money, also on a plan; Nonlinear can’t see that switch.</p>'
         f'<p style="margin: 5px 0 0; {SMALL}; {MUT}">Each app also has its own share of your week under ChatGPT, Settings, Usage.</p>'
         f'</div>'
         f'<a role="link" tabindex="0" style="{SEC}; flex: none; color: var(--acc)">{p.ic("link", 15)}Manage usage</a>'
@@ -759,11 +759,11 @@ def kimi_choices_body(p, small=False):
         f'<p style="margin: 1px 0 0; {SMALL if small else ""}; {MUT}">Kimi Code · Included in your plan · Signed in on December 15, as far as Nonlinear knows</p>'
         f'</div>{acct_more_btn(p, "Kimi")}</section>'
     )
-    money_text = f'<strong>Extra Usage at Kimi.</strong> Leave Extra Usage off in your Kimi settings. If it is on, Kimi goes on with paid balance when your plan is used up.'
+    money_text = f'<strong>What may cost money · Paid credits of this account.</strong> Leave Extra Usage off in your Kimi settings. If it is on, Kimi goes on with paid balance when your plan is used up. This is real money, also on a plan.'
     money_end = f' {extlink(p, "Kimi settings", icon=False)}' if small else ""
     money_right = "" if small else extlink(p, "Kimi settings")
     money = (
-        f'<section aria-label="Extra Usage at Kimi" style="--ko: var(--well); display: flex; align-items: center; gap: 12px; padding: {"9px 13px 10px" if small else "12px 16px 13px"}; border: 1px solid var(--line); border-radius: 10px; background: var(--well)">'
+        f'<section aria-label="What may cost money" style="--ko: var(--well); display: flex; align-items: center; gap: 12px; padding: {"9px 13px 10px" if small else "12px 16px 13px"}; border: 1px solid var(--line); border-radius: 10px; background: var(--well)">'
         f'<span style="display: flex; align-self: flex-start; padding-top: 2px; color: var(--acc)">{p.ic("key", 17 if small else 18)}</span>'
         f'<p style="margin: 0; flex: 1; min-width: 0; {SMALL if small else ""}; line-height: 1.45; text-wrap: pretty">{money_text}{money_end}</p>'
         f'{money_right}</section>'
@@ -973,10 +973,20 @@ def QuietHours(mode="Light"):
         f'<span style="{SMALL}; {MUT}">{len(QUIET_PICKED)} of {len(MANY_NAMES)}</span>'
         f'</div>{acct_grid}</div>'
     )
+    goal_row = (
+        f'<div style="display: flex; align-items: center; gap: 10px; padding: 7px 11px; border: 1px solid var(--line); '
+        f'border-radius: 8px; background: var(--well); --ko: var(--well)">'
+        f'{p.av("Distaff", 20)}'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.35">'
+        f'<span style="font-size: 14px; font-weight: 600">Move everything out of Linear</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">11:00 PM to 7:00 AM · Added at its yes</span></span>'
+        f'<button style="{SEC}; height: 26px; padding: 0 9px; {SMALL}">Remove</button></div>'
+    )
     controls = (
         f'<div style="margin-top: 10px; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 12px; align-items: start">'
         f'<span style="{sub_lab}; line-height: 30px">From</span>{times_ctrl}'
         f'<span style="{sub_lab}; line-height: 30px">Accounts</span>{scope_ctrl}'
+        f'<span style="{sub_lab}; line-height: 30px">For a goal</span>{goal_row}'
         f'</div>'
     )
     quiet_note = (

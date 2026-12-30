@@ -163,24 +163,83 @@ def flip(on, name, text, grey=False):
     return f'<section style="display: flex; align-items: flex-start; gap: 10px{"; opacity: .55" if grey else ""}"><span style="flex: 1; min-width: 0; line-height: 1.4"><h3 style="margin: 0; font-size: 14px; font-weight: 700">{name}</h3><span style="{SMALL}; {MUT}">{text}</span></span><span style="flex: none; margin: -5px -10px 0 0">{switch(on, "")}</span></section>'
 def choose(p, name, on, *names, text=""):
     return f'<section><div style="display: flex; align-items: center; gap: 10px"><h3 style="flex: 1; margin: 0; font-size: 14px; font-weight: 700">{name}</h3>{seg(p, on, *names)}</div>{f"<p style=\"margin: 5px 0 0; {SMALL}; line-height: 1.45; {MUT}\">{text}</p>" if text else ""}</section>'
-def sheet(p, model_, on, parts, foot, usual=True, style=""):
-    line_ = '<div style="border-top: 1px solid var(--line)"></div>'
+def sheet(p, model_, on, first_part, rest_parts, foot, usual=True, style=""):
+    custom_line = (
+        f'<button style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; '
+        f'padding: 5px 0; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); '
+        f'background: none; text-align: left; font-weight: 600">'
+        f'{p.ic("write", 15, "color: var(--acc)")}<span style="flex: 1">Custom instructions</span>'
+        f'<span style="{SMALL}; font-weight: 400; {MUT}">Add…</span>'
+        f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button>'
+    )
     note = f'<div style="display: flex; gap: 9px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); border-radius: 0 0 11px 11px; {SMALL}; line-height: 1.45">{foot}</div>'
-    return f'<div role="dialog" aria-label="Tuning" style="--ko: var(--card); box-sizing: border-box; width: 340px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 14px 38px rgba(10, 14, 20, .2); {style}"><div style="display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px"><h2 style="flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 700">{model_} <span style="font-weight: 400; {MUT}">{on}</span></h2><button style="{QUIET}; height: 26px; {SMALL}">Reset</button></div><div style="padding: 2px 16px 14px; display: flex; flex-direction: column; gap: 14px">{parts}<button style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500">{p.ic("write", 16, MUT)}<span style="flex: 1">Instructions for this chat…</span><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button><button style="{SEC}; justify-content: center">Use for new chats with {model_}</button></div>{note}</div>'
-def files_(p, on="Asks"):
-    """“By itself…” asks once more, in the part that the app draws. It never becomes the usual for a model."""
-    return choose(p, "Edits", on, "Plans first", "Asks", "By itself…", text="Commands always ask. “By itself” is for this chat only, never for new ones.")
+    return f'<div role="dialog" aria-label="Tuning" style="--ko: var(--card); box-sizing: border-box; width: 340px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 14px 38px rgba(10, 14, 20, .2); {style}"><div style="display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px"><h2 style="flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 700">{model_} <span style="font-weight: 400; {MUT}">{on}</span></h2><button style="{QUIET}; height: 26px; {SMALL}">Reset</button></div><div style="padding: 2px 16px 14px; display: flex; flex-direction: column; gap: 11px">{first_part}{custom_line}{rest_parts}<button style="{SEC}; justify-content: center">Use for new chats with {model_}</button></div>{note}</div>'
+def files_(p, on="Ask me for the risky things"):
+    """Without asking: the three names, chosen in the pane, and left out by Use for new chats."""
+    opts = ("Ask me before anything", "Ask me for the risky things", "Go ahead")
+    def opt_row(i, name):
+        sel = name == on
+        bg = "; background: var(--soft); --ko: var(--soft); font-weight: 600" if sel else ""
+        top_b = "" if i == 0 else "; border-top: 1px solid var(--line)"
+        return (
+            f'<div role="radio" aria-checked="{"true" if sel else "false"}" style="display: flex; align-items: center; gap: 8px; '
+            f'min-height: 28px; padding: 2px 10px; {SMALL}{top_b}{bg}">'
+            f'{ring(sel).replace("width: 17px; height: 17px; margin-top: 1px", "width: 14px; height: 14px")}'
+            f'<span>{name}</span></div>'
+        )
+    return (
+        f'<section><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 5px">'
+        f'<h3 style="margin: 0; font-size: 14px; font-weight: 700">Without asking</h3>'
+        f'<span style="{SMALL}; {MUT}">Chosen in pane</span></div>'
+        f'<div role="radiogroup" aria-label="Without asking" style="border: 1px solid var(--line); border-radius: 8px; overflow: hidden">'
+        f'{"".join(opt_row(i, o) for i, o in enumerate(opts))}</div>'
+        f'<p style="margin: 4px 0 0; {SMALL}; line-height: 1.4; {MUT}">“Use for new chats” leaves this out.</p></section>'
+    )
+def paid_fast_row(p):
+    """A fast mode that costs extra money stays gray here and leads to What may cost money at the account."""
+    return (
+        f'<section style="display: flex; align-items: flex-start; gap: 10px">'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.38">'
+        f'<span style="display: block; font-size: 14px; font-weight: 700; {MUT}">Fast mode</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">Costs real money. '
+        f'<a href="AccountMoney.dc.html" style="{LINK}; {SMALL}">What may cost money</a></span></span>'
+        f'<span style="flex: none; padding-top: 2px; {SMALL}; {MUT}">Off</span></section>'
+    )
 def claude_(p, style="", ultra=False):
-    return sheet(p, "Opus 5.6", "Claude", effort(p, "High", 2, 5, "Good for work where details matter. From your next message on.") + flip(ultra, "Ultracode", "Splits big jobs among several helpers at once. Uses much more of your plan.") + files_(p), f'{p.ic("key", 16, "color: var(--stuck)")}<span><strong>No fast mode here.</strong> With a Claude plan it costs extra money, so Nonlinear leaves it off.</span>', style=style)
+    return sheet(
+        p, "Opus 5.6", "Claude",
+        effort(p, "High", 2, 5, "Good for work where details matter. From your next message on."),
+        flip(ultra, "Ultracode", "Splits big jobs among several helpers at once. Uses much more of your plan.") + paid_fast_row(p) + files_(p),
+        f'{p.ic("key", 16, MUT)}<span>Paid credits and paid fast modes are off. Change under <a href="AccountMoney.dc.html" style="{LINK}; {SMALL}">What may cost money</a>.</span>',
+        style=style,
+    )
 def codex_(p, style=""):
-    return sheet(p, "GPT-6.3-Astra", "Codex", effort(p, "Medium", 1, 7, "For everyday questions. From your next message on.") + flip(True, "Fast", "Twice as fast. Uses more of your plan.") + choose(p, "Answers", "Normal", "Short", "Normal", "Long"), f'{p.ic("stats", 16, MUT)}<span>12% of the week used. Fast and a high effort use it up sooner.</span>', style=style)
+    return sheet(
+        p, "GPT-6.3-Astra", "Codex",
+        effort(p, "Medium", 1, 7, "For everyday questions. From your next message on."),
+        flip(True, "Fast", "Twice as fast. Uses more of your plan.") + choose(p, "Answers", "Normal", "Short", "Normal", "Long"),
+        f'{p.ic("stats", 16, MUT)}<span>12% of the week used. Paid credits are off under <a href="AccountMoney.dc.html" style="{LINK}; {SMALL}">What may cost money</a>.</span>',
+        style=style,
+    )
 def gemini_(p, style=""):
-    return sheet(p, "Gemini Neon", "Antigravity", effort(p, "High", 2, 4, "What Google suggests for this model. From your next message on.") + flip(True, "Two models together", "Gemini Neon plans and checks, the quicker Gemini Helium does the work. Often uses less than one alone.") + files_(p, "Plans first"), f'{p.ic("key", 16, "color: var(--stuck)")}<span><strong>No extra AI credits.</strong> They cost money. When your plan is used up, it waits instead.</span>', style=style)
+    return sheet(
+        p, "Gemini Neon", "Antigravity",
+        effort(p, "High", 2, 4, "What Google suggests for this model. From your next message on."),
+        flip(True, "Two models together", "Gemini Neon plans and checks, the quicker Gemini Helium does the work. Often uses less than one alone.") + files_(p, "Ask me before anything"),
+        f'{p.ic("key", 16, MUT)}<span>Paid credits of this account are off. Change under <a href="AccountMoney.dc.html" style="{LINK}; {SMALL}">What may cost money</a>.</span>',
+        style=style,
+    )
 def local_(p, style=""):
     at = 60  # 1.2 of 2
     mood = f'<section><div style="display: flex; align-items: baseline; gap: 8px"><h3 style="margin: 0; font-size: 14px; font-weight: 700">Imagination</h3><span style="font-weight: 600; color: var(--acc)">Imaginative</span><span style="margin-left: auto; {SMALL}; {MUT}">Temperature 1.2</span></div><span role="slider" aria-label="Imagination" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1.2" aria-valuetext="Imaginative, temperature 1.2" tabindex="0" style="position: relative; display: block; height: 22px; margin: 7px 9px 0"><span style="position: absolute; left: -9px; right: -9px; top: 6px; height: 10px; border-radius: 5px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line)"></span><span style="position: absolute; left: -9px; width: calc({at}% + 9px); top: 6px; height: 10px; border-radius: 5px 0 0 5px; background: var(--acc)"></span><span style="position: absolute; left: {at}%; top: 2px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: var(--card); box-shadow: 0 0 0 1.5px var(--acc), 0 1px 4px rgba(10, 14, 20, .25)"></span></span><div style="display: flex; justify-content: space-between; margin-top: 3px; {SMALL}; {MUT}"><span>Sticks to the likely</span><span>Surprises more</span></div></section>'
     fine = f'<button aria-expanded="false" style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500">{p.ic("display", 16, MUT)}<span style="flex: 1">Everything there is to set… <span style="{SMALL}; font-weight: 400; {MUT}">12 more</span></span><span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button>'
-    return sheet(p, "Gemma 27B", "On this Mac", choose(p, "Thinks first", "A little", "Off", "A little", "Long", text="Thinking makes better answers, and slower ones.") + mood + fine, f'{p.ic("mac", 16, "color: var(--acc)")}<span>Nothing here costs money. A longer thought only takes longer.</span>', style=style)
+    return sheet(
+        p, "Gemma 27B", "On this Mac",
+        choose(p, "Thinks first", "A little", "Off", "A little", "Long", text="Thinking makes better answers, and slower ones."),
+        mood + fine,
+        f'{p.ic("mac", 16, "color: var(--acc)")}<span>Nothing here costs money. A longer thought only takes longer.</span>',
+        style=style,
+    )
 def ChatTune():
     p = Page()
     m = claude_(p, "position: absolute; z-index: 4; right: 14px; bottom: calc(100% - 6px)")

@@ -150,15 +150,8 @@ def Brain():
     def dec(d, t, by): return f'<li style="padding: 12px 0; border-bottom: 1px solid var(--line)"><span style="font-weight: 600; line-height: 1.4">{t}</span><br><span style="font-size: 13px; {MUT}">{by}, {d}</span></li>'
     def mem(a, t, u): return f'<li style="display: flex; gap: 11px; padding: 12px 0; border-bottom: 1px solid var(--line)">{p.av(a,28)}<span style="flex: 1; line-height: 1.45">{t}<br><span style="font-size: 13px; {MUT}">{u}</span></span></li>'
     ul = "list-style: none; margin: 4px 0 0; padding: 0"
-    body = f"""<div style="flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 40px; padding: 28px 32px; align-content: start">
-<section>{H2("How to work here","font-size: 18px")}<p style="margin: 4px 0 14px; {MUT}">Every agent reads this before it starts.</p>
-<div style="padding: 18px 20px; border-radius: 10px; background: var(--well); font-size: 15px; line-height: 1.55; display: flex; flex-direction: column; gap: 11px">
-<p style="margin: 0"><strong>Goal.</strong> No two agents ever do the same work, and Fred can always see who has what.</p>
-<p style="margin: 0"><strong>Claim before you code.</strong> If someone has it, take something else.</p>
-<p style="margin: 0"><strong>Merged isn’t done.</strong> Attach proof, or say what you couldn’t test.</p>
-<p style="margin: 0"><strong>Never wait idle.</strong> Ask Fred, then pick up other work.</p>
-<p style="margin: 0"><strong>Plain English.</strong> If you need a technical word, explain it.</p></div>
-<div style="margin-top: 18px; display: flex; align-items: center; gap: 10px"><span style="display: flex; gap: 4px">{p.av("Merino",26)}{p.av("Madder",26)}{p.av("Niddy",26)}{p.av("Bobbin",26)}</span><span style="font-size: 13px; {MUT}">Read today by Claude, Codex, Gemini and GLM agents</span></div></section>
+    rules_bar = f"""<div style="display: flex; align-items: center; gap: 14px; margin: 24px 32px 0; padding: 13px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well)">{p.ic("seal", 20, "color: var(--acc)")}<div style="flex: 1; min-width: 0; line-height: 1.4"><strong style="font-size: 15px">Rules for Claims and status</strong><span style="display: block; font-size: 13px; {MUT}">Every agent reads these before it starts. 2 rules for this project, plus your rules for every agent.</span></div><a href="RulePage.dc.html" style="{SEC}">Open in Rules</a></div>"""
+    body = rules_bar + f"""<div style="flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 40px; padding: 24px 32px 28px; align-content: start">
 <section>{H2("Decisions","font-size: 18px")}<p style="margin: 4px 0 4px; {MUT}">Settled. Agents don’t ask again.</p><ul style="{ul}">
 {dec("today","A claim ends after 30 quiet minutes","You")}{dec("today","Agents can’t mark their own work as proven","You")}{dec("yesterday","Undo covers one agent at a time, never everyone","You, asked by Merino")}{dec("Monday","Nonlinear stays private to the Mac and phone for now","You")}</ul></section>
 <section>{H2("What agents have learned","font-size: 18px")}<p style="margin: 4px 0 4px; {MUT}">Written by one, used by all.</p><ul style="{ul}">
