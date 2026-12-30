@@ -2049,7 +2049,8 @@ test('when the server goes away, other issues and the arrows still work and the 
   const hours = field(page, 'Hours saved of TST-14')
   await hours.fill('9')
   await give(page, { off: 'Not while Nonlinear doesn’t answer' })
-  await expect(hours).not.toBeEditable()
+  // A field goes on taking letters then, and only saving waits.
+  await expect(hours).toBeEditable()
   await cell(page, 'TST-15', 'title').click()
   await expect(hours).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as Page_).table.opened)).toEqual(['TST-15'])
