@@ -1326,6 +1326,13 @@ When you build a screen:
   and a `focus()` on the grip isn't that.
 - **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
   changed, and whoever was asked may not have seen it go.
+- **A canvas** (`web/src/screens/canvas/`). Only `excalidraw.ts` calls Excalidraw, and it is loaded once a
+  canvas opens. From anywhere else take `import type`. `sync.ts` saves what is drawn and takes in what
+  others drew. It goes by the numbers of the core's changes and never by Excalidraw's `version`, or an
+  agent's change after a drag is lost. Give Excalidraw only props that stay the same: with a new one at
+  each draw it never stops drawing. `web/scripts/canvas-parts.ts` takes the addresses of others out of it
+  and stops the build if a new version has them elsewhere. `docs/notes/stage-8-trial.md` says what was
+  tried. Notes on a spot are in `web/src/parts/notes/`, for other places too.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

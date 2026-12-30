@@ -9,6 +9,10 @@ import type { NoticeNews } from "./NoticeNews.ts";
  */
 export type Notice = { 
 /**
+ * A note and the last reply heard, or zero for the original note.
+ */
+notes?: Array<[number, number]>, 
+/**
  * One line for the agent. Empty if the answer that it comes with says all of it
  * already: then it is only there to be marked as heard.
  */

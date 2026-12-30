@@ -12,7 +12,7 @@ import type { TrashId } from "./TrashId.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
+export type OwnerOp = { "settle_note": { note: number, settled: boolean, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
 /**
  * The team's prefix.
  */

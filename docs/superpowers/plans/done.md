@@ -110,7 +110,9 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 7/9 | begun | #152 | Docs, the page tree, the side panel and versions are built in the gallery with made-up data. Core and server support, the editor of Task 7 and real data are missing. |
 | 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
 | 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
-| 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
+| 8/1 | begun | #39, #0 | The drawings are there and approved, and Excalidraw was tried in WebKit (`docs/notes/stage-8-trial.md`). The other questions of the trial are open: frames, hidden windows, "Try it", listening agents, and the app's own web view. |
+| 8/7 | begun | #0 | The canvas, the list of things, the list of changes and the lists of canvases are built, with the real calls. Its saving is tested, and the page as it is now has not been seen in a browser: `web/tests/canvas.spec.ts` has never run through. Renaming a canvas, sharing it and pictures of canvases in the list are missing. |
+| 8/9 | begun | #0 | Notes on a spot, an area or a loop, with threads, are built in `web/src/parts/notes/`, with the same limit as 8/7. "Yes, here", "Put it elsewhere" and who is listening right now need calls that the core doesn't have, and parts of a screen need 8/8. |
 
 ## Planning, and the rest of stage 9
 

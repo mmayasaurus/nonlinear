@@ -4,6 +4,7 @@ import { AnyBoth } from './any-both.tsx'
 import { AnyParts } from './any-parts.tsx'
 import { AnyTexts } from './any-texts.tsx'
 import { asked } from './asked.ts'
+import { CanvasPage } from './canvas.tsx'
 import { ChatScreens } from './chats.tsx'
 import { CrewScreens } from './crew.tsx'
 import { DocsScreens } from './docs.tsx'
@@ -44,6 +45,7 @@ export const pages: Readonly<Record<string, { about: string; show: () => ReactNo
   calendar: { about: 'The issues on the days that they are due', show: () => <PlanCalendar /> },
   timeline: { about: 'Projects and issues as bars from their beginning to their end', show: () => <PlanTimeline /> },
   map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },
+  canvas: { about: 'A canvas: drawing, notes, the list of things, and all canvases', show: () => <CanvasPage /> },
   issue: { about: 'The page of one issue', show: () => <IssueGallery /> },
   crew: { about: 'Crew, one agent, adding one, AI accounts and hooks', show: () => <CrewScreens /> },
   rooms: { about: 'Rooms: the list, what was said, and who hears it', show: () => <RoomsGallery /> },

@@ -234,6 +234,7 @@ function OneIssue(props: IssuePageProps) {
                       }}
                     />
                     {waitsForYou && <LastWords issue={issue} />}
+                    {props.canvases}
                     <Means issue={issue} to={to} writing={writing} onMeans={props.onMeans} />
                     <Ties {...ties} />
                     <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />

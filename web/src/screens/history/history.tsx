@@ -15,6 +15,8 @@ import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { words } from '../../store/words.ts'
+import { Fold } from '../folders/fold.tsx'
+import '../folders/folders.css'
 import { Refused } from '../said/refused.tsx'
 import { counted } from '../said/said.ts'
 import {
@@ -209,26 +211,38 @@ export function History(props: HistoryProps) {
             <section key={key} aria-label={day}>
               <h2>{day}</h2>
               <ul>
-                {inSteps(its).flatMap((step) => step.map((line, i) => (
-                  <Past
-                    key={line.event}
-                    line={line}
-                    goes={goesWith(line)}
-                    isFurther={i > 0}
-                    // What one call did goes back as a whole, so there is one button for it.
-                    hasUndo={line === (step.find(({ can_undo }) => can_undo) ?? step[0])}
-                    here={step.filter(({ can_undo }) => can_undo).length}
-                    issue={line.issue === null ? undefined : issueOf?.(line.issue)}
-                    namesIssue={issueOf !== undefined}
-                    ownerName={ownerName}
-                    face={faceOf(line.by)}
-                    statusKind={statusKind}
-                    onShowTexts={texts?.show}
-                    onUndo={undo}
-                    isUndoing={undoing.includes(line.event)}
-                    off={off}
-                  />
-                )))}
+                {inSteps(its).flatMap((step) => {
+                  const first = step[0]
+                  const drawing = step.length > 1 && first?.what === 'canvas.change' && first.step !== step[1]?.step
+                  const rows = step.map((line, i) => (
+                    <Past
+                      key={line.event}
+                      line={line}
+                      goes={goesWith(line)}
+                      isFurther={!drawing && i > 0}
+                      // What one call did goes back as a whole, so there is one button for it.
+                      hasUndo={drawing || line === (step.find(({ can_undo }) => can_undo) ?? step[0])}
+                      here={drawing ? 1 : step.filter(({ can_undo }) => can_undo).length}
+                      issue={line.issue === null ? undefined : issueOf?.(line.issue)}
+                      namesIssue={issueOf !== undefined}
+                      ownerName={ownerName}
+                      face={faceOf(line.by)}
+                      statusKind={statusKind}
+                      onShowTexts={texts?.show}
+                      onUndo={undo}
+                      isUndoing={undoing.includes(line.event)}
+                      off={off}
+                    />
+                  ))
+                  if (!drawing || !first.after) return rows
+                  return (
+                    <li key={first.event}>
+                      <Fold name="Show your edits" count={step.length} about={first.after}>
+                        <ul>{rows}</ul>
+                      </Fold>
+                    </li>
+                  )
+                })}
               </ul>
             </section>
           ))}

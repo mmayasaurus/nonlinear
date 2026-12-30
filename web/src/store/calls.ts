@@ -12,6 +12,11 @@ import type { BeforeTrash } from '../wire/BeforeTrash.ts'
 import type { BrainPage } from '../wire/BrainPage.ts'
 import type { CameBack } from '../wire/CameBack.ts'
 import type { CanGoBack } from '../wire/CanGoBack.ts'
+import type { CanvasNews } from '../wire/CanvasNews.ts'
+import type { CanvasRow } from '../wire/CanvasRow.ts'
+import type { CanvasView } from '../wire/CanvasView.ts'
+import type { Drawn } from '../wire/Drawn.ts'
+import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOp } from '../wire/ChatOp.ts'
@@ -85,6 +90,15 @@ type Name<O> = O extends string ? O : O extends object ? keyof O : never
 // TypeScript learns it. A new call doesn't compile until it has a line here.
 
 interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown> {
+  wait: CanvasNews
+  canvas: CanvasView
+  canvas_list: CanvasRow[]
+  canvas_new: number
+  canvas_draw: Drawn
+  canvas_undo: Drawn
+  notes: NoteView[]
+  add_note: number
+  answer_note: number
   whoami: Me
   left_out: string | null
   retired: string | null
@@ -136,6 +150,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 }
 
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
+  settle_note: null
   add_team: number
   add_team_like: MadeLike
   add_project: number
@@ -191,6 +206,8 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
+  canvas_since: CanvasView
+  finish_shapes: null
   rows: RowsPage
   basics: Basics
   waiting_on_you: WaitingOnYou
@@ -305,6 +322,15 @@ export type AnswerTo<O> = O extends { owner: infer Own }
 export type Kind = 'looks' | 'changes' | 'once'
 
 const kinds = {
+  wait: 'looks',
+  canvas: 'looks',
+  canvas_list: 'looks',
+  canvas_new: 'changes',
+  canvas_draw: 'changes',
+  canvas_undo: 'changes',
+  notes: 'looks',
+  add_note: 'changes',
+  answer_note: 'changes',
   whoami: 'looks',
   left_out: 'looks',
   retired: 'looks',
@@ -352,6 +378,7 @@ const kinds = {
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
 const ownerKinds = {
+  settle_note: 'changes',
   add_team: 'changes',
   add_team_like: 'changes',
   add_project: 'changes',
@@ -407,6 +434,8 @@ const windowKinds = {
     mac_before: 'looks',
     mac_key: 'looks',
   },
+  canvas_since: 'looks',
+  finish_shapes: 'once',
   rows: 'looks',
   basics: 'looks',
   waiting_on_you: 'looks',

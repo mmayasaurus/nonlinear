@@ -1,0 +1,166 @@
+/* Notes on a spot, wherever it is. */
+@layer parts {
+  .note-sign {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50% 50% 50% 4px;
+    background: var(--stuck);
+    --ko: var(--stuck);
+    color: var(--panel);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+
+    &[data-state='did'] {
+      border: 2px solid var(--done);
+      background: var(--card);
+      --ko: var(--card);
+      color: var(--done);
+    }
+    &[data-state='settled'] {
+      background: var(--sel);
+      --ko: var(--sel);
+      color: var(--ink);
+    }
+    &[data-state='open'][data-found='lost'] {
+      border: 2px dashed var(--stuck);
+      background: var(--card);
+      --ko: var(--card);
+      color: var(--stuck);
+    }
+  }
+  .note-unsure {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--prog);
+    border-radius: 9px;
+    background: var(--card);
+    color: var(--prog);
+    font-size: 12px;
+  }
+
+  .note-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .note-line {
+    display: flex;
+    gap: 11px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+    &[data-now] {
+      background: var(--soft);
+      --ko: var(--soft);
+      box-shadow: inset 3px 0 0 var(--acc);
+    }
+  }
+  .note-by {
+    margin: 0;
+    font-size: 13px;
+
+    > span {
+      color: var(--mut);
+    }
+  }
+  .note-first {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    color: var(--ink);
+    font-weight: 400;
+    text-align: left;
+    white-space: normal;
+  }
+  .note-line .button {
+    height: auto;
+    min-height: 24px;
+    padding: 1px 0;
+  }
+  .note-far {
+    margin: 2px 0 0;
+    color: var(--mut);
+    font-size: 13px;
+
+    &[data-color='done'] {
+      color: var(--done);
+      font-weight: 600;
+    }
+    &[data-color='prog'] {
+      color: var(--prog);
+      font-weight: 600;
+    }
+  }
+
+  .note-thread {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+
+    > header {
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 8px 10px 14px;
+      border-bottom: 1px solid var(--line);
+
+      h2 {
+        flex: 1;
+        min-width: 0;
+        font-size: 14px;
+      }
+    }
+    > .note-far {
+      flex: none;
+      margin: 0;
+      padding: 0 14px 10px 52px;
+    }
+    > footer {
+      flex: none;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      border-top: 1px solid var(--line);
+    }
+  }
+  .note-said {
+    flex: 1;
+    min-height: 60px;
+    margin: 0;
+    padding: 14px;
+    overflow: auto;
+    list-style: none;
+
+    > li {
+      display: flex;
+      gap: 10px;
+
+      + li {
+        margin-top: 14px;
+      }
+      > div {
+        flex: 1;
+        min-width: 0;
+      }
+    }
+  }
+  .note-answer {
+    flex: none;
+    padding: 0 14px 12px;
+  }
+}

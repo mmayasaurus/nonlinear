@@ -1,3 +1,4 @@
+import { CanvasScreen } from './canvas/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
@@ -54,7 +55,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    pages: { issues: 'Issues', brain: 'Shared brain', canvases: 'Canvases' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },
@@ -64,6 +65,9 @@ export const screens: readonly Line[] = [
   { address: '/issue/:issue', name: ({ issue, row }) => (row ? `${row.id}, ${row.title}` : (issue ?? 'An issue')), screen: IssueScreen },
   { address: '/issue/:issue/history', name: ({ issue }) => `History of ${issue ?? 'an issue'}`, screen: IssueHistory },
   { address: '/issue/:issue/file/:file', name: ({ issue }) => `A file of ${issue ?? 'an issue'}`, screen: FileScreen },
+
+  // A page to sketch on, of a project or an issue.
+  { address: '/canvas/:canvas', name: 'Canvas', screen: CanvasScreen },
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },
