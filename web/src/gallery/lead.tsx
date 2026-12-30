@@ -545,19 +545,19 @@ function ChangedPage() {
   const { talk, server, off } = useLead(leadSamples.changed)
   const chat = usePlanTalk(talk)
   const drafts = useMadeUpDrafts()
+  const run = useRun(server, same)
   return (
     <>
       <Head page="plan" />
       <PlanFrame writing={drafts} {...chat.frame}>
         <PlanChanged
-          {...{ changes, crew, same, off }}
+          {...{ ...run, changes, crew, off }}
+          same={run.pieces}
           onTalk={chat.onTalk}
-          goal={{ ...firstGoal, state: 'running' }}
           at={changedAt}
           ownerName="Owner"
           lead={talk.lead}
           face={FACE}
-          saving={server.saving}
           onLeave={() => { did('leave the changes'); server.send(LEAVE, () => { say('This would leave the plan as it was') }) }}
           onLook={() => { did('look'); server.send(LOOK, () => { say('This would open the window of the Mac for your yes') }) }}
         />
