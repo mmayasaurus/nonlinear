@@ -26,7 +26,7 @@ use crate::asks::close_notice;
 use crate::backup_files::without_name;
 use crate::claims::without_quotes;
 use crate::emptying_ties::Gone;
-use crate::files::{take_away, written_at};
+use crate::files::{damaged_copies, take_away, take_away_damaged, written_at};
 use crate::issues::issue_name;
 use crate::moved_issues::old_ids;
 use crate::name_folders::question;
@@ -67,6 +67,9 @@ struct Unfinished {
     /// By their hashes, the files of what was removed, each with when it was written. One that
     /// is sent again after this is another one.
     files: BTreeMap<String, i64>,
+    /// Hashes of removed files whose set-aside copies in `files/damaged` have to go too.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    damaged: BTreeSet<String>,
     /// Only until the server has taken the folders away. Another database can
     /// later leave a new folder under the same number.
     chats: BTreeSet<i64>,
@@ -369,6 +372,15 @@ impl Store {
     }
 
     fn finish_before_pause(&self, check: BeforePause<'_>) -> Result<bool, CoreError> {
+        self.finish_with(check, |todo| self.take_files_away(todo, check))
+    }
+
+    /// The same with the step that takes the files away given separately.
+    fn finish_with(
+        &self,
+        check: BeforePause<'_>,
+        take_files_away: impl FnOnce(&Unfinished) -> Result<(), CoreError>,
+    ) -> Result<bool, CoreError> {
         // Even a saved reply can bring us here again.
         check()?;
         let Some(todo) = self.read(Unfinished::of)? else {
@@ -386,7 +398,7 @@ impl Store {
             return Ok(true);
         }
         // Whatever comes of the files: one that is locked holds up nothing else.
-        let files = self.take_files_away(&todo, check);
+        let files = take_files_away(&todo);
         check()?;
         if !todo.only_files {
             if !todo.written_anew && !self.leaves_no_words(&todo, check)? {
@@ -400,7 +412,22 @@ impl Store {
         }
         // Until they are gone, nobody is told that they are.
         let stay = self.read(|conn| those_that_stay(conn, self.dir(), todo.files.iter()))?;
-        if !todo.chats.is_empty() || files.is_err() || stay != FilesThatStay::default() {
+        let damaged_stay = self.read(|conn| {
+            if todo.damaged.is_empty() {
+                return Ok(false);
+            }
+            let needed = needed(conn, self.now())?;
+            let Ok(there) = damaged_copies(self.dir()) else {
+                return Ok(true);
+            };
+            let mut stay = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            Ok(stay.any(|sha| there.contains(sha)))
+        })?;
+        if !todo.chats.is_empty()
+            || files.is_err()
+            || stay != FilesThatStay::default()
+            || damaged_stay
+        {
             if !todo.only_files {
                 self.note(&todo, check, |now| {
                     now.only_files = true;
@@ -408,6 +435,9 @@ impl Store {
                     let all = now.files.len();
                     now.files
                         .retain(|sha, _| written_at(self.dir(), sha).is_some());
+                    if let Ok(there) = damaged_copies(self.dir()) {
+                        now.damaged.retain(|sha| there.contains(sha));
+                    }
                     now.gone += all - now.files.len();
                 })?;
             }
@@ -431,6 +461,7 @@ impl Store {
             let at_work = !now.sessions.is_empty();
             if at_work {
                 now.files.clear();
+                now.damaged.clear();
                 now.gone = 0;
                 (now.only_files, now.only_folders) = (true, true);
                 now.save(tx.conn)?;
@@ -567,18 +598,22 @@ impl Store {
     fn take_files_away(&self, todo: &Unfinished, check: BeforePause<'_>) -> Result<(), CoreError> {
         // Nobody has to wait for a file that is another one by now, or gone.
         let is_there = |(sha, at): (&String, &i64)| written_at(self.dir(), sha) == Some(*at);
-        if !todo.files.iter().any(is_there) {
+        if !todo.files.iter().any(is_there) && todo.damaged.is_empty() {
             return Ok(());
         }
         self.while_nobody_writes(|conn| {
             check()?;
             let needed = needed(conn, self.now())?;
             let files = todo.files.iter().filter(|(sha, _)| !needed.contains(*sha));
-            take_away(
+            let live = take_away(
                 self,
                 files.map(|(sha, written)| (sha.as_str(), *written)),
                 check,
-            )
+            );
+            check()?;
+            let damaged = todo.damaged.iter().filter(|sha| !needed.contains(*sha));
+            let aside = take_away_damaged(self, damaged.map(String::as_str), check);
+            live.and(aside)
         })
     }
 }
@@ -776,10 +811,16 @@ fn empty(
         ],
     )?;
     // A missing file had a sender too. Only files still here need to be taken away.
-    todo.files.extend(hashes.into_iter().filter_map(|sha| {
-        let written = written_at(dir, &sha)?;
-        Some((sha, written))
-    }));
+    // Look once for all the damaged copies. If the folder can't be read, any file may have one.
+    let damaged = damaged_copies(dir).ok();
+    for sha in hashes {
+        if damaged.as_ref().is_none_or(|there| there.contains(&sha)) {
+            todo.damaged.insert(sha.clone());
+        }
+        if let Some(written) = written_at(dir, &sha) {
+            todo.files.insert(sha, written);
+        }
+    }
     if going.of(TrashKind::Team).next().is_some() {
         repositories_of_nobody(tx.conn)?;
     }

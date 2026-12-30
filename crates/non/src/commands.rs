@@ -1015,9 +1015,9 @@ impl Ready {
         name: Option<&str>,
     ) -> Result<Done, Failed> {
         let all_the_same = || {
-            let mut all = format!("non attach {id} {}", for_a_shell(&path.to_string_lossy()));
-            with_option(&mut all, "--name", name);
-            all + " --anyway"
+            let mut options = String::new();
+            with_option(&mut options, "--name", name);
+            crate::words::attach_line(id, path, &(options + " --anyway"))
         };
         let (works, on_shift) = self.works_in()?;
         let mut file = from_where::look(path, &works, &home()?, anyway, all_the_same)?;

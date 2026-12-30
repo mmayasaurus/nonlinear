@@ -440,16 +440,17 @@ impl Store {
     /// of the words is saved in the same change. Says no if it had ended already, or is
     /// gone. For the server only.
     pub fn chat_said(&self, said: i64, state: SaidState) -> Result<bool, CoreError> {
-        self.chat_said_with_last(said, state, String::new())
+        self.chat_said_with_last(said, state, String::new(), None)
     }
 
-    /// Words heard while waiting for Stop go in the same change as the end.
+    /// Words heard while waiting for Stop and a note about the end go in the same change.
     /// If the change fails, the server can give them again without doubling them.
     pub fn chat_said_with_last(
         &self,
         said: i64,
         state: SaidState,
         mut last: String,
+        note: Option<&str>,
     ) -> Result<bool, CoreError> {
         last.retain(|c| c != '\0');
         let (state, why) = match state {
@@ -475,7 +476,7 @@ impl Store {
                 if !last.is_empty() {
                     add_words(tx.conn, &BTreeMap::from([(said, last)]))?;
                 }
-                end_answer(tx, said, state, why.as_deref(), false)
+                end_answer(tx, said, state, why.as_deref(), false, note)
             })
         })?;
         // Whoever wrote it has said how it ended, so nothing more of it comes.
@@ -488,16 +489,10 @@ impl Store {
     /// Adds a line of Nonlinear's own to a chat, such as that it went on from Nonlinear's
     /// copy. Gives back its number. For the server only.
     pub fn chat_note(&self, chat: i64, words: &str) -> Result<i64, CoreError> {
-        at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
         // It is no part of the conversation, and nobody decided it.
         self.without_history(|tx| {
             there(tx.conn, chat)?;
-            tx.conn.execute(
-                "INSERT INTO chat_said(chat_id, said_by, state, at, words)
-                 VALUES(?1, 'note', 'whole', ?2, ?3)",
-                params![chat, tx.now, words],
-            )?;
-            Ok(tx.conn.last_insert_rowid())
+            add_note(tx, chat, words)
         })
     }
 
@@ -633,7 +628,7 @@ pub(crate) fn end_coming_through(tx: &Tx, through: Option<i64>) -> Result<u32, C
         .query_map([through.unwrap_or(i64::MAX)], |r| r.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     for said in &coming {
-        end_answer(tx, *said, "stopped", None, true)?;
+        end_answer(tx, *said, "stopped", None, true, None)?;
     }
     Ok(u32::try_from(coming.len()).unwrap_or(u32::MAX))
 }
@@ -769,6 +764,16 @@ fn add_words(conn: &Connection, words: &BTreeMap<i64, String>) -> Result<Vec<i64
     Ok(refused)
 }
 
+fn add_note(tx: &Tx, chat: i64, words: &str) -> Result<i64, CoreError> {
+    at_most(LINE, words, "A line of Nonlinear's own in a chat", SHORTER)?;
+    tx.conn.execute(
+        "INSERT INTO chat_said(chat_id, said_by, state, at, words)
+         VALUES(?1, 'note', 'whole', ?2, ?3)",
+        params![chat, tx.now, words],
+    )?;
+    Ok(tx.conn.last_insert_rowid())
+}
+
 /// Ends an answer that is coming, and says so in the history without a word of it. From then
 /// on it is found by its words. Says no if it isn't coming any more.
 fn end_answer(
@@ -777,6 +782,7 @@ fn end_answer(
     state: &str,
     why: Option<&str>,
     cut_off: bool,
+    note: Option<&str>,
 ) -> Result<bool, CoreError> {
     let ended = tx.conn.execute(
         "UPDATE chat_said SET state = ?1, failed = ?2 WHERE id = ?3 AND state = 'coming'",
@@ -795,6 +801,9 @@ fn end_answer(
         tx.conn.execute(sql, [said])?;
     }
     chat_search::said_row(tx.conn, chat, said, &words)?;
+    if let Some(words) = note {
+        add_note(tx, chat, words)?;
+    }
     // A start is nothing that was said.
     if !cut_off {
         used(tx, chat)?;

@@ -66,6 +66,9 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat say': isGone,
   'chat go_on': isGone,
   'chat ask_again': isGone,
+  // No page of this window shows the owner's own models yet.
+  'chat mac_add': isNew(),
+  'chat mac_change': isGone,
   remove_account: isGone,
   empty_trash: isGone,
 
