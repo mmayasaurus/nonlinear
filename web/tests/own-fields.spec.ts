@@ -288,6 +288,8 @@ test('"Try again" with what is no number opens the field, and says so', async ({
   await value(page, 2).click()
   await input.fill('many')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  // Enter comes sooner here than any hand could press it, and the focus is still on its way back.
+  await expect(value(page, 2)).toBeFocused()
   await field(page, 2).getByRole('button', { name: 'Try again' }).press('Enter')
   await expect(input).toBeFocused()
   await expect(page.getByText('Write a number, such as 4 or 2.5.')).toBeVisible()
