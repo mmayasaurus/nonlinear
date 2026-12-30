@@ -5,7 +5,7 @@
 // the browser lets waiting promises go on. If the server's answer is one of them, React takes it
 // for a part of the letter and draws at once: it puts the field back to what stood there before.
 // On the way up nothing seems to have changed then, and nobody is ever told of the letter
-// (react-dom 19.3.1). It can happen in any field, whenever an answer comes.
+// (react-dom 19.3.1). It can happen in any field, when an answer comes in the middle of a letter.
 //
 // So we hand the letter on ourselves. Nothing waiting goes on while a script of the page is at
 // work, so React hears both halves at once, and the letter is written down before anything is drawn.
