@@ -277,6 +277,8 @@
 /* The same in all of them. */
 [data-theme] {
   --ko: var(--panel);
+  /* Marks on a sheet of a PDF: that is white in a dark window too. */
+  --on-paper: oklch(from var(--acc) 45% c h);
   --veil: rgba(10, 14, 20, 0.34);
   /* Around what a camera sees: dark, whatever the theme is. */
   --night: #2b3136;

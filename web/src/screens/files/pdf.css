@@ -78,7 +78,7 @@
     /* The selection is above the ink on the canvas, even in a dark window. */
     ::selection {
       color: transparent;
-      background: color-mix(in srgb, var(--acc) 25%, transparent);
+      background: color-mix(in srgb, var(--on-paper) 30%, transparent);
     }
     :is(span, br) {
       --font-height: 0px;
@@ -109,7 +109,7 @@
     cursor: pointer;
 
     &:is([data-hovered], [data-focus-visible], [data-press-held]) {
-      outline: 2px solid var(--acc);
+      outline: 2px solid var(--on-paper);
       outline-offset: -2px;
     }
   }
