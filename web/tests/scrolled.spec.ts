@@ -114,6 +114,24 @@ for (const [name, { open, list, line, above }] of Object.entries(kinds)) {
     })
   }
 
+  // In the inbox a scroll in the very first picture after that is undone, and always was.
+  if (name !== 'the inbox') {
+    test(`${name}: whoever scrolls away right after the focus came to a line stays there`, async ({ page }) => {
+      const { its } = await start(page)
+      const there = await its.evaluate(async (one, sel) => {
+        one.querySelectorAll<HTMLElement>(sel)[2]?.focus()
+        await new Promise(requestAnimationFrame)
+        one.scrollTop = one.scrollHeight
+        return Math.round(one.scrollTop)
+      }, line)
+      expect(there).toBeGreaterThan(50)
+      await pictures(page)
+      // Its end can still move until the list has measured the lines there.
+      expect(await top(its)).toBeGreaterThan(there / 2)
+      expect(await shows(its)).toBeLessThanOrEqual(0)
+    })
+  }
+
   test(`${name}: whoever goes to another line in the moment of a change keeps that one in sight`, async ({ page }) => {
     const { its } = await start(page)
     // Away from the first one, and back up by hand.

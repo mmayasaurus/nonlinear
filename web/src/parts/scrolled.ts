@@ -99,8 +99,11 @@ export function watchScrolling() {
   const isByItself = (before: Stands): boolean => {
     const { box } = before
     const { scrollLeft: x, scrollTop: y } = box
-    // A key led to the line, and the list goes along.
-    if (leading > 0 && !isMoving()) return true
+    const now = stood.find((one) => one.box === box)
+    // A key led to the line, and the list goes along. That never takes it out of sight, as long as
+    // the lines stay as they are.
+    const wasTakenOut = changing === 0 && now !== undefined && isOutOf(now) && !isOutOf(before)
+    if (leading > 0 && !isMoving() && !wasTakenOut) return true
     if (x !== before.x) return false
     // If the list got shorter, it has to go up to the new end, and a picture later the end can be
     // further down again, when the heights of the lines are known.
@@ -111,7 +114,6 @@ export function watchScrolling() {
       return true
     }
     // And if something came or went above, it keeps in place what is in sight.
-    const now = stood.find((one) => one.box === box)
     return changing > 0 && !isMoving() && now !== undefined && Math.abs(now.top - now.y - (before.top - before.y)) < 2
   }
   /** Says whether somebody has scrolled since the page looked last. */
