@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { PAUSE, useGoesAway } from '../../parts/hanging.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
-import { bringUp, dockAgain, empty, intoWindow, readPage, saves, type Change } from './layout.ts'
+import { bringUp, closeTab, dockAgain, empty, intoWindow, readPage, saves, type Change } from './layout.ts'
 import { OwnWindow } from './own-window.tsx'
 
 // Lightweight DOM + React reconciler so `OwnWindow` runs with real `useGoesAway`, `restKeys` and
@@ -404,6 +404,7 @@ function mountOwnWindow(initial: JsonValue, { withChat = false, refuses = false 
   let page: JsonValue = initial
   let isTrashed = false
   let rootFiber: Fiber | undefined
+  let keptWrites = 0
 
   const render = () => {
     const layoutRuns: (() => void)[] = []
@@ -414,6 +415,7 @@ function mountOwnWindow(initial: JsonValue, { withChat = false, refuses = false 
         kept={{
           page,
           onKeep: (next) => {
+            keptWrites += 1
             if (refuses) return
             page = next
             render()
@@ -462,6 +464,8 @@ function mountOwnWindow(initial: JsonValue, { withChat = false, refuses = false 
     putBackButton: () => findButton('Put it back into the big window'),
     showHereButton: () => findButton('Show it here'),
     active: () => activeNode,
+    keptWrites: () => keptWrites,
+    page: () => readPage(page).page,
     pressKey: (key: string, target: FakeNode = activeNode ?? bodyNode) => win.pressKey(key, target),
     setRemotePage: (next: JsonValue) => {
       page = next
@@ -667,5 +671,55 @@ test('after a press that led to nothing, a move by another window is not taken f
   await flushAll()
   expect(app.active()).toBe(app.textarea())
   expect(app.pressKey('Enter', app.putBackButton()).defaultPrevented).toBe(true)
+  app.unmount()
+})
+
+test('when another window closes this chat’s tab, it stays only in its own window until brought back to the big window', async () => {
+  vi.useFakeTimers()
+  const withOther = saves(intoWindow(1)(bringUp(1, null)(bringUp(2, null)(empty))))
+  const app = mountOwnWindow(withOther, { withChat: true })
+
+  const line = app.textarea()
+  expect(line).toBeDefined()
+  line?.focus()
+  expect(app.active()).toBe(line)
+
+  // Another window closes chat 1’s tab: chat 1 is in neither tabs nor windows, so it stands nowhere in the big window.
+  app.remoteChange(closeTab(1))
+  await flushAll()
+  expect(app.page().tabs).toEqual([2])
+  expect(app.page().windows).toEqual([])
+  expect(app.textarea()).toBe(line)
+  expect(app.showHereButton()).toBeUndefined()
+  expect(app.active()).toBe(line)
+  expect(app.keptWrites()).toBe(0)
+  expect(app.pressKey('Enter', app.outside).defaultPrevented).toBe(false)
+
+  // Putting it back from here returns it to the big window and switches this window to “Show it here”.
+  app.putBackButton()?.focus()
+  app.putBackButton()?.onPress?.()
+  await flushAll()
+  expect(app.page().tabs).toEqual([2, 1])
+  expect(app.page().windows).toEqual([])
+  expect(app.showHereButton()).toBeDefined()
+  expect(app.active()).toBe(app.showHereButton())
+  expect(app.pressKey('Enter').defaultPrevented).toBe(false)
+
+  // Show it here again, close its tab from another window, and then reopen it in the big window.
+  app.showHereButton()?.onPress?.()
+  await flushAll()
+  expect(app.active()).toBe(app.textarea())
+  app.remoteChange(closeTab(1))
+  await flushAll()
+  expect(app.textarea()).not.toBeNull()
+  expect(app.showHereButton()).toBeUndefined()
+
+  app.remoteChange(bringUp(1, 2))
+  await flushAll()
+  expect(app.showHereButton()).toBeDefined()
+  expect(app.active()).toBe(app.showHereButton())
+  expect(app.pressKey('Enter').defaultPrevented).toBe(true)
+  vi.advanceTimersByTime(PAUSE)
+  expect(app.pressKey('Enter').defaultPrevented).toBe(false)
   app.unmount()
 })

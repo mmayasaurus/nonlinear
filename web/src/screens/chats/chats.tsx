@@ -49,22 +49,24 @@ export interface ChatsProps {
 export function Chats(props: ChatsProps) {
   const { list, models, accounts, more, onNew, starting, onSearch, found, noSearch, open, onOpen, onSignIn, trash, off, tabs, arrange, children } = props
   const [shows, setShows] = useState<'new' | 'find' | null>(null)
+  const box = useRef<HTMLDivElement>(null)
   const close = () => { setShows(null) }
   const goTo = useGoTo(open, shows)
   const last = list.chats[0]
   const hasTabs = tabs !== undefined
-  const newButton = () => document.querySelector<HTMLElement>('.chats-head .button-primary')
+  const newButton = () => box.current?.querySelector<HTMLElement>('.chats-head .button-primary')
   const isNone = open.size === 0
-  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean) => {
+  const start = (model: ModelView, tuning: Tuning | null, isTab: boolean, then?: () => void) => {
     const there = goTo.theNewOne()
     onNew(model, tuning, isTab, () => {
+      then?.()
       there()
       // Something else can be open by now.
       setShows((now) => (now === 'new' ? null : now))
     })
   }
   return (
-    <div className="chats">
+    <div ref={box} className="chats">
       <header className="chats-head">
         <h1 className={hasTabs ? 'unseen' : undefined}>Chats</h1>
         <div className="chats-tabs">{tabs}</div>
@@ -82,8 +84,9 @@ export function Chats(props: ChatsProps) {
           <FirstChat
             {...{ models, accounts, more, last, off }}
             isPending={starting.isSaving}
-            onStart={(model) => { start(model, null, false) }}
+            onStart={(model, then) => { start(model, null, false, then) }}
             onEvery={() => { setShows('new') }}
+            returnTo={() => box.current?.closest<HTMLElement>('main')}
           />
         )}
       </div>

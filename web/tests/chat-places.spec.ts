@@ -233,6 +233,82 @@ test('a chat takes the place of another one, goes into the tabs, and floats', as
   expect(said).toEqual([])
 })
 
+test('a floating chat carried over the tabs shows “Only in the tabs” before it is put away', async ({ page }) => {
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many', { kept: JSON.stringify({
+    v: 1, tabs: [5, 1, 6], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] },
+    floats: [{ chat: 6, left: 300, top: 120, width: 480, height: 420 }], windows: [], fills: null, now: 6, last: [],
+  }) })
+  await stands(page, [LETTER], ({ height }) => height > 0 && height < 500, 'it floats')
+  const held = page.locator('.chats-held')
+  // Over the room without Shift, the floating chat itself moves along without the held chip.
+  await carry(page, head(page, LETTER), chat(page, SECOND), { x: 0.6, y: 0.5 })
+  await expect(held).toHaveCount(0)
+  await expect(landing(page)).toHaveCount(0)
+  // Over the tab row, the held chip appears with “Only in the tabs”.
+  const tabsBox = await page.getByRole('tablist').boundingBox()
+  if (!tabsBox) throw new Error('There is no tab row.')
+  await page.mouse.move(tabsBox.x + tabsBox.width / 2, tabsBox.y + tabsBox.height / 2, { steps: 4 })
+  await expect(held).toContainText(LETTER)
+  await expect(held).toContainText('Only in the tabs')
+  await expect(landing(page)).toHaveCount(0)
+  // Outside both the room and the tab row, the held chip stays without “Only in the tabs”.
+  const newBtn = await page.getByRole('button', { name: 'New chat', exact: true }).boundingBox()
+  if (!newBtn) throw new Error('There is no New chat button.')
+  await page.mouse.move(newBtn.x + newBtn.width / 2, newBtn.y + newBtn.height / 2, { steps: 4 })
+  await expect(held).toContainText(LETTER)
+  await expect(held).not.toContainText('Only in the tabs')
+  // Back over the room without Shift, live floating resumes.
+  const roomBox = await page.locator('.chats-room').boundingBox()
+  if (!roomBox) throw new Error('There is no room.')
+  await page.mouse.move(roomBox.x + roomBox.width * 0.5, roomBox.y + roomBox.height * 0.5, { steps: 4 })
+  await expect(held).toHaveCount(0)
+  // Back over the tab row and release: puts it away into the tabs.
+  await page.mouse.move(tabsBox.x + tabsBox.width / 2, tabsBox.y + tabsBox.height / 2, { steps: 4 })
+  await expect(held).toContainText('Only in the tabs')
+  await page.mouse.up()
+  await expect(chat(page, LETTER)).toBeHidden()
+  await expect(tab(page, LETTER)).toBeVisible()
+  await expect(tab(page, LETTER)).toHaveAttribute('aria-selected', 'false')
+  expect(said).toEqual([])
+})
+
+test('a dragged chat that goes to the trash ends the drag at once, rests keys, says so, and leaves the other chats alone', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs,second,yarn')
+  await page.clock.pauseAt(Date.now() + 60_000)
+  const newChat = page.getByRole('button', { name: 'New chat', exact: true })
+  await newChat.focus()
+  await expect(newChat).toBeFocused()
+  // Drag RUNS (id 5) over the center of SECOND (id 1).
+  await carry(page, head(page, RUNS), chat(page, SECOND), { x: 0.5, y: 0.5 })
+  await expect(landing(page)).toContainText(`In the place of ${SECOND}`)
+  await expect(page.locator('.chats-held')).toContainText(RUNS)
+  // Another window trashes RUNS before release.
+  const before = await kept(page)
+  await tell(page, 'gallery-chat-goes', '5')
+  await expect(chat(page, RUNS)).toHaveCount(0)
+  await expect(landing(page)).toHaveCount(0)
+  await expect(page.locator('.chats-held')).toHaveCount(0)
+  await expect(page.getByText(`“${RUNS}” isn’t here any more, so nothing was moved.`)).toBeVisible()
+  // Action keys rest until a pause has passed.
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(500)
+  // Releasing over SECOND does not drop or put SECOND away.
+  await page.mouse.up()
+  await expect(chat(page, SECOND)).toBeVisible()
+  await expect(chat(page, YARN)).toBeVisible()
+  expect(await kept(page)).toEqual(before)
+  // After the pause, action keys work again.
+  await expect(newChat).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
+})
+
 test('Esc while a chat is held leaves everything as it was', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second/letter')
@@ -1016,6 +1092,140 @@ test('closing a tab yourself moves focus right away without resting keys', async
   await expect(page.getByRole('button', { name: 'New chat', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
+})
+
+test('when the focused +N overflow button disappears, focus goes to a surviving tab or New chat and keys rest', async ({ page }) => {
+  await page.clock.install()
+  // At 860px wide, two tabs fit and the third sits behind +1.
+  await page.setViewportSize({ width: 860, height: 640 })
+  const said = await open(page, 'many/runs/second,letter')
+  await page.clock.pauseAt(Date.now() + 60_000)
+
+  const more = page.getByRole('button', { name: /more chats?$/ })
+  await expect(more).toBeVisible()
+  await more.focus()
+  await expect(more).toBeFocused()
+
+  // Widening the window fits all three tabs and removes +1: focus moves to a surviving tab and keys rest first.
+  await page.setViewportSize(BIG)
+  await expect(more).toHaveCount(0)
+  await expect(tab(page, LETTER)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await page.clock.runFor(200)
+  await expect(tab(page, LETTER)).toBeVisible()
+  await page.clock.runFor(500)
+
+  // Narrow again so +1 returns, focus it, and have another window trash the overflowing tab.
+  await page.setViewportSize({ width: 860, height: 640 })
+  await expect(more).toBeVisible()
+  await more.focus()
+  await expect(more).toBeFocused()
+  await tell(page, 'gallery-chat-goes', '1')
+  await expect(more).toHaveCount(0)
+  await expect(tab(page, LETTER)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await page.clock.runFor(200)
+  await expect(tab(page, LETTER)).toBeVisible()
+  await page.clock.runFor(500)
+
+  // Restore the trashed chat so +1 returns, focus it, and have another window close every tab.
+  await tell(page, 'gallery-chat-comes', '1')
+  await expect(more).toBeVisible()
+  await more.focus()
+  await expect(more).toBeFocused()
+  const now = (await kept(page)) as { last: string[] }
+  await tell(page, 'gallery-kept', JSON.stringify({ v: 1, tabs: [], places: null, floats: [], windows: [], fills: null, now: null, last: [...now.last, 'none'] }))
+  await expect(more).toHaveCount(0)
+  const newChat = page.getByRole('button', { name: 'New chat', exact: true })
+  await expect(newChat).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  expect(said).toEqual([])
+})
+
+test('when Arrange, Fill the page, or Start a chat disappears externally while focused, focus recovers and keys rest', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize(BIG)
+  const said = await open(page, 'many/runs')
+  await page.clock.pauseAt(Date.now() + 60_000)
+
+  // Arrange disappears when another window puts away the only shown chat -> New chat gets focus and keys rest.
+  const arrangeBtn = page.getByRole('button', { name: 'Arrange' })
+  const newChat = page.getByRole('button', { name: 'New chat', exact: true })
+  await arrangeBtn.focus()
+  await expect(arrangeBtn).toBeFocused()
+  await tell(page, 'gallery-kept', JSON.stringify({ v: 1, tabs: [5], places: null, floats: [], windows: [], fills: null, now: null, last: ['away'] }))
+  await expect(arrangeBtn).toHaveCount(0)
+  await expect(newChat).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'New chat' })).toHaveCount(0)
+  await page.clock.runFor(50)
+
+  // Start a chat disappears when another window opens two chats -> main gets focus and keys rest.
+  const every = page.getByRole('button', { name: 'Every model…' })
+  await every.focus()
+  await expect(every).toBeFocused()
+  await page.evaluate(() => {
+    const all: string[] = []
+    Object.assign(window, { heard: all })
+    window.addEventListener('keydown', ({ key }) => { all.push(key) })
+  })
+  await tell(page, 'gallery-kept', JSON.stringify({
+    v: 1, tabs: [5, 1], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] },
+    floats: [], windows: [], fills: null, now: 5, last: ['away', 'two'],
+  }))
+  await expect(page.getByRole('heading', { name: 'Start a chat' })).toHaveCount(0)
+  await expect(page.getByRole('main')).toBeFocused()
+  await page.keyboard.press('x')
+  await page.clock.runFor(200)
+  expect(await heard(page)).toEqual([])
+  await page.clock.runFor(500)
+  await page.keyboard.press('x')
+  expect(await heard(page)).toEqual(['x'])
+
+  // Fill the page disappears when narrowing drops the chat below 400px -> More about this chat gets focus and keys rest.
+  const fill = chat(page, RUNS).getByRole('button', { name: 'Fill the page' })
+  const moreOfRuns = chat(page, RUNS).getByRole('button', { name: `More about ${RUNS}` })
+  await fill.focus()
+  await expect(fill).toBeFocused()
+  await page.setViewportSize({ width: 980, height: 640 })
+  await expect(fill).toHaveCount(0)
+  await expect(moreOfRuns).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.clock.runFor(50)
+
+  // Widen again, focus Fill the page, and have another window close the second chat -> More about gets focus and keys rest.
+  await page.setViewportSize(BIG)
+  await expect(fill).toBeVisible()
+  await fill.focus()
+  await expect(fill).toBeFocused()
+  await tell(page, 'gallery-kept', JSON.stringify({ v: 1, tabs: [5], places: 5, floats: [], windows: [], fills: null, now: 5, last: ['away', 'two', 'alone'] }))
+  await expect(fill).toHaveCount(0)
+  await expect(moreOfRuns).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menu')).toBeVisible()
   expect(said).toEqual([])
 })
 
@@ -1823,6 +2033,53 @@ test('a chat in a window of its own moves focus on location changes, and rests k
   await page.keyboard.press('Enter')
   await expect(chat(page, SECOND)).toHaveCount(0)
   await expect(showHere).toBeFocused()
+  expect(said).toEqual([])
+})
+
+test('closing the tab of a chat that is open in its own window leaves it open there, and putting it back works after', async ({ page }) => {
+  await page.clock.install()
+  await page.setViewportSize({ width: 620, height: 640 })
+  const inOwn = { v: 1, tabs: [5, 1], places: 5, floats: [], windows: [1], fills: null, now: 5, last: ['start'] }
+  const said = await open(page, 'window/second', { kept: JSON.stringify(inOwn) })
+  await page.clock.pauseAt(Date.now() + 60_000)
+
+  await line(page, SECOND).focus()
+  await expect(line(page, SECOND)).toBeFocused()
+  // Another window closes SECOND’s tab: it stands in neither tabs nor windows.
+  await tell(page, 'gallery-kept', JSON.stringify({ v: 1, tabs: [5], places: 5, floats: [], windows: [], fills: null, now: 5, last: ['start', 'closed'] }))
+  await expect(chat(page, SECOND)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'This chat is in the big window' })).toHaveCount(0)
+  await expect(line(page, SECOND)).toBeFocused()
+  expect(await did(page)).toEqual([])
+
+  // Putting it back into the big window works right away without resting keys.
+  const putBack = chat(page, SECOND).getByRole('button', { name: 'Put it back into the big window' })
+  await putBack.focus()
+  await page.keyboard.press('Enter')
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  const showHere = page.getByRole('button', { name: 'Show it here' })
+  await expect(showHere).toBeFocused()
+  await expect.poll(async () => ((await kept(page)) as { tabs: number[]; windows: number[] })).toMatchObject({ tabs: [5, 1], windows: [] })
+
+  // Take it back here, close its tab again from another window, and then reopen it in the big window.
+  await page.keyboard.press('Enter')
+  await expect(chat(page, SECOND)).toBeVisible()
+  await expect(line(page, SECOND)).toBeFocused()
+  const now = (await kept(page)) as { last: string[] }
+  await tell(page, 'gallery-kept', JSON.stringify({ v: 1, tabs: [5], places: 5, floats: [], windows: [], fills: null, now: 5, last: [...now.last, 'closed-again'] }))
+  await expect(chat(page, SECOND)).toBeVisible()
+  await tell(page, 'gallery-kept', JSON.stringify({
+    v: 1, tabs: [5, 1], places: { along: 'across', parts: [{ is: 5, share: 0.5 }, { is: 1, share: 0.5 }] },
+    floats: [], windows: [], fills: null, now: 1, last: [...now.last, 'reopened'],
+  }))
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  await expect(showHere).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.clock.runFor(200)
+  await expect(chat(page, SECOND)).toHaveCount(0)
+  await page.clock.runFor(500)
+  await page.keyboard.press('Enter')
+  await expect(chat(page, SECOND)).toBeVisible()
   expect(said).toEqual([])
 })
 

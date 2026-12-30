@@ -3,10 +3,12 @@ import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { toast } from '../../parts/toast.tsx'
 import type { ChatState } from '../../wire/ChatState.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
@@ -55,6 +57,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const { page, change } = useKeptPage(kept)
   const [placesBox, places] = useRoom()
   const { room } = places
+  const root = useRef<HTMLDivElement>(null)
   const tabs = useRef<HTMLDivElement>(null)
   /** The one that was used last in this window, and then those that showed here at that moment:
       they stay if there isn't room for all. Another window has others. */
@@ -64,6 +67,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading } = useLeadsTo()
   /** The chat that has the focus, and whether somebody writes there. */
   const inside = useRef<{ chat: number; writes: boolean } | null>(null)
+  /** The name of the chat in the hand, kept in case it goes to the trash before it is let go. */
+  const heldName = useRef<{ chat: number; name: string } | null>(null)
 
   const rows = useMemo(() => new Map(list.chats.map((chat) => [chat.id, chat])), [list.chats])
   const known = useMemo(() => new Set(rows.keys()), [rows])
@@ -92,6 +97,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     change(asTab(chat))
   }
   const drop = (chat: number, lands: Lands) => {
+    if (!known.has(chat)) return
     if (lands.at === 'float') act(chat, floatAt(chat, lands.box))
     else if (lands.at === 'tabs') goesAway(chat, putAway(chat), false)
     else if (lands.target.fits) {
@@ -101,7 +107,25 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       if (lands.target.side === 'instead' && written !== undefined && lands.target.of.includes(written)) leadTo(chat)
     }
   }
-  const { carried, begin } = useCarry({ view: still, room, places: () => places.box, tabs, onDrop: drop, after: (chat, by) => viewOf(by(page), known, least, staying(still, [chat])) })
+  const { carried, begin } = useCarry({
+    view: still,
+    room,
+    places: () => places.box,
+    tabs,
+    onDrop: drop,
+    onGone: (chat) => {
+      const name = rows.has(chat) ? nameOf(chat) : heldName.current?.chat === chat ? heldName.current.name : 'A chat'
+      toast({ text: `“${name}” isn’t here any more, so nothing was moved.`, wrong: true })
+    },
+    after: (chat, by) => viewOf(by(page), known, least, staying(still, [chat])),
+  })
+  const startCarry = (chat: number, event: { clientX: number; clientY: number; button: number }, by: Parameters<typeof begin>[2]) => {
+    heldName.current = { chat, name: nameOf(chat) }
+    begin(chat, event, by)
+  }
+  useEffect(() => {
+    if (carried && rows.has(carried.chat)) heldName.current = { chat: carried.chat, name: nameOf(carried.chat) }
+  }, [carried, rows, nameOf])
   // One that floats goes along with the pointer, and is kept once it is let go.
   const lifted = carried?.isFloat && carried.lands?.at === 'float' ? carried.lands.box : undefined
   const liftedChat = carried?.chat
@@ -157,12 +181,13 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const onHead = (chat: number) => (event: PointerEvent<HTMLElement>) => {
     const target = event.target as HTMLElement
     if (!event.currentTarget.contains(target) || !target.closest('.chat-head') || target.closest('button, input, textarea, [data-takes-press]')) return
-    begin(chat, event, 'head')
+    startCarry(chat, event, 'head')
   }
 
   const stands = (chat: number) => {
     const isFloat = view.page.floats.some((one) => one.chat === chat)
     const isFilled = view.page.fills === chat
+    const showPane = isFloat || isFilled || (canFill(view, chat) && (view.rects.get(chat)?.width ?? 0) >= 400)
     const things = thingsFor(chat, around)
     return (
       <div
@@ -170,7 +195,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
         data-stand={chat}
         data-floats={isFloat || undefined}
         data-now={(chat === now && view.rects.size > 1) || undefined}
-        data-carried={chat === carried?.chat || undefined}
+        data-carried={(chat === carried?.chat && !carried.isFloat) || undefined}
         onFocusCapture={(event) => {
           inside.current = { chat, writes: (event.target as Element).matches('textarea, input') }
           if (used[0] !== chat) setUsed(staying(still, [chat]))
@@ -185,16 +210,25 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
       >
         {children(chat, {
           isNow: chat === now && view.rects.size > 1,
-          panes: isFloat || isFilled
-            ? <IconButton icon="beside" label={backSays(view, chat)} size={28} onPress={() => { act(chat, dockAgain(chat)) }} />
-            // Where there is little room, the menu beside it has it.
-            : canFill(view, chat) && (view.rects.get(chat)?.width ?? 0) >= 400 && <IconButton icon="fills" label="Fill the page" size={28} onPress={() => { act(chat, fillPage(chat)) }} />,
+          // Where there is little room, the menu beside it has it.
+          panes: showPane && (
+            <PaneButton
+              icon={isFloat || isFilled ? 'beside' : 'fills'}
+              label={isFloat || isFilled ? backSays(view, chat) : 'Fill the page'}
+              onPress={() => { act(chat, isFloat || isFilled ? dockAgain(chat) : fillPage(chat)) }}
+              isOwn={isLeading}
+              returnTo={() => {
+                const more = root.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"] .chat-panes button`)
+                return more && more.getClientRects().length > 0 && getComputedStyle(more).visibility === 'visible' ? more : root.current?.closest<HTMLElement>('main')
+              }}
+            />
+          ),
           putAway: <IconButton icon="close" label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
           moves: things.stands.map(asItem),
         })}
         {/* "Arrange" makes it bigger and smaller by the keyboard. */}
         {isFloat && (
-          <span className="chat-grip" aria-hidden="true" onPointerDown={(event) => { begin(chat, event, 'corner') }}>
+          <span className="chat-grip" aria-hidden="true" onPointerDown={(event) => { startCarry(chat, event, 'corner') }}>
             <Icon name="grip" size={16} />
           </span>
         )}
@@ -202,8 +236,11 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     )
   }
 
+  const newChat = () =>
+    root.current?.querySelector<HTMLElement>('.chats-head .button-primary') ?? root.current?.closest<HTMLElement>('main')
+
   return (
-    <div className="many-chats" onKeyDownCapture={onKeyDown} data-carrying={carried ? '' : undefined}>
+    <div ref={root} className="many-chats" onKeyDownCapture={onKeyDown} data-carrying={carried ? '' : undefined}>
       <Chats
         {...chats}
         open={open}
@@ -215,20 +252,20 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
             carried={carried?.chat}
             onPress={press}
             onClose={(chat) => { goesAway(chat, closeTab(chat), true) }}
-            onHold={(chat, event) => { begin(chat, event, 'tab') }}
+            onHold={(chat, event) => { startCarry(chat, event, 'tab') }}
           />
         }
-        arrange={now !== null && <Arrange chat={now} around={around} />}
+        arrange={now !== null && <Arrange chat={now} around={around} returnTo={newChat} isOwn={isLeading} />}
         onOpen={({ id }, isTab) => {
           if (isTab) onlyTab(id)
           else press(id)
         }}
         onNew={(model, tuning, isTab, then) => {
           onNew(model, tuning, (chat) => {
+            then()
             const target = placeForNew(view, chat, least)
             if (isTab) onlyTab(chat)
             else act(chat, target ? putAt(chat, target) : bringUp(chat, now))
-            then()
             if (!isTab) leadFromTop(chat)
           })
         }}
@@ -264,14 +301,42 @@ const asItem = ({ id, words, icon, caps, off, onDo }: Command) => (
   <MenuItem key={id} id={id} icon={icon} off={off} right={caps && <Keys press={caps} />} onAction={onDo}>{words}</MenuItem>
 )
 
+/** The button that fills the page or puts a chat back. If it goes while it has the focus, the menu
+    beside it takes over (which has the same line). */
+function PaneButton({ icon, label, onPress, returnTo, isOwn }: {
+  icon: 'beside' | 'fills'
+  label: string
+  onPress: () => void
+  returnTo: ReturnTo
+  isOwn: () => boolean
+}) {
+  const pressed = useRef(false)
+  const button = useGoesAway<HTMLButtonElement>(returnTo, () => pressed.current || isOwn())
+  return (
+    <IconButton
+      ref={button}
+      icon={icon}
+      label={label}
+      size={28}
+      onPress={() => {
+        pressed.current = true
+        onPress()
+        setTimeout(() => { pressed.current = false }, 0)
+      }}
+    />
+  )
+}
+
 /** Everything that can be done with the place of the chat that was used last. */
-function Arrange({ chat, around }: { chat: number; around: Around }) {
+function Arrange({ chat, around, returnTo, isOwn }: { chat: number; around: Around; returnTo: ReturnTo; isOwn: () => boolean }) {
   const { steps, stands, others, places, beside } = thingsFor(chat, around)
+  const button = useGoesAway<HTMLButtonElement>(returnTo, isOwn)
   return (
     <Menu
       label="Arrange"
       width={290}
-      button={<Button size="tall" icon="beside" label="Arrange"><span className="chats-arrange"><Icon name="chevron" size={12} /></span></Button>}
+      returnTo={returnTo}
+      button={<Button ref={button} size="tall" icon="beside" label="Arrange"><span className="chats-arrange"><Icon name="chevron" size={12} /></span></Button>}
     >
       <MenuSection title={around.nameOf(chat)}>{steps.map(asItem)}</MenuSection>
       <SubMenu label="Another place" icon="beside" width={290} off={places.length === 0 ? 'No other chat stands beside it' : undefined}>{places.map(asItem)}</SubMenu>

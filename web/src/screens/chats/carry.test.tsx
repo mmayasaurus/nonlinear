@@ -1,6 +1,7 @@
 import { type DependencyList, type EffectCallback } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
+import { PAUSE } from '../../parts/hanging.ts'
 import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
 import { asTab, beside, bringUp, empty, floatAt, putAt, staying, viewOf, type Change, type Page, type Room, type View } from './layout.ts'
 import placesCss from './places.css?raw'
@@ -117,14 +118,22 @@ function fakeWindow() {
 }
 
 /** As `ManyChats` does it: from all that is kept, and not from what shows. */
-const afterIn = (page: Page, view: View, room: Room) => (chat: number, by: Change) => viewOf(by(page), undefined, room, staying(view, [chat]))
+const afterIn = (page: Page, view: View, room: Room, known?: ReadonlySet<number>) => (chat: number, by: Change) =>
+  viewOf(by(page), known, room, staying(view, [chat]))
 
-function mountCarry(page: Page) {
+function mountCarry(initial: Page) {
   const win = fakeWindow()
   vi.stubGlobal('window', win)
+  vi.stubGlobal('HTMLElement', function FakeHtmlElement() { /* marker */ })
+  vi.stubGlobal('Element', function FakeElement() { /* marker */ })
+  vi.stubGlobal('HTMLTextAreaElement', function FakeTextArea() { /* marker */ })
+  vi.stubGlobal('HTMLInputElement', function FakeInput() { /* marker */ })
 
   const dropped: [number, Lands][] = []
-  const view = viewOf(page, undefined, ROOM, [])
+  const gone: number[] = []
+  let page = initial
+  let known: ReadonlySet<number> | undefined
+  let view = viewOf(page, known, ROOM, [])
   const placesEl = { getBoundingClientRect: () => rect(0, 40, ROOM.width, ROOM.height) } as unknown as HTMLElement
   const tabsEl = { getBoundingClientRect: () => rect(0, 0, ROOM.width, 40) } as unknown as HTMLElement
   const state: HookState = { states: [], refs: [], events: [], effects: [], cursor: { state: 0, ref: 0, event: 0, effect: 0 } }
@@ -132,7 +141,15 @@ function mountCarry(page: Page) {
 
   function Host() {
     state.cursor = { state: 0, ref: 0, event: 0, effect: 0 }
-    result = useCarry({ view, room: ROOM, places: () => placesEl, tabs: { current: tabsEl }, onDrop: (chat, lands) => { dropped.push([chat, lands]) }, after: afterIn(page, view, ROOM) })
+    result = useCarry({
+      view,
+      room: ROOM,
+      places: () => placesEl,
+      tabs: { current: tabsEl },
+      onDrop: (chat, lands) => { dropped.push([chat, lands]) },
+      onGone: (chat) => { gone.push(chat) },
+      after: afterIn(page, view, ROOM, known),
+    })
     return null
   }
   const flushEffects = () => {
@@ -144,10 +161,17 @@ function mountCarry(page: Page) {
       effect.cleanup = start() ?? undefined
     }
   }
+  let renderCount = 0
   const render = () => {
-    current = state
-    renderToStaticMarkup(<Host />)
-    flushEffects()
+    renderCount += 1
+    if (renderCount > 1) return
+    while (renderCount > 0) {
+      const before = renderCount
+      current = state
+      renderToStaticMarkup(<Host />)
+      flushEffects()
+      renderCount = renderCount > before ? 1 : 0
+    }
   }
   rerender = render
   render()
@@ -157,8 +181,19 @@ function mountCarry(page: Page) {
   }
   return {
     dropped,
+    gone,
     carried: (): Carried | null => result?.carried ?? null,
     begin: (...args: Parameters<ReturnType<typeof useCarry>['begin']>) => { result?.begin(...args) },
+    setKnown: (next: ReadonlySet<number>) => {
+      known = next
+      view = viewOf(page, known, ROOM, [])
+      render()
+    },
+    setPage: (next: Page) => {
+      page = next
+      view = viewOf(page, known, ROOM, [])
+      render()
+    },
     dispatch: win.dispatch,
     unmount,
   }
@@ -167,6 +202,7 @@ function mountCarry(page: Page) {
 afterEach(() => {
   rerender = undefined
   current = undefined
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(PAUSE)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -223,6 +259,121 @@ test('Shift switches a floating chat drag between floating and docking without p
   dispatch('keydown', { key: 'Shift', shiftKey: true, repeat: false })
   dispatch('pointerup', { clientX: 900, clientY: 440, shiftKey: true })
   expect(dropped[0]?.[1].at).toBe('place')
+  unmount()
+})
+
+test('a floating chat carried by its head over the tabs or outside the room shows the held chip', () => {
+  const { begin, carried, dispatch, dropped, unmount } = mountCarry(withFloat)
+  begin(2, { clientX: 250, clientY: 120, button: 0 }, 'head')
+  // Over the room without Shift: the floating chat moves by itself.
+  dispatch('pointermove', { clientX: 400, clientY: 200, shiftKey: false })
+  expect(carried()?.isFloat).toBe(true)
+  expect(carried()?.lands?.at).toBe('float')
+
+  // Over the tab row: `isFloat` is false so Held shows “Only in the tabs”.
+  dispatch('pointermove', { clientX: 400, clientY: 20, shiftKey: false })
+  expect(carried()?.lands).toEqual({ at: 'tabs' })
+  expect(carried()?.isFloat).toBe(false)
+
+  // Outside both the room and the tab row: `isFloat` is false so Held still follows the pointer.
+  dispatch('pointermove', { clientX: -20, clientY: 200, shiftKey: false })
+  expect(carried()?.lands).toBeUndefined()
+  expect(carried()?.isFloat).toBe(false)
+
+  // Moving back into the room without Shift resumes live floating.
+  dispatch('pointermove', { clientX: 400, clientY: 200, shiftKey: false })
+  expect(carried()?.lands?.at).toBe('float')
+  expect(carried()?.isFloat).toBe(true)
+
+  // Releasing over the tab row puts it away into the tabs.
+  dispatch('pointermove', { clientX: 400, clientY: 20, shiftKey: false })
+  expect(carried()?.isFloat).toBe(false)
+  dispatch('pointerup', { clientX: 400, clientY: 20, shiftKey: false })
+  expect(dropped).toEqual([[2, { at: 'tabs' }]])
+  unmount()
+})
+
+test('a dragged chat that goes to the trash ends the drag at once, rests keys, says so, and moves nothing on release', () => {
+  vi.useFakeTimers()
+  const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty)
+  const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(three)
+
+  // Drag chat 1 over the center of chat 2.
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  expect(carried()?.lands).toMatchObject({ at: 'place', target: { side: 'instead', of: [2], fits: true } })
+
+  // Another window trashes chat 1 before release.
+  setKnown(new Set([2, 3]))
+  expect(carried()).toBeNull()
+  expect(gone).toEqual([1])
+
+  // Action keys rest until PAUSE has passed.
+  const key = () => dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
+  expect(key().defaultPrevented).toBe(true)
+  vi.advanceTimersByTime(PAUSE)
+  expect(key().defaultPrevented).toBe(false)
+
+  // Moving and releasing over chat 2 commits nothing and suppresses the stray click.
+  dispatch('pointermove', { clientX: 520, clientY: 440, shiftKey: false })
+  expect(carried()).toBeNull()
+  dispatch('pointerup', { clientX: 520, clientY: 440, shiftKey: false })
+  expect(dropped).toEqual([])
+  let clicks = 0
+  const releaseClick = dispatch('click', {}, () => { clicks += 1 })
+  expect(releaseClick.defaultPrevented).toBe(true)
+  expect(clicks).toBe(0)
+
+  // A subsequent normal click works as usual.
+  vi.advanceTimersByTime(10)
+  dispatch('pointerdown', { clientX: 520, clientY: 440, button: 0 })
+  dispatch('pointerup', { clientX: 520, clientY: 440, shiftKey: false })
+  const nextClick = dispatch('click', {}, () => { clicks += 1 })
+  expect(nextClick.defaultPrevented).toBe(false)
+  expect(clicks).toBe(1)
+  unmount()
+})
+
+test('a chat trashed before the pointer moves far enough cancels quietly, and trashing another chat keeps the drag going', () => {
+  vi.useFakeTimers()
+  const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty)
+  const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(three)
+
+  // Trashing a different chat (chat 3) does not cancel dragging chat 1.
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  setKnown(new Set([1, 2]))
+  expect(carried()?.chat).toBe(1)
+  expect(gone).toEqual([])
+  const key = () => dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
+  expect(key().defaultPrevented).toBe(false)
+  dispatch('keydown', { key: 'Escape' })
+  dispatch('pointerup', { clientX: 500, clientY: 440, shiftKey: false })
+
+  // Pressing down without moving FAR, then trashing chat 1: no toast, no rested keys, no drag starts afterwards.
+  begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  expect(carried()).toBeNull()
+  setKnown(new Set([2]))
+  expect(gone).toEqual([])
+  expect(key().defaultPrevented).toBe(false)
+  dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  expect(carried()).toBeNull()
+  dispatch('pointerup', { clientX: 500, clientY: 440, shiftKey: false })
+  expect(dropped).toEqual([])
+  unmount()
+})
+
+test('a floating chat resized by its corner or a tab dragged ends at once if that chat disappears', () => {
+  vi.useFakeTimers()
+  const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(withFloat)
+  begin(2, { clientX: 600, clientY: 500, button: 0 }, 'corner')
+  dispatch('pointermove', { clientX: 650, clientY: 540, shiftKey: false })
+  expect(carried()?.chat).toBe(2)
+  setKnown(new Set([1, 3]))
+  expect(carried()).toBeNull()
+  expect(gone).toEqual([2])
+  dispatch('pointerup', { clientX: 650, clientY: 540, shiftKey: false })
+  expect(dropped).toEqual([])
   unmount()
 })
 

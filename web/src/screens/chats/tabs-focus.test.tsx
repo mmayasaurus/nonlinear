@@ -198,12 +198,16 @@ vi.mock('react', async (original) => ({
 vi.mock('../../icons/icon.tsx', () => ({ Icon: () => null }))
 vi.mock('../../parts/title.tsx', () => ({ Title: ({ children }: { children?: ReactNode }) => <span>{children}</span> }))
 vi.mock('../../parts/button.tsx', () => ({
-  Button: ({ children, label }: { children?: ReactNode; label?: string }) => (
-    <button aria-label={label ?? (typeof children === 'string' ? children : '')}>{children}</button>
+  Button: ({ children, label, ref }: { children?: ReactNode; label?: string; ref?: Ref<HTMLButtonElement> }) => (
+    <button ref={ref} aria-label={label ?? (typeof children === 'string' ? children : '')}>{children}</button>
   ),
 }))
+let lastMenuReturnTo: (() => HTMLElement | null | undefined) | undefined
 vi.mock('../../parts/menu.tsx', () => ({
-  Menu: ({ button, children }: { button?: ReactNode; children?: ReactNode }) => <div className="menu">{button}{children}</div>,
+  Menu: ({ button, children, returnTo }: { button?: ReactNode; children?: ReactNode; returnTo?: () => HTMLElement | null | undefined }) => {
+    lastMenuReturnTo = returnTo
+    return <div className="menu">{button}{children}</div>
+  },
   MenuItem: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
@@ -495,6 +499,7 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
   render()
 
   const tabOf = (id: number) => slot.querySelector(`[data-tab="${String(id)}"]`)
+  const moreButton = () => slot.querySelector('button')
 
   return {
     newChat,
@@ -503,6 +508,8 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
     pressed,
     closed,
     tabOf,
+    moreButton,
+    menuReturnTo: () => lastMenuReturnTo,
     active: () => activeNode,
     pressKey: (key: string, target: FakeNode = activeNode ?? bodyNode) => win.pressKey(key, target),
     clickClose: (id: number) => {
@@ -510,6 +517,12 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
       if (!closeBtn) throw new Error(`No close button for tab ${String(id)}`)
       const event: FakeEvent = { defaultPrevented: false, stopPropagation: () => undefined, preventDefault: () => { event.defaultPrevented = true } }
       closeBtn.onClick?.(event)
+    },
+    setWidth: (next: number) => {
+      for (const one of observed) {
+        one.target.clientWidth = next
+        one.run()
+      }
     },
     setTabs: (next: readonly TabHere[], nextNow: number | null = now) => {
       tabs = [...next]
@@ -537,6 +550,7 @@ afterEach(async () => {
   triggerRerender = undefined
   currentFiber = undefined
   fireFocusEvents = true
+  lastMenuReturnTo = undefined
 })
 
 test('when another window closes the focused middle tab, focus goes to the next tab and action keys rest first', async () => {
@@ -747,6 +761,102 @@ test('unmounting Tabs while a tab has focus (navigating away) does not rest keys
   const ui = mountTabs([tab(1, { isShown: true }), tab(2)])
   ui.tabOf(1)?.focus()
   expect(ui.active()).toBe(ui.tabOf(1))
+
+  ui.unmount()
+  await flushMicrotasks()
+
+  expect(ui.pressKey('Enter', ui.outside).defaultPrevented).toBe(false)
+})
+
+test('when widening the row removes the focused +N button, focus goes to a surviving tab and keys rest', async () => {
+  vi.useFakeTimers()
+  // Room for two tabs plus overflow button: (340 - 46) / 146 = 2.
+  const ui = mountTabs([tab(1, { isShown: true }), tab(2), tab(3)], { width: 340, now: 1 })
+  const more = ui.moreButton()
+  expect(more).not.toBeNull()
+  more?.focus()
+  expect(ui.active()).toBe(more)
+
+  // Widening enough for all three tabs unmounts the +1 button.
+  ui.setWidth(500)
+  await flushMicrotasks()
+
+  expect(ui.moreButton()).toBeNull()
+  expect(ui.active()).toBe(ui.tabOf(3))
+  expect(ui.tabOf(3)?.tabIndex).toBe(0)
+  expect(ui.pressKey('Enter').defaultPrevented).toBe(true)
+  expect(ui.pressed).toEqual([])
+  vi.advanceTimersByTime(PAUSE)
+  ui.pressKey('Enter')
+  expect(ui.pressed).toEqual([3])
+  ui.unmount()
+})
+
+test('when another window closes enough tabs that the focused +N button disappears, focus goes to a surviving tab or New chat and keys rest', async () => {
+  vi.useFakeTimers()
+  const ui = mountTabs([tab(1, { isShown: true }), tab(2), tab(3)], { width: 340, now: 1, otherWindowFirst: true })
+  ui.moreButton()?.focus()
+  expect(ui.active()).toBe(ui.moreButton())
+
+  // Another window closes tab 3: tabs 1 and 2 fit without +1.
+  ui.setTabs([tab(1, { isShown: true }), tab(2)], 1)
+  await flushMicrotasks()
+
+  expect(ui.moreButton()).toBeNull()
+  expect(ui.active()).toBe(ui.tabOf(2))
+  expect(ui.tabOf(2)?.tabIndex).toBe(0)
+  expect(ui.pressKey('Delete').defaultPrevented).toBe(true)
+  expect(ui.closed).toEqual([])
+  vi.advanceTimersByTime(PAUSE)
+
+  // Now put +1 back, focus it, and have another window close every tab at once.
+  ui.setTabs([tab(1, { isShown: true }), tab(2), tab(3)], 1)
+  ui.moreButton()?.focus()
+  expect(ui.active()).toBe(ui.moreButton())
+  ui.setTabs([], null)
+  await flushMicrotasks()
+
+  expect(ui.moreButton()).toBeNull()
+  expect(ui.active()).toBe(ui.newChat)
+  expect(ui.active()).not.toBe(ui.otherNewChat)
+  expect(ui.pressKey('Enter').defaultPrevented).toBe(true)
+  vi.advanceTimersByTime(PAUSE)
+  expect(ui.pressKey('Enter').defaultPrevented).toBe(false)
+  ui.unmount()
+})
+
+test('closing a tab here while +N has focus moves focus to a surviving tab without resting keys, and open menu returnTo finds a surviving tab or New chat', async () => {
+  vi.useFakeTimers()
+  const ui = mountTabs([tab(1, { isShown: true }), tab(2), tab(3)], { width: 340, now: 1 })
+  ui.moreButton()?.focus()
+  expect(ui.active()).toBe(ui.moreButton())
+
+  // Clicking the close cross on tab 1 removes +1 as a local action.
+  ui.clickClose(1)
+  await flushMicrotasks()
+
+  expect(ui.moreButton()).toBeNull()
+  expect(ui.active()).toBe(ui.tabOf(3))
+  expect(ui.tabOf(3)?.tabIndex).toBe(0)
+  expect(ui.pressKey('Enter').defaultPrevented).toBe(true)
+  expect(ui.pressed).toEqual([3])
+
+  // Open menu returnTo also resolves to a surviving tab, else this window’s New chat button.
+  ui.setTabs([tab(1, { isShown: true }), tab(2), tab(3)], 1)
+  const returnTo = ui.menuReturnTo()
+  expect(returnTo).toBeDefined()
+  ui.setTabs([tab(1, { isShown: true }), tab(2)], 1)
+  expect(returnTo?.()).toBe(ui.tabOf(2))
+  ui.setTabs([], null)
+  expect(returnTo?.()).toBe(ui.newChat)
+  ui.unmount()
+})
+
+test('unmounting Tabs while +N has focus (navigating away) does not rest keys', async () => {
+  vi.useFakeTimers()
+  const ui = mountTabs([tab(1, { isShown: true }), tab(2), tab(3)], { width: 340, now: 1 })
+  ui.moreButton()?.focus()
+  expect(ui.active()).toBe(ui.moreButton())
 
   ui.unmount()
   await flushMicrotasks()

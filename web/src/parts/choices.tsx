@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, Ref } from 'react'
 import { Label, RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../icons/icon.tsx'
 import type { IconName } from '../icons/icons.ts'
@@ -167,12 +167,14 @@ interface AnswerProps extends CanBeOff {
   isDisabled?: boolean
   /** An answer is on its way. It keeps the focus, and can't be pressed again. */
   isPending?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 /** An answer to a question. One press gives it. */
-export function Answer({ children, note, icon, pick, onPress, isDisabled, isPending, off }: AnswerProps) {
+export function Answer({ children, note, icon, pick, onPress, isDisabled, isPending, off, ref }: AnswerProps) {
   return (
     <MayBeOff
+      ref={ref}
       className="choice choice-answer"
       data-pick={pick ? true : undefined}
       onPress={onPress}

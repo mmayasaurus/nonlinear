@@ -143,9 +143,6 @@
         pointer-events: none;
       }
     }
-    &[data-floats][data-carried] {
-      opacity: 1;
-    }
   }
 
   .chats-arrange {

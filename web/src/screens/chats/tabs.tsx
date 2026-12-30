@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
-import { restKeys } from '../../parts/hanging.ts'
+import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
@@ -47,10 +47,12 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   const [went, setWent] = useState<number | null>(null)
   /** The tab that the person just asked to close here. */
   const closing = useRef<number | null>(null)
-  /** The focused tab that just left the row without being closed here. */
-  const lost = useRef<{ chat: number; el: HTMLElement } | null>(null)
+  /** The focused tab (or overflow button, with `chat: null`) that just left the row. */
+  const lost = useRef<{ chat: number | null; el: HTMLElement; isOwn: boolean } | null>(null)
   /** What stood in the row at the previous draw, so a gone tab knows its neighbor. */
   const prev = useRef<{ tabs: readonly TabHere[]; here: readonly TabHere[] }>({ tabs: [], here: [] })
+  const fallback = () =>
+    row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main')
 
   useEffect(() => {
     if (!row.current) return
@@ -75,12 +77,12 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
     if (!gone || gone.el.isConnected) return
     const has = document.activeElement
     if (has && has !== document.body) return
-    restKeys()
-    const wasAt = was.here.findIndex(({ chat }) => chat.id === gone.chat)
-    const next = nextTab(was.tabs, gone.chat, here, wasAt < 0 ? 0 : wasAt)
+    if (!gone.isOwn) restKeys()
+    const wasAt = gone.chat === null ? -1 : was.here.findIndex(({ chat }) => chat.id === gone.chat)
+    const next = gone.chat === null ? here.at(-1)?.chat.id : nextTab(was.tabs, gone.chat, here, wasAt < 0 ? 0 : wasAt)
     const to = next !== undefined
       ? row.current?.querySelector<HTMLElement>(`[data-tab="${String(next)}"]`)
-      : (row.current?.closest('.chats-head')?.querySelector<HTMLElement>('.button-primary') ?? row.current?.closest<HTMLElement>('main'))
+      : fallback()
     to?.focus()
     if (next !== undefined && to) {
       queueMicrotask(() => {
@@ -133,32 +135,65 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
                 onPress={() => { onPress(one.chat.id) }}
                 onClose={() => { close(one.chat.id) }}
                 onGone={(el) => {
-                  if (closing.current !== one.chat.id) lost.current = { chat: one.chat.id, el }
+                  if (closing.current !== one.chat.id) lost.current = { chat: one.chat.id, el, isOwn: false }
                 }}
               />
             ))}
           </div>
         )}
         {more.length > 0 && (
-          <Menu
-            label={`${String(more.length)} more ${more.length === 1 ? 'chat' : 'chats'}`}
-            width={280}
-            button={<Button look="quiet" size="medium" label={`${String(more.length)} more ${more.length === 1 ? 'chat' : 'chats'}`}>{`+${String(more.length)}`}</Button>}
-          >
-            {more.map(({ chat, runs, says: what, hasWindow }) => (
-              <MenuItem
-                key={chat.id}
-                icon={<Icon {...placeIcon(chat.place, runs)} size={16} />}
-                note={hasWindow ? 'In a window of its own' : what && says[what]}
-                onAction={() => { onPress(chat.id) }}
-              >
-                {chatName(chat)}
-              </MenuItem>
-            ))}
-          </Menu>
+          <MoreTabs
+            more={more}
+            onPress={onPress}
+            returnTo={() => {
+              const last = prev.current.here.at(-1)?.chat.id
+              return (last !== undefined ? row.current?.querySelector<HTMLElement>(`[data-tab="${String(last)}"]`) : null) ?? fallback()
+            }}
+            onGone={(el) => {
+              lost.current = { chat: null, el, isOwn: closing.current !== null }
+            }}
+          />
         )}
       </div>
     </div>
+  )
+}
+
+interface MoreTabsProps {
+  more: readonly TabHere[]
+  onPress: (chat: number) => void
+  returnTo: ReturnTo
+  onGone: (el: HTMLButtonElement) => void
+}
+
+function MoreTabs({ more, onPress, returnTo, onGone }: MoreTabsProps) {
+  const button = useRef<HTMLButtonElement>(null)
+  const gone = useEffectEvent(onGone)
+  useLayoutEffect(() => {
+    const it = button.current
+    return () => {
+      if (it?.contains(document.activeElement)) gone(it)
+    }
+  }, [])
+  const label = `${String(more.length)} more ${more.length === 1 ? 'chat' : 'chats'}`
+  return (
+    <Menu
+      label={label}
+      width={280}
+      returnTo={returnTo}
+      button={<Button ref={button} look="quiet" size="medium" label={label}>{`+${String(more.length)}`}</Button>}
+    >
+      {more.map(({ chat, runs, says: what, hasWindow }) => (
+        <MenuItem
+          key={chat.id}
+          icon={<Icon {...placeIcon(chat.place, runs)} size={16} />}
+          note={hasWindow ? 'In a window of its own' : what && says[what]}
+          onAction={() => { onPress(chat.id) }}
+        >
+          {chatName(chat)}
+        </MenuItem>
+      ))}
+    </Menu>
   )
 }
 

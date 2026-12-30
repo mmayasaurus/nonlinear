@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Answer } from '../../parts/choices.tsx'
+import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { MoreOfModels } from './not-in-wire.ts'
@@ -13,10 +15,12 @@ interface FirstChatProps {
   accounts: readonly ChatAccount[]
   more?: MoreOfModels | undefined
   last?: Pick<ChatRow, 'place' | 'model'> | undefined
-  onStart: (model: ModelView) => void
+  onStart: (model: ModelView, then?: () => void) => void
   onEvery: () => void
   isPending?: boolean
   off?: string | undefined
+  /** Where the focus goes if this disappears by itself while it has it. */
+  returnTo?: ReturnTo | undefined
 }
 
 /** So many models are offered at once. */
@@ -24,7 +28,10 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off }: FirstChatProps) {
+export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off, returnTo }: FirstChatProps) {
+  const every = useRef<HTMLButtonElement>(null)
+  const sent = useSentIt(isPending)
+  const box = useGoesAway<HTMLDivElement>(returnTo, sent.isOwn)
   const { groups } = inPicker(models, accounts, more, '')
   const firsts = groups.flatMap((group) => group.models.slice(0, 1))
   // Nobody can talk with one whose account isn't signed in any more.
@@ -32,30 +39,53 @@ export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery,
   const where = (model: ModelView) => whereKey(model, accounts, more)
   const some = [...(used ? [used] : []), ...firsts].filter((one, i, all) => all.findIndex((other) => where(other) === where(one)) === i).slice(0, FEW)
   return (
-    <div className="first-chat">
+    <div ref={box} className="first-chat">
       <div>
         <h2>Start a chat</h2>
         <p>With any model you have.</p>
-        {some.map((model) => {
-          const runs = more[model.id]?.runs
-          const { runs: at, costs } = whereItRuns(model.place, runs)
-          return (
-            <Answer
-              key={model.id}
-              icon={<Icon {...placeIcon(model.place, runs)} size={22} />}
-              note={[at ?? `${placeName(model.place, accounts)}.`, costs, paidSays(model, more[model.id], model.usual)].filter(Boolean).join(' ')}
-              off={off}
-              isPending={isPending}
-              onPress={() => { onStart(model) }}
-            >
-              {model.name}
-            </Answer>
-          )
-        })}
-        <Button look="text" off={off} onPress={onEvery}>
+        {some.map((model) => (
+          <Offer
+            key={model.id}
+            {...{ model, accounts, more, off, isPending }}
+            returnTo={() => (every.current?.isConnected ? every.current : returnTo?.())}
+            isOwn={sent.isOwn}
+            onPress={() => {
+              sent.sent()
+              onStart(model, sent.taken)
+            }}
+          />
+        ))}
+        <Button ref={every} look="text" off={off} onPress={onEvery}>
           Every model…
         </Button>
       </div>
     </div>
+  )
+}
+
+function Offer({ model, accounts, more, off, isPending, returnTo, isOwn, onPress }: {
+  model: ModelView
+  accounts: readonly ChatAccount[]
+  more: MoreOfModels
+  off: string | undefined
+  isPending: boolean
+  returnTo: ReturnTo
+  isOwn: () => boolean
+  onPress: () => void
+}) {
+  const button = useGoesAway<HTMLButtonElement>(returnTo, isOwn)
+  const runs = more[model.id]?.runs
+  const { runs: at, costs } = whereItRuns(model.place, runs)
+  return (
+    <Answer
+      ref={button}
+      icon={<Icon {...placeIcon(model.place, runs)} size={22} />}
+      note={[at ?? `${placeName(model.place, accounts)}.`, costs, paidSays(model, more[model.id], model.usual)].filter(Boolean).join(' ')}
+      off={off}
+      isPending={isPending}
+      onPress={onPress}
+    >
+      {model.name}
+    </Answer>
   )
 }
