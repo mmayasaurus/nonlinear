@@ -78,7 +78,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^(?:Something|Somebody|A) new\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_label_to_team', 'add_project', 'add_status', 'add_team', 'attach', 'chat new', 'comment', 'learn', 'resolve',
+    'add_account', 'add_crew', 'add_label_to_team', 'add_link', 'add_project', 'add_status', 'add_team', 'attach', 'chat new', 'comment', 'learn', 'resolve',
   ])
 })
 

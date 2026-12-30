@@ -615,12 +615,16 @@ impl Copying<'_> {
         }
         // The parent has a separate source record. Folders, proof rules,
         // flags and other local settings are never written by the copy.
+        // What an issue or a project lost because something else was removed for good
+        // has a line too. Nobody changed them, so it doesn't keep the source away.
         let sql = match kind {
             "issue" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2
                 AND kind IN ('issue.title','issue.description','issue.type','issue.area','issue.status',
                     'issue.priority','issue.estimate','issue.due_on','issue.project','issue.owners',
-                    'issue.label','issue.order','issue.team','issue.stuck','issue.outside'))",
-            "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent')",
+                    'issue.label','issue.order','issue.team','issue.stuck','issue.outside')
+                AND op IS NOT 'empty_trash')",
+            "parent" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=?1 AND id>?2 AND kind='issue.parent'
+                AND op IS NOT 'empty_trash')",
             "comment" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM comments WHERE id=?1)
                 AND id>?2 AND kind='comment.body' AND ?1 IN (before ->> 'comment', after ->> 'comment'))",
             "file" => "SELECT EXISTS(SELECT 1 FROM events WHERE issue_id=(SELECT issue_id FROM attachments WHERE id=?1)
@@ -630,7 +634,8 @@ impl Copying<'_> {
             "team" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'team'=?1 AND kind='team.name'",
             "project" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'project'=?1
                 AND kind GLOB 'project.*' AND kind IN ('project.name','project.goal','project.color','project.lead',
-                    'project.starts_on','project.due_on','project.state','project.priority','project.labels')",
+                    'project.starts_on','project.due_on','project.state','project.priority','project.labels')
+                AND op IS NOT 'empty_trash'",
             "status" => "SELECT coalesce(max(id),0)>?2 FROM events WHERE after ->> 'status'=?1 AND kind GLOB 'status.*'",
             // A group change names just one label, but lists the ones
             // that had the setting before and after it.
