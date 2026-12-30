@@ -181,6 +181,7 @@ pub fn run() -> ExitCode {
             }
         })
         .setup(move |app| {
+            mac::help_has_its_key();
             let app = app.handle();
             #[cfg(not(feature = "trial"))]
             let outside = Arc::new(TheMac { app: app.clone() });

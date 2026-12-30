@@ -27,7 +27,7 @@ use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject,
 use objc2::{ClassType, MainThreadMarker, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication,
-    NSWindowDidExitFullScreenNotification,
+    NSEventModifierFlags, NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
@@ -233,6 +233,21 @@ pub fn show_on_the_icon(waiting: u32) {
         let label = (waiting > 0).then(|| NSString::from_str(&waiting.to_string()));
         let icon = NSApplication::sharedApplication(main).dockTile();
         icon.setBadgeLabel(label.as_deref());
+    }
+}
+
+/// The first line of the Help menu gets ⌘ with the sign `?`, wherever a keyboard has it, as Apple's
+/// own apps have it. Tauri can only name a key by its place, and with Shift the Mac takes the one
+/// beside it for `?` and not for `/`, so nothing would happen. Only on the main thread.
+pub fn help_has_its_key() {
+    let first = MainThreadMarker::new()
+        .and_then(|main| NSApplication::sharedApplication(main).mainMenu())
+        .and_then(|bar| bar.itemWithTitle(&NSString::from_str(crate::menu::HELP)))
+        .and_then(|help| help.submenu())
+        .and_then(|help| help.itemAtIndex(0));
+    if let Some(first) = first {
+        first.setKeyEquivalent(&NSString::from_str("?"));
+        first.setKeyEquivalentModifierMask(NSEventModifierFlags::Command);
     }
 }
 

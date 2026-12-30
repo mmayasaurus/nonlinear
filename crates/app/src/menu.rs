@@ -61,6 +61,9 @@ impl Entry {
     }
 }
 
+/// What stands in the menu bar. The Mac puts its own search field into a menu of this name.
+pub const HELP: &str = "Help";
+
 /// Tells the window in front to open or close the guide (`false` = toggle). If no window is in
 /// front or its page doesn't listen yet, opens a window first and keeps asking it to open
 /// (`true`) until the page takes it, `wait` says stop, or `tries` runs out.
@@ -131,17 +134,9 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .minimize_with_text("Minimize")
         .maximize_with_text("Zoom")
         .build()?;
-    // Tauri 2.13 parses accelerators as physical key codes (`Code`), so `CmdOrCtrl+Shift+/`
-    // stands for `⌘?` while `"?"` would be dropped.
-    let guide = MenuItem::with_id(
-        app,
-        Entry::Guide.id(),
-        "Open the guide",
-        true,
-        Some("CmdOrCtrl+Shift+/"),
-    )?;
-    let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, "Help")
-        .item(&guide)
+    // Its key is ⌘?, which Tauri 2.13 can't say: see `mac::help_has_its_key`.
+    let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, HELP)
+        .text(Entry::Guide.id(), "Open the guide")
         .build()?;
     MenuBuilder::new(app)
         .items(&[&first, &file, &edit, &view, &window, &help])
