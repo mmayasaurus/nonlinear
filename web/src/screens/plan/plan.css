@@ -42,6 +42,7 @@
     z-index: 4;
   }
   .drop-files:has(.lead-beside[data-open]) > .drop-over {
+    grid-template-columns: minmax(0, 1fr);
     padding-right: 396px;
   }
 
