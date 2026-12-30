@@ -22,8 +22,38 @@ const OWN: &str = "tauri://localhost/";
 /// How big the page is, without the bar above it.
 const USUAL: LogicalSize<f64> = LogicalSize::new(1440.0, 900.0);
 const LEAST: LogicalSize<f64> = LogicalSize::new(960.0, 640.0);
+/// A chat in a window of its own: it begins as small as it can be.
+const CHAT: LogicalSize<f64> = LogicalSize::new(620.0, 640.0);
 /// Room for that bar.
 const BAR: f64 = 40.0;
+
+/// The chat that an address shows on its own: `/chat/12`, whatever stands behind it (`?…` or
+/// `#…`), and nothing else that looks like it.
+pub fn chat_of(url: &Url) -> Option<u64> {
+    let number = url.path().strip_prefix("/chat/")?;
+    // The largest number that a page can hold has 16 digits.
+    let valid = url.scheme() == "http"
+        && !number.starts_with('0')
+        && (1..=16).contains(&number.len())
+        && number.bytes().all(|byte| byte.is_ascii_digit());
+    valid.then(|| number.parse().ok()).flatten()
+}
+
+/// Whether two addresses of this run belong to the same chat's own window.
+pub fn is_same_chat(ours: Ours, one: &Url, other: &Url) -> bool {
+    ours.holds(one)
+        && ours.holds(other)
+        && chat_of(one).is_some_and(|chat| chat_of(other) == Some(chat))
+}
+
+/// How big a window is at first that shows this address, and how small it can be.
+fn sizes_at(url: Option<&Url>) -> (LogicalSize<f64>, LogicalSize<f64>) {
+    if url.and_then(chat_of).is_some() {
+        (CHAT, CHAT)
+    } else {
+        (USUAL, LEAST)
+    }
+}
 
 /// What a window shows.
 pub enum Shows {
@@ -51,6 +81,14 @@ impl Shows {
             Shows::Page { url, .. } => WebviewUrl::External(url.clone()),
             Shows::Problem { .. } => WebviewUrl::App(PROBLEM.into()),
             Shows::Licenses => WebviewUrl::App(LICENSES.into()),
+        }
+    }
+
+    /// How big it is at first, and how small it can be.
+    fn sizes(&self) -> (LogicalSize<f64>, LogicalSize<f64>) {
+        match self {
+            Shows::Page { url, .. } => sizes_at(Some(url)),
+            Shows::Problem { .. } | Shows::Licenses => sizes_at(None),
         }
     }
 
@@ -148,10 +186,11 @@ pub fn build(
     shows: Shows,
     log: &Log,
 ) -> tauri::Result<WebviewWindow> {
+    let (usual, least) = shows.sizes();
     let mut window = WebviewWindowBuilder::new(app, label, shows.start())
         .title("Nonlinear")
-        .inner_size(USUAL.width, USUAL.height)
-        .min_inner_size(LEAST.width, LEAST.height)
+        .inner_size(usual.width, usual.height)
+        .min_inner_size(least.width, least.height)
         .prevent_overflow()
         .visible(false)
         // All windows that share a store have 6 connections to us together, and each window
@@ -180,14 +219,17 @@ pub fn build(
 
 /// Gives a window the usual size if it is smaller than one can be. The owner can't make it so, but
 /// the file that remembers its size may say anything, and without a size it would be in sight
-/// and nobody would see it.
+/// and nobody would see it. A chat in a window of its own can be smaller than the others, also
+/// after it was hidden and brought back.
 pub fn mend_its_size(window: &WebviewWindow) -> tauri::Result<()> {
+    // A page that didn't load has no address. Its window has to come into sight all the same.
+    let (usual, least) = sizes_at(window.url().ok().as_ref());
     let size: LogicalSize<f64> = window.inner_size()?.to_logical(window.scale_factor()?);
     // Half a point can get lost on the way.
-    if size.width + 1.0 > LEAST.width && size.height + 1.0 > LEAST.height {
+    if size.width + 1.0 > least.width && size.height + 1.0 > least.height {
         return Ok(());
     }
-    let mut new = USUAL;
+    let mut new = usual;
     if let Some(screen) = window.current_monitor()?.or(window.primary_monitor()?) {
         let room = screen.work_area().size.to_logical(screen.scale_factor());
         new = LogicalSize::new(new.width.min(room.width), new.height.min(room.height - BAR));

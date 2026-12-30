@@ -740,6 +740,8 @@ test('files that are let go over a chat go along with that chat, and a folder do
 test('a file that comes to a chat while Nonlinear is away isn’t added, and the window says so', async ({ page }) => {
   await open(page, 'chats/second,runs')
   await tell(page, 'gallery-off')
+  // The page has to have heard of it, or it takes the file, and rightly.
+  await expect(chat(page, 'A second opinion').getByRole('button', { name: 'Add a file' })).toBeDisabled()
   await page.evaluate(() => {
     const data = new DataTransfer()
     data.items.add(new File(['x'], 'plan.txt', { type: 'text/plain' }))

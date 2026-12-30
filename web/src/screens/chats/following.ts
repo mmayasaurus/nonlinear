@@ -3,9 +3,32 @@ import { useLayoutEffect, useRef } from 'react'
 /** So near the end counts as there, in pixels. */
 const NEAR = 32
 
+/** The piece that stands at the top of what is in sight, and how far below the edge it begins. */
+interface Reads { one: Element; at: number; width: number }
+
+function readsAt(box: HTMLElement, inside: Element): Reads {
+  const { top } = box.getBoundingClientRect()
+  let one = inside
+  for (;;) {
+    // They stand below each other, so half of them can be left out each time.
+    const all = one.children
+    let [from, to] = [0, all.length]
+    while (from < to) {
+      const middle = (from + to) >> 1
+      if ((all[middle]?.getBoundingClientRect().bottom ?? 0) > top) to = middle
+      else from = middle + 1
+    }
+    const next = all[from]
+    if (!next || getComputedStyle(next).display.startsWith('inline')) return { one, at: one.getBoundingClientRect().top - top, width: box.clientWidth }
+    one = next
+  }
+}
+
 /** For a list of messages that grows at its end: it goes along with that as long as somebody is
     at the end, and stays where it is once they look at something further up. What comes in at
-    the top moves nothing either.
+    the top moves nothing either. If it gets wider or narrower, the words break elsewhere, and the
+    same ones stay in sight. WebKit mostly does that by itself. It misses it if the width changes
+    twice before it has drawn anything, as when a chat begins to float on a busy Mac.
 
     `first` and `last`: the messages at the ends. `sent`: the newest one of the owner's. Whoever has
     just written something is at the end again. */
@@ -14,6 +37,7 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
   const isAtEnd = useRef(true)
   /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
   const last = useRef({ top: 0, height: 0 })
+  const reads = useRef<Reads>(null)
   const goTo = (at: HTMLElement, top: number) => {
     at.scrollTop = top
     last.current = { top: at.scrollTop, height: at.scrollHeight }
@@ -35,12 +59,21 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     const onScroll = () => {
       look(at)
       last.current = { top: at.scrollTop, height: at.scrollHeight }
+      reads.current = isAtEnd.current ? null : readsAt(at, inside)
     }
     const grown = new ResizeObserver(() => {
       look(at)
+      const was = reads.current
       if (isAtEnd.current) goTo(at, at.scrollHeight)
-      // Even the same place, written anew, would stop a scroll that is still going on.
-      else last.current = { top: at.scrollTop, height: at.scrollHeight }
+      else {
+        if (was && was.width !== at.clientWidth && was.one.isConnected) {
+          const moved = was.one.getBoundingClientRect().top - at.getBoundingClientRect().top - was.at
+          if (Math.abs(moved) > 1) at.scrollTop += moved
+          reads.current = { ...was, width: at.clientWidth }
+        }
+        // Even the same place, written anew, would stop a scroll that is still going on.
+        last.current = { top: at.scrollTop, height: at.scrollHeight }
+      }
     })
     grown.observe(at)
     grown.observe(inside)

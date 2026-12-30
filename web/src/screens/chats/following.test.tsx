@@ -10,7 +10,8 @@ vi.mock('react', async (original) => ({
 }))
 
 test('the first owner message found above keeps the place, a new one below goes to the end', () => {
-  const list = { scrollTop: 0, scrollHeight: 800, clientHeight: 200, firstElementChild: {}, addEventListener: vi.fn<(name: string, hear: () => void) => void>() }
+  const getBoundingClientRect = () => ({ top: 0, bottom: 0 })
+  const list = { scrollTop: 0, scrollHeight: 800, clientHeight: 200, clientWidth: 400, getBoundingClientRect, firstElementChild: { children: [], getBoundingClientRect }, addEventListener: vi.fn<(name: string, hear: () => void) => void>() }
   vi.stubGlobal('ResizeObserver', class { observe() {} })
   function Chat() {
     effects.length = 0

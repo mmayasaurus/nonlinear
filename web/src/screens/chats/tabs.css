@@ -1,0 +1,98 @@
+@layer screens {
+  .chat-tabs {
+    min-width: 0;
+  }
+
+  .chats-head:has(.chat-tabs) {
+    padding-left: 12px;
+  }
+
+  .chat-tabs-row {
+    display: flex;
+    gap: 6px;
+
+    > [role='tablist'] {
+      flex: 0 1 auto;
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+    }
+    > .button {
+      flex: none;
+    }
+  }
+
+  .chat-tab {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 60px;
+    height: 32px;
+    padding: 0 4px 0 9px;
+    border-radius: 8px;
+    cursor: default;
+    user-select: none;
+    touch-action: none;
+
+    > .mark {
+      flex: none;
+    }
+    /* A tab has little room, so its name ends wherever that does, and not after a word. */
+    > .title {
+      min-width: 0;
+      word-break: break-all;
+    }
+    &:hover {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    &[aria-selected='true'] {
+      background: var(--card);
+      box-shadow: 0 0 0 1px var(--line);
+      font-weight: 600;
+      --ko: var(--card);
+    }
+    &[aria-current] {
+      box-shadow: 0 0 0 1.5px var(--acc);
+    }
+    &:is(:focus-visible, [data-press-held]) {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    &[data-carried] {
+      background: none;
+      box-shadow: none;
+      outline: 1.5px dashed var(--line);
+      outline-offset: -1px;
+      color: var(--mut);
+    }
+  }
+
+  .chat-tab-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--prog);
+
+    &[data-says='new'] {
+      background: var(--acc);
+    }
+  }
+
+  .chat-tab-close {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    color: var(--mut);
+
+    &:hover {
+      background: var(--sel);
+      color: var(--ink);
+    }
+  }
+}

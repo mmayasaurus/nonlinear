@@ -1,0 +1,234 @@
+@layer screens {
+  .many-chats {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+
+    .chat-head {
+      cursor: grab;
+      touch-action: none;
+    }
+    &[data-carrying] {
+      cursor: grabbing;
+      user-select: none;
+    }
+    &[data-carrying] :is(.chat-head, .chat-tab) {
+      cursor: grabbing;
+    }
+  }
+
+  .chats-many {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--side);
+    --ko: var(--side);
+  }
+
+  /* What floats has a height of its own in here, and lies above nothing outside. */
+  .chats-room {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    isolation: isolate;
+    overflow: hidden;
+  }
+
+  .chats-places {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Dockview asks for its colors by these names. Its own themes aren't used. */
+  .chats-dock {
+    --dv-group-view-background-color: var(--side);
+    --dv-separator-border: transparent;
+    --dv-sash-color: transparent;
+    --dv-active-sash-color: transparent;
+    --dv-floating-border: none;
+    --dv-floating-box-shadow: var(--shadow-dialog);
+
+    /* The line between two chats: all of the 9 pixels can be pressed, and in its middle is a
+       grip. Dockview sets its size and place itself, so what is more goes around it. */
+    .dv-sash {
+      display: grid;
+      place-items: center;
+      box-sizing: content-box;
+      margin: 0 -3px;
+      padding: 0 3px;
+
+      &[aria-orientation='horizontal'] {
+        margin: -3px 0;
+        padding: 3px 0;
+      }
+      &::after {
+        content: '';
+        width: 4px;
+        height: 34px;
+        border-radius: 2px;
+        background: var(--mut);
+        opacity: 0.55;
+      }
+      &[aria-orientation='horizontal']::after {
+        width: 34px;
+        height: 4px;
+      }
+      &:is(:active, :hover)::after {
+        background: var(--acc);
+        opacity: 1;
+      }
+      &:focus-visible::after {
+        background: var(--acc);
+        opacity: 1;
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+    }
+  }
+
+  /* Two pixels are too few to catch the edge of one that floats. */
+  .chats-dock [class*='dv-resize-handle']::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
+
+  .chat-grip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: end;
+    width: 24px;
+    height: 24px;
+    padding: 0 3px 3px 0;
+    color: var(--mut);
+    cursor: nwse-resize;
+    touch-action: none;
+  }
+
+  .chat-stand {
+    position: relative;
+    display: flex;
+    height: 100%;
+
+    &[data-carried] {
+      opacity: 0.55;
+    }
+    &[data-floats] {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel);
+      overflow: hidden;
+
+      /* The ring is around all of it. */
+      .chat[data-now] {
+        box-shadow: none;
+      }
+    }
+    /* The line gets thicker over the chat, and takes no more room. Else it would be narrower while it
+       is used, and its words would break elsewhere. */
+    &[data-floats][data-now] {
+      border-color: var(--acc);
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border: 0.5px solid var(--acc);
+        border-radius: 11px;
+        pointer-events: none;
+      }
+    }
+  }
+
+  .chats-arrange {
+    display: flex;
+    rotate: 90deg;
+  }
+
+  .chats-lands {
+    position: absolute;
+    z-index: 3000;
+    padding: 6px;
+    pointer-events: none;
+
+    > div {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 2px dashed var(--acc);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--soft) 88%, transparent);
+      --ko: var(--card);
+    }
+    strong,
+    span:has(> .keys) {
+      max-width: 90%;
+      padding: 7px 13px;
+      border-radius: 8px;
+      background: var(--card);
+      box-shadow: 0 0 0 1px var(--line);
+    }
+    span:has(> .keys) {
+      font-size: 13px;
+    }
+    &[data-off] > div {
+      border-color: var(--mut);
+    }
+  }
+
+  .chats-held {
+    position: fixed;
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    max-width: 420px;
+    height: 34px;
+    margin-left: 8px;
+    padding: 0 13px 0 10px;
+    border-radius: 9px;
+    background: var(--card);
+    border: 1.5px solid var(--acc);
+    box-shadow: var(--shadow-lift);
+    font-weight: 600;
+    rotate: -1.5deg;
+    pointer-events: none;
+    --ko: var(--card);
+
+    &[data-at-left] {
+      margin-left: -8px;
+      translate: -100% 0;
+    }
+    > span:last-child:not(.title) {
+      color: var(--mut);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+  }
+
+  .chat-own,
+  .chat-own-here {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .chat-elsewhere {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 28px;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+}

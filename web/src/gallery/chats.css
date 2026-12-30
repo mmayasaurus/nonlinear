@@ -20,6 +20,18 @@
     }
   }
 
+  .chats-twice {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+
+    > .chats-window {
+      flex: 1;
+      height: 50vh;
+      padding-left: 8px;
+    }
+  }
+
   .chats-alone {
     display: flex;
     height: 100vh;

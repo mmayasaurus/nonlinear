@@ -8,6 +8,12 @@ import { BeforeBigStart } from '../screens/chats/big-start.tsx'
 import { Chat } from '../screens/chats/chat.tsx'
 import { Chats, sayTrashed } from '../screens/chats/chats.tsx'
 import { MacModel } from '../screens/chats/mac-model.tsx'
+import { CommandMenu } from '../screens/command/command-menu.tsx'
+import type { CommandGroup } from '../screens/command/commands.tsx'
+import type { KeptPage } from '../screens/chats/keeping.ts'
+import { asTab, beside, bringUp, empty, putAt, saves, type Page } from '../screens/chats/layout.ts'
+import { ManyChats, type ManyChatsRef, type Standing } from '../screens/chats/many.tsx'
+import { OwnWindow } from '../screens/chats/own-window.tsx'
 import type { ChatDoes, ChatPlaceOfNo, ChatWriting, GoingAlong } from '../screens/chats/props.ts'
 import { WORDS } from '../screens/chats/props.ts'
 import { changed } from '../screens/chats/wish.ts'
@@ -16,6 +22,7 @@ import { hasWords } from '../parts/plain.ts'
 import { useLook } from '../theme/look.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatRow } from '../wire/ChatRow.ts'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import type { ChatSaid } from '../wire/ChatSaid.ts'
 import type { ModelView } from '../wire/ModelView.ts'
 import type { Tuning } from '../wire/Tuning.ts'
@@ -96,11 +103,17 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
     today), `&tabs=1` (as where chats have tabs), and `&wait=1`. While an answer is written, `gallery-words`
     brings more of it and `gallery-end` ends it. `gallery-comes` brings an answer that is whole
     already, and `gallery-off` is the moment in which Nonlinear stops answering. With
-    `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number. What
-    was asked is in `window.did`. `&two=1` shows the chat in a second window, too. That one knows
-    how the chat was set at first, with `gallery-knows` how it is at that moment, and with
-    `gallery-hears` all that comes. With `&late=1` a
-    yes is here before the chat as it is then. */
+    `gallery-chat-goes` and `gallery-model-goes` another window takes one away, by its number, and
+    `gallery-chat-comes` puts a chat back. What was asked is in `window.did`. `&two=1` shows the chat
+     in a second window, too. That one knows how the chat was set at first, with `gallery-knows` how
+     it is at that moment, and with `gallery-hears` all that comes. With `&late=1` a yes is here
+     before the chat as it is then.
+
+    Many of them: `#many/runs,second+wool/letter` two beside each other, one below the second, and
+    one more in the tabs. `#two/…` shows that page in two windows at once, one above the other, and
+    `#window/second` one chat in a window of its own. The page that is kept is in `window.kept`, and
+    `&kept=` gives another one to begin with. With `&slow=1` the made-up server takes a page
+    only when it is told to: `gallery-take`. `gallery-kept` is a page that another window kept. ⌘K shows what the command menu can do. */
 export function ChatScreens() {
   const [place, setPlace] = useState(() => window.location.hash.slice(1))
   useLook(look())
@@ -171,6 +184,7 @@ function All({ place }: { place: string }) {
       setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, page: { ...it.page, said: [...it.page.said, came] } }])))
     }, listening)
     window.addEventListener('gallery-chat-goes', (event) => { setTrash((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
+    window.addEventListener('gallery-chat-comes', (event) => { setTrash((all) => all.filter((id) => id !== Number((event as CustomEvent<string>).detail))) }, listening)
     window.addEventListener('gallery-model-goes', (event) => { setGoneModels((all) => [...all, Number((event as CustomEvent<string>).detail)]) }, listening)
     window.addEventListener('gallery-knows', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: it.page }]))) }, listening)
     window.addEventListener('gallery-hears', () => { setChats((now) => Object.fromEntries(Object.entries(now).map(([id, it]) => [id, { ...it, known: undefined }]))) }, listening)
@@ -208,7 +222,7 @@ function All({ place }: { place: string }) {
     ...{ page: { ...now.page, chat: { ...now.page.chat, state: 'writes' }, said: [...now.page.said.map((it) => (it.state === 'waits' ? { ...it, state: 'whole' as const } : it)), one('model', '', 'coming')] } },
   })
 
-  const show = (id: number, isSecond = false): ReactNode => {
+  const show = (id: number, standing?: Partial<Standing>, isSecond = false): ReactNode => {
     const now = chats[id]
     if (!now) return null
     const { sample } = now
@@ -308,6 +322,7 @@ function All({ place }: { place: string }) {
         off={off}
         pictureOf={({ name: called }) => (called === 'chart.png' && !isPlain ? picture : undefined)}
         isNow={open.length > 1 && open[0]?.[0] === id}
+        {...standing}
         {...(asked.has('tabs') && {
           putAway: <IconButton icon="close" iconSize={14} label="Put away, it stays in the tabs" size={28} onPress={() => { say('This would put it away') }} />,
           moves: <MenuItem>Fill the page</MenuItem>,
@@ -337,6 +352,31 @@ function All({ place }: { place: string }) {
   }
   const rows: ChatRow[] = Object.values(chats).filter(({ page }) => !trash.includes(page.chat.id)).map(({ page }) => page.chat).sort((a, b) => b.used_at - a.used_at)
   const list = { chats: rows, in_trash: trash.length }
+  if (screen === 'many' || screen === 'two' || screen === 'window') {
+    const inPage = {
+      list,
+      models: asked.has('none') ? [] : models,
+      accounts,
+      more: isPlain ? undefined : more,
+      found: { words: found, list: { chats: search(rows, chats, found), in_trash: 0 } },
+      onSearch: (words: string) => { setFound(words) },
+      onSignIn: () => { say('This would open the sign-in') },
+      trash: '#trash',
+      off,
+      draw: show,
+      begin: (model: ModelView, tuning: Tuning | null, then: (id: number) => void) => {
+        const id = ++next.current
+        const page: ChatPage = {
+          chat: { id, name: '', place: model.place, model: model.name, used_at: Date.now(), state: 'quiet', found: null },
+          tuning: tuning ?? model.usual, instructions: '', said: [], more: false, limit: null,
+        }
+        setChats((now) => ({ ...now, [id]: keep({ page }) }))
+        then(id)
+      },
+    }
+    if (screen === 'window') return <AloneInItsWindow {...inPage} chat={samples[names]?.page.chat.id ?? 0} />
+    return <Many key={place} {...inPage} isTwice={screen === 'two'} first={firstPage(place)} />
+  }
   return (
     <div className="chats-window">
       <main tabIndex={-1}>
@@ -379,7 +419,7 @@ function All({ place }: { place: string }) {
           {...(asked.has('tabs') && { tabs: <span>Tabs come here</span> })}
         >
           {all}
-          {asked.has('two') && <section className="chats-column" aria-label="Second window">{columns.flat().map((id) => show(id, true))}</section>}
+          {asked.has('two') && <section className="chats-column" aria-label="Second window">{columns.flat().map((id) => show(id, undefined, true))}</section>}
         </Chats>
       </main>
     </div>
@@ -450,4 +490,130 @@ function search(rows: ChatRow[], chats: Record<number, Kept>, words: string): Ch
     if (has) return [{ ...row, found: has.words.replace(/\s+/g, ' ').slice(0, 90) }]
     return hasWords(row.name, words) ? [row] : []
   })
+}
+
+/** The page that the address asks for: `runs,second+wool/letter`. */
+function firstPage(place: string): JsonValue {
+  const given = asked.get('kept')
+  if (given !== null) return JSON.parse(given) as JsonValue
+  const [, shown = '', tabs = ''] = place.split('/')
+  const numbers = (from: string, sign: string) => from.split(sign).flatMap((name) => samples[name]?.page.chat.id ?? [])
+  let page: Page = empty
+  shown.split(',').forEach((column) => {
+    const [first, ...below] = numbers(column, '+')
+    if (first === undefined) return
+    page = page.places === null ? bringUp(first, null)(page) : putAt(first, { side: 'right', of: [] })(page)
+    below.reduce((over, chat) => {
+      page = beside(chat, { side: 'below', of: [over] })(page)
+      return chat
+    }, first)
+  })
+  for (const chat of numbers(tabs, ',')) page = asTab(chat)(page)
+  return saves({ ...page, now: page.tabs[0] ?? null })
+}
+
+/** The preference of a made-up server, as the store has it: a window sees its own change at
+    once, and the others see it once the server has taken it. */
+function useKept(first: JsonValue): (window: number) => KeptPage {
+  const [kept, setKept] = useState<{ is: JsonValue; waits: readonly { from: number; page: JsonValue }[] }>({ is: first, waits: [] })
+  useEffect(() => {
+    Object.assign(window, { kept: kept.is })
+  }, [kept.is])
+  useEffect(() => {
+    const take = () => { setKept(({ is, waits: [next, ...waits] }) => ({ is: next ? next.page : is, waits })) }
+    const other = (event: Event) => { setKept({ is: JSON.parse((event as CustomEvent<string>).detail) as JsonValue, waits: [] }) }
+    window.addEventListener('gallery-take', take)
+    window.addEventListener('gallery-kept', other)
+    return () => {
+      window.removeEventListener('gallery-take', take)
+      window.removeEventListener('gallery-kept', other)
+    }
+  }, [])
+  return (from) => ({
+    page: kept.waits.findLast((one) => one.from === from)?.page ?? kept.is,
+    isWaiting: kept.waits.some((one) => one.from === from),
+    onKeep: (page) => {
+      did('keep', from)
+      setKept((now) => (asked.has('slow') ? { ...now, waits: [...now.waits, { from, page }] } : { is: page, waits: [] }))
+    },
+    onSetAside: (page) => { did('set aside', page) },
+  })
+}
+
+type InPage = Omit<Parameters<typeof ManyChats>[0], 'kept' | 'onNew' | 'onOwnWindow' | 'opening' | 'children' | 'starting' | 'ref'> & {
+  draw: (chat: number, standing?: Partial<Standing>) => ReactNode
+  begin: (model: ModelView, tuning: Tuning | null, then: (chat: number) => void) => void
+}
+
+function Many({ first, isTwice, draw, begin, ...page }: InPage & { first: JsonValue; isTwice: boolean }) {
+  const kept = useKept(first)
+  const starting = useOneSend()
+  const opening = useOneSend()
+  const many = useRef<ManyChatsRef>(null)
+  const [groups, setGroups] = useState<readonly CommandGroup[] | null>(null)
+  const asks = new Set((asked.get('asks') ?? '').split(',').flatMap((name) => samples[name]?.page.chat.id ?? []))
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'k' || !event.metaKey) return
+      event.preventDefault()
+      const commands = many.current?.commands()
+      setGroups(commands ? [commands] : [])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [])
+  const one = (window: number) => (
+    <div key={window} className="chats-window" data-window={window}>
+      <main tabIndex={-1} aria-label={isTwice ? `Window ${String(window)}` : undefined}>
+        <ManyChats
+          {...page}
+          ref={window === 1 ? many : null}
+          kept={kept(window)}
+          asks={asks}
+          starting={starting.saving}
+          onNew={(model, tuning, then) => {
+            did('new', { model: model.id, tuning })
+            starting.send(() => { begin(model, tuning, then) })
+          }}
+          opening={opening.saving}
+          onOwnWindow={(chat, then) => {
+            did('window', `/chat/${String(chat)}`)
+            opening.send(then)
+          }}
+        >
+          {draw}
+        </ManyChats>
+      </main>
+    </div>
+  )
+  return (
+    <div className={isTwice ? 'chats-twice' : undefined}>
+      {one(1)}
+      {isTwice && one(2)}
+      <CommandMenu
+        isOpen={groups !== null}
+        onClose={() => { setGroups(null) }}
+        groups={groups ?? []}
+        onSearch={() => undefined}
+        found={{ words: '', issues: [] }}
+        crew={[]}
+        onOpenIssue={() => undefined}
+        onSearchEverything={() => undefined}
+        onNewIssue={() => undefined}
+        onShortcuts={() => undefined}
+      />
+    </div>
+  )
+}
+
+function AloneInItsWindow({ chat, draw, off }: InPage & { chat: number }) {
+  const kept = useKept(firstPage(''))
+  return (
+    <main className="chats-alone" tabIndex={-1}>
+      <h1 className="unseen">A chat in a window of its own</h1>
+      <OwnWindow chat={chat} kept={kept(1)} off={off}>
+        {(panes) => draw(chat, { panes, isNow: false })}
+      </OwnWindow>
+    </main>
+  )
 }

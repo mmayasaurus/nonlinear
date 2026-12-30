@@ -885,7 +885,8 @@ impl Nonlinear {
         }
     }
 
-    /// Another window of our page.
+    /// Another window of our page. A chat stands in one place only, so if there is a window with
+    /// that chat already, it comes into sight. An issue or a list can be open several times.
     fn another(self: &Arc<Self>, address: &str) -> Result<(), String> {
         let shows = match &self.life().now {
             Now::Running(running) => self.page(running, address),
@@ -893,6 +894,16 @@ impl Nonlinear {
         };
         let shows = shows.ok_or("That isn't a page of Nonlinear's, so no window was opened.")?;
         let there = self.app.webview_windows();
+        if let Shows::Page { ours, url, .. } = &shows
+            && let Some(window) = there.values().find(|one| {
+                one.url()
+                    .is_ok_and(|at| windows::is_same_chat(*ours, url, &at))
+            })
+        {
+            return self.bring_into_sight(window).map_err(|error| {
+                format!("The window with this chat couldn't be shown. Try again. Details: {error}")
+            });
+        }
         if there.keys().filter(|label| label.starts_with(MORE)).count() >= MOST {
             return Err(format!(
                 "There are {MOST} more windows already. Close one of them, then try again."

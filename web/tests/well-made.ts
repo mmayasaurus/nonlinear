@@ -108,7 +108,7 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
       // Of a slider or a column edge the handle is what a hand drags. The field in it is only for the keys.
       const target = one.closest('label, .slider-thumb, .table-resizer') ?? one
       // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
-      if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
+      if (target.closest('[aria-hidden=true], [hidden], [inert], .unseen:not(:focus-within)') || !target.checkVisibility({ visibilityProperty: true })) continue
       target.scrollIntoView({ block: 'center' })
       const { x, y, width, height } = target.getBoundingClientRect()
       seen++

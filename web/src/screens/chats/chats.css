@@ -30,8 +30,18 @@
 
   .chats-open {
     flex: 1;
+    position: relative;
     display: flex;
     min-height: 0;
+
+    /* They keep their size, or they would be scrolled to somewhere else afterwards. */
+    &[data-none] > :not(.first-chat) {
+      visibility: hidden;
+    }
+    > .first-chat {
+      position: absolute;
+      inset: 0;
+    }
   }
 
   .chats-no {
