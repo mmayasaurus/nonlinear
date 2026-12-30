@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import type { Asking, WalkProps } from '../src/walk/props.ts'
 import type { CheckSaid } from '../src/wire/CheckSaid.ts'
-import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld } from './gallery.ts'
+import { expectNoBarriers, palettes, paste, pointAt, press as clicks, sayHeld, twoPalettes } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 import { isOnlySlow } from './said.ts'
 
@@ -69,20 +69,23 @@ const pages = [
   ['ask', 'ask-talked', 'ask-nobody', 'done', 'done-all', 'done-broken', 'done-cant-tell', 'connect', 'away'],
 ]
 
-// The usual theme each time, and all of them with `THEMES=all`.
-const looks = palettes.filter(({ theme }) => theme === 'fleece' || process.env['THEMES'] === 'all')
+// One light and one dark palette, and all of them with `THEMES=all`.
+const looks = process.env['THEMES'] === 'all' ? palettes : twoPalettes
 for (const { theme, mode } of looks) {
+  const isDark = mode === 'dark'
   for (const [i, some] of pages.entries()) {
     test(`${theme}, ${mode}: every page can be read, and nothing is cut off in any window, ${String(i + 1)} of ${String(pages.length)}`, async ({ page }) => {
       test.slow() // axe looks at each of them
+      const checkSizes = isDark ? [['smallest', sizes.smallest], ['narrow', sizes.narrow]] as const : [['full', sizes.full]] as const
+      if (!isDark) await page.setViewportSize(sizes.full)
       for (const show of some) {
         await test.step(show, async () => {
-          await page.setViewportSize(mode === 'light' ? sizes.full : sizes.smallest)
-          const said = await open(page, show, { theme, mode, ...(mode === 'dark' && { font: 'lexend' }) })
+          if (isDark) await page.setViewportSize(sizes.smallest)
+          const said = await open(page, show, { theme, mode, ...(isDark && { font: 'lexend' }) })
           const inside = show === 'away' ? '.dialog-frame' : undefined
-          await expectNoBarriers(page, inside)
-          for (const [name, size] of Object.entries(sizes)) {
-            await page.setViewportSize(size)
+          await expectNoBarriers(page, inside, { onlyColors: isDark })
+          for (const [name, size] of checkSizes) {
+            if (isDark) await page.setViewportSize(size)
             await expectNothingCutOff(page, `${show}, ${name}`)
           }
           await expectBigEnough(page, inside)

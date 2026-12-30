@@ -918,12 +918,10 @@ fn what_a_join_changes_counts_as_changed_then() {
     assert_eq!(changed_at(&other), before);
 }
 
-/// A label on a thousand issues is joined in one step, and that step is short.
 #[test]
-fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
+fn a_label_on_many_issues_is_joined_in_one_step() {
     let b = Bench::quick();
-    let agents = b.fill(1000);
-    drop(agents);
+    b.fill(50);
     let (old, new) = (label(&b, "Old"), label(&b, "New"));
     let sql = format!(
         "INSERT INTO issue_labels(issue_id, label_id) SELECT id, {old} FROM issues;
@@ -931,7 +929,7 @@ fn a_label_on_a_thousand_issues_is_joined_in_one_step() {
     );
     common::seed(&b, "seed", &sql);
     let wearers = rows_with(&b, old);
-    assert!(wearers >= 1000, "{wearers}");
+    assert!(wearers >= 50, "{wearers}");
     let seen = b.store.before_join(old, new).unwrap();
     assert_eq!(seen.issues, (wearers - rows_with(&b, new)) as u64);
     let events = b

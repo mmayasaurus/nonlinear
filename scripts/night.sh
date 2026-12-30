@@ -86,6 +86,9 @@ case "$part" in
         failed=1
       fi
     done
+    # The unit tests with random pages, layouts, themes and typed days try a few on a pull request.
+    npm ci --no-audit --no-fund && NIGHT=1 npx --no -- vitest run src/theme/fix.test.ts src/parts/typed-day.chance.test.ts \
+      src/screens/chats/layout.test.ts src/screens/chats/keeping.test.ts || failed=1
     ;;
   *)
     echo "Choose walks, more-walks, chats, stops-server, stops-core, long or store." >&2

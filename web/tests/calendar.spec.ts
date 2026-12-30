@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { selectAll } from './keys.ts'
-import { expectNoBarriers, openGallery, openStill, palettes, until } from './gallery.ts'
+import { expectNoBarriers, openGallery, openStill, twoPalettes, until } from './gallery.ts'
 import { noteFirst } from './plan.ts'
 
 // The room that the window leaves beside its sidebar at 1440 by 900.
@@ -1076,7 +1076,7 @@ for (const [region, from, said] of [['en-US', '2026-12-20', 'December 20 to 26']
   })
 }
 
-for (const { theme, mode } of palettes) {
+for (const { theme, mode } of twoPalettes) {
   test(`${theme}, ${mode}: the month, what is chosen and the day to pick can be read`, async ({ page }) => {
     test.slow()
     const said = await open(page, { theme, mode })

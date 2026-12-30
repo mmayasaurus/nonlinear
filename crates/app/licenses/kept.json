@@ -15,6 +15,11 @@
     "packages": ["rusqlite_migration 2.9.0"]
   },
   {
+    "file": "saphyr-parser.txt",
+    "from": "https://github.com/saphyr-rs/saphyr/tree/7867251b2f34cfa0904d217fffb53a1cd0ed07b2/parser/.licenses",
+    "packages": ["saphyr-parser 0.4.1"]
+  },
+  {
     "file": "objc2.txt",
     "from": "https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
     "only_names_it": true,

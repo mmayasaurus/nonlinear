@@ -5,7 +5,7 @@ mod common;
 
 use axum::{body::Body, http::Method};
 use common::open::Open;
-use common::{Agent, Server, request};
+use common::{Agent, Server, request, talking};
 use nonlinear_core::testing::stand_in;
 use nonlinear_core::testing::{owner_ctx, shown};
 use nonlinear_core::{Store, TrashId, TrashKind};
@@ -275,18 +275,6 @@ async fn a_stream_belongs_only_to_this_page_and_names_its_chats() {
             403
         );
     }
-}
-
-fn talking() -> (Server, Agent, Arc<Prepared>) {
-    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
-    let key = win.key.clone();
-    let fake = Arc::new(Prepared::default());
-    let s = Server::with(|settings| {
-        settings.window = Some(win);
-        settings.talk_with = Some(fake.clone());
-    });
-    let who = Agent { key, ..s.owner() };
-    (s, who, fake)
 }
 
 async fn begin(s: &Server, page: &Agent) -> i64 {
@@ -779,6 +767,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Fit { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices
@@ -812,6 +801,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::GoOn { .. }
                     | ChatOp::AskAgain { .. } => "starts",
                     ChatOp::Models => "asks",
+                    // Starts one of the owner's own models, and sends it nothing. The tests
+                    // in `talk_splash.rs` see that no other call starts one.
+                    ChatOp::MacStart { .. } => "starts a model",
+                    // Asks a program for its version, and how it is doing.
+                    ChatOp::MacEngines | ChatOp::MacModels => "asks a model's program",
                     ChatOp::List(_)
                     | ChatOp::Open { .. }
                     | ChatOp::Stop { .. }
@@ -819,7 +813,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Model { .. }
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
-                    | ChatOp::WhoWorks => "nothing",
+                    | ChatOp::WhoWorks
+                    | ChatOp::MacPick { .. }
+                    | ChatOp::MacAdd { .. }
+                    | ChatOp::MacChange { .. }
+                    | ChatOp::MacStop { .. }
+                    | ChatOp::MacBefore { .. }
+                    | ChatOp::MacKey { .. } => "nothing",
                 },
             },
         }
@@ -827,6 +827,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let (s, page, fake) = talking();
     let mut starts = Vec::new();
     let mut asks = Vec::new();
+    let mut sent = 0;
     for op in common::window_ops::window_ops("word") {
         let op = Op::Window(op);
         let may = kind(&op);
@@ -839,6 +840,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             if !fake.sent().is_empty() {
                 ended(&s, 1).await;
             }
+            // Until the answer was there, nothing more has gone out.
+            assert_eq!(fake.sent().len(), sent, "before {op:?}");
             s.call(&page, chats(json!({"stop":{"chat":1}}))).await.ok();
         }
         let before = (fake.begun().len(), fake.sent().len(), fake.looks());
@@ -849,11 +852,15 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 answer.ok();
                 starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
+                // The page has its answer as soon as the words are saved. They go out after that.
+                until(|| fake.sent().len() > before.1 || !sends).await;
+                let after = (fake.begun().len(), fake.sent().len(), fake.looks());
                 assert_eq!(
                     after,
                     (before.0 + 1, before.1 + usize::from(sends), before.2),
                     "{op:?}"
                 );
+                sent = after.1;
             }
             "asks" => {
                 answer.ok();
@@ -863,6 +870,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
+    ended(&s, 1).await;
+    assert_eq!(fake.sent().len(), sent, "after the last one");
     assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
     assert_eq!(asks, ["models"]);
 }
@@ -2732,25 +2741,25 @@ fn a_busy_writer_leaves_the_list_of_chats_free() {
     let s = Open::with(|given| given.talk_with = Some(fake.clone()));
     let chat = start_one(&s);
     let (hold, held) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
     let store = s.store.clone();
     let writer = std::thread::spawn(move || {
         store
             .with_writer(|_| {
                 hold.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(1400));
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
                 Ok(())
             })
             .unwrap()
     });
     held.recv().unwrap();
     let _pending = send_without_waiting(&s, &say(chat, "begin"));
+    // Give the write time to reach the server. The list must return while it still waits.
     std::thread::sleep(Duration::from_millis(100));
-    let start = Instant::now();
     s.asks(&json!({"chats":{"list":{"words":"","limit":0}}}))
         .ok();
-    let took = start.elapsed();
+    release.send(()).unwrap();
     writer.join().unwrap();
-    assert!(took < Duration::from_millis(500), "{took:?}");
 }
 
 #[tokio::test]

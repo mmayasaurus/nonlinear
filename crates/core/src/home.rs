@@ -6,6 +6,8 @@ use std::fs::{self, DirBuilder, File, Metadata, Permissions, TryLockError};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{self, Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -55,12 +57,12 @@ const LOCK_PAUSE: Duration = Duration::from_millis(20);
 #[derive(Debug)]
 pub struct Home {
     pub dir: PathBuf,
-    /// Locked until this is dropped.
     lock: File,
+    let_go: AtomicBool,
     /// Which files the database and its log were once it was open. Nothing before
-    /// that.
+    /// that, and nothing for a log whose disk has no number for it yet: see `number_of_log`.
     database: Option<(u64, u64)>,
-    log: Option<(u64, u64)>,
+    log: Mutex<Option<(u64, u64)>>,
     /// Whether a database is made if there is none.
     may_begin: bool,
     /// Whether it was opened as the owner's own.
@@ -143,8 +145,9 @@ impl Home {
             Ok(()) => Ok(Home {
                 dir: resolved,
                 lock,
+                let_go: AtomicBool::new(false),
                 database: None,
-                log: None,
+                log: Mutex::new(None),
                 may_begin: true,
                 everyday: false,
             }),
@@ -198,14 +201,30 @@ impl Home {
     /// whatever it puts from there into the database and whoever else comes and
     /// goes. It takes the file away only when the last one closes.
     pub(crate) fn database_is_open(&mut self) -> Result<(), CoreError> {
-        let file = |name: &str| {
+        let meta = |name: &str| {
             fs::symlink_metadata(self.dir.join(name))
-                .map(|found| number(&found))
                 .map_err(|error| CoreError::Internal(disk_words(&self.dir, &error)))
         };
-        let (database, log) = (file(DATABASE)?, file(LOG)?);
-        (self.database, self.log) = (Some(database), Some(log));
+        let (database, log) = (meta(DATABASE)?, meta(LOG)?);
+        self.database = Some(number(&database));
+        *self.log.lock().unwrap_or_else(PoisonError::into_inner) = number_of_log(&log);
         Ok(())
+    }
+
+    /// Notes which file the log is now, on a disk that gives it a number only with its first
+    /// content and takes that away when it is emptied. For whoever has just written to it or
+    /// emptied it, and still has the writer.
+    pub(crate) fn note_log(&self) {
+        if self.database.is_some() {
+            let _ = self.has_its_log();
+        }
+    }
+
+    /// Whether the log at its path is still the one that was noted.
+    fn has_its_log(&self) -> bool {
+        // Before looking, or it could be emptied and written again in between.
+        let mut noted = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+        self.looks(LOG, |there| is_the_log(&mut noted, number_of_log(there)))
     }
 
     /// What isn't where it was when it was opened, if anything: the folder at its
@@ -222,8 +241,22 @@ impl Home {
         if !folder {
             return Some(Moved::Folder);
         }
-        let log = self.is_the_one(LOG, self.log, |_| true);
+        let log = self.database.is_none() || self.has_its_log();
         (!log).then_some(Moved::Log)
+    }
+
+    /// Once the readers start closing, they can no longer tell a backup what to keep.
+    pub(crate) fn begin_let_go(&self) {
+        self.let_go.store(true, Ordering::SeqCst);
+    }
+
+    /// Lets another program have the folder, although this is still there. For the very end.
+    pub(crate) fn let_go(&self) {
+        let _ = self.lock.unlock();
+    }
+
+    pub(crate) fn has_let_go(&self) -> bool {
+        self.let_go.load(Ordering::SeqCst)
     }
 
     /// Whether the folder at a path is this one: the lock that is held is the file there.
@@ -257,7 +290,7 @@ impl Home {
     ///
     /// Never by opening it: when a program closes a file of its own, the system
     /// lets go of all the locks that it has on that file, SQLite's too.
-    fn looks(&self, name: &str, right: impl Fn(&Metadata) -> bool) -> bool {
+    fn looks(&self, name: &str, right: impl FnOnce(&Metadata) -> bool) -> bool {
         fs::symlink_metadata(self.dir.join(name)).map_or_else(
             |error| error.kind() != io::ErrorKind::NotFound,
             |there| right(&there),
@@ -502,6 +535,28 @@ pub(crate) fn number(found: &Metadata) -> (u64, u64) {
     (found.dev(), found.ino())
 }
 
+/// The same for the log, if its disk has a number for it.
+///
+/// ExFAT and FAT know a file by where its content begins. One without any gets a number that
+/// only stands in for that, from the top of the range, and another each time it is emptied.
+/// The Mac's own disks never give such numbers: there an empty file has its own for good.
+fn number_of_log(found: &Metadata) -> Option<(u64, u64)> {
+    const STAND_INS: u64 = 1 << 63;
+    (found.len() > 0 || found.ino() < STAND_INS).then(|| number(found))
+}
+
+/// Whether the log that is there now is the one that was noted. One without a number says
+/// nothing, and neither does the first number after that, which is noted then.
+fn is_the_log(noted: &mut Option<(u64, u64)>, there: Option<(u64, u64)>) -> bool {
+    match (*noted, there) {
+        (Some(mine), Some(there)) => mine == there,
+        (_, there) => {
+            *noted = there;
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -510,7 +565,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{Home, Moved};
+    use super::{Home, Moved, is_the_log};
 
     /// A stand-in for the real data folder, so a mistake here touches nothing real.
     fn check(build: impl FnOnce(&Path) -> PathBuf, exists: bool) {
@@ -685,17 +740,17 @@ mod tests {
         // Before one is open, only the folder counts.
         assert_eq!(home.moved(), None);
         fs::write(home.dir.join("nonlinear.db"), "").unwrap();
-        fs::write(home.dir.join("nonlinear.db-wal"), "").unwrap();
+        fs::write(home.dir.join("nonlinear.db-wal"), "wal").unwrap();
         home.database_is_open().unwrap();
         assert_eq!(home.moved(), None);
         let other = |(disk, file)| [Some((disk + 1, file)), Some((disk, file + 1))];
-        let (database, log) = (home.database, home.log);
+        let (database, log) = (home.database, *home.log.get_mut().unwrap());
         for log in other(log.unwrap()) {
-            home.log = log;
+            *home.log.get_mut().unwrap() = log;
             assert_eq!(home.moved(), Some(Moved::Log));
             assert!(home.has_its_database());
         }
-        home.log = log;
+        *home.log.get_mut().unwrap() = log;
         for database in other(database.unwrap()) {
             home.database = database;
             assert_eq!(home.moved(), Some(Moved::Folder));
@@ -709,5 +764,66 @@ mod tests {
         let real = dir.path().join("Nonlinear");
         Home::open_outside(&dir.path().join("Nonlinear-test"), &real).unwrap();
         assert!(!real.exists());
+    }
+
+    /// The numbers are those that a real disk with ExFAT gave: none that counts for an empty
+    /// log, another one after each time that it was emptied.
+    #[test]
+    fn a_log_without_a_number_is_no_other_log() {
+        let (first, second) = (Some((16_777_244, 11)), Some((16_777_244, 16)));
+        let mut noted = None;
+        for there in [None, first, first, None, None, second, second] {
+            assert!(is_the_log(&mut noted, there), "{there:?}");
+            assert_eq!(noted, there);
+        }
+        assert!(!is_the_log(&mut noted, first));
+        assert_eq!(noted, second);
+    }
+
+    /// The Mac's own disks have a number for an empty log too, so another one is noticed there,
+    /// also before anything was written.
+    #[test]
+    fn another_empty_log_is_noticed() {
+        let dir = TempDir::new().unwrap();
+        let mut home =
+            Home::open_outside(&dir.path().join("data"), &dir.path().join("real")).unwrap();
+        fs::write(home.dir.join("nonlinear.db"), "db").unwrap();
+        let log = home.dir.join("nonlinear.db-wal");
+        fs::write(&log, "").unwrap();
+        home.database_is_open().unwrap();
+        assert_eq!(home.moved(), None);
+        fs::rename(&log, dir.path().join("aside")).unwrap();
+        fs::write(&log, "").unwrap();
+        assert_eq!(home.moved(), Some(Moved::Log));
+    }
+
+    /// Give a folder on a disk with ExFAT in `BACKUP_EXFAT`. Only a new folder inside it is used.
+    /// The log is emptied here before anybody notes that, as when somebody looks at that moment.
+    #[test]
+    #[ignore = "needs BACKUP_EXFAT on an ExFAT disk"]
+    fn an_emptied_log_on_exfat_is_no_other_log() {
+        let dir = TempDir::new_in(std::env::var_os("BACKUP_EXFAT").unwrap()).unwrap();
+        let mut home =
+            Home::open_outside(&dir.path().join("data"), &dir.path().join("real")).unwrap();
+        fs::write(home.dir.join("nonlinear.db"), "db").unwrap();
+        let log = home.dir.join("nonlinear.db-wal");
+        fs::write(&log, "").unwrap();
+        home.database_is_open().unwrap();
+        for content in ["first", "second"] {
+            assert_eq!(home.moved(), None, "empty before the {content} content");
+            fs::write(&log, content).unwrap();
+            assert_eq!(home.moved(), None, "with the {content} content");
+            fs::File::options()
+                .write(true)
+                .open(&log)
+                .unwrap()
+                .set_len(0)
+                .unwrap();
+        }
+        fs::write(&log, "third").unwrap();
+        home.note_log();
+        fs::rename(&log, dir.path().join("aside")).unwrap();
+        fs::write(&log, "another one").unwrap();
+        assert_eq!(home.moved(), Some(Moved::Log));
     }
 }

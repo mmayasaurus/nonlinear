@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { expectNoBarriers, heldIn, palettes, pointAt, twice, until } from './gallery.ts'
+import { expectNoBarriers, heldIn, palettes, pointAt, twice, twoPalettes, until } from './gallery.ts'
 import { isOnlySlow } from './said.ts'
 
 // "Crew and accounts" with made-up agents and no server: `gallery.html?only=crew`. Everything
@@ -97,8 +97,7 @@ const windows: [name: string, hash: string, open: (page: Page) => Promise<void>,
 ]
 
 // One light and one dark palette. `PALETTES=all` looks at every one.
-const looked = process.env['PALETTES'] === 'all' ? palettes : palettes.filter(({ theme, mode }) =>
-  ['fleece light', 'black-sheep dark'].includes(`${theme} ${mode}`))
+const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
 for (const { theme, mode } of looked) {
   test(`${theme}, ${mode}: everything can be read, and the page has nothing to complain about`, async ({ page }) => {
     test.slow() // axe looks many times

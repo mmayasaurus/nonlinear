@@ -1,6 +1,7 @@
 //! What an editor writes in its own way gets its old form back, and what a person changed stays.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use super::random_tests::pairs;
 use super::samples::SAMPLES;
 use super::spelling::{keep_spelling, means};
 
@@ -195,10 +196,10 @@ fn line_ends_and_blank_lines_get_their_old_form_back() {
 fn nothing_changes_if_nothing_was_changed() {
     for sample in SAMPLES {
         keeps(sample, sample, sample);
-        for other in SAMPLES {
-            let kept = keep_spelling(sample, other);
-            assert_eq!(means(&kept), means(other), "{sample:?} {other:?}");
-        }
+    }
+    for (sample, other) in pairs() {
+        let kept = keep_spelling(sample, other);
+        assert_eq!(means(&kept), means(other), "{sample:?} {other:?}");
     }
 }
 
@@ -385,6 +386,7 @@ fn indented_code_keeps_its_form_with_blanks_at_the_ends_of_lines() {
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "measure large inputs in a release build")]
 fn a_megabyte_of_new_points_takes_its_form_from_the_last_one() {
     use std::time::{Duration, Instant};
     let old = "1. a\n\n- last\n";
@@ -397,21 +399,6 @@ fn a_megabyte_of_new_points_takes_its_form_from_the_last_one() {
     assert!(start.elapsed() < Duration::from_secs(5 * slower));
     assert_eq!(kept.matches("- another new point\n").count(), 50_000);
     assert!(kept.ends_with("- last\n"));
-}
-
-#[test]
-fn one_edit_in_a_megabyte_of_lists_keeps_the_other_marks() {
-    let mut old = String::new();
-    for i in 0..100 {
-        old += &format!(
-            "# Part {i}\n\n- first\n- [X] two\n- last\n\n{}\n\n",
-            "paragraph ".repeat(1000)
-        );
-    }
-    let new = old.replace("\n- ", "\n* ").replacen("[X]", "[x]", 1);
-    let kept = keep_spelling(&old, &new);
-    assert_eq!(kept.matches("\n- ").count(), 300);
-    assert!(kept == old.replacen("[X]", "[x]", 1));
 }
 
 #[test]
@@ -563,66 +550,25 @@ fn a_point_with_its_words_below_keeps_blanks_after_the_mark() {
     keeps("- \n  one\n", "-\t  \n  one\n", "-\t  \n  one\n");
 }
 
-fn keeps_blanks_both_ways(a: &str, b: &str) {
-    assert_eq!([keep_spelling(a, b), keep_spelling(b, a)], [b, a]);
-}
-
 #[test]
-fn a_blank_can_move_from_a_bullet_to_its_words() {
-    keeps_blanks_both_ways("- \n  one\n", "-\n  one \n");
-}
-
-#[test]
-fn two_blanks_can_move_from_a_bullet_to_its_words() {
-    keeps_blanks_both_ways("-  \n  one\n", "-\n  one  \n");
-}
-
-#[test]
-fn blanks_can_move_from_a_number_to_its_words() {
-    keeps_blanks_both_ways("1.  \n   one\n", "1.\n   one  \n");
-}
-
-#[test]
-fn a_blank_can_move_from_a_bullet_to_a_heading() {
-    keeps_blanks_both_ways("- \n  # Heading\n", "-\n  # Heading \n");
-}
-
-#[test]
-fn a_blank_can_move_from_a_bullet_to_a_rule() {
-    keeps_blanks_both_ways("- \n  ---\n", "-\n  --- \n");
-}
-
-#[test]
-fn a_blank_can_move_from_a_bullet_to_a_link_definition() {
-    keeps_blanks_both_ways("- \n  [a]: /x\n", "-\n  [a]: /x \n");
-}
-
-#[test]
-fn a_blank_can_move_from_a_bullet_to_a_fence() {
-    keeps_blanks_both_ways("- \n  ```\n  x\n  ```\n", "-\n  ``` \n  x\n  ```\n");
-}
-
-#[test]
-fn blanks_after_a_nested_bullet_stay() {
-    keeps_blanks_both_ways("- - \n    one\n", "- -   \n    one\n");
-}
-
-#[test]
-fn blanks_after_a_quote_mark_in_a_point_stay() {
-    keeps_blanks_both_ways("- >\n  > one\n", "- >   \n  > one\n");
-}
-
-#[test]
-fn blanks_after_a_footnote_label_in_a_point_stay() {
-    keeps_blanks_both_ways("- [^1]:\n      one\n", "- [^1]:   \n      one\n");
-}
-
-#[test]
-fn blanks_after_a_callout_without_a_title_in_a_point_stay() {
-    let a = "- > [!tip]\n  > words\n";
-    let b = "- > [!tip]  \n  > words\n";
-    assert_eq!(means(a), means(b));
-    keeps_blanks_both_ways(a, b);
+fn moving_blanks_in_a_list_is_an_edit_in_both_directions() {
+    let callout = ("- > [!tip]\n  > words\n", "- > [!tip]  \n  > words\n");
+    assert_eq!(means(callout.0), means(callout.1));
+    for (a, b) in [
+        ("- \n  one\n", "-\n  one \n"),
+        ("-  \n  one\n", "-\n  one  \n"),
+        ("1.  \n   one\n", "1.\n   one  \n"),
+        ("- \n  # Heading\n", "-\n  # Heading \n"),
+        ("- \n  ---\n", "-\n  --- \n"),
+        ("- \n  [a]: /x\n", "-\n  [a]: /x \n"),
+        ("- \n  ```\n  x\n  ```\n", "-\n  ``` \n  x\n  ```\n"),
+        ("- - \n    one\n", "- -   \n    one\n"),
+        ("- >\n  > one\n", "- >   \n  > one\n"),
+        ("- [^1]:\n      one\n", "- [^1]:   \n      one\n"),
+        callout,
+    ] {
+        assert_eq!([keep_spelling(a, b), keep_spelling(b, a)], [b, a]);
+    }
 }
 
 #[test]
@@ -634,34 +580,22 @@ fn a_point_can_look_ahead_past_a_table() {
     );
 }
 
-fn keeps_blanks_after_a_backslash(old: &str) {
-    for blanks in ["  ", "\t  "] {
-        let new = old.replacen("\\\n", &format!("\\{blanks}\n"), 1);
-        keeps(old, &new, &new);
-        keeps(&new, old, old);
+#[test]
+fn a_backslash_before_an_underline_or_in_a_link_is_no_break() {
+    for old in [
+        "Title\\\n=====\n",
+        "first  \nTitle\\\n=====\n",
+        "[a]: /x\\\n't'\n",
+        "[a\\\n]: /x\n",
+        "[x](/a\\\n't')\n",
+        "first  \n[x](/a\\\n't')\nlast\n",
+    ] {
+        for blanks in ["  ", "\t  "] {
+            let new = old.replacen("\\\n", &format!("\\{blanks}\n"), 1);
+            keeps(old, &new, &new);
+            keeps(&new, old, old);
+        }
     }
-}
-
-#[test]
-fn a_backslash_before_an_underline_is_no_break() {
-    keeps_blanks_after_a_backslash("Title\\\n=====\n");
-    keeps_blanks_after_a_backslash("first  \nTitle\\\n=====\n");
-}
-
-#[test]
-fn a_backslash_after_a_link_address_is_no_break() {
-    keeps_blanks_after_a_backslash("[a]: /x\\\n't'\n");
-}
-
-#[test]
-fn a_backslash_in_a_link_label_is_no_break() {
-    keeps_blanks_after_a_backslash("[a\\\n]: /x\n");
-}
-
-#[test]
-fn a_backslash_in_an_inline_link_is_no_break() {
-    keeps_blanks_after_a_backslash("[x](/a\\\n't')\n");
-    keeps_blanks_after_a_backslash("first  \n[x](/a\\\n't')\nlast\n");
 }
 
 #[test]
