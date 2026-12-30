@@ -75,6 +75,8 @@ impl Error {
 }
 
 pub struct Fetched {
+    pub(crate) teams: Vec<String>,
+    pub(crate) started_ms: u64,
     /// Lists and individual records that couldn't be read.
     pub hidden: Vec<Hidden>,
 }
@@ -87,7 +89,7 @@ fn text(value: &Value) -> Result<String, Error> {
         .ok_or(Error::Answer)
 }
 
-fn records(nodes: &mut Value) -> Result<Vec<(String, Value)>, Error> {
+pub(crate) fn records(nodes: &mut Value) -> Result<Vec<(String, Value)>, Error> {
     nodes
         .as_array_mut()
         .ok_or(Error::Answer)?
@@ -96,7 +98,7 @@ fn records(nodes: &mut Value) -> Result<Vec<(String, Value)>, Error> {
         .collect()
 }
 
-fn marker(list: &Value, seen: &mut BTreeSet<String>) -> Result<Mark, Error> {
+pub(crate) fn marker(list: &Value, seen: &mut BTreeSet<String>) -> Result<Mark, Error> {
     let info = &list["pageInfo"];
     let done = !info["hasNextPage"].as_bool().ok_or(Error::Answer)?;
     let cursor = match &info["endCursor"] {
@@ -177,6 +179,7 @@ impl Linear {
         if teams.is_empty() {
             return Err(Error::Team);
         }
+        let started_ms = self.now_ms();
         let mut selected = BTreeMap::new();
         let account = self
             .account(stop, tell, &mut |team| {
@@ -214,6 +217,12 @@ impl Linear {
         {
             return Err(Error::Selection);
         }
+        // The team page is saved whole, so its marker is free to remember
+        // when the first attempt began, even across a stop and a restart.
+        let started_ms = match run.start(Kind::Team, Some(&selection)).cursor {
+            Some(at) => at.parse().map_err(|_| Error::Save)?,
+            None => started_ms,
+        };
         // The issue count can change during a break.
         run.keep(
             Kind::Team,
@@ -221,10 +230,10 @@ impl Linear {
             selected.into_iter().collect(),
             Mark {
                 done: true,
-                cursor: None,
+                cursor: Some(started_ms.to_string()),
             },
         )?;
-        for id in ids {
+        for id in &ids {
             for (kind, query, name) in [
                 (Kind::State, Query::States, "workflowStates"),
                 (Kind::Cycle, Query::Cycles, "cycles"),
@@ -235,7 +244,7 @@ impl Linear {
                 (Kind::TeamMembership, Query::TeamMemberships, "memberships"),
                 (Kind::Project, Query::Projects, "projects"),
             ] {
-                run.pages(kind, query, name, Some(&id), json!({"team":id}))
+                run.pages(kind, query, name, Some(id), json!({"team":id}))
                     .map_err(|e| match e {
                         Error::Hidden => Error::TeamList(kind),
                         Error::Refused => Error::List(kind),
@@ -243,52 +252,116 @@ impl Linear {
                     })?;
             }
         }
-        for (kind, query, name) in [
-            (Kind::Comment, Query::SharedComments, "comments"),
-            (
-                Kind::InitiativeUpdate,
-                Query::InitiativeUpdates,
-                "initiativeUpdates",
-            ),
-            (Kind::User, Query::Users, "users"),
-            (Kind::Emoji, Query::Emojis, "emojis"),
-            (Kind::ExternalUser, Query::ExternalUsers, "externalUsers"),
-            (
-                Kind::ProjectStatus,
-                Query::ProjectStatuses,
-                "projectStatuses",
-            ),
-            (Kind::ProjectLabel, Query::ProjectLabels, "projectLabels"),
-            (Kind::Milestone, Query::Milestones, "projectMilestones"),
-            (Kind::Document, Query::Documents, "documents"),
-            (Kind::ProjectUpdate, Query::Updates, "projectUpdates"),
-            (
-                Kind::InitiativeLabel,
-                Query::InitiativeLabels,
-                "initiativeLabels",
-            ),
-            (Kind::Initiative, Query::Initiatives, "initiatives"),
-            (
-                Kind::InitiativeProject,
-                Query::InitiativeProjects,
-                "initiativeToProjects",
-            ),
-            (Kind::Template, Query::Templates, "templates"),
-            (Kind::View, Query::Views, "customViews"),
-            (Kind::Customer, Query::Customers, "customers"),
-            (Kind::CustomerNeed, Query::Needs, "customerNeeds"),
-        ] {
-            let vars = match query {
-                Query::SharedComments
-                | Query::Milestones
-                | Query::Documents
-                | Query::Updates
-                | Query::Needs => json!({"teams":teams}),
-                _ => json!({}),
-            };
-            run.pages(kind, query, name, None, vars)?;
+        for &(kind, query, _, name) in WORKSPACE {
+            run.pages(kind, query, name, None, workspace_vars(query, teams))?;
         }
-        Ok(Fetched { hidden: run.hidden })
+        Ok(Fetched {
+            teams: ids,
+            started_ms,
+            hidden: run.hidden,
+        })
+    }
+}
+
+// Fetch and check the same selection, including comments outside the issue lists.
+pub(crate) const WORKSPACE: &[(Kind, Query, Query, &str)] = &[
+    (
+        Kind::Comment,
+        Query::SharedComments,
+        Query::CountSharedComments,
+        "comments",
+    ),
+    (
+        Kind::InitiativeUpdate,
+        Query::InitiativeUpdates,
+        Query::CountInitiativeUpdates,
+        "initiativeUpdates",
+    ),
+    (Kind::User, Query::Users, Query::CountUsers, "users"),
+    (Kind::Emoji, Query::Emojis, Query::CountEmojis, "emojis"),
+    (
+        Kind::ExternalUser,
+        Query::ExternalUsers,
+        Query::CountExternalUsers,
+        "externalUsers",
+    ),
+    (
+        Kind::ProjectStatus,
+        Query::ProjectStatuses,
+        Query::CountProjectStatuses,
+        "projectStatuses",
+    ),
+    (
+        Kind::ProjectLabel,
+        Query::ProjectLabels,
+        Query::CountProjectLabels,
+        "projectLabels",
+    ),
+    (
+        Kind::Milestone,
+        Query::Milestones,
+        Query::CountMilestones,
+        "projectMilestones",
+    ),
+    (
+        Kind::Document,
+        Query::Documents,
+        Query::CountDocuments,
+        "documents",
+    ),
+    (
+        Kind::ProjectUpdate,
+        Query::Updates,
+        Query::CountUpdates,
+        "projectUpdates",
+    ),
+    (
+        Kind::InitiativeLabel,
+        Query::InitiativeLabels,
+        Query::CountInitiativeLabels,
+        "initiativeLabels",
+    ),
+    (
+        Kind::Initiative,
+        Query::Initiatives,
+        Query::CountInitiatives,
+        "initiatives",
+    ),
+    (
+        Kind::InitiativeProject,
+        Query::InitiativeProjects,
+        Query::CountInitiativeProjects,
+        "initiativeToProjects",
+    ),
+    (
+        Kind::Template,
+        Query::Templates,
+        Query::CountTemplates,
+        "templates",
+    ),
+    (Kind::View, Query::Views, Query::CountViews, "customViews"),
+    (
+        Kind::Customer,
+        Query::Customers,
+        Query::CountCustomers,
+        "customers",
+    ),
+    (
+        Kind::CustomerNeed,
+        Query::Needs,
+        Query::CountNeeds,
+        "customerNeeds",
+    ),
+];
+
+pub(crate) fn workspace_vars(query: Query, teams: &[String]) -> Value {
+    match query {
+        Query::SharedComments
+        | Query::Milestones
+        | Query::Documents
+        | Query::Updates
+        | Query::Needs => json!({"teams":teams}),
+        _ => json!({}),
     }
 }
 

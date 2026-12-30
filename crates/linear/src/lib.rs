@@ -5,6 +5,7 @@ mod fetch;
 mod kinds;
 mod people;
 mod queries;
+pub mod report;
 #[cfg(feature = "testing")]
 pub mod stand_in;
 mod text;

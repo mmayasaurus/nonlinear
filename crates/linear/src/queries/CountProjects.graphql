@@ -1,0 +1,22 @@
+query CountProjects($team: String!, $first: Int!, $after: String) {
+  team(id: $team) {
+    projects(first: $first, after: $after, includeArchived: true) {
+      nodes {
+        id createdAt updatedAt trashed
+        externalLinks(first: 10, includeArchived: true) {
+          nodes { id createdAt updatedAt }
+          pageInfo { hasNextPage endCursor }
+        }
+        relations(first: 10, includeArchived: true) {
+          nodes { id createdAt updatedAt }
+          pageInfo { hasNextPage endCursor }
+        }
+        inverseRelations(first: 10, includeArchived: true) {
+          nodes { id createdAt updatedAt }
+          pageInfo { hasNextPage endCursor }
+        }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

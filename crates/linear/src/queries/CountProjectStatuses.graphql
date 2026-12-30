@@ -1,0 +1,6 @@
+query CountProjectStatuses($first: Int!, $after: String) {
+  projectStatuses(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

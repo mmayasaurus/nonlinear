@@ -1,0 +1,6 @@
+query CountInitiativeLabels($first: Int!, $after: String) {
+  initiativeLabels(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

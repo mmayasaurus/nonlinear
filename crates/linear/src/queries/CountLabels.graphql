@@ -1,0 +1,6 @@
+query CountLabels($first: Int!, $after: String, $team: ID!) {
+  issueLabels(first: $first, after: $after, includeArchived: true, filter: { or: [{ team: { id: { eq: $team } } }, { team: { null: true } }] }) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

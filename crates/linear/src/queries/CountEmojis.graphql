@@ -1,0 +1,6 @@
+query CountEmojis($first: Int!, $after: String) {
+  emojis(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

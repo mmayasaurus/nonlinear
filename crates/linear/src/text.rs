@@ -285,11 +285,16 @@ impl Links {
                             self.targets.get(target).and_then(|id| self.issues.get(id))
                         });
                         let Some(name) = name.filter(|_| here) else {
+                            // A path in somebody's text can hold more than an issue ID.
+                            let issue = nonlinear_core::import_alias(target).map_or_else(
+                                || "A linked issue".into(),
+                                |id| format!("Issue {id}"),
+                            );
                             report.note(
                                 kind,
                                 id,
                                 "issue link",
-                                &format!("Issue {target} was not copied. The original link stays."),
+                                &format!("{issue} was not copied. The original link stays."),
                             );
                             continue;
                         };

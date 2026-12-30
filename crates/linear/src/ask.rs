@@ -95,7 +95,7 @@ impl Linear {
         "https://api.linear.app/graphql".into()
     }
 
-    fn now_ms(&self) -> u64 {
+    pub(crate) fn now_ms(&self) -> u64 {
         #[cfg(feature = "testing")]
         if let Some((now, waits)) = &self.clock {
             return now.saturating_add(

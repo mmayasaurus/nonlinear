@@ -58,7 +58,7 @@ pub fn suggest(raw: &dyn RawRead) -> Result<Choices, Error> {
     Ok(choices)
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Odd {
     pub kind: Kind,
     /// The first example. Repeated fields have one line for the whole kind.
@@ -74,6 +74,10 @@ pub struct Translated {
     pub made: BTreeMap<Kind, u32>,
     pub kept_only: BTreeMap<Kind, u32>,
     pub odd: Vec<Odd>,
+    // The window groups equal notes. Comparison needs every source ID.
+    pub(crate) refused: BTreeMap<(Kind, String), String>,
+    pub(crate) kept: BTreeSet<(Kind, String)>,
+    pub(crate) uploads: BTreeMap<String, String>,
 }
 
 impl Translated {
@@ -94,6 +98,7 @@ impl Translated {
     }
 
     fn kept(&mut self, kind: Kind, id: &str, what: &str, why: &str) {
+        self.kept.insert((kind, id.to_owned()));
         let n = self.kept_only.entry(kind).or_default();
         *n = n.saturating_add(1);
         self.note(kind, id, what, why);
@@ -187,7 +192,6 @@ struct Copy<'a> {
     trash: BTreeSet<String>,
     archived: BTreeSet<String>,
     file_names: BTreeMap<String, BTreeSet<String>>,
-    refused: BTreeSet<(Kind, String)>,
     edited: BTreeSet<String>,
     since: BTreeMap<String, (i64, String)>,
 }
@@ -246,7 +250,9 @@ impl Copy<'_> {
             };
             self.report.note(source, id, &what, &note.why);
             if refused && !synthetic {
-                self.refused.insert((source, id.to_owned()));
+                self.report
+                    .refused
+                    .insert((source, id.to_owned()), note.why);
                 match source {
                     Kind::Team => {
                         self.teams.remove(id);
@@ -307,7 +313,6 @@ pub fn translate_with_files(
         trash: BTreeSet::new(),
         archived: BTreeSet::new(),
         file_names: BTreeMap::new(),
-        refused: BTreeSet::new(),
         edited: BTreeSet::new(),
         since: BTreeMap::new(),
     };
@@ -541,7 +546,7 @@ pub fn translate_with_files(
             );
         }
     }
-    for (kind, _) in copy.refused {
+    for &(kind, _) in copy.report.refused.keys() {
         let n = copy.report.kept_only.entry(kind).or_default();
         *n = n.saturating_add(1);
     }
@@ -556,7 +561,7 @@ pub fn translate_with_files(
 
 type Records = Vec<(String, Value)>;
 
-fn pages(
+pub(crate) fn pages(
     raw: &dyn RawRead,
     kind: Kind,
     mut visit: impl FnMut(Records) -> Result<(), Error>,
@@ -1156,14 +1161,15 @@ impl Copy<'_> {
                 } else {
                     None
                 };
-                if sha.is_none() && known.is_none() {
-                    continue;
-                }
                 let original = url
                     .split(['?', '#'])
                     .next()
                     .and_then(|s| s.rsplit('/').next())
                     .unwrap_or_default();
+                self.report.uploads.insert(theirs.clone(), original.into());
+                if sha.is_none() && known.is_none() {
+                    continue;
+                }
                 let names = self.file_names.entry(issue.into()).or_default();
                 let mut number = 1;
                 let mut name = FileIn::numbered_name(original, number);

@@ -59,11 +59,25 @@ fn nothing_but_queries_is_ever_sent() {
     let seen = sent.clone();
     let server = Server::new(move |r| {
         seen.lock().unwrap().insert(r.query.clone());
-        r.sample(1, 300, 1)
+        assert!(r.points <= 8000, "{} costs {}", r.name, r.points);
+        r.sample(1, 300, 300)
     })
     .unwrap();
     let raw = Memory::default();
-    copy(&server.linear(), &raw).unwrap();
+    let linear = server.linear();
+    let fetched = copy(&linear, &raw).unwrap();
+    let b = nonlinear_core::testing::Bench::empty();
+    let translated =
+        nonlinear_linear::translate(&raw, &Default::default(), &b.store, &|_| {}).unwrap();
+    nonlinear_linear::report::compare(
+        &linear,
+        &raw,
+        &b.store,
+        &fetched,
+        &translated,
+        &Stop::default(),
+    )
+    .unwrap();
     assert_eq!(
         raw.records
             .borrow()
@@ -176,7 +190,10 @@ fn a_break_goes_on_where_it_stopped() {
     let original = w.clone();
     let server = Server::new(move |r| original.answer(r)).unwrap();
     let whole = Memory::default();
-    copy(&server.linear(), &whole).unwrap();
+    // Both copies begin together, including the time saved for the report.
+    let mut first = server.linear();
+    first.record_waits(1_000_000, Default::default());
+    copy(&first, &whole).unwrap();
     assert_eq!(whole.count(Kind::Issue), 2000);
     assert_eq!(whole.count(Kind::Comment), 5000);
     assert_eq!(whole.count(Kind::History), 20000);
@@ -202,7 +219,8 @@ fn a_break_goes_on_where_it_stopped() {
     })
     .unwrap();
     let raw = Memory::default();
-    let client = broken.linear();
+    let mut client = broken.linear();
+    client.record_waits(1_000_000, Default::default());
     for _ in 0..30 {
         assert!(matches!(copy(&client, &raw), Err(Error::Connection)));
     }
