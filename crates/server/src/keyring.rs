@@ -329,6 +329,8 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
     if !missing.is_empty() {
         crew.keys.extend(store.issue_keys(&missing)?);
     }
+    let max_active = names.iter().map(|(id, _)| *id).max().unwrap_or(0);
+    let highest = store.highest_crew_id()?;
     let mut file = BTreeMap::new();
     for (id, name) in names {
         if let Some(key) = crew.keys.get(&id) {
@@ -336,6 +338,9 @@ fn save(store: &Store, crew: &mut Crew) -> Result<(), Unsaved> {
             file.insert(format!("{}{id}", nonlinear_wire::CREW_NUMBER), name.clone());
             file.insert(name, key.clone());
         }
+    }
+    if highest > max_active {
+        file.insert(nonlinear_wire::CREW_HIGHEST.into(), highest.to_string());
     }
     let bytes = serde_json::to_vec_pretty(&file).map_err(CoreError::from)?;
     write_private(store, CREW, &bytes)?;
@@ -569,4 +574,120 @@ pub(crate) fn where_it_is(dir: &Path) -> Option<ServerFile> {
 pub(crate) fn owner_key(dir: &Path) -> Option<String> {
     let text = read_private(&dir.join(OWNER)).ok()??;
     Some(text.trim_end().to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::sync::Arc;
+
+    use nonlinear_core::testing::{TestClock, owner_ctx};
+    use nonlinear_core::{Home, NewCrew, Store, ToTrash, TrashKind};
+    use tempfile::TempDir;
+
+    use super::KeyRing;
+    use crate::log::Log;
+
+    fn crew(name: &str) -> NewCrew {
+        NewCrew {
+            name: name.into(),
+            family: "one".into(),
+            portrait: None,
+            strengths: String::new(),
+            account_label: None,
+            teams: Vec::new(),
+        }
+    }
+
+    fn read_keys(dir: &std::path::Path) -> BTreeMap<String, String> {
+        let text = fs::read_to_string(dir.join("keys.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// Putting a backup back by hand in the same folder never reuses the crew number of an agent
+    /// added after the backup — whether that agent was still active or already retired, and even
+    /// across a second restore by hand before adding the next agent.
+    #[test]
+    fn putting_back_by_hand_never_reuses_an_active_or_retired_crew_number() {
+        for retire_first in [false, true] {
+            let dir = TempDir::new().unwrap();
+            let data = dir.path().join("data");
+            let clock = Arc::new(TestClock::new());
+            let log = Log::new(|_| ());
+
+            let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+            store.start_worked().unwrap();
+            let ring = KeyRing::open(&store, &log, None).unwrap();
+            assert_eq!(
+                ring.add_crew(&store, &owner_ctx(), crew("agent-a"))
+                    .unwrap(),
+                1
+            );
+            let backup = store.back_up().unwrap();
+
+            // agent-c added after the backup gets id 2.
+            assert_eq!(
+                ring.add_crew(&store, &owner_ctx(), crew("agent-c"))
+                    .unwrap(),
+                2
+            );
+            if retire_first {
+                ring.trash(
+                    &store,
+                    &owner_ctx(),
+                    &[ToTrash {
+                        kind: TrashKind::Crew,
+                        id: "2".into(),
+                        had: Default::default(),
+                        held_by: None,
+                    }],
+                )
+                .unwrap();
+            }
+            drop(ring);
+            assert!(store.close().is_some());
+
+            // Put backup back by hand (keeping keys.json; remove backups/ so only keys.json knows 2).
+            let backup_db = fs::read(backup.dir.join("nonlinear.db")).unwrap();
+            fs::remove_dir_all(data.join("backups")).unwrap();
+            for beside in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+                let _ = fs::remove_file(data.join(beside));
+            }
+            fs::write(data.join("nonlinear.db"), &backup_db).unwrap();
+
+            let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+            store.start_worked().unwrap();
+            let ring = KeyRing::open(&store, &log, None).unwrap();
+            store.after_going_back().unwrap();
+            drop(ring);
+            assert!(store.close().is_some());
+
+            // Put the same backup back a second time before adding agent-d.
+            for beside in ["nonlinear.db-wal", "nonlinear.db-shm"] {
+                let _ = fs::remove_file(data.join(beside));
+            }
+            fs::write(data.join("nonlinear.db"), &backup_db).unwrap();
+
+            let store = Store::open(Home::open(&data).unwrap(), clock.clone()).unwrap();
+            store.start_worked().unwrap();
+            let ring = KeyRing::open(&store, &log, None).unwrap();
+            store.after_going_back().unwrap();
+
+            let d_id = ring
+                .add_crew(&store, &owner_ctx(), crew("agent-d"))
+                .unwrap();
+            assert_eq!(d_id, 3, "retire_first={retire_first}");
+            let keys = read_keys(&data);
+            assert!(
+                !keys.contains_key("crew:2"),
+                "retire_first={retire_first}: {keys:?}"
+            );
+            assert_eq!(
+                keys.get("crew:3").map(String::as_str),
+                Some("AGENT-D"),
+                "retire_first={retire_first}: {keys:?}"
+            );
+        }
+    }
 }

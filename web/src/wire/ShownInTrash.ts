@@ -4,9 +4,12 @@ import type { TrashKind } from "./TrashKind.ts";
 /**
  * One thing in the trash as the list showed it, for removing it for good. If it was put back
  * and went there again since then, there can be more on it than anybody has seen.
+ *
+ * The number of a line in the history is never given out twice. A time can come again, if the
+ * clock was wrong.
  */
 export type ShownInTrash = { kind: TrashKind, id: string, 
 /**
- * `TrashItem::at`
+ * `TrashItem::event`
  */
-at: number, };
+event: number, };

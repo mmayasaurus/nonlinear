@@ -29,6 +29,15 @@ fn with_log() -> (TempDir, App, Arc<Mutex<Vec<String>>>) {
 
 #[test]
 fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
+    telling_later(false);
+}
+
+#[test]
+fn settling_a_backup_waits_for_the_notice_at_the_start_and_on_each_retry() {
+    telling_later(true);
+}
+
+fn telling_later(from_backup: bool) {
     use nonlinear_core::testing::{Bench, owner_ctx};
     use nonlinear_core::{AiProgram, ChatPlace, NewChat, SaidState};
     use serde_json::Value;
@@ -49,16 +58,22 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
     };
     let b = Bench::new();
     let old = writing(&b.store);
-    b.store.fold_in_the_log().unwrap();
+    let from = if from_backup {
+        b.store.back_up().unwrap().dir
+    } else {
+        b.store.fold_in_the_log().unwrap();
+        b.dir.path().to_owned()
+    };
     // The log is missing and there is nowhere to leave the warning.
     let dir = TempDir::new().unwrap();
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
-    fs::copy(b.dir.path().join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
+    fs::copy(from.join("nonlinear.db"), data.join("nonlinear.db")).unwrap();
     fs::write(data.join("server.json"), "{}").unwrap();
     fs::write(data.join("before-start"), "taken").unwrap();
     let home = Home::open(&data).unwrap();
-    let store = Arc::new(Store::open(home, Arc::new(TestClock::new())).unwrap());
+    let clock = Arc::new(TestClock::new());
+    let store = Arc::new(Store::open(home, clock.clone()).unwrap());
     assert!(store.found().not_noted.is_some());
     let settings = Settings {
         log: Log::new(|_| {}),
@@ -76,21 +91,45 @@ fn telling_the_owner_later_marks_only_the_answers_cut_off_before_this_start() {
     };
     change(
         "CREATE TRIGGER no_notice BEFORE INSERT ON asks
+            WHEN NEW.question LIKE 'Nonlinear was cut off%'
             BEGIN SELECT RAISE(ABORT, 'not yet'); END",
     );
     super::tell_what_was_found(&app);
     let state = |chat| store.chat(chat, None).unwrap().said[1].state.clone();
-    assert!(store.open_asks().unwrap().is_empty());
     assert_eq!(state(old), SaidState::Coming);
-    let new = writing(&store);
-    change("DROP TRIGGER no_notice");
+    assert!(store.open_asks().unwrap().is_empty());
     let mut jobs = super::Jobs::new(app);
     jobs.last_backup = Some(store.now());
+    store.fold_in_the_log().unwrap();
+    let log = data.join("nonlinear.db-wal");
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    clock.advance(1_000);
     jobs.round();
-    assert_eq!(store.open_asks().unwrap().len(), 1);
+    assert_eq!(fs::metadata(&log).unwrap().len(), 0);
+    assert!(jobs.last_clearing.is_none());
+    assert_eq!(state(old), SaidState::Coming);
+    assert!(store.open_asks().unwrap().is_empty());
+    let new = writing(&store);
+    change("DROP TRIGGER no_notice");
+    jobs.round();
+    assert!(jobs.last_clearing.is_some());
+    let notices = store.open_asks().unwrap();
+    assert_eq!(notices.len(), 1 + usize::from(from_backup));
+    assert!(
+        notices
+            .iter()
+            .any(|a| a.question.contains("newest work may be missing"))
+    );
+    assert_eq!(
+        notices
+            .iter()
+            .any(|a| a.question.contains("put back from a backup")),
+        from_backup
+    );
     assert_eq!(state(old), SaidState::Stopped);
     jobs.round();
     assert_eq!(state(new), SaidState::Coming);
+    assert_eq!(store.open_asks().unwrap().len(), notices.len());
 }
 
 #[test]
@@ -228,12 +267,176 @@ fn a_backup_job_due_during_the_pause_leaves_the_files_alone() {
     let first = store.back_up().unwrap();
     store.take_let_go();
     let ready = store.get_ready_to_go_back(&first.dir).unwrap();
+    assert!(!super::tell_then_settle(&app, true));
     let result = super::back_up(store, &app.settings.log, &app.live)
         .recv()
         .unwrap();
     assert!(store.take_let_go().is_empty());
     assert!(matches!(result, Err(nonlinear_core::CoreError::GoingBack)));
     ready.give_up();
+}
+
+/// If settling fails at start (for instance because another program holds the
+/// database), regular rounds retry `after_going_back` until it succeeds once.
+#[test]
+fn a_round_retries_settling_a_backup_put_back_by_hand_until_it_works() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_core::{Actor, Ctx, NewCrew, NewIssue, SignOn};
+    use rusqlite::hooks::{AuthAction, Authorization};
+    use uuid::Uuid;
+
+    let clock = Arc::new(TestClock::new());
+    let src_dir = TempDir::new().unwrap();
+    let src = Store::open(
+        Home::open(&src_dir.path().join("data")).unwrap(),
+        clock.clone(),
+    )
+    .unwrap();
+    src.start_worked().unwrap();
+    src.add_team(&owner_ctx(), "TST", "Test").unwrap();
+    let issue = src
+        .create_issue(
+            &owner_ctx(),
+            NewIssue {
+                team: Some("TST".into()),
+                title: "Held".into(),
+                description: String::new(),
+                kind: None,
+                priority: 0,
+                area: None,
+                status: None,
+                project: None,
+                parent: None,
+                labels: Vec::new(),
+                outside: false,
+                owners: Vec::new(),
+                due_on: None,
+                touches: Vec::new(),
+                done_means: Vec::new(),
+                files: Vec::new(),
+            },
+            true,
+        )
+        .unwrap();
+    let (crew_id, _) = src
+        .add_crew(
+            &owner_ctx(),
+            NewCrew {
+                name: "agent-a".into(),
+                family: "one".into(),
+                portrait: None,
+                strengths: String::new(),
+                account_label: None,
+                teams: Vec::new(),
+            },
+        )
+        .unwrap();
+    let work = src_dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let mut ctx = Ctx {
+        actor: Actor::Crew(crew_id),
+        session: None,
+        request_id: Some(Uuid::new_v4()),
+    };
+    ctx.session = Some(
+        src.sign_on(
+            &ctx,
+            SignOn {
+                program: "test".into(),
+                folder: work,
+                worktree: None,
+                external_id: None,
+                hooked: true,
+                wrapped: false,
+                take_over: false,
+            },
+        )
+        .unwrap(),
+    );
+    ctx.request_id = Some(Uuid::new_v4());
+    src.claim(&ctx, &issue, false, &[]).unwrap();
+    let snapshot = src.back_up().unwrap();
+
+    // Put backup into a fresh folder by hand.
+    let dst_dir = TempDir::new().unwrap();
+    let dst_data = dst_dir.path().join("data");
+    std::fs::create_dir(&dst_data).unwrap();
+    std::fs::copy(
+        snapshot.dir.join("nonlinear.db"),
+        dst_data.join("nonlinear.db"),
+    )
+    .unwrap();
+    let store = Arc::new(Store::open(Home::open(&dst_data).unwrap(), clock.clone()).unwrap());
+    let lines = Arc::<Mutex<Vec<String>>>::default();
+    let settings = Settings {
+        log: {
+            let lines = Arc::clone(&lines);
+            Log::new(move |line| lines.lock().unwrap().push(line.into()))
+        },
+        ..Settings::default()
+    };
+    let app = Arc::new(App::new(Arc::clone(&store), 0, settings).unwrap());
+    store.start_worked().unwrap();
+
+    // Block claim updates so `after_going_back` fails at start and on the first round.
+    let deny_claims = |store: &Store, deny: bool| {
+        store
+            .with_writer(|c| {
+                c.flush_prepared_statement_cache();
+                if deny {
+                    c.authorizer(Some(|ctx: rusqlite::hooks::AuthContext| match ctx.action {
+                        AuthAction::Update {
+                            table_name: "claims",
+                            ..
+                        } => Authorization::Deny,
+                        _ => Authorization::Allow,
+                    }))?;
+                } else {
+                    c.authorizer(None::<fn(rusqlite::hooks::AuthContext) -> Authorization>)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+    let open_claims = || -> i64 {
+        store
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM claims WHERE ended_at IS NULL",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap()
+    };
+
+    deny_claims(&store, true);
+    super::tell_what_was_found(&app);
+    assert_eq!(open_claims(), 1, "start failed, claim still open");
+
+    let mut jobs = super::Jobs::new(Arc::clone(&app));
+    // Round 1 still blocked: stays pending.
+    jobs.round();
+    assert_eq!(open_claims(), 1, "round 1 still blocked");
+
+    // Unblock: round 2 retries `after_going_back` and settles the backup.
+    deny_claims(&store, false);
+    jobs.round();
+    assert_eq!(open_claims(), 0, "round 2 must settle the backup");
+    let put_back: i64 = store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM settings WHERE key = 'put_back'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(put_back, 0);
+    assert!(store.open_asks().unwrap().iter().any(|a| {
+        a.question
+            .starts_with("Nonlinear's database was put back from a backup.")
+    }));
 }
 
 #[test]

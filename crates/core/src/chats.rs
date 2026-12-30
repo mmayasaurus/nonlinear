@@ -5,13 +5,18 @@
 //! ask for reads these tables. The history has a line for whatever the owner does to a chat,
 //! with the chat's number and never a word of it.
 
+use std::fs;
+use std::path::Path;
+
 use nonlinear_wire::AiProgram;
+use nonlinear_wire::carry::NUMBER_MOST;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
 use crate::chat_says::{first_words, said_before};
 use crate::chat_search::{self, Found};
 use crate::chat_tuning::{as_text, from_text, program_name, usual_of};
+use crate::files::{cant_look, look, real_folder};
 use crate::issues::one_line;
 use crate::search::all_typed;
 use crate::sizes::{INSTRUCTIONS, LINE, MODEL, NAME, SHORTER, at_most, at_once};
@@ -58,17 +63,19 @@ impl Store {
         new: Option<&NewChat>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
+        let (_, in_copies) =
+            crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
         self.write(ctx, "chat_new", input, |tx| {
             let (place, name) = chosen(new)?;
             let model = model_name(name)?;
             let tuning = as_text(&usual_of(tx.conn, place, &model)?)?;
             let (program, account, mac_model) = columns_of(place);
+            let chat = next_chat(tx.conn, self.dir(), in_copies)?;
             tx.conn.execute(
-                "INSERT INTO chats(program, account, mac_model, model, tuning, created_at, used_at)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-                params![program, account, mac_model, model, tuning, tx.now],
+                "INSERT INTO chats(id, program, account, mac_model, model, tuning, created_at, used_at)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+                params![chat, program, account, mac_model, model, tuning, tx.now],
             )?;
-            let chat = tx.conn.last_insert_rowid();
             said_of(tx, "chat.new", chat)?;
             Ok(chat)
         })
@@ -271,6 +278,39 @@ impl Store {
             })
         })
     }
+}
+
+/// Two copies of the database can take turns with the same folders. Either
+/// can have left a chat there since the other one was last used.
+fn next_chat(conn: &Connection, dir: &Path, in_copies: i64) -> Result<i64, CoreError> {
+    let mut last: i64 = conn.query_row(
+        "SELECT max(coalesce(max(id), 0),
+                    coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'chats'), 0)) FROM chats",
+        [],
+        |row| row.get(0),
+    )?;
+    last = last.max(in_copies);
+    let root = dir.join("chats");
+    if let Some(found) = look(&root, &root)? {
+        real_folder(dir, &root, &found)?;
+        let failed = |_| cant_look(&root);
+        for entry in fs::read_dir(&root).map_err(failed)? {
+            let name = entry.map_err(failed)?.file_name();
+            if let Some(name) = name.to_str()
+                && let Ok(id) = name.parse::<i64>()
+                && id > last
+                && id.to_string() == name
+            {
+                last = id;
+            }
+        }
+    }
+    if last >= NUMBER_MOST as i64 {
+        return Err(CoreError::Invalid(
+            "There’s no number left for a new chat. Check the folder names in chats.".into(),
+        ));
+    }
+    Ok(last + 1)
 }
 
 pub(crate) fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
