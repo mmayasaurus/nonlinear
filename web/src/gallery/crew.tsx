@@ -6,6 +6,7 @@ import { LinksProvider } from '../parts/link.tsx'
 import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
+import { accountDraft } from '../screens/crew/account-draft.ts'
 import { AccountRemove } from '../screens/crew/account-remove.tsx'
 import { AccountRename } from '../screens/crew/account-rename.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
@@ -24,6 +25,7 @@ import type { CrewView } from '../wire/CrewView.ts'
 import type { HookDoes } from '../wire/HookDoes.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { RetiredView } from '../wire/RetiredView.ts'
+import { programs } from '../screens/crew/words.ts'
 import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, onlyFirst, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
 import './crew.css'
 
@@ -162,9 +164,15 @@ function Strips() {
   )
 }
 
+interface SignOn {
+  what: 'sign-on'
+  crew: CrewView
+  isNew?: boolean
+  returnTo?: ReturnTo
+}
 type Open =
-  | { what: 'form'; crew?: CrewView }
-  | { what: 'sign-on'; crew: CrewView; isNew?: boolean; returnTo?: ReturnTo }
+  | { what: 'form'; crew?: CrewView; before?: SignOn }
+  | SignOn
   | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
 /** Somebody who hasn't done anything yet. */
@@ -300,7 +308,7 @@ function Window({ place }: { place: string }) {
   }
   // Only this window. A yes may come when it is gone, and another one is open.
   const close = () => {
-    setOpen((now) => (now === open ? null : now))
+    setOpen((now) => (now === open ? (open?.what === 'form' && open.before) || null : now))
     dropChanged()
   }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
@@ -431,7 +439,7 @@ function Window({ place }: { place: string }) {
             accounts={accounts}
             accountsHref={links.accounts}
             isNew={open.isNew ?? false}
-            onChooseAccount={() => { setOpen({ what: 'form', crew: of(open.crew)?.crew ?? open.crew }) }}
+            onChooseAccount={() => { setOpen({ what: 'form', crew: of(open.crew)?.crew ?? open.crew, before: { returnTo: () => agentLine(open.crew.id), ...open } }) }}
             off={off}
             onClose={close}
             {...(open.returnTo && { returnTo: open.returnTo })}
@@ -539,6 +547,9 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
       window.removeEventListener('gallery-says', onSays)
     }
   }, [setAccounts])
+  const usual = (['claude', 'codex', 'antigravity'] as const).map((program) => ({
+    program, is_listed: accounts.some((one) => one.program === program && one.id === null), label: programs[program].name,
+  }))
   const same = (a: AccountView, b: AccountView) => a.program === b.program && a.id === b.id
   const target = open && typeof open === 'object' ? accounts.find((one) => same(one, open.account)) : undefined
   return (
@@ -568,21 +579,22 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
           {({ isSaving, refused, send }) => (
             <AccountAdd
               accounts={accounts}
+              usual={usual}
               writing={writing}
               off={off}
               isSaving={isSaving}
               refused={refused}
-              onAdd={({ label, program, own_key }, then) => {
+              onAdd={({ label, program, own_key, usual: isUsual }, then) => {
                 did('add an account', { label, program, own_key })
                 send(() => {
                   const family = own_key ? 'GLM' : 'Claude'
                   const guide = own_key ? 'https://example.com/guide' : null
                   const added: AccountView = {
-                    id: 100 + accounts.length, version: null, label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide,
+                    id: isUsual ? null : 100 + accounts.length, version: null, label, program, own_key, family, signed_in: isUsual ? 'plan' : 'no', installed: true, own_folder: !isUsual, guide,
                     at_work: [], held: null, sign_out_warning: null,
                   }
                   setAccounts((now) => [...now, added])
-                  if (!own_key) setSigningIn((now) => [...now, label])
+                  if (!own_key && !isUsual) setSigningIn((now) => [...now, label])
                   then()
                   setOpen(null)
                 })
@@ -594,20 +606,21 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
       )}
       {open && typeof open === 'object' && open.what === 'rename' && target && (
         <OwnServer key={`${target.program}:${String(target.id)}`}>
-          {({ isSaving, refused, send, drop }) => (
+          {({ isSaving, refused, send }) => (
             <AccountRename
               account={target}
               accounts={accounts}
+              writing={writing}
               isSaving={isSaving}
               off={off}
               refused={refused}
-              onChanged={drop}
-              onRename={(label) => {
+              onRename={(label, then) => {
                 const before = target.label
                 did('rename an account', { from: before, to: label })
                 send(() => {
                   setAccounts((now) => now.map((one) => (same(one, target) ? { ...one, label } : one)))
                   onCrewAccount((one) => (one.account === before ? label : undefined))
+                  then()
                   setOpen(null)
                   toast({
                     text: `Renamed “${before}” to “${label}”.`,
@@ -646,6 +659,7 @@ function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: 
                     accounts.find((one) => one.program === to.program && one.id === to.id)?.label ?? null,
                   ]))
                   setAccounts((now) => now.filter((one) => !same(one, target)))
+                  writing.throwAway(accountDraft(target))
                   onCrewAccount((one) => (dest.has(one.id) ? dest.get(one.id) : undefined))
                   setOpen(null)
                   toast({ text: `“${target.label}” is out of Nonlinear.`, note: target.own_folder ? 'Its folder is in the Mac’s Trash.' : undefined })

@@ -14,7 +14,7 @@ import { Backups } from './backups.tsx'
 import { filesFound, secondOf, sinceOf, whyOf } from './from-server.ts'
 import { GoBack, type GoBackProps } from './go-back.tsx'
 import { failed, wordsOf } from './says.ts'
-import { useChooseSecond } from './second-folder.ts'
+import { sayStopped, useChooseSecond } from './second-folder.ts'
 
 // The page of the backups, with what the server knows.
 
@@ -95,28 +95,12 @@ function Real() {
   const stopSecond = async () => {
     const before = view.second
     if (before === null) return
-    const data = store.whichData()
     const place = before.kind === 'cloud' ? before.name : `“${before.name}”`
     try {
       await store.call({ owner: { set_second_backup_folder: { folder: null } } })
       setStoppedPlace(place)
       closeUndo.current?.()
-      closeUndo.current = toast({
-        text: `Stopped copying backups to ${place}.`,
-        note: 'The copies that are there stay.',
-        onlyWayBack: true,
-        action: {
-          name: 'Undo',
-          icon: 'undo',
-          onPress: () => {
-            if (store.whichData() !== data) return
-            store
-              .call({ owner: { set_second_backup_folder: { folder: before.folder } } })
-              .then(() => { setStoppedPlace(null) })
-              .catch(failed('Backups aren’t copied there again.'))
-          },
-        },
-      })
+      closeUndo.current = sayStopped(store, before, place, () => { setStoppedPlace(null) })
     } catch (why) {
       failed('Backups are still copied there.')(why)
     }
@@ -165,10 +149,7 @@ function Real() {
         onShowInFinder={() => {
           store.call({ window: 'show_backups' }).catch(failed('The Finder didn’t open.'))
         }}
-        onChooseSecond={() => {
-          closeUndo.current?.()
-          second.choose()
-        }}
+        onChooseSecond={second.choose}
         isChoosing={second.isChoosing}
         onStopSecond={() => { send('stop second', stopSecond) }}
         isStoppingSecond={stateOf('stop second').isSending}

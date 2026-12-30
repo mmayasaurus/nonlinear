@@ -99,7 +99,9 @@ export function AccountRemove({
           ? <No>{refused}</No>
           : held !== null
             ? <span className="account-remove-held"><Words>{held}</Words></span>
-            : 'This can’t be undone.'
+            : account.id === null
+              ? 'You can bring it back with “Add an account”.'
+              : 'This can’t be undone.'
       }
       actions={
         <>

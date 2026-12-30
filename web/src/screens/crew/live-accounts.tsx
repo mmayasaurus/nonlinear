@@ -7,9 +7,11 @@ import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsav
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { UsualSignIn } from '../../wire/UsualSignIn.ts'
 import type { WhichAccount } from '../../wire/WhichAccount.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
+import { accountDraft } from './account-draft.ts'
 import { AccountRemove } from './account-remove.tsx'
 import { AccountRename } from './account-rename.tsx'
 import { AccountsPage } from './accounts-page.tsx'
@@ -23,7 +25,7 @@ import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 /** An answer that is older than this is asked for anew when somebody comes back to the window. */
 const OLD = 60_000
-/** While a sign-in is open in Terminal, it is asked this often. */
+/** While a sign-in is open in Terminal, or an account goes, it is asked this often. */
 const FOLLOWS = 10_000
 /** Nobody waits for it then, so nothing is asked by the clock. */
 const NEVER = Number.MAX_SAFE_INTEGER
@@ -59,7 +61,10 @@ export function LiveAccounts() {
     if (isOpen) askAgain(store, ACCOUNTS)
   })
   useEffect(() => { onArrival() }, [])
-  useAskedEvery(ACCOUNTS, isOpen ? FOLLOWS : NEVER)
+  // Nobody hears either when an account that another window takes out has gone: until then the
+  // answer still has it.
+  const isGoing = answer !== undefined && answer.going !== null
+  useAskedEvery(ACCOUNTS, isOpen || isGoing ? FOLLOWS : NEVER)
   const askedAt = answer?.asked_at ?? null
   const isOld = () => isOpen || (askedAt !== null && Date.now() - askedAt > OLD)
   useAskedOnReturn(ACCOUNTS, isOld)
@@ -92,12 +97,12 @@ export function LiveAccounts() {
         onRename={(account) => { setOpen({ what: 'rename', which: { program: account.program, id: account.id } }) }}
         onRemove={(account) => { setOpen({ what: 'remove', which: { program: account.program, id: account.id } }) }}
       />
-      {open?.what === 'add' && <Adding accounts={accounts} writing={writing} off={off} onClose={close} onAdded={signIn} />}
+      {open?.what === 'add' && <Adding accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
       {open?.what === 'rename' && (
-        <Renaming key={`${open.which.program}:${String(open.which.id)}`} account={target} accounts={accounts} off={off} onClose={close} />
+        <Renaming key={`${open.which.program}:${String(open.which.id)}`} which={open.which} account={target} accounts={accounts} isLoaded={answer !== undefined} writing={writing} off={off} onClose={close} />
       )}
       {open?.what === 'remove' && (
-        <Removing key={`${open.which.program}:${String(open.which.id)}`} account={target} accounts={accounts} crew={crew} off={off} onClose={close} />
+        <Removing key={`${open.which.program}:${String(open.which.id)}`} account={target} accounts={accounts} crew={crew} writing={writing} off={off} onClose={close} />
       )}
     </>
   )
@@ -107,6 +112,7 @@ const ADDING: Op = { window: { add_account: { label: '', program: 'claude', own_
 
 interface AddingProps {
   accounts: readonly AccountView[]
+  usual: readonly UsualSignIn[]
   writing: Drafting
   off: string | undefined
   onClose: () => void
@@ -114,7 +120,7 @@ interface AddingProps {
   onAdded: (account: ToSignIn) => void
 }
 
-function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
+function Adding({ accounts, usual, writing, off, onClose, onAdded }: AddingProps) {
   const { send, isSaving, refused, changed, forget } = useSend()
   const calls = useUnsaved()
   const wasSent = isOnItsWay(calls, ADDING)
@@ -123,6 +129,7 @@ function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
   return (
     <AccountAdd
       accounts={accounts}
+      usual={usual}
       writing={useForgets(writing, refused, changed)}
       isSaving={isSaving || wasSent}
       off={off}
@@ -131,7 +138,9 @@ function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
         send({ window: { add_account: account } }, (id) => {
           then()
           afterYes()
-          if (id !== undefined && !account.own_key) onAdded({ id, label: account.label, program: account.program })
+          // Without a number it is the program's usual sign-in that came back. How that is says its
+          // line, and "Sign in…" stands there if it has to be done.
+          if (typeof id === 'number' && !account.own_key) onAdded({ id, label: account.label, program: account.program })
         })
       }}
       onClose={() => {
@@ -142,26 +151,47 @@ function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
   )
 }
 
-function Renaming({ account, accounts, off, onClose }: { account: AccountView | undefined; accounts: readonly AccountView[]; off: string | undefined; onClose: () => void }) {
+interface RenamingProps {
+  which: WhichAccount
+  account: AccountView | undefined
+  accounts: readonly AccountView[]
+  /** Before the first answer no account is there, and none of them is gone. */
+  isLoaded: boolean
+  writing: Drafting
+  off: string | undefined
+  onClose: () => void
+}
+
+function Renaming({ which, account, accounts, isLoaded, writing, off, onClose }: RenamingProps) {
   const undoing = useUndoing()
   const { send, isSaving, refused, changed, forget } = useSend(undoing.sent)
+  const calls = useUnsaved()
+  const renaming: Op = { window: { rename_account: { account: which, label: '' } } }
+  const wasSent = isOnItsWay(calls, renaming)
+  const draft = accountDraft(which)
+  const words = useForgets(writing, refused, changed)
   const afterYes = useAfterYes(onClose)
+  useClosesWithYes(calls, renaming, writing.drafts[draft] !== undefined, afterYes)
   const isGone = !account && !isSaving
   useLayoutEffect(() => {
-    if (isGone) onClose()
+    if (!isGone) return
+    // What was written here since the account went is a name for nothing.
+    if (isLoaded) writing.throwAway(draft)
+    onClose()
   })
   if (!account) return null
   return (
     <AccountRename
       account={account}
       accounts={accounts}
-      isSaving={isSaving}
+      writing={words}
+      isSaving={isSaving || wasSent}
       off={off}
       refused={refused}
-      onChanged={() => { if (refused !== undefined) changed() }}
-      onRename={(label) => {
+      onRename={(label, then) => {
         const before = account.label
-        send({ window: { rename_account: { account: { program: account.program, id: account.id }, label } } }, (events) => {
+        send({ window: { rename_account: { account: which, label } } }, (events) => {
+          then()
           afterYes()
           undoing.changed(`Renamed “${before}” to “${label}”.`, events ?? [], [])
         })
@@ -175,11 +205,12 @@ function Renaming({ account, accounts, off, onClose }: { account: AccountView | 
 }
 
 function Removing({
-  account, accounts, crew, off, onClose,
+  account, accounts, crew, writing, off, onClose,
 }: {
   account: AccountView | undefined
   accounts: readonly AccountView[]
   crew: readonly CrewView[]
+  writing: Drafting
   off: string | undefined
   onClose: () => void
 }) {
@@ -203,6 +234,7 @@ function Removing({
       onRemove={(moves) => {
         const { label, program, id, own_folder } = account
         send({ window: { remove_account: { account: { program, id }, moves } } }, (removed) => {
+          writing.throwAway(accountDraft(account))
           afterYes()
           askAgain(store, ACCOUNTS)
           if (removed?.left) {

@@ -1,24 +1,28 @@
-import { useId, useState } from 'react'
+import { useId } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import { accountDraft } from './account-draft.ts'
 import { No } from './no.tsx'
 import './settings.css'
 
 export interface AccountRenameProps {
   account: AccountView
   accounts: readonly AccountView[]
+  /** The drafts of the page. The name is kept in them, also after "Cancel". */
+  writing: Drafting
   /** Set it in the same moment as `onRename` is called. */
   isSaving?: boolean
   off?: string | undefined
   /** What the server said against it, in its own words. Drop it when this closes and when it
-      changes or sends again. */
+      sends again. */
   refused?: string | undefined
-  onRename: (label: string) => void
-  onChanged?: () => void
+  /** Call `then` after the server's yes: it puts away what was written. */
+  onRename: (label: string, then: () => void) => void
   onClose: () => void
   returnTo?: ReturnTo
 }
@@ -29,9 +33,11 @@ const isSame = (one: AccountView, other: AccountView) => one.program === other.p
 
 /** Gives an AI account another name. Only the name changes; sign-in and agents stay as they are. */
 export function AccountRename({
-  account, accounts, isSaving = false, off, refused, onRename, onChanged, onClose, returnTo,
+  account, accounts, writing, isSaving = false, off, refused, onRename, onClose, returnTo,
 }: AccountRenameProps) {
-  const [label, setLabel] = useState(account.label)
+  const name = accountDraft(account)
+  const draft = writing.drafts[name]
+  const label = draft?.text ?? account.label
   const form = useId()
   const wanted = label.trim()
   const isTaken = !isSaving && wanted !== '' && accounts.some((one) => !isSame(one, account) && alike(one.label) === alike(wanted))
@@ -45,7 +51,7 @@ export function AccountRename({
 
   const save = () => {
     if (waits || isSaving || off !== undefined) return
-    onRename(wanted)
+    onRename(wanted, () => { writing.putAway(name, label, wanted) })
   }
   const close = () => {
     if (!isSaving || off !== undefined) onClose()
@@ -82,8 +88,10 @@ export function AccountRename({
           autoFocus
           value={label}
           onChange={(text) => {
-            onChanged?.()
-            setLabel(text)
+            // Put back by hand to what stands there: then nothing is written. While it is being
+            // saved, the new name can stand there already, and a no would leave it nowhere else.
+            if (text === account.label && (!isSaving || text === draft?.from)) writing.throwAway(name)
+            else writing.write(name, text, account.label)
           }}
           error={trouble}
           off={whileAway(off)}
