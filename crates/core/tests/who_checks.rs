@@ -231,6 +231,16 @@ fn the_way_back_is_about_one_line_too() {
     assert_eq!(lines(&b, "TST"), json!([own("other_kind")]));
     assert_eq!(rows_in(&b, "who_checks"), 0);
 
+    // Nor is anybody asked about one type because another type was set since.
+    let of = |kind, choice| line(None, Some(kind), choice);
+    let docs = set(&b, of("docs", None), of("docs", Some("owner"))).unwrap()[0];
+    set(&b, of("bug", None), of("bug", Some("nobody"))).unwrap();
+    undo(&b, docs).unwrap();
+    assert_eq!(
+        lines(&b, "TST"),
+        json!([own("other_kind"), of("bug", Some("nobody"))])
+    );
+
     // The owner chose the same again since. That is the newer word, so it is asked about.
     let b = Bench::quick();
     let first = set(&b, own("other_kind"), own("owner")).unwrap()[0];
@@ -569,4 +579,113 @@ fn an_issue_in_another_team_goes_by_that_team() {
         (WhoChecks::OtherKind, From::Team)
     );
     assert_eq!(checks.set_for, "the team OTH");
+}
+
+/// Who checks its work isn't an agent's to choose. So no way that an agent has leads its issue
+/// to another choice, and all of them stay open where the choice is the same.
+#[test]
+fn no_way_of_an_agent_leads_to_another_choice() {
+    let b = Bench::quick();
+    b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    let (strict, same) = (project(&b, "Strict"), project(&b, "Same"));
+    let (loose, pulls) = (project(&b, "Loose"), project(&b, "Loose for pull requests"));
+    for (project, choice, of_pulls) in [
+        (strict, "owner", None),
+        (same, "owner", None),
+        (loose, "nobody", None),
+        (pulls, "owner", Some("nobody")),
+    ] {
+        let mut to = line(Some(project), None, Some(choice));
+        to["pulls"] = json!(of_pulls);
+        set(&b, line(Some(project), None, None), to).unwrap();
+    }
+    let a = b.agent("agent-a", "one");
+    let forbidden = |result: Result<(), CoreError>, why: &str| match result {
+        Err(CoreError::Forbidden(message)) => assert!(message.contains(why), "{message}"),
+        other => panic!("not forbidden: {other:?}"),
+    };
+    let new = |title: &str, project: Option<i64>, kind: &str| {
+        let mut new = new_issue(title);
+        (new.project, new.kind) = (project, Some(kind.into()));
+        new
+    };
+    let id = create(&b, new("Dye the wool", Some(strict), "feature"));
+    let above = create(&b, new("All of the wool", Some(loose), "docs"));
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    let to = |id: &str, field, from: Value, to: Value| nonlinear_core::Edit {
+        what: What::Issue(id.into()),
+        changes: vec![nonlinear_core::Change { field, from, to }],
+    };
+    let edits = |edits: &[nonlinear_core::Edit]| b.store.edit(&a.ctx(), edits).map(drop);
+    let moves = |project: Option<i64>| to(&id, Field::Project, json!(strict), json!(project));
+    let checks = || b.store.view_issue(&id).unwrap().who_checks.who;
+
+    // To another project, or out of every one: alone, among other edits, and by "non edit".
+    let owner_can = "so only the owner can move TST-1 there";
+    for project in [Some(loose), Some(pulls), None] {
+        forbidden(edits(&[moves(project)]), owner_can);
+        let title = to(&id, Field::Title, json!("Dye the wool"), json!("Dye it"));
+        forbidden(edits(&[title, moves(project)]), owner_can);
+        let none = [(&[][..], &[][..]); 3];
+        let one = b
+            .store
+            .edit_issue(&a.ctx(), &id, &moves(project).changes, none, false);
+        forbidden(one.map(drop), owner_can);
+    }
+    // One that it filed itself and that nobody has.
+    let filed = b
+        .store
+        .create_issue(
+            &a.ctx(),
+            new("Card the fleece", Some(strict), "feature"),
+            false,
+        )
+        .unwrap();
+    let mine = to(&filed, Field::Project, json!(strict), json!(loose));
+    forbidden(edits(&[mine]), "so only the owner can move TST-3 there");
+    // The type and the team are the owner's to change.
+    let kind = to(&id, Field::Type, json!("feature"), json!("docs"));
+    forbidden(edits(&[kind]), "Only the owner changes the type");
+    let had = Default::default();
+    let team = b
+        .store
+        .move_to_team(&a.ctx(), std::slice::from_ref(&id), "OTH", &had);
+    forbidden(team.map(drop), "Only the owner moves an issue");
+    // A parent brings nothing along.
+    edits(&[to(&id, Field::Parent, json!(null), json!(above))]).unwrap();
+    assert_eq!(checks(), WhoChecks::Owner);
+    edits(&[to(&id, Field::Parent, json!(above), json!(null))]).unwrap();
+
+    // Filing the same work anew, also with a yes to the copy, below the first one, with
+    // another type, and in another team.
+    let docs = line(Some(strict), Some("docs"), Some("nobody"));
+    set(&b, line(Some(strict), Some("docs"), None), docs).unwrap();
+    let mut below = new("Dye the wool", Some(loose), "feature");
+    below.parent = Some(id.clone());
+    let mut elsewhere = new("Dye the wool", None, "feature");
+    elsewhere.team = Some("OTH".into());
+    let looks = "TST-1 looks like the same work";
+    for again in [
+        new("Dye the wool", Some(loose), "feature"),
+        new("Dye the wool", None, "feature"),
+        new("Dye the wool", Some(strict), "docs"),
+        below,
+        elsewhere.clone(),
+    ] {
+        let made = b.store.create_issue(&a.ctx(), again, true);
+        forbidden(made.map(drop), looks);
+    }
+    assert_eq!(checks(), WhoChecks::Owner);
+
+    // The same choice: it moves, and it files a copy that it says is other work.
+    edits(&[moves(Some(same))]).unwrap();
+    let copy = new("Dye the wool", Some(strict), "feature");
+    b.store.create_issue(&a.ctx(), copy, true).unwrap();
+    // Another agent that has nothing to do with it files its own work in another team. And
+    // the owner may do all of it.
+    let z = b.agent("agent-b", "two");
+    b.store.create_issue(&z.ctx(), elsewhere, false).unwrap();
+    let back = to(&id, Field::Project, json!(same), json!(loose));
+    b.store.edit(&owner_ctx(), &[back]).unwrap();
+    assert_eq!(checks(), WhoChecks::Nobody);
 }

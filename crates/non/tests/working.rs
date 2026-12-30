@@ -398,7 +398,7 @@ fn an_agent_reads_who_checks_its_work_and_by_which_line() {
         }
     };
     // At first, and for whatever no nearer line is about.
-    let first = "An agent of another kind of model checks this (set for the team TST).";
+    let first = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).";
     reads(&id, first);
     let none = json!(null);
     set(line(&project, json!(null)), line(&project, json!("owner")));
@@ -451,7 +451,7 @@ fn view_says_who_checks_as_the_issue_stands() {
     }));
     let both = |met: &str| {
         let line = format!(
-            "\n{met} of 1 met. An agent of another kind of model checks this (set for the team TST).\n"
+            "\n{met} of 1 met. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n"
         );
         for reader in [&a, &b] {
             let view = reader.does(&["view", &id]);

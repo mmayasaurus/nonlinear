@@ -20,12 +20,13 @@ use crate::labels::{
 use crate::lines::{as_seen as lines_as_seen, as_wanted as lines_as_wanted, lines_now, set_lines};
 use crate::people::{Person, person};
 use crate::projects::in_this_team;
+use crate::proof::same_choice;
 use crate::search;
 use crate::stuck::{Stuck, set_stuck, stuck_now};
 use crate::teams::{Way, finishes, status_to_choose, status_value};
 use crate::things::{Thing, same};
 use crate::undo::Event;
-use crate::{Change, CoreError, Field, Tx};
+use crate::{Actor, Change, CoreError, Field, Tx};
 
 /// What is there, written as an edit takes it.
 pub(crate) fn now(conn: &Connection, issue: &Thing, field: Field) -> Result<Value, CoreError> {
@@ -198,6 +199,16 @@ pub(crate) fn set(
         Field::Project => {
             if let Some(project) = to.as_i64() {
                 in_this_team(tx.conn, project, issue.team, &issue.name)?;
+            }
+            if let (Actor::Crew(_), Some(team)) = (tx.ctx.actor, issue.team) {
+                let kind = issue.column(tx.conn, "type")?;
+                if !same_choice(tx.conn, issue.id, team, to.as_i64(), kind.as_str())? {
+                    return Err(CoreError::Forbidden(format!(
+                        "The owner chose somebody else there to check an agent's work, so only \
+                         the owner can move {} there. Leave a comment if it belongs there.",
+                        issue.name
+                    )));
+                }
             }
             ("project_id", to.clone())
         }

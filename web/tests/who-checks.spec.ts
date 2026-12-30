@@ -92,7 +92,7 @@ test('the page says what the setting is, which lines have another choice, and wh
       - list "Something else for a project or a type of work":
         - listitem:
           - strong: Docs
-          - text: "Type of work · Every project Doesn’t count now: this type is at “Checks”."
+          - text: "Type of work · Every project This type is at “Checks”. Counts only if a line of “Done means” isn’t shown to work."
           - 'button "Any other agent Who checks: Docs"': Any other agent
           - 'button "Remove: Docs"': Remove
         - listitem:
@@ -132,6 +132,9 @@ test('a line gets another choice, or goes, and the next line has the focus then'
   await pick(page, 'Who checks: Phone app', 'Any other agent')
   await expect(sent(page)).toHaveText([edit(line(2, null, 'owner'), line(2, null, 'any_other'))])
   await expect(picker(page, 'Who checks: Phone app')).toContainText('Any other agent')
+  // What the line says for pull requests stays with it.
+  await pick(page, 'Who checks: Bugs in Claims and status', 'Only me')
+  await expect(sent(page).last()).toHaveText(edit({ ...line(1, 'bug', 'nobody'), pulls: 'owner' }, { ...line(1, 'bug', 'owner'), pulls: 'owner' }))
   // Taken away: what it expects to find is the line as the page shows it now.
   await button(page, 'Remove: Docs').focus()
   await page.keyboard.press('Enter')

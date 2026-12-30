@@ -341,12 +341,13 @@ fn set_who_checks(tx: &Tx, team: &Thing, rule: &Rule, change: &Change) -> Result
                 ],
             )?;
             let lines: i64 = tx.conn.query_row(
-                "SELECT count(*) FROM who_checks WHERE team_id = ?1 AND project_id = ?2",
-                params![team.id, project],
+                "SELECT count(*) FROM who_checks
+                 WHERE team_id = ?1 AND project_id = ?2 AND type <> ?3",
+                params![team.id, project, EVERY_TYPE],
                 |r| r.get(0),
             )?;
-            // The line for every type is one more.
-            if lines > TYPES as i64 + 1 {
+            // The line for every type can always be set.
+            if kind != EVERY_TYPE && lines > TYPES as i64 {
                 return Err(CoreError::Invalid(format!(
                     "Who checks can be set for {TYPES} types at most, in a team and in each of \
                      its projects. Take one away first."

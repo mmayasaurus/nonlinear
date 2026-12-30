@@ -505,8 +505,13 @@ pub(crate) fn moved_by_hand(tx: &Tx, issue: i64, to: &str) -> Result<(), CoreErr
 /// Somebody looked at the work and said no, so checks alone won't pass it again. If that
 /// changed its level, gives back the one it had of its own, which is none if it only
 /// followed the rules.
+///
+/// Where nobody checks an agent's work, the level stays: at "Another agent" its own word
+/// would be enough there, and a no would let through what the checks still hold back.
 fn ask_for_a_checker(tx: &Tx, issue: i64) -> Result<Option<Option<String>>, CoreError> {
-    if proof_level(tx.conn, issue)? != "checks" {
+    if proof_level(tx.conn, issue)? != "checks"
+        || checks_issue(tx.conn, issue)?.who == WhoChecks::Nobody
+    {
         return Ok(None);
     }
     let sql = "SELECT proof_level FROM issues WHERE id = ?1";
@@ -625,10 +630,41 @@ const WORKED_ON_IT: &str = concat!(
 /// The same without those of whom it is only possible.
 const SURELY_WORKED_ON_IT: &str = known_to_have_worked!();
 
-/// Whether a crew member ever worked on an issue.
+/// Whether a crew member ever worked on an issue, or its run did under another name.
 fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError> {
     let sql = format!("SELECT EXISTS(SELECT 1 FROM crew WHERE id = ?2 AND {WORKED_ON_IT})");
-    Ok(conn.query_row(&sql, [issue, crew], |r| r.get(0))?)
+    let it_did: bool = conn.query_row(&sql, [issue, crew], |r| r.get(0))?;
+    Ok(it_did || under_another_name(conn, issue, crew)?.is_some())
+}
+
+/// The other name under which the run that a crew member is on shift in had the work on an
+/// issue, if it did. A run that signs on anew under another name is still who did the work.
+/// Without a name for the run nobody can tell.
+fn under_another_name(
+    conn: &Connection,
+    issue: i64,
+    crew: i64,
+) -> Result<Option<String>, CoreError> {
+    let mut runs = conn.prepare(
+        "SELECT external_id FROM sessions
+         WHERE crew_id = ?1 AND ended_at IS NULL AND external_id IS NOT NULL",
+    )?;
+    // By the runs that a session ever was: one that has ended forgets its own.
+    let mut had = conn.prepare(
+        "SELECT crew.name FROM claims JOIN crew ON crew.id = claims.crew_id
+         WHERE claims.issue_id = ?1 AND claims.kind = 'work' AND claims.crew_id <> ?2
+           AND claims.session_id IN (SELECT session_id FROM session_runs WHERE run = ?3)
+         ORDER BY claims.id DESC LIMIT 1",
+    )?;
+    for run in runs.query_map([crew], |r| r.get::<_, String>(0))? {
+        let name = had
+            .query_row(params![issue, crew, run?], |r| r.get(0))
+            .optional()?;
+        if name.is_some() {
+            return Ok(name);
+        }
+    }
+    Ok(None)
 }
 
 fn own_work(message: String) -> CoreError {
@@ -645,11 +681,17 @@ fn how_it_worked(conn: &Connection, issue: &Found, crew: i64) -> Result<String, 
     let sql = format!("SELECT {SURELY_WORKED_ON_IT}, ({sql}) FROM crew WHERE id = ?2");
     let (surely, pull): (bool, Option<i64>) =
         conn.query_row(&sql, [issue.id, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    Ok(match pull.filter(|_| !surely) {
-        Some(pull) => format!(
+    if surely {
+        return Ok(format!("You worked on {}", issue.name));
+    }
+    if let Some(pull) = pull {
+        return Ok(format!(
             "Pull request {pull} got new commits while you had {}",
             issue.name
-        ),
+        ));
+    }
+    Ok(match under_another_name(conn, issue.id, crew)? {
+        Some(name) => format!("You worked on {} as \"{name}\"", issue.name),
         None => format!("You worked on {}", issue.name),
     })
 }
@@ -735,9 +777,13 @@ fn families_on_shift(
         .collect::<Result<_, _>>()?;
     let mut families = BTreeMap::new();
     for (crew, family) in on_shift {
-        // One who worked on it has a family that did, so this leaves it out too.
+        // One who worked on it has a family that did, so this leaves it out too. One whose run
+        // did under another name can have a family that didn't, and isn't among these.
         let key = name_key(&family);
-        if !worked.contains_key(&key) && may_work_in(conn, crew, issue.team)? {
+        if !worked.contains_key(&key)
+            && may_work_in(conn, crew, issue.team)?
+            && under_another_name(conn, issue.id, crew)?.is_none()
+        {
             families.entry(key).or_insert(family);
         }
     }
@@ -864,6 +910,33 @@ pub(crate) fn checks_issue(conn: &Connection, issue: i64) -> Result<ChecksIt, Co
     Ok(ChecksIt { who, from, set_for })
 }
 
+/// Whether the same choice of who checks counts for an issue as would for one of this team,
+/// project and type, for finished issues and for pull requests.
+///
+/// Who checks its work isn't an agent's to choose. So an agent neither puts an issue into
+/// another place nor files it anew there if this says no: see `edit_issue::set` and
+/// `issues::not_filed_around`. The type and the team of an issue are the owner's to change.
+pub(crate) fn same_choice(
+    conn: &Connection,
+    issue: i64,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+) -> Result<bool, CoreError> {
+    let (its_team, its_project, its_kind): (i64, Option<i64>, Option<String>) = conn.query_row(
+        "SELECT team_id, project_id, type FROM issues WHERE id = ?1",
+        [issue],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    for what in [What::Issue, What::Pull] {
+        let its = who_checks(conn, its_team, its_project, its_kind.as_deref(), what)?;
+        if its.0 != who_checks(conn, team, project, kind, what)?.0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The line that says who checks, as it follows a sentence about that: " (set for the team
 /// TST)". Nothing where the line says "Nobody" and the work waits for a check all the same:
 /// then the line isn't the reason.
@@ -945,9 +1018,10 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
             refused => refused,
         });
     }
-    // The owner may have taken the team's checks over since the claim. The model
-    // family rule is not asked again: a check once started is kept, whoever
-    // signs on later.
+    // Whoever has the check already finishes it under the choice that counted when they took
+    // it, also if another kind of model, or nobody, is to check here since. That is meant so:
+    // a check once started is kept, whoever signs on later and whatever is chosen. Only
+    // "Only me" reaches a check that is under way.
     if holds && only_the_owner_checks(tx, issue, level)? {
         let checks = checks_issue(tx.conn, issue.id)?;
         return Err(CoreError::Forbidden(the_owner_checks(

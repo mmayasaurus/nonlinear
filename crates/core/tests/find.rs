@@ -1246,7 +1246,7 @@ fn a_brief_has_every_part() {
     let branch = "\nA git branch for it could be called:\n> tst-1-build-the-menu\n";
     assert!(issue.contains(branch), "{issue}");
     let done = part(&text, "Done means");
-    let who = "An agent of another kind of model checks this (set for the team TST).\n\n1. Met.";
+    let who = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n1. Met.";
     assert!(done.starts_with(who), "{done}");
     for wanted in [
         "It opens",
@@ -1310,7 +1310,7 @@ fn an_empty_brief_still_has_every_heading() {
     }
     assert_eq!(
         part(&text, "Done means"),
-        "No \"done means\" lines are written. An agent of another kind of model checks this (set for the team TST)."
+        "No \"done means\" lines are written. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST)."
     );
     assert_eq!(
         part(&text, "Nearby"),
@@ -1324,7 +1324,7 @@ fn a_brief_says_who_has_to_check_the_work() {
     let b = Bench::quick();
     let id = b.issue("Bare");
     let owner = "Only the owner can accept the work.";
-    let kind = "An agent of another kind of model checks this (set for the team TST).";
+    let kind = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).";
     let any = "Any other agent checks this (set for the team TST).";
     let only = "Only the owner checks this (set for the team TST).";
     let nobody = "Nobody checks this: saying done finishes it (set for the team TST).";
@@ -1369,7 +1369,7 @@ fn a_brief_says_who_checks_as_the_issue_stands() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.done(&a.ctx(), &id, "Written.").unwrap();
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    let agent = "An agent of another kind of model checks this (set for the team TST).\n\n1.";
+    let agent = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n1.";
     for reader in [&a, &z] {
         assert!(said(reader).starts_with(agent), "{}", said(reader));
     }

@@ -57,7 +57,10 @@ impl IssueView {
                 _ if *who == WhoChecks::Nobody => {
                     "Another agent has to check the work before it is done.".into()
                 }
-                _ => format!("An agent of another kind of model checks this {set}."),
+                _ => format!(
+                    "An agent of another kind of model checks this, or any other agent if none is \
+                     on shift {set}."
+                ),
             }
         })
     }

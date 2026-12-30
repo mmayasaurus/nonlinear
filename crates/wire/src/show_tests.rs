@@ -170,7 +170,7 @@ A git branch for it could be called:
 > # Another
 
 ## Done means
-2 of 3 met. An agent of another kind of model checks this (set for the team TST).
+2 of 3 met. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).
 1. Met, as shown by you, 5:30 PM. It says:
 > It is quick
 What shows it:
@@ -323,7 +323,7 @@ fn an_issue_with_nothing_in_it_says_so() {
                     Last changed 5:30 PM.\n\
                     The number of its title and description: 3550847268\nA git branch for it could be called:\n\
                     > tst-1-a-title\n\n## Done means\nNo lines are written. An agent of another \
-                    kind of model checks this (set for the team TST).\n\n## Comments\nThere are none.";
+                    kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n## Comments\nThere are none.";
     assert_eq!(view_of(issue(json!({}))), expected);
 }
 
@@ -343,7 +343,7 @@ fn an_issue_says_who_checks_it_and_by_which_line() {
             "other_kind",
             "agent",
             "todo",
-            "An agent of another kind of model checks this (set for the project Website).",
+            "An agent of another kind of model checks this, or any other agent if none is on shift (set for the project Website).",
         ),
         (
             "any_other",

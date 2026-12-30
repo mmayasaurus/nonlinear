@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
-use crate::duplicates::refuse_copy;
+use crate::duplicates::{alike, refuse_copy};
 use crate::edit::edit_new;
 use crate::files::Brought;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
+use crate::proof::same_choice;
 use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
@@ -433,6 +434,7 @@ fn insert_issue(
         let parent = parent.as_ref().map(|parent| parent.id);
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
+    not_filed_around(tx, team, new.project, kind.as_deref(), title)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
@@ -493,6 +495,50 @@ fn insert_issue(
         team_labels.put(tx, &issue, label)?;
     }
     Ok((issue, event))
+}
+
+/// Refuses an agent that files an issue anew where somebody else would check it. What it may
+/// not do by moving the issue, it may not do by filing the same work a second time: see
+/// `proof::same_choice`. It goes by the titles, as `refuse_copy` does, but neither `anyway` nor
+/// a parent lets it pass. In another team only the agent's own issues count, those that it has,
+/// worked on or filed: the same work is often wanted in two teams.
+fn not_filed_around(
+    tx: &Tx,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+    title: &str,
+) -> Result<(), CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    let mut teams = tx
+        .conn
+        .prepare("SELECT id FROM teams WHERE trashed_at IS NULL ORDER BY id")?;
+    let teams: Vec<i64> = teams
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for its_team in teams {
+        for issue in alike(tx.conn, tx.now, its_team, title, None)? {
+            // What is finished was checked, or didn't have to be.
+            let counts: bool = tx.conn.query_row(
+                "SELECT finished_at IS NULL AND (team_id = ?2 OR created_by = 'crew:' || ?3
+                     OR EXISTS(SELECT 1 FROM claims WHERE issue_id = issues.id AND crew_id = ?3))
+                 FROM issues WHERE id = ?1",
+                [issue, team, crew],
+                |r| r.get(0),
+            )?;
+            if counts && !same_choice(tx.conn, issue, team, project, kind)? {
+                return Err(CoreError::Forbidden(format!(
+                    "{} looks like the same work, and the owner chose somebody else there to \
+                     check it. So only the owner can file it here too, and nothing was saved. \
+                     Go on with that one, or leave a comment on it.",
+                    issue_name(tx.conn, issue)?
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Gives a new issue the status, the owners and the day that it was filed with, each as an

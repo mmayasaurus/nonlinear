@@ -33,6 +33,14 @@ const ways = [
   { id: 'owner', name: 'You', icon: 'person', says: 'Only you can say that it is done.' },
 ] as const satisfies readonly { id: string; name: string; icon: IconName; says: string }[]
 
+/** What "Another agent" comes to, by the team's choice of who checks an agent's work. */
+const looks: Record<WhoChecks, string> = {
+  other_kind: ways[1].says,
+  any_other: 'Somebody looks who didn’t work on it.',
+  owner: 'You look, because below you chose “Only me”.',
+  nobody: 'Nobody looks, because below you chose “Nobody”. “Done” only means that an agent said so.',
+}
+
 /** Every other type of issue, as the server writes it. */
 const OTHERS = '*'
 const usual = [
@@ -68,7 +76,7 @@ export function Proof({ team, projects = [], types = [], off, edit }: ProofProps
           {ways.map(({ id, name, icon, says }) => (
             <div key={id}>
               <h2><Icon name={icon} size={18} color="acc" />{name}</h2>
-              <p>{says}</p>
+              <p>{id === 'agent' ? looks[lineNow(team.who_checks, { project: null, type: null }).issues ?? 'other_kind'] : says}</p>
             </div>
           ))}
         </div>
@@ -201,8 +209,9 @@ function Other({ line, name, color, level, off, onChange }: OtherProps) {
         <strong><Words>{name}</Words></strong>
         <span>{abouts[kindOf(line)]}</span>{' '}
         {line.issues === 'nobody' && <span className="who-line-loud">“Done” then only means that an agent said so.</span>}{' '}
-        {/* The choice counts at one level alone. Whoever set another level for this type hears it. */}
-        {level && level.id !== 'agent' && <span>Doesn’t count now: this type is at “{level.name}”.</span>}
+        {/* The choice is for the level "Another agent". Whoever set another one for this type hears it. */}
+        {level?.id === 'checks' && <span>This type is at “Checks”. Counts only if a line of “Done means” isn’t shown to work.</span>}
+        {level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
       </span>
       <Picker
         label={`Who checks: ${name}`}

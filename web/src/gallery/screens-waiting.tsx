@@ -602,7 +602,7 @@ const proofTeam: TeamView = {
       ? []
       : [
           { project: null, type: 'docs', issues: 'any_other', pulls: null } as const,
-          { project: 1, type: 'bug', issues: 'nobody', pulls: null } as const,
+          { project: 1, type: 'bug', issues: 'nobody', pulls: 'owner' } as const,
           { project: 2, type: null, issues: 'owner', pulls: null } as const,
         ]),
   ],

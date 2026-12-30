@@ -1188,8 +1188,8 @@ test.describe('teams', () => {
     expect(await reads()).toEqual({ who: 'nobody', from: 'type_in_project', set_for: 'the type docs in the project Website' })
     await expect(elseList(page).getByRole('listitem')).toHaveCount(2)
     await expect(elseList(page).getByRole('listitem').last()).toContainText('Docs in Website')
-    // Docs are at "Checks" in this team, and the line says that it doesn't count there now.
-    await expect(elseList(page).getByRole('listitem').last()).toContainText('Doesn’t count now: this type is at “Checks”.')
+    // Docs are at "Checks" in this team, and the line says when it counts there.
+    await expect(elseList(page).getByRole('listitem').last()).toContainText('Counts only if a line of “Done means” isn’t shown to work.')
 
     // Each window takes back its own change, and the history has both in words.
     await page.locator('main').focus()
