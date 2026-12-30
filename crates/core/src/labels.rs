@@ -543,6 +543,18 @@ impl Labels {
         })
     }
 
+    /// The groups that allow one label at most, each in the form that it is compared in.
+    pub(crate) fn allow_one(&self) -> impl Iterator<Item = &str> {
+        let groups = self.groups.iter().filter(|(_, group)| group.pick_one);
+        groups.map(|(key, _)| key.as_str())
+    }
+
+    /// Whether this label is in this group, in the form that it is compared in.
+    pub(crate) fn is_in(&self, label: i64, group: &str) -> bool {
+        let key = self.keys.get(&label);
+        key.is_some_and(|key| key.0.as_deref() == Some(group))
+    }
+
     /// How the group of a label is written.
     pub(crate) fn group_of(&self, label: i64) -> Option<&str> {
         let key = self.keys.get(&label)?.0.as_ref()?;
