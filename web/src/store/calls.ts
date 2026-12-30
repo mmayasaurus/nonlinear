@@ -39,6 +39,7 @@ import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
+import type { NonLink } from '../wire/NonLink.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
@@ -231,6 +232,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   session_folders: SessionFolder[]
   count_tokens: null
   work_stats: WorkStats
+  non_link: NonLink
+  link_non: NonLink
   at_login: boolean
   github: GitHubNow
   repos_to_choose: RepoChoice[]
@@ -240,6 +243,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_notice_settings: null
   look_inside: null
   kept_in_copies: KeptCopies
+  show_kept_copies: null
   close_copy: null
   ask_to_go_back: null
   backups: BackupsView
@@ -421,6 +425,8 @@ const windowKinds = {
   session_folders: 'looks',
   count_tokens: 'changes',
   work_stats: 'looks',
+  non_link: 'looks',
+  link_non: 'once',
   at_login: 'once',
   github: 'looks',
   repos_to_choose: 'looks',
@@ -431,6 +437,7 @@ const windowKinds = {
   open_notice_settings: 'once',
   look_inside: 'once',
   kept_in_copies: 'looks',
+  show_kept_copies: 'once',
   close_copy: 'once',
   ask_to_go_back: 'once',
   backups: 'looks',
@@ -455,7 +462,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'pick_folder', 'save_as', 'mac_pick',
+  'pick_folder', 'save_as', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -464,7 +471,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'mac_models', 'mac_engines', 'mac_before',
+  'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

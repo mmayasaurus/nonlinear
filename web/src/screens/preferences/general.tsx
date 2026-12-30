@@ -6,6 +6,7 @@ import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import type { NonLink } from '../../wire/NonLink.ts'
 import { About } from '../said/about.tsx'
 import { PreferencesColumn, PreferencesHead, Setting, type Saving } from './head.tsx'
 import { tellings, type Telling } from './telling.ts'
@@ -50,11 +51,10 @@ export interface PreferencesProps {
   onAtLogin: (on: boolean) => void
   /** The keys that open the small window: a `QuickShortcut`. */
   quick?: ReactNode
-  /** Where the command `non` is. `null`: nowhere yet that agents look. Leave it out while
-      nobody can say: then the page has no line about it. */
-  non?: { path: string; works: boolean } | null
-  /** Opens the Mac's window to choose a folder. */
-  onMoveNon?: () => void
+  /** The fixed place for the link, or why it can't be checked. */
+  non: NonLink | string
+  onLinkNon?: () => void
+  isLinking?: boolean
   /** What the Mac tells the owner. */
   tells: readonly Telling[]
   onTell: (what: Telling, on: boolean) => void
@@ -66,8 +66,9 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, onMoveNon, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
+  const command = useRef<HTMLDivElement>(null)
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
   return (
@@ -92,27 +93,28 @@ export function Preferences({
           </div>
         </Setting>
         {quick}
-        {non !== undefined && (
-          <Setting
-            name="The command non"
-            about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
-          >
-            <div className="prefs-non">
-              {non && <code>{non.path}</code>}
-              <span className={non?.works ? 'prefs-works' : 'prefs-works prefs-works-not'}>
-                <StatusMark kind={non?.works ? 'done' : non ? 'stuck' : 'todo'} size={16} silent />
-                {non === null
-                  ? 'It isn’t where your agents look for it yet'
-                  : non.works
-                    ? 'It works'
-                    : 'It isn’t there any more'}
-              </span>
-              <Button onPress={onMoveNon} off={off}>
-                {non ? 'Put it somewhere else…' : 'Choose a place…'}
-              </Button>
-            </div>
-          </Setting>
-        )}
+        <Setting
+          name="The command non"
+          about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
+          hint={typeof non !== 'string' && non.linked && !non.on_path
+            ? 'Terminal may not look in this folder. If it can’t find non, use the full path above.'
+            : undefined}
+        >
+          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1}>
+            {typeof non === 'string' ? non : (
+              <>
+                <code>{non.path}</code>
+                <span role="status" className={non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+                  <StatusMark kind={non.linked ? 'done' : non.problem ? 'stuck' : 'todo'} size={16} silent />
+                  {non.problem ?? (non.linked ? 'Linked to this app' : 'Not linked yet')}
+                </span>
+                {!non.linked && !non.problem && onLinkNon && (
+                  <LinkButton onPress={onLinkNon} pending={isLinking ?? false} off={off} returnTo={() => command.current} />
+                )}
+              </>
+            )}
+          </div>
+        </Setting>
         <Setting name="Tell me on the Mac" hint="Inbox and Waiting on you show all of it in any case.">
           {mac !== 'allowed' && (
             <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
@@ -135,6 +137,13 @@ export function Preferences({
       </PreferencesColumn>
     </div>
   )
+}
+
+function LinkButton({ onPress, pending, off, returnTo }: {
+  onPress: () => void; pending: boolean; off: string | undefined; returnTo: ReturnTo
+}) {
+  const button = useGoesAway<HTMLButtonElement>(returnTo)
+  return <Button ref={button} isPending={pending} onPress={onPress} off={off}>Link non…</Button>
 }
 
 /** Key handling for "Your name": plain Enter saves a non-empty name, Esc resets when something

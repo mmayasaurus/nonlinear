@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
 use nonlinear_core::GoingBack;
-use nonlinear_wire::{InboxKind, MacShows, Ms, SignInTo, WorthNotice};
+use nonlinear_wire::{InboxKind, MacShows, Ms, NonLink, SignInTo, WorthNotice};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
@@ -104,6 +104,9 @@ pub trait Desk: Send + Sync {
     /// Sets whether the app starts when the owner logs in, or only looks. Gives back how it
     /// is now.
     fn at_login(&self, on: Option<bool>) -> Result<bool, String>;
+
+    /// Checks the link to this app's command. Only `make` may offer to put it there.
+    fn non_link(&self, make: bool) -> Result<NonLink, String>;
 
     /// Ends the app.
     fn quit(&self);
@@ -313,6 +316,7 @@ pub struct Answers {
     pub yes: bool,
     /// Whether the app starts when the owner logs in.
     pub at_login: bool,
+    pub non_linked: bool,
     /// The folder that stands for the Mac's Trash. Without one there is no Trash.
     pub trash: Option<PathBuf>,
     /// What the Mac says about notices.
@@ -330,6 +334,7 @@ impl Default for Answers {
             file: None,
             yes: false,
             at_login: false,
+            non_linked: false,
             trash: None,
             mac_shows: MacShows::Unasked,
             with_others: false,
@@ -386,6 +391,9 @@ pub enum AskedOfMac {
         /// The account's own folder.
         #[serde(skip_serializing_if = "Option::is_none")]
         folder: Option<PathBuf>,
+    },
+    NonLink {
+        make: bool,
     },
     AtLogin {
         on: Option<bool>,
@@ -612,6 +620,23 @@ impl Desk for StandIn {
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         let folder = folder.map(Path::to_owned);
         self.done(AskedOfMac::SignIn { to, folder })
+    }
+
+    fn non_link(&self, make: bool) -> Result<NonLink, String> {
+        let answers = self.note(AskedOfMac::NonLink { make });
+        if let Some(why) = answers.fails {
+            return Err(why);
+        }
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        if make && answers.yes {
+            answers.non_linked = true;
+        }
+        Ok(NonLink {
+            path: "~/.local/bin/non".into(),
+            linked: answers.non_linked,
+            on_path: true,
+            problem: None,
+        })
     }
 
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {

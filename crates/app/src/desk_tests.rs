@@ -361,6 +361,8 @@ fn only_the_everyday_app_starts_at_login() {
     let test = bench(false, None);
     assert_eq!(test.mac.at_login(None), Ok(false));
     assert!(test.mac.at_login(Some(true)).unwrap_err().contains("test"));
+    assert!(test.mac.non_link(false).is_err());
+    assert!(test.mac.non_link(true).is_err());
     assert!(test.did().is_empty());
 }
 

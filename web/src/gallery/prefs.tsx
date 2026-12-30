@@ -986,10 +986,10 @@ function General({ mac: first }: { mac: MacNotices }) {
           note('at login', on)
           setAtLogin(on)
         }}
-        non={{ path: '~/.local/bin/non', works: true }}
-        onMoveNon={() => {
-          note('move non')
-          say('The Mac would ask for a folder.')()
+        non={{ path: '~/.local/bin/non', linked: false, on_path: true, problem: null }}
+        onLinkNon={() => {
+          note('link non')
+          say('The Mac would ask before making the link.')()
         }}
         tells={tells}
         onTell={(what, on) => {

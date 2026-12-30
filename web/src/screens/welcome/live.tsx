@@ -9,6 +9,7 @@ import type { Op } from '../../wire/Op.ts'
 import { stateOf } from '../crew/account-state.tsx'
 import { toSend } from '../crew/agent-draft.ts'
 import { ACCOUNTS, byCrew } from '../crew/live-asks.ts'
+import { useNonLink } from '../preferences/non-link.ts'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
 import { goOn, leaveForLater, useHowFar, useLeft, type HowFar } from './how-far.ts'
@@ -284,6 +285,7 @@ function Agent({ onNext, ...shared }: Shared) {
   // The usual sign-in of each program, or the first other one if that was taken out of the list.
   const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
+  const { non, make: link } = useNonLink()
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')
   return (
@@ -302,15 +304,16 @@ function Agent({ onNext, ...shared }: Shared) {
             ? 'Looking for the programs…'
             : 'No AI program is on the list of your accounts. Do this later, and add one under Crew and accounts first.'
       }
-      // Where the command `non` is linked to, no call says yet.
-      nonAt={null}
-      onGo={({ name, face, program }) => {
+      nonProblem={typeof non === 'string' ? null : non.problem}
+      nonAt={typeof non === 'string' || non.linked || non.problem ? null : non.path}
+      onGo={({ name, face, program, linkNon }) => {
         const account = accounts.find((one) => one.program === program)
         if (!account) return
         const { agent } = toSend({ name, strengths: '', face, account: account.label, isLimited: false, only: [] }, undefined, accounts)
         const isThere: IsThere = ({ crew }) => crew.some((one) => one.name === agent.name && one.family === agent.family)
         make({ owner: { add_crew: agent } }, isThere, () => {
           if (text !== undefined) putAway('agent', text)
+          if (linkNon) link()
           onNext('agent', 'over')
         })
       }}

@@ -229,8 +229,9 @@ export interface StartAgentProps extends StepProps {
   programs: readonly FoundProgram[]
   /** What stands there while there are none: that they are looked for, or why they can't be. */
   whyNone?: string
-  /** Where the link to the command `non` would go. `null` if it is there already. */
+  /** Where the link would go. Only offered when the Mac can make it. */
   nonAt: string | null
+  nonProblem?: string | null
   onGo: (agent: NewAgent) => void
   onLater: () => void
 }
@@ -241,7 +242,7 @@ const offered: readonly FaceName[] = [
 ]
 
 /** The last step. With `nonAt` it is `StartNon`: it offers the link for the command too. */
-export function StartAgent({ name, onName, programs, whyNone, nonAt, onGo, ...rest }: StartAgentProps) {
+export function StartAgent({ name, onName, programs, whyNone, nonAt, nonProblem, onGo, ...rest }: StartAgentProps) {
   const [face, setFace] = useState<FaceName>('sheep-white')
   // A program can leave the list while this step is open.
   const [picked, setPicked] = useState<AiProgram | null>(null)
@@ -298,6 +299,7 @@ export function StartAgent({ name, onName, programs, whyNone, nonAt, onGo, ...re
           />
         </div>
       </div>
+      {nonProblem && <p><Words>{nonProblem}</Words></p>}
       {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={setLinksNon} off={saving} />}
     </Step>
   )

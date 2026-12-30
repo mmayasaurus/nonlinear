@@ -68,6 +68,18 @@ pub fn script(how: How, closing: bool) -> String {
     format!("({})({}, {closing})", ASKS.trim_end(), json!(how))
 }
 
+/// A backup has its own question. Its store would always say it has nothing to save.
+pub fn copy_script(how: How) -> String {
+    let begin = how == How::Begin;
+    format!(
+        "(() => {{
+        const detail = {{ begin: {begin} }}
+        window.dispatchEvent(new CustomEvent('nonlinear:close-copy', {{ detail }}))
+        return detail.state
+    }})()"
+    )
+}
+
 /// What a page said, from the JSON that the web view gives. Nothing if it can't be read.
 pub fn said(answer: &str) -> Option<Said> {
     // A page without a store, such as the licenses, can close.

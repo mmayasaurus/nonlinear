@@ -234,10 +234,7 @@ export function SettingsSideGallery() {
           }}
           atLogin={atLogin}
           onAtLogin={setAtLogin}
-          non={{ path: '~/.local/bin/non', works: true }}
-          onMoveNon={() => {
-            toast({ text: 'Choose a place for non.' })
-          }}
+          non={{ path: '~/.local/bin/non', linked: true, on_path: true, problem: null }}
           tells={tells}
           onTell={(what, on) => {
             setTells(on ? [...tells, what] : tells.filter((one) => one !== what))

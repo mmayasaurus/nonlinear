@@ -11,12 +11,14 @@ vi.mock('react', async (original) => ({
   useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
 }))
 const look = vi.fn<() => Promise<string>>()
+const link = vi.fn(() => Promise.resolve({ path: '~/.local/bin/non', linked: false, on_path: false, problem: null }))
 const store = {
-  call: ({ window }: { window: unknown }) => window === 'mac_shows' ? look() : Promise.resolve(false),
+  call: ({ window }: { window: unknown }) => window === 'mac_shows' ? look() : window === 'non_link' ? link() : Promise.resolve(false),
   pref: () => undefined,
 }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
+  useBasics: () => ({ copy: 'everyday' }),
   useNotNow: () => undefined,
   useStanding: () => ({ is: 'here' }),
   useUnsaved: () => [],
@@ -29,6 +31,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   look.mockReset()
+  link.mockClear()
 })
 
 for (const after of ['answers', 'silent', 'away', 'heard']) {
@@ -52,3 +55,17 @@ for (const after of ['answers', 'silent', 'away', 'heard']) {
     }
   })
 }
+
+test('General looks at the link again when the window comes to the front', () => {
+  vi.stubGlobal('window', new EventTarget())
+  look.mockResolvedValue('allowed')
+  renderToStaticMarkup(<PreferencesScreen words={{}} close={vi.fn()} />)
+  const ends = effects.splice(0).map((start) => start())
+  try {
+    expect(link).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('focus'))
+    expect(link).toHaveBeenCalledTimes(2)
+  } finally {
+    for (const end of ends) end?.()
+  }
+})

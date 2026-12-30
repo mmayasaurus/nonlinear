@@ -781,6 +781,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::OpenNoticeSettings
                 | WindowOp::LookInside { .. }
                 | WindowOp::KeptInCopies
+                | WindowOp::ShowKeptCopies
+                | WindowOp::NonLink
+                | WindowOp::LinkNon
                 | WindowOp::CloseCopy
                 | WindowOp::AskToGoBack
                 | WindowOp::Backups

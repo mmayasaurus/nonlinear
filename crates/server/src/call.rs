@@ -217,6 +217,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::NonLink) => ("non link", Shows),
+        Op::Window(WindowOp::LinkNon) => ("link non", Sets),
         Op::Window(WindowOp::Limits) => ("limits", Shows),
         Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
         Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
@@ -225,6 +227,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
+        Op::Window(WindowOp::ShowKeptCopies) => ("show kept copies", Shows),
         Op::Window(WindowOp::CloseCopy) => ("close copy", Shows),
         Op::Window(WindowOp::AskToGoBack) => ("ask to go back", Shows),
         Op::Window(WindowOp::Backups) => ("backups", Shows),

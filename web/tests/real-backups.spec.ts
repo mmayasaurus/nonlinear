@@ -144,6 +144,8 @@ test('from looking inside a backup to going back to it: the question counts what
   const kept = inside.getByRole('dialog', { name: 'What you changed here is kept' })
   await expect(kept).toContainText('You unpacked or changed 1 file')
   await expect(kept).toContainText(folder)
+  await kept.getByRole('button', { name: 'Show in Finder' }).click()
+  await expect.poll(() => asked(nonlinear).at(-1)).toEqual({ show_in_finder: { path: folder } })
   await kept.getByRole('button', { name: 'Close the window' }).click()
   await expect.poll(() => asked(nonlinear).at(-1)).toEqual({ close_copy: { port: copy?.['port'] } })
   await inside.close()
