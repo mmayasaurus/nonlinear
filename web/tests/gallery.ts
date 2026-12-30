@@ -11,10 +11,12 @@ export const isCI = process.env['CI'] !== undefined
     half a second here, so on GitHub there is three times as much. Here nobody waits longer. */
 export const MOST = isCI ? 3_000 : 1_000
 
-/** One side of each theme. */
-export const palettes = themes.flatMap(({ id }) =>
-  (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })),
-)
+/** One side of each theme. A pull request that touches no color tries two of them: a light and a dark
+    one. `main` tries all. */
+const few = (process.env['FEW_THEMES'] ?? '') !== ''
+export const palettes = themes
+  .flatMap(({ id }) => (['light', 'dark'] as const).map((mode) => ({ theme: id, mode })))
+  .filter(({ theme, mode }) => !few || `${theme} ${mode}` === 'fleece light' || `${theme} ${mode}` === 'black-sheep dark')
 
 /** What the page prints when a press was held back, see src/parts/press.ts. */
 export const HELD = 'A press was held back'

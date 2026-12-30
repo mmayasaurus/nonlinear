@@ -155,6 +155,11 @@ finished app (`app`), the page tries (`page`), and how long the Mac's own letter
 (`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
 kind of file belongs in it.
 
+`scripts/browser-part.sh` runs a part of the browser tests: three at a time, and one at a time those that look
+at the clock (a file that measures time belongs in its list). Where no color changes, two themes stand for
+all twelve; `main` tries all of them. The tests of very long texts run on Linux only if something changes
+that lays them out.
+
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
 gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite
 (`e2e (1)`, `e2e (2)`), `app` and `page`. "Run workflow" at the workflow "CI" does that for any branch at
