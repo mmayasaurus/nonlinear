@@ -22,6 +22,8 @@ comrak = { workspace = true }
 heck = { workspace = true }
 jiff = { workspace = true }
 rand = { workspace = true }
+regex = { workspace = true }
+aho-corasick = { workspace = true }
 sha2 = { workspace = true }
 similar = { workspace = true }
 unicode-normalization = { workspace = true }
