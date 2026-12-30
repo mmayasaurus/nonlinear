@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefCallback } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
@@ -93,36 +93,46 @@ interface YesProps extends Everybody {
 export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesProps) {
   const { goal, plan, seal, ready, used } = shown
   const seen = shownKey(shown, crew, ownerName)
+  /** A number that only goes up whenever what stands in the frame changes, so a change that is
+      taken back never brings old choices or reading state with it. */
+  const [at, setAt] = useState({ seen, rev: 0 })
+  if (at.seen !== seen) setAt({ seen, rev: at.rev + 1 })
+  const rev = at.seen === seen ? at.rev : at.rev + 1
   const meansId = useId()
   /** What the owner chose here, for what stands in the frame. What they didn't touch is as the plan
       has it, and if anything shown changes nothing is kept. */
-  const [own, setOwn] = useState<{ of: string; chosen: Partial<Covers> }>({ of: seen, chosen: untouched })
-  const chosen = own.of === seen ? own.chosen : untouched
+  const [own, setOwn] = useState<{ of: number; chosen: Partial<Covers> }>({ of: rev, chosen: untouched })
+  const chosen = own.of === rev ? own.chosen : untouched
   const covers = { ...shown.covers, ...chosen }
   const needsUnfold = goal.done_means.length > FOLD_MEANS
-  const [unfolded, setUnfolded] = useState<{ of: string; isOpen: boolean; wasRead: boolean }>({ of: seen, isOpen: false, wasRead: false })
-  const isMeansOpen = unfolded.of === seen && unfolded.isOpen
-  const meansRead = !needsUnfold || (unfolded.of === seen && unfolded.wasRead)
-  const [stepsRead, stepsBox] = useRead(seen)
-  const [restRead, restBox] = useRead(seen)
+  const [unfolded, setUnfolded] = useState<{ of: number; isOpen: boolean; wasRead: boolean }>({ of: rev, isOpen: false, wasRead: false })
+  const isMeansOpen = unfolded.of === rev && unfolded.isOpen
+  const meansRead = !needsUnfold || (unfolded.of === rev && unfolded.wasRead)
+  const markMeansRead = () => {
+    setUnfolded((now) => (now.of === rev && now.isOpen && !now.wasRead ? { ...now, wasRead: true } : now))
+  }
+  const [stepsRead, stepsBox] = useRead(rev, isMeansOpen, markMeansRead)
+  const [restRead, restBox] = useRead(rev)
   const isRead = stepsRead && restRead && meansRead
+  const needsOpen = !meansRead && !isMeansOpen
+  const needsScroll = !stepsRead || !restRead || (!meansRead && isMeansOpen)
   const unread =
-    !meansRead && (!stepsRead || !restRead)
+    needsOpen && needsScroll
       ? 'Open “Done means” and scroll to the end first.'
-      : !meansRead
+      : needsOpen
         ? 'Open “Done means” first.'
-        : !stepsRead || !restRead
+        : needsScroll
           ? 'Scroll to the end first.'
           : undefined
-  /** What stands in the frame whose yes counted. Anything else is another question. */
-  const [taken, setTaken] = useState<string | null>(null)
-  const isBusy = (sending?.isSaving ?? false) || taken === seen
+  /** Which revision's yes counted. Anything else is another question. */
+  const [taken, setTaken] = useState<number | null>(null)
+  const isBusy = (sending?.isSaving ?? false) || taken === rev
   const since = useRef(0)
   // Anything shown changed, or something else that it covers, is another question.
   useLayoutEffect(() => {
     since.current = performance.now()
     restPresses()
-  }, [seen, chosen])
+  }, [rev, chosen])
   const onEscape = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || isBusy) return
     onNo()
@@ -133,9 +143,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
   }, [])
   const yes = () => {
     if (!isRead || isBusy || off !== undefined || isTooSoon(since.current)) return
-    onYes(seal, covers, () => { setTaken(seen) })
+    onYes(seal, covers, () => { setTaken(rev) })
   }
-  const set = (some: Partial<Covers>) => { setOwn((now) => ({ of: seen, chosen: { ...(now.of === seen ? now.chosen : untouched), ...some } })) }
+  const set = (some: Partial<Covers>) => { setOwn((now) => ({ of: rev, chosen: { ...(now.of === rev ? now.chosen : untouched), ...some } })) }
   const all = waves(plan.pieces, covers.at_once)
   const box = useGoesAway<HTMLElement>(toTheTop)
   // Esc also closes it before anybody has pressed into it. Then nothing had the focus, and the page
@@ -190,9 +200,9 @@ export function Yes({ shown, crew, ownerName, sending, off, onYes, onNo }: YesPr
                       {...(isMeansOpen && { 'aria-controls': meansId })}
                       onPress={() => {
                         setUnfolded((now) => ({
-                          of: seen,
-                          isOpen: !(now.of === seen && now.isOpen),
-                          wasRead: true,
+                          of: rev,
+                          isOpen: !(now.of === rev && now.isOpen),
+                          wasRead: now.of === rev && now.wasRead,
                         }))
                       }}
                     >
@@ -350,25 +360,33 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
 }
 
 /** Whether somebody has seen the end of something that scrolls. What fits has no end to look for.
-    `of`: what is shown. If that changes, it has to be read anew. */
-function useRead(of: string): readonly [boolean, RefCallback<HTMLElement>] {
-  const [read, setRead] = useState<string | null>(null)
-  const box = useCallback((one: HTMLElement | null) => {
+    `of`: which revision is shown. If that changes, it has to be read anew.
+    `expanded`: whether something folded inside is open right now; `onEnd` runs only when the end is
+    in sight while `expanded` is true, and opening measures before paint so an overflow never leaves
+    the box marked read for a frame. */
+function useRead(of: number, expanded = false, onEnd?: () => void): readonly [boolean, RefObject<HTMLDivElement | null>] {
+  const [read, setRead] = useState<number | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const highest = useRef(0)
+  const isExpanded = useRef(expanded)
+  const look = useEffectEvent((resized: boolean) => {
+    const one = box.current
+    if (!one || one.clientHeight <= 0) return
+    if (one.scrollTop + one.clientHeight >= one.scrollHeight - 2) {
+      highest.current = Math.max(highest.current, one.scrollHeight)
+      setRead(of)
+      if (isExpanded.current) onEnd?.()
+    } else if (resized && one.scrollHeight > highest.current + 2) {
+      // What was unfolded made the plan longer than what was read.
+      setRead(null)
+    }
+  })
+  useLayoutEffect(() => {
+    const one = box.current
     if (!one) return
     // It comes here anew for each plan. Whoever stood at the end of the last one hasn't read this one.
     one.scrollTop = 0
-    let highest = 0
-    // Not before it is drawn, so that what is measured is what somebody sees.
-    const look = (resized: boolean) => {
-      if (one.clientHeight <= 0) return
-      if (one.scrollTop + one.clientHeight >= one.scrollHeight - 2) {
-        highest = Math.max(highest, one.scrollHeight)
-        setRead(of)
-      } else if (resized && one.scrollHeight > highest + 2) {
-        // What was unfolded made the plan longer than what was read.
-        setRead(null)
-      }
-    }
+    highest.current = 0
     const onScroll = () => { look(false) }
     const sizes = new ResizeObserver(() => { look(true) })
     sizes.observe(one)
@@ -379,5 +397,9 @@ function useRead(of: string): readonly [boolean, RefCallback<HTMLElement>] {
       one.removeEventListener('scroll', onScroll)
     }
   }, [of])
+  useLayoutEffect(() => {
+    isExpanded.current = expanded
+    look(true)
+  }, [of, expanded])
   return [read === of, box]
 }

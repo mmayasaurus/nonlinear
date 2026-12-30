@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
@@ -31,17 +31,26 @@ export type Room = 'enough' | 'little' | 'least'
 
 /** Which column opens by itself when there is only room for one: the first with what comes next,
     and of several such the first with cards. Without one the first with cards, else the first. */
-function onlyOpen(groups: readonly Group[]): string | undefined {
-  const next = groups.filter(({ of }) => of.by === 'status' && of.kind === 'todo')
-  const withCards = (some: readonly Group[]) => some.find(({ rows }) => rows.length > 0)
-  return (withCards(next) ?? next[0] ?? withCards(groups) ?? groups[0])?.id
+export function onlyOpen(groups: readonly Group[]): string | undefined {
+  let todo: Group | undefined
+  let withCards: Group | undefined
+  for (const group of groups) {
+    if (group.of.by === 'status' && group.of.kind === 'todo') {
+      if (group.rows.length > 0) return group.id
+      todo ??= group
+    } else if (group.rows.length > 0) {
+      withCards ??= group
+    }
+  }
+  return (todo ?? withCards ?? groups[0])?.id
 }
 
-/** What is finished is folded to a narrow strip until somebody presses it. */
-export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, groups: readonly Group[]): boolean {
+/** What is finished is folded to a narrow strip until somebody presses it.
+    `only`: the one column that opens by itself when `room` is `'least'`, from `onlyOpen(groups)`. */
+export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, only?: string): boolean {
   const hand = Object.hasOwn(open, id) ? open[id] : undefined
   if (hand !== undefined) return hand
-  if (room === 'least') return id === onlyOpen(groups)
+  if (room === 'least') return id === only
   return !(of.by === 'status' && (finishes(of.kind) || (room === 'little' && of.kind === 'needs_check')))
 }
 
@@ -49,8 +58,9 @@ export function isColumnOpen({ id, of }: Group, open: OpenColumns, room: Room, g
     what is in sight. */
 export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ...props }: BoardProps) {
   const { groups, chosen } = props
+  const only = useMemo(() => (room === 'least' ? onlyOpen(groups) : undefined), [room, groups])
   // What is folded can't be chosen.
-  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room, groups)) }, true)
+  const { around, list } = useRows({ ...props, groups: groups.filter((group) => isColumnOpen(group, open, room, only)) }, true)
   const board = useRef<HTMLDivElement>(null)
   /** The column that was opened or folded right now. What was pressed for it goes, and with
       it the focus. */
@@ -61,7 +71,7 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ..
     turned.current = null
     const [first] = group.rows
     const buttons = [...(board.current?.parentElement?.querySelectorAll<HTMLElement>('[data-turns]') ?? [])]
-    if (first && isColumnOpen(group, open, room, groups)) focusOn(first.id)
+    if (first && isColumnOpen(group, open, room, only)) focusOn(first.id)
     // One that a team hides has no strip. It is only counted, at the end.
     else (buttons.find((one) => one.dataset['turns'] === group.id) ?? buttons.find((one) => one.dataset['turns'] === ''))?.focus()
   })
@@ -85,8 +95,8 @@ export function IssueBoard({ lit, room, open, onOpenColumns, focusOn, hidden, ..
             props={props}
             lit={lit}
             list={list}
-            isOpen={isColumnOpen(group, open, room, groups)}
-            canFold={!isColumnOpen(group, {}, room, groups) || Object.hasOwn(open, group.id)}
+            isOpen={isColumnOpen(group, open, room, only)}
+            canFold={!isColumnOpen(group, {}, room, only) || Object.hasOwn(open, group.id)}
             onTurn={(isOpen) => {
               turned.current = group
               onOpenColumns({ ...open, [group.id]: isOpen })

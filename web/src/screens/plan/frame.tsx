@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
@@ -9,12 +9,20 @@ import type { FailedView, GoalView } from './made-of.ts'
 import { goneFrom, type LeadName, type NotesHere } from './words.ts'
 import './plan.css'
 
+/** At or above this width, in pixels, the plan and its chat stand side by side
+    (matches `@container lead-both (width < 860px)` in `plan.css`). */
+const SIDE_BY_SIDE = 860
+
 interface PlanFrameProps {
   children: ReactNode
   /** The chat, beside the plan: a `Talk`. In a small window there is no room for it. */
   talk: ReactNode
   /** In a small window, the chat stands in the plan's place until it is closed. */
   isTalkOpen?: boolean | undefined
+  /** Called if the frame widens enough for both sides to stand side by side while `isTalkOpen` is true. */
+  onWide?: (() => void) | undefined
+  /** Called if the frame narrows and hides the side-by-side chat while the focus was inside it. */
+  onNarrow?: (() => void) | undefined
   /** All drafts of this page: those of the notes and those of the goal. */
   writing: Drafting
   /** The list of notes that shows now. */
@@ -28,9 +36,43 @@ interface PlanFrameProps {
 }
 
 /** The page of the plan: whatever it shows, with the chat beside it. */
-export function PlanFrame({ children, talk, isTalkOpen = false, writing, notes, goal, failed, drop }: PlanFrameProps) {
+export function PlanFrame({ children, talk, isTalkOpen = false, onWide, onNarrow, writing, notes, goal, failed, drop }: PlanFrameProps) {
+  const frame = useRef<HTMLDivElement>(null)
+  const inTalk = useRef(false)
+  const resized = useEffectEvent((wide: boolean, wasWide: boolean) => {
+    if (wide && isTalkOpen) {
+      onWide?.()
+      return
+    }
+    if (!wasWide || wide || isTalkOpen || !inTalk.current) return
+    const active = document.activeElement
+    if (!active || active === document.body || (active instanceof Element && active.closest('.lead-talk') !== null)) {
+      inTalk.current = false
+      onNarrow?.()
+    }
+  })
+  useEffect(() => {
+    const one = frame.current
+    if (!one) return
+    let wasWide = one.clientWidth >= SIDE_BY_SIDE
+    const watching = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      const wide = entry.contentRect.width >= SIDE_BY_SIDE
+      resized(wide, wasWide)
+      wasWide = wide
+    })
+    watching.observe(one)
+    return () => { watching.disconnect() }
+  }, [isTalkOpen])
   return (
-    <div className="lead-beside lead-plan" data-open={isTalkOpen || undefined}>
+    <div
+      ref={frame}
+      className="lead-beside lead-plan"
+      data-open={isTalkOpen || undefined}
+      onFocusCapture={(event) => {
+        inTalk.current = event.target instanceof Element && event.target.closest('.lead-talk') !== null
+      }}
+    >
       <div className="lead-page">
         <YouWereWriting drafts={writing.drafts} write={writing.write} throwAway={writing.throwAway} gone={(name) => goneFrom(name, notes, goal, failed)} {...(drop && { drop })} />
         {children}

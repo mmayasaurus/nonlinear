@@ -1,7 +1,10 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
-import { isColumnOpen } from './board.tsx'
+import { IssueBoard, isColumnOpen, onlyOpen } from './board.tsx'
+import { nothingKnown } from './view.ts'
 
 const card = (id: string): IssueRow => ({
   id, team: 'TST', title: id, status: 3, status_kind: 'todo', priority: 0, type: null, area: null, project: null, parent: null,
@@ -21,8 +24,10 @@ const priority = (level: number, count = 0): Group => ({
   rows: Array.from({ length: count }, (_, i) => card(`TST-${String(i + 1)}`)),
 })
 
-const openIds = (groups: readonly Group[], open: Readonly<Record<string, boolean>> = {}, room: 'enough' | 'little' | 'least' = 'least') =>
-  groups.filter((group) => isColumnOpen(group, open, room, groups)).map(({ id }) => id)
+const openIds = (groups: readonly Group[], open: Readonly<Record<string, boolean>> = {}, room: 'enough' | 'little' | 'least' = 'least') => {
+  const only = room === 'least' ? onlyOpen(groups) : undefined
+  return groups.filter((group) => isColumnOpen(group, open, room, only)).map(({ id }) => id)
+}
 
 test('in the least room, only the first column with what comes next opens when two teams have todo statuses', () => {
   const groups = [status('todo', 'To do', 2), status('todo', 'Next', 1), status('progress', 'In progress', 3), status('done', 'Done', 4)]
@@ -64,4 +69,38 @@ test('in enough and little room, status folding stays as before and other groupi
   const byPriority = [priority(1, 1), priority(2, 1)]
   expect(openIds(byPriority, {}, 'enough')).toEqual(['priority 1', 'priority 2'])
   expect(openIds(byPriority, {}, 'little')).toEqual(['priority 1', 'priority 2'])
+})
+
+test('in the least room, IssueBoard determines the default open column once per render rather than scanning every group per column', () => {
+  const count = 30
+  const raw = Array.from({ length: count }, (_, i) => priority(i + 1, 0))
+  let reads = 0
+  const groups = new Proxy(raw, {
+    get(target, prop, receiver) {
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) reads += 1
+      return Reflect.get(target, prop, receiver) as unknown
+    },
+  })
+  const nothing = () => undefined
+  renderToStaticMarkup(
+    createElement(IssueBoard, {
+      groups,
+      lit: [],
+      room: 'least',
+      open: {},
+      onOpenColumns: nothing,
+      focusOn: nothing,
+      hidden: [],
+      chosen: new Set<string>(),
+      onChoose: nothing,
+      onOpen: nothing,
+      known: nothingKnown,
+      today: '2026-12-29',
+      show: [],
+      onEdit: nothing,
+    }),
+  )
+  // Linear scans (once for the sole open column + filter + map) stay well below count * 10;
+  // quadratic per-column scans read thousands of entries.
+  expect(reads).toBeLessThan(count * 10)
 })

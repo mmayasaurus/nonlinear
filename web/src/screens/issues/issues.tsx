@@ -8,7 +8,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AnotherWay, ShownIssues } from './another.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
-import { IssueBoard, isColumnOpen, type OpenColumns, type Room } from './board.tsx'
+import { IssueBoard, isColumnOpen, onlyOpen, type OpenColumns, type Room } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
 import { ClaimQuestion } from './claim-question.tsx'
 import { DisplayMenu } from './display.tsx'
@@ -132,10 +132,11 @@ export function Issues(props: IssuesProps) {
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
   const isGroupOpen = another?.isOpen
+  const only = useMemo(() => (isBoard && room === 'least' ? onlyOpen(groups) : undefined), [isBoard, room, groups])
   const seen = useMemo(() => {
     if (isGroupOpen) return groups.filter(isGroupOpen)
-    return isBoard ? groups.filter((group) => isColumnOpen(group, columns, room, groups)) : groups
-  }, [groups, isBoard, columns, room, isGroupOpen])
+    return isBoard ? groups.filter((group) => isColumnOpen(group, columns, room, only)) : groups
+  }, [groups, isBoard, columns, room, only, isGroupOpen])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
     () =>
@@ -200,8 +201,8 @@ export function Issues(props: IssuesProps) {
   const picked = shown.filter(({ id }) => chosen.has(id))
   /** Hits of the search that a folded column keeps out of sight. */
   const folded = useMemo(
-    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room, groups)) : []),
-    [isBoard, word, groups, columns, room],
+    () => (isBoard && word !== '' ? groups.filter((group) => group.rows.length > 0 && !isColumnOpen(group, columns, room, only)) : []),
+    [isBoard, word, groups, columns, room, only],
   )
   // The bar takes some of the room. What was chosen last may not be in sight then.
   const wasChosen = useRef(false)

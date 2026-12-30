@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 
 afterEach(() => {
+  vi.unstubAllGlobals()
   vi.resetModules()
 })
 
@@ -30,3 +31,8 @@ test('inherited property names such as toString or __proto__ fall back to the bo
     expect(html).toContain('class="issue-board"')
   }
 }, 15_000)
+
+test('window and document stubs are cleaned up after rendering', () => {
+  expect(globalThis.window).toBeUndefined()
+  expect(globalThis.document).toBeUndefined()
+})

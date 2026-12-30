@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Others } from '../src/gallery/lead.tsx'
-import { expectNoBarriers, palettes, paste } from './gallery.ts'
+import { expectNoBarriers, palettes, paste, pointAt, twice } from './gallery.ts'
 import { expectBigEnough, expectNothingCutOff } from './well-made.ts'
 
 // A project's orchestrator with made-up data and no server: `gallery.html?only=lead`. Everything is
@@ -1684,6 +1684,268 @@ test('unfolding long goal Done means that overflow the frame also requires scrol
   await button(page, 'Yes, start').focus()
   await page.keyboard.press('Space')
   expect(await did(page)).toEqual([['yes', 'seal-12', usualCovers]])
+})
+
+test('opening and closing long Done means — or double-pressing it — never unlocks Yes without scrolling to the end', async ({ page }) => {
+  for (const [size, expectedClosed] of [[BIG, 'Open “Done means” first.'], [SMALL, 'Open “Done means” and scroll to the end first.']] as const) {
+    await page.setViewportSize(size)
+    await open(page, 'yes', {}, true)
+    await page.evaluate(() => {
+      window.lead.shown((now) => ({
+        ...now,
+        seal: 'seal-12',
+        goal: {
+          ...now.goal,
+          done_means: Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, text: `Goal proof line ${String(i + 1)}` })),
+        },
+      }))
+    })
+    const toggle = frame(page).getByRole('button', { name: 'Done means (12 lines)' })
+    const status = frame(page).locator('.lead-yes-first')
+    const yes = button(page, 'Yes, start')
+    const steps = frame(page).getByRole('group', { name: 'The plan' })
+    await expect(status).toHaveText(expectedClosed)
+    // Past both A_LOOK (600 ms) and the pointer guard (1500 ms).
+    await page.clock.runFor(1600)
+
+    // Watch for even one frame where Yes loses its off gate or the status clears before scrolling.
+    await page.evaluate(() => {
+      const target = document.querySelector('.lead-yes-foot')
+      const state = { flashed: false }
+      const holder = window as unknown as { __yesWatch?: { state: typeof state; stop: () => void } }
+      holder.__yesWatch?.stop()
+      const check = () => {
+        const btn = document.querySelector<HTMLElement>('.lead-yes-foot .button-primary')
+        const note = document.querySelector('.lead-yes-first')?.textContent ?? ''
+        if (note === '' || !btn?.hasAttribute('data-off')) state.flashed = true
+      }
+      const mo = new MutationObserver(check)
+      if (target) mo.observe(target, { subtree: true, childList: true, characterData: true, attributes: true })
+      holder.__yesWatch = { state, stop: () => { mo.disconnect() } }
+    })
+
+    // Open and close at once by keyboard without scrolling.
+    await toggle.focus()
+    await page.keyboard.press('Space')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(status).toHaveText('Scroll to the end first.')
+    await page.keyboard.press('Space')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(status).toHaveText(expectedClosed)
+    await yes.focus()
+    await page.keyboard.press('Space')
+    expect(await did(page)).toEqual([])
+
+    // Double press with the pointer (exempt from press.ts's double-press guard via `again`).
+    await pointAt(page, toggle)
+    await twice(page, 80)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(status).toHaveText(expectedClosed)
+    await yes.focus()
+    await page.keyboard.press('Space')
+    expect(await did(page)).toEqual([])
+
+    // In the small window, scrolling only the folded plan and covers still does not unlock Yes.
+    if (size === SMALL) {
+      await steps.focus()
+      await page.keyboard.press('End')
+      await frame(page).getByRole('group', { name: 'What your yes covers' }).focus()
+      await page.keyboard.press('End')
+      await expect(status).toHaveText('Open “Done means” first.')
+      await yes.focus()
+      await page.keyboard.press('Space')
+      expect(await did(page)).toEqual([])
+    }
+
+    const flashed = await page.evaluate(() => {
+      const watch = (window as unknown as { __yesWatch?: { state: { flashed: boolean }; stop: () => void } }).__yesWatch
+      watch?.stop()
+      return watch?.state.flashed ?? false
+    })
+    expect(flashed).toBe(false)
+
+    // Only scrolling to the end while Done means is open unlocks Yes.
+    await toggle.focus()
+    await page.keyboard.press('Space')
+    await expect(status).toHaveText('Scroll to the end first.')
+    await steps.focus()
+    await page.keyboard.press('End')
+    await expect(status).toHaveText('')
+    await yes.focus()
+    await page.keyboard.press('Space')
+    expect(await did(page)).toEqual([['yes', 'seal-12', usualCovers]])
+  }
+})
+
+test('when everything fits with Done means open, opening it unlocks Yes at once and folding it back or double-pressing keeps it read', async ({ page }) => {
+  const fourLines = (seal: string) => {
+    window.lead.shown((now) => ({
+      ...now,
+      seal,
+      plan: { ...now.plan, pieces: now.plan.pieces.slice(0, 3) },
+      goal: {
+        ...now.goal,
+        done_means: [...now.goal.done_means, { id: 44, text: 'Fits in the window even unfolded' }],
+      },
+    }))
+  }
+
+  // Open and close at once by keyboard when everything fits unfolded.
+  await openYes(page)
+  await page.evaluate(fourLines, 'seal-4-a')
+  const toggle = frame(page).getByRole('button', { name: 'Done means (4 lines)' })
+  const status = frame(page).locator('.lead-yes-first')
+  await expect(status).toHaveText('Open “Done means” first.')
+  await look(page)
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(status).toHaveText('')
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('')
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-4-a', usualCovers]])
+
+  // Double press with the pointer when everything fits unfolded: end was in sight while open.
+  await openYes(page)
+  await page.evaluate(fourLines, 'seal-4-b')
+  await expect(status).toHaveText('Open “Done means” first.')
+  await page.clock.runFor(1600)
+  await pointAt(page, toggle)
+  await twice(page, 80)
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('')
+  await button(page, 'Yes, start').focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-4-b', usualCovers]])
+})
+
+test('reverting a displayed crew change does not bring back forgotten choices, Done means, or a previous yes', async ({ page }) => {
+  await openYes(page, { stays: '1' })
+  await page.evaluate(() => {
+    window.lead.shown((now) => ({
+      ...now,
+      seal: 'seal-revert',
+      plan: { ...now.plan, pieces: now.plan.pieces.slice(0, 3) },
+      goal: {
+        ...now.goal,
+        done_means: [...now.goal.done_means, { id: 44, text: 'Nothing comes back after a revert' }],
+      },
+    }))
+  })
+  const toggle = frame(page).getByRole('button', { name: 'Done means (4 lines)' })
+  const status = frame(page).locator('.lead-yes-first')
+  const yes = button(page, 'Yes, start')
+
+  // On A: override Covers, unfold Done means, and send a yes (stays open because stays=1).
+  await frame(page).getByRole('button', { name: /Without asking/ }).focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('option', { name: /^Everything Also/ }).first().focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await frame(page).getByRole('button', { name: /Merging/ }).focus()
+  await page.keyboard.press('Space')
+  await page.getByRole('option', { name: /^By itself/ }).first().focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(status).toHaveText('')
+  await look(page)
+  await yes.focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([['yes', 'seal-revert', { ...usualCovers, free: 'everything', merge: 'by_itself' }]])
+  await expect(button(page, 'Not now')).toBeDisabled()
+
+  // A -> B: a displayed crew member's account changes.
+  await page.evaluate(() => {
+    window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Claude, account 2' } : one)))
+  })
+  await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
+  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('You press each one')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('Open “Done means” first.')
+  await expect(button(page, 'Not now')).toBeEnabled()
+
+  // B -> A: reverting that change must not resurrect old Covers, Done means, or taken state.
+  await standStill(page)
+  await page.evaluate(() => {
+    window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Codex' } : one)))
+  })
+  await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
+  await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('You press each one')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toHaveText('Open “Done means” first.')
+  await expect(button(page, 'Not now')).toBeEnabled()
+
+  // Open Done means again, and verify Yes still rests for A_LOOK after the revert.
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(status).toHaveText('')
+  await expect(yes).not.toHaveAttribute('data-pending', 'true')
+  await yes.focus()
+  await page.keyboard.press('Space')
+  expect(await did(page)).toHaveLength(1)
+  await look(page)
+  await page.keyboard.press('Space')
+  expect(await did(page)).toEqual([
+    ['yes', 'seal-revert', { ...usualCovers, free: 'everything', merge: 'by_itself' }],
+    ['yes', 'seal-revert', usualCovers],
+  ])
+})
+
+test('widening a narrow plan window leaves the chat side by side, and resizing or clearing never drops focus to the body', async ({ page }) => {
+  await page.setViewportSize(SMALL)
+  await open(page, 'plan', { tabs: '1' })
+  await press(page, 'Talk about it')
+  await expect(panel(page)).toBeVisible()
+  await expect(button(page, 'Close the panel')).toBeVisible()
+  await expect(panel(page).getByRole('navigation', { name: 'Pages of agent-e' })).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+  await field(page).fill('Keep this draft')
+
+  // Growing the window switches back to side-by-side plan mode while keeping textarea focus and the draft.
+  await page.setViewportSize(BIG)
+  await expect(button(page, 'Close the panel')).toHaveCount(0)
+  await expect(panel(page).getByRole('navigation', { name: 'Pages of agent-e' })).toBeVisible()
+  await expect(whole(page)).toBeVisible()
+  await expect(panel(page)).toBeVisible()
+  await expect(field(page)).toBeFocused()
+  await expect(field(page)).toHaveValue('Keep this draft')
+
+  // Shrinking back hides the side-by-side chat and moves focus to the plan rather than document.body.
+  await page.setViewportSize(SMALL)
+  await expect(panel(page)).toBeHidden()
+  await expect(button(page, 'Talk about it')).toBeVisible()
+  await expect(button(page, 'Talk about it')).toBeFocused()
+
+  // Widening while focus stands on Close the panel (which unmounts) keeps focus off document.body.
+  await press(page, 'Talk about it')
+  await button(page, 'Close the panel').focus()
+  await expect(button(page, 'Close the panel')).toBeFocused()
+  await page.setViewportSize(BIG)
+  await expect(button(page, 'Close the panel')).toHaveCount(0)
+  await expect(field(page)).toBeFocused()
+  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+
+  // Clearing an offer or question to Empty while narrow chat is open returns focus to main on close.
+  for (const [show, clear] of [
+    ['notes', () => { window.lead.notes(() => null) }],
+    ['failed', () => { window.lead.failed(() => null) }],
+    ['main', () => { window.lead.main(() => null) }],
+  ] as const) {
+    await page.setViewportSize(SMALL)
+    await open(page, show)
+    await press(page, 'Talk about it')
+    await expect(panel(page)).toBeVisible()
+    await page.evaluate(clear)
+    await press(page, 'Close the panel')
+    await expect(panel(page)).toBeHidden()
+    await expect(page.getByText('Nothing waits here')).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+  }
 })
 
 test('an inherited gallery page name such as toString falls back to the board without error', async ({ page }) => {

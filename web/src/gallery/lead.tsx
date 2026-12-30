@@ -313,38 +313,65 @@ export function useOthers(name: string, set: unknown) {
 
 const onTalk = () => { did('talk'); say('This would open the chat') }
 
+/** Where the focus goes when the narrow chat closes: to the visible "Talk about it" button, else
+    the page's title, else the page itself. */
+const talkReturnTo = () =>
+  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find((one) => one.getClientRects().length > 0)
+  ?? toTheTop()
+  ?? document.querySelector<HTMLElement>('main')
+
 /** Opens the chat in place of the plan in a narrow window, keeping the same draft, and restores
     focus to the plan when closed. */
 function usePlanTalk(talk: Omit<TalkProps, 'place'>) {
   const [isTalkOpen, setTalkOpen] = useState(false)
+  const returning = useRef(false)
   const wasOpen = useRef(false)
   useLayoutEffect(() => {
     if (wasOpen.current && !isTalkOpen) {
-      ;(document.querySelector<HTMLElement>('.lead-top-talk button') ?? toTheTop())?.focus()
+      if (returning.current) {
+        returning.current = false
+        talkReturnTo()?.focus()
+      } else if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) {
+        const line = document.querySelector<HTMLElement>('.lead-talk textarea')
+        ;(line && line.getClientRects().length > 0 ? line : talkReturnTo())?.focus()
+      }
     }
     wasOpen.current = isTalkOpen
   }, [isTalkOpen])
   const openTalk = () => {
     did('talk')
+    returning.current = false
     setTalkOpen(true)
     goToLine()
   }
   const closeTalk = () => {
+    returning.current = true
     setTalkOpen(false)
   }
+  const onWide = () => {
+    returning.current = false
+    setTalkOpen(false)
+  }
+  const onNarrow = () => {
+    talkReturnTo()?.focus()
+  }
   return {
-    isTalkOpen,
     onTalk: openTalk,
-    talk: (
-      <Talk
-        {...talk}
-        place={
-          isTalkOpen
-            ? { is: 'beside', onClose: closeTalk, returnTo: () => document.querySelector<HTMLElement>('.lead-top-talk button') ?? toTheTop() }
-            : planPlace
-        }
-      />
-    ),
+    frame: {
+      isTalkOpen,
+      onWide,
+      onNarrow,
+      talk: (
+        <Talk
+          {...talk}
+          place={
+            isTalkOpen
+              ? { is: 'beside', onClose: closeTalk, returnTo: talkReturnTo }
+              : planPlace
+          }
+        />
+      ),
+    },
   }
 }
 
@@ -357,7 +384,7 @@ function NotesPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={writing} notes={notes ?? undefined} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={writing} notes={notes ?? undefined} {...chat.frame}>
         {notes ? (
           <Notes
             {...{ notes, writing, off }}
@@ -419,7 +446,7 @@ function GoalPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame {...{ writing, goal, drop }} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame {...{ writing, goal, drop }} {...chat.frame}>
         <GoalNew
           {...{ goal, writing, drop, off }}
           onTalk={chat.onTalk}
@@ -457,7 +484,7 @@ function PlanPage({ isFew = false }: { isFew?: boolean }) {
   return (
     <>
       <Head page="plan" {...(isFew && { crew: its })} />
-      <PlanFrame writing={drafts} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={drafts} {...chat.frame}>
         <PlanWaits
           {...{ plan, off }}
           onTalk={chat.onTalk}
@@ -509,7 +536,7 @@ function RunPage({ sample, first, goal: before }: { sample: LeadSample; first: R
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={drafts} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={drafts} {...chat.frame}>
         <PlanRuns
           {...{ ...run, crew, off }}
           onTalk={chat.onTalk}
@@ -531,7 +558,7 @@ function ChangedPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={drafts} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={drafts} {...chat.frame}>
         <PlanChanged
           {...{ changes, crew, same, off }}
           onTalk={chat.onTalk}
@@ -568,7 +595,7 @@ function FailedPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={writing} failed={failed ?? undefined} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={writing} failed={failed ?? undefined} {...chat.frame}>
         {failed ? (
           <PlanFailed {...page} failed={failed} onAnswer={(answer, then) => { did('answer', answer); server.send('ask', () => { then(); if (!asked.has('stays')) setFailed(null) }) }} />
         ) : <Empty title="Nothing waits here" icon="list" />}
@@ -584,7 +611,7 @@ function MainPage() {
   return (
     <>
       <Head page="plan" />
-      <PlanFrame writing={writing} talk={chat.talk} isTalkOpen={chat.isTalkOpen}>
+      <PlanFrame writing={writing} {...chat.frame}>
         {fails ? (
           <MainFails {...page} fails={fails} onAnswer={(way, then) => { did('answer', way); server.send('ask', () => { then(); if (!asked.has('stays')) setFails(null) }) }} />
         ) : <Empty title="Nothing waits here" icon="list" />}
