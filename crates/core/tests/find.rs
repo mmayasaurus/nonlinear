@@ -514,7 +514,10 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
 fn a_word_on_every_line_of_long_logs_is_found_at_once() {
     let worked = || {
         let now = clock_gettime(ClockId::ThreadCPUTime);
-        Duration::new(now.tv_sec.unsigned_abs(), u32::try_from(now.tv_nsec).unwrap())
+        Duration::new(
+            now.tv_sec.unsigned_abs(),
+            u32::try_from(now.tv_nsec).unwrap(),
+        )
     };
     let b = Bench::quick();
     let id = b.issue("A build that fails");
@@ -537,7 +540,7 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
         worked() - since
     };
     for limit in [1, 0] {
-        // The best of a few, because whatever else this computer does takes time too.
+        // The better of two, each against the scan right after it: a Mac has fast and slow cores.
         let took = (0..2).map(|_| {
             let since = worked();
             let hits = b.store.search("error", limit).unwrap();
@@ -549,9 +552,9 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
             }
             (took, only_reads())
         });
-        let (took, reads): (Vec<Duration>, Vec<Duration>) = took.collect();
-        let (took, reads) = (took.iter().min().unwrap(), reads.iter().min().unwrap());
-        assert!(*took < *reads * 10, "limit {limit}: {took:?} and {reads:?}");
+        let took: Vec<(Duration, Duration)> = took.collect();
+        let is_quick = took.iter().any(|(took, reads)| *took < *reads * 10);
+        assert!(is_quick, "limit {limit}: {took:?}");
     }
 }
 
