@@ -90,7 +90,7 @@ In the finished app, with three windows that the Mac called hidden. Mended: from
 | The three pages, before | 471.7 MB | 696.3 MB | **1.48** | 833.9 MB |
 
 - **Whether the pages still grow can't be said.** Mended, the middle of each eighth was 457, 444, 517, 476, 558, 504, 526 and 578 MB. So whether it holds for eight hours has to be seen in eight hours.
-- 2,399 changes by `non` and 252 answers, and none was refused. The slowest command took 9.9 seconds, in the morning 7.7. Why, wasn't looked into.
+- 2,399 changes by `non` and 252 answers, and none was refused. The slowest command took 9.9 seconds, in the morning 7.7. "What a slow command waits for" below says why.
 - The server wrote 509 MB, as in the morning. The data was 10.7 MB at the end.
 - **A change costs the server the same all day:** 33 ms of a processor in the first eighth and 31 ms in the last. In the morning it was 64 and then 364 ms. Over the whole day the server had a processor for 90 seconds, and in the morning for 488.
 
@@ -105,6 +105,8 @@ The same day squeezed into nine minutes, with three windows in the browser of th
 | Load | not noted | 8 to 19 | 3 to 31 |
 
 **The browser of the tests isn't a measure for this.** Before the mends the same day ended in it with 2.10 times the memory of the pages, and the two processes that fetch and draw for them grew from 165 to 2,091 MB. In the app the one that fetches had 6.8 MB at the end.
+
+**What a slow command waits for: the disk, and its turn.** The same day was run once more from 10:30 on, with one byte written to the same disk again and again beside it, without Nonlinear. 220 commands took over 0.7 seconds, nearly all of them in three minutes in which builds and tests wrote to that disk too. The slowest took 7.6 seconds. In these minutes the one byte alone took up to 2.0 seconds. Changes are saved one after the other, and each waits until the disk has it, so that a power cut takes nothing away. So ten agents at once wait for each other, and one stall is paid by all of them. Of 151 commands over 2 seconds, 141 had such a stall in them. `non` itself took 1.3 seconds to start once. Nothing was changed for this. The data of the owner lies on the Mac's own disk, and there it wasn't measured.
 
 **Not tried:** eight real hours, the Mac asleep, and a disk that is pulled out.
 
@@ -152,7 +154,7 @@ Mended today, each in a commit of its own:
 Then these, that stood here as not mended:
 
 1. **"Waiting on you" asked for more and more as the day went on,** for two reasons. Everything about an issue was asked for anew whenever the crew changed, and each claim is such a change, though only the names of the crew stand in there. The server says now when a name changes. And the page let go of all issues that it watches, and watched them anew, whenever one came to them: beyond 30 that meant asking again. `proof.spec.ts` counts the calls after 45 answers.
-2. Each window read the owner's history again after every change, up to 1,000 lines. Now only the window in front asks, and the server gives only what can still go back: 0.4 KB in place of 316 KB after 1,000 comments of the owner.
+2. Each window read the owner's history again after every change, up to 1,000 lines. Now only the window in front asks, and the server gives only what can still go back: 0.4 KB in place of 316 KB after 1,000 comments of the owner. ⌘Z itself asks at each press, and takes nothing back if it gets no answer within three seconds.
 3. The call `crew` read what everybody owns, did in the last day and has as pull requests. Only the page of one agent shows that, and asks for it by itself. That call takes 38 ms in the test data, where each agent did over 1,000 things in one day.
 4. In All issues the arrows, J and K did nothing until Tab was pressed seven times. Now the first of them finds the list on every page with one, also in the crew, the trash, the history and the drafts.
 5. Esc leaves a page that was opened from another one: an issue, its history, a file, the inner pages of a project, the history.
@@ -166,7 +168,7 @@ Not mended:
 1. **There is no larger text,** and Preferences finds "text size" and leads to the font. See point 4 above. It gets a piece of work of its own.
 2. In a field Esc does what it did: where the field has no use for it, nothing. So whoever writes a comment gets out of the field with Tab, and then Esc leaves the page.
 3. In the test data an agent's own page in the crew costs 38 ms for each change while it is open.
-4. A command of `non` took up to 9.9 seconds in a long day, and nobody has looked why.
+4. A command of `non` can take seconds while something else keeps the disk busy. See "A long day".
 
 ## What nobody tried
 
