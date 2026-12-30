@@ -73,6 +73,7 @@ mod notices;
 mod overlaps;
 mod owner_name;
 mod pages;
+pub mod pasted;
 mod people;
 mod prefs;
 mod project_lines;

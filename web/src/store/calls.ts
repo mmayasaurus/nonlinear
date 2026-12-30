@@ -33,6 +33,7 @@ import type { Joining } from '../wire/Joining.ts'
 import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
+import type { ListPreview } from '../wire/ListPreview.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
@@ -98,6 +99,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   ask_answered: AskView
   stuck: null
   create: string
+  create_many: string[]
   edit: number[]
   edit_issue: number[]
   relate: null
@@ -171,6 +173,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   changes_since: Changes
   brain: BrainPage
   alike: IssueRow[]
+  read_list: ListPreview[]
   time_spent: Spent
   as_text: string
   trash: Trash
@@ -269,6 +272,7 @@ const kinds = {
   ask_answered: 'changes',
   stuck: 'changes',
   create: 'changes',
+  create_many: 'changes',
   edit: 'changes',
   edit_issue: 'changes',
   relate: 'changes',
@@ -341,6 +345,7 @@ const windowKinds = {
   changes_since: 'looks',
   brain: 'looks',
   alike: 'looks',
+  read_list: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
   trash: 'looks',

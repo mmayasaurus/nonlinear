@@ -214,6 +214,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::MacStop { model: 1 }),
         WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
         WindowOp::Chats(ChatOp::MacKey { model: 1 }),
+        WindowOp::ReadList {
+            team: "TST".into(),
+            text: word.into(),
+        },
     ]
 }
 
@@ -221,6 +225,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
 /// one.
 pub fn window_place(op: &WindowOp) -> usize {
     match op {
+        WindowOp::ReadList { .. } => 77,
         WindowOp::Rows(_) => 0,
         WindowOp::Basics => 1,
         WindowOp::History { .. } => 2,

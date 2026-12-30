@@ -11,6 +11,7 @@ mod folders;
 mod hooks;
 mod own_models;
 mod paid;
+pub mod pasted;
 mod path;
 pub mod phone;
 mod process;
