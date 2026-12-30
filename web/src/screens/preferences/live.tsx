@@ -8,6 +8,7 @@ import { Preferences } from './general.tsx'
 import type { Saving, Written } from './head.tsx'
 import { PreferencesLook } from './look.tsx'
 import { AskTheMac, failed, useMac } from './mac-notices.tsx'
+import { useNonLink } from './non-link.ts'
 import { useOwnersName, type OwnersName } from './owners-name.ts'
 import { tellings, type Telling } from './telling.ts'
 
@@ -84,7 +85,8 @@ function useNotices(): [readonly Telling[], (kind: Telling, on: boolean) => void
 function General() {
   const name = useOwnersName(true)
   const login = useAtLogin()
-  const saving = useSaving(name, login.isSaving)
+  const link = useNonLink()
+  const saving = useSaving(name, login.isSaving || link.isLinking)
   const off = useNotNow()
   // Going to another page is leaving the field too.
   const { leave } = name
@@ -101,6 +103,10 @@ function General() {
         isNameSaving={name.isSaving}
         atLogin={login.on}
         onAtLogin={login.set}
+        non={link.non}
+        nonFailure={link.failure}
+        isLinking={link.isLinking}
+        onLinkNon={link.make}
         tells={notices}
         onTell={setNotice}
         // Nothing stands there until the Mac has said how it is, and nothing in a copy that can

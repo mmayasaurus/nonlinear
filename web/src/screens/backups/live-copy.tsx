@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import type { KeptCopies as Kept } from '../../wire/KeptCopies.ts'
@@ -24,6 +24,40 @@ export function BackupActions() {
   }
   const close = () => store.call({ window: 'close_copy' })
   const notClosed = 'This window wasn’t closed.'
+  // The Mac reads the answer synchronously and asks again while the count is on its way.
+  const answer = useRef<'saving' | 'done' | 'needs_you'>('saving')
+  const check = () => {
+    does('closing', async () => {
+      answer.current = 'saving'
+      try {
+        const there = await store.call({ window: 'kept_in_copies' })
+        if (there.files + there.others > 0) {
+          setKept(there)
+          answer.current = 'needs_you'
+        } else {
+          // The Mac may have stopped asking by the time the count comes back.
+          await close()
+          answer.current = 'done'
+        }
+      } catch (why) {
+        answer.current = 'needs_you'
+        throw why
+      }
+    }, notClosed)
+  }
+  const requested = useEffectEvent(({ detail }: Event & { detail?: { begin: boolean; state?: string } }) => {
+    if (!detail) return
+    if (kept) detail.state = 'needs_you'
+    else if (!off && doing !== 'going back') {
+      if (detail.begin) check()
+      detail.state = answer.current
+    }
+  })
+  useEffect(() => {
+    const listen = (event: Event) => { requested(event) }
+    window.addEventListener('nonlinear:close-copy', listen)
+    return () => { window.removeEventListener('nonlinear:close-copy', listen) }
+  }, [])
   return (
     <>
       <Button
@@ -40,17 +74,7 @@ export function BackupActions() {
       <Button
         size="small"
         isPending={doing === 'closing'}
-        onPress={() => {
-          does(
-            'closing',
-            async () => {
-              const there = await store.call({ window: 'kept_in_copies' })
-              if (there.files + there.others > 0) setKept(there)
-              else await close()
-            },
-            notClosed,
-          )
-        }}
+        onPress={check}
         off={off}
       >
         Close
@@ -61,6 +85,9 @@ export function BackupActions() {
           folder={kept.folder}
           files={kept.files}
           others={kept.others}
+          onShow={() => {
+            store.call({ window: 'show_kept_copies' }).catch(failed('The Finder didn’t open.'))
+          }}
           onCloseWindow={() => {
             does('closing', close, notClosed)
           }}

@@ -37,6 +37,7 @@ jobs:
       no_rust: ${{ steps.changes.outputs.no_rust }}
       no_browser: ${{ steps.changes.outputs.no_browser }}
       no_mac_rust: ${{ steps.changes.outputs.no_mac_rust }}
+      no_app_style: ${{ steps.changes.outputs.no_app_style }}
       no_app: ${{ steps.changes.outputs.no_app }}
       no_windows: ${{ steps.changes.outputs.no_windows }}
       no_texts: ${{ steps.changes.outputs.no_texts }}
@@ -60,7 +61,7 @@ jobs:
               git diff --no-renames --name-only -z "$BASE...$HEAD_SHA" -- > "$RUNNER_TEMP/changed"
               scripts/what-changed.sh < "$RUNNER_TEMP/changed"
               ;;
-            push) leave_out mac_rust app windows texts ;;
+            push) leave_out mac_rust app_style app windows texts ;;
             *)
               # The full round has the Rust tests in `checks` and the long texts in `e2e`.
               # Only the real windows still need `mac`.
@@ -73,7 +74,7 @@ jobs:
               if [ "$tested" != "$GITHUB_SHA" ]; then
                 echo 'all_macs=true'
               else
-                leave_out app windows
+                leave_out app_style app windows
               fi
               ;;
           esac | tee -a "$GITHUB_OUTPUT"
@@ -389,6 +390,9 @@ jobs:
             what_the_page_in_front_doesnt_take_comes_as_a_notice \
             while_a_window_is_in_front_the_page_says_it \
             without_the_list_a_window_comes_all_the_same
+      # The everyday form of the app has its own in `app`.
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.guards.outputs.no_app_style != 'true' }}
+        run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
 
   app:
     needs: guards
@@ -437,7 +441,6 @@ jobs:
       - run: cargo test --package non --test everyday --release --features everyday --locked
       - run: cargo clippy --package nonlinear-core --package non --all-targets --release --features nonlinear-core/everyday,non/everyday --locked -- -D warnings
       - run: cargo clippy --package nonlinear-app --all-targets --release --features everyday --locked -- -D warnings
-      - run: cargo clippy --package nonlinear-app --all-targets --features trial,pages --locked -- -D warnings
 
   texts:
     needs: guards
@@ -490,8 +493,10 @@ jobs:
 
   e2e:
     name: e2e (1)
-    needs: guards
-    if: needs.guards.outputs.all_macs == 'true'
+    # GitHub gives five Macs at a time. So that pull requests don't wait for this round, it takes
+    # three at most: this one follows `mac`, and the other half follows `checks`, however they end.
+    needs: [guards, mac]
+    if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -502,8 +507,8 @@ jobs:
 
   e2e_other:
     name: e2e (2)
-    needs: guards
-    if: needs.guards.outputs.all_macs == 'true'
+    needs: [guards, checks]
+    if: ${{ !cancelled() && needs.guards.result == 'success' && needs.guards.outputs.all_macs == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 45
     env:
