@@ -21,6 +21,8 @@ export function useNewIssues(): NewIssues {
 }
 
 const none: readonly IssueRow[] = []
+/** Maximum IDs accepted per `rows.these` request (`AT_ONCE` in `crates/core/src/sizes.rs`). */
+const ROWS_AT_ONCE = 1_000
 /** Name under which a sub-issue parent's team and project are kept on the history entry across a reload. */
 const PARENT_PLACE = 'parentPlace'
 
@@ -136,12 +138,12 @@ export function LiveNewIssue({ close }: ScreenProps) {
       if (title !== undefined) titles[id] = title
       else missing.push(id)
     }
-    if (missing.length > 0) {
+    for (let i = 0; i < missing.length; i += ROWS_AT_ONCE) {
       try {
-        const { rows } = await store.call({ window: { rows: { these: missing } } })
+        const { rows } = await store.call({ window: { rows: { these: missing.slice(i, i + ROWS_AT_ONCE) } } })
         for (const row of rows) titles[row.id] = row.title
       } catch {
-        // The list still shows the duplicate IDs without their titles.
+        // Keep titles from batches that succeeded; missing ones fall back to their ID.
       }
     }
     return { lines, titles }
@@ -178,6 +180,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       onAnother={its.setAnother}
       onCreate={() => { its.create(isFor && found.length > 0) }}
       onReadList={readList}
+      onConvertToList={its.convertToList}
       onCreateMany={(_draft, { issues, under, anyway }) => { its.createMany(issues, under, anyway) }}
       creating={creating}
       refused={now.refused[id]}

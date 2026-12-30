@@ -1,9 +1,11 @@
+import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { bothTexts, draftPlace, isDraftKey, isKeptIn, prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { DraftLine as Kept, Store, Unsaved } from '../../store/store.ts'
 import type { Filed } from '../../wire/Filed.ts'
+import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import { staysWithNext } from '../files/files.tsx'
@@ -81,6 +83,8 @@ const KEEPS_NOTHING = 'This browser keeps nothing for this page. If you pressed 
 /** The server names the likely ones, and says how a program files it all the same. */
 const likelyIn = (why: unknown) => (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: Sent['likely'] }).issues : undefined)
 const isCreateManyOp = (op: Note<Texts>['op']) => typeof op === 'object' && 'create_many' in op
+/** Maximum IDs accepted per `rows.these` request (`AT_ONCE` in `crates/core/src/sizes.rs`). */
+const ROWS_AT_ONCE = 1_000
 
 export class NewIssues {
   readonly #store: Store
@@ -199,6 +203,24 @@ export class NewIssues {
     }
     this.#set({ filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
+  }
+
+  /** Converts a freshly pasted draft into list mode only if the stored draft still matches what
+      was pasted (same team, no newer words from this window or another). Returns whether it
+      converted. */
+  readonly convertToList = (
+    id: string,
+    from: 'title' | 'description',
+    raw: string,
+    expectedTitle: string,
+    expectedDesc: string,
+    team: string,
+  ): boolean => {
+    const now = this.draft(id)
+    if (now.list !== undefined || now.team !== team) return false
+    if (now.title !== expectedTitle || now.description !== expectedDesc) return false
+    this.change({ ...now, title: '', description: raw, list: from, listTicks: undefined }, now)
+    return true
   }
 
   /** Another draft is open from now on. One in which nothing was written is let go: it only had
@@ -396,7 +418,7 @@ export class NewIssues {
     const texts = textsOf(draft)
     const earlier = this.#mayBeFiled.get(id)
     this.#mayBeFiled.delete(id)
-    const isSame = earlier !== undefined && isSameText(earlier.texts, texts)
+    const isSame = earlier !== undefined && earlier.isMany !== true && isSameText(earlier.texts, texts)
     const waits = earlier && this.#store.unsaved().find(({ key }) => key === earlier.key)
     if (earlier && !isSame) {
       waits?.drop()
@@ -421,24 +443,27 @@ export class NewIssues {
   }
 
   /** Files the chosen lines of a pasted list together (`Op::CreateMany`). "Create another" plays
-      no part here. */
+      no part here. If an earlier filing of the exact same draft has no known outcome yet, replay
+      its original request ID and call verbatim regardless of what a refreshed preview found. */
   readonly createMany = (issues: NewIssue[], under: (number | null)[], anyway: boolean) => {
     if (this.#sent.length > 0 || issues.length === 0) return
     const { open: id } = this.#now
     const draft = this.draft(id)
+    // Another window wrote an independent title into this draft: don't silently file over it.
+    if (draft.title.trim() !== '') return
     const texts = textsOf(draft)
-    // Pressing Add again right after a likely-duplicate refusal adds them anyway.
-    const confirmed = anyway || this.#no.get(id)?.likely !== undefined
-    this.#no.delete(id)
-    const op = { create_many: { issues, under, anyway: confirmed } } as const
     const earlier = this.#mayBeFiled.get(id)
     this.#mayBeFiled.delete(id)
-    const isSame = earlier !== undefined && earlier.isMany === true && same(earlier.op, op) && isSameText(earlier.texts, texts)
+    const isSame = earlier !== undefined && earlier.isMany === true && isSameText(earlier.texts, texts)
     const waits = earlier && this.#store.unsaved().find(({ key }) => key === earlier.key)
     if (earlier && !isSame) {
       waits?.drop()
       this.#notes.drop(id)
     }
+    // Pressing Add again right after a likely-duplicate refusal adds them anyway.
+    const confirmed = anyway || this.#no.get(id)?.likely !== undefined
+    this.#no.delete(id)
+    const op = { create_many: { issues, under, anyway: confirmed } } as const
     const sent: Sent = isSame ? earlier : { id, texts, another: false, isMany: true, request: crypto.randomUUID(), op }
     sent.isAgain = isSame
     this.#sent = [sent]
@@ -608,23 +633,28 @@ export class NewIssues {
     })
   }
 
-  /** What was filed is in the trash, and somebody pressed "Create issue" since. */
+  /** What was filed is in the trash, and somebody pressed Create / Add since. */
   #goesAnew(sent: Sent) {
-    const { id, op, texts, another } = sent
-    const next: Sent = { id, op, texts, another, request: crypto.randomUUID() }
+    const { id, op, texts, another, isMany } = sent
+    const next: Sent = { id, op, texts, another, ...(isMany === true && { isMany }), request: crypto.randomUUID() }
     this.#sent = this.#sent.map((one) => (one === sent ? next : one))
     this.#send(next, false)
   }
 
   /** It went there before anybody here knew that it is filed. So it stays there, and what was
       written stays too: those words are what somebody sees. */
-  #isInTrash(sent: Sent, issue: string) {
+  #isInTrash(sent: Sent, issue: string, count = 1) {
     const { id } = sent
     this.#sent = this.#sent.filter((other) => other !== sent)
     this.#notes.drop(id)
     this.#look()
     const isDraft = !isNothing(this.#textsOf(id))
-    this.#say({ text: `${issue} is in the trash.`, note: `It was put there before this window heard that it is filed.${isDraft ? ' What you wrote is still a draft.' : ''}`, stays: true })
+    const many = count > 1
+    this.#say({
+      text: `${issue} ${many ? 'are' : 'is'} in the trash.`,
+      note: `${many ? 'They were put there before this window heard that they were added.' : 'It was put there before this window heard that it is filed.'}${isDraft ? ' What you wrote is still a draft.' : ''}`,
+      stays: true,
+    })
   }
 
   /** It is filed, and there. */
@@ -657,10 +687,34 @@ export class NewIssues {
     }
   }
 
+  /** Which of `ids` are in the trash (or removed), batched within the core's `AT_ONCE` limit. */
+  async #goneOf(ids: readonly string[]): Promise<Set<string>> {
+    const gone = new Set<string>()
+    for (let i = 0; i < ids.length; i += ROWS_AT_ONCE) {
+      const reply = await this.#store.call({ window: { rows: { these: ids.slice(i, i + ROWS_AT_ONCE) } } })
+      for (const one of reply.gone) gone.add(one)
+    }
+    return gone
+  }
+
+  /** Finds the `issue.create` step event for a newly filed issue even when many labels, files or
+      owners added events after it in the same transaction. */
+  async #findCreatedStep(issue: string): Promise<number | undefined> {
+    let before: number | null = null
+    for (let page = 0; page < 10; page += 1) {
+      const lines: HistoryLine[] = await this.#store.call({ window: { history: { issue, before, limit: 100, by: 'owner' } } })
+      const created = lines.find(({ what }) => what === 'issue.create')
+      if (created) return created.step ?? created.event
+      if (lines.length < 100) return undefined
+      before = lines.at(-1)?.event ?? null
+      if (before === null) return undefined
+    }
+    return undefined
+  }
+
   /** The server answered `create_many` with the IDs that it made. */
   #isManyFiled(sent: Sent, ids: readonly string[] | undefined) {
-    const first = ids?.[0]
-    if (!ids || first === undefined || (sent.isAgain !== true && sent.mayBeOld !== true)) {
+    if (!ids || ids.length === 0 || (sent.isAgain !== true && sent.mayBeOld !== true)) {
       this.#endsMany(sent, ids ?? [])
       return
     }
@@ -668,13 +722,28 @@ export class NewIssues {
     this.#mayBeFiled.delete(sent.id)
     if (!this.#sent.includes(sent)) this.#sent = [sent, ...this.#sent]
     this.#look()
-    const known = this.#store.call({ window: { rows: { these: [first] } } }).then(
-      ({ gone }) => {
+    const known = this.#goneOf(ids).then(
+      (gone) => {
         sent.isLookedUp = false
-        if (!gone.includes(first)) this.#endsMany(sent, ids)
-        else if (sent.isAgain === true) this.#goesAnew(sent)
-        else {
-          this.#isInTrash(sent, first)
+        const trashed = ids.filter((one) => gone.has(one))
+        const surviving = ids.filter((one) => !gone.has(one))
+        if (trashed.length === 0) this.#endsMany(sent, ids)
+        else if (surviving.length === 0 && sent.isAgain === true) this.#goesAnew(sent)
+        else if (surviving.length === 0) {
+          this.#isInTrash(sent, few(trashed), trashed.length)
+          throw new Error('There is nothing to take back.')
+        } else {
+          // Partly surviving: never recreate the batch automatically, as that would duplicate what
+          // is still there.
+          this.#sent = this.#sent.filter((other) => other !== sent)
+          this.#notes.drop(sent.id)
+          this.#look()
+          const isDraft = !isNothing(this.#textsOf(sent.id))
+          this.#say({
+            text: 'Some of these issues are already there, and some are in the trash.',
+            note: `${few(surviving)} ${surviving.length === 1 ? 'is' : 'are'} still there; ${few(trashed)} ${trashed.length === 1 ? 'is' : 'are'} in the trash.${isDraft ? ' What you wrote is still a draft.' : ''}`,
+            stays: true,
+          })
           throw new Error('There is nothing to take back.')
         }
       },
@@ -701,7 +770,9 @@ export class NewIssues {
     this.#no.delete(id)
     this.#notes.drop(id)
     const { team, project } = draftIn(id, texts, this.#last())
-    const isAsSent = isSameText(this.#textsOf(id), texts)
+    const current = this.#textsOf(id)
+    // Never put away a draft that gained an independent title or any newer edit meanwhile.
+    const isAsSent = isSameText(current, texts) && current.title === ''
     if (isAsSent) for (const part of parts) this.#store.putAway(aboutNew(id), part, texts[part])
     if (!same(this.#store.pref(prefs.last), { team, project })) this.#store.setPref(prefs.last, { team, project })
     this.#set({ refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
@@ -716,10 +787,8 @@ export class NewIssues {
     if (first === undefined) return
     const text = `${countedIssues(ids.length)} added`
     const note = isAsSent ? undefined : 'What you wrote since then is still a draft.'
-    const found = this.#store.call({ window: { history: { issue: first, before: null, limit: 10, by: 'owner' } } }).then(
-      (lines) => {
-        const created = lines.find(({ what }) => what === 'issue.create')
-        const event = created?.step ?? created?.event
+    const found = this.#findCreatedStep(first).then(
+      (event) => {
         if (event !== undefined) this.#undoing.changed(text, [event], [...ids], note)
         else this.#tell(text, note)
       },

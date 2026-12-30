@@ -335,9 +335,12 @@ export function NewTeam({ close }: ScreenProps) {
     const note = like.took.length > 0
       ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} came along.`
       : undefined
-    const found = store.call({ window: { can_go_back: { limit: 10 } } }).then(
+    const expected = `${name} (${prefix})`
+    const found = store.call({ window: { can_go_back: { limit: 50 } } }).then(
       ({ lines }) => {
-        const added = lines.find(({ what }) => what === 'team.add')
+        // Match this team's own `team.add` event by its unique name + prefix so a concurrent team
+        // added in another window is never targeted by Undo.
+        const added = lines.find(({ what, after, can_undo, undone }) => what === 'team.add' && after === expected && can_undo && !undone)
         const event = added?.step ?? added?.event
         if (event !== undefined) undoing.changed(text, [event], [], note)
         else toast({ text, ...(note !== undefined && { note }) })

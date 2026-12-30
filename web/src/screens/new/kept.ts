@@ -27,7 +27,7 @@ const LINE = '- '
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list }: IssueDraft): string {
+function picksOf({ team, project, parent, status, priority, labels, owners, dueOn, files, list, listTicks }: IssueDraft): string {
   return [
     `team ${team}`,
     project !== null && `project ${String(project)}`,
@@ -36,6 +36,8 @@ function picksOf({ team, project, parent, status, priority, labels, owners, dueO
     priority !== 0 && `priority ${String(priority)}`,
     dueOn !== null && `due ${dueOn}`,
     list !== undefined && `list ${list}`,
+    ...(listTicks?.on.map((key) => `tick ${key}`) ?? []),
+    ...(listTicks?.off.map((key) => `untick ${key}`) ?? []),
     ...labels.map((label) => `label ${String(label)}`),
     ...owners.map((owner) => `owner ${owner}`),
     ...files.map(fileLine),
@@ -96,6 +98,9 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   })
   const priority = priorities.find((level) => String(level) === one('priority'))
   const list = one('list')
+  const tickOn = once(last.filter((pair) => pair.name === 'tick').map(({ value }) => value))
+  const tickOff = once(last.filter((pair) => pair.name === 'untick').map(({ value }) => value))
+  const listTicks = tickOn.length > 0 || tickOff.length > 0 ? { on: tickOn, off: tickOff } : undefined
   return {
     id,
     // Two windows, each with a title: the store puts them behind each other.
@@ -112,5 +117,6 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     owners: several('owner'),
     files,
     ...(list === 'title' || list === 'description' ? { list } : {}),
+    ...(listTicks !== undefined ? { listTicks } : {}),
   }
 }

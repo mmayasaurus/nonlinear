@@ -204,6 +204,8 @@ export const factKeys = [
 /** How long the issue spent in each status (`WindowOp::InStatuses`), fetched only when opened. */
 export interface StatusTimes {
   entries: readonly (readonly [number, number])[] | undefined
+  /** Clock timestamp (`clockNow()`) when `entries` was read, so the ongoing status ticks forward. */
+  fetchedAt?: number | undefined
   /** Statuses of every team, for an issue that was moved from another team earlier. */
   allStatuses?: readonly StatusView[] | undefined
   loading: boolean

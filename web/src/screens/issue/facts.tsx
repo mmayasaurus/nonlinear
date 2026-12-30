@@ -428,7 +428,11 @@ function StatusTime({ since, today, teamStatuses, currentStatusId, statusTimes }
                   <li key={row.id} className="issue-status-times-row">
                     <StatusMark kind={row.kind} silent />
                     <span className="issue-status-times-name"><Words>{row.name}</Words></span>
-                    <span className="issue-status-times-time">{formatStatusTime(row.ms)}</span>
+                    {row.isCurrent && statusTimes.fetchedAt !== undefined ? (
+                      <LiveStatusTime ms={row.ms} since={statusTimes.fetchedAt} />
+                    ) : (
+                      <span className="issue-status-times-time">{formatStatusTime(row.ms)}</span>
+                    )}
                     {row.isCurrent && <span className="issue-status-times-now">now</span>}
                   </li>
                 ))}
@@ -439,6 +443,12 @@ function StatusTime({ since, today, teamStatuses, currentStatusId, statusTimes }
       </AllOff>
     </span>
   )
+}
+
+/** Keeps the ongoing visit's duration moving with the page clock while the popup stays open. */
+function LiveStatusTime({ ms, since }: { ms: number; since: number }) {
+  const words = useClock((now) => formatStatusTime(ms + Math.max(0, now - since)))
+  return <span className="issue-status-times-time">{words}</span>
 }
 
 function Due({ issue: { due_on: on, finished_at: finished }, onChange }: { issue: IssueView; onChange: (day: string | null) => void }) {

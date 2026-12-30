@@ -34,7 +34,7 @@ import { Refused } from '../said/refused.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
-import { countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, toCreateMany, toggleTick } from './several.ts'
+import { countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
 import './new-issue.css'
 
 /** What `WindowOp::ReadList` gives back, together with titles of any likely duplicates. */
@@ -109,6 +109,9 @@ export interface NewIssueProps {
   /** Reads a pasted multi-line text for a list of issues (`WindowOp::ReadList`). Without it,
       pasting stays ordinary text. */
   onReadList?: ((team: string, text: string) => Promise<ReadListAnswer>) | undefined
+  /** Converts a freshly pasted draft into list mode against the live store, returning `false` if
+      the draft changed meanwhile. Without it, converts via `onChange`. */
+  onConvertToList?: ((id: string, from: 'title' | 'description', raw: string, expectedTitle: string, expectedDesc: string, team: string) => boolean) | undefined
   /** Adds the chosen lines of a pasted list together (`Op::CreateMany`). */
   onCreateMany?: ((draft: IssueDraft, list: { issues: WireNewIssue[]; under: (number | null)[]; anyway: boolean }) => void) | undefined
   /** Pre-loaded list view state, for the gallery. */
@@ -192,7 +195,7 @@ export function NewIssue(props: NewIssueProps) {
   // button that has the focus again. So the keys rest from the moment in which it is gone,
   // unless somebody closed it here.
   const closedHere = () => now.current.wasClosedHere || !now.current.hasSent
-  const isList = props.listState !== undefined || (props.draft.list !== undefined && props.draft.description !== '')
+  const isList = props.listState !== undefined || (props.draft.list !== undefined && props.draft.description !== '' && props.draft.title.trim() === '')
   return (
     <Dialog
       label={isList ? 'New issues' : 'New issue'}
@@ -214,14 +217,24 @@ interface LoadedList {
   text: string
   lines: readonly ListPreview[]
   titles: Readonly<Record<string, string>>
-  ticks: readonly boolean[]
   /** Announced once to VoiceOver when this list appears; never changed on tick toggles. */
   announced: string
 }
 
+interface PendingPaste {
+  id: string
+  team: string
+  from: 'title' | 'description'
+  raw: string
+  expectedTitle: string
+  expectedDesc: string
+  /** True once the native paste has populated the field, so clearing it afterwards cancels it. */
+  matched: boolean
+}
+
 function Writing({
-  draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, onReadList, onCreateMany, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere,
+  isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  another, onAnother, onCreate, onReadList, onConvertToList, onCreateMany, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -234,6 +247,7 @@ function Writing({
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
   const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
   const [readTry, setReadTry] = useState(0)
+  const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null)
   // Static gallery state overrides live list state while allowing ticks to toggle interactively.
   const [staticTicks, setStaticTicks] = useState<{ of: ListViewState | undefined; ticks: readonly boolean[] }>({
     of: listState,
@@ -242,10 +256,6 @@ function Writing({
   if (staticTicks.of !== listState) {
     setStaticTicks({ of: listState, ticks: listState?.ticks ?? (listState?.lines ? initialTicks(listState.lines) : []) })
   }
-  const latest = useRef(draft)
-  useLayoutEffect(() => {
-    latest.current = draft
-  })
   const isCreating = creating !== undefined
   // What is on its way to the server stays as it was sent. The fields keep the focus, and
   // say why they take nothing.
@@ -256,12 +266,16 @@ function Writing({
   const hasTitle = draft.title.trim() !== ''
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
   const toTitle = () => title.current
-  const isList = listState !== undefined || (draft.list !== undefined && draft.description !== '')
+  // If another window wrote a title into this draft, drop out of list mode so neither text is hidden.
+  const isList = listState !== undefined || (draft.list !== undefined && draft.description !== '' && !hasTitle)
   const listKey = `${draft.id}\0${draft.team}\0${draft.description}`
   const hasLoaded = loaded !== null && loaded.draftId === draft.id && loaded.team === draft.team && loaded.text === draft.description
   const lines: readonly ListPreview[] = listState ? (listState.lines ?? NO_LINES) : (hasLoaded ? loaded.lines : NO_LINES)
   const dupTitles: Readonly<Record<string, string>> = listState ? (listState.titles ?? NO_TITLES) : (hasLoaded ? loaded.titles : NO_TITLES)
-  const ticks: readonly boolean[] = listState ? staticTicks.ticks : (hasLoaded ? loaded.ticks : NO_TICKS)
+  const ticks = useMemo<readonly boolean[]>(
+    () => (listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS),
+    [listState, staticTicks.ticks, hasLoaded, loaded, draft.listTicks],
+  )
   const canReadList = onReadList !== undefined
   const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
   const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList)
@@ -269,46 +283,121 @@ function Writing({
     ? (lines.length > 0 ? `${String(lines.length)} lines in the list` : '')
     : (hasLoaded ? loaded.announced : '')
 
+  // Track whether a fresh native paste has landed in the draft and stayed untouched on the same
+  // draft and team while the dialog remains open. Any close, edit, clear or team switch invalidates
+  // the in-flight ReadList call.
+  const isPasteMatching =
+    isOpen &&
+    pendingPaste !== null &&
+    !isList &&
+    draft.list === undefined &&
+    draft.id === pendingPaste.id &&
+    draft.team === pendingPaste.team &&
+    draft.title === pendingPaste.expectedTitle &&
+    draft.description === pendingPaste.expectedDesc
+  if (isPasteMatching && !pendingPaste.matched) {
+    setPendingPaste({ ...pendingPaste, matched: true })
+  }
+  const isWaitingForPasteInput =
+    isOpen &&
+    pendingPaste !== null &&
+    !pendingPaste.matched &&
+    !isList &&
+    draft.list === undefined &&
+    draft.id === pendingPaste.id &&
+    draft.team === pendingPaste.team &&
+    draft.title === '' &&
+    draft.description === ''
+  if (pendingPaste !== null && !isPasteMatching && !isWaitingForPasteInput) {
+    setPendingPaste(null)
+  }
+  const readyPaste = isPasteMatching && pendingPaste.matched ? pendingPaste : null
+
   const askList = useEffectEvent((team: string, body: string) => onReadList?.(team, body))
+  const finishPaste = useEffectEvent((paste: PendingPaste, found: readonly ListPreview[], titles: Readonly<Record<string, string>>) => {
+    const converted = onConvertToList
+      ? onConvertToList(paste.id, paste.from, paste.raw, paste.expectedTitle, paste.expectedDesc, paste.team)
+      : (() => {
+          if (draft.id !== paste.id || draft.team !== paste.team || draft.list !== undefined) return false
+          if (draft.title !== paste.expectedTitle || draft.description !== paste.expectedDesc) return false
+          onChange({ ...draft, title: '', description: paste.raw, list: paste.from, listTicks: undefined }, draft)
+          return true
+        })()
+    setPendingPaste(null)
+    if (!converted) return
+    setReadError(null)
+    setLoaded({
+      draftId: paste.id,
+      team: paste.team,
+      text: paste.raw,
+      lines: found,
+      titles,
+      announced: `${String(found.length)} lines in the list`,
+    })
+  })
   const dropListMode = useEffectEvent((targetId: string) => {
-    const cur = latest.current
-    if (cur.id === targetId && cur.list !== undefined) {
+    if (draft.id === targetId && draft.list !== undefined) {
       onChange(
-        cur.list === 'title' ? { ...cur, title: oneLine(cur.description), description: '', list: undefined } : { ...cur, list: undefined },
-        cur,
+        draft.list === 'title'
+          ? { ...draft, title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined }
+          : { ...draft, list: undefined, listTicks: undefined },
+        draft,
       )
     }
   })
 
-  // Reopening a saved list draft (or switching team while in list mode) asks ReadList again.
+  // Ask ReadList once a native multi-line paste lands in an empty draft; cleanup invalidates the
+  // request immediately on close, edit, deletion, draft change or team change.
   useEffect(() => {
-    if (listState !== undefined || !isList || hasLoaded || !canReadList) return
+    if (!readyPaste || !canReadList) return
     let active = true
-    const { id: targetId, team, description } = latest.current
-    const answer = askList(team, description)
+    const answer = askList(readyPaste.team, readyPaste.raw)
+    if (!answer) return
+    answer.then(
+      ({ lines: found, titles = {} }) => {
+        if (!active) return
+        if (found.length < 2) {
+          setPendingPaste(null)
+          return
+        }
+        finishPaste(readyPaste, found, titles)
+      },
+      () => {
+        // Server didn't answer: ordinary paste already happened and stays untouched.
+        if (active) setPendingPaste(null)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [readyPaste, canReadList])
+
+  // Reopening a saved list draft (or switching team while in list mode) asks ReadList again.
+  const { id: openDraftId, team: openTeam, description: openDescription } = draft
+  useEffect(() => {
+    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList) return
+    let active = true
+    const answer = askList(openTeam, openDescription)
     if (!answer) return
     answer.then(
       ({ lines: found, titles = {} }) => {
         if (!active) return
         if (found.length < 2) {
           // No longer parses as a list: drop back to ordinary text without losing a letter.
-          dropListMode(targetId)
+          dropListMode(openDraftId)
           return
         }
         setReadError(null)
-        setLoaded((prev) => {
-          // Switching team keeps the owner's ticks if the parsed lines still match.
-          const keepTicks = prev !== null && prev.draftId === targetId && prev.text === description && prev.lines.length === found.length
-          return {
-            draftId: targetId,
-            team,
-            text: description,
-            lines: found,
-            titles,
-            ticks: keepTicks ? prev.ticks : initialTicks(found),
-            announced: keepTicks ? prev.announced : `${String(found.length)} lines in the list`,
-          }
-        })
+        setLoaded((prev) => ({
+          draftId: openDraftId,
+          team: openTeam,
+          text: openDescription,
+          lines: found,
+          titles,
+          announced: prev !== null && prev.draftId === openDraftId && prev.text === openDescription
+            ? prev.announced
+            : `${String(found.length)} lines in the list`,
+        }))
       },
       (why: unknown) => {
         if (!active) return
@@ -318,7 +407,7 @@ function Writing({
     return () => {
       active = false
     }
-  }, [listState, isList, hasLoaded, listKey, readTry, canReadList])
+  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList])
 
   // After the preview, or "Write one instead", focus goes back to the right field.
   const goesTo = useRef<'title' | 'description' | null>(null)
@@ -357,44 +446,23 @@ function Writing({
     }
   }, [isList, lines.length, draft.id, draft.description])
 
-  /** Pasting a multi-line text while both title and description are empty asks ReadList without
-      blocking the native paste, so one long text or a silent server behaves as today and loses no
-      letter. */
-  const onPasteInto = (from: 'title' | 'description') => (event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (onReadList === undefined || rests !== undefined || isList) return
+  /** Records a multi-line paste into an empty draft without blocking native paste, so one long
+      text or a silent server behaves as today and loses no letter. */
+  const startPaste = (from: 'title' | 'description', event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (!canReadList || rests !== undefined || isList) return
     if (draft.title !== '' || draft.description !== '') return
     const raw = event.clipboardData.getData('text/plain')
     if (!hasLineBreak(raw)) return
     const normalized = raw.replace(/\r\n?/g, '\n')
-    const expectedTitle = from === 'title' ? oneLine(normalized) : ''
-    const expectedDesc = from === 'description' ? normalized : ''
-    const startedId = draft.id
-    const startedTeam = draft.team
-    onReadList(startedTeam, raw).then(
-      ({ lines: found, titles = {} }) => {
-        if (found.length < 2) return
-        const cur = latest.current
-        if (cur.id !== startedId || cur.list !== undefined) return
-        // Only switch if the owner hasn't already edited away from what was pasted.
-        const untouchedNative = cur.title === expectedTitle && cur.description === expectedDesc
-        const untouchedSynthetic = cur.title === '' && cur.description === ''
-        if (!untouchedNative && !untouchedSynthetic) return
-        setReadError(null)
-        setLoaded({
-          draftId: cur.id,
-          team: cur.team,
-          text: raw,
-          lines: found,
-          titles,
-          ticks: initialTicks(found),
-          announced: `${String(found.length)} lines in the list`,
-        })
-        onChange({ ...cur, title: '', description: raw, list: from }, cur)
-      },
-      () => {
-        // Server didn't answer: ordinary paste already happened and stays untouched.
-      },
-    )
+    setPendingPaste({
+      id: draft.id,
+      team: draft.team,
+      from,
+      raw: normalized,
+      expectedTitle: from === 'title' ? oneLine(normalized) : '',
+      expectedDesc: from === 'description' ? normalized : '',
+      matched: false,
+    })
   }
 
   const updateTicks = (next: readonly boolean[]) => {
@@ -402,7 +470,7 @@ function Writing({
       setStaticTicks({ of: listState, ticks: next })
       return
     }
-    setLoaded((prev) => (prev ? { ...prev, ticks: next } : prev))
+    set({ listTicks: ticksToSaved(lines, next) })
   }
 
   const selectedKeys = useMemo(
@@ -442,8 +510,8 @@ function Writing({
     const target = draft.list === 'title' ? 'title' : 'description'
     goesTo.current = target
     setReadError(null)
-    if (target === 'title') set({ title: oneLine(draft.description), description: '', list: undefined })
-    else set({ list: undefined })
+    if (target === 'title') set({ title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined })
+    else set({ list: undefined, listTicks: undefined })
   }
 
   const createMany = () => {
@@ -623,6 +691,46 @@ function Writing({
             </div>
           )}
           <div className="new-issue-list-below">
+            {draft.doneMeans.length > 0 && (
+              <div className="new-issue-list-extra">
+                <DoneMeans
+                  rests={rests !== undefined}
+                  lines={draft.doneMeans}
+                  canClear
+                  onChange={(doneMeans) => {
+                    if (doneMeans.length === 0) listBox.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"], [role="row"]')?.focus()
+                    set({ doneMeans })
+                  }}
+                />
+                <p className="new-issue-list-shared">Added to every ticked issue.</p>
+              </div>
+            )}
+            {draft.files.length > 0 && (
+              <div className="new-issue-list-extra">
+                <ul ref={files} className="new-issue-files" aria-label="Files">
+                  {draft.files.map(({ sha, name }) => (
+                    <li key={`${sha} ${name}`} data-key={`${sha} ${name}`} tabIndex={-1} aria-label={name}>
+                      <Icon name="clip" size={16} />
+                      <span>
+                        <Words>{name}</Words>
+                      </span>
+                      <IconButton
+                        icon="close"
+                        label={`Take ${name} off`}
+                        size={26}
+                        iconSize={14}
+                        onPress={() => {
+                          if (draft.files.length === 1) listBox.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"], [role="row"]')?.focus()
+                          set({ files: draft.files.filter((one) => one.sha !== sha || one.name !== name) })
+                        }}
+                      />
+                    </li>
+                  ))}
+                </ul>
+                <p className="new-issue-list-shared">Attached to every ticked issue.</p>
+              </div>
+            )}
+            {coming}
             <Picks draft={draft} set={set} basics={basics} more={more} />
             {refused !== undefined && <Refused what="They weren’t added.">{refused}</Refused>}
             <div role="status">
@@ -674,7 +782,9 @@ function Writing({
             onChange={(now) => {
               set({ title: oneLine(now) })
             }}
-            onPaste={onPasteInto('title')}
+            onPaste={(event) => {
+              startPaste('title', event)
+            }}
             onKeyDown={(event) => {
               // Any other key goes on, such as Esc to the dialog. By itself it would end here.
               if (event.key !== 'Enter') {
@@ -706,7 +816,9 @@ function Writing({
               onChange={(description) => {
                 set({ description })
               }}
-              onPaste={onPasteInto('description')}
+              onPaste={(event) => {
+                startPaste('description', event)
+              }}
             />
           )}
         </div>
@@ -877,10 +989,12 @@ function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen,
 interface DoneMeansProps {
   rests: boolean
   lines: IssueDraft['doneMeans']
+  /** Lets Backspace clear the last empty line (used when Done means is shown under a pasted list). */
+  canClear?: boolean
   onChange: (lines: IssueDraft['doneMeans']) => void
 }
 
-function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
+function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps) {
   const list = useRef<HTMLUListElement>(null)
   /** The line to go to once it is there. */
   const next = useRef<string>(undefined)
@@ -909,7 +1023,7 @@ function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
     if (key !== 'Backspace') return false
     // Held down, it empties a line and stops there. It doesn't go on into the line above.
     if (repeat) return tookLine.current || lines[at]?.text === ''
-    if (lines[at]?.text !== '' || lines.length === 1) return false
+    if (lines[at]?.text !== '' || (!canClear && lines.length === 1)) return false
     tookLine.current = true
     next.current = lines[at === 0 ? 1 : at - 1]?.id
     onChange(lines.filter((_, i) => i !== at))

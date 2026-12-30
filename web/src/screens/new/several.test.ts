@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { ListPreview } from '../../wire/ListPreview.ts'
 import { emptyDraft } from './draft.ts'
-import { depthOf, initialTicks, toCreateMany, toggleTick } from './several.ts'
+import { depthOf, initialTicks, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
 
 const item = (title: string, more: Partial<ListPreview['line']> = {}, duplicates: string[] = []): ListPreview => ({
   line: { title, text: '', under: null, ticked: false, ...more },
@@ -77,4 +77,25 @@ test('toCreateMany sends only ticked lines, remaps under, and lets the core inhe
     description: 'Part notes', labels: ['By keyboard', 'Size › Small'], owners: ['agent-a'], due_on: '2026-12-31',
   })
   expect(issues[2]).toMatchObject({ team: null, project: null, priority: 0, parent: null, status: 12 })
+})
+
+test('saved ticks follow a line’s words when lines are added or edited, not its index', () => {
+  const before = [
+    item('First'),
+    item('Second'),
+    item('Already done', { ticked: true }),
+  ]
+  // Untick First, tick Already done.
+  const picked = [false, true, true]
+  const saved = ticksToSaved(before, picked)
+  expect(saved).toEqual({ on: ['1 Already done'], off: ['1 First'] })
+  expect(resolveTicks(before, saved)).toEqual(picked)
+
+  // Adding a new line at the top keeps First unticked and Already done ticked.
+  const withAdded = [item('Inserted above'), ...before]
+  expect(resolveTicks(withAdded, saved)).toEqual([true, false, true, true])
+
+  // Renaming First means the old untick no longer matches the edited line.
+  const renamed = [item('First, rewritten'), item('Second'), item('Already done', { ticked: true })]
+  expect(resolveTicks(renamed, saved)).toEqual([true, true, true])
 })

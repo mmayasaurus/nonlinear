@@ -6,6 +6,13 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { isLimited } from '../crew/agent-draft.ts'
 import { labelInFull, pickedLabels } from '../issues/edits.ts'
 
+/** Word-keyed overrides from the default ticks of a pasted list (`on`: ticked despite `[x]`,
+    `off`: unticked despite default). Kept in `picks` so ticks survive close, reload and edits. */
+export interface ListTicks {
+  readonly on: readonly string[]
+  readonly off: readonly string[]
+}
+
 /** What was written and not filed yet. The window keeps it as it is, spaces and all. */
 export interface IssueDraft {
   /** The end of its key in the preferences: `draft.<id>`. */
@@ -33,6 +40,8 @@ export interface IssueDraft {
   /** When set, `description` holds a pasted list of issues, and this names which field it was
       pasted into so "Write one instead" puts it back there. */
   list?: 'title' | 'description' | undefined
+  /** Saved tick choices for a pasted list, keyed by each line's words rather than its position. */
+  listTicks?: ListTicks | undefined
 }
 
 /** One line in the list of drafts. */

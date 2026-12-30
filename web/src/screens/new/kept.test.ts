@@ -72,3 +72,13 @@ test('the same contents under two names are two files, also after they were kept
   const both = `${textsOf({ ...full, files }).picks}\n\n${textsOf(full).picks}\nfile ${sha('a')} notes.txt`
   expect(draftIn('a', { ...textsOf(full), picks: both }, begins).files.map(({ name }) => name)).toEqual(['notes.txt', 'copy of notes.txt', 'two words.csv'])
 })
+
+test('saved list mode and word-keyed ticks round-trip through picks', () => {
+  const listDraft: IssueDraft = {
+    ...emptyDraft('l', begins),
+    description: '- Alpha\n- Beta',
+    list: 'title',
+    listTicks: { on: ['1 Done item'], off: ['1 Alpha'] },
+  }
+  expect(draftIn('l', textsOf(listDraft), begins)).toEqual(listDraft)
+})

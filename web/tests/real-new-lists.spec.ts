@@ -14,12 +14,17 @@ const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => ({
 })
 const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
 const currentRows = (nonlinear: Nonlinear, team = 'TST') => nonlinear.call({ window: { rows: { current: { team } } } })
-const paste = (page: Page, text: string) =>
-  page.evaluate((it) => {
+const paste = async (page: Page, text: string) => {
+  const allowed = await page.evaluate((it) => {
+    const el = document.activeElement
+    if (!el) return false
     const data = new DataTransfer()
     data.setData('text/plain', it)
-    document.activeElement?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, text)
+  // Native paste inserts the text into the focused field right after an unprevented paste event.
+  if (allowed) await page.keyboard.insertText(text)
+}
 
 test('pasting a list into New issue lets you toggle parents and parts, keep a draft, add with ⌘Enter and undo all at once by keyboard', async ({ nonlinear, openWindow }) => {
   const existing = await file(nonlinear.call, 'Wash the wool')
@@ -71,12 +76,18 @@ test('pasting a list into New issue lets you toggle parents and parts, keep a dr
   await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
   await expect(many.getByRole('button', { name: 'Add 3 issues' })).toBeVisible()
 
-  // Closing keeps the pasted list as a draft and reopens it as a list.
+  // Closing keeps the pasted list and its ticks as a draft and reopens them intact.
   await page.keyboard.press('Escape')
   await expect(many).toHaveCount(0)
   await page.keyboard.press('c')
   await expect(many.getByRole('heading', { name: 'New issues in' })).toBeVisible()
   await expect(rows).toHaveCount(5)
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(2)).toHaveAttribute('aria-selected', 'true')
+  await expect(rows.nth(3)).toHaveAttribute('aria-selected', 'false')
+  await expect(rows.nth(4)).toHaveAttribute('aria-selected', 'true')
+  await expect(many.getByRole('button', { name: 'Add 3 issues' })).toBeVisible()
 
   // "Write one instead" restores the pasted text into the ordinary dialog.
   await many.getByRole('button', { name: 'Write one instead' }).focus()

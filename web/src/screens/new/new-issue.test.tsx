@@ -57,3 +57,35 @@ test('New issue keeps the drafts button for the only draft and links to all draf
   expect(others).toContain('href="/drafts"')
   expect(others).toContain('All drafts (2)')
 })
+
+test('New issue keeps existing Done means and Files visible in list mode and shows an independently written title', () => {
+  const base = {
+    ...emptyDraft('list', { team: 'TST', project: null }),
+    description: '- First\n- Second',
+    list: 'description' as const,
+    doneMeans: [{ id: 'd1', text: 'Reviewed by team' }],
+    files: [{ sha: 'a'.repeat(64), name: 'notes.txt' }],
+  }
+  const listMarkup = renderToStaticMarkup(
+    <NewIssue
+      {...({
+        isOpen: true, draft: base, basics, onChange: vi.fn(), kept: { state: 'saved' }, drafts: [], alike: [], another: false,
+      } as unknown as NewIssueProps)}
+    />,
+  )
+  expect(listMarkup).toContain('New issues in')
+  expect(listMarkup).toContain('Reviewed by team')
+  expect(listMarkup).toContain('Added to every ticked issue.')
+  expect(listMarkup).toContain('notes.txt')
+  expect(listMarkup).toContain('Attached to every ticked issue.')
+
+  const withTitle = renderToStaticMarkup(
+    <NewIssue
+      {...({
+        isOpen: true, draft: { ...base, title: 'Written in another window' }, basics, onChange: vi.fn(), kept: { state: 'saved' }, drafts: [], alike: [], another: false,
+      } as unknown as NewIssueProps)}
+    />,
+  )
+  expect(withTitle).toContain('New issue in')
+  expect(withTitle).toContain('Written in another window')
+})

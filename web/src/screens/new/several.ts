@@ -1,7 +1,7 @@
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { ListPreview } from '../../wire/ListPreview.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
-import { toNewIssue, type IssueDraft } from './draft.ts'
+import { oneLine, toNewIssue, type IssueDraft, type ListTicks } from './draft.ts'
 
 // Several issues out of one pasted text. The core parses the lines (`WindowOp::ReadList`);
 // this tracks which ones are ticked and shapes them for `Op::CreateMany`.
@@ -66,6 +66,57 @@ export function toggleTick(
     parent = lines[parent]?.line.under ?? null
   }
   return out
+}
+
+/** Stable key for each line by its own words (plus occurrence count if two lines share the exact
+    same title), so saved ticks follow a line's words instead of its position. */
+export function lineKeys(lines: readonly ListPreview[]): string[] {
+  const seen = new Map<string, number>()
+  return lines.map(({ line }) => {
+    const words = oneLine(line.title.trim())
+    const count = (seen.get(words) ?? 0) + 1
+    seen.set(words, count)
+    return `${String(count)} ${words}`
+  })
+}
+
+/** Applies saved word-keyed tick overrides on top of `initialTicks`, keeping the parent-part
+    invariant (no ticked part under an unticked parent). */
+export function resolveTicks(lines: readonly ListPreview[], saved: ListTicks | undefined): boolean[] {
+  const defaults = initialTicks(lines)
+  if (!saved || (saved.on.length === 0 && saved.off.length === 0)) return defaults
+  const keys = lineKeys(lines)
+  const on = new Set(saved.on)
+  const off = new Set(saved.off)
+  const ticks = lines.map(({ line }, i) => {
+    const key = keys[i] ?? ''
+    if (off.has(key)) return false
+    if (on.has(key)) return true
+    return !line.ticked
+  })
+  // Never leave a ticked part under an unticked parent.
+  for (let i = 0; i < lines.length; i += 1) {
+    const under = lines[i]?.line.under ?? null
+    if (under !== null && ticks[under] !== true) ticks[i] = false
+  }
+  return ticks
+}
+
+/** Encodes the differences from `initialTicks` by each line's words so `picks` stays minimal. */
+export function ticksToSaved(lines: readonly ListPreview[], ticks: readonly boolean[]): ListTicks | undefined {
+  const keys = lineKeys(lines)
+  const defaults = initialTicks(lines)
+  const on: string[] = []
+  const off: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const key = keys[i]
+    if (key === undefined) continue
+    const want = ticks[i] ?? false
+    const base = defaults[i] ?? false
+    if (want && !base) on.push(key)
+    else if (!want && base) off.push(key)
+  }
+  return on.length === 0 && off.length === 0 ? undefined : { on, off }
 }
 
 /** Shapes the ticked lines for `Op::CreateMany`. Choices from `draft` apply to every line; for a

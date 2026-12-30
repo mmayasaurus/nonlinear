@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { Listed, row } from '../../store/listed.ts'
+import { Store } from '../../store/store.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { formatStatusTime, statusSpans, waitedInline } from './in-statuses.ts'
 
@@ -42,4 +44,36 @@ test('statusSpans falls back to another team’s status and formats durations pl
   expect(formatStatusTime(3 * 86_400_000)).toBe('3 days')
   expect(waitedInline(Date.parse('2026-12-26T12:00Z'), '2026-12-26')).toBe('today')
   expect(waitedInline(Date.parse('2026-12-23T12:00Z'), '2026-12-26')).toBe('3 days')
+})
+
+test('reopening status times asks the server again instead of keeping a stale cached duration', async () => {
+  const server = new Listed([row('TST-1')])
+  let elapsed = 100
+  server.answers['in_statuses'] = () => [[10, elapsed]]
+  const store = new Store(server, { first: 2, longest: 5, typing: 5 })
+  store.start()
+  try {
+    const wait = async (so: () => boolean) => {
+      const start = Date.now()
+      while (!so()) {
+        if (Date.now() - start > 3_000) throw new Error('timed out')
+        await new Promise((resolve) => setTimeout(resolve, 1))
+      }
+    }
+    await wait(() => store.standing().is === 'here')
+    const op = { window: { in_statuses: { id: 'TST-1' } } } as const
+    const stop1 = store.watch(op, { issues: ['TST-1'], parts: ['teams'] })
+    await wait(() => store.answered(op).answer !== undefined)
+    expect(store.answered(op).answer).toEqual([[10, 100]])
+    stop1()
+
+    // Time passes without an issue change; reopening re-asks and picks up the new total.
+    elapsed = 3_600_000
+    const stop2 = store.watch(op, { issues: ['TST-1'], parts: ['teams'] })
+    await store.askAgain(op)
+    expect(store.answered(op).answer).toEqual([[10, 3_600_000]])
+    stop2()
+  } finally {
+    store.close()
+  }
 })

@@ -366,6 +366,16 @@
     flex: none;
   }
 
+  .new-issue-list-extra {
+    margin-top: 10px;
+  }
+
+  .new-issue-list-shared {
+    margin-top: 3px;
+    color: var(--mut);
+    font-size: 13px;
+  }
+
   .new-issue-list-foot {
     gap: 8px;
     padding: 11px 16px 11px 20px;

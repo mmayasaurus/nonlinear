@@ -10,6 +10,7 @@ import type { IssueDraft } from './draft.ts'
 import { NewIssues } from './filing.ts'
 import { aboutNew, parts, type Texts } from './kept.ts'
 import { notesIn } from './notes.ts'
+import { resolveTicks, ticksToSaved, toCreateMany } from './several.ts'
 
 /** What is said at the edge of the window, by New issue and about files. */
 const says = vi.hoisted(() => vi.fn<(words: ToastWords) => () => void>(() => () => undefined))
@@ -1072,4 +1073,165 @@ test('a choice in a new issue that is saved already is a line of its own in what
   its.change({ ...its.draft(id), priority: 1 })
   await until('it to wait', () => store.unsaved().length === 1)
   expect(store.unsaved().filter(its.isBeside)).toEqual([])
+})
+
+const listItem = (title: string, ticked = false) => ({ line: { title, text: '', under: null, ticked }, duplicates: [] as string[] })
+
+test('reloading after a lost create_many answer replays the original request instead of creating every issue twice', async () => {
+  const server = one()
+  let next = 1
+  let filedCount = 0
+  server.answers['create_many'] = (op) => {
+    filedCount += 1
+    const body = (op as { create_many: { issues: unknown[] } }).create_many
+    return body.issues.map(() => {
+      next += 1
+      const id = `TST-${String(next)}`
+      server.change(id, {})
+      return id
+    })
+  }
+  server.answers['history'] = () => [{ event: 77, step: 77, what: 'issue.create', at: 1, by: 'owner', by_person: false, issue: 'TST-2', before: null, after: null, together: 1, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, imported: false }]
+  server.byHand.add('create_many')
+
+  const windowNotes = ofOneWindow()
+  const firstPage = page(server)
+  const first = await open(firstPage.carrier, {}, windowNotes)
+  const { open: id } = first.its.now()
+  const preview = [listItem('Alpha'), listItem('Beta')]
+  first.its.change({ ...first.its.draft(id), description: '- Alpha\n- Beta', list: 'title' })
+  await until('list draft saved', () => kept(server, id, 'description') === '- Alpha\n- Beta' && !first.store.hasUnsaved())
+
+  const { issues, under } = toCreateMany(preview, [true, true], first.its.draft(id), [])
+  first.its.createMany(issues, under, false)
+  const held = await waiting(server)
+  // Server files the two issues, then the page reloads before receiving the answer.
+  firstPage.goes()
+  held.answer()
+  await until('server filed both', () => server.rows.size === 3)
+
+  server.byHand.delete('create_many')
+  const second = await open(server, {}, windowNotes)
+  expect(second.its.now().open).toBe(id)
+  await until('unclear noted', () => id in second.its.now().unclear)
+  expect(second.its.now().unclear[id]).toMatch(/loaded anew/)
+  // Refreshed ReadList would now see TST-2 and TST-3 as duplicates and pass anyway: true.
+  second.its.createMany(issues, under, true)
+  await until('reconciled', () => second.tells.mock.calls.length === 1)
+  const manyCalls = server.sent.filter(({ op }) => typeof op === 'object' && 'create_many' in op)
+  expect(manyCalls).toHaveLength(2)
+  expect(manyCalls[1]?.request_id).toBe(manyCalls[0]?.request_id)
+  expect((manyCalls[1]?.op as { create_many: { anyway: boolean } }).create_many.anyway).toBe(false)
+  expect(filedCount).toBe(1)
+  expect(server.rows.size).toBe(3)
+  expect(second.tells).toHaveBeenCalledExactlyOnceWith('2 issues added', [77], ['TST-2', 'TST-3'], undefined)
+})
+
+test('a stale paste conversion never overwrites newer words, and a second window’s title survives list filing', async () => {
+  const server = one()
+  server.answers['create_many'] = () => {
+    server.change('TST-2', {})
+    server.change('TST-3', {})
+    return ['TST-2', 'TST-3']
+  }
+  server.answers['history'] = () => [{ event: 40, step: 40, what: 'issue.create', at: 1, by: 'owner', by_person: false, issue: 'TST-2', before: null, after: null, together: 1, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, imported: false }]
+
+  const [here, there] = [await open(server), await open(server)]
+  const { open: id } = here.its.now()
+  // User pasted into Title, then replaced it (or cleared it or switched teams) before ReadList arrived.
+  here.its.change({ ...here.its.draft(id), title: 'Replaced title' })
+  expect(here.its.convertToList(id, 'title', '- Alpha\n- Beta', '- Alpha - Beta', '', 'TST')).toBe(false)
+  expect(here.its.draft(id)).toMatchObject({ title: 'Replaced title', description: '' })
+  expect(here.its.draft(id).list).toBeUndefined()
+
+  here.its.change({ ...here.its.draft(id), title: '' })
+  expect(here.its.convertToList(id, 'title', '- Alpha\n- Beta', '- Alpha - Beta', '', 'TST')).toBe(false)
+  expect(here.its.draft(id).list).toBeUndefined()
+
+  here.its.change({ ...here.its.draft(id), title: '- Alpha - Beta', team: 'WEB' })
+  expect(here.its.convertToList(id, 'title', '- Alpha\n- Beta', '- Alpha - Beta', '', 'TST')).toBe(false)
+
+  // Valid conversion succeeds, then a second window writes a title while create_many is in flight.
+  expect(here.its.convertToList(id, 'title', '- Alpha\n- Beta', '- Alpha - Beta', '', 'WEB')).toBe(true)
+  await until('list draft synced', () => there.its.draft(id).list === 'title')
+
+  server.byHand.add('create_many')
+  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], here.its.draft(id), [])
+  here.its.createMany(issues, under, false)
+  const held = await waiting(server)
+
+  there.its.change({ ...there.its.draft(id), title: 'Independent title from window 2' })
+  await until('title arrived in window 1', () => here.its.draft(id).title === 'Independent title from window 2')
+  held.answer()
+  await until('filing done', () => here.tells.mock.calls.length === 1)
+  expect(here.tells).toHaveBeenCalledWith('2 issues added', [40], ['TST-2', 'TST-3'], 'What you wrote since then is still a draft.')
+  expect(here.its.draft(id).title).toBe('Independent title from window 2')
+})
+
+test('saved list ticks survive reopening in another window and follow a line’s words', async () => {
+  const server = one()
+  const first = await open(server)
+  const { open: id } = first.its.now()
+  const lines = [listItem('Alpha'), listItem('Beta'), listItem('Gamma', true)]
+  const saved = ticksToSaved(lines, [false, true, true])
+  first.its.change({ ...first.its.draft(id), description: '- Alpha\n- Beta\n- [x] Gamma', list: 'title', listTicks: saved })
+  await until('ticks synced', () => kept(server, id, 'picks')?.includes('untick 1 Alpha') === true && !first.store.hasUnsaved())
+
+  const second = await open(server)
+  expect(second.its.now().open).toBe(id)
+  expect(resolveTicks(lines, second.its.draft(id).listTicks)).toEqual([false, true, true])
+  // Adding a new line above or renaming a line moves ticks by words, not by position.
+  expect(resolveTicks([listItem('Added'), ...lines], second.its.draft(id).listTicks)).toEqual([true, false, true, true])
+  expect(resolveTicks([listItem('Alpha edited'), listItem('Beta'), listItem('Gamma', true)], second.its.draft(id).listTicks)).toEqual([true, true, true])
+})
+
+test('retrying a partly trashed batch never duplicates surviving issues, and many label events still find Undo', async () => {
+  const server = one()
+  let calls = 0
+  server.answers['create_many'] = () => {
+    calls += 1
+    server.change('TST-2', {})
+    server.change('TST-3', {})
+    return ['TST-2', 'TST-3']
+  }
+  const labels = Array.from({ length: 12 }, (_, i) => ({
+    event: 200 - i, step: 180, what: 'issue.label', at: 1, by: 'owner', by_person: false, issue: 'TST-2',
+    before: null, after: `L${String(i)}`, together: 1, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, imported: false,
+  }))
+  const created = {
+    event: 180, step: 180, what: 'issue.create', at: 1, by: 'owner', by_person: false, issue: 'TST-2',
+    before: null, after: 'Alpha', together: 1, can_undo: true, undone: false, undone_by: null, outside: false, why_not: null, imported: false,
+  }
+  server.answers['history'] = () => [...labels, created]
+
+  // 12 label events before issue.create still yield the Undo step.
+  const normal = await open(server)
+  const id0 = normal.its.now().open
+  normal.its.change({ ...normal.its.draft(id0), description: '- Alpha\n- Beta', list: 'title' })
+  const { issues, under } = toCreateMany([listItem('Alpha'), listItem('Beta')], [true, true], normal.its.draft(id0), [])
+  normal.its.createMany(issues, under, false)
+  await until('undo with 12 labels', () => normal.tells.mock.calls.length === 1)
+  expect(normal.tells).toHaveBeenCalledWith('2 issues added', [180], ['TST-2', 'TST-3'], undefined)
+
+  // Partly trashed batch after reload: TST-2 gone, TST-3 still alive -> refuses to recreate.
+  const notes = ofOneWindow()
+  const p = page(server)
+  const before = await open(p.carrier, {}, notes)
+  const id = before.its.now().open
+  before.its.change({ ...before.its.draft(id), description: '- Alpha\n- Beta', list: 'title' })
+  await until('draft kept', () => kept(server, id, 'description') === '- Alpha\n- Beta' && !before.store.hasUnsaved())
+  server.byHand.add('create_many')
+  before.its.createMany(issues, under, false)
+  const held = await waiting(server)
+  held.answer()
+  p.goes()
+  await until('filed once', () => calls === 2)
+
+  server.byHand.delete('create_many')
+  // First issue trashed, second still present: must not execute create_many a third time.
+  server.answers['rows'] = () => ({ rows: [row('TST-3')], gone: ['TST-2'], at: 1 })
+  const after = await open(server, {}, notes)
+  after.its.createMany(issues, under, true)
+  await until('partly trashed notice', () => says.mock.calls.some(([w]) => w.text.includes('some are in the trash')))
+  expect(calls).toBe(2) // 1 normal + 1 first try; replay hit the server's request_id cache and never recreated.
 })
