@@ -98,7 +98,7 @@ test('the guide goes above a dialog without taking its focus or dismissing it', 
   const end = await dialog.evaluate((el) => el.getBoundingClientRect().right)
   // 16 px, and the line around the dialog.
   expect(await start(guide) - end).toBe(17)
-  await expect(guide).toContainText('no article')
+  await expect(guide).toContainText('New issue')
   await search(page).fill('recover')
   await guide.getByRole('button', { name: /Bring something back/ }).click()
   await page.keyboard.press('Escape')
