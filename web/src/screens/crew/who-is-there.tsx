@@ -219,7 +219,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
         </span>
       )}
       <span className="there-does">
-        <span className="there-more unseen">
+        <span className="there-more">
           <AgentMenu
             name={crew.name}
             off={off}

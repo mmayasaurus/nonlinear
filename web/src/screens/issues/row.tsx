@@ -38,7 +38,9 @@ export interface RowsLook {
   /** Why an issue has a flag, in the words of who put it there. Without it, or for `null`,
       the row says what it knows. */
   why?: ((row: IssueRow, flag: FlagKind) => ReactNode) | undefined
-  onEdit: (edits: Edit[]) => void
+  /** `then`: to call once the server has them, and not before. What was typed is a draft until
+      then. */
+  onEdit: (edits: Edit[], then?: () => void) => void
   /** Why nothing can be changed now. */
   off?: string | undefined
   /** Where the focus goes after something that hung on a row, if the row is gone: from

@@ -8,8 +8,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, EmptyTrash, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf,
-    WindowOp, is_readable_line,
+    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Report, SettingsOf, WindowOp,
+    is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -922,14 +922,8 @@ impl Asked<'_> {
                 {
                     return Err(why.into());
                 }
-                let mut emptied = store.empty_trash_as_shown(ctx, &asked)?;
-                let (EmptyTrash::These(these) | EmptyTrash::Confirmed { these, .. }) = &asked;
-                if these
-                    .iter()
-                    .any(|one| one.kind == nonlinear_wire::TrashKind::Chat)
-                {
-                    emptied.finished &= self.app.talks.clear_folders(self.app, these);
-                }
+                let mut emptied = store
+                    .empty_trash_with(ctx, &asked, || self.app.talks.clear_folders(self.app))?;
                 // It is done, whatever comes of these. What stays goes when the server stops.
                 match self.app.copies.take_away_removed(store, &copies) {
                     Ok(changed) => emptied.changed_copies = changed,

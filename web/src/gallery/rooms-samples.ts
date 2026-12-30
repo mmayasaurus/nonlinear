@@ -146,6 +146,28 @@ export const alike: readonly AgentNow[] = [
   { ...crew.c, id: 23, name: 'Agent', stuck: null }, { ...crew.d, id: 24, name: 'Agent two', waiting_on_you: false },
 ]
 
+/** Agents whose names match the special mention labels, for `&twin=1`. */
+export const twins: readonly AgentNow[] = [
+  { ...crew.a, id: 25, name: 'Everybody here' }, { ...crew.b, id: 26, name: 'Whoever has TST-21' }, crew.c,
+]
+
+/** One message followed by so many answered questions, for `&questions=400`. */
+export function manyQuestions(count: number): Line[] {
+  return [
+    { said: said(100_000, 'agent-a', count + 1, 'Message 1.') },
+    ...Array.from({ length: count }, (_, i): Line => ({
+      asks: {
+        ...ask,
+        id: 1_000 + i,
+        question: `Question ${String(i + 1)}?`,
+        asked_at: now - (count - i) * 1_000,
+        answer: 'All 60',
+        answered_at: now - (count - i) * 1_000 + 500,
+      },
+    })),
+  ]
+}
+
 /** Messages from outside by people who call themselves as somebody here is called, for
     `&strangers=1`, and a talk that one of them began. */
 export const strangers = lines(

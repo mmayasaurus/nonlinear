@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { MayBeOff } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -31,17 +31,29 @@ interface InPlaceProps {
   off: string | undefined
   /** `from`: what stood there when the writing began. `then` once the server has it. */
   onSave: (from: string, to: string, then: () => void) => void
+  /** Called when the field opens or closes for editing (while open, the inline refusal is hidden). */
+  onWriting?: (isWriting: boolean) => void
   /** How the text looks. */
   children: (text: string) => ReactNode
 }
 
 /** A text of a template, which is changed where it stands. It is saved when its field is left. Until
     the server has it, it is a draft. */
-export function InPlace({ label, text, writing, onDrop, isLine = false, none, hint, problem, isSending, off, onSave, children }: InPlaceProps) {
+export function InPlace({ label, text, writing, onDrop, isLine = false, none, hint, problem, isSending, off, onSave, onWriting, children }: InPlaceProps) {
   const [isWriting, setWriting] = useState(false)
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const goesBack = useRef(false)
+  const tellWriting = useRef(onWriting)
+  useLayoutEffect(() => {
+    tellWriting.current = onWriting
+  })
+  useLayoutEffect(() => {
+    tellWriting.current?.(isWriting)
+    return () => {
+      tellWriting.current?.(false)
+    }
+  }, [isWriting])
   const { draft, shown, write, save } = useWritten({ name: label, text, writing, isSending, off, inTurn: true, onSave, ...(isLine && { clean: (now: string) => now.trim() }) })
   useEffect(() => {
     if (isWriting) {

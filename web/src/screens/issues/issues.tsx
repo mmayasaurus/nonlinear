@@ -6,6 +6,7 @@ import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { AnotherWay, ShownIssues } from './another.ts'
 import { arrange, withHidden, type Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, type OpenColumns } from './board.tsx'
 import { ChangeMenu } from './change-menu.tsx'
@@ -49,6 +50,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words'> {
   beside?: ReactNode
   /** Instead of the list or the board, if the place has no issue at all: an `Empty`. */
   empty: ReactNode
+  /** Another way to look at them, instead of the list and the board. */
+  another?: AnotherWay | undefined
   /** Opens the big search, with what was typed in the one inside this view. */
   onSearchEverything: (typed: string) => void
 }
@@ -61,7 +64,7 @@ const OWN = 1_000
 /** The issues of a project, of a team or of everything: the bar with the ways to look at
     them, what is filtered, the list or the board, and the bar for several at once. */
 export function Issues(props: IssuesProps) {
-  const { label, rows: all, view, usual, kept, known, today, showsProject, off, beside, empty } = props
+  const { label, rows: all, view, usual, kept, known, today, showsProject, off, beside, empty, another } = props
   const { onMove, onCopy, snoozing } = props
   // What is put away is out of sight, unless the view asks for it.
   const rows = useMemo(() => {
@@ -93,13 +96,14 @@ export function Issues(props: IssuesProps) {
   const [typed, setTyped] = useState<string | null>(null)
   const word = (typed ?? '').trim()
   const opener = useRef<HTMLButtonElement>(null)
-  const isBoard = view.layout === 'board'
+  const isBoard = view.layout === 'board' && !another
 
   const hits = useMemo(() => search(rows, word), [rows, word])
-  const groups = useMemo(
-    () => arrange(hits, view, today, withHidden(known, (column) => columns[column] === true)),
-    [hits, view, today, known, columns],
-  )
+  const arrangeAnew = another?.arrange
+  const groups = useMemo(() => {
+    if (arrangeAnew) return arrangeAnew(arrange(hits, { ...view, layout: 'list' }, today, known), { rows, view, today, known })
+    return arrange(hits, view, today, withHidden(known, (column) => columns[column] === true))
+  }, [hits, rows, view, today, known, columns, arrangeAnew])
   const count = (all: readonly Group[]) => all.reduce((sum, group) => sum + group.rows.length, 0)
   /** What the view has without the search, and what the place has without the filter too. */
   const [inView, inPlace] = useMemo(() => {
@@ -122,10 +126,11 @@ export function Issues(props: IssuesProps) {
 
   // What is folded or filtered away isn't there for anything here: it can't be chosen, and
   // nothing changes it. What is only scrolled away is.
-  const seen = useMemo(
-    () => (isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups),
-    [groups, isBoard, columns, isNarrow],
-  )
+  const isGroupOpen = another?.isOpen
+  const seen = useMemo(() => {
+    if (isGroupOpen) return groups.filter(isGroupOpen)
+    return isBoard ? groups.filter((group) => isColumnOpen(group, columns, isNarrow)) : groups
+  }, [groups, isBoard, columns, isNarrow, isGroupOpen])
   const shown = useMemo(() => seen.flatMap((group) => group.rows), [seen])
   const lines = useMemo(
     () =>
@@ -160,7 +165,7 @@ export function Issues(props: IssuesProps) {
     const lately = its?.edits.filter(({ at }) => isLately(at)).map(({ edit }) => edit) ?? []
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
-  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn })
+  const { line, returnTo, focusBack, focusOn, stayInSight } = useLines({ around: place, shown: lines, isOwn, takes: another?.takes })
   useEffect(() => {
     const { sent, trashed } = mine.current
     for (const [id, { edits }] of sent) {
@@ -170,7 +175,7 @@ export function Issues(props: IssuesProps) {
     }
     for (const id of trashed.keys()) if (!rows.some((row) => row.id === id)) trashed.delete(id)
   }, [rows])
-  const send = (edits: Edit[]) => {
+  const send = (edits: Edit[], then?: () => void) => {
     const { sent } = mine.current
     for (const edit of edits) {
       const id = 'issue' in edit.what ? edit.what.issue : undefined
@@ -182,7 +187,7 @@ export function Issues(props: IssuesProps) {
       its.edits.push({ edit, at: Date.now() })
       sent.set(id, its)
     }
-    props.onEdit(edits)
+    props.onEdit(edits, then)
   }
   // What is chosen is let go when it can't be seen any more, and the keys rest if those were
   // the last ones and nobody here took them away.
@@ -268,7 +273,7 @@ export function Issues(props: IssuesProps) {
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues">
         <div className="issues-bar">
-          <Segments
+          {another?.switcher ?? <Segments
             label="How to look at the issues"
             size="medium"
             value={view.layout}
@@ -276,7 +281,7 @@ export function Issues(props: IssuesProps) {
               onView({ ...view, layout })
             }}
             choices={[{ id: 'board', name: 'Board', icon: 'board' }, { id: 'list', name: 'List', icon: 'list' }]}
-          />
+          />}
           <span className="issues-bar-end">
             <ViewSearch
               typed={typed}
@@ -296,7 +301,7 @@ export function Issues(props: IssuesProps) {
               }}
             />
             <FilterMenu {...filtering} />
-            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} />
+            <DisplayMenu {...{ view, onView, usual, kept, known, showsProject }} columns={another?.columns(isNarrow)} />
           </span>
         </div>
         <FilterBar {...filtering} found={inView} of={inPlace} />
@@ -313,6 +318,8 @@ export function Issues(props: IssuesProps) {
           <div className="issues-place" ref={place}>
             {instead ? (
               <div className="issues-empty">{instead}</div>
+            ) : another ? (
+              <Another show={another.show} its={{ ...showing, label, isNarrow }} />
             ) : isBoard ? (
               <IssueBoard {...showing} isNarrow={isNarrow} open={columns} onOpenColumns={onOpenColumns} {...{ focusOn, hidden }} />
             ) : (
@@ -368,6 +375,11 @@ export function Issues(props: IssuesProps) {
       </div>
     </ClaimQuestion>
   )
+}
+
+/** A component of its own, so that whatever it shows is drawn as one. */
+function Another({ show, its }: { show: AnotherWay['show']; its: ShownIssues }) {
+  return show(its)
 }
 
 function useNarrow(box: RefObject<HTMLElement | null>): boolean {

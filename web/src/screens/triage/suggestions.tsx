@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { Icon } from '../../icons/icon.tsx'
-import { LabelDot, PriorityMark, priorityName, ProjectMark } from '../../icons/marks.tsx'
+import { LabelDot, labelName, PriorityMark, priorityName, ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -25,7 +25,7 @@ function valueOf({ field, to }: Pick<Suggestion, 'field' | 'to'>, known: ShownPr
   switch (field) {
     case 'labels': {
       const label = known.labels.find(({ id }) => id === to)
-      return label && { mark: <LabelDot color={label.color} />, name: label.name }
+      return label && { mark: <LabelDot color={label.color} />, name: labelName(label) }
     }
     case 'project': {
       const project = known.projects.find(({ id }) => id === to)

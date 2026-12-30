@@ -673,6 +673,21 @@ fn a_newer_version_saved_it() {
     holds(&problem);
 }
 
+/// Its number is right, and it isn't built as this version builds it. The release build opens the
+/// everyday folder, so nothing is ever saved in one from an early build.
+#[test]
+fn a_database_of_another_shape_is_left_alone() {
+    let (_dir, folder) = stopped();
+    let mut other = sqlite(&folder);
+    let other = other.arg("ALTER TABLE issues ADD COLUMN more TEXT");
+    assert!(other.output().unwrap().status.success());
+    let (error, problem) = refused(&folder);
+    assert!(is(&error, &CantUse::OtherShape), "{error:?}");
+    says(&problem, &["isn’t built the way", "has changed nothing"]);
+    assert!(problem.offers(WayOut::TryAgain));
+    holds(&problem);
+}
+
 /// It is a database, in order, and nothing of the owner's was ever in it. As when some program made
 /// one in the place of theirs. A new Nonlinear would begin inside of that one, and beside the old
 /// backups. So nobody can begin anew before it is moved out.

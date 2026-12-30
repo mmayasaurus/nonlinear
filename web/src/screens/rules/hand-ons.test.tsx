@@ -13,6 +13,7 @@ const layoutCleanups: (() => void)[] = []
 vi.mock('react', async (original) => ({
   ...await original<typeof import('react')>(),
   useLayoutEffect: (start: EffectCallback) => { layoutEffects.push(start) },
+  useEffectEvent: (act: unknown) => act,
 }))
 
 vi.mock('../panes/sending.tsx', () => ({
@@ -67,6 +68,8 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
   toasts.length = 0
   layoutEffects.length = 0
   layoutCleanups.length = 0
+  vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('cancelAnimationFrame', () => undefined)
 
   let drafts: Record<string, Draft> = { 'hand on': { from: '3', text: '10' } }
   let kept: Kept | undefined
@@ -158,6 +161,11 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
     return null
   }
 
-  renderToStaticMarkup(<Harness />)
+  try {
+    renderToStaticMarkup(<Harness />)
+  } finally {
+    for (const stop of layoutCleanups.splice(0)) stop()
+    vi.unstubAllGlobals()
+  }
   expect(finished).toBe(true)
 })

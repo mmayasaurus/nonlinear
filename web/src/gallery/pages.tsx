@@ -22,6 +22,7 @@ import { OneScreen, screens, WaitingList } from './screens-waiting.tsx'
 import { SettingsSideGallery } from './settings-side.tsx'
 import { RoomsGallery } from './rooms.tsx'
 import { Shared } from './shared.tsx'
+import { TablePage } from './table.tsx'
 import { teamSteps } from './team-steps.tsx'
 import { triageScreens } from './triage.tsx'
 import { Screens as UsageAndFiles } from './usage.tsx'
@@ -33,6 +34,7 @@ import { Yours } from './yours.tsx'
     one list of them. Whoever adds a page adds its name here. */
 export const pages: Readonly<Record<string, { about: string; show: () => ReactNode }>> = {
   issues: { about: 'All issues: the list and the board', show: () => <Issues /> },
+  table: { about: 'All issues: the table, with fields of the owner’s own', show: () => <TablePage /> },
   calendar: { about: 'The issues on the days that they are due', show: () => <PlanCalendar /> },
   timeline: { about: 'Projects and issues as bars from their beginning to their end', show: () => <PlanTimeline /> },
   map: { about: 'What waits for what, as boxes with lines between them', show: () => <MapPage /> },

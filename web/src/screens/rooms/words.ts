@@ -23,6 +23,20 @@ export function saidKey(id: SaidId): string {
   return 'comment' in id ? `c${String(id.comment)}` : `m${String(id.message)}`
 }
 
+/** What identifies any line of a room: a message, a question, or a handoff. */
+export function lineKey(line: Line): string {
+  if ('said' in line) return saidKey(line.said.id)
+  if ('asks' in line) return `ask ${String(line.asks.id)}`
+  return `handoff ${String(line.handoff.at)} ${line.handoff.by}`
+}
+
+/** When a line happened, in UTC milliseconds. */
+export function lineAt(line: Line): Ms {
+  if ('said' in line) return line.said.at
+  if ('asks' in line) return line.asks.asked_at
+  return line.handoff.at
+}
+
 /** Whether the owner wrote it. Somebody outside can call themselves whatever they like, so that is
     asked first, here and in `writerOf`. */
 export const isOwn = ({ by, outside }: Pick<SaidView, 'by' | 'outside'>): boolean => !outside && by === 'owner'
@@ -65,8 +79,8 @@ export function talksOf(lines: readonly Line[]): Entry[] {
   const entries: Entry[] = []
   const talks = new Map<SaidView, SaidView[]>()
   for (const line of lines) {
-    if ('asks' in line) entries.push({ is: 'asks', key: `ask ${String(line.asks.id)}`, at: line.asks.asked_at, ask: line.asks })
-    else if ('handoff' in line) entries.push({ is: 'handoff', key: `handoff ${String(line.handoff.at)} ${line.handoff.by}`, at: line.handoff.at, handoff: line.handoff })
+    if ('asks' in line) entries.push({ is: 'asks', key: lineKey(line), at: lineAt(line), ask: line.asks })
+    else if ('handoff' in line) entries.push({ is: 'handoff', key: lineKey(line), at: lineAt(line), handoff: line.handoff })
     else {
       const first = beginOf(line.said)
       const answers = talks.get(first)
@@ -170,24 +184,28 @@ export interface Hearing {
   both: readonly AgentNow[]
   /** Two agents went back and forth here, and aren't told any more. */
   circle: boolean
+  /** The text is too long to read in time, so nobody is told by a name in it. */
+  tooLong?: boolean
 }
 
 /** Below the field: who hears this, and when. It says the truth about what would be sent now. */
-export function hearingSaid({ room, named, everybody, holder, asHolder, both, circle }: Hearing, now: Ms): string {
-  if (circle && named.length === 0 && !everybody && !asHolder) return 'A word from you, and they hear of each other again.'
+export function hearingSaid({ room, named, everybody, holder, asHolder, both, circle, tooLong = false }: Hearing, now: Ms): string {
   if (typeof room === 'object' && 'pair' in room) {
     if (both.length === 2 && both.every((one) => whyOf(one) === 'working')) return 'Both hear it at their next step.'
     return hearSentences(both, now, 'it')
   }
+  const whyLong = tooLong ? 'This text is too long to read in time, so nobody is told by a name. ' : ''
+  if (circle && named.length === 0 && !everybody && !asHolder) return `${whyLong}A word from you, and they hear of each other again.`
   if (everybody) return 'Everybody who is on shift hears this at their next step.'
   // What is said on an issue goes to whoever has it, also if nobody is named.
   const isTold = typeof room === 'object' && 'issue' in room && named.length === 0 && holder !== undefined
   const tells = [...named, ...(holder && (asHolder || isTold) && !named.some(({ id }) => id === holder.id) ? [holder] : [])]
   if (tells.length === 0) {
+    if (tooLong) return `${whyLong}${everybodyIn(room)} reads it the next time they look.`
     const nobody = asHolder ? 'Nobody has it now. Whoever takes it hears this first. ' : ''
     return `${nobody}${everybodyIn(room)} reads it the next time they look.${asHolder ? '' : ' To reach one at its next step, write @ and the name.'}`
   }
-  return `${hearSentences(tells, now, 'this')} Everybody else reads it the next time they look.`
+  return `${whyLong}${hearSentences(tells, now, 'this')} Everybody else reads it the next time they look.`
 }
 
 /** One sentence for all who hear it at the same moment. */

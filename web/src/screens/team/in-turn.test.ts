@@ -75,3 +75,27 @@ test('moving a line to its new key keeps queued calls ahead of new arrivals, and
   asked[4]?.yes({ id: 7, text: 'D' })
   await four
 })
+
+test('when a queued call fails, later calls still receive the last successful result', async () => {
+  const { asked, run } = slow<{ id: number; text: string }>()
+  const rename = ({ id }: { id: number }) => `team-2 ${String(id)}`
+  const one = run('team-2 new', 'A', rename)
+  const two = run('team-2 new', 'B', rename).catch(() => 'no-2')
+  const three = run('team-2 new', 'C', rename).catch(() => 'no-3')
+  const four = run('team-2 new', 'D', rename)
+  await turn()
+  asked[0]?.yes({ id: 7, text: 'A' })
+  await expect(one).resolves.toEqual({ id: 7, text: 'A' })
+  await turn()
+  expect(asked[1]?.before).toEqual({ id: 7, text: 'A' })
+  asked[1]?.no()
+  await expect(two).resolves.toBe('no-2')
+  await turn()
+  expect(asked[2]?.before).toEqual({ id: 7, text: 'A' })
+  asked[2]?.no()
+  await expect(three).resolves.toBe('no-3')
+  await turn()
+  expect(asked[3]?.before).toEqual({ id: 7, text: 'A' })
+  asked[3]?.yes({ id: 7, text: 'D' })
+  await expect(four).resolves.toEqual({ id: 7, text: 'D' })
+})

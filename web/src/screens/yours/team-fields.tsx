@@ -1,12 +1,12 @@
 import { useRef, useState, type RefObject } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
-import { DropIndicator, useDragAndDrop, type DragAndDrop } from 'react-aria-components/useDragAndDrop'
+import { DropIndicator } from 'react-aria-components/useDragAndDrop'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Grip } from '../../icons/marks.tsx'
-import { endsLostDrag } from '../../parts/after-drag.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { useDragList } from '../../parts/drag.ts'
 import { Leads } from '../../parts/link.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
@@ -90,7 +90,7 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
   const list = useRef<HTMLDivElement>(null)
   /** The focus goes back to the line itself, and never to a button in it. */
   const lineOf = (id: number) => list.current?.querySelector<HTMLElement>(`[data-key="${String(id)}"]`)
-  const { dragAndDropHooks }: DragAndDrop = useDragAndDrop({
+  const { dragAndDropHooks } = useDragList({
     // Not by leaving `getItems` out: a list that can be dragged at one moment and not at the next one breaks the page.
     isDisabled: off !== undefined,
     getItems: (keys) => [...keys].map((key) => ({ 'text/plain': fields.find(({ id }) => id === key)?.name ?? '' })),
@@ -107,7 +107,6 @@ function Lines({ fields: given, used, issuesOf, onName, onAgents, onMove, onTras
       focusAfterMove(() => lineOf(id))
       setSays(`${fields.find((one) => one.id === id)?.name ?? ''} is number ${String(now.findIndex((one) => one.id === id) + 1)} of ${String(now.length)} now`)
     },
-    onDragEnd: () => { endsLostDrag(dragAndDropHooks) },
     renderDropIndicator: (target) => <DropIndicator target={target} className="field-between" />,
   })
   return (

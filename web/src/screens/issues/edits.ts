@@ -54,9 +54,7 @@ function replacedBy(label: number, labels: readonly LabelView[]) {
 
 /** A label as an issue names it: with its group, if it is in one. Two groups can have a label of
     the same name. */
-export function labelInFull({ group, name }: Pick<LabelView, 'group' | 'name'>): string {
-  return group === null ? name : `${group} › ${name}`
-}
+export { labelName as labelInFull } from '../../icons/marks.tsx'
 
 /** A picker gives menu order, so put the new choices on last. A draft already has them
     in the order they were picked. In either case the last one of a pick-one group stays. */
@@ -88,24 +86,74 @@ export function toFlagged(rows: readonly IssueRow[], isOn: boolean): Edit[] {
 }
 
 type Diff = { add: (string | number)[]; remove: (string | number)[] }
+const isDiff = (value: JsonValue | Diff): value is Diff =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) && 'add' in value && 'remove' in value
+const ownFields = (row: IssueRow) => (row as { fields?: Record<string, JsonValue> }).fields ?? {}
+const emptyAsNull = (value: JsonValue) => (Array.isArray(value) && value.length === 0 ? null : value)
+
+/** Combines every `own` edit in order, per field ID. A later plain value wins; a multi-choice
+    field tracks what was added and taken out. */
+function ownSent(changes: readonly Edit['changes'][number][]): Map<string, JsonValue | Diff> {
+  const sent = new Map<string, JsonValue | Diff>()
+  for (const { field, to } of changes) {
+    if ((field as string) !== 'own') continue
+    for (const [id, value] of Object.entries(to as Record<string, JsonValue>)) {
+      const prev = sent.get(id)
+      if (isDiff(value) && prev !== undefined && isDiff(prev)) {
+        const add = new Set(prev.add)
+        const remove = new Set(prev.remove)
+        for (const one of value.remove) {
+          remove.add(one)
+          add.delete(one)
+        }
+        for (const one of value.add) {
+          add.add(one)
+          remove.delete(one)
+        }
+        sent.set(id, { add: [...add], remove: [...remove] })
+      } else {
+        sent.set(id, value)
+      }
+    }
+  }
+  return sent
+}
 
 /** Whether an issue is by now as it was sent. */
 export function isAsSent(row: IssueRow, { changes }: Edit): boolean {
   return changes.every(({ field, to }) => {
     if (field === 'flagged') return row.flags.includes('flagged') === to
+    if ((field as string) === 'own') return isOwnAsSent(row, to)
     if (field !== 'owners' && field !== 'labels') return (row as unknown as Record<string, JsonValue>)[field] === to
     const [has, { add, remove }] = [row[field] as readonly JsonValue[], to as Diff]
     return add.every((one) => has.includes(one)) && !remove.some((one) => has.includes(one))
   })
 }
 
+/** Of the owner's own fields an edit names only those that it changes: `{"7": 12, "9": null}`. */
+function isOwnEntriesAsSent(row: IssueRow, entries: Iterable<readonly [string, JsonValue | Diff]>): boolean {
+  const has = ownFields(row)
+  return [...entries].every(([id, value]) => {
+    const now = has[id] ?? null
+    if (!isDiff(value)) return now === value
+    const its = Array.isArray(now) ? now : []
+    return value.add.every((one) => its.includes(one)) && !value.remove.some((one) => its.includes(one))
+  })
+}
+
+function isOwnAsSent(row: IssueRow, to: JsonValue): boolean {
+  return isOwnEntriesAsSent(row, Object.entries(to as Record<string, JsonValue>))
+}
+
 /** Whether an issue is by now as several edits sent it, one after the other. Of what was sent
-    twice, the last one counts. Owners and labels are added and taken off one by one, so each
-    of those has to hold. */
+    twice, the last one counts. Owners, labels and the owner's own fields are combined per field. */
 export function isAllAsSent(row: IssueRow, edits: readonly Edit[]): boolean {
   const all = edits.flatMap(({ changes }) => changes)
-  const last = all.filter(({ field }, i) => field === 'owners' || field === 'labels' || !all.slice(i + 1).some((later) => later.field === field))
-  return isAsSent(row, { what: { issue: row.id }, changes: last })
+  const last = all.filter(
+    ({ field }, i) =>
+      (field as string) !== 'own' && (field === 'owners' || field === 'labels' || !all.slice(i + 1).some((later) => later.field === field)),
+  )
+  return isAsSent(row, { what: { issue: row.id }, changes: last }) && isOwnEntriesAsSent(row, ownSent(all))
 }
 
 // These have to stay the same unless we asked for them. Even a count can change a card's
@@ -133,6 +181,24 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
       for (const one of add) expected.add(one)
     }
     if (expected.size !== row[field].length || row[field].some((one) => !expected.has(one))) return false
+  }
+  // Every field of one's own must match what was there plus only what was sent here.
+  const own = ownSent(changes)
+  const [wasOwn, nowOwn] = [ownFields(before), ownFields(row)]
+  for (const id of new Set([...Object.keys(wasOwn), ...Object.keys(nowOwn), ...own.keys()])) {
+    const [had, has] = [emptyAsNull(wasOwn[id] ?? null), emptyAsNull(nowOwn[id] ?? null)]
+    const sentOwn = own.get(id)
+    if (sentOwn === undefined) {
+      if (JSON.stringify(had) !== JSON.stringify(has)) return false
+    } else if (isDiff(sentOwn)) {
+      const expected = new Set<string | number>(Array.isArray(had) ? (had as (string | number)[]) : [])
+      for (const one of sentOwn.remove) expected.delete(one)
+      for (const one of sentOwn.add) expected.add(one)
+      const actual = has === null ? [] : Array.isArray(has) ? (has as (string | number)[]) : null
+      if (actual === null || expected.size !== actual.length || new Set(actual).size !== expected.size || actual.some((one) => !expected.has(one))) return false
+    } else if (JSON.stringify(emptyAsNull(sentOwn)) !== JSON.stringify(has)) {
+      return false
+    }
   }
   const isSame = (field: keyof IssueRow) => JSON.stringify(before[field]) === JSON.stringify(row[field])
   const moved = sent.has('status')

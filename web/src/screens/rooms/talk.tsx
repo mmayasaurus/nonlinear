@@ -21,7 +21,7 @@ import { called } from '../issue/happened.ts'
 import { LostAmongAll, overAnswer } from '../waiting/lost.tsx'
 import { KeepsPlace, useAtEnd } from './at-end.ts'
 import { becomeDraft } from './become.tsx'
-import { useInSight } from './in-sight.ts'
+import { seenUpTo, useInSight } from './in-sight.ts'
 import type { AgentNow, CircleView, MadeOf, Name, NamedView, SaidView } from './made-of.ts'
 import { whoCanBeNamed } from './naming.ts'
 import { newsOf } from './news.ts'
@@ -71,12 +71,19 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   const { here, page, circle, off, hidesSettled = false, isLoading = false, toField } = props
   const { lines, newest, wrote, hasEarlier, hasLater, earlier, later, follow } = useInSight(page?.lines)
   const entries = useMemo(() => talksOf(lines), [lines])
-  const shown = hidesSettled ? entries.filter((one) => !isSettled(one)) : entries
+  const shown = useMemo(() => (hidesSettled ? entries.filter((one) => !isSettled(one)) : entries), [entries, hidesSettled])
+  const reported = useRef<{ key: string; at: number } | null>(null)
   const { box, isAtEnd, lookUp, lookDown, leave, toggled } = useAtEnd({
     hasNewest: !hasLater,
     last: newest && saidKey(newest.id),
+    watch: shown,
     wrote,
-    onEnd: () => { if (newest) props.onSeen(newest.id) },
+    onVisible: (at) => {
+      const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded))
+      if (!seen) return
+      reported.current = { key: saidKey(seen.id), at: seen.at }
+      props.onSeen(seen.id)
+    },
     onMoved: follow,
   })
   const [toBox] = useState(() => () => box.current)
@@ -122,6 +129,15 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
     </>
   )
 })
+
+/** Whether `key` (or its folded settled summary row) is currently displayed inside `box`. */
+function isShownIn(box: HTMLElement, key: string, foldedParent?: string): boolean {
+  const one = box.querySelector<HTMLElement>(`[data-key="${key}"]`) ?? (foldedParent === undefined ? null : box.querySelector<HTMLElement>(`[data-key="${foldedParent}"]`))
+  if (!one) return false
+  const frame = box.getBoundingClientRect()
+  const rect = one.getBoundingClientRect()
+  return rect.height > 0 && rect.bottom > frame.top && rect.top < frame.bottom
+}
 
 /** Brings more messages into sight, and goes when there are no more. */
 function Further({ isPending, returnTo, onPress, children }: { isPending: boolean; returnTo: () => HTMLElement | null; onPress: () => void; children: string }) {

@@ -115,6 +115,16 @@ pub(crate) const NOT_COPIED: About = About {
     quiet: None,
 };
 
+/// For while the newest backups are so far from those before that the clock can be wrong.
+pub(crate) const JUMPED: About = About {
+    what: "Nonlinear takes no old backups away for now.",
+    advice: "More than a month lies between the newest backups and the ones before them. If this \
+             Mac was off for so long, there is nothing to do: once there are two days of new \
+             backups, old ones go again as usual. If the Mac's clock is wrong, set it right, \
+             because Nonlinear would soon take all the earlier backups for old ones.",
+    quiet: Some(7 * DAY),
+};
+
 impl About {
     pub(crate) fn text(&self) -> String {
         format!("{} {}", self.what, self.advice)

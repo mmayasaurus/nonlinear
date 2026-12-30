@@ -217,6 +217,7 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
       ? Object.fromEntries(Object.entries(drafts).filter(([key]) => key !== name))
       : { ...drafts, [name]: { from: drafts[name]?.from ?? shown, text } }
   }
+  const win = new EventTarget()
   for (let turn = 0; turn < 6; turn++) {
     effects.length = 0
     const before = writes
@@ -245,7 +246,18 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
         write={write}
       />,
     )
-    for (const start of effects.splice(0)) start()
+    vi.stubGlobal('window', win)
+    vi.stubGlobal('cancelAnimationFrame', () => undefined)
+    const cleanups: (() => void)[] = []
+    try {
+      for (const start of effects.splice(0)) {
+        const stop = start()
+        if (typeof stop === 'function') cleanups.push(stop)
+      }
+    } finally {
+      for (const stop of cleanups) stop()
+      vi.unstubAllGlobals()
+    }
     if (writes === before) return { drafts, turns: turn, settled: true }
   }
   return { drafts, turns: 6, settled: false }
@@ -275,4 +287,51 @@ test('splitting joined drafts never loops on an unparseable tail and never overw
   expect(collision.drafts['other 2 2']?.text).toBe(first)
   expect(collision.drafts['2']?.text).toBe(third)
   expect(Object.values(collision.drafts).map((one) => one.text).sort()).toEqual([first, second, third].sort())
+})
+
+function collectNodes(node: ReactNode, match: (el: React.ReactElement<Record<string, unknown>>) => boolean, out: React.ReactElement<Record<string, unknown>>[] = []): React.ReactElement<Record<string, unknown>>[] {
+  if (Array.isArray(node)) {
+    for (const child of node as readonly ReactNode[]) collectNodes(child, match, out)
+    return out
+  }
+  if (!isValidElement<Record<string, unknown>>(node)) return out
+  if (match(node)) out.push(node)
+  collectNodes(node.props['children'] as ReactNode, match, out)
+  collectNodes(node.props['add'] as ReactNode, match, out)
+  return out
+}
+
+test('the label menu under Then groups labels under their group headings', () => {
+  let tree: ReactNode = null
+  function Harness() {
+    tree = RuleForm({
+      isOpen: true,
+      draft: { id: null, name: '', only_if: [], then: [], before: null, from: null },
+      onChange: () => undefined,
+      onClose: () => undefined,
+      onCancel: () => undefined,
+      returnTo: () => null,
+      gone: false,
+      said: '',
+      rules: [],
+      onSave: () => undefined,
+      isSaving: false,
+      refused: undefined,
+      tried: null,
+      onTry: () => undefined,
+      off: undefined,
+      known,
+      team,
+      types: ['docs'],
+      areas: [],
+    })
+    return null
+  }
+  renderToStaticMarkup(<Harness />)
+  const thenPart = collectNodes(tree, (el) => el.props['name'] === 'Then')[0]
+  if (!thenPart) throw new Error('Then part not found.')
+  const labelSubMenu = collectNodes(thenPart, (el) => el.props['label'] === 'Label' && el.props['children'] !== undefined)[0]
+  if (!labelSubMenu) throw new Error('Label SubMenu not found.')
+  const sections = collectNodes(labelSubMenu.props['children'] as ReactNode, (el) => 'onChange' in el.props && ('title' in el.props || 'label' in el.props))
+  expect(sections.map((el) => el.props['title'] ?? el.props['label'])).toEqual(['Kind', 'Label'])
 })

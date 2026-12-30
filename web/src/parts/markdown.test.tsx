@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { atMost } from '../../scripts/slower.ts'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { allowed, countHolders, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
+import { allowed, countHolders, Markdown, namesNobody, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
@@ -700,6 +700,20 @@ test('only who is really named stands out', () => {
   expect(drawn('@agent-a')).not.toContain('<b')
   // An issue beside a name still has its title.
   expect(html('@agent-a look at TST-14')).toContain('href="/issue/TST-14"')
+})
+
+test('a text that is too long to read in time fails closed for names', () => {
+  expect(namesNobody('run `@agent-a` for @agent-b')).toEqual([[4, 14]])
+  expect(namesNobody('@agent-a')).toEqual([])
+  // Oversized text fails closed even without code or link markers.
+  expect(namesNobody(`${'a'.repeat(50_001)} @agent-a`)).toBeNull()
+  expect(namesNobody(`\`@agent-a\` ${'a'.repeat(50_000)}`)).toBeNull()
+  // A table that is too large fails closed too.
+  expect(namesNobody(`${table(240, 480)}\n\`@agent-a\``)).toBeNull()
+  // A timeout while parsing fails closed rather than treating code as live mentions.
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 300))
+  expect(namesNobody('one two three four five six `@agent-a`')).toBeNull()
 })
 
 test('nothing is cut in the middle of an emoji', () => {

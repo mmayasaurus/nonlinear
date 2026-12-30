@@ -5664,7 +5664,7 @@ test('only a question from the server keeps its mark beside the refusal, even af
   const server = one()
   const store = await open(server)
   server.byHand.add('empty_trash')
-  const op = { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } } as const satisfies Op
+  const op = { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } } as const satisfies Op
   const result = outcome(store.call(op))
   held(server).refuse(500, 'Try again.', { shown: 'not a question' })
   await result
@@ -5692,7 +5692,7 @@ test.each(['first', 'second'])('an unanswered %s question about drafts stays wit
   const server = one()
   const store = await open(server)
   server.byHand.add('empty_trash')
-  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const these = [{ kind: 'issue' as const, id: 'TST-1', event: 10 }]
   const empty_trash = shown === 'first' ? these : { these, anyway: 'first' }
   const answer = outcome(store.call({ owner: { empty_trash } }))
   held(server).refuse(409, 'Remove these too?', { shown })
@@ -5707,7 +5707,7 @@ test.each(['sending', 'waiting', 'undo', 400, 409, 500])('a backup keeps a confi
   const server = one()
   const store = await open(server)
   server.byHand.add('empty_trash')
-  const these = [{ kind: 'issue' as const, id: 'TST-1', at: 10 }]
+  const these = [{ kind: 'issue' as const, id: 'TST-1', event: 10 }]
   if (how === 'waiting' || how === 'undo') {
     server.goAway()
     await until('away', () => store.standing().is === 'away')
@@ -5740,7 +5740,7 @@ const withExpectations: [string, Op][] = [
   ['undo', { owner: { undo: { event: 1, anyway: 'shown' } } }],
   ['trash', { owner: { trash: [{ kind: 'issue', id: 'TST-1', held_by: taken }] } }],
   ['put_back', { owner: { put_back: [{ kind: 'issue', id: 'TST-1' }] } }],
-  ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', at: 10 }] } }],
+  ['empty_trash', { owner: { empty_trash: [{ kind: 'issue', id: 'TST-1', event: 10 }] } }],
 ]
 test.each(withExpectations)('saving an uncertain %s on a backup makes a new request with the original expectations', async (name, op) => {
   const server = one()
