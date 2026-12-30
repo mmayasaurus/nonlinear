@@ -152,4 +152,23 @@ mod tests {
         assert_eq!(serde_json::from_slice::<String>(&json)?, text);
         Ok(())
     }
+
+    #[test]
+    fn what_only_hides_once_another_is_gone_goes_too() {
+        // Each round takes one away, and only then the next one has nothing to go with.
+        let astray = |many: usize| "\u{fe0f}\u{200d}".chars().cycle().take(many);
+        let named = |many| {
+            ['a']
+                .into_iter()
+                .chain(astray(many))
+                .chain("👩\u{200d}💻".chars())
+        };
+        for between_ticks in [true, false] {
+            let few: String = named(3).collect();
+            assert_eq!(stripped(&few, between_ticks), "a👩\u{200d}💻");
+            // After the last round nothing that can't be seen is left, wanted or not.
+            let many: String = named(12).collect();
+            assert_eq!(stripped(&many, between_ticks), "a👩💻");
+        }
+    }
 }
