@@ -189,7 +189,10 @@ def _header_toggle(p, ic_name, label, pressed=False, count=0, href=""):
     lab = f'<span>{label}</span>' if label else ""
     tag = f'<a href="{href}"' if href else '<button'
     end = '</a>' if href else '</button>'
-    aria = f' aria-label="{label or "Show Merino’s work"}{f": {count} running" if count else ""}" aria-pressed="{"true" if pressed else "false"}"'
+    aria = f' aria-label="{label or "Show Merino’s work"}{f": {count} running" if count else ""}{", open" if href and pressed else ""}"'
+    # A link leads to the drawing with it open or closed. A button is a switch.
+    if not href:
+        aria += f' aria-pressed="{"true" if pressed else "false"}"'
     return (
         f'{tag}{aria} style="flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; '
         f'padding: 0 {7 if not label else 9}px; border-radius: 7px; {SMALL}; white-space: nowrap; {look}">'
@@ -265,7 +268,7 @@ def _browser_tabs(p, active_idx=0, tab2_label="Rust docs · doc.rust-lang.exampl
             if waiting else ""
         )
         return (
-            f'<div role="tab" aria-selected="{"true" if on else "false"}" '
+            f'<div role="tab" tabindex="{0 if on else -1}" aria-selected="{"true" if on else "false"}" '
             f'style="flex: 0 1 auto; min-width: 0; max-width: 280px; display: flex; align-items: center; gap: 7px; '
             f'height: 30px; padding: 0 4px 0 8px; border-radius: 7px; {SMALL}; {look}">'
             f'{p.av(face_who, 17)}'
