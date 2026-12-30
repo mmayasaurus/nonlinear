@@ -26,7 +26,13 @@ interface PanelProps {
 export function Panel({ guide, at, canOpen }: PanelProps) {
   const { article, from, follows, dialog } = guide
   const sign = () => document.querySelector<HTMLElement>(dialog ? '.dialog [data-guide-sign]' : 'main [data-guide-sign]')
-  const panel = useGoesAway<HTMLElement>(sign, () => true)
+  // A dialog below can also go by itself, while somebody types here.
+  const isClosed = useRef(false)
+  const panel = useGoesAway<HTMLElement>(sign, () => isClosed.current)
+  const close = () => {
+    isClosed.current = true
+    guide.close()
+  }
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [browse, setBrowse] = useState(false)
@@ -67,7 +73,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
     <>
       {!dialog && <div className="guide-shade" aria-hidden="true" data-takes-press onClick={() => {
         sign()?.focus()
-        guide.close()
+        close()
       }} />}
       <aside
         ref={panel}
@@ -78,7 +84,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
           if (event.key !== 'Escape' || !event.currentTarget.contains(event.target as Node)) return
           event.preventDefault()
           event.stopPropagation()
-          guide.close()
+          close()
         }}
       >
         <div className="guide-top">
@@ -95,7 +101,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
             end={typed && <IconButton label="Clear search" icon="close" size={26} iconSize={13} onPress={clear} />}
           />
           <IconButton label="All articles" icon="docs" onPress={all} />
-          <IconButton label="Close guide" icon="close" onPress={guide.close} />
+          <IconButton label="Close guide" icon="close" onPress={close} />
         </div>
         {!searching && (browse || !follows) && (
           <div className="guide-back">

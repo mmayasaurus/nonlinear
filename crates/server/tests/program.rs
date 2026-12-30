@@ -408,9 +408,18 @@ fn listens(port: u16, says: impl Fn(&str) -> String + Send + 'static) -> (u16, R
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
-            let mut piece = [0; 4096];
-            let read = stream.read(&mut piece).unwrap();
-            let asked = text(&piece[..read]);
+            // The head and what is sent with it can come one after the other. Whoever is hung up
+            // on in between never hears the answer.
+            let mut read = BufReader::new(&stream);
+            let mut asked = String::new();
+            let mut follows = 0;
+            while !asked.ends_with("\r\n\r\n") && read.read_line(&mut asked).unwrap() > 0 {
+                let line = asked.lines().last().unwrap().to_lowercase();
+                if let Some(size) = line.strip_prefix("content-length: ") {
+                    follows = size.parse().unwrap();
+                }
+            }
+            read.take(follows).read_to_string(&mut asked).unwrap();
             let body = says(&asked);
             let _ = write!(
                 stream,
