@@ -226,10 +226,12 @@ fn an_account_with_a_folder_gets_it_and_nothing_that_goes_before_it() {
     fs::create_dir(&seen).unwrap();
     let notes = |name: &str| {
         let to = seen.display();
-        // One file for each account, by the folder that it was given.
+        // One file for each account, by the folder that it was given. It gets its name when it is
+        // whole: the same program can be started again while the test reads.
         format!(
-            "folder=\"$CLAUDE_CONFIG_DIR$CODEX_HOME\"; env | cut -d= -f1 | sort > \
-             \"{to}/{name}-$(basename \"${{folder:-usual}}\")\"; pwd > \"{to}/{name}-pwd\""
+            "folder=\"$CLAUDE_CONFIG_DIR$CODEX_HOME\"; note=\"{to}/{name}-$(basename \
+             \"${{folder:-usual}}\")\"; env | cut -d= -f1 | sort > \"$note.$$\"; mv \"$note.$$\" \"$note\"; \
+             pwd > \"{to}/$$\"; mv \"{to}/$$\" \"{to}/{name}-pwd\""
         )
     };
     program(&s, "claude", &format!("{}; {PLAN}", notes("claude")));
