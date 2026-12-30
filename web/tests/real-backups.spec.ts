@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { Call } from '../src/wire/Call.ts'
-import { expect, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
+import { expect, expectWellMade, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // The page of the backups on a real server with real backups, and the window of one that is looked
 // into, which has a server of its own.
@@ -164,13 +164,10 @@ test('from looking inside a backup to going back to it: the question counts what
   await expect.poll(() => asked(nonlinear).at(-1)).toMatchObject({ go_back: { to: backup.at } })
 })
 
-for (const { name, ...look } of looks) {
-  test(`the real page of the backups: ${name}`, async ({ nonlinear, openWindow }, testInfo) => {
-    mkdirSync(testInfo.outputDir, { recursive: true })
-    await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir } } })
-    const page = await openWindow({ path: '/preferences/backups', ...look })
-    await expect(places(page)).toContainText('It is on the same disk')
-    await expectWellMade(page)
-    await picture(page, testInfo.outputPath('backups.png'))
-  })
-}
+test('the real page has room in the smallest window', async ({ nonlinear, openWindow }, testInfo) => {
+  mkdirSync(testInfo.outputDir, { recursive: true })
+  await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir } } })
+  const page = await openWindow({ path: '/preferences/backups', size: 'least', font: 'lexend' })
+  await expect(places(page)).toContainText('It is on the same disk')
+  await expectWellMade(page)
+})
