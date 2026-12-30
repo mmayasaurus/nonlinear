@@ -23,8 +23,4 @@ jobs:
       - id: webkit
         run: ../scripts/install-webkit.sh
       - run: npx vite build --mode gallery
-      - run: npx playwright test tests/chats.spec.ts -g "many short parts" --reporter=line --repeat-each=2 --workers=2
-        continue-on-error: true
-      - run: npx playwright test tests/chats.spec.ts -g "200 KB|goes along|older messages|at the end" --reporter=line --repeat-each=3 --workers=2
-        env:
-          MEND: with the mend
+      - run: npx playwright test tests/chats.spec.ts tests/chat-places.spec.ts -g "200 KB|goes along|older messages|at the end|end|scroll" --reporter=line --repeat-each=4 --workers=2

@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from 'react'
 
 /** So near the end counts as there, in pixels. */
 const NEAR = 32
+/** So long after a wheel, a finger or a key in the list a move up is somebody's own, in ms. */
+const BY_HAND = 1000
 
 /** The piece that stands at the top of what is in sight, and how far below the edge it begins. */
 interface Reads { one: Element; at: number; width: number }
@@ -38,15 +40,10 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
   /** Where it was scrolled to last, by a hand or from here, and how high all of it was then. */
   const last = useRef({ top: 0, height: 0 })
   const reads = useRef<Reads>(null)
-  const w = globalThis as unknown as { MEND?: boolean; trace?: unknown[] }
-  w.trace ??= []
-  const ours = useRef<{ top: number; when: number }[]>([])
+  const touched = useRef(-Infinity)
   const goTo = (at: HTMLElement, top: number) => {
-    const from = at.scrollTop
-    ours.current = [...ours.current.filter(({ when }) => performance.now() - when < 1000), { top: from, when: performance.now() }]
     at.scrollTop = top
     last.current = { top: at.scrollTop, height: at.scrollHeight }
-    w.trace?.push(['goTo', Math.round(performance.now()), from, last.current.top, last.current.height])
   }
   /** The word that somebody has scrolled comes a moment later than it happens, so whoever moves
       anything asks this first. */
@@ -54,11 +51,9 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     const { scrollTop: top, scrollHeight: height, clientHeight } = at
     // What has just grown is below, too, and nobody went anywhere. Only whoever went up did.
     if (height - top - clientHeight <= NEAR) isAtEnd.current = true
-    else if (top < last.current.top) {
-      const isOurs = ours.current.some((one) => Math.abs(one.top - top) < 2 && performance.now() - one.when < 1000)
-      w.trace?.push(['UP', Math.round(performance.now()), top, last.current.top, height, isOurs, ours.current.map((one) => [Math.round(one.when), one.top]).slice(-4)])
-      if (!(w.MEND && isOurs)) isAtEnd.current = false
-    }
+    // While an answer pours in, WebKit on Linux moves the list up a little by itself. Without a hand
+    // only a jump counts, as when VoiceOver goes to another message or the scroll bar is dragged.
+    else if (top < last.current.top - (performance.now() - touched.current < BY_HAND ? 0 : clientHeight / 2)) isAtEnd.current = false
   }
 
   useLayoutEffect(() => {
@@ -67,9 +62,9 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     if (!at || !inside) return
     goTo(at, at.scrollHeight)
     const onScroll = () => {
-      w.trace?.push(['scroll', Math.round(performance.now()), at.scrollTop, at.scrollHeight])
       look(at)
-      if (w.MEND && isAtEnd.current && at.scrollHeight - at.scrollTop - at.clientHeight > NEAR) { goTo(at, at.scrollHeight); return }
+      // Moved, but by nobody: back to the end, also if nothing more comes.
+      if (isAtEnd.current && at.scrollHeight - at.scrollTop - at.clientHeight > NEAR) goTo(at, at.scrollHeight)
       last.current = { top: at.scrollTop, height: at.scrollHeight }
       reads.current = isAtEnd.current ? null : readsAt(at, inside)
     }
@@ -89,10 +84,14 @@ export function useFollowing(first: number | undefined, lastId: number | undefin
     })
     grown.observe(at)
     grown.observe(inside)
+    const onHand = () => { touched.current = performance.now() }
+    const hands = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
     at.addEventListener('scroll', onScroll, { passive: true })
+    for (const hand of hands) at.addEventListener(hand, onHand, { passive: true, capture: true })
     return () => {
       grown.disconnect()
       at.removeEventListener('scroll', onScroll)
+      for (const hand of hands) at.removeEventListener(hand, onHand, { capture: true })
     }
   }, [])
 
