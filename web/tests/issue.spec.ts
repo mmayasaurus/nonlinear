@@ -64,7 +64,7 @@ interface Issue {
   touches: string[]
   done_means: { id: number; text: string; met_at: number | null; proof: string | null; by: string | null; attachment: null; gone_file?: Gone | null }[]
   priority: number
-  comments: { id: number; author: string; kind: string; body: string; outside: boolean; at: number; attachment: null; gone_file?: Gone | null }[]
+  comments: { id: number; author: string; author_is_person: boolean; check_mark: string | null; kind: string; body: string; outside: boolean; at: number; attachment: null; gone_file?: Gone | null }[]
   links: { kind: string; issue: string }[]
   claim: { crew: string; kind: string; since: number; last_heard: number; running_quiet: boolean } | null
 }
@@ -923,7 +923,7 @@ test.describe('its texts', () => {
     await expect(field(page, 'What is missing?')).toHaveValue('The card still shows it')
     // The no was about that check. When the work is finished anew, it doesn't stand at the next.
     await page.evaluate(() => {
-      window.madeUp.change(({ comments }) => ({ comments: [...comments, { id: 50, author: 'agent-a', kind: 'resolution', body: 'Once more.', outside: false, at: Date.now(), attachment: null }] }))
+      window.madeUp.change(({ comments }) => ({ comments: [...comments, { id: 50, author: 'agent-a', author_is_person: false, check_mark: null, kind: 'resolution', body: 'Once more.', outside: false, at: Date.now(), attachment: null }] }))
     })
     await expect(button(page, 'Send back…')).toBeVisible()
     await expect(page.locator('.verdict')).not.toContainText('Not sent.')
@@ -1348,7 +1348,7 @@ test.describe('what it needs from you', () => {
       window.madeUp.change(({ comments }) => ({
         status: 'Needs a check',
         status_kind: 'needs_check',
-        comments: [...comments, { id: 50, author: 'agent-a', kind: 'resolution', body: 'The card is right now.', outside: false, at: Date.now(), attachment: null }],
+        comments: [...comments, { id: 50, author: 'agent-a', author_is_person: false, check_mark: null, kind: 'resolution', body: 'The card is right now.', outside: false, at: Date.now(), attachment: null }],
       }))
     })
     await expect(button(page, 'Send back…')).toBeVisible()
@@ -2135,7 +2135,7 @@ test('whoever writes a comment from outside looks neither like the owner nor lik
   await open(page, 'page')
   await page.evaluate(() => {
     window.madeUp.change(({ comments }) => ({
-      comments: [...comments, ...['owner', 'agent-a'].map((author, i) => ({ id: 60 + i, author, kind: 'comment', body: `Written outside by ${author}.`, outside: true, at: Date.now(), attachment: null }))],
+      comments: [...comments, ...['owner', 'agent-a'].map((author, i) => ({ id: 60 + i, author, author_is_person: true, check_mark: null, kind: 'comment', body: `Written outside by ${author}.`, outside: true, at: Date.now(), attachment: null }))],
     }))
   })
   for (const name of ['owner', 'agent-a']) {
