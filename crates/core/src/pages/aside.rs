@@ -123,10 +123,11 @@ impl Sections {
                         {
                             link(was, now);
                         }
-                        // Words paired only by their spot are not evidence
-                        // that a line moved across a heading.
+                        // A heading can move past an edit that stayed in order.
+                        // Keep the two sections together if the words match,
+                        // even when only some of them stayed.
                         if let Some(&now) = change.now.first()
-                            && (change.is_moved
+                            && (change.by_words
                                 || group[0][was] == group[j][now]
                                 || heading(pages[0], was)
                                 || super::compare::says(&pages[0].parts[was])

@@ -214,7 +214,7 @@ impl<'s, 't> Four<'s, 't> {
     /// to just one point in each text, two copies are a reason to ask.
     fn doubled_points(&self, joined: &Joined, named: &Named) -> Vec<Wrong> {
         let boxes = self.samples.iter().any(|p| tick(p.kind).is_some());
-        if !boxes && named.removed.is_empty() {
+        if !boxes && joined.places.is_empty() {
             return Vec::new();
         }
         let mut settled = HashMap::<_, Vec<_>>::new();
@@ -228,10 +228,19 @@ impl<'s, 't> Four<'s, 't> {
         }
         let mut doubts = HashMap::<_, Vec<_>>::new();
         for (word, positions) in self.points() {
-            if let [Some(was), Some(first), Some(second), Some(usize::MAX)] = positions
-                && ![was, first, second].contains(&usize::MAX)
-                && (boxes || named.removed.contains(self.sides[BASE].parts[was].words))
-            {
+            let [Some(was), Some(first), Some(second), now] = positions else {
+                continue;
+            };
+            if [was, first, second].contains(&usize::MAX) {
+                continue;
+            }
+            let old = self.sides[BASE].parts[was].words;
+            // Choosing either answer must leave the point there once.
+            // It can be in the question on one page and outside it on the other.
+            let split = settled.contains_key(old)
+                && named.first[self.parts[FIRST][first]]
+                    != named.second[self.parts[SECOND][second]];
+            if split || now == Some(usize::MAX) && (boxes || named.removed.contains(old)) {
                 doubts.entry(was).or_default().push((word, second));
             }
         }

@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::check::Wrong;
-use super::compare::{Side, label, says};
+use super::compare::{Side, label, same_box, says};
 use super::join::Place;
 use super::pieces::PieceKind;
 use super::words::words_of;
@@ -35,7 +35,10 @@ struct Point {
 
 /// Only settle a doubt if all four pages account for that point exactly
 /// once. The saved words, heading and tick must already be right.
-fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a str>) {
+fn transfers<'a>(
+    pages: &'a [Vec<Point>; 4],
+    sides: [&Side; 4],
+) -> (HashSet<&'a str>, HashSet<&'a str>) {
     let mut copies = HashMap::new();
     let mut lists = HashMap::new();
     for (i, page) in pages.iter().enumerate() {
@@ -98,6 +101,17 @@ fn transfers<'a>(pages: &'a [Vec<Point>; 4]) -> (HashSet<&'a str>, HashSet<&'a s
                 let [[], [changed], [], [saved]] = order.map(|n| copies[new][n].as_slice()) else {
                     return false;
                 };
+                // A lone point has no neighbors to identify it. Its replacement
+                // can only follow a move if the words still match.
+                if original.heading != kept.heading
+                    && neighbors == (None, None)
+                    && !same_box(
+                        &sides[0].parts[original.at],
+                        &sides[writer].parts[changed.at],
+                    )
+                {
+                    return false;
+                }
                 // Neither transfer a tick to the wrong heading nor put
                 // back a tick that one writer explicitly took off.
                 if original.ticked && changed.ticked != kept.ticked {
@@ -237,13 +251,18 @@ pub(super) fn inspect(
         }
     }
     let mut points = HashMap::new();
+    let mut ticks = HashMap::new();
     for (text, page) in lines.iter().enumerate() {
         for point in page {
-            let counts = points
-                .entry((point.heading, point.words.as_str()))
-                .or_insert([Count::default(); 4]);
+            let key = (point.heading, point.words.as_str());
+            let counts = points.entry(key).or_insert([Count::default(); 4]);
             counts[text].points += 1;
             counts[text].ticks += usize::from(point.ticked);
+            if !distinct && point.ticked {
+                ticks
+                    .entry((key, counts[text].points))
+                    .or_insert([false; 4])[text] = true;
+            }
         }
     }
     // The question can stand under a different heading from the point it quotes.
@@ -270,8 +289,22 @@ pub(super) fn inspect(
             (old > a && old > b).then_some(*words)
         })
         .collect();
-    let (clear, restored) = transfers(&lines);
+    let (clear, restored) = transfers(&lines, pages);
     let mut wrong = HashSet::new();
+    // A tick can't tell two equal boxes apart. If all copies stayed,
+    // matching them in order must account for each tick as well.
+    for ((key, _), [old, a, b, now]) in ticks {
+        let counts = points[&key];
+        if counts[0].points > 1
+            && counts.iter().all(|c| c.points == counts[0].points)
+            && now != if a == old { b } else { a }
+            && !named
+                .iter()
+                .any(|side| side.contains_key(&(key.0, key.1.to_owned())))
+        {
+            wrong.insert(key);
+        }
+    }
     for ((heading, words), [old, a, b, now]) in points {
         if clear.contains(words) {
             continue;

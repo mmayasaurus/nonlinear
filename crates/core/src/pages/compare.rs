@@ -220,6 +220,8 @@ pub(super) enum Origin {
 pub(super) struct Change {
     pub was: Vec<usize>,
     pub now: Vec<usize>,
+    /// The words helped match the pieces, even if they stayed in order.
+    pub by_words: bool,
     /// It stands at another place too.
     pub is_moved: bool,
 }
@@ -964,8 +966,10 @@ impl Compared {
         while row > 0 && col > 0 {
             if let Some(cost) = are_pairs[row][col] {
                 let (was, now) = (went[row - 1].part, came[col - 1].part);
-                if cost < 1.0 || rows == cols || firm.old[was] + firm.new[now] == 0.0 {
+                if cost < 1.0 {
                     self.matched(was, now, keys, false);
+                } else if rows == cols || firm.old[was] + firm.new[now] == 0.0 {
+                    self.link(vec![was], vec![now], false, false);
                 }
                 (row, col) = (row - 1, col - 1);
             } else if least[row - 1][col] <= least[row][col - 1] {
@@ -1138,17 +1142,22 @@ impl Compared {
     }
 
     fn pair(&mut self, was: usize, now: usize, is_moved: bool) {
-        self.link(vec![was], vec![now], is_moved);
+        self.link(vec![was], vec![now], true, is_moved);
     }
 
-    fn link(&mut self, was: Vec<usize>, now: Vec<usize>, is_moved: bool) {
+    fn link(&mut self, was: Vec<usize>, now: Vec<usize>, by_words: bool, is_moved: bool) {
         for &at in &was {
             self.fates[at] = Fate::Changed(self.changes.len());
         }
         for &at in &now {
             self.origins[at] = Origin::Changed(self.changes.len());
         }
-        self.changes.push(Change { was, now, is_moved });
+        self.changes.push(Change {
+            was,
+            now,
+            by_words,
+            is_moved,
+        });
     }
 
     /// What is left between two that belong together went and came together.
@@ -1223,6 +1232,7 @@ impl Compared {
                 self.changes.push(Change {
                     was: vec![was],
                     now: Vec::new(),
+                    by_words: false,
                     is_moved: false,
                 });
                 self.steps.push(Step::Gone(was));
@@ -1233,7 +1243,7 @@ impl Compared {
         let is_top = |&was: &usize| self.is_property[was];
         if went.len() == came.len() && !went.iter().any(is_top) {
             for (was, now) in went.into_iter().zip(came) {
-                self.pair(was, now, false);
+                self.link(vec![was], vec![now], false, false);
                 self.steps.push(Step::Now(now));
             }
             return;
@@ -1248,7 +1258,7 @@ impl Compared {
                 gone += 1;
             }
         }
-        self.link(went, came, false);
+        self.link(went, came, false, false);
     }
 }
 

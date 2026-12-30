@@ -3196,6 +3196,14 @@ fn heading_of_a_point_beside_one_moved_to_a_new_section() {
     let moved = "# Now\n- [ ] one\n## Later\n- [ ] three\n# Archive\n- [ ] two\n";
     let added = base.replace("- [ ] three", "- [ ] new\n- [ ] three");
     under_or_asked(base, moved, &added, "## Later", "- [ ] new");
+
+    // The only point under a heading went to another list. The new
+    // point left in its place has no neighbors to identify it.
+    let base = "# h0h\n- write the w0w\n## h1h\n- [x] w2w\n# h2h\n- w1w\n## h3h\n";
+    let moved = "# h2h\n- w1w\n- write the w0w\n## h1h\n- [x] w2w\n# h0h\n## h3h\n";
+    let added = "# h0h\n- [ ] check w5w today\n## h1h\n- [ ] w2w\n# h2h\n- [ ] w1w\n## h3h\n- [x] write the w3w\n";
+    under_or_asked(base, moved, added, "# h0h", "- [ ] check w5w today");
+    under_or_asked(base, added, moved, "# h2h", "- write the w0w");
 }
 
 #[test]
@@ -4121,6 +4129,24 @@ fn two_orders_leave_one_question_with_both_versions_whole() {
         let right = format!("{a}{b}{c}{line}");
         [base, left, right]
     };
+    // The second writer moved the heading past the paragraph they edited.
+    // The first writer took the list item to the end of the page.
+    let paragraph = {
+        let top = "## Start\n\n- [ ] says claim claim w1w after\n\n";
+        let one = "## 一 二 minutes owner claim w2w\n\n";
+        let item =
+            "- agent 👍🏽 二 quiet ends agent after everybody so quiet quiet w3w everybody\n\n";
+        let old = "二 after w4w claim was\n\n";
+        let edited = "二 after w4w w22w claim was\n\n";
+        let two = "## Next\n\nsays 請求 一 page w6w نص it owner quiet before so owner\n\nthere w7w there page 二 there نص\n\n";
+        [
+            format!("{top}{one}{item}{old}{two}"),
+            format!(
+                "{top}{one}  - after 一 says agent w18w 請求 there says\n\nread everybody so until w16w\n\n{old}{two}{item}"
+            ),
+            format!("{top}{edited}{two}{one}"),
+        ]
+    };
     let cases = [
         [
             "## One\n\nfirst\n\n## Two\n\n## Three\n",
@@ -4129,6 +4155,24 @@ fn two_orders_leave_one_question_with_both_versions_whole() {
         ].map(str::to_owned),
         repeated,
         destinations,
+        paragraph,
+        [
+            "# h0h\n- box w0w\n## h3h\n- write the w1w\n",
+            "# h0h\n- box w0w\n- today write the w1w today\n## h3h\n",
+            "# h0h\n- w3w\n- box w0w\n## h3h\n- write the w2w\n- later w1w\n",
+        ].map(str::to_owned),
+        [
+            "# List\n- w0w box\n- check the w1w\n",
+            "# List\n- w0w box\n- check the w3w\n- check the w1w later\n",
+            "# List\n- today w1w\n- check the w2w\n",
+        ].map(str::to_owned),
+        // When the repeated boxes change order, a tick alone can't tell
+        // which one the other writer unticked.
+        [
+            "# Page\n\n- [ ] no\n- [ ] open\n- [x] to do\n- [ ] to do\n- [ ] to do\n\nThe last words of the page.\n",
+            "# Page\n\n- [ ] to do\n- [ ] open\n- [x] to do\n- [x] no\n- [ ] to do\n\nThe last words of the page.\n",
+            "# Page\n\n- [x] no\n- [x] open\n- [ ] to do\n- [ ] to do\n- [ ] to do\n\nThe last words of the page.\n",
+        ].map(str::to_owned),
         [
             format!("{one}{two}- [ ] keep\n\nA paragraph to move.\n\n- [ ] dropped\n{three}"),
             format!("{two}- [x] keep\n\nA paragraph to move.\n\n- [ ] dropped\n{one}{three}"),
