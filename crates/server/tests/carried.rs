@@ -104,6 +104,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::CanGoBack { .. }
+            | WindowOp::HistoryTexts { .. }
             | WindowOp::HasEvent(_)
             | WindowOp::ChangesSince { .. }
             | WindowOp::SetPref { .. }
@@ -2308,6 +2309,18 @@ async fn what_the_window_shows() {
         ask(&s, &window, Op::Links { id: ids[0].clone() }).await;
     assert_eq!(links[0].id, link);
     assert_eq!(links[0].title, "More");
+
+    let text = "A long description. ".repeat(30);
+    let edit = one_change(
+        What::Issue(ids[0].clone()),
+        Field::Description,
+        json!(""),
+        json!(text),
+    );
+    let events: Vec<i64> = ask(&s, &window, edit).await;
+    let read = WindowOp::HistoryTexts { event: events[0] };
+    let whole: HistoryLine = ask(&s, &window, Op::Window(read)).await;
+    assert_eq!(whole.after, Some(text));
 }
 
 /// The window asks for what waits and what happened, and says what was read. The number is
@@ -2733,6 +2746,7 @@ async fn what_the_screens_read() {
     // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
     let id = || ids[0].clone();
     let only_the_windows = [
+        WindowOp::HistoryTexts { event: 1 },
         WindowOp::ReadList {
             team: "TST".into(),
             text: "One".into(),

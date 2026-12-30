@@ -191,6 +191,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   named_in: NamedIn[]
   history: HistoryLine[]
   can_go_back: CanGoBack
+  history_texts: HistoryLine
   has_event: boolean
   changes_since: Changes
   brain: BrainPage
@@ -386,6 +387,7 @@ const windowKinds = {
   named_in: 'looks',
   history: 'looks',
   can_go_back: 'looks',
+  history_texts: 'looks',
   has_event: 'looks',
   changes_since: 'looks',
   brain: 'looks',

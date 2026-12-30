@@ -26,7 +26,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Copy issue as Markdown | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116)) |
 | Response-time targets (SLAs) | 9b |
 | History of every change | **done** ([#3](https://github.com/mmayasaurus/nonlinear/pull/3), [#111](https://github.com/mmayasaurus/nonlinear/pull/111)) |
-| Earlier versions of a description, to look at and take back | 1b, change by change in the history |
+| Earlier versions of a description, to look at and take back | **done** ([#214](https://github.com/mmayasaurus/nonlinear/pull/214)), change by change in the history |
 | Time in each status: sort by it, filter by it, "in review for more than 7 days" | 9h, Task 8 |
 | Reminders on an issue, a document or a project. It stays in sight, while snooze hides it | 9h, Task 12 |
 | Comment threads that can be settled | 5 |
@@ -102,7 +102,7 @@ We copy what features do, in our own words, look and code. We never copy Linear'
 | Sharing a document with someone outside | 9d, as a page behind a link. With somebody who has a Nonlinear, too: as a locked file 9e, live 9f |
 | Document automations | 9b, Task 18b |
 | Bringing documents over from Notion, Confluence and Google Docs | 9h, Task 35, from the files that each of them hands out |
-| File uploads | 1b |
+| File uploads | **done** ([#116](https://github.com/mmayasaurus/nonlinear/pull/116), [#215](https://github.com/mmayasaurus/nonlinear/pull/215)) |
 
 ## Agents and automation
 

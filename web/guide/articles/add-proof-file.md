@@ -2,9 +2,9 @@
 title: Add a picture or a file as proof
 chapter: Issues and the board
 words: [attach, upload, screenshot, video, proof, version, drop, paste]
-files: [web/src/screens/files/files.tsx, web/src/screens/files/drop.tsx, web/src/screens/files/file-page.tsx, web/src/screens/files/kinds.ts, web/src/screens/issue/means.tsx]
+files: [web/src/screens/files/player.tsx, web/src/screens/files/files.tsx, web/src/screens/files/drop.tsx, web/src/screens/files/file-page.tsx, web/src/screens/files/kinds.ts, web/src/screens/issue/means.tsx]
 gallery: [usage?show=Files, usage?show=FilePicture]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 ed86b6ddee
 tried: not yet
 ---
 You can attach screenshots, videos, logs, or other files to an issue—either in its **Files** section or directly on a **Done means** line as proof that something works. Files are stored inside Nonlinear and keep every version you add.
@@ -19,6 +19,7 @@ You can attach screenshots, videos, logs, or other files to an issue—either in
 
 ## Good to know
 
+- You can play a film or sound up to 200 MB right in a comment or check. For a PDF, press its name to read it and copy text.
 - Each file can be up to 500 MB. Folders cannot be attached directly; attach the files inside or compress the folder into a zip file first.
 - Pasted pictures get a name with the date and time automatically, so pasting a second one does not overwrite the first as a new version.
 - Adding a file cannot be undone with `key:undo`. To remove it, open `screen:/issue/:issue/file/:file` and put it in the trash from the three-dots menu.

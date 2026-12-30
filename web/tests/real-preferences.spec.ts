@@ -747,6 +747,46 @@ test.describe('the history', () => {
   const lines = (page: Page) => page.locator('.past-line')
   const line = (page: Page, words: string) => lines(page).filter({ hasText: words })
 
+  test('compare a description beyond the preview, copy either version and take it back', async ({ nonlinear, openWindow }) => {
+    const start = 'Keep this sentence. '.repeat(20)
+    const end = ' Further down.'.repeat(4_000)
+    const before = `${start}Use the old one.${end}`
+    const after = `${start}Use the new one.${end}`
+    const id = await file(nonlinear.call, 'Dye the wool', { description: before, outside: true })
+    const page = await openWindow({ path: '/history' })
+    const texts = await hold(page, 'history_texts')
+    await page.evaluate(() => {
+      const kept: string[] = []
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => Promise.resolve(void kept.push(text)) } })
+      Object.assign(window, { kept })
+    })
+    await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'description', from: before, to: after }] }] })
+    const show = line(page, 'changed the description').getByRole('button', { name: 'Show both texts' })
+    await expect(show).toBeVisible()
+    expect(texts.asked()).toBe(0)
+    await show.press('Enter')
+    const both = page.getByRole('dialog', { name: /changed the description/ })
+    await expect(both.getByRole('status')).toContainText('Loading both texts')
+    texts.letGo()
+    await expect(both).toContainText(`${id} Dye the wool`)
+    await expect(both.locator('mark')).toHaveText(['Use the old one.', 'Use the new one.'])
+    await expect(both.getByText('From outside')).toHaveCount(2)
+    for (const name of ['Before', 'After']) {
+      const side = both.getByRole('region', { name })
+      await expect(side.getByText(/This is only the beginning/)).toBeVisible()
+      await side.getByRole('button', { name: `Copy the text ${name.toLowerCase()} the change` }).press('Enter')
+    }
+    expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual([before, after])
+    await page.keyboard.press('Escape')
+    await expect(show).toBeFocused()
+    await show.press('Enter')
+    await both.getByRole('button', { name: 'Close' }).press('Enter')
+    await expect(show).toBeFocused()
+    await show.press('Enter')
+    await both.getByRole('button', { name: 'Undo' }).press('Enter')
+    await expect.poll(async () => (await there(nonlinear, id)).description).toBe(before)
+  })
+
   test('an open history sees that tokens are counted, and no longer, when that was changed elsewhere', async ({ nonlinear, openWindow }) => {
     await file(nonlinear.call, 'Dye the wool')
     const page = await openWindow({ path: '/history' })

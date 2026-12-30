@@ -24,13 +24,14 @@ import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { NoFile } from '../files/no-file.tsx'
+import { fileIcon } from '../files/said.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { asOneLine, folderOnItsWay, lastOf } from '../said/folders.ts'
 import { ASKED, FolderAsk, isAboutFolder, WhichFolder } from './folder.tsx'
 import { Lost } from './lost.tsx'
-import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { CLOSED, countWaiting, finished, nextWaiting, noticeOf, onHold, proofKey, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -69,6 +70,7 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   fileHref: (file: AttachmentView) => string | undefined
   /** The address of a file that can be shown as a picture. Nothing for any other. */
   picture?: (file: AttachmentView) => string | undefined
+  player?: (file: AttachmentView, issue: IssueView) => ReactNode
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
   /** Where the page "Names in folders" is. Without it nothing leads there. */
@@ -420,7 +422,7 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
   const who = by ?? 'Somebody'
   const more = pull?.(issue.id)
   const wrote = whoWrote(issue)
-  const files = new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[attachment.id, attachment] as const] : [])))
+  const files = new Map(issue.done_means.flatMap(({ attachment }) => (attachment ? [[proofKey(attachment), attachment] as const] : [])))
   return (
     <Opened
       face={<Face crew={crew} name={who} plain={by === null || outside} />}
@@ -447,8 +449,8 @@ function Check(props: WaitingProps & { issue: IssueView } & Ways) {
       )}
       {files.size > 0 && (
         <ul className="proofs" aria-label="Files that show it">
-          {[...files.values()].map((file) => (
-            <li key={file.id}><Proof file={file} href={fileHref(file)} picture={picture?.(file)} /></li>
+          {[...files].map(([key, file]) => (
+            <li key={key}><Proof file={file} href={fileHref(file)} picture={picture?.(file)} player={props.player?.(file, issue)} /></li>
           ))}
         </ul>
       )}
@@ -484,21 +486,15 @@ function Linked({ href, children }: { href: string | undefined; children: string
   return href === undefined ? <Words>{children}</Words> : <TextLink href={href}><Words>{children}</Words></TextLink>
 }
 
-/** What kind of file it is, by its name. */
-function iconOf(name: string) {
-  if (/\.(?:mov|mp4|m4v|webm)$/i.test(name)) return 'film'
-  return /\.(?:png|jpe?g|gif|webp|heic|avif)$/i.test(name) ? 'proof' : 'file'
-}
-
 /** A file that shows that something works, with a small picture of it if it is one. */
-function Proof({ file, href, picture }: { file: AttachmentView; href: string | undefined; picture: string | undefined }) {
+function Proof({ file, href, picture, player }: { file: AttachmentView; href: string | undefined; picture: string | undefined; player: ReactNode }) {
   const [failed, setFailed] = useState<string>()
   const src = picture !== undefined && failed !== picture ? picture : undefined
   return (
     <div className="proof">
       <div className="proof-picture">
-        {src === undefined ? (
-          <Icon name={iconOf(file.name)} size={34} color="mut" />
+        {player ?? (src === undefined ? (
+          <Icon name={fileIcon(file.name)} size={34} color="mut" />
         ) : (
           <img
             src={src}
@@ -507,10 +503,10 @@ function Proof({ file, href, picture }: { file: AttachmentView; href: string | u
               setFailed(picture)
             }}
           />
-        )}
+        ))}
       </div>
       <div className="proof-name">
-        <Icon name={iconOf(file.name)} size={18} color="acc" />
+        <Icon name={fileIcon(file.name)} size={18} color="acc" />
         <Linked href={href}>{file.name}</Linked>
       </div>
     </div>

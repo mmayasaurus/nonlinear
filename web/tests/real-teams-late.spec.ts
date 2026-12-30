@@ -249,8 +249,13 @@ test.describe('what was sent once isn’t sent again', () => {
     const intoTheTrash = async () => {
       await expect.poll(() => projects(nonlinear)).toEqual(['Night shift'])
       const [made] = (await basics(nonlinear)).projects
+      const its = of.locator('nav a', { hasText: 'Night shift' })
+      await expect(its).toHaveCount(1)
       await nonlinear.call({ owner: { trash: [{ kind: 'project', id: String(made?.id) }] } })
       expect(await projects(nonlinear)).toEqual([])
+      // With the last project another link "Add a project" comes in the sidebar, and a press on the one
+      // before it would be lost.
+      await expect(its).toHaveCount(0)
       return made?.id
     }
     // The server broke after it made it, and the same words go out once more: from this very window,

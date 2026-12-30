@@ -1658,6 +1658,43 @@ fn notice_text(b: &Bench) -> String {
 }
 
 #[test]
+fn the_history_keeps_both_texts_until_the_trash_is_emptied() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let start = "é".repeat(300);
+    let (before, after) = (format!("{start} earlier"), format!("{start} later"));
+    let mut new = new_issue("A long description");
+    new.description = before.clone();
+    new.outside = true;
+    let id = create(&b, new);
+    common::edits::set(&b, &id, Field::Description, json!(before), json!(after)).unwrap();
+    let line = b.store.history(Some(&id), None, 1).unwrap().remove(0);
+    assert!(line.more_text);
+    assert_eq!(line.before, line.after);
+    assert_eq!(line.before.unwrap().chars().count(), 300);
+    let read = |who: &Ctx| b.store.history_texts(who, line.event);
+    assert!(matches!(read(&a.ctx()), Err(CoreError::Forbidden(_))));
+    let whole = read(&owner_ctx()).unwrap();
+    assert!(whole.outside);
+    assert_eq!(whole.before, Some(before));
+    assert_eq!(whole.after.as_ref(), Some(&after));
+
+    let blank = " \n".repeat(200);
+    common::edits::set(&b, &id, Field::Description, json!(after), json!(blank)).unwrap();
+    let event = b.store.history(Some(&id), None, 1).unwrap()[0].event;
+    assert_eq!(
+        b.store.history_texts(&owner_ctx(), event).unwrap().after,
+        Some(blank)
+    );
+
+    trash(&b, TrashKind::Issue, &id);
+    empty(&b, &[(TrashKind::Issue, &id)]);
+    assert!(matches!(read(&owner_ctx()), Err(CoreError::NotFound(_))));
+    let old = &b.store.history(None, Some(line.event + 1), 1).unwrap()[0];
+    assert!(!old.more_text);
+}
+
+#[test]
 fn history_warns_on_both_sides_of_an_outside_title_after_undo() {
     let b = Bench::quick();
     let id = b.issue("Mine");

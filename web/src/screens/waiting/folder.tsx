@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -46,14 +46,24 @@ interface FolderAskProps extends Pick<FromStore, 'useSend' | 'useUnsaved'> {
     they said once it is over. It stays the same component then: so it knows whether the answer
     came from here or from another window. */
 export function FolderAsk(props: FolderAskProps) {
-  const { ask, face, foldersHref, off, setAgain, returnTo, onTaken } = props
+  const { ask, face, foldersHref, off, setAgain, returnTo } = props
   const { folder } = ask
   const isOpen = ask.answered_at === null
   const can = !isOpen && folder.counts === null ? 'still answer' : 'change your answer'
   const stands: Stands = isOpen ? 'open' : folder.counts
   const unsaved = props.useUnsaved()
   const going = folderOnItsWay(unsaved, folder)
-  const elsewhere = sayElsewhere(useSaidElsewhere<Stands>(stands, going, askingOnItsWay(unsaved) === false), stands)
+  const other = useSaidElsewhere<Stands>(stands, going, askingOnItsWay(unsaved) === false)
+  const elsewhere = sayElsewhere(other, stands)
+  // Another window can have closed this question while the answer was on its way. Only what is open
+  // here says what became of both, so the next one doesn't take its place then.
+  const isFromHere = useRef(true)
+  useLayoutEffect(() => {
+    isFromHere.current = other === undefined
+  })
+  const onTaken: FolderAskProps['onTaken'] = (key, words) => {
+    if (isFromHere.current) props.onTaken(key, words)
+  }
   // Here, and not where the two answers are: those go when the question is over. If the server has
   // kept a newer answer, they come again below that.
   const sending = useFolderAnswer(folder, props.useSend)
@@ -166,7 +176,7 @@ function Ways({ ask, off, returnTo, onTaken, isAgain, sending, going, leave }: W
               sentIt.sent()
               sending.say(answer === YES, () => {
                 sentIt.taken()
-                if (!isAgain) onTaken(`ask-${String(ask.id)}`, 'Your answer is sent.')
+                if (!isAgain) onTaken(`ask-${String(ask.id)}`, `Your answer is sent. ${why}`.trimEnd())
               })
             }}
           >

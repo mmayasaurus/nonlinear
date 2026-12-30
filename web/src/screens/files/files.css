@@ -402,6 +402,42 @@
     }
   }
 
+  .file-player {
+    width: 100%;
+    min-height: 32px;
+
+    > span {
+      display: block;
+      padding: 6px;
+      font-size: 13px;
+    }
+    .play {
+      padding: 0;
+    }
+  }
+
+  .issue-said-all .file-player {
+    margin-top: 7px;
+    max-width: 520px;
+
+    .play {
+      display: block;
+    }
+    video {
+      max-height: 320px;
+    }
+  }
+  .proof-picture .file-player {
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+
+    .play {
+      height: 100%;
+    }
+  }
+
   .text-view {
     overflow: auto;
     background: var(--card);

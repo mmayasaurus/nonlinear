@@ -220,7 +220,8 @@ everything else in the Linux part `rest`.
 
 Linux has seven Rust parts (`scripts/rust-part.sh`) and eight browser shards. Three jobs run on Macs.
 `mac` builds once for the Rust tests that go by the Mac and the tries in real windows. Either can run
-alone. `app` checks the finished app, if a pull request changes how it is put together or what only a
+alone, and most changes of the page need neither: the tries are for the app, the server and how a page
+gets its key. `app` checks the finished app, if a pull request changes how it is put together or what only a
 release build does; else that waits for the round on `main`. `texts` measures how long the Mac's own
 letters hold a page up.
 GitHub gives five Macs at a time for all pull requests together.

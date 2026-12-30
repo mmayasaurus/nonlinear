@@ -1,4 +1,5 @@
 import type { AskView } from '../../wire/AskView.ts'
+import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
@@ -16,6 +17,8 @@ export type WaitingThing =
   | { kind: 'over'; key: string; ask: AskView }
 
 export type WaitingKind = WaitingThing['kind']
+
+export const proofKey = ({ id, version }: Pick<AttachmentView, 'id' | 'version'>) => `${String(id)}:${String(version)}`
 
 const keyOf = (ask: AskView) => `ask-${String(ask.id)}`
 

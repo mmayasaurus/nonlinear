@@ -5,7 +5,7 @@
 // It can't see a file that was copied here by hand, or a style sheet that a package
 // brings in from another one.
 // check-licenses.ts starts it. Run `npm ci` and `npm run build` first.
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import satisfies from 'spdx-satisfies'
 
@@ -56,6 +56,13 @@ function look(folder: string, options?: CheckOptions): string[] {
   }
 
   const problems = [...broughtIn(folder, parts), ...inPage(packages, parts)]
+  // The package itself says Apache-2.0. Its four Liberation fonts are under the GPL.
+  // Look at the built files too, in case a whole folder was copied without going through Vite.
+  if (!options?.parts) {
+    for (const file of readdirSync(join(folder, 'dist'), { recursive: true, encoding: 'utf8' })) {
+      if (/LiberationSans.*\.ttf$/i.test(file)) problems.push(`${file} is under the GPL. Leave the Liberation fonts out of the page.`)
+    }
+  }
   const needed = new Set<string>()
 
   for (const [path, entry] of Object.entries(packages)) {

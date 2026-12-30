@@ -3303,6 +3303,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::BeforeJoin { .. }
+            | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
             | WindowOp::AnswerNameFolder { .. } => 404,
             // No model of the owner's own is there, and nothing was picked for one.
@@ -3381,6 +3382,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::NamedIn { .. }
         | WindowOp::History { .. }
         | WindowOp::CanGoBack { .. }
+        | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)
         | WindowOp::ChangesSince { .. }
         | WindowOp::Brain { .. }
@@ -3637,6 +3639,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let expected = match op {
             WindowOp::NonLink => 400,
             WindowOp::BeforeJoin { .. }
+            | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
                 ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },
             ) => 404,

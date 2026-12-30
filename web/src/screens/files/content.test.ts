@@ -11,7 +11,7 @@ test('only as much is fetched as is shown', () => {
   expect(howMuch('film.mov', 200 * MB)).toBe('all')
   expect(howMuch('film.mov', 200 * MB + 1)).toBe('nothing')
   expect(howMuch('old.zip', 1)).toBe('nothing')
-  expect(howMuch('paper.pdf', 1)).toBe('nothing')
+  expect(howMuch('paper.pdf', 500 * MB)).toBe('all')
 })
 
 test('the lines are counted if all of it is here, as the numbers beside them count them', () => {

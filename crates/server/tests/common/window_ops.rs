@@ -33,6 +33,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             by: HistoryBy::Agents,
         },
         WindowOp::CanGoBack { limit: 10 },
+        WindowOp::HistoryTexts { event: 0 },
         WindowOp::ChangesSince { at: 0 },
         WindowOp::SetPref {
             key: format!("key {word}"),

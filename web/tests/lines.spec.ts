@@ -630,6 +630,9 @@ test('what hangs on a line closes when that line goes out of sight, and the keys
 
   // An agent moves it below everything else in its list. It has the focus there, in sight.
   await open('LIN-2')
+  // With the next picture after a key led to a line, React Aria scrolls there. If the agent came before
+  // that, the line would be back in sight, and the menu would rightly stay on it.
+  await page.clock.runFor(100)
   await agent(page, 'LIN-2', 'open')
   await until(page, () => expect(pop(page)).toHaveCount(0, { timeout: 100 }))
   await isFocused(page, 'LIN-2')

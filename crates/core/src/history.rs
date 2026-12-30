@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
-use crate::edit_rules::field_of;
+use crate::edit_rules::{Kind, changed_by, field_of};
 use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
@@ -19,7 +19,7 @@ use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
 use crate::undo_rules::{Verdict, goes_back, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
-use crate::{CanGoBack, CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
+use crate::{Actor, CanGoBack, CoreError, Ctx, Field, HistoryBy, HistoryLine, Ms, Store};
 
 /// What can be read, and whether somebody outside wrote any of it.
 type Said = (Option<String>, bool);
@@ -160,11 +160,6 @@ impl Store {
             let mut history = Vec::new();
             let mut read = |table: &str, event: &str| -> Result<(), CoreError> {
                 let past = table == "imported_history";
-                let from = if table == "import_issues" {
-                    "import_issues JOIN events ON events.id=import_issues.event"
-                } else {
-                    table
-                };
                 // One issue has its own index. For all local events, use history_by.
                 // Earlier lines can also be by people outside the crew.
                 let theirs = match (past, issue, by) {
@@ -173,23 +168,12 @@ impl Store {
                     (true, _, HistoryBy::Owner) => "AND who = 'owner'",
                     (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
                     (false, Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
-                    (false, None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
-                    (false, None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
-                };
-                let (columns, step, undoes, visible) = if past {
-                    (
-                        "who,what,before,after,imported_history.outside",
-                        "NULL",
-                        "NULL",
-                        "AND imported_history.emptied_at IS NULL",
-                    )
-                } else {
-                    (
-                        LOCAL,
-                        "step",
-                        "undoes",
-                        SHOWN,
-                    )
+                    (false, None, HistoryBy::Agents) => {
+                        "AND actor <> 'system' AND (actor = 'owner') = 0"
+                    }
+                    (false, None, HistoryBy::Owner) => {
+                        "AND actor <> 'system' AND (actor = 'owner') = 1"
+                    }
                 };
                 let order = if past {
                     "imported_history.id ASC".into()
@@ -202,20 +186,19 @@ impl Store {
                     String::new()
                 };
                 let (range, sort) = if timed {
-                    (format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"), format!("{table}.at DESC,"))
+                    (
+                        format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"),
+                        format!("{table}.at DESC,"),
+                    )
                 } else {
                     (format!("{event}<?2"), String::new())
                 };
-                let sql = format!(
-                    "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}
-                     FROM {from}
-                     LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
-                     WHERE {range} {one} {theirs} {visible}
-                     ORDER BY {sort}{order} LIMIT ?3"
-                );
+                let select = history_select(table, event);
+                let sql =
+                    format!("{select} AND {range} {one} {theirs} ORDER BY {sort}{order} LIMIT ?3");
                 let part = match issue {
-                    Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
-                    None => lines(conn, &sql, params![at, number, limit])?,
+                    Some(id) => lines(conn, &sql, params![at, number, limit, id], false)?,
+                    None => lines(conn, &sql, params![at, number, limit], false)?,
                 };
                 history.extend(part);
                 Ok(())
@@ -234,10 +217,32 @@ impl Store {
             Ok((history, crate::changes::newest(conn)?))
         })
     }
+
+    /// The same words and warnings as in the list, without shortening either side.
+    pub fn history_texts(&self, ctx: &Ctx, event: i64) -> Result<HistoryLine, CoreError> {
+        if ctx.actor != Actor::Owner {
+            return Err(CoreError::Forbidden(
+                "Only the owner can read earlier texts. Ask the owner to look in History.".into(),
+            ));
+        }
+        self.read(|conn| {
+            let (select, which) = if event < 0 {
+                (history_select("imported_history", "-imported_history.id"), "imported_history.id=-?1")
+            } else {
+                (history_select("events", "events.id"), "events.id=?1")
+            };
+            lines(conn, &format!("{select} AND {which}"), [event], true)?
+                .pop()
+                .filter(has_texts)
+                .ok_or_else(|| CoreError::NotFound(
+                    "These texts are no longer available. Close this window and check the history.".into(),
+                ))
+        })
+    }
 }
 
 /// The local events that have a line. Nobody chose the others: a window saves them by itself.
-const SHOWN: &str = "AND events.kind <> 'draft.set'
+const SHOWN: &str = "events.kind <> 'draft.set'
     AND NOT (events.kind='note' AND events.op IS 'keep_state')
     AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0))
     AND NOT (kind='issue.outside' AND before=after
@@ -258,7 +263,7 @@ const LOOKED_AT: usize = 1000;
 fn can_go_back(conn: &Connection, limit: usize) -> Result<CanGoBack, CoreError> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT id, step, op FROM events
-         WHERE actor <> 'system' AND (actor = 'owner') = 1 {SHOWN} ORDER BY id DESC"
+         WHERE actor <> 'system' AND (actor = 'owner') = 1 AND {SHOWN} ORDER BY id DESC"
     ))?;
     let mut rows = statement.query([])?;
     let (mut looked_at, mut last) = (0, None);
@@ -297,18 +302,92 @@ fn can_go_back(conn: &Connection, limit: usize) -> Result<CanGoBack, CoreError> 
         }
     }
     let sql = format!(
-        "SELECT events.id,events.at,{LOCAL},t.prefix||'-'||i.number,step,events.issue_id,undoes
-         FROM events LEFT JOIN issues i ON i.id=events.issue_id LEFT JOIN teams t ON t.id=i.team_id
-         WHERE events.id IN (SELECT value FROM json_each(?1)) ORDER BY events.id DESC"
+        "{} AND events.id IN (SELECT value FROM json_each(?1)) ORDER BY events.id DESC",
+        history_select("events", "events.id")
     );
-    let lines = lines(conn, &sql, [json!(shown).to_string()])?;
+    let lines = lines(conn, &sql, [json!(shown).to_string()], false)?;
     Ok(CanGoBack { lines, looked_to })
 }
 
-fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {
+// Both ways of reading a line leave out the same private and removed words.
+fn history_select(table: &str, event: &str) -> String {
+    let past = table == "imported_history";
+    let from = if table == "import_issues" {
+        "import_issues JOIN events ON events.id=import_issues.event"
+    } else {
+        table
+    };
+    let (columns, step, undoes, visible) = if past {
+        (
+            "who,what,before,after,imported_history.outside",
+            "NULL",
+            "NULL",
+            "imported_history.emptied_at IS NULL",
+        )
+    } else {
+        (LOCAL, "step", "undoes", SHOWN)
+    };
+    format!(
+        "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}
+         FROM {from}
+         LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
+         WHERE {visible}"
+    )
+}
+
+// An edit can also put words into an empty field or clear it. A new comment or a filing
+// has no earlier version.
+fn has_texts(line: &HistoryLine) -> bool {
+    line.before != line.after
+        && ((line.before.is_some() && line.after.is_some())
+            || field_of(&line.what).is_some()
+            || (line.imported && line.what == "description"))
+}
+
+// A comparison can stay open after its line has left the page. Only that one read
+// needs the name of what was changed.
+fn about_change(conn: &Connection, what: &str, side: &Value) -> Result<Option<String>, CoreError> {
+    let Some((kind, _)) = changed_by(what) else {
+        return Ok(None);
+    };
+    let (key, table) = kind.in_events();
+    let Some(id) = side[key].as_i64() else {
+        return Ok(None);
+    };
+    match kind {
+        Kind::Fact => Ok(Some(format!("Fact number {id}"))),
+        Kind::Crew => name_of(conn, id).map(Some),
+        Kind::Label => label_names(conn, &json!([id])),
+        Kind::Project | Kind::Team | Kind::Status => {
+            one(conn, &format!("SELECT name FROM {table} WHERE id = ?1"), id)
+        }
+        Kind::Issue | Kind::Comment => Ok(None),
+    }
+}
+
+fn lines(
+    conn: &Connection,
+    sql: &str,
+    values: impl Params,
+    whole: bool,
+) -> Result<Vec<HistoryLine>, CoreError> {
     let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(values)?;
     let mut lines = Vec::new();
+    let mut push = |mut line: HistoryLine| {
+        if !whole {
+            // A change can start beyond the end of two identical previews.
+            let compare = has_texts(&line);
+            let mut cut = false;
+            for text in [&mut line.before, &mut line.after].into_iter().flatten() {
+                let start = given_back(text);
+                cut |= start != *text;
+                *text = start;
+            }
+            line.more_text = cut && compare;
+        }
+        lines.push(line);
+    };
     // What one call did stands together, and is judged once.
     let mut verdicts: HashMap<i64, Verdict> = HashMap::new();
     // An agent can have many lines on one page, all under the same current name.
@@ -324,11 +403,19 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        let issue = row.get(9)?;
+        let mut about = match issue {
+            Some(id) if whole => one(
+                conn,
+                "SELECT title FROM issues WHERE id = ?1 AND trashed_at IS NULL",
+                id,
+            )?,
+            _ => None,
+        };
         if event < 0 {
-            let side = |value: Option<String>| value.map(|v| given_back(&v));
             let actor: String = row.get(2)?;
             let by_person = actor.starts_with("person:");
-            lines.push(HistoryLine {
+            push(HistoryLine {
                 imported: true,
                 event,
                 step: None,
@@ -336,9 +423,11 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 by: author(actor)?,
                 by_person,
                 issue: row.get(7)?,
+                about,
                 what,
-                before: side(row.get(4)?),
-                after: side(row.get(5)?),
+                before: row.get(4)?,
+                after: row.get(5)?,
+                more_text: false,
                 outside: row.get(6)?,
                 together: 0,
                 undone_by: None,
@@ -360,7 +449,9 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let issue = row.get(9)?;
+        if whole && issue.is_none() {
+            about = about_change(conn, &what, &before)?;
+        }
         let of_the_trash = trashed_words(conn, event, &what, &before, issue, issue_is_outside)?;
         let undone_by = verdict
             .as_ref()
@@ -386,7 +477,7 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
         };
         let actor: String = row.get(2)?;
         let by_person = actor.starts_with("person:");
-        lines.push(HistoryLine {
+        push(HistoryLine {
             imported: false,
             event,
             step,
@@ -394,10 +485,12 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             by: author(actor)?,
             by_person,
             issue: row.get(7)?,
+            about,
             outside: was_outside || is_outside || named,
             what,
-            before: before.map(|text| given_back(&text)),
-            after: after.map(|text| given_back(&text)),
+            before,
+            after,
+            more_text: false,
             can_undo: why_not.is_none(),
             together: issues.saturating_sub(usize::from(issue.is_some())),
             undone: undone_by.is_some(),
@@ -517,7 +610,12 @@ fn words(
         return Ok((None, false));
     }
     if let Some(field) = field_of(kind) {
-        let said = field_words(conn, field, &side["fields"][name_of_field(field)])?;
+        let value = &side["fields"][name_of_field(field)];
+        // A blank field says nothing in an undo question. Copy still needs every line break.
+        let said = match value.as_str() {
+            Some(text) if !text.is_empty() && text.trim().is_empty() => Some(text.to_owned()),
+            _ => field_words(conn, field, value)?,
+        };
         return match kind {
             "comment.body" => {
                 let outside = said.is_some() && comment_is_outside(conn, number("comment"))?;

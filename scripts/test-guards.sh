@@ -2069,11 +2069,13 @@ leaves_out() {
 leaves_out 'linux rust browser mac_rust app_style app windows texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
 leaves_out 'rust browser mac_rust app_style app windows texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts web/scripts/random/world.ts scripts/bring-plans.py
 leaves_out 'browser mac_rust app_style app windows texts ' AGENTS.md
-leaves_out 'rust mac_rust app_style app texts ' web/guide/articles/claims.md web/guide/WRITING.md
-leaves_out 'rust mac_rust app_style app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
-leaves_out 'rust mac_rust app_style app ' web/src/parts/markdown.tsx
+leaves_out 'rust mac_rust app_style app windows texts ' web/guide/articles/claims.md web/guide/WRITING.md
+leaves_out 'rust mac_rust app_style app windows texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
+leaves_out 'rust mac_rust app_style app texts ' web/src/parts/press.ts web/src/store/carrier.ts
+leaves_out 'rust mac_rust app_style app windows ' web/src/parts/markdown.tsx
 leaves_out 'mac_rust app_style app ' web/src/theme/fonts.css
-leaves_out 'app_style app texts ' crates/core/src/claims.rs
+leaves_out 'app_style app windows texts ' crates/core/src/claims.rs
+leaves_out 'app_style app texts ' crates/server/src/call.rs
 leaves_out 'browser app_style app windows texts ' crates/server/tests/watch.rs
 leaves_out 'app_style app windows texts ' crates/server/tests/pages.rs
 leaves_out 'rust browser app texts ' crates/app/src/app.rs

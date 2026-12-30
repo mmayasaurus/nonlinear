@@ -446,11 +446,12 @@ pub struct CrewView {
     pub on_shift: bool,
 }
 
-/// One event, as a person reads it.
+/// One event, as a person reads it. When `more_text` is set, the list shortened one or
+/// both texts. Ask for `HistoryTexts` with this event to read both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct HistoryLine {
-    /// A line from before the import. Its negative number is only for paging.
+    /// A line from before the import. Its negative number can be used to read it, never to undo it.
     #[serde(default)]
     pub imported: bool,
     /// A local event has a positive number.
@@ -489,4 +490,9 @@ pub struct HistoryLine {
     /// Why the history offers no Undo, or `null` if it does. Just after filing,
     /// the owner can still undo from the filing confirmation.
     pub why_not: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more_text: bool,
+    // Only HistoryTexts needs the title or name beside the two versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
