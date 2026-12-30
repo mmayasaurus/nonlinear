@@ -632,6 +632,29 @@ fn time_in_a_status_survives_comments_and_undo() {
 }
 
 #[test]
+fn time_in_a_status_after_an_undo_over_another_change() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let first = row(&b, &id).status;
+    b.clock.advance(100);
+    set_status(&b, &id, "review");
+    let review = row(&b, &id).status;
+    b.clock.advance(100);
+    let back = common::asked::undo(&b, newest_event(&b)).unwrap().events[0];
+    b.clock.advance(100);
+    set_status(&b, &id, "progress");
+    let progress = row(&b, &id).status;
+    b.clock.advance(100);
+    common::asked::undo_anyway(&b, back).unwrap();
+    b.clock.advance(600);
+    let totals: HashMap<_, _> = b.store.in_statuses(&id).unwrap().into_iter().collect();
+    assert_eq!(
+        totals,
+        HashMap::from([(first, 300), (progress, 100), (review, 600)])
+    );
+}
+
+#[test]
 fn finished_issues_leave_after_14_days() {
     let b = Bench::quick();
     let (id, open) = (b.issue("Finished"), b.issue("Open"));

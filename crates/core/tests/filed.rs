@@ -186,6 +186,7 @@ fn a_new_issue_can_begin_in_any_status_that_shows() {
         }
         let issue = view(&b, &filed.unwrap());
         assert_eq!(issue.status_kind, one.kind);
+        assert_eq!(b.store.in_statuses(&issue.id).unwrap(), [(one.id, 0)]);
         let finished = ["done", "canceled", "duplicate"].contains(&&*one.kind);
         assert_eq!(issue.finished_at.is_some(), finished, "{}", one.name);
         // At the top of its column, as every issue that comes into one.

@@ -25,7 +25,7 @@ function conditionOf(value: unknown): Condition[] {
   if (field === undefined || typeof is !== 'boolean' || !Array.isArray(any)) return []
   if (field === 'in_status') {
     const [days] = listed(any)
-    return typeof days === 'number' && Number.isSafeInteger(days) && days >= 0 ? [{ by: field, is, any: [days] }] : []
+    return is && typeof days === 'number' && Number.isSafeInteger(days) && days >= 0 ? [{ by: field, is, any: [days] }] : []
   }
   const values = listed(any).filter((one) => one === null || typeof one === 'string' || typeof one === 'number')
   // A day that a later version knows and this one doesn't would match nothing.

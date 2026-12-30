@@ -109,10 +109,21 @@ pub(crate) fn as_seen(
         Field::Order if let Purpose::TakeBack { event, .. } = purpose => {
             stands_there(conn, issue.id, event, from.as_f64().unwrap_or_default())
         }
-        // Whoever has finished it again since has done what this would do, at another time.
-        Field::Status if matches!(purpose, Purpose::TakeBack { .. }) => {
+        // Coming back to the same status is a later choice, unless the issue is
+        // already where the undo would put it. An older event has no time to compare.
+        Field::Status if let Purpose::TakeBack { event, .. } = purpose => {
             let number = |value: &Value| status(value).map(|then| then.status);
-            Ok(there(from)? || number(to) == number(&now(conn, issue, change.field)?))
+            if number(to) == number(&now(conn, issue, change.field)?) {
+                return Ok(true);
+            }
+            Ok(there(from)?
+                && conn.query_row(
+                    "SELECT coalesce((after ->> 'status_since') = status_since, 1)
+                 FROM events JOIN issues ON issues.id = events.issue_id
+                 WHERE events.id = ?1",
+                    [event],
+                    |r| r.get::<_, bool>(0),
+                )?)
         }
         // One that went into the trash since doesn't show, and nobody has changed the parent.
         Field::Parent if let Purpose::TakeBack { event, .. } = purpose => {

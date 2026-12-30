@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Lead } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
-import { readNumber } from '../../parts/number.ts'
+import { readNumber, TOO_MANY_DIGITS } from '../../parts/number.ts'
 import { counted as amount } from '../said/said.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
@@ -55,6 +55,8 @@ function useDays(view: View, onView: FilterProps['onView']) {
   const days = conditionBy(view.filter, 'in_status').any[0]
   const read = readNumber(typed ?? '')
   const count = 'value' in read && Number.isSafeInteger(read.value) && read.value >= 0 ? read.value : null
+  const tooMany = 'wrong' in read ? read.wrong === TOO_MANY_DIGITS : read.value > Number.MAX_SAFE_INTEGER
+  const error = tooMany ? TOO_MANY_DIGITS : 'Write a whole number from 0 on.'
   const apply = () => {
     if (count === null) return
     onView({ ...view, filter: withCondition(view.filter, { by: 'in_status', is: true, any: [count] }) })
@@ -84,7 +86,7 @@ function useDays(view: View, onView: FilterProps['onView']) {
           apply()
         }}>
           <Field label="Days" look="medium" autoFocus inputMode="numeric" value={typed ?? ''} onChange={setTyped}
-            error={typed && count === null ? 'Write a whole number from 0 on.' : undefined} />
+            error={typed && count === null ? error : undefined} />
         </div>
       </FieldAsk>
     ),

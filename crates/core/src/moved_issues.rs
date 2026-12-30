@@ -285,9 +285,28 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     // asked about it. So that stays, unless the owner is asked about its status.
     let is_asked = over.iter().any(|one| one.field == Some(Field::Status));
     let can_stay = !is_asked && kind == status.kind;
-    let finished_at = finishes(&status.kind)
-        .then(|| when_finished(tx, issue.id, event, can_stay))
-        .transpose()?;
+    let (finished, since): (Option<Ms>, Ms) = conn.query_row(
+        "SELECT finished_at, status_since FROM issues WHERE id = ?1",
+        [issue.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let finished_at = finishes(&status.kind).then(|| {
+        let at = if can_stay && finished != event.after["finished_at"].as_i64() {
+            finished
+        } else {
+            then["finished_at"].as_i64().or(finished)
+        };
+        at.unwrap_or(tx.now)
+    });
+    let status_since = if can_stay
+        && event.after["status_since"]
+            .as_i64()
+            .is_some_and(|at| at != since)
+    {
+        since
+    } else {
+        then["status_since"].as_i64().unwrap_or(tx.now)
+    };
     let order = then["order"].as_f64().unwrap_or_default();
     let place = Place {
         team,
@@ -295,7 +314,7 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         id: &id,
         status: status.id,
         finished_at,
-        status_since: then["status_since"].as_i64().unwrap_or(tx.now),
+        status_since,
         order: place_before(tx, issue.id, event.id, status.id, order)?,
         project,
     };
@@ -341,22 +360,6 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         },
         over,
     })
-}
-
-/// When an issue was finished that goes back to a finished status: the time that it had before
-/// this event. Or the one that it has by now, if it got another one since the event and that
-/// `can_stay`. The history of an older move doesn't have the time. Then it is the one that it
-/// has by now, or this moment if it is open.
-fn when_finished(tx: &Tx, issue: i64, event: &Event, can_stay: bool) -> Result<Ms, CoreError> {
-    let sql = "SELECT finished_at FROM issues WHERE id = ?1";
-    let now: Option<Ms> = tx.conn.query_row(sql, [issue], |r| r.get(0))?;
-    let [then, since] = [&event.before, &event.after].map(|side| side["finished_at"].as_i64());
-    let at = if can_stay && now != since {
-        now
-    } else {
-        then.or(now)
-    };
-    Ok(at.unwrap_or(tx.now))
 }
 
 /// What becomes of an issue's own level when the label for the owner's own look has just come

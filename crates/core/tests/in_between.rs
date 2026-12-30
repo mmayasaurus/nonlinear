@@ -2905,6 +2905,7 @@ fn when_an_issue_was_finished_again_since_a_move_stays_unless_the_owner_is_asked
     assert!(second > first);
     let undone = undo(&b, event).unwrap();
     assert_eq!((undone.over, finished(&id)), (vec![], second));
+    assert_eq!(Some(row(&b, &id).status_since), second);
     undo(&b, undone.events[0]).unwrap();
     assert_eq!(finished(&there), second);
 
@@ -3042,6 +3043,28 @@ fn an_issue_that_was_canceled_again_is_not_opened_without_a_question() {
         let words: Vec<_> = over.iter().map(words).collect();
         assert_eq!(words, [["Canceled", "To do"]]);
     }
+}
+
+#[test]
+fn an_open_status_chosen_again_is_another_decision() {
+    let b = two_teams();
+    let id = b.issue("Open");
+    let todo = row(&b, &id).status;
+    let to = |kind| {
+        b.clock.advance(100);
+        b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+    };
+    to("progress");
+    let first = newest_event(&b);
+    to("review");
+    to("progress");
+    b.clock.advance(100);
+    let (over, _) = asked(&b, first);
+    assert_eq!(over[0].field, Some(Field::Status));
+    undo_anyway(&b, first).unwrap();
+    b.clock.advance(600);
+    let totals = b.store.in_statuses(&id).unwrap();
+    assert!(totals.contains(&(todo, 700)), "{totals:?}");
 }
 
 #[test]

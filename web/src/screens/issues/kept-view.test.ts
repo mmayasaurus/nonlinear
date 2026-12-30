@@ -24,7 +24,10 @@ test('nothing kept, or nothing that can be read, is the usual view', () => {
 
 test('only what this version can’t read is as usual, and the rest stays', () => {
   const later = {
-    filter: [{ by: 'mood', is: true, any: ['good'] }, { by: 'due', is: true, any: ['today', 'this year'] }, { by: 'status', is: 'yes', any: [] }],
+    filter: [
+      { by: 'in_status', is: false, any: [7] }, { by: 'mood', is: true, any: ['good'] },
+      { by: 'due', is: true, any: ['today', 'this year'] }, { by: 'status', is: 'yes', any: [] },
+    ],
     groupBy: 'mood', sortBy: 'title', show: ['mood', 'comments', 'number'], finished: 'some', layout: 'calendar',
   }
   expect(viewFrom(later)).toEqual({

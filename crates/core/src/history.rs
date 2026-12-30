@@ -42,36 +42,44 @@ impl Store {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )?;
             // A move to another team has the status number in place of its name.
-            // Only the original step counts, even if its undo was taken back too.
             let mut statement = conn.prepare(
-                "SELECT step, at, coalesce(before ->> 'column', before ->> 'status'),
-                     coalesce(after ->> 'column', after ->> 'status'), before ->> 'status_since'
+                "SELECT step, undoes, at, coalesce(before ->> 'column', before ->> 'status'),
+                     before ->> 'status_since'
                  FROM events WHERE issue_id = ?1 AND kind IN ('issue.status', 'issue.team')
-                     AND undoes IS NULL AND (kind = 'issue.team' OR after ->> 'column' IS NOT NULL)
-                 ORDER BY id",
+                     AND (kind = 'issue.team' OR before ->> 'column' IS NOT NULL)
+                 ORDER BY id DESC",
             )?;
             let mut rows = statement.query([issue])?;
+            // Work backwards so an undo of an undo leaves the original visit in place.
+            // If another visit came between a change and its undo, both moves count.
+            let mut moves = Vec::<(Option<i64>, Ms, i64, Ms)>::new();
+            while let Some(row) = rows.next()? {
+                if let Some(step) = row.get(0)?
+                    && moves.last().is_some_and(|last| last.0 == Some(step))
+                {
+                    moves.pop();
+                } else {
+                    moves.push((
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get::<_, Option<Ms>>(4)?.unwrap_or(created),
+                    ));
+                }
+            }
             let mut totals = BTreeMap::<i64, Ms>::new();
             let mut count = |status, start, end: Ms| {
-                let total = totals.entry(status).or_default();
-                *total = total.saturating_add(end.saturating_sub(start).max(0));
-            };
-            let mut visit = None;
-            while let Some(row) = rows.next()? {
-                // An automatic change, such as a claim expiring, has no step to undo.
-                if let Some(step) = row.get(0)?
-                    && !crate::undo_rules::held_after(conn, step, i64::MAX)?
-                {
-                    continue;
+                if end > start || status == current {
+                    let total = totals.entry(status).or_default();
+                    *total = total.saturating_add(end.saturating_sub(start).max(0));
                 }
-                let at: Ms = row.get(1)?;
-                let (status, start) =
-                    visit.unwrap_or((row.get(2)?, row.get::<_, Option<Ms>>(4)?.unwrap_or(created)));
-                count(status, start, at);
-                visit = Some((row.get(3)?, at));
+            };
+            let (mut status, mut start, mut end) = (current, since, self.now());
+            for (_, at, before, from) in moves {
+                count(status, at, end);
+                (status, start, end) = (before, from, at);
             }
-            let (status, start) = visit.unwrap_or((current, since));
-            count(status, start, self.now());
+            count(status, start, end);
             Ok(totals.into_iter().collect())
         })
     }
