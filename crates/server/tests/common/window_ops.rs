@@ -30,6 +30,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::ForgetLinearKey,
         WindowOp::PracticeTeams,
         WindowOp::PracticeStart {
+            since: None,
             teams: vec![word.into()],
         },
         WindowOp::PracticeChoose(nonlinear_wire::Choices {
@@ -41,8 +42,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::PracticeReport,
         WindowOp::PracticeLook,
         WindowOp::PracticeOpen,
-        WindowOp::PracticeThrowAway,
-        WindowOp::PracticeAgents(true),
+        WindowOp::PracticeThrowAway { since: 1 },
+        WindowOp::PracticeAgents { since: 1, on: true },
+        WindowOp::PracticeDiscard,
+        WindowOp::PracticeSaveReport { since: 1 },
+        WindowOp::PracticeIssueUrl { id: "TST-1".into() },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,

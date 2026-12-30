@@ -58,6 +58,7 @@ import type { Outcome } from '../wire/Outcome.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
+import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
@@ -244,7 +245,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   practice_choose: null
   practice_stop: null
   practice_progress: PracticeProgress | null
-  practice_report: { theirs: string } | null
+  // Copies made before the counts were saved have only the Markdown.
+  practice_report: PracticeReport | Pick<PracticeReport, 'theirs' | 'outside'> | null
+  practice_issue_url: string | null
+  practice_save_report: boolean
+  practice_discard: null
   practice_look: PracticeLook | null
   practice_open: null
   practice_agents: null
@@ -455,6 +460,9 @@ const windowKinds = {
   practice_stop: 'once',
   practice_progress: 'looks',
   practice_report: 'looks',
+  practice_issue_url: 'looks',
+  practice_save_report: 'once',
+  practice_discard: 'once',
   practice_look: 'looks',
   practice_open: 'once',
   practice_agents: 'once',
@@ -502,7 +510,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'mac_pick', 'link_non',
+  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -513,6 +521,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',
+  'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',

@@ -105,6 +105,10 @@ impl Front for Noted {
         self.note(format!("look inside {} {}", copy.port, copy.of));
         Ok(())
     }
+    fn before_closing_practice(&self, _: u16) -> Result<(), String> {
+        Ok(())
+    }
+
     fn close_copy(&self, port: u16) {
         self.note(format!("close copy {port}"));
     }
@@ -204,8 +208,17 @@ fn a_dialog_that_is_closed_again_saves_nothing() {
 /// A file with the right name there would be the end of the database.
 #[test]
 fn nothing_is_saved_into_the_data_folder() {
-    for place in ["data/nonlinear.db", "data/files/a.txt", "DATA/new.txt"] {
+    for place in [
+        "data/nonlinear.db",
+        "data/files/a.txt",
+        "DATA/new.txt",
+        "data Practice/nonlinear.db",
+        "data Practice, unfinished/run.json",
+    ] {
         let b = bench(false, Some(place));
+        if place.starts_with("data Practice") {
+            fs::create_dir(b.dir.path().join(place).parent().unwrap()).unwrap();
+        }
         fs::create_dir(b.dir.path().join("data/files")).unwrap();
         fs::write(b.dir.path().join("data/nonlinear.db"), "work").unwrap();
         let from = b.copy("kept");
@@ -447,6 +460,7 @@ fn what_is_about_notices_goes_to_the_mac() {
 fn a_window_on_a_copy_of_a_backup_is_the_apps_to_open_and_to_close() {
     let b = bench(true, None);
     let copy = Opened {
+        practice: false,
         port: 4321,
         key: "nlw_the-key-of-that-window".into(),
         of: 5,

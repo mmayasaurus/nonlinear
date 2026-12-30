@@ -1,5 +1,8 @@
 //! Only the everyday server moves Practice or gives its agents permission to work.
 mod fill;
+mod report;
+pub(crate) use fill::begin;
+pub(crate) use report::for_saving;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,6 +24,7 @@ pub(crate) struct Practice {
     open: Mutex<Option<Looked>>,
     job: Mutex<Option<fill::Job>>,
     stopping: AtomicBool,
+    worker: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 impl App {
@@ -42,22 +46,32 @@ fn problem() -> CoreError {
     )
 }
 
+fn ordinary(path: &Path, directory: bool) -> Result<bool, CoreError> {
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(meta) if (directory && meta.is_dir()) || (!directory && meta.is_file()) => Ok(true),
+        _ => Err(problem()),
+    }
+}
+
+fn expect_since(
+    note: Option<&PracticeNote>,
+    since: Option<nonlinear_wire::Ms>,
+) -> Result<(), Refusal> {
+    if note.map(|n| n.since) != since {
+        return Err(Refusal::invalid(
+            "The practice copy has changed. Look at it again before you decide.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn note(folder: &Path) -> Result<Option<PracticeNote>, CoreError> {
     let path = folder.join(PRACTICE_NOTE);
-    match folder.symlink_metadata() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Ok(meta) if meta.is_dir() => {}
-        _ => return Err(problem()),
-    }
-    if !path.try_exists().map_err(|_| problem())? {
+    if !ordinary(folder, true)? || !ordinary(&path, false)? {
         return Ok(None);
     }
-    if !path.symlink_metadata().is_ok_and(|m| m.is_file())
-        || !folder
-            .join("nonlinear.db")
-            .symlink_metadata()
-            .is_ok_and(|m| m.is_file())
-    {
+    if !ordinary(&folder.join("nonlinear.db"), false)? {
         return Err(problem());
     }
     serde_json::from_slice(&fs::read(path).map_err(|_| problem())?)
@@ -104,6 +118,7 @@ fn look(folder: &Path, note: &PracticeNote, open: bool) -> Result<PracticeLook, 
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     Ok(PracticeLook {
+        teams: fill::teams(&db)?,
         since: note.since,
         filled: note.filled,
         agents: note.agents,
@@ -122,14 +137,27 @@ impl Practice {
 
     pub(crate) fn end(&self, desk: Option<&Arc<dyn Desk>>) {
         self.stopping.store(true, Ordering::Release);
+        let worker = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         self.stop();
+        if let Some(worker) = worker {
+            let _ = worker.recv_timeout(crate::CLOSING);
+        }
         if let Some(desk) = desk {
-            let _ = close(&mut self.open(), desk);
+            // The app has already asked all editable windows to save.
+            let _ = close(&mut self.open(), desk, false);
         }
     }
 }
 
-fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>) -> Result<(), Refusal> {
+fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>, ask: bool) -> Result<(), Refusal> {
+    if ask && let Some(server) = open.as_ref() {
+        desk.before_closing_practice(server.port)
+            .map_err(Refusal::invalid)?;
+    }
     if let Some(server) = open.take() {
         desk.close_copy(server.port);
         if !server.close() {
@@ -143,12 +171,22 @@ fn close(open: &mut Option<Looked>, desk: &Arc<dyn Desk>) -> Result<(), Refusal>
 
 fn trash(desk: &Arc<dyn Desk>, folder: &Path) -> Result<(), Refusal> {
     // Never move a folder that another server still holds.
-    let _held = Home::open(folder)?;
+    if !ordinary(folder, true)? {
+        return Err(problem().into());
+    }
+    let held = Home::open(folder)?;
+    if !ordinary(folder, true)? || !held.is_the_folder_at(folder) {
+        return Err(problem().into());
+    }
     desk.to_the_trash(folder)
         .map_err(|why| Refusal::new(StatusCode::BAD_GATEWAY, why))
 }
 
 pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Result<Value, Refusal> {
+    if let WindowOp::PracticeIssueUrl { id } = op {
+        app.in_place()?;
+        return report::issue_url(app, &id);
+    }
     if app.linear_keys().is_none() {
         return Err(everyday_only());
     }
@@ -157,8 +195,8 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         op,
         WindowOp::PracticeOpen
             | WindowOp::PracticeLook
-            | WindowOp::PracticeThrowAway
-            | WindowOp::PracticeAgents(_)
+            | WindowOp::PracticeThrowAway { .. }
+            | WindowOp::PracticeAgents { .. }
     ) {
         return fill::answer(app, desk, op);
     }
@@ -167,7 +205,16 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
         return Err(CoreError::Stopping.into());
     }
     let folder = practice_folder(app.store.dir());
-    let Some(mut note) = note(&folder)? else {
+    let current = note(&folder)?;
+    if let WindowOp::PracticeThrowAway { since } | WindowOp::PracticeAgents { since, .. } = op {
+        expect_since(current.as_ref(), Some(since))?;
+        if app.practice.running() {
+            return Err(Refusal::invalid(
+                "Practice is being filled. Stop the copy first.",
+            ));
+        }
+    }
+    let Some(mut note) = current else {
         if op == WindowOp::PracticeLook {
             return Ok(Value::Null);
         }
@@ -209,6 +256,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
                     });
             };
             let window = Opened {
+                practice: true,
                 port,
                 key: server.key.clone(),
                 of: note.since,
@@ -220,20 +268,16 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
             }
             *open = Some(server);
         }
-        WindowOp::PracticeThrowAway => {
-            if app.practice.running() {
-                return Err(Refusal::invalid(
-                    "Practice is being filled. Stop the copy first.",
-                ));
-            }
-            close(&mut open, desk)?;
+        WindowOp::PracticeThrowAway { .. } => {
+            fill::cleanup(app.store.dir(), desk)?;
+            close(&mut open, desk, true)?;
             trash(desk, &folder)?;
             *app.practice
                 .job
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = None;
         }
-        WindowOp::PracticeAgents(on) => {
+        WindowOp::PracticeAgents { on, .. } => {
             if note.agents == on {
                 return Ok(Value::Null);
             }

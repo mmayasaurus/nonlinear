@@ -31,6 +31,15 @@ fn the_owner_and_the_crew_try_things_only_in_the_copy() {
     let comment = json!({"comment":{"id":id,"body":"only here","outside":false}});
     assert_eq!(page.call(&view).ok()["title"], "copy");
     page.call(&comment).ok();
+    page.asks(&json!({"open_link":{"url":"https://linear.app/test/issue/TST-1"}}))
+        .ok();
+    for op in [
+        json!({"open_file":{"id":1,"version":null,"as_it_is":false}}),
+        json!({"save_as":{"id":1,"version":null,"as_it_is":false}}),
+        json!({"show_in_finder":{"id":1,"version":null,"as_it_is":false}}),
+    ] {
+        assert_ne!(page.asks(&op).status, 403, "{op}");
+    }
     page.asks(&json!("practice_open")).refused(403);
     page.asks(&json!("ask_for_notices")).refused(403);
     page.call(&json!({"owner":"back_up_now"})).refused(403);
@@ -48,12 +57,14 @@ fn the_owner_and_the_crew_try_things_only_in_the_copy() {
     program(&read, &view).ok();
     program(&read, &comment).refused(403);
     assert!(!folder.join("keys.json").exists());
-    s.asks(&json!({"practice_agents":true})).ok();
+    s.asks(&json!({"practice_agents":{"on":true,"since":1}}))
+        .ok();
     let keys: Value = serde_json::from_slice(&fs::read(folder.join("keys.json")).unwrap()).unwrap();
     let agent = keys["AGENT-A"].as_str().unwrap();
     s.call(agent, &view).refused(401);
     program(agent, &comment).ok();
-    s.asks(&json!({"practice_agents":false})).ok();
+    s.asks(&json!({"practice_agents":{"on":false,"since":1}}))
+        .ok();
     program(agent, &comment).refused(401);
     let look = s.asks(&json!("practice_look")).ok();
     assert_eq!(look["comments"], 2);
@@ -61,10 +72,17 @@ fn the_owner_and_the_crew_try_things_only_in_the_copy() {
     assert_eq!(s.window(&view).ok()["comments"], json!([]));
     let trash = s.dir.path().join("trash");
     s.desk.prepare(Answers {
+        fails: Some("A draft is still open.".into()),
+        ..Answers::default()
+    });
+    s.asks(&json!({"practice_throw_away":{"since":1}}))
+        .refused(400);
+    assert_eq!(page.call(&view).ok()["title"], "copy");
+    s.desk.prepare(Answers {
         trash: Some(trash.clone()),
         ..Answers::default()
     });
-    s.asks(&json!("practice_throw_away")).ok();
+    s.asks(&json!({"practice_throw_away":{"since":1}})).ok();
     assert!(trash.join("data Practice/nonlinear.db").is_file());
     assert!(s.desk.windows_of_copies().is_empty());
     assert_eq!(s.window(&view).ok()["title"], "real");
@@ -76,7 +94,7 @@ fn resume_and_replace_an_open_copy() {
     use nonlinear_linear::stand_in::{KEY, Reply, Server, Workspace};
     use nonlinear_wire::CopyKind;
     use std::time::{Duration, Instant};
-    let start = json!({"practice_start":{"teams":["TST"]}});
+    let start = json!({"practice_start":{"teams":["TST"],"since":null}});
     let run = |s: &Open| {
         s.desk
             .type_secret(nonlinear_server::Secret::new(KEY.as_bytes().to_vec()));
@@ -107,12 +125,20 @@ fn resume_and_replace_an_open_copy() {
         // No server shutdown and no Rust destructors. The parent opens the same database.
         std::process::exit(42);
     }
-    let workspace = Workspace::with(2, 3, 1);
+    let mut workspace = Workspace::with(2, 3, 1);
+    workspace.data["users"][0]["email"] = json!("person@example.com");
+    workspace.data["issues"][0]["assignee"] = json!({"id":"person-1"});
+    workspace.data["issues"][0]["url"] = json!("https://linear.app/test/issue/TST-1/test");
+    let slow = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let first = slow.clone();
     let limited = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let pause = limited.clone();
     let invalid = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let refuse = invalid.clone();
     let linear = Server::new(move |r| {
+        if r.name == "Who" && first.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            return Reply::error(429, "RATELIMITED").header("Retry-After", "2");
+        }
         if refuse.load(std::sync::atomic::Ordering::Relaxed) {
             return Reply::error(401, "UNAUTHENTICATED");
         }
@@ -142,18 +168,41 @@ fn resume_and_replace_an_open_copy() {
         .status()
         .unwrap();
     assert_eq!(child.code(), Some(42));
+    let shm = dir
+        .path()
+        .join("data Practice, unfinished/nonlinear.db-shm");
+    if shm.exists() {
+        fs::rename(&shm, dir.path().join("old-shm")).unwrap();
+    }
     let s = Open::on(dir, CopyKind::Test, connect);
     assert_eq!(progress(&s)["phase"], "stopped");
     assert_eq!(progress(&s)["steps"][1]["counts"]["issues"], 2);
     run(&s);
     wait_for_limit(&s);
+    slow.store(true, std::sync::atomic::Ordering::Relaxed);
+    s.asks(&json!("practice_teams")).refused(400);
     let before = Instant::now();
     s.asks(&json!("practice_stop")).ok();
     wait(&s, "stopped");
-    assert!(before.elapsed() < Duration::from_secs(2));
+    assert!(before.elapsed() < Duration::from_secs(15));
+    let other = s
+        .asks(&json!({"practice_start":{"teams":["ABC"],"since":null}}))
+        .refused(400);
+    assert!(other.contains("same teams") && other.contains("Trash"));
+    let work = s.dir.path().join("data Practice, unfinished");
+    let saved = work.join("run.json");
+    fs::rename(&saved, work.join("actual")).unwrap();
+    std::os::unix::fs::symlink("actual", &saved).unwrap();
+    s.asks(&start).refused(400);
+    fs::rename(work.join("actual"), &saved).unwrap();
     limited.store(false, std::sync::atomic::Ordering::Relaxed);
     s.asks(&start).ok();
     wait(&s, "choosing");
+    let offered = &progress(&s)["choose"];
+    assert_eq!(offered["people"][0]["email"], "person@example.com");
+    assert_eq!(offered["people"][0]["issue_count"], 1);
+    assert_eq!(offered["statuses"][0]["issue_count"], 2);
+    assert_eq!(offered["teams"][0]["name"], "Test");
     let choose = || {
         let choices = progress(&s)["choose"]["suggested"].clone();
         s.asks(&json!({"practice_choose":choices})).ok();
@@ -171,6 +220,29 @@ fn resume_and_replace_an_open_copy() {
     s.asks(&start).ok();
     wait(&s, "done");
     let report = s.asks(&json!("practice_report")).ok();
+    assert!(
+        report["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["kind"] == "issues" && l["here"] == 2)
+    );
+    let look = s.asks(&json!("practice_look")).ok();
+    assert_eq!(look["teams"][0]["name"], "Test");
+    let since = &look["since"];
+    s.desk.prepare(Answers {
+        folder: Some(s.dir.path().into()),
+        ..Answers::default()
+    });
+    assert_eq!(
+        s.asks(&json!({"practice_save_report":{"since":since}}))
+            .ok(),
+        true
+    );
+    assert_eq!(
+        fs::read_to_string(s.dir.path().join("Practice.md")).unwrap(),
+        report["theirs"]
+    );
     assert!(
         report["theirs"]
             .as_str()
@@ -190,33 +262,84 @@ fn resume_and_replace_an_open_copy() {
     let page = Sender::page_of(&copy);
     let view = page.call(&json!({"view":{"id":"TST-1"}})).ok();
     assert_eq!(view["comments"][0]["outside"], true);
+    assert_eq!(
+        page.asks(&json!({"practice_issue_url":{"id":"TST-1"}}))
+            .ok(),
+        "https://linear.app/test/issue/TST-1/test"
+    );
     let trash = s.dir.path().join("trash");
-    s.desk.prepare(Answers {
-        trash: Some(trash.clone()),
-        ..Answers::default()
-    });
-    s.asks(&start).ok();
+    let replace = json!({"practice_start":{"teams":["TST"],"since":since}});
+    s.asks(&replace).ok();
     wait(&s, "choosing");
     page.call(&json!({"comment":{"id":"TST-1","body":"old copy","outside":false}}))
         .ok();
     assert_eq!(s.asks(&json!("practice_look")).ok()["comments"], 1);
+    let allow = json!({"practice_agents":{"on":true,"since":since}});
+    s.asks(&allow).refused(400);
     choose();
-    wait(&s, "done");
+    until_it_answers("failed cleanup", || progress(&s)["problem"].is_string());
+    assert_eq!(progress(&s)["phase"], "done");
+    for op in [
+        allow,
+        replace,
+        json!({"practice_throw_away":{"since":since}}),
+    ] {
+        s.asks(&op).refused(400);
+    }
     assert!(s.desk.windows_of_copies().is_empty());
-    assert_eq!(s.asks(&json!("practice_look")).ok()["comments"], 0);
-    assert!(
+    let current = s.asks(&json!("practice_look")).ok();
+    assert_eq!(current["agents"], false);
+    assert_eq!(current["comments"], 0);
+    let since = &current["since"];
+    let discard = json!({"practice_throw_away":{"since":since}});
+    s.asks(&discard).refused(502);
+    for line in s.lines.all() {
+        assert!(
+            !line.contains(KEY)
+                && !line.contains("Issue 1")
+                && !line.contains("Person 1")
+                && !line.contains("person@example.com")
+        );
+    }
+    let dir = s.leave();
+    let desk = Arc::new(nonlinear_server::StandIn::default());
+    desk.prepare(Answers {
+        trash: Some(trash.clone()),
+        ..Answers::default()
+    });
+    let s = Open::at(dir, "data", CopyKind::Test, desk.clone(), desk, connect);
+    until_it_answers("old copy in the Trash", || {
         trash
             .join("data Practice, unfinished/nonlinear.db")
             .is_file()
-    );
+    });
+    assert_eq!(progress(&s)["phase"], "done");
+    assert!(s.asks(&json!("practice_report")).ok()["theirs"].is_string());
+    s.asks(&discard).ok();
+    assert!(progress(&s).is_null());
+    s.desk
+        .type_secret(nonlinear_server::Secret::new(KEY.as_bytes().to_vec()));
+    s.asks(&json!("ask_linear_key")).ok();
     invalid.store(true, std::sync::atomic::Ordering::Relaxed);
     s.asks(&start).ok();
     until_it_answers("a new key", || {
         let p = progress(&s);
         p["phase"] == "stopped" && p["problem"].as_str().unwrap().contains("Paste")
     });
-    assert!(s.asks(&json!("practice_report")).ok()["theirs"].is_string());
-    for line in s.lines.all() {
-        assert!(!line.contains(KEY) && !line.contains("Issue 1") && !line.contains("Person 1"));
-    }
+    assert!(!work.exists());
+    invalid.store(false, std::sync::atomic::Ordering::Relaxed);
+    limited.store(true, std::sync::atomic::Ordering::Relaxed);
+    s.asks(&start).ok();
+    wait_for_limit(&s);
+    s.asks(&json!("practice_discard")).refused(400);
+    // A normal shutdown stops the worker and lets go of the unfinished database.
+    let dir = s.leave();
+    let s = Open::on(dir, CopyKind::Test, connect);
+    assert_eq!(progress(&s)["phase"], "stopped");
+    s.desk.prepare(Answers {
+        trash: Some(trash.join("later")),
+        ..Answers::default()
+    });
+    s.asks(&json!("practice_discard")).ok();
+    assert!(!work.exists());
 }

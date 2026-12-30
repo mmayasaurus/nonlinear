@@ -528,7 +528,8 @@ pub fn ask_secret(words: &AskFor) -> Result<Secret, NotTyped> {
         .ok_or_else(|| NotTyped::NotShown("The window couldn't open. Try again.".into()))?;
     let app = NSApplication::sharedApplication(main);
     // Like the other questions this is over the app, not a sheet of a particular page.
-    if app.mainWindow().is_none() {
+    // The main window can be nil while another app is in front.
+    if !app.windows().iter().any(|window| window.isVisible()) {
         return Err(NotTyped::NotShown(
             "Open a Nonlinear window and try again.".into(),
         ));

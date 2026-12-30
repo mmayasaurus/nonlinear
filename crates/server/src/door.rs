@@ -203,7 +203,7 @@ pub struct App {
     pub(crate) copies: Copies,
     /// The backup that is open to look into, if one is.
     pub(crate) inside: Inside,
-    pub(crate) practice: crate::practice::Practice,
+    pub(crate) practice: Arc<crate::practice::Practice>,
     pub(crate) practice_calls: tokio::sync::RwLock<()>,
     /// The link to GitHub.
     pub(crate) github: GitHub,

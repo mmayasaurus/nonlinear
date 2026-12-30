@@ -29,11 +29,20 @@ const TICK: Duration = Duration::from_millis(100);
 
 #[derive(Default, Clone)]
 pub struct Stop {
+    interactive: bool,
     stopped: Arc<AtomicBool>,
     until: Arc<AtomicU64>,
 }
 
 impl Stop {
+    /// Only background copies can wait for the next allowance.
+    pub fn interactive() -> Self {
+        Self {
+            interactive: true,
+            ..Self::default()
+        }
+    }
+
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
     }
@@ -247,6 +256,9 @@ impl Linear {
                 return Err(Error::Key);
             }
             if status == 429 || code("RATELIMITED") {
+                if stop.interactive {
+                    return Err(Error::Limited);
+                }
                 self.wait_for_limit(&headers, limited, stop, waiting)?;
                 limited = true;
                 continue;

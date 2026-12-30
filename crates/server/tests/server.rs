@@ -3300,6 +3300,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::LinkNon
             | WindowOp::KeptInCopies
             | WindowOp::CloseCopy
+            | WindowOp::PracticeStart { .. }
+            | WindowOp::PracticeTeams
+            | WindowOp::PracticeChoose(_)
+            | WindowOp::PracticeOpen
+            | WindowOp::PracticeDiscard
+            | WindowOp::PracticeAgents { .. }
+            | WindowOp::PracticeThrowAway { .. }
+            | WindowOp::PracticeSaveReport { .. }
             | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::BeforeJoin { .. }
@@ -3367,8 +3375,9 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskLinearKey
         | WindowOp::ForgetLinearKey
         | WindowOp::PracticeOpen
-        | WindowOp::PracticeThrowAway
-        | WindowOp::PracticeAgents(_)
+        | WindowOp::PracticeThrowAway { .. }
+        | WindowOp::PracticeDiscard
+        | WindowOp::PracticeAgents { .. }
         | WindowOp::PracticeStart { .. }
         | WindowOp::PracticeChoose(_)
         | WindowOp::PracticeStop
@@ -3400,6 +3409,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AsText { .. }
         | WindowOp::PracticeLook
         | WindowOp::PracticeTeams
+        | WindowOp::PracticeSaveReport { .. }
+        | WindowOp::PracticeIssueUrl { .. }
         | WindowOp::PracticeReport
         | WindowOp::PracticeProgress
         | WindowOp::LinearKey
@@ -3652,6 +3663,8 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let expected = match op {
             WindowOp::PracticeLook
             | WindowOp::PracticeTeams
+            | WindowOp::PracticeSaveReport { .. }
+            | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
             | WindowOp::LinearKey => 403,

@@ -206,7 +206,11 @@ pub(crate) fn practice_home() -> Result<(PathBuf, bool), String> {
     if ServerFile::read(&folder).is_none() {
         return Err(CLOSED.into());
     }
-    let note = std::fs::read(folder.join(nonlinear_wire::PRACTICE_NOTE)).map_err(|_| CLOSED)?;
+    let path = folder.join(nonlinear_wire::PRACTICE_NOTE);
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Err(CLOSED.into());
+    }
+    let note = std::fs::read(path).map_err(|_| CLOSED)?;
     let note: nonlinear_wire::PracticeNote = serde_json::from_slice(&note).map_err(|_| CLOSED)?;
     Ok((folder, note.agents))
 }

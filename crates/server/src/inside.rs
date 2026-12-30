@@ -328,6 +328,7 @@ impl Inside {
             }
         };
         let copy = Opened {
+            practice: false,
             port,
             key: looked.key.clone(),
             of: made.of,
