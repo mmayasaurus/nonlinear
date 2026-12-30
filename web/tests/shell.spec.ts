@@ -86,7 +86,8 @@ for (const { name, ...look } of looks) {
           - listitem:
             - link "All issues"
         - region "Projects":
-          - heading "Projects" [level=2]
+          - heading "Projects" [level=2]:
+            - button "Projects" [expanded]
           - list:
             - listitem:
               - link "project 0"
@@ -1013,7 +1014,7 @@ test('⌘Z does what a message offers to take back, also behind something that i
 
 // ---- For whoever can't see the screen, or uses no pointer ----
 
-test('Tab begins with a way past the sidebar, and reaches everything in it', async ({ openWindow }) => {
+test('Tab begins with a way past the sidebar, and reaches everything in it', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   const skip = page.getByRole('button', { name: 'Skip to the screen' })
@@ -1034,7 +1035,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 15; at++) {
+  for (let at = 0; at < 17; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1044,10 +1045,12 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Projects',
     'Add a project',
     'project ',
     'project ',
     'project ',
+    'On shift now',
     // The letter of the picture comes first in the text. VoiceOver leaves it out.
     expect.stringMatching(/^A?agent-/),
     'Crew and accounts',
@@ -1056,11 +1059,29 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Width of the sidebar',
     'Change something',
   ])
+  // Fold both lists by keyboard. Only the other projects go away.
+  await entry(page, 'project 1').click()
+  const projects = page.getByRole('button', { name: 'Projects', exact: true })
+  const shift = page.getByRole('button', { name: 'On shift now' })
+  await projects.press('Space')
+  await expect(projects).toBeFocused()
+  await expect(projects).toHaveAccessibleDescription('2 hidden')
+  await expect(projects.locator('.side-count')).toHaveText('2')
+  await expect(entry(page, /^project /)).toHaveText('project 1')
+  await shift.press('Enter')
+  await expect(shift).toBeFocused()
+  await expect(page.getByRole('list', { name: 'Agents on shift' })).toHaveCount(0)
+
   // Enter on an entry leads there.
   await entry(page, 'Preferences').focus()
   await keys(page, 'Enter')
   await expect(heading(page, 'General')).toBeVisible()
   expect(await focused(page)).toBe('the screen')
+  await expect(shift).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['shell.shift.folded']).toBe(true)
+  const other = await openWindow({ ...shell, path: '/waiting' })
+  await expect(other.getByRole('button', { name: 'Projects', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await expect(other.getByRole('button', { name: 'On shift now' })).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('settings pages show the settings list in place of the sidebar, and Back to app or Esc returns', async ({ openWindow }) => {

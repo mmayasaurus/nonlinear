@@ -177,6 +177,7 @@ export function SettingsSideGallery() {
   const isSmall = useSmallWindow()
   const usual = isSmall ? 224 : 236
   const [chosenWidth, setChosenWidth] = useState<number>()
+  const shiftFold = useState(false)
   const [agents, setAgents] = useState<readonly OnShiftAgent[]>(liveAgents)
 
   // Lets a test change which agents are on shift while keeping focus in the foot list.
@@ -357,7 +358,7 @@ export function SettingsSideGallery() {
               }}
               onChoose={choose}
               waiting={showFoot && !asked.has('nowaiting') ? { href: '/waiting', count: 4 } : undefined}
-              agents={showFoot ? agents : []}
+              onShift={{ agents: showFoot ? agents : [], fold: shiftFold }}
               width={chosenWidth ?? usual}
               isUsual={chosenWidth === undefined}
               onWidth={(next) => {

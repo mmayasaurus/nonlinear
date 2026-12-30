@@ -14,7 +14,7 @@ import {
   type SettingsGroup,
   type SettingsOther,
 } from './settings-find.ts'
-import { AgentsOnShift, Count, Edge, RovingLink, useSmallWindow } from './sidebar.tsx'
+import { Count, Edge, RovingLink, ShiftGroup, type SideFold, useSmallWindow } from './sidebar.tsx'
 
 export interface WaitingFoot {
   href: string
@@ -46,7 +46,7 @@ export interface SettingsSideProps {
   /** "Waiting on you" entry at the foot. */
   waiting?: WaitingFoot | undefined
   /** Agents currently on shift, shown under "Waiting on you". */
-  agents?: readonly OnShiftAgent[] | undefined
+  onShift?: { agents: readonly OnShiftAgent[]; fold: SideFold }
   /** Width and resize handler from Shell, shared with the main sidebar. */
   width?: number | undefined
   isUsual?: boolean | undefined
@@ -67,7 +67,7 @@ export function SettingsSide({
   onChoose,
   initialQuery = '',
   waiting,
-  agents = [],
+  onShift,
   width,
   isUsual,
   onWidth,
@@ -212,7 +212,7 @@ export function SettingsSide({
   }
 
   const landmark = label ?? (title !== undefined && title !== '' ? title : 'Settings')
-  const hasFoot = waiting !== undefined || agents.length > 0
+  const hasFoot = waiting !== undefined || (onShift !== undefined && onShift.agents.length > 0)
 
   return (
     <nav
@@ -378,7 +378,6 @@ export function SettingsSide({
           </div>
         </div>
 
-        {/* Keep AgentsOnShift mounted so it can hand focus back when the last agent leaves. */}
         <div
           className={hasFoot ? 'set-side-foot' : undefined}
           hidden={!hasFoot}
@@ -399,11 +398,13 @@ export function SettingsSide({
               )}
             </Link>
           )}
-          <AgentsOnShift
-            agents={agents}
-            isRow={isSmall}
-            returnTo={() => waitingRef.current ?? groupsRef.current?.querySelector<HTMLElement>('a[data-setting-nav][tabindex="0"]')}
-          />
+          {onShift && (
+            <ShiftGroup
+              {...onShift}
+              isRow={isSmall}
+              returnTo={() => waitingRef.current ?? groupsRef.current?.querySelector<HTMLElement>('a[data-setting-nav][tabindex="0"]')}
+            />
+          )}
         </div>
       </div>
       {width !== undefined && isUsual !== undefined && onWidth !== undefined && (
