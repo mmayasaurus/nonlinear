@@ -636,7 +636,7 @@ impl Nonlinear {
                 Some(Said::Done) => continue,
                 Some(Said::NeedsYou) => {}
                 Some(Said::Saving) | None => {
-                    let _ = window.eval(leaving::script(How::Stayed));
+                    let _ = window.eval(leaving::script(How::Stayed, false));
                 }
             }
             let _ = self.bring_into_sight(&window);
@@ -670,7 +670,7 @@ impl Nonlinear {
                 let needs = leaving::all(answers.values().copied()) == All::NeedsYou;
                 for (label, answer) in &answers {
                     if let Some(window) = me.app.get_webview_window(label) {
-                        let _ = window.eval(leaving::script(How::Stayed));
+                        let _ = window.eval(leaving::script(How::Stayed, false));
                         if *answer == Some(Said::NeedsYou)
                             || (!needs && *answer != Some(Said::Done))
                         {
@@ -711,7 +711,7 @@ impl Nonlinear {
                     continue;
                 }
                 let (said, label) = (Arc::clone(&said), label.clone());
-                let _ = window.eval_with_callback(leaving::script(how), move |answer| {
+                let _ = window.eval_with_callback(leaving::script(how, false), move |answer| {
                     if let Some(answer) = read(&answer) {
                         lock(&said).insert(label.clone(), answer);
                     }
@@ -946,11 +946,14 @@ impl Nonlinear {
     /// that. Never on the main thread.
     fn go_back_to(self: &Arc<Self>, number: u64, ready: GoingBack, silent: Vec<String>) {
         // Somebody may have typed while the copy was being made.
-        if let Err(why) = self.check_pages(silent) {
-            ready.give_up();
-            self.say("Nonlinear didn’t go back to the backup", why);
-            return;
-        }
+        let silent = match self.check_pages(silent) {
+            Ok(silent) => silent,
+            Err(why) => {
+                ready.give_up();
+                self.say("Nonlinear didn’t go back to the backup", why);
+                return;
+            }
+        };
         let running = self.life().take_to_start_again(number);
         let Some(running) = running else {
             // Another start counts by now, and this one's folder isn't ours to change.
@@ -959,8 +962,9 @@ impl Nonlinear {
         };
         let stopped = running.stop();
         let went = self.change_places(ready, stopped);
-        // The windows of the server that has stopped show what is no longer so.
-        self.on_main(move |me| me.close_the_windows_of(number));
+        // The windows of the server that has stopped show what is no longer so. Before the next
+        // start, so that none of its windows is among them.
+        self.close_the_windows_of(number, &silent);
         self.start(true, false, went.err());
     }
 
@@ -988,14 +992,39 @@ impl Nonlinear {
         went.map(drop)
     }
 
-    /// Closes the windows that show the page of a server that has stopped for good.
-    fn close_the_windows_of(&self, number: u64) {
+    /// Closes the windows that show the page of a server that has stopped for good. Stopping can
+    /// take a while, and somebody can have written something since the pages were asked. So each
+    /// is asked once more, and one that isn't done stays until the owner closes it, as after a
+    /// server that ended by itself. `silent` are those that may go without an answer. Never on
+    /// the main thread.
+    fn close_the_windows_of(self: &Arc<Self>, number: u64, silent: &[String]) {
         let first = format!("{PAGE}{number}");
-        for (label, window) in self.app.webview_windows() {
-            if label == first || label.starts_with(MORE) {
-                let _ = window.destroy();
-            }
-        }
+        let all = self.app.webview_windows().into_iter();
+        let its = all.filter(|(label, _)| *label == first || label.starts_with(MORE));
+        let asked = its
+            .map(|(label, window)| {
+                let me = Arc::clone(self);
+                let may_be_silent = silent.contains(&label);
+                let ask = async move { me.ask_the_page(&label, true).await };
+                ((window, may_be_silent), ask)
+            })
+            .collect();
+        let me = Arc::clone(self);
+        let ends = move |(window, may_be_silent): (WebviewWindow, bool), left| {
+            let goes = match left {
+                Left::Done => true,
+                Left::Silent => may_be_silent,
+                Left::NeedsYou | Left::TooLong => false,
+            };
+            // It may be hidden, and nobody would know that something is in it.
+            me.on_main(move |me| {
+                if !goes || window.destroy().is_err() {
+                    let _ = window.eval(leaving::script(How::Stayed, true));
+                    let _ = me.bring_into_sight(&window);
+                }
+            });
+        };
+        tauri::async_runtime::block_on(leaving::each_by_itself(asked, ends));
     }
 
     /// The window with this label is gone. If it was one on a copy, that copy goes too.
@@ -1088,16 +1117,17 @@ impl Nonlinear {
     /// The red button and ⌘W hide what belongs to the app, and close every other window. A
     /// window with our page is asked first, and it only goes when nothing in it is unsaved.
     fn close_requested(self: &Arc<Self>, label: &str, api: &CloseRequestApi) {
-        let first = {
+        let hides = {
             let life = self.life();
             let number = life.number;
             match life.now {
-                Now::Running(_) => format!("{PAGE}{number}"),
-                Now::Stopped(_) => format!("{PROBLEM}{number}"),
-                Now::NotYet | Now::Starting { .. } => return,
+                Now::Running(_) => label == format!("{PAGE}{number}"),
+                Now::Stopped(_) => label == format!("{PROBLEM}{number}"),
+                // No window belongs to the app now. But one of the server before can still be
+                // there, and have something in it that is nowhere else.
+                Now::NotYet | Now::Starting { .. } => false,
             }
         };
-        let hides = label == first;
         if !hides && !is_page(label) {
             return;
         }
@@ -1111,7 +1141,7 @@ impl Nonlinear {
         } else if lock(&self.asked).insert(label.to_owned()) {
             let (me, label) = (Arc::clone(self), label.to_owned());
             tauri::async_runtime::spawn(async move {
-                let left = me.ask_the_page(&label).await;
+                let left = me.ask_the_page(&label, false).await;
                 Nonlinear::of(&me.app).on_main(move |me| me.has_answered(&label, &left, hides));
             });
         }
@@ -1119,7 +1149,7 @@ impl Nonlinear {
 
     /// Asks a page whether its window may go, and again until it is done, needs somebody, or
     /// took too long.
-    async fn ask_the_page(self: &Arc<Self>, label: &str) -> Left {
+    async fn ask_the_page(self: &Arc<Self>, label: &str, closing: bool) -> Left {
         let (say, mut said) = tokio::sync::mpsc::unbounded_channel::<String>();
         let until = tokio::time::Instant::now() + leaving::LONGEST;
         let mut how = How::Begin;
@@ -1128,7 +1158,7 @@ impl Nonlinear {
             let (say, of) = (say.clone(), label.to_owned());
             self.on_main(move |me| {
                 if let Some(window) = me.app.get_webview_window(&of) {
-                    let script = leaving::script(how);
+                    let script = leaving::script(how, closing);
                     let _ = window.eval_with_callback(script, move |answer| {
                         let _ = say.send(answer);
                     });
@@ -1174,7 +1204,7 @@ impl Nonlinear {
                 let _ = self.bring_into_sight(&window);
             }
             Left::TooLong => {
-                let _ = window.eval(leaving::script(How::Stayed));
+                let _ = window.eval(leaving::script(How::Stayed, false));
                 let _ = self.bring_into_sight(&window);
             }
             Left::Silent => {}

@@ -305,3 +305,57 @@ fn what_cant_be_attached_at_all_says_why() {
         assert!(said.starts_with(why), "{said}");
     }
 }
+
+/// The question is the same as before a file is attached. A link of the repository's can lead to
+/// a key, whatever it is called.
+#[test]
+fn a_description_from_elsewhere_isnt_sent_by_its_path_alone() {
+    let team = Team::new();
+    // Its run has a name, so its shift is known in every folder.
+    let a = team
+        .agent("agent-a")
+        .with("CLAUDE_CODE_SESSION_ID", "run-1");
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    let elsewhere = team.server.folder(&team.real("a folder of TST"));
+    let key = file(elsewhere.join("id x"), "a secret of elsewhere");
+    symlink(&key, a.folder.join("notes.md")).unwrap();
+    let there = a.at(&elsewhere);
+    let where_it_works = format!("You work here:\n> {}\n", team.plain(text(&a.folder)));
+    for (who, path) in [(&a, text(&key)), (&a, "notes.md"), (&there, "id x")] {
+        for words in [
+            &["edit", &id, "--seen", "1", "--description-file", path][..],
+            &["create", "Two", "--description-file", path],
+            // That is about an issue like this one, and not about the file.
+            &["create", "Two", "--anyway", "--description-file", path],
+        ] {
+            let why = who.fails(1, words);
+            assert!(why.contains("isn't in the folder where you work"), "{why}");
+            assert!(why.contains("So nothing was sent"), "{why}");
+            assert!(why.contains(&where_it_works), "{why}");
+            assert!(why.contains(&team.plain(text(&key))), "{why}");
+            let path = team.plain(path);
+            let shown = match path.contains(' ') {
+                true => format!("--desc - < '{path}'"),
+                false => format!("--desc - < {path}"),
+            };
+            assert!(why.contains(&shown), "{why}");
+        }
+    }
+    let all = a.ok(&["list", "--team", "TST"]);
+    assert_eq!(all.as_array().unwrap().len(), 1, "{all}");
+    assert_ne!(a.ok(&["view", &id])["description"], "a secret of elsewhere");
+
+    // Whoever wrote it there on purpose has the way that it says.
+    let mut command = a.command(&["create", "Two", "--desc", "-"]);
+    command.stdin(fs::File::open(&key).unwrap());
+    assert_eq!(common::run(command, None).code, Some(0));
+    // And from the folder of the work it needs nothing more, also from one below it.
+    let below = a.folder.join("below");
+    fs::create_dir(&below).unwrap();
+    file(a.folder.join("mine.md"), "what is mine");
+    let words = ["create", "Three", "--description-file", "../mine.md"];
+    let new = a.at(&below).ok(&words);
+    let new = a.ok(&["view", new.as_str().unwrap()]);
+    assert_eq!(new["description"], "what is mine");
+}
