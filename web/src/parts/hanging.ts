@@ -321,7 +321,33 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
   const { had } = before
   useEffect(() => (isOpen ? () => { backFromAround(had) } : undefined), [isOpen, had])
   const back = focusAfter(returnTo, had)
-  return (asked: { defaultTarget: Element | null }) => (hasGoneOn() ? document.body : back(asked))
+  return (asked: { defaultTarget: Element | null }) => {
+    if (hasGoneOn()) return document.body
+    const to = back(asked)
+    if (to) focusOnceFree(to)
+    return to
+  }
+}
+
+/** While a window is open, nothing behind it can take the focus: React Aria sets `inert` there. It
+    gives the focus back in the next picture, but takes `inert` away in an effect, and on a slow
+    computer that comes later. Then the focus would be nowhere. */
+function focusOnceFree(to: HTMLElement) {
+  if (!to.closest('[inert]')) return
+  const stop = () => {
+    looking.disconnect()
+    document.removeEventListener('focusin', stop)
+  }
+  const looking = new MutationObserver(() => {
+    if (to.isConnected && to.closest('[inert]')) return
+    stop()
+    // It may have gone meanwhile.
+    ;(to.isConnected ? to : document.querySelector('main'))?.focus()
+  })
+  // Whoever goes somewhere else meanwhile stays there. It can also be the next window, which opened
+  // in the place of this one, and knows by itself where the focus goes from there.
+  document.addEventListener('focusin', stop)
+  looking.observe(document, { subtree: true, attributes: true, attributeFilter: ['inert'] })
 }
 
 let waiting: AbortController | undefined

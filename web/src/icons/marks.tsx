@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { AnyWords } from '../parts/any-words.tsx'
 import type { Color } from '../theme/palettes.ts'
 import type { Flag as FlagOfRow } from '../wire/Flag.ts'
+import type { LabelView } from '../wire/LabelView.ts'
 import { Icon, said } from './icon.tsx'
 import type { IconName } from './icons.ts'
 import { IconsProvider } from './ink.tsx'
@@ -332,6 +333,12 @@ export function LabelDot({ color }: PickedProps) {
       style={{ background: `var(--${picked(color)})` }}
     />
   )
+}
+
+/** A label as it is named outside its group: with its group, if it is in one. Two groups can have
+    a label of the same name. */
+export function labelName({ group, name }: Pick<LabelView, 'group' | 'name'>): string {
+  return group === null ? name : `${group} › ${name}`
 }
 
 const dots = [3, 8, 13].flatMap((y) => [2, 8].map((x) => [x, y] as const))

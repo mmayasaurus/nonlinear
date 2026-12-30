@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { atMost } from '../../scripts/slower.ts'
 import { Button } from './button.tsx'
 import { LinksProvider, TextLink, webAddress, whereTo } from './link.tsx'
-import { allowed, countHolders, hasLongRun, Markdown, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
+import { allowed, countHolders, hasLongRun, Markdown, namesNobody, OUTSIDE, shownBy, stopBeforeItGrows } from './markdown.tsx'
 import { Found } from './found.tsx'
 import { Words } from './long-words.tsx'
 import { renew } from './share.ts'
@@ -28,12 +28,12 @@ const known = new Map([['TST-14', { title: 'Two agents can’t claim one issue',
 
 type AnIssue = (id: string) => { title: string; href: string } | undefined
 
-function drawn(text: string, outside = false, issue: AnIssue = (id) => known.get(id), pages?: (name: string) => string | undefined) {
+function drawn(text: string, outside = false, issue: AnIssue = (id) => known.get(id), names: readonly string[] = [], pages?: (name: string) => string | undefined) {
   // As if nothing else had been drawn for a while.
   renew()
   return renderToStaticMarkup(
     <LinksProvider openLink={() => undefined} issue={issue}>
-      <Markdown text={text} outside={outside} pages={pages} />
+      <Markdown text={text} outside={outside} names={names} pages={pages} />
     </LinksProvider>,
   )
 }
@@ -804,7 +804,7 @@ function comesOut(html: string) {
 /** How each thing that may be in a text is known in what is drawn. Whoever allows another one has
     to say here how it is known, and to put it into a text below. */
 const knownBy: Record<string, RegExp> = {
-  a: /role="link"/, blockquote: /<blockquote/, br: /<br/, code: /<code/, data: /href="\/issue\//, del: /<del/, em: /<em/,
+  a: /role="link"/, b: /<b class="markdown-name"/, blockquote: /<blockquote/, br: /<br/, code: /<code/, data: /href="\/issue\//, del: /<del/, em: /<em/,
   h1: /<h3 class="markdown-title markdown-title-1"/, h2: /<h4 class="markdown-title markdown-title-2"/,
   h3: /<h5 class="markdown-title markdown-title-3"/, h4: /<h6[^>]*>four/, h5: /<h6[^>]*>five/, h6: /<h6[^>]*>six/,
   hr: /<hr/, img: /class="markdown-picture"/, input: /Not done: /, li: /<li/, ol: /<ol/, p: /<p /, pre: /<pre/, section: /<section/,
@@ -825,7 +825,7 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   // Everything that shows what is written or known elsewhere, and what only looks like that.
   const uses = [
     '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
-    'https://b.example/c ', 'www.b.example ', 'a@b.example ', '<https://b.example/d> ', '[x](https://b.example/e "f") ', 'TST-9 ', '&amp; ', 'some words ', '[[one]] ', '[[two#a|b]] ', '[[three]] ',
+    'https://b.example/c ', 'www.b.example ', 'a@b.example ', '<https://b.example/d> ', '[x](https://b.example/e "f") ', 'TST-9 ', '&amp; ', 'some words ', '@agent-a ', '[@agent-a][a] ', '[[one]] ', '[[two#a|b]] ', '[[three]] ', '[[one|@agent-a]] ',
   ]
   const between = ['', '\n\n', '\n- ', '\n- [ ] ', '\n> ', '\n# ', '\n1. ', '\n|a|b|c|\n|-|:-:|-|\n|']
   const every =
@@ -848,13 +848,13 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   let grown = 0
   let asWritten = 0
   for (const text of texts) {
-    const html = drawn(text, false, issue, pages)
+    const html = drawn(text, false, issue, ['agent-a'], pages)
     if (html.includes('markdown-written')) {
       asWritten++
       continue
     }
     const name = `${String(text.length)} written, ${JSON.stringify(text.slice(text.indexOf('|b|') + 5, text.indexOf('|b|') + 90))}`
-    const shown = shownBy(text, issue, [], pages)
+    const shown = shownBy(text, issue, [], pages, ['agent-a'])
     const { letters, pieces } = comesOut(html)
     // Four times what was written, and as much as a table of a few thousand empty cells.
     expect(shown, name).toBeLessThanOrEqual(4 * text.length + 20_000)
@@ -874,13 +874,46 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   expect([...found].sort()).toEqual([...allowed].sort())
 })
 
+test('only who is really named stands out', () => {
+  const html = (text: string) => drawn(text, false, undefined, ['agent-a', 'agent b'])
+  const named = (text: string) => [...html(text).matchAll(/<b class="markdown-name">(.*?)<\/b>/g)].map(([, name]) => name)
+  expect(named('@agent-a and @agent b, but not @agent-c')).toEqual(['@agent-a', '@agent b'])
+  expect(named('- *@agent-a*\n- x\n\n> # @agent b')).toEqual(['@agent-a', '@agent b'])
+  // Code, a link, an address, and HTML that looks like ours.
+  for (const text of ['`@agent-a`', '```\n@agent-a\n```', '[@agent-a](https://b.example)', 'me@agent-a', '<b class="markdown-name">x</b>']) expect(named(text), text).toEqual([])
+  expect(drawn('@agent-a')).not.toContain('<b')
+  // An issue beside a name still has its title.
+  expect(html('@agent-a look at TST-14')).toContain('href="/issue/TST-14"')
+})
+
+test('a text that is too long to read in time fails closed for names', () => {
+  expect(namesNobody('run `@agent-a` for @agent-b')).toEqual([[4, 14]])
+  expect(namesNobody('@agent-a')).toEqual([])
+  // Oversized text fails closed even without code or link markers.
+  expect(namesNobody(`${'a'.repeat(50_001)} @agent-a`)).toBeNull()
+  expect(namesNobody(`\`@agent-a\` ${'a'.repeat(50_000)}`)).toBeNull()
+  // A table that is too large fails closed too.
+  expect(namesNobody(`${table(240, 480)}\n\`@agent-a\``)).toBeNull()
+  // A timeout while parsing fails closed rather than treating code as live mentions.
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => (now += 300))
+  expect(namesNobody('one two three four five six `@agent-a`')).toBeNull()
+})
+
 test('a page is a link by its name, if there is one', () => {
   const pages = (name: string) => (name === 'Colors' ? '/page/3' : undefined)
-  const html = drawn('See [[Colors]], [[Colors#Blue|the blue]], [[Nothing]] and `[[Colors]]`.', false, undefined, pages)
+  const html = drawn('See [[Colors]], [[Colors#Blue|the blue]], [[Nothing]] and `[[Colors]]`.', false, undefined, [], pages)
   expect([...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>([^<]*)</g)].map(([, href, words]) => [href, words])).toEqual([['/page/3', 'Colors'], ['/page/3', 'the blue']])
   expect(html).toContain('[[Nothing]]')
   expect(html).toContain('<code>[[Colors]]</code>')
   expect(drawn('See [[Colors]].')).toContain('[[Colors]]')
+})
+
+test('a name inside the name of a page is that page, and one beside it stands out', () => {
+  const pages = (name: string) => (name === 'Notes of @agent-a' ? '/page/4' : undefined)
+  const html = drawn('[[Notes of @agent-a]] for @agent-a, on [[Gone, @agent-a]]', false, undefined, ['agent-a'], pages)
+  expect([...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>([^<]*)</g)].map(([, href, words]) => [href, words])).toEqual([['/page/4', 'Notes of @agent-a']])
+  expect(html.match(/<b class="markdown-name">@agent-a<\/b>/g)).toHaveLength(2)
 })
 
 test('nothing is cut in the middle of an emoji', () => {

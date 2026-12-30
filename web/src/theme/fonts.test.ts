@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { fonts } from './fonts.ts'
+import { codeFonts, fonts } from './fonts.ts'
 
 const folder = join(import.meta.dirname, '../../fonts')
 const files = readdirSync(folder, { recursive: true, encoding: 'utf8' })
@@ -40,5 +40,14 @@ test('every font file is used, and every font that can be picked is there', () =
   for (const { id, name } of fonts.slice(1)) {
     const block = new RegExp(`\\[data-font='${id}'\\] \\{\\s+--font-app: ([^;]+);`).exec(sheet)
     expect(block?.[1], id).toContain(id === 'mac' ? 'system-ui' : `'${name}'`)
+  }
+})
+
+test('every font can be given to one part of the app alone, in the same way as to all of it', () => {
+  for (const { id, name } of [...fonts, ...codeFonts]) {
+    const stack = new RegExp(`--stack-${id}: ([^;]+);`).exec(sheet)?.[1]
+    expect(stack, id).toContain(id === 'mac' ? 'system-ui' : `'${name}'`)
+    const whole = new RegExp(`\\[data-font='${id}'\\] \\{\\s+--font-app: ([^;]+);`).exec(sheet)?.[1]
+    if (whole !== undefined) expect(stack, id).toBe(whole)
   }
 })

@@ -18,6 +18,7 @@ import { Files } from '../files/files.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { TrashQuestion } from '../issues/trash-question.tsx'
 import { finished } from '../waiting/sort.ts'
+import { useIssueSnooze } from '../yours/issue-snooze.tsx'
 import { Activity } from './activity.tsx'
 import { asRow } from './as-row.ts'
 import { Facts } from './facts.tsx'
@@ -45,9 +46,9 @@ export function IssuePage(props: IssuePageProps) {
 
 function OneIssue(props: IssuePageProps) {
   const { issue, flags, history, choices, to, writing, off, onEdit } = props
-  const { crew, owner, uploads, planning } = props
+  const { crew, owner, talks, uploads, planning } = props
   const people = useMemo(() => ({ crew, owner }), [crew, owner])
-  const days = useMemo(() => whatHappened(issue, history), [issue, history])
+  const days = useMemo(() => whatHappened(issue, history, talks), [issue, history, talks])
   const { page, top, isDown } = useScrolled()
   // If it goes while somebody types in it, the rest of the word isn't for what comes instead.
   const all = useGoesAway<HTMLDivElement>()
@@ -75,6 +76,7 @@ function OneIssue(props: IssuePageProps) {
     onEdit({ field: 'flagged', from: isFlagged, to: isOn }, nothing)
   }
 
+  const snooze = useIssueSnooze({ issue, people, writing, snooze: props.yours?.snooze, off })
   const { found, onSearch, onTie, onUntie, onAddSubIssue } = props
   const ties = { issue, statuses: choices.statuses, to, writing, found, onSearch, onTie, onUntie, onAddSubIssue }
 
@@ -108,6 +110,7 @@ function OneIssue(props: IssuePageProps) {
                   history={to.history}
                   isFlagged={isFlagged}
                   onFlag={flag}
+                  onSnooze={snooze.open}
                   off={off}
                   onMoveTeam={props.onMoveTeam}
                   onCopyMarkdown={props.onCopyMarkdown}
@@ -175,6 +178,7 @@ function OneIssue(props: IssuePageProps) {
                       flag(false)
                     }}
                   />
+                  {snooze.bar}
                   <TextInPlace
                     place="description"
                     label="Description"
@@ -192,7 +196,7 @@ function OneIssue(props: IssuePageProps) {
                   <Ties {...ties} />
                   <Files {...uploads} files={issue.attachments} fileHref={({ id }) => to.file(id, null)} off={off} />
                   <FirstTies {...ties} />
-                  <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, planning?.vote ?? null)} />
+                  <YouWereWriting {...writing} drop={throwAway} gone={(name) => goneFrom(issue, waitsForYou ? finishedAt : null, name, { vote: planning?.vote, fields: props.yours?.fields?.all })} />
                   <Activity
                     commentIsGoing={commentOnItsWay(writing.unsaved, issue.id)}
                     days={days}
@@ -200,11 +204,14 @@ function OneIssue(props: IssuePageProps) {
                     people={people}
                     to={to}
                     writing={writing}
+                    talkHref={props.talkHref}
+                    underComment={props.underComment}
                     onOlder={props.onOlder}
                     onComment={props.onComment}
                     onEditComment={props.onEditComment}
                     onTrashComment={props.onTrashComment}
                     onAttach={attach}
+                    reactions={props.yours?.reactions}
                   />
                 </article>
                 {waitsForYou && (
@@ -225,7 +232,7 @@ function OneIssue(props: IssuePageProps) {
               </div>
               <aside ref={aside} className="issue-aside" data-place="about" aria-label="About it">
                 {planning?.beside}
-                <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} onEndClaim={props.onEndClaim} onGive={props.onGive} />
+                <Holder issue={issue} people={people} statuses={choices.statuses} writing={writing} findsAgain={snooze.findsAgain} onEndClaim={props.onEndClaim} onGive={props.onGive} />
                 <ClaimQuestion
                   rows={rows}
                   shown={rows}
@@ -236,10 +243,11 @@ function OneIssue(props: IssuePageProps) {
                     for (const { changes } of edits) for (const change of changes) onEdit(change, nothing)
                   }}
                 >
-                  <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} planned={planning?.facts} />
+                  <Facts issue={issue} choices={choices} people={people} spent={props.spent} to={to} writing={writing} onEdit={onEdit} snoozed={snooze.fact} yours={props.yours} planned={planning?.facts} />
                 </ClaimQuestion>
               </aside>
             </div>
+            {snooze.hanging}
           </div>
         </DropFiles>
       </ThrowAway>

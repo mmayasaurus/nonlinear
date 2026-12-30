@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, useClock, When } from '../../parts/ago.tsx'
@@ -51,56 +51,15 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
-  // When the strip closes, whoever had the focus in it goes back to the agent it was about.
-  const last = useRef(chosen)
-  useEffect(() => {
-    const before = last.current
-    last.current = chosen
-    if (chosen !== null || before === null || document.activeElement !== document.body) return
-    const row = list.current?.querySelector<HTMLElement>(`[data-agent="${String(before)}"] .crew-line`)
-    ;(row ?? list.current)?.focus()
-  }, [chosen])
-  // Whoever was brought back from here stands in another list now, and the button that had
-  // the focus is gone. The focus goes along, to the line of that agent. A second Enter that was
-  // meant for the button would open its work there, so the keys rest.
-  const cameBack = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const id = cameBack.current
-    if (id === null || !members.some(({ crew }) => crew.id === id)) return
-    cameBack.current = null
-    const has = document.activeElement
-    if (has && has !== document.body && has.tagName !== 'MAIN') return
-    agentLine(id)?.focus()
-    restKeys()
-  }, [members])
+  const { willComeBack } = useFocusInCrew(list, chosen, members)
   const lines = useNextLine()
-  const gone = useNextLine()
-  // What was begun and not saved is kept, and the button says so.
-  const add = isWritingAbout(writing.drafts, undefined) ? (
-    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
-      Go on writing
-    </Button>
-  ) : (
-    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={off}>
-      Add an agent
-    </Button>
-  )
-  /** Where words were written whose agent isn't in the list any more. */
-  const lost = (name: string) => {
-    const about = agentOfDraft(name)
-    if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
-    if (members.some(({ crew }) => crew.id === about.id)) return null
-    const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
-    const one = retired.find(({ id }) => id === about.id)
-    return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
-  }
   return (
-    <CrewScreen page="crew" action={add}>
+    <CrewScreen page="crew" action={<AddAgent writing={writing} onAdd={onAdd} off={off} />}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1}>
           <div className="crew-inside">
-          <YouWereWriting {...writing} gone={lost} />
+          <YouWereWriting {...writing} gone={(name) => whoseWords(name, members, retired)} />
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="Nobody is in the crew yet">
@@ -140,30 +99,86 @@ export function CrewPage({ members, retired, accounts, links, chosen = null, bes
               </ul>
             </>
           )}
-          {retired.length > 0 && (
-            <section className="crew-retired" data-setting="retired" aria-label="Retired">
-              <h2>Retired</h2>
-              <ul ref={gone}>
-                {retired.map((one) => (
-                  <Retired
-                    key={one.id}
-                    one={one}
-                    sending={bringingBack[one.id]}
-                    off={off}
-                    onBringBack={() => {
-                      cameBack.current = one.id
-                      does.onBringBack(one)
-                    }}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
+          <AllRetired
+            retired={retired}
+            bringingBack={bringingBack}
+            off={off}
+            onBringBack={(one) => {
+              willComeBack(one.id)
+              does.onBringBack(one)
+            }}
+          />
           </div>
         </section>
         {beside && <div className="crew-beside">{beside}</div>}
       </div>
     </CrewScreen>
+  )
+}
+
+/** Where the focus goes in the list of the crew when what had it is gone. */
+export function useFocusInCrew(list: RefObject<HTMLElement | null>, chosen: number | null, members: readonly CrewMember[]) {
+  // When the strip closes, whoever had the focus in it goes back to the agent it was about.
+  const last = useRef(chosen)
+  useEffect(() => {
+    const before = last.current
+    last.current = chosen
+    if (chosen !== null || before === null || document.activeElement !== document.body) return
+    const row = list.current?.querySelector<HTMLElement>(`[data-agent="${String(before)}"] .crew-line`)
+    ;(row ?? list.current)?.focus()
+  }, [chosen, list])
+  // Whoever was brought back from here stands in another list now, and the button that had
+  // the focus is gone. The focus goes along, to the line of that agent. A second Enter that was
+  // meant for the button would open its work there, so the keys rest.
+  const cameBack = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const id = cameBack.current
+    if (id === null || !members.some(({ crew }) => crew.id === id)) return
+    cameBack.current = null
+    const has = document.activeElement
+    if (has && has !== document.body && has.tagName !== 'MAIN') return
+    agentLine(id)?.focus()
+    restKeys()
+  }, [members])
+  return { willComeBack: (id: number) => { cameBack.current = id } }
+}
+
+/** "Add an agent". What was begun and not saved is kept, and the button says so. */
+export function AddAgent({ writing, onAdd, off }: Pick<CrewPageProps, 'writing' | 'onAdd' | 'off'>) {
+  return isWritingAbout(writing.drafts, undefined) ? (
+    <Button data-setting="add-agent" look="primary" icon="write" onPress={onAdd} off={off} label="Go on writing about a new agent">
+      Go on writing
+    </Button>
+  ) : (
+    <Button data-setting="add-agent" look="primary" icon="plus" onPress={onAdd} off={off}>
+      Add an agent
+    </Button>
+  )
+}
+
+/** Where words were written whose agent isn't in the list any more. */
+export function whoseWords(name: string, members: readonly CrewMember[], retired: readonly RetiredView[]): string | null {
+  const about = agentOfDraft(name)
+  if (about?.id === undefined || (about.part !== 'name' && about.part !== 'strengths')) return null
+  if (members.some(({ crew }) => crew.id === about.id)) return null
+  const what = about.part === 'name' ? 'a new name for' : 'what it is good at, for'
+  const one = retired.find(({ id }) => id === about.id)
+  return one ? `${what} ${one.name}, which is retired now` : `${what} an agent that isn’t in the crew any more`
+}
+
+type AllRetiredProps = Required<Pick<CrewPageProps, 'retired' | 'bringingBack' | 'onBringBack'>> & Pick<CrewPageProps, 'off'>
+
+/** Whoever is retired, below the crew. */
+export function AllRetired({ retired, bringingBack, onBringBack, off }: AllRetiredProps) {
+  const lines = useNextLine()
+  if (retired.length === 0) return null
+  return (
+    <section className="crew-retired" data-setting="retired" aria-label="Retired">
+      <h2>Retired</h2>
+      <ul ref={lines}>
+        {retired.map((one) => <Retired key={one.id} one={one} sending={bringingBack[one.id]} off={off} onBringBack={() => { onBringBack(one) }} />)}
+      </ul>
+    </section>
   )
 }
 
@@ -182,13 +197,13 @@ export function lineOrNext(id: number): ReturnTo {
   const at = all.indexOf(id)
   const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
   return () =>
-    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-more button`) ??
+    document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] :is(.crew-more, .there-more) button`) ??
     others.map(agentLine).find((line) => line !== null) ??
     document.querySelector<HTMLElement>('.crew-list')
 }
 
 /** Agents that cost money with every request. It stays until none does. */
-function PaidKey({ names, href }: { names: readonly string[]; href: string }) {
+export function PaidKey({ names, href }: { names: readonly string[]; href: string }) {
   if (names.length === 0) return null
   return (
     <div className="crew-paid" role="status">

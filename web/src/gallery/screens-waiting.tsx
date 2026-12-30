@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
@@ -8,10 +8,12 @@ import { toast, Toasts } from '../parts/toast.tsx'
 import { Brain } from '../screens/brain/brain.tsx'
 import type { BrainLine } from '../screens/brain/line.ts'
 import { Inbox } from '../screens/inbox/inbox.tsx'
+import type { NewsLine } from '../screens/inbox/lines.ts'
 import type { InboxLine } from '../wire/InboxLine.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
+import { roomKey } from '../screens/rooms/words.ts'
 import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
@@ -33,6 +35,8 @@ import type { TeamView } from '../wire/TeamView.ts'
 import { asked as askedLook } from './asked.ts'
 import { changed, madeUp, type MadeUp, type Takes } from './made-up-store.ts'
 import { NamesPage, Part, Row } from './part.tsx'
+import { circle } from './rooms-samples.ts'
+import { useSendings } from './rooms.tsx'
 import './screens-waiting.css'
 
 // "Waiting on you" and what belongs to it, as whole screens with made-up things:
@@ -142,7 +146,7 @@ const agentsLines: IssueView = {
 const Made = createContext<{ store: MadeUp; isElsewhere: boolean; off: string | undefined; lose: () => void } | null>(null)
 
 /** The store of the page, with a server that does this with what it gets. */
-function useMade(takes: Takes) {
+export function useMade(takes: Takes) {
   const made = use(Made)
   if (!made) throw new Error('A screen of the gallery needs its made-up store around it.')
   const { store } = made
@@ -153,7 +157,7 @@ function useMade(takes: Takes) {
 }
 
 /** What an agent does meanwhile, by its name, as a test says it. */
-function useAgent(does: Record<string, () => void>) {
+export function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
     // It is drawn at once, or whatever a test does next can come before it.
@@ -175,7 +179,7 @@ function useAgent(does: Record<string, () => void>) {
   })
 }
 
-const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
+export const elsewhere = <p className="one-screen-alone">Something else is looked at meanwhile.</p>
 const inner = (op: Op, kind: string): Record<string, unknown> | undefined => {
   const from = typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' ? op.owner : op
   return typeof from === 'object' && kind in from ? (from as Record<string, Record<string, unknown>>)[kind] : undefined
@@ -335,13 +339,24 @@ const happened: InboxLine[] = [
 /** So many more lines of what went well, for a list that is long. */
 const many = (count: number) => Array.from({ length: Math.max(0, count - happened.length) }, (_, i) => news(1000 + i, 'finished', 24, 120 + i, { by: 'agent-a', read_at: i > 72 ? now - DAY : now }))
 
-function InboxNow({ from }: { from: InboxLine[] }) {
+/** Two agents that went back and forth, in the room of an issue and in that of everyone. */
+const circles: NewsLine[] = [
+  { ...news(14, 'other', 34, 0), kind: 'went_in_circles', at: circle.at, circle },
+  { ...news(15, 'other', 34, 0), kind: 'went_in_circles', issue: null, at: circle.at - MIN, circle: { ...circle, room: 'everyone', room_name: 'Everyone' } },
+]
+
+function InboxNow({ from }: { from: NewsLine[] }) {
   const [lines, setLines] = useState(from)
   const [open, setOpen] = useState<number | null>(null)
   const [isClaimed, setClaimed] = useState(true)
   const [isLong, setLong] = useState(false)
   const { store, isElsewhere, off } = useMade(() => undefined)
+  const { all: leaving, send } = useSendings(store)
+  const goesLater = useRef<() => void>(undefined)
   useAgent({
+    shows: () => {
+      goesLater.current?.()
+    },
     'line-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 12))
     },
@@ -389,6 +404,17 @@ function InboxNow({ from }: { from: InboxLine[] }) {
         toast({ text: `This would ask who gets ${issue}` })
       }}
       waitingHref="#waiting"
+      roomHref={(one) => `#room-${one.room_name}`}
+      leaving={leaving}
+      onLeaveCircle={(one, then) => {
+        send(roomKey(one.room), JSON.stringify({ leave_circle: one.room }), () => {
+          then()
+          const goes = () => { setLines((all) => all.filter(({ circle }) => circle !== one)) }
+          // With `late` the page hears of it only when a test says so.
+          if (new URLSearchParams(window.location.search).has('late')) goesLater.current = goes
+          else goes()
+        })
+      }}
     />
   )
 }
@@ -675,6 +701,7 @@ export const screens: Record<string, () => ReactNode> = {
   WaitingNotice: () => <WaitingNow from={[notice, ...asks]} checks={[check]} open="ask-40" />,
   WaitingEmpty: () => <WaitingNow from={[]} open={null} />,
   Inbox: () => <InboxNow from={asked.has('many') ? [...happened, ...many(Number(asked.get('many')))] : happened} />,
+  InboxCircle: () => <InboxNow from={[...circles, ...happened]} />,
   InboxEmpty: () => <InboxNow from={[]} />,
   MyIssues: () => <MineNow />,
   BrainPage: () => <BrainNow />,
@@ -684,8 +711,9 @@ export const screens: Record<string, () => ReactNode> = {
   TeamProof: () => <ProofNow />,
 }
 
-/** One of them alone, in a frame as large as the window's. Nothing if there is none. */
-export function OneScreen({ name }: { name: string }) {
+/** One of them alone, in a frame as large as the window's. Nothing if there is none. `show`: a
+    screen of another list, in the same frame and with the same made-up store. */
+export function OneScreen({ name, show = screens[name] }: { name: string; show?: (() => ReactNode) | undefined }) {
   useLook({
     theme: asked.get('theme') ?? usualLook.theme,
     mode: asked.get('mode') === 'dark' ? 'dark' : 'light',
@@ -704,7 +732,7 @@ export function OneScreen({ name }: { name: string }) {
           <Said store={store} />
         </nav>
         <Made value={{ store, isElsewhere, off, lose: () => { setOff(AWAY) } }}>
-          <main tabIndex={-1}>{screens[name]?.()}</main>
+          <main tabIndex={-1}>{show?.()}</main>
         </Made>
       </div>
       <Toasts />

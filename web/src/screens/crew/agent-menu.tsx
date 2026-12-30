@@ -6,6 +6,10 @@ export interface AgentMenuProps {
   name: string
   onChange: () => void
   onShowSignOn: () => void
+  /** Opens "Pause new work" for this agent. Without it that line isn't there. */
+  onPause?: (() => void) | undefined
+  /** Opens "Take back what … did". Without it that line isn't there. */
+  onTakeBack?: (() => void) | undefined
   /** Asks first: it opens `AgentRetire`. */
   onRetire: () => void
   /** Somebody began to change it and didn't save: the form still has that. */
@@ -17,7 +21,7 @@ export interface AgentMenuProps {
 }
 
 /** What there is to do with an agent. */
-export function AgentMenu({ name, onChange, onShowSignOn, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
+export function AgentMenu({ name, onChange, onShowSignOn, onPause, onTakeBack, onRetire, isWriting = false, off, returnTo }: AgentMenuProps) {
   return (
     <Menu
       label={name}
@@ -32,6 +36,9 @@ export function AgentMenu({ name, onChange, onShowSignOn, onRetire, isWriting = 
         Show how to sign on
       </MenuItem>
       <MenuRule />
+      {onPause && <MenuItem icon="pause" off={off} onAction={onPause}>Pause…</MenuItem>}
+      {onTakeBack && <MenuItem icon="undo" off={off} onAction={onTakeBack}>Take back since…</MenuItem>}
+      {(onPause ?? onTakeBack) && <MenuRule />}
       <MenuItem icon="moon" off={off} onAction={onRetire}>
         Retire…
       </MenuItem>

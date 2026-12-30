@@ -26,9 +26,9 @@ interface ChoicesProps<K extends string> extends CanBeOff {
   value: K | null
   onChange: (value: K) => void
   /** `cards` for big answers with a sentence about each. `lines` for more of them, in one
-      box, with a word at the right. `beside` for two or three with a sentence about each, side
-      by side. */
-  look?: 'cards' | 'lines' | 'beside'
+      box, with a word at the right. `steps` for a setting: in one box too, with a sentence
+      below each name. `beside` for two or three with a sentence about each, side by side. */
+  look?: 'cards' | 'lines' | 'steps' | 'beside'
 }
 
 /** A few answers with a word about each, one below the other. One of them is chosen, and
@@ -43,12 +43,12 @@ export function Choices<K extends string>({
   off,
 }: ChoicesProps<K>) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
-  const isLines = look === 'lines'
+  const isLines = look === 'lines' || look === 'steps'
   return (
     <RadioGroup
       {...whileOff}
       isReadOnly={isOff}
-      className={`choices choices-${look}`}
+      className={look === 'steps' ? 'choices choices-lines choices-steps' : `choices choices-${look}`}
       aria-label={hideLabel ? label : undefined}
       value={value}
       onChange={(now) => {
@@ -72,8 +72,12 @@ export function Choices<K extends string>({
                   <>
                     <span className="choice-ring" />
                     <Lead icon={icon} size={18} />
-                    <span className="choice-line-name"><AnyWords>{name}</AnyWords></span>
-                    {note && <span className="choice-line-note"><AnyWords>{note}</AnyWords></span>}
+                    {look === 'steps' ? <NameAndNote name={name} note={note} /> : (
+                      <>
+                        <span className="choice-line-name"><AnyWords>{name}</AnyWords></span>
+                        {note && <span className="choice-line-note"><AnyWords>{note}</AnyWords></span>}
+                      </>
+                    )}
                   </>
                 ) : look === 'beside' ? (
                   <>

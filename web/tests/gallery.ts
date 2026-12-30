@@ -149,10 +149,25 @@ function isShort({ any }: Node): boolean {
   })
 }
 
+/** Why axe couldn't tell, and what lies in its way: a computer that shows it differently is often
+    not the one that somebody sits at. */
+function why({ any }: Node): string {
+  return any
+    .map(({ data, relatedNodes }) => {
+      const { messageKey } = (data ?? {}) as { messageKey?: string }
+      return [messageKey, ...(relatedNodes ?? []).map(({ html }) => html.slice(0, 120))].join(' ')
+    })
+    .join(', ')
+}
+
 /** Half out of sight, at the edge of something that scrolls. */
 function isCut(page: Page, { target }: Node): Promise<boolean> {
   return page.locator(target.join(' ')).evaluate((one) => {
-    const { top, bottom } = one.getBoundingClientRect()
+    // Its box, and its lines: the letters of a line reach out of a box that is tight around them.
+    const lines = document.createRange()
+    lines.selectNodeContents(one)
+    const all = [one.getBoundingClientRect(), ...lines.getClientRects()]
+    const [top, bottom] = [Math.min(...all.map((it) => it.top)), Math.max(...all.map((it) => it.bottom))]
     for (let box = one.parentElement; box; box = box.parentElement) {
       if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
       const edge = box.getBoundingClientRect()
@@ -160,6 +175,26 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
     }
     return false
   })
+}
+
+/** Until nothing moves any more, for two seconds at most: something may turn for as long as it is
+    there. On a slow computer the letters come late. Their lines get shorter, and rows move up. */
+async function standsStill(page: Page) {
+  const places = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready
+      return Array.from(document.querySelectorAll('body *'), (one) => {
+        const { top, left, width, height } = one.getBoundingClientRect()
+        return [top, left, width, height].map(Math.round).join(' ')
+      }).join()
+    })
+  let before = await places()
+  for (let same = 0, i = 0; same < 3 && i < 40; i++) {
+    await new Promise((done) => setTimeout(done, 50))
+    const now = await places()
+    same = now === before ? same + 1 : 0
+    before = now
+  }
 }
 
 /** All that axe looks at whose answer goes by the colors: words on their ground, and links in a
@@ -194,27 +229,36 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
         one.toggleAttribute('data-looked-at', selector !== undefined)
       }
     }, what)
-  // What React Aria has just read out stays in the page for seven seconds, also if the button that
-  // it was about is gone.
-  const axe = new AxeBuilder({ page }).exclude('[data-live-announcer]')
-  if (onlyColors) axe.withRules(COLOR_RULES)
-  if (inside) {
-    axe.include(inside)
-    await showOnly(inside)
+  const look = async () => {
+    // What React Aria has just read out stays in the page for seven seconds, also if the button that
+    // it was about is gone.
+    const axe = new AxeBuilder({ page }).exclude('[data-live-announcer]')
+    if (onlyColors) axe.withRules(COLOR_RULES)
+    if (inside) {
+      axe.include(inside)
+      await showOnly(inside)
+    }
+    const { violations, incomplete, passes } = await axe.analyze()
+    if (inside) await showOnly(undefined)
+    // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
+    // those have are in themes.test.ts.
+    const unsure: string[] = []
+    for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
+      for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html} (${why(node)})`)
+    }
+    return { violations, passes, unsure }
   }
-  const { violations, incomplete, passes } = await axe.analyze()
-  if (inside) await showOnly(undefined)
+  let { violations, passes, unsure } = await look()
+  if (unsure.length > 0) {
+    // It may have been looked at while it was still being arranged.
+    await standsStill(page)
+    ;({ violations, passes, unsure } = await look())
+  }
   const short = (found: typeof violations) =>
     found.flatMap(({ id, nodes }) => nodes.map(({ html }) => `${id}: ${html.slice(0, 200)}`))
   // It did find words to look at.
   expect(passes.map(({ id }) => id)).toContain('color-contrast')
   expect(short(violations)).toEqual([])
-  // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
-  // those have are in themes.test.ts.
-  const unsure: string[] = []
-  for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
-    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html}`)
-  }
   expect(unsure).toEqual([])
 }
 
