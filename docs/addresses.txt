@@ -52,6 +52,7 @@ https://linear.app/test/profiles/guest | only text, never called (crates/linear/
 https://linear.app/test&#47;profiles/guest | only text, never called (crates/linear/tests/translate.rs: the same mention with an escaped slash)
 https://uploads.linear.app/ | only text, never called by the translator (crates/linear/src/text.rs: match a link to a file already saved in the copy)
 https://uploads.linear.app/a/* | only text, never called (crates/linear/tests/translate.rs: invented picture links with local test bytes or a missing file)
+https://api.linear.app/graphql | crates/linear/src/ask.rs; only while the owner copies from Linear, which no page starts yet; sends the owner's own Linear key and questions that only read; remove the key or never start a copy to stop
 uploads.linear.app | crates/linear/src/files.rs: only this HTTPS host may receive the Linear key when the owner copies an upload. Change the host check there if Linear moves its files.
 webhook.office.com | only text, never called (crates/core/key-forms/list.rs: a clue for finding a sign-in or webhook in text)
 
