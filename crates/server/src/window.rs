@@ -355,6 +355,31 @@ pub(crate) async fn answer(
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
         }
+        WindowOp::CodeFolders { id } => {
+            if app.is_only_looked_at() {
+                return Ok(json!([]));
+            }
+            at_the_store(app, move |app| value(app.store.code_folders(&id))).await
+        }
+        WindowOp::CodeLook { .. } | WindowOp::CodeFile { .. } | WindowOp::CodeTree { .. } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::code::read(&app, op)
+            })
+            .await?
+        }
+        WindowOp::OpenTool { id, folder } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("open tool")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| crate::code::folder(app, &id, &folder),
+                |desk, root| desk.open_tool(&root).map(|()| Value::Null),
+            )
+            .await
+        }
         WindowOp::Fit { folder } => {
             let look = crate::fit::for_window(&folder, app.store.now(), &app.settings.watching);
             tokio::select! {

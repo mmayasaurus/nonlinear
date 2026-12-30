@@ -353,6 +353,36 @@ pub enum WindowOp {
         folder: PathBuf,
     },
 
+    /// The places where this issue was worked on, newest first. Only their IDs go back.
+    CodeFolders {
+        id: String,
+    },
+    CodeLook {
+        id: String,
+        folder: String,
+        against: crate::Against,
+    },
+    CodeFile {
+        id: String,
+        folder: String,
+        against: crate::Against,
+        path: String,
+        /// What it was called before, as the list says. Without it, git would have to go through
+        /// everything again for each file.
+        was: Option<String>,
+        /// The owner said "Show it anyway".
+        anyway: bool,
+    },
+    CodeTree {
+        id: String,
+        folder: String,
+    },
+    /// The owner chooses the app in a Mac dialog. The window names no program.
+    OpenTool {
+        id: String,
+        folder: String,
+    },
+
     // ---- Usage and stats ----
     /// How full the AI plans are. Answers a list of `AccountLimits`, in the order in which
     /// accounts are listed: what their programs said last. It asks no program. A new answer of

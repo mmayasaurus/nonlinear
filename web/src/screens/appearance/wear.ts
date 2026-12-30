@@ -88,7 +88,7 @@ export function wearing(look: WholeLook, side: Side, moreContrast = false, own: 
 }
 
 const sheetOf = (query: string) => window.matchMedia(query)
-function useMedia(query: string): boolean {
+export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (tell) => {
       const it = sheetOf(query)

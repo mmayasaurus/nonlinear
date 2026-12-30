@@ -15,6 +15,10 @@ pub trait Outside: Send + Sync {
     fn open_link(&self, url: &str) -> Result<(), String>;
     /// In the program that the Mac chooses.
     fn open_file(&self, path: &Path) -> Result<(), String>;
+    /// Only the app just chosen in a dialog on the Mac.
+    fn open_in(&self, _folder: &Path, _app: &str) -> Result<(), String> {
+        Err("Open the folder in your editor on the Mac.".into())
+    }
     fn show_in_finder(&self, path: &Path) -> Result<(), String>;
     /// Shows in the Finder what is in a folder.
     fn show_inside(&self, folder: &Path) -> Result<(), String>;
@@ -55,6 +59,11 @@ impl Outside for TheMac {
 
     fn open_file(&self, path: &Path) -> Result<(), String> {
         open_path(path, None::<&str>).map_err(|error| error.to_string())
+    }
+
+    fn open_in(&self, folder: &Path, app: &str) -> Result<(), String> {
+        open_path(folder, Some(app))
+            .map_err(|_| "Couldn’t open the folder. Try a different app.".into())
     }
 
     fn show_in_finder(&self, path: &Path) -> Result<(), String> {

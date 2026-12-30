@@ -18,6 +18,9 @@ import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { CodeFile } from '../wire/CodeFile.ts'
+import type { CodeFolder } from '../wire/CodeFolder.ts'
+import type { CodeLook } from '../wire/CodeLook.ts'
 import type { CommentView } from '../wire/CommentView.ts'
 import type { CrewMember } from '../wire/CrewMember.ts'
 import type { DraftView } from '../wire/DraftView.ts'
@@ -268,6 +271,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   github: GitHubNow
   repos_to_choose: RepoChoice[]
   fit: Fit
+  code_folders: CodeFolder[]
+  code_look: CodeLook
+  code_file: CodeFile
+  code_tree: string[]
+  open_tool: null
   mac_shows: MacShows
   ask_for_notices: MacShows
   open_notice_settings: null
@@ -484,6 +492,11 @@ const windowKinds = {
   github: 'looks',
   repos_to_choose: 'looks',
   fit: 'looks',
+  code_folders: 'looks',
+  code_look: 'looks',
+  code_file: 'looks',
+  code_tree: 'looks',
+  open_tool: 'once',
   mac_shows: 'looks',
   // The Mac asks the owner, and opens its settings: a second one would do that twice.
   ask_for_notices: 'once',
@@ -517,7 +530,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_linear_key', 'open_tool', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -531,6 +544,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'practice_save_report', 'practice_discard', 'practice_issue_url',
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
+  'code_look', 'code_file', 'code_tree', 'open_tool',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])
 

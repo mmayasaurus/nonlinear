@@ -141,6 +141,7 @@ function OneIssue(props: IssuePageProps) {
                   <Words>{issue.title}</Words>
                 </span>
               )}
+              {props.tabs}
               <span className="issue-head-more">
                 {/* To look at the panel, nothing has to be saved. It says by itself what is off in it. */}
                 <AllOff value={undefined}>{props.ask}</AllOff>

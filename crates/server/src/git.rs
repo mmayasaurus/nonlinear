@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::env;
 use std::ffi::OsStr;
+use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,13 @@ pub(crate) enum NoAnswer {
 pub(crate) struct Ignored {
     pub files: HashSet<PathBuf>,
     pub folders: HashSet<PathBuf>,
+}
+
+pub(crate) fn object_id(id: &[u8]) -> Option<&str> {
+    if !matches!(id.len(), 40 | 64) || !id.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    str::from_utf8(id).ok()
 }
 
 impl Git<'_> {
@@ -159,15 +167,102 @@ impl Git<'_> {
         command
     }
 
-    /// Only built-in questions about a commit, with no filters or replacement objects.
-    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+    fn reading(&self) -> Command {
         let mut command = self.guarded();
         command
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")
-            .args(["--no-pager", "--no-replace-objects"])
+            .args(["--no-pager", "--no-replace-objects"]);
+        command
+    }
+
+    /// Only built-in questions about a commit, with no filters or replacement objects.
+    pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.reading();
+        command.args(args);
+        self.run(command, None, limit, until).ok()
+    }
+
+    /// Names of files, by the rules for what git ignores. The owner has some of those in settings of
+    /// their own, so these are read too. This question starts no program that they name.
+    pub(crate) fn names(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
+        let mut command = self.guarded();
+        command
+            .args([
+                "--no-pager",
+                "--literal-pathspecs",
+                "ls-files",
+                "-z",
+                "--exclude-standard",
+            ])
             .args(args);
         self.run(command, None, limit, until).ok()
+    }
+
+    /// Which files on the disk differ from the index. Even a list of names can run a clean
+    /// filter, if a file is as new as the index. So git gets the index in a repository of its own
+    /// that knows of no filter, and never the settings of this one. With `of` it is only about
+    /// these files, and a file that somebody only touched counts then too.
+    pub(crate) fn unstaged(
+        &self,
+        index: &Path,
+        format: &str,
+        of: &[&str],
+        limit: u64,
+        until: Instant,
+    ) -> Option<Vec<u8>> {
+        let scratch = tempfile::tempdir().ok()?;
+        let made = Git {
+            worktree: scratch.path(),
+            ..*self
+        };
+        let format = format!("--object-format={format}");
+        made.read(
+            &["init", "-q", "--bare", "--template=", &format],
+            4096,
+            until,
+        )?;
+        let ask = |index: &Path, args: &[&str]| {
+            let mut command = self.reading();
+            command
+                .env("GIT_DIR", scratch.path())
+                .env("GIT_WORK_TREE", self.worktree)
+                .env("GIT_INDEX_FILE", index)
+                .arg("--literal-pathspecs")
+                .args(args);
+            self.run(command, None, limit, until).ok()
+        };
+        let mut list = vec![
+            "diff-files",
+            "--name-status",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--ignore-submodules=all",
+            "-z",
+            "--",
+        ];
+        list.extend(of);
+        // Git goes by the time of a file, and an agent often writes one anew as it was. So all that
+        // look changed are compared once, in a copy: the agent's own index stays as it is.
+        if of.is_empty() {
+            let copy = scratch.path().join("index");
+            let refresh = [
+                "update-index",
+                "-q",
+                "--unmerged",
+                "--ignore-missing",
+                "--refresh",
+            ];
+            if fs::copy(index, &copy).is_ok()
+                && ask(&copy, &refresh).is_some()
+                && let Some(found) = ask(&copy, &list)
+            {
+                return Some(found);
+            }
+        }
+        // An index in several files can't be read from a copy of the first one.
+        ask(index, &list)
     }
 
     /// Gives git a list of names, each with a zero behind it, and gives back those that

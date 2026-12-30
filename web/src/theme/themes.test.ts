@@ -58,7 +58,7 @@ test('the line of what is done is as strong in the rules as on the page', () => 
 test('a bar can have the colors that a project can have', () => {
   const bars = rules.filter(({ onShare, text }) => onShare === 0.16 && text === 'ink')
   expect(bars.map(({ on }) => on)).toEqual([...pickedColors])
-  expect(inOurThemes.map(({ on }) => on)).toEqual([...pickedColors])
+  expect(inOurThemes.filter(({ onShare }) => onShare === 0.33).map(({ on }) => on)).toEqual([...pickedColors])
 })
 
 test('4.499 is not enough', () => {

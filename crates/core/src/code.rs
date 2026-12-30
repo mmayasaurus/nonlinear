@@ -1,0 +1,209 @@
+//! Where work on an issue took place, and what can be read there.
+
+use std::fs::File;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use nonlinear_wire::{CodeFolder, Ms, name_key};
+use rustix::fs::{Mode, OFlags, open, openat};
+use sha2::{Digest, Sha256};
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+
+use crate::{CoreError, Store, issues::find_issue};
+
+impl Store {
+    /// Where an issue was worked on, the newest work first.
+    pub fn code_folders(&self, id: &str) -> Result<Vec<CodeFolder>, CoreError> {
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?;
+            // A session can move to another project. Only use its worktree for the
+            // place where it was recorded, or for the claim it still holds.
+            let mut places = conn.prepare(
+                "SELECT CASE WHEN p.folder = s.folder
+                               OR (c.id IS NOT NULL AND c.ended_at IS NULL)
+                             THEN coalesce(s.worktree, s.folder) ELSE p.folder END, a.name
+                 FROM work_places p JOIN sessions s ON s.id = p.session_id
+                 JOIN crew a ON a.id = s.crew_id LEFT JOIN claims c ON c.id = p.claim_id
+                 WHERE p.issue_id = ?1
+                 ORDER BY c.ended_at IS NULL AND c.id IS NOT NULL DESC, p.id DESC",
+            )?;
+            let mut rows = places.query([issue.id])?;
+            let mut folders: Vec<CodeFolder> = Vec::new();
+            while let Some(row) = rows.next()? {
+                let Some(path) = row.get::<_, Option<String>>(0)? else {
+                    continue;
+                };
+                if !Path::new(&path).is_absolute() {
+                    continue;
+                }
+                let who = row.get::<_, String>(1)?;
+                if let Some(folder) = folders.iter_mut().find(|f| f.path == path) {
+                    if !folder.crew.contains(&who) {
+                        folder.crew.push(who)
+                    }
+                } else {
+                    let n = nonlinear_wire::hex(&Sha256::digest(path.as_bytes()));
+                    folders.push(CodeFolder {
+                        n,
+                        path,
+                        crew: vec![who],
+                    });
+                }
+            }
+            Ok(folders)
+        })
+    }
+
+    pub fn code_root(&self, id: &str, n: &str) -> Result<CodeRoot, CoreError> {
+        let folder = self
+            .code_folders(id)?
+            .into_iter()
+            .find(|f| f.n == n)
+            .ok_or_else(|| CoreError::Invalid("Choose a work folder for this issue.".into()))?;
+        Ok(CodeRoot(PathBuf::from(folder.path)))
+    }
+}
+
+/// The database is already free by the time we ask the disk.
+pub struct CodeRoot(PathBuf);
+
+/// A work folder that is held open. Every file in it is read through this, and nothing else is.
+pub struct Fenced {
+    path: PathBuf,
+    dir: File,
+}
+
+const READ: OFlags = OFlags::RDONLY
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK)
+    .union(OFlags::CLOEXEC);
+
+impl CodeRoot {
+    pub fn open(self, user: Option<&Path>) -> io::Result<Fenced> {
+        let path = self.0;
+        if path.parent().is_none()
+            || user.is_some_and(|home| home.starts_with(&path))
+            || path.canonicalize()? != path
+            || path
+                .components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let dir = File::from(open(&path, READ | OFlags::DIRECTORY, Mode::empty())?);
+        let root = Fenced { path, dir };
+        root.check()?;
+        let marker = root.path.join(".git").symlink_metadata()?;
+        if !(marker.is_dir() || marker.is_file()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(root)
+    }
+}
+
+impl Fenced {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Whether the same folder is still at its place.
+    pub fn check(&self) -> io::Result<()> {
+        let then = self.dir.metadata()?;
+        let now = self.path.symlink_metadata()?;
+        if (then.dev(), then.ino()) != (now.dev(), now.ino())
+            || self.path.canonicalize()? != self.path
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+
+    /// When somebody last wrote it, in milliseconds. Nothing if it isn't there.
+    pub fn written(&self, path: &str) -> Option<Ms> {
+        let info = self.path.join(path).symlink_metadata().ok()?;
+        let since = info.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Ms::try_from(since.as_millis()).ok()
+    }
+
+    /// Open each name from the directory we already hold. A link put in
+    /// after the list was drawn cannot take the next read elsewhere.
+    pub fn file(&self, path: &str) -> io::Result<File> {
+        if !inside(path) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut dir = self.dir.try_clone()?;
+        let mut names = path.split('/').peekable();
+        while let Some(name) = names.next() {
+            let flags = if names.peek().is_some() {
+                READ | OFlags::DIRECTORY
+            } else {
+                READ
+            };
+            dir = File::from(openat(dir, name, flags, Mode::empty())?);
+        }
+        let info = dir.metadata()?;
+        if !info.is_file() || info.nlink() != 1 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            // The disk can write a name with other capitals than git, or an accent as a letter
+            // of its own.
+            let real = rustix::fs::getpath(&dir)?;
+            let real = Path::new(std::ffi::OsStr::from_bytes(real.as_bytes()));
+            let real = real.strip_prefix(&self.path).ok().and_then(Path::to_str);
+            if !real.is_some_and(|real| inside(real) && name_key(real) == name_key(path)) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+        self.check()?;
+        Ok(dir)
+    }
+}
+
+fn folded(part: &str) -> String {
+    name_key(part)
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect()
+}
+
+/// Whether a name stays in the folder, and isn't one of git's own files.
+pub fn inside(path: &str) -> bool {
+    path.split('/')
+        .all(|part| !matches!(part, "" | "." | "..") && folded(part) != ".GIT")
+}
+
+/// Whether a file may hold passwords, by its name and by how it begins.
+pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
+    let mut parts = path.split('/').map(folded);
+    let name = parts.next_back().unwrap_or_default();
+    let s = name.as_str();
+    parts.any(|part| matches!(part.as_str(), ".SSH" | ".AWS" | ".GNUPG"))
+        || matches!(
+            s,
+            ".ENV"
+                | ".NPMRC"
+                | ".NETRC"
+                | ".PYPIRC"
+                | ".GIT-CREDENTIALS"
+                | "CREDENTIALS"
+                | "CREDENTIALS.JSON"
+        )
+        || s.strip_prefix(".ENV.")
+            .is_some_and(|of| !matches!(of, "EXAMPLE" | "SAMPLE" | "TEMPLATE"))
+        || ["ID_RSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
+            .iter()
+            .any(|prefix| s.starts_with(prefix))
+        || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))
+        || s.contains(".TFSTATE")
+        || [".PEM", ".KEY", ".P12", ".PFX", ".JKS", ".KEYSTORE", ".KDBX"]
+            .iter()
+            .any(|end| s.ends_with(end))
+        || bytes[..bytes.len().min(4096)]
+            .windows(b"PRIVATE KEY-----".len())
+            .any(|w| w == b"PRIVATE KEY-----")
+}

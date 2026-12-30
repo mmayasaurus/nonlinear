@@ -8,7 +8,7 @@ use super::{Address, Caller, No, Source, judge, unknown_key};
 use crate::call::{Needs, allowed};
 use crate::refusal::Refusal;
 
-const ADDRESSES: [Address; 10] = [
+const ADDRESSES: [Address; 11] = [
     Address::Health,
     Address::Call,
     Address::SaveFile,
@@ -19,6 +19,7 @@ const ADDRESSES: [Address; 10] = [
     Address::NoCall,
     Address::NoPage,
     Address::Words,
+    Address::Folder("00"),
 ];
 
 /// The place of each address in the list above. A new one doesn't compile here until it
@@ -35,6 +36,7 @@ fn place(address: Address) -> usize {
         Address::NoCall => 7,
         Address::NoPage => 8,
         Address::Words => 9,
+        Address::Folder(_) => 10,
     }
 }
 
@@ -94,6 +96,7 @@ fn every_address_that_saves_something_says_so() {
         None,
         None,
         Some(Needs::Shows),
+        Some(Needs::Shows),
     ];
     assert_eq!(says, expected);
     for (address, needs) in ADDRESSES.into_iter().zip(says) {
@@ -142,6 +145,7 @@ fn an_address_is_what_it_says_letter_by_letter() {
         let expected = match expected {
             Address::Changes
             | Address::Words
+            | Address::Folder(_)
             | Address::Page
             | Address::Asset(_)
             | Address::NoPage => Address::NoCall,

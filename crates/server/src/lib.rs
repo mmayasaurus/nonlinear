@@ -9,6 +9,7 @@ mod call;
 pub mod carry;
 mod chat_folders;
 mod chats;
+mod code;
 mod copies;
 mod desk;
 mod door;

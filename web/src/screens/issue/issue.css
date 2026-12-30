@@ -60,6 +60,17 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .issue-tabs {
+    flex: none;
+    display: flex;
+    gap: 2px;
+  }
+  .issue-head:has(.issue-tabs) .issue-crumb {
+    max-width: 25%;
+  }
+  .issue-head h1.issue-head-title {
+    font-size: 15px;
+  }
   .issue-head-more {
     flex: none;
     display: flex;

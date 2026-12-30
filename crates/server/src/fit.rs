@@ -12,7 +12,7 @@ use nonlinear_wire::{Fit, FitWhat, MAX_TEXT, Ms, Point};
 use serde_json::Value;
 
 use crate::Watching;
-use crate::git::Git;
+use crate::git::{Git, object_id};
 
 /// A longer answer is left unknown, never taken for a whole list of files.
 const TREE_BYTES: u64 = 64 * 1024 * 1024;
@@ -194,13 +194,6 @@ fn head(git: &Git, until: Instant) -> Option<String> {
     )?;
     let id = answer.strip_prefix(b"true\n\n")?.strip_suffix(b"\n")?;
     object_id(id).map(str::to_owned)
-}
-
-fn object_id(id: &[u8]) -> Option<&str> {
-    if !matches!(id.len(), 40 | 64) || !id.iter().all(u8::is_ascii_hexdigit) {
-        return None;
-    }
-    str::from_utf8(id).ok()
 }
 
 #[derive(Default)]

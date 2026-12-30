@@ -1,0 +1,9 @@
+@layer screens {
+  .gallery-code {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: var(--panel);
+    --ko: var(--panel);
+  }
+}

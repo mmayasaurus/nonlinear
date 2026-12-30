@@ -483,6 +483,11 @@ impl App {
             (Address::FetchFile(sha), Some(caller)) => {
                 blobs::fetch(self, caller, headers, sha, request.uri.query()).await
             }
+            (Address::Folder(n), Some(_)) => {
+                crate::code::follow(self, n, request.uri.query(), link)
+                    .await
+                    .map(Good::Whole)
+            }
             (Address::Words, Some(_)) => {
                 crate::words::follow(self, request.uri.query(), link).map(Good::Whole)
             }
