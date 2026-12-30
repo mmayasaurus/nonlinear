@@ -57,6 +57,7 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
+      { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
       { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', keys: ['Esc'], typing: true }] },
     ],
   },
@@ -121,6 +122,7 @@ const all = [
   {
     title: 'In Triage',
     side: 'right',
+    waits: true,
     lines: [
       {
         words: 'Take, decline, duplicate, put away',
@@ -148,7 +150,7 @@ const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does)
     ⌘A are in that menu too, for texts. They are ours only where nobody types. */
 export const taken: readonly string[] = [
   '⌘Q', '⌘W', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
-  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.', '⌘?',
+  '⌘N', '⌘T', '⌘O', '⌘S', '⌘P', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
 /** How long G waits for its letter, in milliseconds. */
@@ -200,10 +202,12 @@ function said({ key, code }: Pick<KeyPress, 'key' | 'code'>): string {
 export const letterOf = (press: Pick<KeyPress, 'key' | 'code'>): string => said(press).toUpperCase()
 
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
-    is what it is, because it needs Shift on some keyboards and not on others. */
+    is what it is, because it needs Shift on some keyboards and not on others. On a Mac, ⇧⌘ with
+    the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  const key = said(press)
+  const raw = said(press)
+  const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)
   return [ctrlKey && '⌃', altKey && '⌥', shiftKey && !isSign && '⇧', metaKey && '⌘', cap].filter(Boolean).join('')
@@ -220,6 +224,8 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
   if (onlyHeld.has(press.key)) return mayGo ? { begun } : {}
 
   const key = written(press)
+  // Held down, repeats of ⌘? must not fall through to the Mac’s Help menu and flicker the guide.
+  if (press.repeat && bindings.some((one) => one.id === 'guide' && one.keys.includes(key))) return { took: true }
   if (mayGo && key === GO) return { begun: now }
   if (mayGo && begun !== undefined && now - begun <= LINGERS && !press.metaKey) {
     const place = bindings.find(({ area, keys }) => area === 'go' && keys.includes(key))
@@ -237,10 +243,11 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
 }
 
 /** Whether it is the key for this, for a part that hears it by itself: "Create issue" in
-    `NewIssue`, or a card that is moved. Held down it is so only for what goes on then. */
-export function isKeyFor(id: Does, press: KeyPress): boolean {
+    `NewIssue`, or a card that is moved. Held down it is so only for what goes on then, or with
+    `repeats`, for whoever swallows them. */
+export function isKeyFor(id: Does, press: KeyPress, { repeats = false }: { repeats?: boolean } = {}): boolean {
   const key = written(press)
-  return bindings.some((one) => one.id === id && one.keys.includes(key) && (!press.repeat || one.held === true))
+  return bindings.some((one) => one.id === id && one.keys.includes(key) && (repeats || !press.repeat || one.held === true))
 }
 
 /** `⌘K` as two caps, and `⇧⌘Enter` as three. */

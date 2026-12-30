@@ -778,18 +778,22 @@ test('a press on what has just come up under the pointer does nothing', async ({
 test('while Nonlinear doesn’t answer, everything can be read and nothing changed', async ({ page }) => {
   const why = 'Not while Nonlinear doesn’t answer'
   await open(page, 'crew', { off: '1', retired: '1' })
-  for (const name of ['Add an agent', 'Bring back agent-i']) {
-    await press(page, name)
-    await expect(page.getByRole('tooltip')).toHaveText(why)
-  }
+  await press(page, 'Bring back agent-i')
+  await expect(page.getByRole('tooltip')).toHaveText(why)
   await expect(dialog(page)).toHaveCount(0)
   await press(page, 'More about agent-a')
-  for (const name of ['Change it', 'Retire…']) {
-    await expect(page.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true')
-    await expect(page.getByRole('menuitem', { name })).toContainText(why)
-  }
+  const retire = page.getByRole('menuitem', { name: 'Retire…' })
+  await expect(retire).toHaveAttribute('aria-disabled', 'true')
+  await expect(retire).toContainText(why)
+  // What only opens a form stays on: writing goes on, and saving waits.
+  await expect(page.getByRole('menuitem', { name: 'Change it' })).not.toHaveAttribute('aria-disabled', 'true')
   await page.getByRole('menuitem', { name: 'Show how to sign on' }).press('Enter')
   await expect(dialog(page)).toContainText('non --agent=agent-a sign-on')
+  await open(page, 'crew', { off: '1' })
+  await press(page, 'Add an agent')
+  await dialog(page).getByRole('textbox', { name: 'Name' }).fill('agent-n')
+  await press(page, 'Add agent-n')
+  await expect(page.getByRole('tooltip')).toHaveText(why)
   for (const [hash, name] of [['accounts', 'Sign in… Gemini, in Antigravity'], ['hooks', 'Add hooks… Codex, in Terminal']] as const) {
     await open(page, hash, { off: '1' })
     await press(page, name)

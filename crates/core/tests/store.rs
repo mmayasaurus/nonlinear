@@ -1404,8 +1404,8 @@ fn add_team_issues_and_crew(b: &Bench) {
         "INSERT INTO teams(id, prefix, name, proof_rules) VALUES(1, 'TST', 'Test', '{}');
          INSERT INTO statuses(id, team_id, name, kind, position) VALUES(1, 1, 'Todo', 'todo', 0);
          INSERT INTO issues(id, team_id, number, title, status_id, board_order, created_by, created_at,
-             updated_at)
-           VALUES(1, 1, 1, 'one', 1, 0, 'owner', 0, 0), (2, 1, 2, 'two', 1, -1, 'owner', 0, 0);
+             updated_at, status_since)
+           VALUES(1, 1, 1, 'one', 1, 0, 'owner', 0, 0, 0), (2, 1, 2, 'two', 1, -1, 'owner', 0, 0, 0);
          INSERT INTO crew(id, name, name_key, family)
            VALUES(1, 'agent-a', 'agent-a', 'test'), (2, 'agent-b', 'agent-b', 'test');",
     )
@@ -1486,8 +1486,8 @@ const NUMBERED: [(&str, &str); 8] = [
     (
         "issues",
         "INSERT INTO issues(team_id, number, title, status_id, board_order, created_by, created_at,
-             updated_at)
-         SELECT 1, max(number) + 1, 'more', 1, 0, 'owner', 0, 0 FROM issues",
+             updated_at, status_since)
+         SELECT 1, max(number) + 1, 'more', 1, 0, 'owner', 0, 0, 0 FROM issues",
     ),
     (
         "comments",

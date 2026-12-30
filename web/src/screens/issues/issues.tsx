@@ -421,7 +421,8 @@ export function Issues(props: IssuesProps) {
                 open={openNow}
                 onOpenColumns={onOpenColumns}
                 {...{ focusOn, hidden }}
-                hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand' } : undefined}
+                hand={onPlace && canCarry(view) ? { groups, carried, onCarry: setCarried, onPlace: placed, isByHand: view.sortBy === 'hand', sortBy: view.sortBy } : undefined}
+                whyNoMove={onPlace ? (off ?? (!canCarry(view) ? 'Cards move when they are grouped by status.' : undefined)) : undefined}
               />
             ) : (
               <IssueList {...showing} label={label} />

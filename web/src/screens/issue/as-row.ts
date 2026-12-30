@@ -17,6 +17,7 @@ export function asRow(issue: IssueView, flags: readonly Flag[], choices: Choices
     title: issue.title,
     status: choices.statuses.find(({ name }) => name === issue.status)?.id ?? 0,
     status_kind: issue.status_kind,
+    status_since: issue.status_since,
     priority: issue.priority,
     type: issue.type,
     area: issue.area,

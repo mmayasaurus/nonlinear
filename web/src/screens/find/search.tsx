@@ -17,6 +17,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { finishes } from '../issues/flags.ts'
 import { aboutFile, countOf, hitChoices, inGroups, MOST, nameOf, saidBy, titleOf, whatShows, whoOf, type Found as FoundHits, type HitChoice, type SearchHit } from './hits.ts'
 import './search.css'
 
@@ -192,7 +193,7 @@ function Line({ hit, words, crew, lineKey, isBackRef }: LineProps) {
   const { kind, row, where, snippet, at, outside, reported } = hit
   const who = whoOf(hit)
   const said = where ?? saidBy(hit)
-  const [flag] = row?.flags ?? []
+  const flag = row && !finishes(row.status_kind) ? row.flags[0] : undefined
   return (
     <>
       <span className="search-lead">

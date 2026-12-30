@@ -8,6 +8,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
 import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, hasSeen, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import type { OnTop } from './seen.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -861,10 +862,10 @@ export class Line {
     for (const one of this.#all) if (one.state !== 'said') one.untilLoad = 0
   }
 
-  /** What shows on top of what the server said, the last one last. */
-  onTop(): Op[] {
+  /** What shows on top of what the server said, the last one last, and when each was made. */
+  onTop(): OnTop[] {
     return this.#all.filter((one) => isDraft(one) || one.untilLoad > 0 ||
-      (one.state !== 'refused' && one.state !== 'changed')).map(({ op }) => op)
+      (one.state !== 'refused' && one.state !== 'changed')).map(({ op, at }) => ({ op, at }))
   }
 
   hasUnsaved(): boolean {

@@ -28,7 +28,7 @@ const MOST = 30
 const icons: Record<string, IconName | undefined> = { '/history': 'away', '/trash': 'trash', '/drafts': 'text', '/teams/new': 'crew', '/projects/new': 'folder' }
 
 /** The command menu, with what the screen that is open is about, and all that can be reached. */
-export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) {
+export function LiveCommandMenu({ isOpen, onClose, press, reach, openGuide }: AlwaysProps) {
   const store = useStore()
   const basics = useBasics()
   const { crew } = basics
@@ -106,7 +106,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
     if (what === 'none') {
       if (about && 'selected' in about) about.selected.onNone()
     } else if (what === 'copy') copy(ids)
-    else if (what === 'flag') edit(toFlagged(rows, true))
+    else if (what === 'flag-on' || what === 'flag-off') edit(toFlagged(rows, what === 'flag-on'))
     else doNext({ what, rows })
   }
   const its = rows.length === 0 ? [] : [
@@ -134,6 +134,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
           ...its,
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
+            else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
             else if (does.what === 'undo') undoing.undoLast(here, true)
           }, last, off, none),
@@ -148,6 +149,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach }: AlwaysProps) 
           press('new')
         } : undefined}
         onShortcuts={() => { press('shortcuts') }}
+        onGuide={openGuide}
       />
       {doing && (
         <Doing

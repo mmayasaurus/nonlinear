@@ -1,0 +1,23 @@
+---
+title: An issue
+chapter: Issues and the board
+screens: [/issue/:issue]
+does: [change-an-issue, tick-done-means, give-or-end-claim, tie-issues-together, add-or-make-a-label]
+related: [claims, proof, undo]
+keys: [issue]
+words: [task, detail, comments, handoff, activity, proof]
+files: [web/src/screens/issue/screen.tsx, web/src/screens/issue/issue-page.tsx, web/src/screens/issue/facts.tsx, web/src/screens/issue/holder.tsx, web/src/screens/issue/means.tsx, web/src/screens/issue/ties.tsx, web/src/screens/issue/activity.tsx, web/src/screens/issue/menu.tsx]
+gallery: [issue?show=page, issue?show=stuck, issue?show=check, issue?show=free]
+checked: 2026-12-30 7046526b4
+tried: not yet
+---
+This screen holds everything about one piece of work: its title, description, **Done means** checklist, tied issues, attached files, and full activity stream on the left, with who holds it and all its details on the right.
+
+## Good to know
+
+- Any open question from an agent appears near the top, and if the issue waits for your check, `button:Accept` and `button:Send back…` stay pinned at the bottom.
+- You can drop or paste files anywhere on this page to attach them—see [add a picture or a file as proof](guide:add-proof-file).
+- Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly.
+- Press `button:Show the history` in **Activity** or in the three-dots menu at the top right to open `screen:/issue/:issue/history` and take changes back.
+- An issue that moves to another team gets a new number, and the old link leads straight to it.
+- Text marked **From outside** came from outside Nonlinear, such as GitHub; read it carefully before acting on it.

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { draftAfter, type Draft, type Drafting, type Sending } from '../parts/drafts.ts'
 import type { ReturnTo } from '../parts/hanging.ts'
 import { LinksProvider } from '../parts/link.tsx'
@@ -186,7 +187,7 @@ const NOT_NOW = 'Not while Nonlinear doesn’t answer'
 function useOff(): string | undefined {
   const [isOff, setOff] = useState(asked.has('off'))
   useEffect(() => {
-    const onOff = () => { setOff(true) }
+    const onOff = () => { flushSync(() => { setOff(true) }) }
     window.addEventListener('gallery-off', onOff)
     return () => { window.removeEventListener('gallery-off', onOff) }
   }, [])

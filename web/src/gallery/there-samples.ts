@@ -18,7 +18,7 @@ export const there: Record<keyof typeof crew, AgentNow> = {
 
 const row = (id: string, done_means: [number, number]): IssueRow => ({
   id, team: 'TST', title: 'Something', status: 1, status_kind: 'progress', priority: 0, type: null, area: null, project: null, parent: null, labels: [], owners: [], claim: null, flags: [],
-  done_means, children: [0, 0], files: 0, comments: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: ago(9000), updated_at: ago(3), finished_at: null, pulls: [], pulls_in_all: 0,
+  done_means, children: [0, 0], files: 0, comments: 0, due_on: null, order: 1, outside: false, created_by: 'owner', created_at: ago(9000), status_since: ago(9000), updated_at: ago(3), finished_at: null, pulls: [], pulls_in_all: 0,
 })
 const member = (one: AgentNow, account: string, heard: number, has: IssueRow[] = []): CrewMember => ({
   crew: {

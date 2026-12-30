@@ -1,5 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { useClock } from '../parts/ago.tsx'
+import { dayAt } from '../parts/days.ts'
 import { Empty } from '../parts/empty.tsx'
 import { LinksProvider } from '../parts/link.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
@@ -12,7 +14,7 @@ import type { IssueRow } from '../wire/IssueRow.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { howMany } from './asked.ts'
 import { samples } from './issue-samples.ts'
-import { known as usuallyKnown, madeUp, many, today } from './made-up.ts'
+import { known as usuallyKnown, madeUp, many } from './made-up.ts'
 import './issues.css'
 
 type Diff = { add: (string | number)[]; remove: (string | number)[] }
@@ -25,7 +27,7 @@ export function changed(row: IssueRow, edits: readonly Edit[]): IssueRow {
 function asRow(row: IssueRow, field: string, to: JsonValue): Partial<IssueRow> {
   if (field === 'status') {
     const kind = usuallyKnown.teams[0]?.statuses.find(({ id }) => id === to)?.kind ?? 'todo'
-    return { status: Number(to), status_kind: kind, finished_at: kind === 'done' ? Date.now() : null }
+    return { status: Number(to), status_since: row.status === to ? row.status_since : Date.now(), status_kind: kind, finished_at: kind === 'done' ? Date.now() : null }
   }
   if (field === 'flagged') return { flags: [...row.flags.filter((flag) => flag !== 'flagged'), ...(to === true ? ['flagged' as const] : [])] }
   if (field === 'owners' || field === 'labels') {
@@ -67,6 +69,7 @@ interface Given {
     some with the event `gallery-edit`, as agents would. With `slow` nothing answers yet, so
     what is changed or put in the trash by hand is only sent. */
 export function Issues() {
+  const today = useClock(dayAt)
   const from = new URLSearchParams(window.location.search)
   const mode = from.get('mode')
   useLook({ theme: from.get('theme') ?? usualLook.theme, mode: mode === 'dark' ? 'dark' : 'light', font: from.get('font') ?? usualLook.font })
