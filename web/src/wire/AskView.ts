@@ -38,4 +38,9 @@ reopened_at: number | null,
  * and nobody asked it, as a notice, but it has `choices`, and only the owner answers it, with
  * one of them.
  */
-folder?: NameFolder | null, };
+folder?: NameFolder | null, 
+/**
+ * Nonlinear closed it itself, because what it was about is over. Then `answer` is
+ * what Nonlinear says to that, and nothing that the owner said.
+ */
+closed_itself: boolean, };

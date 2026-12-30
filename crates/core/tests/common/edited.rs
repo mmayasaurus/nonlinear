@@ -328,6 +328,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "everything else: owner", ""),
         (Field::AgentsCheck, yes(), no(), "team.agents_check", agents,
             "The owner does the checks"),
+        (Field::OwnChecks, no(), yes(), "team.own_checks", "Another agent must check the work",
+            "An agent may check its own work"),
         (Field::Repos, json!([]), json!(["a/b", "c/d"]), "team.repos", "", "a/b, c/d"),
     ];
     change_each(b, &What::Team("TST".into()), team, says);
@@ -452,6 +454,11 @@ pub fn an_issue_goes_to_another_team(b: &Bench, [one, other]: [&Ctx; 2], says: S
     b.store.claim(one, &id, false, &[]).unwrap();
     b.store.ask(one, question(&id)).unwrap();
     b.store.claim(other, &beside, false, &[]).unwrap();
+    // Whatever else it hasn't heard by now is told before, so that the next one is about
+    // this move alone.
+    if let Some(notice) = b.store.notice_for(crew).unwrap() {
+        b.store.told(crew, &notice).unwrap();
+    }
     says(
         &|| {
             let ids = [id.clone()];
@@ -499,6 +506,15 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
     let comment = store.comment(&owner(), &id, "Hm.").unwrap();
     let (sha, _) = store.save_blob(&owner(), &b"1"[..]).unwrap();
     let file = store.attach(&owner(), &id, "a.csv", &sha).unwrap().id;
+    says(
+        &|| {
+            store
+                .add_link(&owner(), &id, "https://example.org", "More")
+                .unwrap();
+        },
+        &[("owner", "link.add", "", "More")],
+    );
+    let link = store.links(&id).unwrap()[0].id;
     let fact = store.learn(&owner(), "rule", "Be quick.", None, None);
     let labels = basics(b).labels;
     let label = labels.iter().find(|one| one.name == "For the trash");
@@ -535,6 +551,13 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
             comment.to_string(),
             "Hm.",
             ["comment.trash", "comment.put_back"],
+            None,
+        ),
+        (
+            TrashKind::Link,
+            link.to_string(),
+            "More",
+            ["link.trash", "link.put_back"],
             None,
         ),
         (
@@ -644,7 +667,7 @@ pub fn all_goes_into_the_trash(b: &Bench, one: &Ctx, says: Says) {
         &[
             // First what stays loses its ties to what goes.
             ("owner", "issue.parent", "BIN-1", ""),
-            ("owner", "issue.unrelate", "BIN-1 blocks TST-22", ""),
+            ("owner", "issue.unrelate", "BIN-1 blocks TST-23", ""),
             (
                 "owner",
                 "issue.label",

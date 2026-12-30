@@ -140,6 +140,10 @@ fn whoever_the_crew_doesnt_have_only_reads() {
         let bearer = format!("Bearer {key}");
         let last = asked.last().unwrap();
         assert_eq!(last.header("authorization"), Some(bearer.as_str()));
+        if signed_in == SignedIn::Unknown {
+            client.retired(&place(), "agent-x");
+            assert_eq!(fake.asked().last().unwrap().json()["is_read"], false);
+        }
     }
 }
 
@@ -727,6 +731,7 @@ fn what_was_told_is_said_once_and_briefly() {
             changed_at: 2,
         }],
         moves: Vec::new(),
+        news: Vec::new(),
     };
     for answer in [false, true] {
         let fake = Fake::on(home.path(), move |_| {

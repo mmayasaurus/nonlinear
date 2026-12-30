@@ -9,6 +9,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::slice;
 
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use nonlinear_wire::hex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
@@ -16,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::accounts::{name_back, todays_names, without_account};
 use crate::board::place_in_words;
-use crate::claims::holder;
+use crate::claims::{NEEDS_CHECK, holder, status_kind};
 use crate::crew_settings::teams_in_words;
 use crate::edit::{Purpose, Since, edit_in, now};
 use crate::edit_events::name_of;
@@ -25,6 +27,7 @@ use crate::edit_rules::{Kind, changed_by};
 use crate::error::{given_back, losing_words, nobody_changed};
 use crate::history::{label_names, one, relation};
 use crate::history_fields::{field_words, people};
+use crate::inbox;
 use crate::issues::{is_there, issue_name};
 use crate::label_join::{current_join, held_up_by, lies_in_the_trash, turned_around, worn_again};
 use crate::label_names::OWNER_CHECKS;
@@ -35,9 +38,9 @@ use crate::relations::tie_again;
 use crate::retired::is_about_an_owner;
 use crate::store::{Call, newest_event};
 use crate::things::{Thing, begin};
-use crate::trash::{let_go_first, turn_around};
+use crate::trash::{Binned, let_go_first, put_in, take_out, turn_around};
 use crate::undo_ends::{CLAIM, Marks, claims_over, is_a_claim, proofs_that_go};
-use crate::undo_rules::{Way, events_of_step, verdict_on};
+use crate::undo_rules::{Way, events_of_step, held_after, verdict_on};
 use crate::views::shown;
 use crate::{
     Actor, Change, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, MovedIssue, Ms, Store, Tx,
@@ -97,10 +100,16 @@ impl Event {
     }
 }
 
+const AS_BEFORE: &str = "It is as it was before already, so nothing changed.";
+
 fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> {
     let at = newest_event(tx.conn)?;
     let for_event = |id| verdict_on(tx.conn, id)?.map_err(|why| CoreError::Invalid(why.into()));
     let mut verdict = for_event(event)?;
+    // The server asks about crew keys before a repeat can get its saved answer.
+    if let Some(why) = verdict.check_in_trash {
+        return Err(CoreError::NotFound(why));
+    }
     let mut joining_again = false;
     if let Some(&(id, _)) = verdict.ways.iter().find(|(_, way)| *way == Way::Joined) {
         let (latest, again) = current_join(tx.conn, &Event::read(tx.conn, id)?, at)?;
@@ -110,12 +119,27 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
         }
     }
     let taking_back = verdict.ways.first().map(|(first, _)| *first);
+    // The check can have been taken back or put back by another line already.
+    if let Some(first) = taking_back
+        && verdict.ways.iter().any(|(_, way)| *way == Way::Verdict)
+        && held_after(tx.conn, first, first - 1)? == held_after(tx.conn, first, at)?
+    {
+        return Ok(Undone {
+            events: Vec::new(),
+            message: AS_BEFORE.into(),
+            over: Vec::new(),
+            had: Vec::new(),
+            needs_account: Vec::new(),
+            moved: Vec::new(),
+        });
+    }
     let call = tx.call.map(|call| Call {
         undoes: taking_back,
         ..call
     });
     let tx = &Tx { call, ..*tx };
     let step: Vec<i64> = verdict.ways.iter().map(|(id, _)| *id).collect();
+    let checks_before = inbox::to_check(tx.conn, false)?;
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
     let mut exact = Vec::new();
@@ -172,6 +196,37 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                     {
                         let what = if step.len() == 1 { "It" } else { id };
                         away.entry(who).or_default().push(what.to_owned());
+                    }
+                }
+            }
+            Way::Verdict => {
+                let put_back = event.kind == "comment.trash";
+                let comment = event.after["comment"]
+                    .as_i64()
+                    .or_else(|| event.before["comment"].as_i64());
+                let one = comment
+                    .map(|id| Binned::numbered(tx.conn, crate::TrashKind::Comment, id))
+                    .transpose()?;
+                match (put_back, one) {
+                    (true, Some(one)) if one.is_inside() => {
+                        take_out(tx, &one.inside()?, &mut went_too)?;
+                    }
+                    (false, Some(one)) if one.is_outside() => {
+                        put_in(tx, &one.outside(tx.conn)?, None)?;
+                    }
+                    _ => {
+                        // The comment was already where undo would put it. Only the verdict changes.
+                        let waits = match event.kind.as_str() {
+                            "comment.trash" => false,
+                            "comment.put_back" => true,
+                            _ => event.after["waits"] == true,
+                        };
+                        tx.event(
+                            "check.wait",
+                            event.issue,
+                            json!({"waits": waits}),
+                            json!({"waits": !waits}),
+                        )?;
                     }
                 }
             }
@@ -325,11 +380,13 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
     }
     let had = said.had_it(tx.conn)?;
     let events = events_of_step(tx.conn, at)?;
+    // What the owner was told about it isn't so any more, or is so again.
+    if let Some(call) = tx.call {
+        inbox::count_anew(tx, call.step, &checks_before)?;
+    }
     let message = match events.as_slice() {
-        [] if said.level_stays.is_empty() => {
-            "It is as it was before already, so nothing changed.".into()
-        }
-        _ => said.message(tx.conn, &had, &over)?,
+        [] if said.level_stays.is_empty() => AS_BEFORE.into(),
+        _ => said.message(tx.conn, &had, &over, step.first().copied())?,
     };
     Ok(Undone {
         events,
@@ -483,12 +540,12 @@ fn with_their_words(conn: &Connection, issue: i64, lines: &mut Value) -> Result<
 const ONLY_THE_LAST: &str = "By now some of these labels are in a group that allows only one, so \
                              only the last of those";
 
-/// What was there and what is there again, once all has gone back. `at` is the newest event
-/// from before that.
+/// What was there and what is there again, once all has gone back. `newest` is the newest
+/// event from before that.
 fn changed_since(
     conn: &Connection,
     since: Since,
-    at: i64,
+    newest: i64,
     exact: &mut Vec<String>,
 ) -> Result<ChangedSince, CoreError> {
     let Since {
@@ -502,7 +559,7 @@ fn changed_since(
         Field::Teams => json!(teams_in_words(conn, &thing)?),
         _ => now(conn, &thing, field)?,
     };
-    let (by, at) = who_changed(conn, [event, at], &thing, field)?;
+    let (by, at) = who_changed(conn, [event, newest], &thing, field)?;
     let words = |value| value_words(conn, field, value);
     let also = match field {
         // Nobody has put another one on or taken one off, so it is about their groups.
@@ -549,6 +606,11 @@ fn changed_since(
             );
             also
         }
+        // The same name on both sides: only when each check was tells them apart.
+        Field::CheckedBy if was == back && !was.is_null() => {
+            let times = checks_around(conn, &thing, newest)?;
+            Some(both_checks(times, &TimeZone::system()))
+        }
         _ => losing_words(&was),
     };
     let now = words(&was)?;
@@ -563,6 +625,13 @@ fn changed_since(
         }
         exact.push(json!([thing.name, field, was]).to_string());
     }
+    if field == Field::CheckedBy {
+        // The same person can have checked it again since, which moves only its day.
+        let sql = "SELECT max(id) FROM events
+                   WHERE id <= ?1 AND kind = 'brain.checked_by' AND after ->> 'brain' = ?2";
+        let last: Option<i64> = conn.query_row(sql, [newest, thing.id], |r| r.get(0))?;
+        exact.push(json!([thing.id, field, last]).to_string());
+    }
     Ok(ChangedSince {
         field: Some(field),
         called: field.called().into(),
@@ -575,6 +644,47 @@ fn changed_since(
     })
 }
 
+/// When a fact was checked: as it was before this step, and as it is again now. `newest` is the
+/// newest event from before the step. An older check can have no time, and then there is none here.
+fn checks_around(
+    conn: &Connection,
+    fact: &Thing,
+    newest: i64,
+) -> Result<[Option<Ms>; 2], CoreError> {
+    let sql = "SELECT before ->> 'checked_at' FROM events
+               WHERE id > ?1 AND kind = 'brain.checked_by' AND after ->> 'brain' = ?2
+               ORDER BY id LIMIT 1";
+    let was: Option<Option<Ms>> = conn
+        .query_row(sql, [newest, fact.id], |r| r.get(0))
+        .optional()?;
+    Ok([was.flatten(), fact.column(conn, "checked_at")?.as_i64()])
+}
+
+/// Says when both checks were, for whoever has to pick one of two with the same name. By the
+/// calendar and never "today", because the mark of the question has these words in it.
+fn both_checks([now, back]: [Option<Ms>; 2], zone: &TimeZone) -> String {
+    let zoned = |at: Ms| {
+        let at = Timestamp::from_millisecond(at).ok()?;
+        Some(at.to_zoned_datetime(zone.clone()))
+    };
+    let at = [now, back].map(|at| at.and_then(zoned));
+    // The day is enough, unless both were on the same one.
+    let forms = ["%-d %B %Y", "%-d %B %Y at %H:%M", "%-d %B %Y at %H:%M:%S"];
+    let said = |form| {
+        at.each_ref()
+            .map(|at| at.as_ref().map(|at| at.strftime(form).to_string()))
+    };
+    let differ = forms.into_iter().map(said).find(|[now, back]| now != back);
+    let [now, back] = differ.unwrap_or_else(|| said(forms[2]));
+    let was =
+        |at: Option<String>| at.map_or("has no known date".into(), |at| format!("is from {at}"));
+    format!(
+        "The check there now {}. The one that would come back {}.",
+        was(now),
+        was(back)
+    )
+}
+
 /// A short mark of what somebody is asked about, so that a yes says what it is a yes to: this
 /// list, before this step is taken back. `step` is the first event of that step, because two
 /// steps can lead to the same list.
@@ -585,7 +695,8 @@ fn changed_since(
 /// `exact` is what the list can't show: the whole of every value that would be written over,
 /// with the proof under each line and the version of its file, and the number of each claim
 /// that would end. The same agent can have the issue again by now, and that is another claim
-/// than the one that was shown. No time says that, because a clock can go back.
+/// than the one that was shown. The number of the last check of a fact is in it for the same
+/// reason. No time says that, because a clock can go back.
 ///
 /// Where an issue stands by now is shown and isn't part of the mark. Where it would go is.
 fn mark_of(over: &[ChangedSince], step: Option<i64>, mut exact: Vec<String>) -> String {
@@ -673,7 +784,8 @@ pub(crate) fn who_changed(
     let (name, _) = thing.kind.in_events();
     let sql = "SELECT actor, at FROM events
                WHERE id > ?1 AND id <= ?6 AND (after -> 'fields' -> ?2 IS NOT NULL
-                       OR kind IN (SELECT value FROM json_each(?3)))
+                       OR (kind IN (SELECT value FROM json_each(?3))
+                           AND (kind != 'check.pass' OR json_array_length(after, '$.ids') > 0)))
                  AND iif(?4 = 'issue', issue_id, after ->> ?4) = ?5
                ORDER BY id DESC LIMIT 1";
     let also = json!(also).to_string();
@@ -782,11 +894,18 @@ impl Told {
         let mut had = Vec::new();
         for (issue, crew) in &self.ended {
             if is_there(conn, *issue)? && holder(conn, *issue)?.is_none() {
-                let sql = "SELECT statuses.name FROM issues
-                           JOIN statuses ON statuses.id = status_id WHERE issues.id = ?1";
+                let id =
+                    conn.query_row("SELECT status_id FROM issues WHERE id=?1", [issue], |r| {
+                        r.get(0)
+                    })?;
+                let status = crate::teams::status_numbered(conn, id)?;
                 had.push(HadIt {
                     issue: issue_name(conn, *issue)?,
-                    status: one(conn, sql, *issue)?.unwrap_or_default(),
+                    status: if status.outside {
+                        nonlinear_wire::status_word(&status.kind).into()
+                    } else {
+                        status.name
+                    },
                     crew: shown(conn, Actor::Crew(*crew).author()?)?,
                 });
             }
@@ -799,6 +918,7 @@ impl Told {
         conn: &Connection,
         had: &[HadIt],
         over: &[ChangedSince],
+        step: Option<i64>,
     ) -> Result<String, CoreError> {
         let mut said = Vec::new();
         let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
@@ -855,6 +975,29 @@ impl Told {
             said.push(format!(
                 "{issue} is back in {status}. Nobody is working on it now: {crew} had it before."
             ));
+        }
+        // The verdict changed neither the status nor who has the issue now.
+        let check: Option<(String, i64, bool)> = conn
+            .query_row(
+                "WITH RECURSIVE back(step, undoes, again) AS (
+                 SELECT step, undoes, 0 FROM events WHERE id = ?1
+                 UNION SELECT e.step, e.undoes, NOT again FROM back
+                       JOIN events e ON e.id = back.undoes)
+             SELECT e.actor, e.issue_id, again FROM back JOIN events e ON e.id = back.step
+             WHERE e.op = 'check'",
+                [step],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((actor, issue, again)) = check {
+            let who = shown(conn, actor)?;
+            let id = issue_name(conn, issue)?;
+            let action = if again { "Put back" } else { "Took back" };
+            said = vec![format!("{action} {who}'s check of {id}.")];
+            if !again && status_kind(conn, issue)? == NEEDS_CHECK && holder(conn, issue)?.is_none()
+            {
+                said.push("It waits for a check as before.".into());
+            }
         }
         // One in the trash isn't anywhere that it could be back in.
         for one in over.iter().filter(|one| is_a_claim(one)) {
@@ -913,3 +1056,7 @@ impl Told {
         Ok(said.join(" "))
     }
 }
+
+#[cfg(test)]
+#[path = "undo_tests.rs"]
+mod undo_tests;

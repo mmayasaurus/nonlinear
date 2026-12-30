@@ -318,6 +318,10 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         (false, false) => format!("{id} is yours. To read it: non brief {id}"),
         (false, true) => format!("{id} is yours to check. Nobody else can take it now."),
     }];
+    if reply.pass_waits {
+        lines
+            .push("This is the same run that did the work. A pass will wait for the owner.".into());
+    }
     if check {
         lines.push(format!(
             "Look at what it should do and what shows that it does: non view {id}\nThen say what \
@@ -338,7 +342,7 @@ pub(crate) fn claimed(show: &Show, id: &str, reply: &ClaimReply) -> String {
         ));
     }
     if let Some(project) = &reply.paused_project {
-        let project = quoted("", project);
+        let project = quoted_from(project, reply.paused_project_outside);
         let advice = if reply.already_yours {
             "Ask the owner whether to go on."
         } else {
@@ -406,9 +410,11 @@ pub(crate) fn finished(id: &str, outcome: &Outcome) -> String {
     let next = "What you could do now: non next";
     match outcome {
         Outcome::Done => format!("{id} is done, and nobody has to check it. {next}"),
-        Outcome::NeedsCheck { level } => {
+        Outcome::NeedsCheck { level, own_checks } => {
             let who = if level == "owner" {
                 "the owner checks it. Only they can do that"
+            } else if *own_checks {
+                "an agent checks it"
             } else {
                 "another agent checks it"
             };
@@ -426,7 +432,9 @@ pub(crate) fn checked(id: &str, outcome: &Outcome) -> String {
     match outcome {
         Outcome::Done => format!("{id} passed, and it is done. {next}"),
         Outcome::NeedsCheck { .. } => {
-            format!("Your verdict is on {id}, and it still waits for the owner. {next}")
+            format!(
+                "Your verdict is on {id}. It came from the same run as the work, so it waits for the owner. {next}"
+            )
         }
         Outcome::SentBack => format!(
             "{id} didn't pass, so it is open again. Whoever takes it next finds what you wrote. \
@@ -514,19 +522,18 @@ pub(crate) fn hint(failed: &Failed, command: &Command) -> Option<String> {
                                     same, add what you know to the one that is there: \
                                     non comment ID TEXT"
             .into(),
-        // Nobody can claim it there.
-        ("claim_ended", _) if failed.detail["in_the_trash"] == true => others.into(),
-        // The server says so if claiming it again helps. It doesn't for work that is done,
-        // which nobody checks for themselves.
         ("claim_ended", Command::Edit { id, .. })
-            if !failed.message.contains("claim it again first") =>
+            if failed.detail["can_claim"] != true
+                && failed.detail["in_the_trash"] == false
+                && failed.detail["finished"] == false =>
         {
             format!("To say what should change: non comment {id} TEXT\n{others}")
         }
-        // The owner took it away, and the message says to ask them first.
-        ("claim_ended", _) if failed.detail["by_owner"] == true => others.into(),
-        // A pull request was merged, and there is nothing left to do on it.
-        ("claim_ended", _) if failed.detail["is_over"] == true => others.into(),
+        ("claim_ended", _)
+            if failed.detail["by_owner"] == true || failed.detail["can_claim"] != true =>
+        {
+            others.into()
+        }
         ("claim_ended", _) => match id_of(command) {
             Some(id) => format!("To claim it: non claim {id}\n{others}"),
             None => others.into(),

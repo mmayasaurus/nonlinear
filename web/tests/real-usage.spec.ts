@@ -499,7 +499,9 @@ test.describe('the page of a file', () => {
       await page.keyboard.press('Enter')
     }
     go()
-    await expect.poll(() => askedOfMac(nonlinear).map((one) => Object.keys(one)[0]).sort()).toEqual(['open_file', 'save_as', 'show_in_finder'])
+    // Its notices and the number on its icon come by themselves.
+    const pressedFor = () => askedOfMac(nonlinear).flatMap((one) => Object.keys(one)).filter((what) => what !== 'badge' && what !== 'tell')
+    await expect.poll(() => pressedFor().sort()).toEqual(['open_file', 'save_as', 'show_in_finder'])
     // The dialog was closed, so nothing says that something was saved.
     await expect(page.locator('.toast')).toHaveCount(0)
   })

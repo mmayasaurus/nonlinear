@@ -64,44 +64,115 @@ impl Store {
         by: HistoryBy,
     ) -> Result<(Vec<HistoryLine>, crate::Newest), CoreError> {
         at_once(limit as usize, "lines of the history")?;
-        // One issue has its own index. For all issues, use the two groups in history_by.
-        let theirs = match (issue, by) {
-            (_, HistoryBy::Everyone) => "",
-            (Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
-            (Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
-            (None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
-            (None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
-        };
         self.read(|conn| {
-            let before = before.unwrap_or(i64::MAX);
-            // Even after undo clears the warning, later lines can quote the old words.
-            // The first text of the edit can precede its warning in the same step.
-            let columns = "SELECT events.id, at, actor, kind, before, after,
-                               coalesce(outside, 0) OR EXISTS(
-                                   SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
-                                   AND m.kind='issue.outside' AND m.step <= events.id
-                               ), prefix || '-' || number, step, issue_id, undoes
-                           FROM events
-                           LEFT JOIN issues ON issues.id = issue_id
-                           LEFT JOIN teams ON teams.id = team_id";
-            // Draft saves and unchanged warnings must never crowd out a page of history.
-            let last = format!(
-                "AND events.kind <> 'draft.set' {theirs}
-                 AND NOT (kind='issue.outside' AND before=after
-                    AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))
-                 ORDER BY events.id DESC LIMIT"
-            );
-            let history = match issue {
-                Some(issue) => {
-                    let issue = find_issue(conn, issue)?.id;
-                    let sql = format!("{columns} WHERE issue_id = ?1 AND events.id < ?2 {last} ?3");
-                    lines(conn, &sql, params![issue, before, limit])
-                }
-                None => {
-                    let sql = format!("{columns} WHERE events.id < ?1 {last} ?2");
-                    lines(conn, &sql, params![before, limit])
-                }
-            }?;
+            let issue = issue
+                .map(|id| find_issue(conn, id).map(|i| i.id))
+                .transpose()?;
+            // Local event numbers stay in order even when the clock goes backwards.
+            let timed = by != HistoryBy::Local
+                && conn.query_row(
+                    "SELECT max(id) IS NOT NULL FROM imported_history",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )?;
+            let number = before.unwrap_or(i64::MAX);
+            let at = if timed && before.is_some() {
+                let sql = if number < 0 {
+                    "SELECT at FROM imported_history WHERE id=-?1"
+                } else {
+                    "SELECT at FROM events WHERE id=?1"
+                };
+                let Some(at) = conn
+                    .query_row(sql, [number], |r| r.get::<_, i64>(0))
+                    .optional()?
+                else {
+                    return Ok((Vec::new(), crate::changes::newest(conn)?));
+                };
+                at
+            } else {
+                i64::MAX
+            };
+            // Read at most one page from each index. The batch itself already appears
+            // in the full history, so only an issue needs the extra lookup.
+            let mut history = Vec::new();
+            let mut read = |table: &str, event: &str| -> Result<(), CoreError> {
+                let past = table == "imported_history";
+                let from = if table == "import_issues" {
+                    "import_issues JOIN events ON events.id=import_issues.event"
+                } else {
+                    table
+                };
+                // One issue has its own index. For all local events, use history_by.
+                // Earlier lines can also be by people outside the crew.
+                let theirs = match (past, issue, by) {
+                    (_, _, HistoryBy::Everyone | HistoryBy::Local) => "",
+                    (true, _, HistoryBy::Agents) => "AND who LIKE 'crew:%'",
+                    (true, _, HistoryBy::Owner) => "AND who = 'owner'",
+                    (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
+                    (false, Some(_), HistoryBy::Owner) => "AND actor = 'owner'",
+                    (false, None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
+                    (false, None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
+                };
+                // Even after undo clears the warning, later lines can quote the old words.
+                // The first text of the edit can precede its warning in the same step.
+                let (columns, step, undoes, visible) = if past {
+                    (
+                        "who,what,before,after,imported_history.outside",
+                        "NULL",
+                        "NULL",
+                        "AND imported_history.emptied_at IS NULL",
+                    )
+                } else {
+                    (
+                        "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
+                            SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+                            AND m.kind='issue.outside' AND m.step <= events.id)",
+                        "step",
+                        "undoes",
+                        "AND events.kind <> 'draft.set' AND NOT (kind='issue.outside' AND before=after
+                            AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
+                    )
+                };
+                let order = if past {
+                    "imported_history.id ASC".into()
+                } else {
+                    format!("{event} DESC")
+                };
+                let one = if issue.is_some() {
+                    format!("AND {table}.issue_id = ?4")
+                } else {
+                    String::new()
+                };
+                let (range, sort) = if timed {
+                    (format!("{table}.at<=?1 AND ({table}.at,{event})<(?1,?2)"), format!("{table}.at DESC,"))
+                } else {
+                    (format!("{event}<?2"), String::new())
+                };
+                let sql = format!(
+                    "SELECT {event},{table}.at,{columns},t.prefix||'-'||i.number,{step},{table}.issue_id,{undoes}
+                     FROM {from}
+                     LEFT JOIN issues i ON i.id={table}.issue_id LEFT JOIN teams t ON t.id=i.team_id
+                     WHERE {range} {one} {theirs} {visible}
+                     ORDER BY {sort}{order} LIMIT ?3"
+                );
+                let part = match issue {
+                    Some(id) => lines(conn, &sql, params![at, number, limit, id])?,
+                    None => lines(conn, &sql, params![at, number, limit])?,
+                };
+                history.extend(part);
+                Ok(())
+            };
+            read("events", "events.id")?;
+            if issue.is_some() && by != HistoryBy::Agents {
+                read("import_issues", "import_issues.event")?;
+            }
+            if timed {
+                read("imported_history", "-imported_history.id")?;
+                history.sort_by_key(|line| std::cmp::Reverse((line.at, line.event)));
+            } else if issue.is_some() {
+                history.sort_by_key(|line| std::cmp::Reverse(line.event));
+            }
+            history.truncate(limit as usize);
             Ok((history, crate::changes::newest(conn)?))
         })
     }
@@ -126,6 +197,31 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        if event < 0 {
+            let side = |value: Option<String>| value.map(|v| given_back(&v));
+            let actor: String = row.get(2)?;
+            let by_person = actor.starts_with("person:");
+            lines.push(HistoryLine {
+                imported: true,
+                event,
+                step: None,
+                at: row.get(1)?,
+                by: author(actor)?,
+                by_person,
+                issue: row.get(7)?,
+                what,
+                before: side(row.get(4)?),
+                after: side(row.get(5)?),
+                outside: row.get(6)?,
+                together: 0,
+                undone_by: None,
+                can_undo: false,
+                undone: false,
+                undoes: None,
+                why_not: Some(crate::undo_rules::IMPORTED.into()),
+            });
+            continue;
+        }
         let verdict = match step {
             Some(step) => Some(match verdicts.entry(step) {
                 Entry::Occupied(known) => known.into_mut(),
@@ -144,7 +240,16 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
             .and_then(|v| v.undone_by.clone())
             .map(&mut author)
             .transpose()?;
-        let why_not = why_not_in_history(verdict.as_deref(), event);
+        let why_not = why_not_in_history(verdict.as_deref(), event).map(str::to_owned);
+        let issues = if what == "import.batch" {
+            after["issues"]
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(0)
+        } else {
+            verdict.map_or(0, |v| v.issues)
+        };
+        let named = outside_name(conn, &what, &before)? || outside_name(conn, &what, &after)?;
         let [(before, was_outside), (after, is_outside)] = match of_the_trash {
             Some(sides) => sides,
             None => [
@@ -152,25 +257,57 @@ fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<Histor
                 words(conn, event, &what, &after, issue_is_outside)?,
             ],
         };
+        let actor: String = row.get(2)?;
+        let by_person = actor.starts_with("person:");
         lines.push(HistoryLine {
+            imported: false,
             event,
             step,
             at: row.get(1)?,
-            by: author(row.get(2)?)?,
+            by: author(actor)?,
+            by_person,
             issue: row.get(7)?,
-            outside: was_outside || is_outside,
+            outside: was_outside || is_outside || named,
             what,
             before: before.map(|text| given_back(&text)),
             after: after.map(|text| given_back(&text)),
             can_undo: why_not.is_none(),
-            together: verdict.map_or(0, |v| v.issues.saturating_sub(usize::from(issue.is_some()))),
+            together: issues.saturating_sub(usize::from(issue.is_some())),
             undone: undone_by.is_some(),
             undone_by,
             undoes: row.get(10)?,
-            why_not: why_not.map(str::to_owned),
+            why_not,
         });
     }
     Ok(lines)
+}
+
+// A local event can name something that came with the copy.
+fn outside_name(conn: &Connection, kind: &str, side: &Value) -> Result<bool, CoreError> {
+    let (of, key) = match kind {
+        "issue.status" => ("status", "column"),
+        "issue.project" => ("project", "project"),
+        "label.join" | "label.unjoin" if side["into"].is_i64() => ("label", "into"),
+        "issue.label" | "project.labels" => {
+            if let Some(ids) = side["fields"]["labels"]["add"].as_array() {
+                for id in ids.iter().filter_map(Value::as_i64) {
+                    if crate::imported::from_outside(conn, "label", id)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            return Ok(false);
+        }
+        _ => match kind.split_once('.') {
+            Some((of @ ("status" | "label" | "project"), _)) => (of, of),
+            _ => return Ok(false),
+        },
+    };
+    let id = side[key].as_i64().or_else(|| side["fields"][key].as_i64());
+    match id {
+        Some(id) => crate::imported::from_outside(conn, of, id),
+        None => Ok(false),
+    }
 }
 
 /// What went into the trash stands before that, and what came back after it. Nothing if the
@@ -203,6 +340,7 @@ fn trashed_words(
             Some(file) => (Some(file.name), file.outside),
             None => (None, false),
         },
+        "link" => link(conn, id)?,
         "label" => (label_names(conn, &json!([id]))?, false),
         "brain" => (fact(conn, event, id)?, false),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
@@ -232,6 +370,11 @@ fn words(
 ) -> Result<Said, CoreError> {
     let text = |key: &str| side[key].as_str().map(str::to_owned);
     let number = |key: &str| side[key].as_i64();
+    let records = || {
+        number("count")
+            .and_then(|n| usize::try_from(n).ok())
+            .map(|n| nonlinear_wire::counted(n, "record"))
+    };
     let crew = || number("crew").map(|id| name_of(conn, id)).transpose();
     // What stands on the issue, and is from outside if that is.
     let its = |said: Option<String>, text: Text| {
@@ -259,6 +402,11 @@ fn words(
         "issue.outside" => side["outside"]
             .as_bool()
             .map(|_| "Includes text from outside the crew".into()),
+        "import.batch" => records().map(|n| format!("Imported {n}")),
+        "import.page" => records()
+            .zip(text("kind"))
+            .map(|(n, k)| format!("Kept {n} of {k}")),
+        "link.add" => return link(conn, number("link")),
         "issue.create" => return its(text("title"), Text::Own),
         "attachment.add" => {
             let file = number("attachment").map(|id| file(conn, id)).transpose()?;
@@ -307,6 +455,10 @@ fn words(
             let by: Vec<&str> = by.iter().filter_map(Value::as_str).collect();
             (!by.is_empty()).then(|| by.join(", "))
         }),
+        "check.wait" => side["waits"].as_bool().map(|waits| match waits {
+            true => "Waiting for the owner".into(),
+            false => "Check taken back".into(),
+        }),
         "comment.add" | "check.fail" | "check.pass" => {
             return comment(conn, event, number("comment"));
         }
@@ -347,6 +499,10 @@ fn words(
         "requests.forget" => number("replies").map(|replies| match replies {
             1 => "1 reply older than 7 days".into(),
             _ => format!("{replies} replies older than 7 days"),
+        }),
+        "inbox.read" => number("lines").map(|lines| match lines {
+            1 => "1 line of the inbox".into(),
+            _ => format!("{lines} lines of the inbox"),
         }),
         "pref.set" => text("pref"),
         "owner.name" => text("name"),
@@ -563,12 +719,24 @@ fn ending(reason: &str, said: Option<String>) -> String {
     }
 }
 
+fn link(conn: &Connection, id: Option<i64>) -> Result<Said, CoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT title,outside FROM links WHERE id=?1 AND emptied_at IS NULL",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
 /// What a comment says. Nothing while it is in the trash. One that only came with a
 /// file has the file's name.
 fn comment(conn: &Connection, event: i64, id: Option<i64>) -> Result<Said, CoreError> {
     let found = conn
         .query_row(
-            "SELECT body, attachment_id, outside FROM comments WHERE id = ?1 AND trashed_at IS NULL",
+            "SELECT coalesce(check_mark || ': ', '') || body, attachment_id, outside
+             FROM comments WHERE id = ?1 AND trashed_at IS NULL",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )

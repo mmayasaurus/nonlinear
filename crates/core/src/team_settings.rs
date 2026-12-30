@@ -82,6 +82,7 @@ fn team_column(field: Field) -> Option<&'static str> {
         Field::ProofRules => "proof_rules",
         Field::Repos => "repos",
         Field::AgentsCheck => "agents_check",
+        Field::OwnChecks => "own_checks",
         _ => return None,
     })
 }
@@ -91,7 +92,7 @@ pub(crate) fn goes_along(setting: Field) -> bool {
     use Field::*;
     match setting {
         ProofRules => true,
-        Name | AgentsCheck | Repos => false,
+        Name | AgentsCheck | OwnChecks | Repos => false,
         // Fields of other things, not settings on the team.
         Title | Description | Type | Area | Status | Priority | Estimate | DueOn | Project
         | Parent | ProofLevel | Touches | Owners | Labels | DoneMeans | Order | Flagged
@@ -133,6 +134,7 @@ pub(crate) fn team_now(conn: &Connection, team: &Thing, field: Field) -> Result<
         Field::ProofRules => stored("proof_rules"),
         Field::Repos => stored("repos"),
         Field::AgentsCheck => Ok(json!(team.column(conn, "agents_check")? == json!(1))),
+        Field::OwnChecks => Ok(json!(team.column(conn, "own_checks")? == json!(1))),
         _ => Err(nobody_knows(team, field)),
     }
 }
@@ -161,6 +163,9 @@ pub(crate) fn set_team(
         return Ok(());
     }
     team.store(tx, column, &after)?;
+    if matches!(field, Field::AgentsCheck | Field::ProofRules) {
+        crate::inbox::rules_changed(tx, Some(team.id), None)?;
+    }
     if *field == Field::Repos {
         forget_unlinked(tx.conn, team.id, &after)?;
     }
@@ -260,6 +265,12 @@ fn free_name(conn: &Connection, team: i64, name: &str, own: Option<i64>) -> Resu
     let key = name_key(name);
     for status in statuses(conn, team)? {
         if Some(status.id) != own && name_key(&status.name) == key {
+            if crate::imported::from_outside(conn, "status", status.id)? {
+                return Err(CoreError::Invalid(format!(
+                    "Status number {} already has that name. Choose another.",
+                    status.id
+                )));
+            }
             return Err(CoreError::Invalid(format!(
                 "This team has a status called \"{}\" already.",
                 status.name
@@ -349,6 +360,13 @@ fn can_be_hidden(conn: &Connection, team: i64, status: &Thing) -> Result<(), Cor
     let another = |one: &Status| one.id != own.id && one.kind == own.kind && !one.hidden;
     if !NEEDED.contains(&own.kind.as_str()) || all.iter().any(another) {
         return Ok(());
+    }
+    if crate::imported::from_outside(conn, "status", own.id)? {
+        return Err(CoreError::Invalid(format!(
+            "Status number {} has to show, because no other one of its kind does. Without it an \
+             issue would have nowhere to go.",
+            own.id
+        )));
     }
     Err(CoreError::Invalid(format!(
         "The status \"{}\" has to show, because no other one of its kind does. Without it an \

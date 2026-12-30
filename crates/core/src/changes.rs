@@ -95,8 +95,10 @@ enum Others {
     /// Those that somebody works on and that touch the same files.
     SameFiles,
     /// All that somebody works on: nobody can tell any more which of them it touched the
-    /// files of. And the clock jumped for all of them alike.
+    /// files of.
     AtWork,
+    /// All that have a live claim, to work or to check: the clock jumped for all of them alike.
+    Claimed,
     /// All that have its ID in them: what is below it, those that it blocks, and those that
     /// somebody works on, where it may stand among the ones with the same files. And its
     /// parent, because a move that is taken back can finish it or open it.
@@ -124,25 +126,36 @@ enum Others {
 /// one, always counts as changed. Nothing if the kind isn't known.
 fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
     Some(match kind {
-        "attachment.add" | "check.fail" | "check.pass" | "claim.override" | "comment.add"
-        | "comment.body" | "handoff.add" | "issue.area" | "issue.description"
-        | "issue.done_means" | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.label"
-        | "issue.order" | "issue.owners" | "issue.priority" | "issue.project"
-        | "issue.proof_level" | "issue.relate" | "issue.stuck" | "issue.title" | "issue.type"
-        | "issue.unrelate" | "proof.add" | "pull.change" | "pull.new" => (&[], Others::None),
+        "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
+        | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
+        | "issue.priority" | "issue.project" | "issue.relate" | "issue.title"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
+        "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // What a line of the inbox says, and whether only the owner can accept the work: a
+        // label can say that too.
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        "issue.create" | "issue.outside" => (&[], Others::Tied),
+        // Finished, or it waits for a check, or doesn't any more.
+        "issue.status" => (&[Part::Inbox], Others::Tied),
         // The name is on the mark of each of its pull requests.
         "repo.name" => (&[], Others::OfRepo),
-        "issue.create" | "issue.outside" | "issue.status" => (&[], Others::Tied),
         "issue.parent" => (&[], Others::Parents),
-        "claim.end" | "claim.start" => (&[], Others::SameFiles),
+        // Nobody has it any more, or somebody checks it now.
+        "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),
         "issue.touches" => (&[], Others::AtWork),
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
-        "issue.team" => (&[Part::Asks, Part::Trash], Others::Naming),
+        "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
         "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
         | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
-        "team.agents_check" | "team.proof_rules" => (&[Part::Teams], Others::ToCheck),
+        "team.own_checks" => (&[Part::Teams], Others::ToCheck),
+        "team.agents_check" | "team.proof_rules" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
             (&[Part::Labels], Others::None)
         }
@@ -174,6 +187,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 Part::Crew,
                 Part::Brain,
                 Part::Asks,
+                Part::Inbox,
                 Part::Trash,
             ],
             Others::Named,
@@ -185,8 +199,12 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             (&[Part::Brain], Others::None)
         }
         "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
-        "ask.answer" | "ask.new" | "ask.over" | "ask.reopen" | "ask.report" | "ask.told"
-        | "folder.name" => (&[Part::Asks], Others::None),
+        // What waits for the owner is counted with the inbox.
+        "ask.answer" | "ask.new" | "ask.reopen" | "ask.report" | "folder.name" => {
+            (&[Part::Asks, Part::Inbox], Others::None)
+        }
+        "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
+        "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),
@@ -195,18 +213,22 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
             (&[], Others::None)
         }
-        // The Mac slept, or its clock was set. For whoever works on something the time stood
-        // still meanwhile: what was spent on it isn't what the clock says, and the claim
-        // ends later.
-        "clock.gap" => (&[], Others::AtWork),
+        // The Mac slept, or its clock was set. For whoever works on or checks something the
+        // time stood still meanwhile: what was spent on it isn't what the clock says, and the
+        // claim ends later.
+        "clock.gap" => (&[], Others::Claimed),
         // The questions on it don't show without it either.
-        "issue.put_back" | "issue.trash" => (&[Part::Trash, Part::Asks], Others::Around),
-        "attachment.put_back"
+        "issue.put_back" | "issue.trash" => {
+            (&[Part::Trash, Part::Asks, Part::Inbox], Others::Around)
+        }
+        // What a comment says isn't told while it is in the trash.
+        "comment.put_back" | "comment.trash" => (&[Part::Trash, Part::Inbox], Others::None),
+        "link.put_back"
+        | "link.trash"
+        | "attachment.put_back"
         | "attachment.trash"
-        | "comment.put_back"
-        | "comment.trash"
         | "trash.finished" => (&[Part::Trash], Others::None),
-        "trash.empty" => (&Part::ALL, Others::Unknown),
+        "import.batch" | "trash.empty" => (&Part::ALL, Others::Unknown),
         "label.put_back" | "label.trash" => (
             &[Part::Trash, Part::Labels, Part::Projects],
             Others::Wearing,
@@ -243,8 +265,8 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
 }
 
 /// Each kind of event since one, with its issue and the numbers that `Others` go by. Then
-/// the ID that an issue had until it went to another team, the name of a draft, and whether
-/// a new team could have taken labels along.
+/// the ID that an issue had until it went to another team, the name of a draft, whether
+/// a new team could have taken labels along, and whether something of an issue was taken back.
 const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
@@ -252,12 +274,13 @@ const SINCE: &str = "
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.agents_check' THEN after ->> 'team'
+            WHEN 'team.own_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
             WHEN 'label.trash' THEN after ->> 'label'
             WHEN 'label.put_back' THEN after ->> 'label'
-            -- It is about no issue, and all that somebody works on go by it.
+            -- It is about no issue, and all that have a live claim go by it.
             WHEN 'clock.gap' THEN 0
             WHEN 'repo.name' THEN after ->> 'repo'
             ELSE issue_id
@@ -265,7 +288,8 @@ const SINCE: &str = "
         iif(kind = 'issue.parent', before ->> 'parent', NULL),
         iif(kind = 'issue.team', before ->> 'issue', NULL),
         iif(kind = 'draft.set', after ->> 'pref', NULL),
-        op IS 'add_team_like'
+        op IS 'add_team_like',
+        undoes IS NOT NULL AND issue_id IS NOT NULL
     FROM events WHERE id > ?1";
 
 pub(crate) fn newest(conn: &Connection) -> Result<Newest, CoreError> {
@@ -339,6 +363,11 @@ impl Store {
                 parts.extend(also_changed_by(&kind));
                 if row.get::<_, bool>(6)? {
                     parts.insert(Part::Labels);
+                }
+                // A line of the inbox can say again what it said before. `mark_read` leaves such
+                // a line alone until the page has been read anew.
+                if row.get::<_, bool>(7)? {
+                    parts.insert(Part::Inbox);
                 }
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
@@ -424,6 +453,10 @@ impl Others {
             Others::AtWork => {
                 "SELECT issue_id FROM claims
                  WHERE ended_at IS NULL AND kind = 'work' AND json_array_length(?1) > 0"
+            }
+            Others::Claimed => {
+                "SELECT issue_id FROM claims
+                 WHERE ended_at IS NULL AND json_array_length(?1) > 0"
             }
             Others::ToCheck => {
                 "SELECT issues.id FROM json_each(?1) these

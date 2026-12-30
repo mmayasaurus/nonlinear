@@ -788,8 +788,8 @@ fn an_answer_of_more_than_10_mb_is_shown_whole() {
     let home = dir.path().join("data");
     let body = format!("{}the end", "x".repeat(11 * 1024 * 1024));
     let comment = json!([{
-        "id": 1, "author": "agent-b", "kind": "comment", "body": body, "outside": false, "at": 0,
-        "attachment": null,
+        "id": 1, "author": "agent-b", "author_is_person": false, "kind": "comment", "body": body,
+        "outside": false, "at": 0, "attachment": null,
     }]);
     let _fake = Fake::on(&home, move |_| Answer::ok(comment.clone()));
     let said = says(&dir, &["comments", "TST-1"]);

@@ -3,4 +3,4 @@
 /**
  * Where an issue went when somebody said it was done, or checked it.
  */
-export type Outcome = "done" | { "needs_check": { level: string, } } | "sent_back";
+export type Outcome = "done" | { "needs_check": { level: string, own_checks?: boolean, } } | "sent_back";

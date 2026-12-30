@@ -11,7 +11,11 @@ import type { PullView } from "./PullView.ts";
 /**
  * Everything about one issue.
  */
-export type IssueView = { 
+export type IssueView = { status_outside: boolean, project_outside: boolean, 
+/**
+ * In the order of labels.
+ */
+labels_outside: Array<boolean>, creator_is_person: boolean, 
 /**
  * Such as `ABC-12`.
  */
@@ -56,7 +60,15 @@ own_proof_level: string | null,
  * Nobody but the owner can accept the work, by that level or because the owner
  * does this team's checks.
  */
-owner_accepts: boolean, outside: boolean, comments: Array<CommentView>, 
+owner_accepts: boolean, 
+/**
+ * Who passed the work in the same run, while that check waits for the owner.
+ */
+waiting_check_by: string | null, 
+/**
+ * Where an agent's check is enough, it may be the agent that did the work.
+ */
+own_checks: boolean, outside: boolean, comments: Array<CommentView>, 
 /**
  * The one saved last, then up to four before it that say something, the
  * newest first.

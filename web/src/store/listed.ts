@@ -35,7 +35,7 @@ const statuses = (['todo', 'progress', 'review', 'done'] as const).map((kind, i)
 
 /** One team, `TST`, and nothing else. */
 export const fewBasics: Basics = {
-  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, repos: [] }],
+  teams: [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, agents_check: true, own_checks: false, repos: [] }],
   projects: [], labels: [], crew: [], retired: [], prefs: {}, unread: [], owner_name: null, copy: 'test', at: 1,
 }
 
@@ -351,7 +351,7 @@ export class Listed implements Carrier {
     while (this.#events[event - 1]?.draft !== undefined) event--
     const line: HistoryLine = {
       event, at: this.#events[event - 1]?.when ?? 0, by: 'owner', issue: null, what: 'issue.title', before: null, after: null,
-      can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
+      by_person: false, imported: false, can_undo: false, undone: false, undone_by: null, together: 0, step: null, outside: false, why_not: 'This can’t be taken back.',
     }
     return event < 1 ? [] : [line]
   }

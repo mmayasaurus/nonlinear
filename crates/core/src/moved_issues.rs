@@ -8,12 +8,14 @@ use serde_json::{Value, json};
 
 use crate::board::{above, place_before, top_of};
 use crate::claims::{
-    end_by_a_move, end_in_another_team, ends_in_another_team, status_kind, team_prefix, was_shown,
+    NEEDS_CHECK, end_by_a_move, end_in_another_team, ends_in_another_team, status_kind,
+    team_prefix, was_shown,
 };
 use crate::edit::now;
 use crate::edit_events::name_of;
 use crate::edit_issue::set_proof_level;
-use crate::issues::{Found, find_issue, issue_name, touch};
+use crate::inbox;
+use crate::issues::{Found, find_issue, issue_name, proof_level, touch};
 use crate::label_names::in_group;
 use crate::labels::{
     Labels, On, Worn, one_shows, own_level, own_looks, owner_comes_along, put_on, take_off,
@@ -146,6 +148,9 @@ fn move_one(tx: &Tx, issue: &Found, team: i64, had: Option<&Had>) -> Result<Move
         project: None,
     };
     put_there(tx, issue, &place, [&labels.before, &labels.after])?;
+    if kind == NEEDS_CHECK {
+        check_after_move(tx, issue.id, team, &kind)?;
+    }
     Ok(MovedIssue {
         from: issue.name.clone(),
         to: id,
@@ -165,6 +170,16 @@ struct Place<'a> {
     finished_at: Option<Ms>,
     order: f64,
     project: Option<i64>,
+}
+
+/// The status can stay the same while the new team lets agents check the work.
+fn check_after_move(tx: &Tx, issue: i64, team: i64, kind: &str) -> Result<(), CoreError> {
+    if kind != NEEDS_CHECK
+        || !crate::proof::only_the_owner_checks(tx, team, &proof_level(tx.conn, issue)?)?
+    {
+        inbox::check_is_over(tx, issue)?;
+    }
+    Ok(())
 }
 
 /// Puts an issue there, and says so in the history. Its labels are changed already: those
@@ -307,6 +322,9 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
     // In an event of its own, so that whoever takes this back has the other level again.
     if let Some([_, back]) = &level {
         set_proof_level(tx, issue.id, back)?;
+    }
+    if kind == NEEDS_CHECK {
+        check_after_move(tx, issue.id, team, &status.kind)?;
     }
     Ok(Moving {
         event: event.id,

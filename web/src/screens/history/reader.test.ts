@@ -4,7 +4,7 @@ import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import { MOST, reader, type Part } from './reader.ts'
 
 const line = (event: number): HistoryLine => ({
-  event, step: event, at: event, by: 'owner', issue: 'TST-1', what: 'issue.title', before: null, after: null, together: 0,
+  event, step: event, at: event, by: 'owner', by_person: false, imported: false, issue: 'TST-1', what: 'issue.title', before: null, after: null, together: 0,
   can_undo: true, undone: false, undone_by: null, outside: false, why_not: null,
 })
 

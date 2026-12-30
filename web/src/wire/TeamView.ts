@@ -16,6 +16,10 @@ proof_rules: { [key in string]: string },
  */
 agents_check: boolean, 
 /**
+ * An agent may check its own work. This never replaces a check by the owner.
+ */
+own_checks: boolean, 
+/**
  * The repositories that are linked to it.
  */
 repos: Array<string>, };

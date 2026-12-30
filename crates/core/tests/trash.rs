@@ -23,7 +23,7 @@ use common::edits::{
     agent_in, all_there_is, basics, change_it, difference, edit, invalid, new_project,
     nothing_changes, row, set, status,
 };
-use common::{DAY, MINUTE, create, new_issue, newest_event, question, seed};
+use common::{DAY, MINUTE, create, new_issue, newest_event, question};
 use nonlinear_core::testing::{Bench, TestClock, owner_ctx, shown};
 use nonlinear_core::{
     Actor, AskView, BeforeTrash, CoreError, Ctx, Field, GoneFile, Had, HeldIssue, Holds, Home,
@@ -163,6 +163,7 @@ fn the_trash_says_what_a_person_wants_to_know() {
             // What went along has its lines after that.
             event: before + 1,
             holds: Holds::default(),
+            shared_projects: vec![],
             on: None,
             author: None,
             fact: None,
@@ -174,11 +175,13 @@ fn the_trash_says_what_a_person_wants_to_know() {
         wanted.insert(0, item);
     };
     put(TrashKind::Issue, id.clone(), "A second layout", &|item| {
+        item.author = Some("owner".into());
         item.holds.files = 2;
         item.holds.comments = 3;
         item.outside = true;
     });
     put(TrashKind::File, file.to_string(), "old.csv", &|item| {
+        item.author = Some("owner".into());
         item.holds.versions = 2;
         item.on = Some(other.clone());
     });
@@ -265,6 +268,10 @@ fn putting_back_restores_every_link() {
     b.store
         .prove(&owner_ctx(), &id, Some(1), "Look.", Some(proof))
         .unwrap();
+    let link = b
+        .store
+        .add_link(&owner_ctx(), &id, "https://example.org", "More")
+        .unwrap();
     let comment = b.store.comment(&owner_ctx(), &id, "Hm.").unwrap();
     set(
         &b,
@@ -302,6 +309,7 @@ fn putting_back_restores_every_link() {
     for (kind, one) in [
         (TrashKind::Issue, id.clone()),
         (TrashKind::File, file.to_string()),
+        (TrashKind::Link, link.to_string()),
         (TrashKind::Comment, comment.to_string()),
         (TrashKind::Fact, fact.to_string()),
         (TrashKind::Label, label.to_string()),
@@ -1401,10 +1409,12 @@ fn retiring_somebody_with_work_ends_its_claims() {
     retire.had.remove(&ids[1]);
     let (_, unseen) = held(b.store.trash_all(&owner_ctx(), &[retire]));
     assert_eq!(unseen, before.held[1..]);
+    let numbers = b.store.numbers().unwrap();
     let event = {
         trash(&b, TrashKind::Crew, a.id);
         newest_that_goes_back(&b)
     };
+    assert_eq!(b.store.numbers().unwrap(), numbers);
     let view = b.store.view_issue(&ids[0]).unwrap();
     assert_eq!((&*view.status_kind, view.claim), ("todo", None));
     let handoff = &view.handoffs[0];
@@ -1834,50 +1844,38 @@ fn a_chat() -> nonlinear_core::NewChat {
     }
 }
 
-/// Whoever adds a column with a text in it has to say here what becomes of it, and
-/// `emptying.rs` has to do it.
+/// Fill every text column that can carry the words of something being removed.
+/// A new column gets the word too unless it has a reason to keep its own value.
 #[test]
 fn every_column_with_a_text_is_thought_of() {
-    // Each is filled with the word below, by the thing whose row it is in, and has to be
-    // without it afterwards.
-    const GOES: &[(&str, &str, &str)] = &[
-        ("asks", "answer question reason pick meanwhile", "choices"),
-        ("attachment_versions", "sha", ""),
-        ("attachments", "name", ""),
-        ("brain", "text source check_again_on", ""),
-        ("comments", "body", ""),
-        ("done_means", "text proof", ""),
-        ("handoffs", "tried works next branch reason", ""),
-        (
-            "issues",
-            "title description type area stuck_reason stuck_by due_on",
-            "touches",
-        ),
-        ("labels", "grp name color", ""),
-        ("project_roles", "shown_name", ""),
-        (
-            "projects",
-            "name goal color starts_on due_on health agreement",
-            "",
-        ),
-        // All of these go with the team, if no issue that stays needs them.
-        ("pull_requests", "title branch commit_id", ""),
-        ("repos", "name default_branch", ""),
-        ("statuses", "name", ""),
-        ("teams", "name", "repos proof_rules"),
-        // A chat with a model goes with what was said in it and the files that went along.
-        ("chat_files", "name sha", ""),
-        ("chat_said", "failed model words", ""),
-        ("chats", "instructions model name their_id", "tuning copies"),
-    ];
     // Who, what and when, and what is about something else.
     const STAYS: &[(&str, &str)] = &[
+        ("ask_shifts", "session_id"),
+        ("asks", "session_id"),
+        // The imported issue test checks the raw records, history and links together
+        // on disk. People and source IDs are shared, as crew and issue IDs are.
+        ("people", "name source theirs"),
+        ("imported_ids", "kind source theirs"),
+        ("import_waiting", "kind source theirs parts"),
+        ("imported_history", "source who what before after theirs"),
+        ("links", "title subtitle url author"),
+        ("import_raw", "source kind id json"),
+        ("import_refs", "source kind id parent"),
+        ("import_removed", "source kind id"),
+        ("import_marks", "source kind of cursor"),
         // The words of a fact are gone. Who looked at them isn't.
         // Nor who had them in a brief last.
         ("brain", "author checked_by kind last_used_by"),
         // The reasons are Nonlinear's own words. The agent's are in the handoff.
-        ("claims", "end_reason ended_by kind session_id"),
+        // A run's name stays with its session, as it does in session_runs.
+        (
+            "claims",
+            "end_reason ended_by kind quiet_run quiet_program session_id",
+        ),
         ("comments", "author kind"),
+        // A line of the inbox has no words: which of a few kinds it is, and the numbers of
+        // the events that it is about, and who is told. It goes with its issue.
+        ("inbox", "events kind whose"),
         ("attachment_versions", "author"),
         ("done_means", "author"),
         // And the numbers of the comments that it quotes.
@@ -1897,17 +1895,17 @@ fn every_column_with_a_text_is_thought_of() {
         ("events", "actor after before kind op request_id session_id"),
         // The answers lose them. What was asked is there as a hash.
         ("requests", "actor id op reply"),
-        // An agent isn't removed, and neither is where it worked.
+        // An agent stays. A place named after the issue goes.
         (
             "crew",
             "account_label family name name_key portrait strengths",
         ),
         (
             "sessions",
-            "account cleared_in crew_id external_id folder id program program_run run_before
-             worktree",
+            "account external_id id program program_run run_before",
         ),
         ("name_folders", "folder name name_key repo"),
+        ("work_places", "run session_id wrapper"),
         // What the owner chose, and what Nonlinear keeps for itself.
         ("prefs", "key value"),
         ("settings", "key value"),
@@ -1957,19 +1955,14 @@ fn every_column_with_a_text_is_thought_of() {
         let columns = columns.split_whitespace();
         columns.map(|name| (table.into(), name.into())).collect()
     };
-    let goes = GOES
+    let stays: BTreeSet<_> = STAYS
         .iter()
-        .flat_map(|(table, texts, lists)| [each(table, texts), each(table, lists)].concat());
-    let stays = STAYS
-        .iter()
-        .flat_map(|(table, columns)| each(table, columns));
-    let mut known: BTreeSet<(String, String)> = goes.chain(stays).collect();
-    // Named above for the reader, and it is a number.
-    known.remove(&("sessions".into(), "crew_id".into()));
-    assert_eq!(found, known);
+        .flat_map(|(table, columns)| each(table, columns))
+        .collect();
+    assert!(stays.is_subset(&found));
 
     // One of everything, in one team.
-    let mut new = new_issue("An issue");
+    let mut new = new_issue(WORD);
     new.labels = vec!["Red".into()];
     new.done_means = vec!["It works.".into()];
     let id = create(&b, new);
@@ -1996,27 +1989,27 @@ fn every_column_with_a_text_is_thought_of() {
     assert!(b.store.chat_said(coming, failed).unwrap());
     common::link(&b, "TST", &["a/b"]);
     common::see_a_pull(&b, "a/b", 1, &id, PullState::Open);
-    for (table, texts, lists) in GOES {
-        let count: i64 = b
-            .store
-            .read(|c| {
-                let sql = format!("SELECT count(*) FROM {table}");
-                Ok(c.query_row(&sql, [], |r| r.get(0))?)
+    b.store.sign_off(&a.ctx()).unwrap();
+    let branch = b.store.view_issue(&id).unwrap().branch_name;
+    for (table, name) in found.difference(&stays) {
+        let value = match (table.as_str(), name.as_str()) {
+            ("issues", "title") => format!("'{WORD}'"),
+            ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
+            ("teams", "repos")
+            | ("asks", "choices")
+            | ("issues", "touches")
+            | ("chats", "tuning" | "copies") => format!("'[\"{WORD}\"]'"),
+            ("claims" | "sessions" | "work_places", _) => format!("'/work/{branch}'"),
+            // No two statuses have the same name, and no two versions the same place.
+            _ => format!("'{WORD}' || rowid"),
+        };
+        let sql = format!("UPDATE {table} SET {name} = {value}");
+        b.store
+            .write(&owner_ctx(), "seed", &(), |tx| {
+                assert!(tx.conn.execute(&sql, [])? > 0, "no row in {table}");
+                tx.event("seed", None, Value::Null, Value::Null)
             })
             .unwrap();
-        assert!(count > 0, "there is no row in {table}");
-        for name in texts.split_whitespace() {
-            // No two statuses have the same name, and no two versions the same place.
-            let sql = format!("UPDATE {table} SET {name} = '{WORD}' || rowid");
-            seed(&b, "seed", &sql);
-        }
-        for name in lists.split_whitespace() {
-            let list = match name {
-                "proof_rules" => format!("{{\"{WORD}\":\"agent\"}}"),
-                _ => format!("[\"{WORD}\"]"),
-            };
-            seed(&b, "seed", &format!("UPDATE {table} SET {name} = '{list}'"));
-        }
     }
     trash(&b, TrashKind::Team, "TST");
     empty(&b, &[(TrashKind::Team, &"TST")]);
@@ -2038,6 +2031,8 @@ fn every_column_with_a_text_is_thought_of() {
         })
         .unwrap();
     assert_eq!(left, []);
+    // Include the search index and any old pages of the database.
+    assert_eq!(traces(b.dir.path()), []);
 }
 
 #[test]

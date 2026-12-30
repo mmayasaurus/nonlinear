@@ -24,7 +24,7 @@ let next = 1
 /** The newest version first: who, how long ago, how big. */
 const file = (name: string, ...versions: [author: string, ago: number, size: number][]): FileView => ({
   id: next++, name, outside: false,
-  versions: versions.map(([author, ago, size], i) => ({ version: versions.length - i, sha: '', size, author, at: now - ago })),
+  versions: versions.map(([author, ago, size], i) => ({ author_is_person: false, version: versions.length - i, sha: '', size, author, at: now - ago })),
 })
 const csv = file('claim-test.csv', ['agent-b', 9 * MINUTE, 12 * KB], ['agent-b', 11 * MINUTE, 9 * KB])
 const picture = file('who-has-it.png', ['owner', HOUR, 84 * KB], ['owner', 24 * HOUR, 79 * KB])

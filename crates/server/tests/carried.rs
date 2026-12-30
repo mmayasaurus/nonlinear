@@ -21,13 +21,14 @@ use nonlinear_wire::{
     AttachedFile, BackedUp, BackupsView, Basics, BeforeGoingBack, BeforeTrash, BrainPage, Change,
     ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
     Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
-    HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, IssueRow, IssueView,
-    Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam, NameCounts, NameFolders,
-    NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel, NewProject, Newest,
-    NextItem, NextKind, Notice, Op, Outcome, OwnerOp, Part, PlaceKind, PlaceState, Process,
-    ProjectLine, ProofFile, RepoChoice, Report, Reported, Role, Rows, RowsPage, RunsOn, Saved,
-    SecondPlace, SessionFolder, ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens,
-    Trash, TrashId, TrashItem, TrashKind, Undone, What, WhichAccount, WindowOp, WorkStats,
+    HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, InboxFilter, InboxKind,
+    InboxPage, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam,
+    NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel,
+    NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind,
+    PlaceState, Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role,
+    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sign, SignInTo, Since,
+    Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting, What,
+    WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -49,7 +50,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
         Op::Projects => what_is_added_to_a_team,
-        Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
+        Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
         Op::CreateMany { .. } => a_pasted_list,
         Op::Claim { .. } | Op::Unclaim { .. } => taking_and_letting_go,
@@ -86,6 +87,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Place { .. } => a_card_that_is_dragged,
             OwnerOp::MoveToTeam { .. } => issues_for_another_team,
             OwnerOp::Answer { .. } | OwnerOp::RejectReport { .. } => a_question_and_its_answers,
+            OwnerOp::MarkRead(_) => what_the_owner_is_told,
             OwnerOp::EndClaim { .. } => taking_and_letting_go,
             OwnerOp::MarkDone { .. } => the_end_of_the_work,
             OwnerOp::SetSecondBackupFolder { .. } | OwnerOp::BackUpNow => where_backups_go,
@@ -95,7 +97,8 @@ fn seen_by(op: &Op) -> fn() {
         Op::Window(op) => match op {
             WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
-            WindowOp::Rows(_)
+            WindowOp::AddLink { .. }
+            | WindowOp::Rows(_)
             | WindowOp::Basics
             | WindowOp::History { .. }
             | WindowOp::HasEvent(_)
@@ -118,6 +121,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AskAboutFolders { .. }
             | WindowOp::AnswerNameFolder { .. } => whether_a_name_in_a_folder_counts,
             WindowOp::Trash | WindowOp::BeforeTrash(_) => what_goes_away,
+            WindowOp::Waiting
+            | WindowOp::Inbox { .. }
+            | WindowOp::Numbers
+            | WindowOp::MacNotices => what_the_owner_is_told,
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
             | WindowOp::ReadList { .. }
@@ -181,6 +188,13 @@ async fn owner<T: DeserializeOwned>(s: &Server, op: OwnerOp) -> T {
 
 async fn view(s: &Server, id: &str) -> IssueView {
     ask(s, &s.owner(), Op::View { id: id.into() }).await
+}
+
+async fn shown(s: &Server, id: &str) -> Option<Had> {
+    view(s, id).await.claim.map(|claim| Had {
+        crew: claim.crew,
+        since: claim.since,
+    })
 }
 
 fn change(s: &Server, sql: &str) {
@@ -749,6 +763,58 @@ async fn taking_and_letting_go() {
     }
 }
 
+/// An answer said that the owner gave it an issue, and its word that it heard so never
+/// came. It may know of it all the same, so it is told that it lost it. An agent that
+/// asked for nothing in between never knew, and hears nothing.
+#[tokio::test]
+async fn an_agent_that_was_told_of_an_issue_is_told_that_it_lost_it() {
+    let s = Server::new();
+    let (first, second) = (
+        create(&s, plain("One")).await,
+        create(&s, plain("Two")).await,
+    );
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let gives = async |id: &String, move_to| {
+        let id = id.clone();
+        let had = shown(&s, &id).await;
+        let () = owner(&s, OwnerOp::EndClaim { id, move_to, had }).await;
+    };
+    let hears = async || -> String {
+        let told = s.call(&a, json!("whoami")).await.body["notice"]["line"].clone();
+        told.as_str().unwrap_or_default().to_owned()
+    };
+    gives(&second, Some(1)).await;
+    // Its wrapper says all the time that it is still there, and shows nobody the answers.
+    for says in [
+        Op::Run(Report::Running),
+        Op::RunsOn,
+        sign_on(),
+        Op::Run(Report::Working),
+    ] {
+        let call = json!({
+            "request_id": Uuid::new_v4(), "place": a.place(), "is_read": false, "op": says,
+        });
+        s.post(&a.key, serde_json::to_vec(&call).unwrap())
+            .await
+            .ok();
+    }
+    gives(&second, None).await;
+    assert_eq!(hears().await, "");
+    gives(&first, Some(1)).await;
+    let given = hears().await;
+    assert!(
+        given.starts_with(&format!("The owner gave you {first}.")),
+        "{given}"
+    );
+    gives(&first, None).await;
+    let lost = hears().await;
+    assert!(
+        lost.starts_with(&format!("Your claim on {first} ended")),
+        "{lost}"
+    );
+}
+
 #[tokio::test]
 async fn what_is_said_on_an_issue() {
     let s = Server::new();
@@ -1254,7 +1320,13 @@ async fn the_end_of_the_work() {
         let _: ClaimReply = ask(&s, &a, claim(&id)).await;
         let outcome: Outcome = ask(&s, &a, done(says)).await;
         let level = "agent".into();
-        assert_eq!(outcome, Outcome::NeedsCheck { level });
+        assert_eq!(
+            outcome,
+            Outcome::NeedsCheck {
+                level,
+                own_checks: false
+            }
+        );
         let reply: ClaimReply = ask(&s, &b, claim(&id)).await;
         assert_eq!(reply.kind, "check");
         let outcome: Outcome = ask(&s, &b, check(pass, found)).await;
@@ -1349,6 +1421,7 @@ async fn a_question_and_its_answers() {
         line: String::new(),
         asks: Vec::new(),
         moves: Vec::new(),
+        news: Vec::new(),
     };
     for (notice, still_due) in [(nothing, true), (notice, false)] {
         let () = ask(&s, &a, Op::Told { notice }).await;
@@ -1495,6 +1568,7 @@ async fn what_is_added_to_a_team() {
     let number: i64 = owner(&s, OwnerOp::AddProject(project)).await;
     let there: Vec<ProjectLine> = ask(&s, &s.owner(), Op::Projects).await;
     let line = ProjectLine {
+        outside: false,
         id: number,
         team: "TST".into(),
         name: "The project".into(),
@@ -1956,9 +2030,19 @@ async fn what_goes_away() {
     // Exactly as the list has it.
     let trash: Trash = ask(&s, &window, Op::Window(WindowOp::Trash)).await;
     let shown = |event| {
-        let TrashItem { kind, id, .. } = trash.items[0].clone();
+        let TrashItem {
+            kind,
+            id,
+            shared_projects,
+            ..
+        } = trash.items[0].clone();
         Op::Owner(OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(
-            vec![ShownInTrash { kind, id, event }],
+            vec![ShownInTrash {
+                kind,
+                id,
+                event,
+                shared_projects,
+            }],
         )))
     };
     let event = trash.items[0].event;
@@ -2114,7 +2198,6 @@ async fn what_the_window_shows() {
     let changes: Changes = ask(&s, &window, Op::Window(since)).await;
     assert_eq!((changes.at, changes.parts), (after.at, vec![Part::Prefs]));
     assert_eq!(changes.issues, [""; 0]);
-
     let write = WindowOp::SetDraft {
         key: "draft.TST-1.comment".into(),
         copied_to: None,
@@ -2157,6 +2240,153 @@ async fn what_the_window_shows() {
     let again: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
     assert_eq!(again.prefs, after.prefs);
     assert_eq!(changes.issues, [""; 0]);
+
+    let add = WindowOp::AddLink {
+        id: ids[0].clone(),
+        url: "https://example.org".into(),
+        title: "More".into(),
+    };
+    let link: i64 = ask(&s, &window, Op::Window(add)).await;
+    let links: Vec<nonlinear_wire::WebLink> =
+        ask(&s, &window, Op::Links { id: ids[0].clone() }).await;
+    assert_eq!(links[0].id, link);
+    assert_eq!(links[0].title, "More");
+}
+
+/// The window asks for what waits and what happened, and says what was read. The number is
+/// the same wherever it comes from.
+#[tokio::test]
+async fn what_the_owner_is_told() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await;
+    let mut ids = Vec::new();
+    for title in ["one", "two", "three"] {
+        let issue = plain(title);
+        let anyway = true;
+        let id: String = ask(&s, &window, file(issue, anyway, &[])).await;
+        ids.push(id);
+    }
+    let _: ClaimReply = ask(&s, &a, claim(&ids[0])).await;
+    for (id, why) in [(&ids[0], "The import stops."), (&ids[1], "No key.")] {
+        let stuck = Op::Stuck {
+            id: id.clone(),
+            why: Some(why.into()),
+        };
+        let _: Vec<i64> = ask(&s, &a, stuck).await;
+    }
+    let question = NewAsk {
+        issue: ids[0].clone(),
+        question: "Which bulb?".into(),
+        choices: vec!["Warm\nIt is a bedroom.".into(), "Cold".into()],
+        pick: Some("Warm".into()),
+        reason: None,
+        meanwhile: None,
+    };
+    let asked: i64 = ask(&s, &a, Op::Ask(question)).await;
+    // Work that only the owner can accept.
+    change(&s, "UPDATE teams SET agents_check = 0");
+    let _: ClaimReply = ask(&s, &a, claim(&ids[2])).await;
+    let done = Op::Done {
+        id: ids[2].clone(),
+        text: "Built it.".into(),
+        had: None,
+    };
+    let _: Outcome = ask(&s, &a, done).await;
+
+    let numbers = async || -> Numbers { ask(&s, &window, Op::Window(WindowOp::Numbers)).await };
+    let page = async |filter, before, limit| -> InboxPage {
+        let inbox = WindowOp::Inbox {
+            filter,
+            before,
+            limit,
+        };
+        ask(&s, &window, Op::Window(inbox)).await
+    };
+    let two = Numbers {
+        waiting: 2,
+        unread: 2,
+    };
+    assert_eq!(numbers().await, two);
+    let waiting: Waiting = ask(&s, &window, Op::Window(WindowOp::Waiting)).await;
+    assert_eq!(waiting.numbers, two);
+    let [question] = waiting.asks.as_slice() else {
+        panic!("{:?}", waiting.asks);
+    };
+    assert_eq!(
+        (question.id, &*question.choices[0], question.closed_itself),
+        (asked, "Warm\nIt is a bedroom.", false)
+    );
+    let checks: Vec<&str> = waiting.checks.iter().map(|issue| &*issue.id).collect();
+    assert_eq!(checks, [&*ids[2]]);
+
+    // Only what happened, the newest first, and the next ones from there.
+    let first = page(InboxFilter::Happened, None, 1).await;
+    assert_eq!((first.numbers, first.at), (two, waiting.at));
+    let [line] = first.lines.as_slice() else {
+        panic!("{:?}", first.lines);
+    };
+    let said = (line.kind, line.issue.as_deref(), line.by.as_deref());
+    assert_eq!(said, (InboxKind::Stuck, Some(&*ids[1]), Some("agent-a")));
+    assert_eq!(line.text.as_deref(), Some("No key."));
+    let next = page(InboxFilter::Happened, Some(line.id), 10).await;
+    let texts: Vec<Option<&str>> = next.lines.iter().map(|l| l.text.as_deref()).collect();
+    assert_eq!(texts, [Some("The import stops.")]);
+    let all = page(InboxFilter::Everything, None, 10).await;
+    let kinds: Vec<InboxKind> = all.lines.iter().map(|line| line.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            InboxKind::NeedsYourCheck,
+            InboxKind::Asked,
+            InboxKind::Stuck,
+            InboxKind::Stuck
+        ]
+    );
+
+    // Read, by the window with the owner's hand. An agent can't.
+    let read = |which| Op::Owner(OwnerOp::MarkRead(which));
+    let page_at = first.at;
+    assert_eq!(
+        refused(&s, &a, read(ReadLines::All { page_at })).await,
+        "403"
+    );
+    let these = ReadLines::These {
+        lines: vec![line.id],
+        page_at,
+    };
+    let marked: u32 = ask(&s, &window, read(these)).await;
+    assert_eq!(marked, 1);
+    let marked: u32 = ask(&s, &window, read(ReadLines::All { page_at })).await;
+    assert_eq!(marked, 1);
+    let none = Numbers {
+        waiting: 2,
+        unread: 0,
+    };
+    assert_eq!(numbers().await, none);
+    let since = WindowOp::ChangesSince { at: waiting.at };
+    let changes: Changes = ask(&s, &window, Op::Window(since)).await;
+    assert_eq!(changes.parts, [Part::Inbox]);
+
+    // Which kinds make a notice on the Mac, as the owner chose.
+    let kinds =
+        async || -> Vec<InboxKind> { ask(&s, &window, Op::Window(WindowOp::MacNotices)).await };
+    assert!(kinds().await.contains(&InboxKind::Stuck));
+    for (kind, on) in [("stuck", false), ("finished", true)] {
+        let set = WindowOp::SetPref {
+            key: format!("mac_notices.{kind}"),
+            value: json!(on),
+        };
+        let _: Value = ask(&s, &window, Op::Window(set)).await;
+    }
+    assert_eq!(
+        kinds().await,
+        [
+            InboxKind::Asked,
+            InboxKind::NeedsYourCheck,
+            InboxKind::FromNonlinear,
+            InboxKind::Finished
+        ]
+    );
 }
 
 #[tokio::test]
@@ -2290,7 +2520,6 @@ async fn a_pasted_list() {
     assert_eq!(lines[1]["line"]["under"], 0);
     assert_eq!(lines[1]["line"]["ticked"], true);
 }
-
 #[tokio::test]
 async fn what_the_screens_read() {
     let (s, window, _) = with_a_window(CopyKind::Test);
@@ -2818,6 +3047,662 @@ async fn which_account_and_which_hooks() {
 }
 
 #[tokio::test]
+async fn a_check_from_the_same_run_with_and_without_the_teams_permission() {
+    let (s, window, _) = with_a_window(CopyKind::Test);
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    for allow in [false, true] {
+        if allow {
+            let rule = one_change(
+                What::Team("TST".into()),
+                Field::OwnChecks,
+                json!(false),
+                json!(true),
+            );
+            assert_eq!(refused(&s, &a, rule.clone()).await, "403");
+            let _: Vec<i64> = ask(&s, &window, rule).await;
+        }
+        let basics: Basics = ask(&s, &window, Op::Window(WindowOp::Basics)).await;
+        assert_eq!(basics.teams[0].own_checks, allow);
+        let id = create(&s, plain("One")).await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        let _: Outcome = ask(
+            &s,
+            &a,
+            Op::Done {
+                had: None,
+                id: id.clone(),
+                text: "Built.".into(),
+            },
+        )
+        .await;
+        let waiting = view(&s, &id).await;
+        assert_eq!(
+            waiting
+                .who_checks()
+                .unwrap()
+                .contains("That can be the one that did it."),
+            allow
+        );
+        let checker = if allow { &a } else { &b };
+        let _: ClaimReply = ask(&s, checker, claim(&id)).await;
+        let pass = Op::Check {
+            had: None,
+            id: id.clone(),
+            pass: true,
+            text: "Seen.".into(),
+        };
+        let got: Outcome = ask(&s, checker, pass).await;
+        let expected = if allow {
+            Outcome::Done
+        } else {
+            Outcome::NeedsCheck {
+                own_checks: false,
+                level: "owner".into(),
+            }
+        };
+        assert_eq!(got, expected);
+        let issue = view(&s, &id).await;
+        assert!(issue.claim.is_none());
+        assert_eq!(
+            issue.comments.last().unwrap().check_mark.as_deref(),
+            Some("from the same run as the work")
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_explicit_sign_on_counts_even_if_its_confirmation_is_lost() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let give = async |move_to| {
+        let () = owner(
+            &s,
+            OwnerOp::EndClaim {
+                id: id.clone(),
+                move_to,
+                had: shown(&s, &id).await,
+            },
+        )
+        .await;
+    };
+    give(Some(1)).await;
+    let answer = s.call(&a, json!(sign_on())).await;
+    assert!(answer.notice().unwrap().contains("The owner gave you"));
+    give(None).await;
+    assert!(s.call(&a, json!("whoami")).await.notice().is_some());
+}
+
+async fn give_to_first(s: &Server, id: &str, give: bool) {
+    let () = owner(
+        s,
+        OwnerOp::EndClaim {
+            id: id.into(),
+            move_to: give.then_some(1),
+            had: shown(s, id).await,
+        },
+    )
+    .await;
+}
+
+// A long command starts a helper. Files have changed, but the program itself was silent.
+async fn helper_takes_over(s: &Server, a: &Agent) -> Agent {
+    let session: String = s.one("SELECT id FROM sessions WHERE ended_at IS NULL");
+    for _ in 0..6 {
+        s.pass(5 * 60_000);
+        s.store.heard(&session, Sign::FileChange).unwrap();
+    }
+    let helper = a.run("helper");
+    let answer: Reported = ask(s, &helper, Op::Run(Report::Started(Start::New))).await;
+    assert!(answer.known);
+    assert_eq!(s.one::<String>("SELECT run_before FROM sessions"), "one");
+    helper
+}
+
+async fn helper_ends(s: &Server, a: &Agent) {
+    let helper = helper_takes_over(s, a).await;
+    let answer: Reported = ask(s, &helper, Op::Run(Report::Ended)).await;
+    assert!(answer.known);
+}
+
+#[tokio::test]
+async fn only_the_shift_that_went_quiet_can_hear_after_its_helper_ends() {
+    let s = Server::new();
+    let unnamed = s.agent("agent-a").await;
+    let a = unnamed.run("one");
+    let _: Reported = ask(&s, &a, Op::Run(Report::Started(Start::New))).await;
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    helper_ends(&s, &a).await;
+    s.pass(3 * 60 * 60_000);
+    let answer = s.call(&a, json!("whoami")).await;
+    assert!(
+        answer
+            .notice()
+            .is_some_and(|line| line.contains("the run that had it ended")),
+        "{}",
+        answer.body
+    );
+    let told = json!({"told": {"notice": answer.body["notice"]}});
+    for other in [unnamed, a.run("helper")] {
+        assert_eq!(s.call(&other, json!("whoami")).await.notice(), None);
+        s.call(&other, told.clone()).await.ok();
+    }
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), answer.notice());
+    s.call(&a, told).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn taking_the_issue_back_settles_that_shifts_loss_even_in_a_new_session() {
+    let mut wrong = Vec::new();
+    for (named, assigned) in [(true, false), (false, false), (true, true), (false, true)] {
+        let s = Server::new();
+        let mut a = s.agent("agent-a").await;
+        if named {
+            a = a.run("one");
+        }
+        let id = s.issue("One").await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        give_to_first(&s, &id, false).await;
+        let answer = if assigned {
+            let _: String = ask(&s, &a, sign_on()).await;
+            give_to_first(&s, &id, true).await;
+            s.call(&a, json!("whoami")).await
+        } else {
+            s.call(&a, json!(claim(&id))).await
+        };
+        assert_eq!(answer.status, 200);
+        assert_eq!(
+            s.one::<i64>("SELECT count(DISTINCT session_id) FROM claims"),
+            2
+        );
+        let line = answer.notice().unwrap_or_default();
+        assert_eq!(line.contains("The owner gave you"), assigned);
+        if line.contains("Your claim") {
+            wrong.push((named, assigned));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[tokio::test]
+async fn naming_an_unnamed_shift_settles_only_that_runs_losses() {
+    let hooked = Op::SignOn {
+        hooked: true,
+        wrapped: false,
+        take_over: false,
+    };
+    for op in [
+        hooked,
+        sign_on(),
+        Op::Run(Report::Started(Start::New)),
+        Op::Whoami,
+    ] {
+        let s = Server::new();
+        let plain = s.agent("agent-a").await;
+        let a = plain.run("one");
+        let other = plain.run("two");
+        let id = s.issue("One").await;
+        for run in [&a, &other] {
+            let _: ClaimReply = ask(&s, run, claim(&id)).await;
+            s.pass(3 * 60 * 60_000);
+        }
+        let _: ClaimReply = ask(&s, &plain, claim(&id)).await;
+        let reply = s.call(&a, json!(op)).await;
+        assert_eq!(reply.status, 200, "{:?}", reply.body);
+        assert_eq!(reply.notice(), None, "{op:?}");
+        assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+        s.call(&a, json!("sign_off")).await.ok();
+        assert!(s.call(&other, json!("whoami")).await.notice().is_some());
+    }
+}
+
+#[tokio::test]
+async fn another_shift_neither_inherits_nor_erases_a_loss() {
+    for assigned in [true, false] {
+        let s = Server::new();
+        let a = s.agent("agent-a").await.run("one");
+        let id = s.issue("One").await;
+        let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+        s.pass(3 * 60 * 60_000);
+        let other = a.run("two").at(&s.folder("elsewhere"));
+        let _: String = ask(&s, &other, sign_on()).await;
+        if assigned {
+            give_to_first(&s, &id, true).await;
+            give_to_first(&s, &id, false).await;
+        } else {
+            let _: ClaimReply = ask(&s, &other, claim(&id)).await;
+            s.call(&other, json!({"unclaim":{"id":id}})).await.ok();
+        }
+        let later = s.call(&other, json!("sign_off")).await;
+        assert_eq!(later.status, 200);
+        let first = s.call(&a, json!("whoami")).await;
+        assert_eq!(
+            (
+                later.notice(),
+                first.body["notice"]["news"][0]["claim"].as_i64()
+            ),
+            (None, Some(1)),
+            "assigned: {assigned}"
+        );
+        assert!(
+            first
+                .notice()
+                .unwrap()
+                .contains("nothing was heard from you for too long")
+        );
+        s.call(&a, json!({"told":{"notice":first.body["notice"]}}))
+            .await
+            .ok();
+        assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+    }
+}
+
+#[tokio::test]
+async fn news_belongs_to_the_shift_that_can_confirm_it() {
+    let named = Some(AiProgram::Claude);
+    let unnamed = Some(AiProgram::Codex);
+    for (case, program, wrapped) in [
+        ("same", unnamed, false),
+        ("same", named, false),
+        ("same", None, false),
+        ("same", named, true),
+        ("same", unnamed, true),
+        ("same", None, true),
+        ("same folder", named, false),
+        ("elsewhere", named, false),
+        ("elsewhere", unnamed, false),
+        ("elsewhere", None, false),
+        ("helper", named, false),
+        ("took over", named, false),
+        ("back", named, false),
+        ("clear", named, false),
+    ] {
+        let s = Server::new();
+        let plain = s.agent("agent-a").await;
+        let mut a = if wrapped {
+            plain.run("wrapper")
+        } else {
+            plain.clone()
+        };
+        if wrapped || program.is_none() {
+            let on = json!({"sign_on":{"wrapped":wrapped}});
+            s.call(&a, on).await.ok();
+        }
+        if let Some(program) = program {
+            let mut place = a.place();
+            place["program"] = json!(program.word());
+            place[if wrapped { "program_run" } else { "session" }] = json!("one");
+            let call = json!({"request_id":Uuid::new_v4(), "place":place, "op":Op::Run(Report::Started(Start::New))});
+            let reply = s
+                .post(&a.key, serde_json::to_vec(&call).unwrap())
+                .await
+                .ok();
+            assert_eq!(reply["known"], true);
+            if !wrapped {
+                a = a.run("one");
+            }
+        }
+        let given = s.issue("Given").await;
+        let lost = s.issue("Lost").await;
+        let _: ClaimReply = ask(&s, &a, claim(&lost)).await;
+        let question = s
+            .call(&a, json!({"ask":{"issue":lost,"question":"Which one?"}}))
+            .await
+            .ok();
+        give_to_first(&s, &lost, false).await;
+        give_to_first(&s, &given, true).await;
+        s.call(
+            &s.owner(),
+            json!({"comment":{"id":given,"body":"Read this."}}),
+        )
+        .await
+        .ok();
+        s.call(
+            &s.owner(),
+            json!({"owner":{"answer":{"ask":question,"answer":"That one."}}}),
+        )
+        .await
+        .ok();
+        add_team(&s).await;
+        let _: MovedToTeam = owner(
+            &s,
+            OwnerOp::MoveToTeam {
+                ids: vec![given.clone()],
+                team: "OTH".into(),
+                had: BTreeMap::from([(given.clone(), shown(&s, &given).await.unwrap())]),
+            },
+        )
+        .await;
+        let elsewhere = s.folder("elsewhere");
+        let other = match case {
+            "same folder" => Some(a.run("two")),
+            "elsewhere" if program == named => Some(a.run("two").at(&elsewhere)),
+            "elsewhere" => Some(plain.at(&elsewhere)),
+            "helper" => {
+                let helper = a.run("helper");
+                let reply = s.call(&helper, json!({"run":"working"})).await;
+                assert_eq!(reply.body["ok"]["known"], false);
+                assert_eq!(reply.notice(), None);
+                Some(helper)
+            }
+            "took over" => {
+                let helper = helper_takes_over(&s, &a).await;
+                Some(std::mem::replace(&mut a, helper))
+            }
+            "back" => {
+                helper_ends(&s, &a).await;
+                let back: Reported = ask(&s, &a, Op::Run(Report::Working)).await;
+                assert!(back.known);
+                None
+            }
+            "clear" => {
+                let _: Reported = ask(&s, &a, Op::Run(Report::Cleared)).await;
+                let next = a.run("next");
+                let started: Reported =
+                    ask(&s, &next, Op::Run(Report::Started(Start::Cleared))).await;
+                assert!(started.known);
+                Some(std::mem::replace(&mut a, next))
+            }
+            _ => None,
+        };
+        if let Some(other) = &other {
+            for op in [
+                json!("whoami"),
+                json!({"list":{"limit":0}}),
+                json!({"view":{"id":given}}),
+                json!("mine"),
+            ] {
+                let reply = s.call(other, op).await;
+                if case.ends_with("elsewhere") {
+                    assert_eq!(reply.status, 200, "{}", reply.body);
+                }
+                assert_eq!(reply.notice(), None, "{case}");
+            }
+            if !matches!(case, "clear" | "took over") {
+                assert_eq!(
+                    s.one::<i64>("SELECT given FROM claims WHERE ended_at IS NULL"),
+                    0,
+                    "{case}"
+                );
+            }
+        }
+        for stage in ["before", "still on shift", "off shift"] {
+            let expired = stage != "before";
+            let over = stage == "off shift";
+            if over {
+                let _: ClaimReply = ask(&s, &a, claim(&lost)).await;
+                s.pass(3 * 60 * 60_000);
+                s.call(&a, json!("sign_off")).await.ok();
+                assert_eq!(s.sessions(), 0);
+            } else if expired {
+                // The claim has run out but the session still belongs to this run.
+                change(
+                    &s,
+                    "UPDATE claims SET expires_at = 0 WHERE ended_at IS NULL",
+                );
+                s.pass(60_000);
+                assert_eq!(s.sessions(), 1);
+            }
+            let unnamed_command = !wrapped && program == unnamed;
+            let who = if unnamed_command && !over { &plain } else { &a };
+            let call_as = async |op: Value, inner: &str| {
+                let mut place = who.place();
+                if unnamed_command && over {
+                    place["program"] = json!(AiProgram::Codex.word());
+                } else if program == named {
+                    place["program"] = json!(AiProgram::Claude.word());
+                    if wrapped {
+                        place["program_run"] = json!(inner);
+                    }
+                }
+                let request =
+                    json!({"request_id":Uuid::new_v4(), "place":place, "is_read":true, "op":op});
+                s.post(&who.key, serde_json::to_vec(&request).unwrap())
+                    .await
+            };
+            let call = |op| call_as(op, "one");
+            let reply = call(json!("whoami")).await;
+            assert!(
+                reply.notice().is_some(),
+                "{case} {program:?} {wrapped} {stage}: {}",
+                reply.body
+            );
+            let notice: Notice = serde_json::from_value(reply.body["notice"].clone()).unwrap();
+            if expired {
+                assert_eq!(notice.news.len(), 1, "{case}");
+                assert!(
+                    notice.news[0].ended && notice.line.contains("nothing was heard"),
+                    "{case}"
+                );
+            } else {
+                assert_eq!(notice.asks.len(), 1, "{case}");
+                assert_eq!(notice.moves.len(), 1, "{case}");
+                assert!(notice.news.iter().any(|n| n.given), "{case}");
+                assert!(notice.news.iter().any(|n| n.comment.is_some()), "{case}");
+                assert!(notice.news.iter().any(|n| n.ended), "{case}");
+            }
+            let told = json!({"told":{"notice":notice}});
+            if wrapped && program == named {
+                // A second program knows the wrapper's name too.
+                assert_eq!(call_as(json!("whoami"), "two").await.notice(), None);
+                assert_eq!(call_as(told.clone(), "two").await.notice(), None);
+                assert_eq!(call(json!("whoami")).await.notice(), reply.notice());
+            }
+            if unnamed_command && over {
+                assert_eq!(s.call(&plain, json!("whoami")).await.notice(), None);
+                s.call(&plain, told.clone()).await.ok();
+                assert_eq!(call(json!("whoami")).await.notice(), reply.notice());
+            }
+            if let Some(other) = &other {
+                assert_eq!(
+                    s.call(other, json!("whoami")).await.notice(),
+                    None,
+                    "{case}"
+                );
+                let answer = s.call(other, told.clone()).await;
+                if case.ends_with("elsewhere") {
+                    assert_eq!(answer.status, 200, "{}", answer.body);
+                }
+                assert_eq!(answer.notice(), None, "{case}");
+                assert_eq!(
+                    call(json!("whoami")).await.notice(),
+                    reply.notice(),
+                    "{case}"
+                );
+            }
+            call(told).await.ok();
+            assert_eq!(call(json!("whoami")).await.notice(), None, "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_run_kept_out_neither_reads_nor_receives_an_assignment() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let id = s.issue("One").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id: id.clone(),
+            move_to: Some(1),
+            had: None,
+        },
+    )
+    .await;
+    let other = a.run("two");
+    let answer = s.call(&other, json!("whoami")).await;
+    assert_eq!(answer.stand_down(), Some("name_in_use"));
+    assert_eq!(
+        (answer.notice(), s.one::<i64>("SELECT given FROM claims")),
+        (None, 0)
+    );
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id: id.clone(),
+            move_to: None,
+            had: shown(&s, &id).await,
+        },
+    )
+    .await;
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn only_the_run_that_went_quiet_hears_once_that_its_claim_ended() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.pass(3 * 60 * 60_000);
+    let other = a.run("two");
+    let later = s.call(&other, json!("whoami")).await;
+    assert_eq!(later.status, 200);
+    assert_eq!(later.notice(), None);
+    let first = s.call(&a, json!("whoami")).await;
+    assert!(
+        first
+            .notice()
+            .unwrap()
+            .contains("nothing was heard from you for too long")
+    );
+    let told = json!({"told": {"notice": first.body["notice"]}});
+    s.call(&other, told.clone()).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), first.notice());
+    s.call(&a, told).await.ok();
+    assert_eq!(s.call(&a, json!("whoami")).await.notice(), None);
+}
+
+#[tokio::test]
+async fn a_quiet_run_can_hear_by_the_name_its_commands_know() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("wrapper-1");
+    let inside = async |who: &Agent, program: &str, op: Op| {
+        let mut place = who.place();
+        place["program_run"] = json!(program);
+        let call = json!({ "request_id": Uuid::new_v4(), "place": place, "op": op });
+        s.post(&who.key, serde_json::to_vec(&call).unwrap()).await
+    };
+    inside(&a, "one", Op::Run(Report::Started(Start::New)))
+        .await
+        .ok();
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.pass(3 * 60 * 60_000);
+    let other = inside(&a.run("wrapper-2"), "one", Op::Whoami).await;
+    assert_eq!(other.notice(), None);
+    let helper = inside(&a, "two", Op::Whoami).await;
+    assert_eq!(helper.notice(), None);
+    // A command may know only the name that `non run` gave it.
+    let answer = s.call(&a, json!("whoami")).await;
+    assert!(
+        answer
+            .notice()
+            .unwrap()
+            .contains("nothing was heard from you for too long")
+    );
+    s.call(&a, json!({"told": {"notice": answer.body["notice"]}}))
+        .await
+        .ok();
+    assert_eq!(inside(&a, "one", Op::Whoami).await.notice(), None);
+}
+
+#[tokio::test]
+async fn an_unknown_run_never_counts_as_having_heard_an_assignment() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await.run("one");
+    let _: String = ask(&s, &a, sign_on()).await;
+    let () = owner(
+        &s,
+        OwnerOp::EndClaim {
+            id,
+            move_to: Some(1),
+            had: None,
+        },
+    )
+    .await;
+    let answer = s.call(&a.run("two"), json!({"run": "working"})).await;
+    assert_eq!(answer.body["ok"]["known"], false);
+    assert_eq!(s.one::<i64>("SELECT given FROM claims"), 0);
+
+    // The same run reports work before and after a tool. Only the latter
+    // shows the agent the answer.
+    for is_read in [false, true] {
+        let call = json!({
+            "request_id": Uuid::new_v4(), "place": a.place(), "is_read": is_read,
+            "op": { "run": "working" },
+        });
+        let answer = s.post(&a.key, serde_json::to_vec(&call).unwrap()).await;
+        assert_eq!(answer.body["ok"]["known"], true);
+        assert_eq!(
+            s.one::<i64>("SELECT given FROM claims"),
+            if is_read { 2 } else { 0 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_comment_carries_only_a_loss_that_is_still_due() {
+    let s = Server::new();
+    let id = s.issue("One").await;
+    let a = s.agent("agent-a").await;
+    let _: String = ask(&s, &a, sign_on()).await;
+    let give = async |move_to| {
+        let () = owner(
+            &s,
+            OwnerOp::EndClaim {
+                id: id.clone(),
+                move_to,
+                had: shown(&s, &id).await,
+            },
+        )
+        .await;
+    };
+    let comment = async || {
+        let reply = s
+            .call(&a, json!({"comment": {"id": id, "body": "More."}}))
+            .await;
+        assert_eq!(reply.status, 200);
+        reply.body["notice"].clone()
+    };
+    give(Some(1)).await;
+    give(None).await;
+    assert_eq!(comment().await, Value::Null);
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    give(None).await;
+    let loss = comment().await;
+    assert!(
+        loss["line"]
+            .as_str()
+            .unwrap()
+            .contains("the owner ended it")
+    );
+    assert_eq!(comment().await, loss);
+    s.call(&a, json!({"told": {"notice": loss}})).await.ok();
+    assert_eq!(comment().await, Value::Null);
+    for _ in 0..2 {
+        let refused = s.call(&a, json!({"unclaim": {"id": id}})).await;
+        assert_eq!(refused.stand_down(), Some("claim_ended"));
+        assert!(
+            refused.body["message"]
+                .as_str()
+                .unwrap()
+                .contains("the owner ended it")
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_window_sees_the_claim_before_done_or_check() {
     let (s, window, _) = with_a_window(CopyKind::Test);
     let a = s.agent("agent-a").await;
@@ -2916,6 +3801,7 @@ async fn a_repeat_after_emptying_tells_the_window_the_file_was_attached() {
         kind: item.kind,
         id: item.id,
         event: item.event,
+        shared_projects: item.shared_projects,
     };
     s.store.empty_trash(&owner_ctx(), &[shown]).unwrap();
     let before = s.store.newest().unwrap();
@@ -3118,6 +4004,7 @@ async fn a_damaged_file_can_still_be_fetched_as_it_is_by_the_owner_only() {
             kind: item.kind,
             id: item.id,
             event: item.event,
+            shared_projects: item.shared_projects,
         })
         .collect();
     let emptied: Emptied = ask(
@@ -3219,4 +4106,47 @@ async fn what_is_said_in_a_chat() {
     )
     .await;
     assert_eq!(list.chats[0].id, chat);
+}
+
+#[tokio::test]
+async fn repeating_an_undo_of_a_waiting_check_after_the_issue_went_into_the_trash() {
+    let s = Server::new();
+    let a = s.agent("agent-a").await.run("one");
+    let b = s.agent("agent-b").await.run("one");
+    for who in [&a, &b] {
+        let _: String = ask(&s, who, sign_on()).await;
+    }
+    let id = s.issue("One").await;
+    let _: ClaimReply = ask(&s, &a, claim(&id)).await;
+    s.call(&a, json!({"done":{"id":id,"text":"Built."}}))
+        .await
+        .ok();
+    let _: ClaimReply = ask(&s, &b, claim(&id)).await;
+    s.call(&b, json!({"check":{"id":id,"pass":true,"text":"Seen."}}))
+        .await
+        .ok();
+
+    let pass: i64 = s.one("SELECT id FROM events WHERE kind = 'check.pass'");
+    let undo = json!({"owner":{"undo":{"event":pass}}});
+    let request = Uuid::new_v4();
+    let saved = s.repeat(&s.owner(), request, undo.clone()).await.ok();
+    // Put the verdict back so a new undo would have to look at the issue.
+    let back: Undone = serde_json::from_value(saved.clone()).unwrap();
+    let _: Undone = owner(
+        &s,
+        OwnerOp::Undo {
+            event: back.events[0],
+            anyway: None,
+        },
+    )
+    .await;
+    let issue = TrashId {
+        kind: TrashKind::Issue,
+        id,
+    };
+    let _: Vec<i64> = owner(&s, OwnerOp::Trash(vec![issue.into()])).await;
+    let latest = || s.one::<i64>("SELECT max(id) FROM events");
+    let at = latest();
+    assert_eq!(s.repeat(&s.owner(), request, undo).await.ok(), saved);
+    assert_eq!(latest(), at);
 }
