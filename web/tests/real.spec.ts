@@ -182,10 +182,12 @@ test.describe('the list and the board', () => {
     const [one, other] = [await openWindow({ path: '/team/TST/issues' }), await openWindow({ path: '/team/TST/issues' })]
     await expect(row(one, first)).toBeVisible()
     await expect(row(other, first)).toBeVisible()
+    if (process.env['TRY_FRONT']) await one.bringToFront()
     await one.getByRole('button', { name: 'Display' }).click()
     await one.getByRole('button', { name: 'Status Group by' }).click()
     await one.getByRole('option', { name: 'Priority' }).click()
-    await expect(one.getByRole('button', { name: 'Priority Group by' })).toBeFocused()
+    process.stdout.write(`\nFOCUS ${String(await one.evaluate(() => document.hasFocus()))} ${String(await other.evaluate(() => document.hasFocus()))}\n`)
+    await expect(one.getByRole('button', { name: 'Priority Group by' })).toBeFocused({ timeout: 5000 })
     await one.keyboard.press('Escape')
     await expect(one.locator('.pop')).toHaveCount(0)
     await expect(one.locator('.issue-group')).toContainText(['No priority'])
