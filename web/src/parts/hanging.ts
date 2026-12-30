@@ -68,7 +68,7 @@ export function keepBack(event: KeyboardEvent) {
 /** Whether this key only writes into what has the focus: a field or a text. A box to tick is
     none. Enter is a new line in a text of several lines. In a field of one line it does
     something: it chooses a line of a menu, or leads to what was found. */
-function isWrittenIn(target: EventTarget | null, key: string): boolean {
+export function isWrittenIn(target: EventTarget | null, key: string): boolean {
   if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return true
   return target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'range'].includes(target.type) && key !== 'Enter'
 }
@@ -84,7 +84,7 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
     Elsewhere an arrow can open something, as on a button with a menu. With ⌥ it moves the thing
     itself, such as a bar of the timeline by a day, and that changes something. */
 function isMove({ key, altKey, target }: KeyboardEvent): boolean {
-  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
+  return MOVES.includes(key) && !altKey && target instanceof Element && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or

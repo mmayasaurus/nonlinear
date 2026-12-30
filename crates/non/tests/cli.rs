@@ -531,3 +531,64 @@ fn it_is_never_said_who_somebody_is_by_a_file_further_up() {
     let empty = above.ancestors().nth(2).unwrap().join(".fleet-agent");
     assert_eq!(fs::read_to_string(empty).unwrap(), "");
 }
+
+#[test]
+fn create_from_a_list_warns_when_the_number_of_ids_is_wrong() {
+    let team = Team::on(Arc::new(Server::start()));
+    let a = team.agent("agent-a");
+    for ids in [json!(["TST-1"]), json!(["TST-1", "TST-2", "TST-3"])] {
+        let _fake = common::fake::Fake::on(&team.server.home, move |_| Answer::ok(ids.clone()));
+        let made = a.non_with(&["create", "--from", "-"], Some(b"- First\n- Second"));
+        assert_eq!(made.code, Some(0), "{made:?}");
+        assert!(made.out.contains("wrong number of issue IDs"), "{made:?}");
+        assert!(made.out.contains("non list"), "{made:?}");
+        assert!(!made.out.contains("TST-1"), "{made:?}");
+    }
+}
+
+#[test]
+fn create_from_a_list_says_what_it_took_as_a_heading() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let list = b"Fix login\n- Fix logout\n- Fix signup";
+    let made = a.non_with(&["create", "--from", "-"], Some(list));
+    assert_eq!(made.code, Some(0), "{made:?}");
+    assert!(made.out.contains("Filed 2 issues."), "{made:?}");
+    assert!(
+        made.out.contains("Taken as a heading:\n> Fix login"),
+        "{made:?}"
+    );
+    assert_eq!(a.ok(&["view", "TST-1"])["description"], "Fix login");
+}
+
+#[test]
+fn create_from_a_pipe_names_parts_and_refuses_the_whole_list_on_a_duplicate() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let parent = team.issue("Whole");
+    team.issue("Already filed");
+    let words = ["create", "--from", "-", "--outside", "--parent", &parent];
+    let list = b"- First\n  - [x] Skip\n    - Part\n- Already filed";
+    let refusal = a.non_with(&words, Some(list));
+    assert_eq!(refusal.code, Some(2), "{refusal:?}");
+    assert!(refusal.err.contains("TST-2") && refusal.err.contains("--anyway"));
+    let made = a.non_with(&[&words[..], &["--anyway"]].concat(), Some(list));
+    assert_eq!(made.code, Some(0), "{made:?}");
+    assert!(
+        made.out.contains("TST-3")
+            && made.out.contains("> First")
+            && made.out.contains("\n  TST-4")
+            && made.out.contains("\n>   Part")
+            && made.out.contains("TST-5")
+            && !made.out.contains("Skip"),
+        "{made:?}"
+    );
+    assert!(made.out.contains("Written by someone outside"));
+    assert_eq!(a.ok(&["view", "TST-3"])["parent"], parent);
+    let child = a.ok(&["view", "TST-4"]);
+    assert_eq!(child["parent"], "TST-3");
+    assert_eq!(child["outside"], true);
+    for empty in [" ", "- [x] Done"] {
+        assert_eq!(a.non_with(&words, Some(empty.as_bytes())).code, Some(1));
+    }
+}
