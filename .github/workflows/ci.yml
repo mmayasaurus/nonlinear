@@ -14,6 +14,11 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # Tests with random pages roll new ones at each run on main and at night. A pull request
+  # always gets the same ones, so a rare page that main gets wrong too doesn't stop it.
+  PAGES_SEED: "${{ github.event_name == 'pull_request' && '17' || github.run_id }}"
+
 jobs:
   guards:
     runs-on: ubuntu-latest
