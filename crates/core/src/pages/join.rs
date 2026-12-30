@@ -497,9 +497,19 @@ impl<'a, 't> Work<'a, 't> {
         // Short words that one side took out here and wrote there can be the same or not. If the
         // other side made something else of them, somebody has to look.
         let mut unsure = HashSet::new();
+        let mut with_heading = None;
         let fates = self.by_first.fates.iter().zip(&self.by_second.fates);
         for (was, fates) in fates.enumerate() {
             let part = &self.sides.base.parts[was];
+            // Moving a heading with its lines leaves them in their section.
+            // The other writer can still move a line out of it.
+            with_heading = match fates {
+                (Fate::Moved(a), b) if matches!(part.kind, PieceKind::Heading(_)) => {
+                    matches!(b, Fate::Same(_)).then_some(a + 1)
+                }
+                (Fate::Moved(a), _) if with_heading == Some(*a) => Some(a + 1),
+                _ => None,
+            };
             let is_unsure = |side: &Side, change: &Change| {
                 if change.is_one_for_one() {
                     let other = &side.parts[change.now[0]];
@@ -546,6 +556,9 @@ impl<'a, 't> Work<'a, 't> {
                         && is_unsure(&self.sides.second, &self.by_second.changes[*b]) =>
                 {
                     unsure.insert(firsts + b);
+                }
+                (Fate::Moved(_), Fate::Moved(_)) if with_heading.is_some() => {
+                    self.movable.insert(was);
                 }
                 (Fate::Same(_), Fate::Moved(_)) => {
                     self.movable.insert(was);

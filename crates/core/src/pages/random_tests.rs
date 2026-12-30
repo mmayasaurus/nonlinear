@@ -929,14 +929,51 @@ fn a_sort_can_also_tick_a_box_and_replace_one_line() {
     assert!(after_moves(&base, &other).contains(&vec![Some(2), Some(1), Some(0)]));
 }
 
+#[test]
+fn unchanged_ends_can_hide_a_swap() {
+    let mut base =
+        ["to do", "no", "no", "open", "to do", "done"].map(|words| (words.to_owned(), false));
+    base[0].1 = true;
+    let mut first = base.clone();
+    first.swap(2, 4);
+    first[3].1 = true;
+    let mut second = base.clone();
+    second[4].1 = true;
+    let swapped = [0, 1, 4, 3, 2, 5].map(Some).to_vec();
+    assert!(after_moves(&base, &first).contains(&swapped));
+    let stayed = (0..6).map(Some).collect();
+    let mut want = first.to_vec();
+    want[2].1 = true;
+    want.sort();
+    let a = (first.as_slice(), &swapped);
+    let b = (second.as_slice(), &stayed);
+    for sides in [[a, b], [b, a]] {
+        assert_eq!(told(&base, sides, true).as_ref(), Some(&want));
+    }
+}
+
 /// A sort can go with other changes. First put the unique labels back
 /// together, even across other lines. Try the same short stories on the
 /// lines left over. A move doesn't need a deletion and an insertion.
 fn after_moves(base: &[Short], side: &[Short]) -> Vec<Story> {
-    let fixed: Story = base
+    // Equal lines at either end are already paired, ticks and all.
+    // Their words can still be unique among the lines that changed.
+    let front = base.iter().zip(side).take_while(|(a, b)| a == b).count();
+    let back = base[front..]
         .iter()
-        .map(|was| once(base, &was.0).and_then(|_| once(side, &was.0)))
-        .collect();
+        .rev()
+        .zip(side[front..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let was = &base[front..base.len() - back];
+    let now = &side[front..side.len() - back];
+    let mut fixed: Story = (0..front).map(Some).collect();
+    fixed.extend(was.iter().map(|(words, _)| {
+        once(was, words)
+            .and_then(|_| once(now, words))
+            .map(|i| front + i)
+    }));
+    fixed.extend((side.len() - back..side.len()).map(Some));
     if fixed
         .iter()
         .enumerate()

@@ -936,6 +936,96 @@ fn a_moved_box_stays_before_the_new_box_beside_it() {
     );
 }
 
+fn same_lines_both_ways(base: &str, a: &str, b: &str, want: &str) {
+    for (first, second) in [(a, b), (b, a)] {
+        let joined = join(base, first, second);
+        assert!(joined.places.is_empty(), "{joined:?}");
+        assert_eq!(nonempty_lines(&joined.text), nonempty_lines(want));
+    }
+}
+
+#[test]
+fn a_note_or_subsection_stays_when_its_neighbour_leaves_a_moving_section() {
+    let top = "## Section 0\n- [ ] keep\n";
+    let middle = "## Section 1\nSome prose.\n\n- [ ] s1\n- [ ] s2\n";
+    let end = "## Section 2\n";
+    for done in ["- [ ] done\n", "\nA paragraph to move.\n"] {
+        let notes = "\nNote 1.\n\nNote 2.\n";
+        let base = format!("{top}{middle}{end}{done}{notes}");
+        let a = format!("{top}{done}{middle}{end}{notes}");
+        for new in [
+            "\nA note here.\n",
+            "### Details\n- [ ] d1\n",
+            "\nA note here.\n\n- [ ] new\n",
+        ] {
+            let b = format!("{end}{done}{new}{notes}{top}{middle}");
+            let want = format!("{end}{new}{notes}{top}{done}{middle}");
+            same_lines_both_ways(&base, &a, &b, &want);
+        }
+    }
+}
+
+#[test]
+fn a_line_doesnt_follow_its_neighbour_into_a_new_section() {
+    let base = "## Section 1\n- [ ] a1\n## Section 2\n- [ ] b1\n- [ ] b2\n- [ ] b3\n";
+    let a = "## Section 1\n- [ ] a1\n## Section 2\n- [ ] b2\n- [ ] b3\n## Section 3\n- [ ] c1\n- [ ] b1\n";
+    for new in ["- [ ] new\n", "\nA note here.\n\n"] {
+        let b = base.replace("- [ ] b2", &format!("{new}- [ ] b2"));
+        let want = a.replace("- [ ] b2", &format!("{new}- [ ] b2"));
+        same_lines_both_ways(base, a, &b, &want);
+    }
+}
+
+#[test]
+fn a_paragraph_moved_to_the_end_of_a_section_stays_above_the_next_heading() {
+    let one = "## S1\n\nprose1\n\np1\n\n";
+    let two = "## S2\n\n";
+    let rest = "p2\n\np3\n\np4\n\n";
+    let three = "## S3\n\nprose3\n\nc1\n\n";
+    let base = format!("{one}{two}P\n\n{rest}{three}");
+    let a = format!("{one}P\n\n{two}{rest}{three}");
+    let b = format!("{one}{three}{two}P\n\n{rest}");
+    let want = format!("{one}P\n\n{three}{two}{rest}");
+    same_lines_both_ways(&base, &a, &b, &want);
+    let b = format!("{one}## Added\n\n{two}P\n\n{rest}{three}");
+    let want = format!("{one}P\n\n## Added\n\n{two}{rest}{three}");
+    same_lines_both_ways(&base, &a, &b, &want);
+    for new in ["- [ ] new\n\n", "A note here.\n\n"] {
+        let b = format!("{one}{two}### Sub\n\nP\n\n{new}{rest}{three}");
+        let want = format!("{one}P\n\n{two}### Sub\n\n{new}{rest}{three}");
+        same_lines_both_ways(&base, &a, &b, &want);
+    }
+}
+
+#[test]
+fn reversing_five_thousand_headings_doesnt_walk_the_whole_page_for_each() {
+    let limit = Duration::from_secs(if cfg!(debug_assertions) { 40 } else { 2 });
+    for n in [1_000, 5_000] {
+        let section = |i| format!("## H {i}\n\nline {i}\n\n");
+        let forward: String = (1..=n).map(section).collect();
+        let reverse: String = (1..=n).rev().map(section).collect();
+        // With a long stretch that stays put, every heading has to move past it.
+        let body: String = (1..=n).map(|i| format!("paragraph {i}\n\n")).collect();
+        for stretch in ["", body.as_str()] {
+            let base = section(0) + stretch + &forward;
+            let b = section(0) + &reverse + stretch;
+            let a = base.replace("line 0\n", "edited\n");
+            let want = b.replace("line 0\n", "edited\n");
+            for (first, second) in [(&a, &b), (&b, &a)] {
+                let start = Instant::now();
+                let joined = join(&base, first, second);
+                let elapsed = start.elapsed();
+                println!(
+                    "{n} headings and {} extra lines in {elapsed:?}",
+                    stretch.lines().count() / 2
+                );
+                assert!(joined.places.is_empty() && joined.text == want);
+                assert!(elapsed < limit, "{elapsed:?}");
+            }
+        }
+    }
+}
+
 // Where a neighbour left the list, neither writer chose the gap it left.
 fn nonempty_lines(text: &str) -> Vec<&str> {
     text.lines().filter(|l| !l.is_empty()).collect()
@@ -973,11 +1063,7 @@ fn a_box_under_a_moved_heading_doesnt_follow_its_neighbour_away() {
             "",
             &format!("{no}{new}{note}\n{last}{old}"),
         );
-        for (first, second) in [(&a, &b), (&b, &a)] {
-            let joined = join(&base, first, second);
-            assert!(joined.places.is_empty(), "{joined:?}");
-            assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
-        }
+        same_lines_both_ways(&base, &a, &b, &want);
     }
 }
 
@@ -985,13 +1071,12 @@ fn a_box_under_a_moved_heading_doesnt_follow_its_neighbour_away() {
 fn a_whole_section_moves_while_a_box_leaves_it() {
     let before = "- [ ] done\n- [ ] end\n";
     let after = "- [ ] end\n- [ ] done\n";
-    // A different title or a new heading at the very spot where the box
-    // arrived can need a choice. In reverse, both moves can claim the box.
+    // A different title can need a choice.
     for (note, extra, title, list, clear) in [
         ("Some prose.\n\n", "", "Section 2", before, true),
         ("Some prose.\n\n", "", "Section 2", after, true),
         ("", "## Added\n", "Section 2", before, true),
-        ("", "## Added\n", "Section 2", after, false),
+        ("", "## Added\n", "Section 2", after, true),
         ("", "", "Section 2 today", before, false),
         ("", "", "Section 2 today", after, false),
     ] {
@@ -1003,12 +1088,12 @@ fn a_whole_section_moves_while_a_box_leaves_it() {
         let a = format!("{one}## Section 2\n- [ ] dropped\n## Section 3\n{list}");
         let want =
             format!("## {title}\n- [ ] new\n- [ ] dropped\n{one}## Section 3\n{list}{extra}");
-        for (first, second, must_join) in [(&a, &b, clear), (&b, &a, false)] {
+        for (first, second) in [(&a, &b), (&b, &a)] {
             let joined = join(&base, first, second);
             if joined.places.is_empty() {
                 assert_eq!(nonempty_lines(&joined.text), nonempty_lines(&want));
             } else {
-                assert!(!must_join, "{joined:?}");
+                assert!(!clear, "{joined:?}");
                 assert!(
                     joined.places.iter().any(|p| [&p.first, &p.second]
                         .into_iter()

@@ -176,8 +176,10 @@ fn lines_stay_with_their_sections_as_both_move() {
         let moved = b[1].remove(0);
         b[2].insert(0, moved);
         b[2].insert(2, if twins { repeat.clone() } else { point("new") });
-        if dice.one_in(2) {
-            b[2].insert(3, "\nA note beside it.\n\n".to_owned());
+        let note = "A note beside it.";
+        let has_note = dice.one_in(2);
+        if has_note {
+            b[2].insert(2 + dice.below(2), format!("\n{note}\n\n"));
         }
         let mut order: Vec<_> = (0..sections.len()).collect();
         let rename = dice.one_in(3);
@@ -210,16 +212,19 @@ fn lines_stay_with_their_sections_as_both_move() {
         for (one, other) in [(&first, &second), (&second, &first)] {
             let joined = join(&base, one, other);
             asked += u64::from(!joined.places.is_empty());
-            let misplaced = homes(&joined.text).into_iter().any(|(heading, line)| {
-                !allowed.contains(&(heading, line))
-                    && !joined.places.iter().any(|p| {
-                        [&p.first, &p.second]
-                            .into_iter()
-                            .flatten()
-                            .any(|s| s.lines().any(|s| s == line))
-                    })
-            });
-            if misplaced {
+            let named = |line: &str| {
+                joined.places.iter().any(|p| {
+                    [&p.first, &p.second]
+                        .into_iter()
+                        .flatten()
+                        .any(|s| s.lines().any(|s| s == line))
+                })
+            };
+            let missing = has_note && !joined.text.lines().any(|s| s == note) && !named(note);
+            let misplaced = homes(&joined.text)
+                .into_iter()
+                .any(|(heading, line)| !allowed.contains(&(heading, line)) && !named(line));
+            if misplaced || missing {
                 wrong += 1;
                 if wrong <= 3 {
                     println!("round {round}\n{base:?}\n{one:?}\n{other:?}\n{joined:?}");
@@ -229,6 +234,14 @@ fn lines_stay_with_their_sections_as_both_move() {
     }
     println!("{all} rounds both ways, {wrong} wrong, {asked} asked");
     assert_eq!(wrong, 0);
+    // About a third ask. Short runs vary more, but asking about every
+    // page would hide mistakes even there.
+    let limit = if all < 1_000 { 50 } else { 40 };
+    assert!(
+        asked * 100 < 2 * all * limit,
+        "{asked} of {} asked",
+        2 * all
+    );
 }
 
 /// One ticks boxes of a list, and perhaps takes the ticked ones out. The other one sorts it, turns

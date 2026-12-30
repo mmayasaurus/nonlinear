@@ -4,7 +4,7 @@
 //! Nothing here takes two parts for one because they say the same.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::aside::Posts;
 use super::compare::{
@@ -28,6 +28,7 @@ struct Node<'a> {
     second: Option<usize>,
     /// The first one wrote it, and nothing went for it.
     is_new_in_first: bool,
+    is_moved_in_first: bool,
     /// It has the second one's words, or stands where the second one put it.
     from_second: bool,
     deed: Option<Deed>,
@@ -53,7 +54,7 @@ impl<'a> Chain<'a> {
         at
     }
 
-    /// Puts a part of the first text where the second one has it. Gives back where that is.
+    /// Gives back the new spot and the node just before it.
     fn take_along(
         &mut self,
         twins: &mut Twins,
@@ -62,7 +63,7 @@ impl<'a> Chain<'a> {
         was: usize,
         now: usize,
         deed: Deed,
-    ) -> usize {
+    ) -> (usize, usize) {
         let stood = self.of_base[was];
         let mut node = self.nodes[stood].clone();
         self.nodes[stood].is_there = false;
@@ -70,6 +71,7 @@ impl<'a> Chain<'a> {
         node.second = Some(now);
         node.from_second = true;
         node.is_new_in_first = false;
+        node.is_moved_in_first = false;
         node.deed = Some(deed);
         let before = self.spot(last, &node);
         twins.know(last, &node);
@@ -81,7 +83,7 @@ impl<'a> Chain<'a> {
         for place in places.iter_mut().filter(|place| place.node == Some(stood)) {
             place.node = Some(at);
         }
-        at
+        (at, before)
     }
 
     fn in_order(&self) -> impl Iterator<Item = usize> {
@@ -214,6 +216,7 @@ impl<'a, 't> Work<'a, 't> {
             first: None,
             second: None,
             is_new_in_first: false,
+            is_moved_in_first: false,
             from_second: false,
             deed: None,
             next: None,
@@ -254,6 +257,7 @@ impl<'a, 't> Work<'a, 't> {
                         base,
                         first: Some(now),
                         is_new_in_first: origin == Origin::New,
+                        is_moved_in_first: matches!(origin, Origin::Moved(_)),
                         ..empty.clone()
                     };
                     let at = chain.put_behind(last, node);
@@ -381,6 +385,7 @@ impl<'a, 't> Work<'a, 't> {
             first: None,
             second: Some(now),
             is_new_in_first: false,
+            is_moved_in_first: false,
             from_second: true,
             deed: Some(deed),
             next: None,
@@ -398,42 +403,32 @@ impl<'a, 't> Work<'a, 't> {
         let without_heading = self.without_heading();
         let mut twins = Twins::of(self, chain);
         twins.take_out(self, chain, &of_second, left_out);
-        // A new point follows its neighbour only as far as the heading.
-        // Remember the last place in this section in case that neighbour moved.
-        let mut section = vec![None; chain.nodes.len()];
         let moves = |now, was| self.movable.contains(&was) && !left_out.contains(&Deed::Part(now));
-        // Mark every shared heading that stays put, even one that both moved.
-        for (now, &at) in of_second.iter().enumerate() {
-            let at = match self.by_second.origins[now] {
-                Origin::Moved(was) if !moves(now, was) => Some(chain.of_base[was]),
-                _ => at,
-            };
-            if let Some(at) = at
-                && matches!(self.sides.second.parts[now].kind, PieceKind::Heading(_))
-            {
-                section[at] = Some(at);
-            }
-        }
-        let mut heading = START;
-        for at in chain.in_order() {
+        // Even numbers are the lines already here, odd ones the gaps between them.
+        // A heading can then move without a walk over every line below it.
+        let mut section = vec![(0, None); chain.nodes.len()];
+        let mut headings = BTreeMap::new();
+        for (i, at) in chain.in_order().enumerate() {
+            let rank = 2 * (i + 1);
+            section[at].0 = rank;
             let node = &chain.nodes[at];
             if node.is_there
-                && section[at] == Some(at)
                 && matches!(node.kind, PieceKind::Heading(_))
+                && !node.base.is_some_and(
+                    |was| matches!(self.by_second.fates[was], Fate::Moved(now) if moves(now, was)),
+                )
             {
-                heading = at;
+                headings.insert(rank, at);
             }
-            section[at] = Some(heading);
         }
         let (mut last, mut here, mut heading) = (START, START, None);
         for (now, origin) in self.by_second.origins.iter().enumerate() {
             let kind = self.sides.second.parts[now].kind;
-            if matches!(kind, PieceKind::Item { .. })
-                && matches!(chain.nodes[last].kind, PieceKind::Item { .. })
-                && heading.is_some()
-            {
+            // A neighbour that left this section can't take the next line along.
+            if heading.is_some() {
                 last = here;
             }
+            let mut placed = None;
             let deed = Deed::Part(now);
             match *origin {
                 Origin::Changed(change) if of_second[now].is_none() => {
@@ -444,11 +439,15 @@ impl<'a, 't> Work<'a, 't> {
                     let before = chain.spot(last, &node);
                     twins.know(last, &node);
                     last = chain.put_behind(before, node);
+                    placed = Some(before);
                     chain.of_base[was] = last;
                 }
                 Origin::Moved(was) => {
                     last = if moves(now, was) {
-                        chain.take_along(&mut twins, places, last, was, now, deed)
+                        let (at, before) =
+                            chain.take_along(&mut twins, places, last, was, now, deed);
+                        placed = Some(before);
+                        at
                     } else {
                         chain.of_base[was]
                     };
@@ -489,36 +488,35 @@ impl<'a, 't> Work<'a, 't> {
                         let before = chain.spot(last, &node);
                         twins.know(last, &node);
                         last = chain.put_behind(before, node);
+                        placed = Some(before);
                     }
                 }
+            }
+            let node = &chain.nodes[last];
+            let is_heading = node.is_there && matches!(node.kind, PieceKind::Heading(_));
+            let (rank, own) = section[placed.unwrap_or(last)];
+            let mut home = own.unwrap_or_else(|| {
+                headings
+                    .range(..=rank)
+                    .next_back()
+                    .map_or(START, |(_, &at)| at)
+            });
+            if placed.is_some() {
+                let gap = rank | 1;
+                // Only the last heading in a gap heads the old lines behind it.
+                // Each new line remembers which heading it actually followed.
+                if is_heading {
+                    if headings.get(&gap).is_none_or(|&at| at == home) {
+                        headings.insert(gap, last);
+                    }
+                    home = last;
+                }
+                section.push((gap, Some(home)));
             }
             if matches!(kind, PieceKind::Heading(_)) {
-                let node = &chain.nodes[last];
-                heading = (*origin != Origin::New
-                    && node.is_there
-                    && matches!(node.kind, PieceKind::Heading(_)))
-                .then_some(last);
-                // A heading put here just now takes the lines up to the next
-                // shared heading. Leave new lines elsewhere unmarked.
-                if heading.is_some() && section.get(last) != Some(&heading) {
-                    section.resize(chain.nodes.len(), None);
-                    let mut next = Some(last);
-                    while let Some(at) = next {
-                        if section[at] == Some(at) && chain.nodes[at].is_there {
-                            break;
-                        }
-                        section[at] = heading;
-                        next = chain.nodes[at].next;
-                    }
-                }
+                heading = is_heading.then_some(last);
                 here = last;
-            }
-            if section
-                .get(last)
-                .copied()
-                .flatten()
-                .is_none_or(|at| Some(at) == heading)
-            {
+            } else if Some(home) == heading {
                 here = last;
             }
         }
@@ -783,7 +781,10 @@ impl Chain<'_> {
         let mut at = self.behind_the_whole(before, new);
         while let Some(next) = self.nodes[at].next {
             let node = &self.nodes[next];
-            if !node.is_new_in_first || close > closeness(hook, before == START, node) {
+            // A heading must leave a line moved to the end of this section in it.
+            let other = closeness(hook, before == START, node);
+            if !(node.is_new_in_first && close <= other || node.is_moved_in_first && close < other)
+            {
                 break;
             }
             at = next;
