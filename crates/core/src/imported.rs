@@ -31,6 +31,23 @@ pub struct Batch {
     pub files: Vec<FileIn>,
 }
 
+impl Batch {
+    pub fn records(&self) -> usize {
+        self.teams.len()
+            + self.statuses.len()
+            + self.labels.len()
+            + self.people.len()
+            + self.projects.len()
+            + self.issues.len()
+            + self.parents.len()
+            + self.relations.len()
+            + self.comments.len()
+            + self.links.len()
+            + self.history.len()
+            + self.files.len()
+    }
+}
+
 #[derive(Clone, Default, Serialize)]
 pub enum By {
     Owner,
@@ -169,6 +186,18 @@ pub struct FileIn {
 pub struct Imported {
     pub changed: usize,
     pub warnings: Vec<String>,
+    /// A report needs the source IDs even when the warning is only shown once.
+    #[serde(default)]
+    pub notes: Vec<ImportNote>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ImportNote {
+    pub kind: String,
+    pub theirs: String,
+    pub why: String,
+    /// The record failed, as opposed to just a field being left out.
+    pub left_out: bool,
 }
 
 #[derive(Serialize)]
@@ -361,6 +390,7 @@ struct Copying<'a> {
     affected: std::cell::RefCell<BTreeSet<i64>>,
     /// What stays as it is here, in words.
     stays: std::cell::RefCell<Vec<String>>,
+    notes: std::cell::RefCell<Vec<ImportNote>>,
 }
 
 impl Copying<'_> {
@@ -378,16 +408,25 @@ impl Copying<'_> {
         if self.tx.conn.is_autocommit() {
             return result;
         }
-        match result.map_err(|e| record_error(kind, id, e)) {
-            Ok(value) => Ok(value),
+        let (value, left_out) = match result.map_err(|e| record_error(kind, id, e)) {
+            Ok(value) => (value, false),
             Err(CoreError::Invalid(why)) => {
                 let mut lines = self.stays.borrow_mut();
                 lines.truncate(warnings);
                 lines.push(format!("The {kind} was left out. {why}"));
-                Ok(T::default())
+                (T::default(), true)
             }
-            Err(e) => Err(e),
+            Err(e) => return Err(e),
+        };
+        for why in &self.stays.borrow()[warnings..] {
+            self.notes.borrow_mut().push(ImportNote {
+                kind: kind.into(),
+                theirs: id.into(),
+                why: why.clone(),
+                left_out,
+            });
         }
+        Ok(value)
     }
 
     fn known(&self, kind: &str, theirs: &str) -> Result<(i64, i64), CoreError> {
@@ -679,19 +718,7 @@ impl Store {
     pub fn import(&self, ctx: &Ctx, batch: Batch) -> Result<Imported, CoreError> {
         owner(ctx)?;
         check_source(&batch.source)?;
-        let records = batch.teams.len()
-            + batch.statuses.len()
-            + batch.labels.len()
-            + batch.people.len()
-            + batch.projects.len()
-            + batch.issues.len()
-            + batch.parents.len()
-            + batch.relations.len()
-            + batch.comments.len()
-            + batch.links.len()
-            + batch.history.len()
-            + batch.files.len();
-        if batch.issues.len() > 50 || records > 500 {
+        if batch.issues.len() > 50 || batch.records() > 500 {
             return Err(invalid("Send at most 50 issues and 500 records at a time."));
         }
         // File reads and the request hash can take longer than the database change.
@@ -719,6 +746,7 @@ impl Store {
                     remembered: std::cell::Cell::new(false),
                     affected: std::cell::RefCell::default(),
                     stays: std::cell::RefCell::default(),
+                    notes: std::cell::RefCell::default(),
                 };
                 let mut result = Imported::default();
                 let mut touched = BTreeSet::new();
@@ -791,7 +819,8 @@ impl Store {
                         copy.file(self.dir(), file, checked)
                     })?);
                 }
-                result.warnings.append(&mut copy.stays.borrow_mut());
+                result.warnings = copy.stays.into_inner();
+                result.notes = copy.notes.into_inner();
                 if result.changed > 0 || copy.remembered.get() {
                     let issues = copy.affected.into_inner();
                     crate::inbox::checks_after_import(tx, &issues, &touched)?;

@@ -26,6 +26,8 @@ pub enum Kind {
     Relation,
     Comment,
     Link,
+    /// An upload found in a text. Counted separately in the copy's report.
+    File,
     History,
     Document,
     ProjectUpdate,
@@ -39,7 +41,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    const ALL: &[Kind] = &[
+    pub(crate) const ALL: &[Kind] = &[
         Kind::TeamMembership,
         Kind::Emoji,
         Kind::Team,
@@ -59,6 +61,7 @@ impl Kind {
         Kind::Relation,
         Kind::Comment,
         Kind::Link,
+        Kind::File,
         Kind::History,
         Kind::Document,
         Kind::ProjectUpdate,
@@ -93,6 +96,7 @@ impl std::fmt::Display for Kind {
             Self::Issue => "issues",
             Self::Relation => "relations",
             Self::Comment => "comments",
+            Self::File => "files",
             Self::Link => "links",
             Self::History => "history",
             Self::Document => "documents",
