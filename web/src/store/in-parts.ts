@@ -4,6 +4,11 @@ import type { Answered } from './store.ts'
     it is known whether there are earlier ones. */
 export const MOST = 900
 
+/** After going back to a backup the same number can mean another change or issue. */
+export function answerIn<T>(read: Answered<T>, data: number): T | undefined {
+  return read.data === data ? read.answer : undefined
+}
+
 export interface ReadInParts<P, A, L> {
   /** What has to be asked, in this order: each part begins where the one before ended. */
   parts: readonly P[]
@@ -23,8 +28,8 @@ export interface ReadInParts<P, A, L> {
     way, the lines that were there stay. As long as nothing is new it gives the same object. `of`
     says which list it is: the lines of another one never stay. */
 export function inParts<P, A, L>(answered: (part: P) => Answered<A>, linesOf: (answer: A) => readonly L[], numberOf: (line: L) => number) {
-  let last: { of: string; used: readonly unknown[]; read: ReadInParts<P, A, L> } | undefined
-  return (of: string, partOf: (before: number | null, limit: number) => P, count: number): ReadInParts<P, A, L> => {
+  let last: { of: string; data: number; used: readonly unknown[]; read: ReadInParts<P, A, L> } | undefined
+  return (of: string, data: number, partOf: (before: number | null, limit: number) => P, count: number): ReadInParts<P, A, L> => {
     const parts: P[] = []
     const answers: A[] = []
     const lines: L[] = []
@@ -39,23 +44,24 @@ export function inParts<P, A, L>(answered: (part: P) => Answered<A>, linesOf: (a
       const said = answered(part)
       used.push(said)
       problem ??= said.problem
-      if (said.answer === undefined) {
+      const answer = answerIn(said, data)
+      if (answer === undefined) {
         isWhole = false
         break
       }
       moments.push(said.at)
-      answers.push(said.answer)
-      const its = linesOf(said.answer)
+      answers.push(answer)
+      const its = linesOf(answer)
       lines.push(...its.slice(0, some))
       hasMore = its.length > some
     }
-    const before = last?.of === of ? last : undefined
+    const before = last?.of === of && last.data === data ? last : undefined
     if (before && before.used.length === used.length && before.used.every((one, i) => one === used[i])) return before.read
     const at = moments.includes(undefined) ? undefined : Math.min(...(moments as number[]))
     const read: ReadInParts<P, A, L> = isWhole
       ? { parts, answers, lines, hasMore, isLoading: false, at, problem }
       : { parts, answers: before?.read.answers ?? answers, lines: before?.read.lines ?? lines, hasMore: before?.read.hasMore ?? false, isLoading: problem === undefined, at: before?.read.at, problem }
-    last = { of, used, read }
+    last = { of, data, used, read }
     return read
   }
 }

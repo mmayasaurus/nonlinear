@@ -102,7 +102,7 @@ function One({ one, people, to, writing, reactions, talkHref, underComment, onEd
         <span className="issue-change-says">
           <Words>{one.says}</Words>
           {one.outside && <FromOutside />}
-          {one.texts !== undefined && onShowTexts && <ShowTexts event={one.texts} show={onShowTexts} />}
+          {one.texts !== undefined && onShowTexts && <ShowTexts event={one.texts} words={one.says} show={onShowTexts} />}
         </span>
         <span className="issue-note">
           <When at={at} form="time" />

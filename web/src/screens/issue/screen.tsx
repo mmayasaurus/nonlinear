@@ -21,6 +21,8 @@ import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useHistoryUndo } from '../history/history.tsx'
+import { useTakingBack } from '../history/live.tsx'
+import { useKeptHistory } from '../history/reader.ts'
 import { HistoryTexts, useHistoryTexts } from '../history/texts.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
@@ -182,13 +184,13 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   )
   const [lines, setLines] = useKept('history', PAGE)
   // While more of them come, those that are there stay.
-  const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
   const data = useWhichData()
+  const read = useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] })
+  const { page } = useKeptHistory(read, lines, data)
+  const past = page?.lines ?? noLines
   const texts = useHistoryTexts(past, data)
-  const { undo, question } = useHistoryUndo({
-    lines: past, data, off,
-    onUndo: (line) => { undoing.undo(line.event, 0, undefined, data) },
-  })
+  const takingBack = useTakingBack(past, page?.at, data, false)
+  const { undo, question } = useHistoryUndo({ lines: past, data, off, onUndo: takingBack.onUndo })
   const spent = useSpent(id)
   const [typed, setTyped] = useState('')
   const found = useFound(typed)
@@ -353,7 +355,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           }).answer)
         }}
       />
-      <HistoryTexts texts={texts} onUndo={undo} off={off} />
+      <HistoryTexts texts={texts} onUndo={undo} isUndoing={!!texts.line && takingBack.undoing.includes(texts.line.event)} off={off} />
       {question}
       {isMoving && <MovingTeam rows={[row]} onClose={() => { setMoving(false) }} />}
     </div>

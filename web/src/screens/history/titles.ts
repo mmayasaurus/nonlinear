@@ -1,4 +1,5 @@
 import type { Answered } from '../../store/store.ts'
+import { answerIn } from '../../store/in-parts.ts'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -27,7 +28,7 @@ export function rowsOf(answered: (part: These) => Answered<RowsPage>) {
     if (last?.data !== data) last = undefined
     const parts: These[] = []
     for (let at = 0; at < ids.length; at += AT_ONCE) parts.push({ window: { rows: { these: ids.slice(at, at + AT_ONCE) } } })
-    const used = parts.map((part) => answered(part).answer)
+    const used = parts.map((part) => answerIn(answered(part), data))
     const of = ids.join(' ')
     if (last?.of === of && last.used.every((one, i) => one === used[i])) return last.read
     const rows = new Map<string, IssueRow>()

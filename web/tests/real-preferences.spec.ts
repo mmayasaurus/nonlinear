@@ -768,12 +768,13 @@ test.describe('the history', () => {
     const both = page.getByRole('dialog', { name: /changed the description/ })
     await expect(both.getByRole('status')).toContainText('Loading both texts')
     texts.letGo()
+    await expect(both).toContainText(`${id} Dye the wool`)
     await expect(both.locator('mark')).toHaveText(['Use the old one.', 'Use the new one.'])
     await expect(both.getByText('From outside')).toHaveCount(2)
     for (const name of ['Before', 'After']) {
       const side = both.getByRole('region', { name })
       await expect(side.getByText(/This is only the beginning/)).toBeVisible()
-      await side.getByRole('button', { name: 'Copy' }).press('Enter')
+      await side.getByRole('button', { name: `Copy the text ${name.toLowerCase()} the change` }).press('Enter')
     }
     expect(await page.evaluate(() => (window as unknown as { kept: string[] }).kept)).toEqual([before, after])
     await page.keyboard.press('Escape')

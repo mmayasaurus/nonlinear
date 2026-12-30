@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::clock::span;
 use crate::edit_events::name_of as name_of_field;
-use crate::edit_rules::field_of;
+use crate::edit_rules::{Kind, changed_by, field_of};
 use crate::emptying::removed_words;
 use crate::error::given_back;
 use crate::history_fields::{comment_is_outside, field_words};
@@ -271,9 +271,31 @@ fn history_select(table: &str, event: &str) -> String {
 // An edit can also put words into an empty field or clear it. A new comment or a filing
 // has no earlier version.
 fn has_texts(line: &HistoryLine) -> bool {
-    (line.before.is_some() && line.after.is_some())
-        || ((line.before.is_some() || line.after.is_some())
-            && (field_of(&line.what).is_some() || (line.imported && line.what == "description")))
+    line.before != line.after
+        && ((line.before.is_some() && line.after.is_some())
+            || field_of(&line.what).is_some()
+            || (line.imported && line.what == "description"))
+}
+
+// A comparison can stay open after its line has left the page. Only that one read
+// needs the name of what was changed.
+fn about_change(conn: &Connection, what: &str, side: &Value) -> Result<Option<String>, CoreError> {
+    let Some((kind, _)) = changed_by(what) else {
+        return Ok(None);
+    };
+    let (key, table) = kind.in_events();
+    let Some(id) = side[key].as_i64() else {
+        return Ok(None);
+    };
+    match kind {
+        Kind::Fact => Ok(Some(format!("Fact number {id}"))),
+        Kind::Crew => name_of(conn, id).map(Some),
+        Kind::Label => label_names(conn, &json!([id])),
+        Kind::Project | Kind::Team | Kind::Status => {
+            one(conn, &format!("SELECT name FROM {table} WHERE id = ?1"), id)
+        }
+        Kind::Issue | Kind::Comment => Ok(None),
+    }
 }
 
 fn lines(
@@ -287,13 +309,15 @@ fn lines(
     let mut lines = Vec::new();
     let mut push = |mut line: HistoryLine| {
         if !whole {
+            // A change can start beyond the end of two identical previews.
+            let compare = has_texts(&line);
             let mut cut = false;
             for text in [&mut line.before, &mut line.after].into_iter().flatten() {
                 let start = given_back(text);
                 cut |= start != *text;
                 *text = start;
             }
-            line.more_text = cut && has_texts(&line);
+            line.more_text = cut && compare;
         }
         lines.push(line);
     };
@@ -312,6 +336,15 @@ fn lines(
     while let Some(row) = rows.next()? {
         let what: String = row.get(3)?;
         let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(8)?);
+        let issue = row.get(9)?;
+        let mut about = match issue {
+            Some(id) if whole => one(
+                conn,
+                "SELECT title FROM issues WHERE id = ?1 AND trashed_at IS NULL",
+                id,
+            )?,
+            _ => None,
+        };
         if event < 0 {
             let actor: String = row.get(2)?;
             let by_person = actor.starts_with("person:");
@@ -323,6 +356,7 @@ fn lines(
                 by: author(actor)?,
                 by_person,
                 issue: row.get(7)?,
+                about,
                 what,
                 before: row.get(4)?,
                 after: row.get(5)?,
@@ -348,7 +382,9 @@ fn lines(
         let side = |stored: String| serde_json::from_str(&stored).unwrap_or(Value::Null);
         let (before, after) = (side(row.get(4)?), side(row.get(5)?));
         let issue_is_outside: bool = row.get(6)?;
-        let issue = row.get(9)?;
+        if whole && issue.is_none() {
+            about = about_change(conn, &what, &before)?;
+        }
         let of_the_trash = trashed_words(conn, event, &what, &before, issue, issue_is_outside)?;
         let undone_by = verdict
             .as_ref()
@@ -382,6 +418,7 @@ fn lines(
             by: author(actor)?,
             by_person,
             issue: row.get(7)?,
+            about,
             outside: was_outside || is_outside || named,
             what,
             before,

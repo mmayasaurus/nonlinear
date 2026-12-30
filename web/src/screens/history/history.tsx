@@ -144,6 +144,7 @@ export function useHistoryUndo({ lines, data = 0, issueOf, togetherOf, onUndo, o
       isOpen={asking.isOpen}
       line={asking.line}
       goes={asking.goes}
+      returnTo={() => pastLine(asking.line.event) ?? document.querySelector<HTMLButtonElement>(`[data-history-texts="${String(asking.line.event)}"]`)}
       issues={issues}
       isWhole={asking.isWhole}
       isOfOne={togetherOf === undefined && issueOf === undefined}
@@ -453,7 +454,7 @@ function Past({ line, goes, isFurther, hasUndo, here, issue, namesIssue, ownerNa
             </span>
           )}
           {outside && <FromOutside />}
-          {show && <ShowTexts event={line.event} show={show} />}
+          {show && <ShowTexts event={line.event} words={line.issue ? `${line.issue}, ${words}` : words} show={show} />}
         </div>
       )}
       <span className="past-when">

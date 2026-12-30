@@ -18,7 +18,7 @@ interface Rows { window: { rows: { these: string[] } } }
 let lines: HistoryLine[] = []
 let here = new Set<string>()
 let asked: string[][] = []
-const nothing = { answer: undefined, problem: undefined, isGone: false }
+const nothing = { answer: undefined, problem: undefined, isGone: false, data: 0 }
 const store = {
   subscribe: () => () => undefined,
   unsaved: () => [],
@@ -78,7 +78,7 @@ test('only a change with more text to read offers both texts', async () => {
   const line = shown?.lines[0]
   if (!shown?.texts || !line) throw new Error('The history has no lines.')
   const page = renderToStaticMarkup(<History {...shown} />)
-  expect(page.match(/Show both texts/g)).toHaveLength(1)
+  expect(page.match(/>Show both texts</g)).toHaveLength(1)
 
   // A few megabytes, with a change inside one sentence. Only the first part goes on the page.
   const rest = ' A sentence.'.repeat(250_000) + ' Last of all.'

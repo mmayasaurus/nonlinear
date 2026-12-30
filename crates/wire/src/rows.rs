@@ -488,4 +488,7 @@ pub struct HistoryLine {
     pub why_not: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more_text: bool,
+    // Only HistoryTexts needs the title or name beside the two versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
