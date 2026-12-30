@@ -1387,7 +1387,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
     },
   }
   // Those of other screens come with them, and are tried there.
-  const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Pick a card up, and put it down', 'Move the card you picked up', 'Status', 'Priority', 'Label', 'Owner']
+  const others = [...leads, 'Up and down', 'Open it', 'Select it', 'Select all', 'Look at it, without opening it', 'Move a card', 'Search in this view', 'Status', 'Priority', 'Label', 'Owner']
   expect(named.filter((name) => !others.includes(name)).sort()).toEqual(Object.keys(does).sort())
   for (const it of Object.values(does)) await it()
 })
