@@ -566,7 +566,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 20] = [
+    const MAY: [(&str, &str); 22] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
