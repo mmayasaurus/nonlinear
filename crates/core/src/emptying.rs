@@ -698,6 +698,13 @@ impl Going {
                      OR trashed_with IN (SELECT value FROM json_each(:projects))",
             ),
             (
+                TrashKind::Page,
+                "WITH RECURSIVE gone(id) AS (SELECT value FROM json_each(:pages)
+                    UNION SELECT id FROM pages WHERE project_id IN (SELECT value FROM json_each(:projects))
+                    UNION SELECT pages.id FROM pages JOIN gone ON pages.parent_id=gone.id)
+                 SELECT id FROM gone",
+            ),
+            (
                 TrashKind::Fact,
                 "SELECT id FROM brain WHERE team_id IN (SELECT value FROM json_each(:teams))
                      OR project_id IN (SELECT value FROM json_each(:projects))",
@@ -724,6 +731,7 @@ impl Going {
             for (name, of) in [
                 (":teams", TrashKind::Team),
                 (":projects", TrashKind::Project),
+                (":pages", TrashKind::Page),
                 (":issues", TrashKind::Issue),
             ] {
                 if let Some(at) = statement.parameter_index(name)? {
@@ -891,6 +899,12 @@ fn empty(
     // Chats are found in a table of their own, and its index keeps words in the same way.
     if going.of(TrashKind::Chat).next().is_some() {
         chat_search::take_out(tx.conn, &going.list(TrashKind::Chat))?;
+    }
+    if going.of(TrashKind::Page).next().is_some() {
+        tx.conn.execute(
+            "DELETE FROM page_texts WHERE sha NOT IN (SELECT sha FROM page_versions)",
+            [],
+        )?;
     }
     blank_the_history(tx, &going)?;
     blank_the_replies(tx.conn)?;
@@ -1094,6 +1108,15 @@ const BLANK: &[(TrashKind, &str)] = &[
         "UPDATE statuses SET name = ' ' || id
          WHERE team_id IN (SELECT value FROM json_each(:these))",
     ),
+    (
+        TrashKind::Page,
+        "UPDATE pages SET name='',checked_how=NULL,wrong_words=NULL,emptied_at=:now,trashed_at=coalesce(trashed_at,:now)
+         WHERE id IN (SELECT value FROM json_each(:these))",
+    ),
+    (TrashKind::Page,"DELETE FROM page_links WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_beside WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_reads WHERE page_id IN (SELECT value FROM json_each(:these))"),
+    (TrashKind::Page,"DELETE FROM page_versions WHERE page_id IN (SELECT value FROM json_each(:these))"),
     (
         // Where its model was stays: that is no word of it. The name of the model can be one.
         TrashKind::Chat,
@@ -2084,6 +2107,7 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         TrashKind::Label,
         TrashKind::Fact,
         TrashKind::Team,
+        TrashKind::Page,
         // Those of a chat have its number and no word. They go like the others, so that
         // every line about something that is gone says the same.
         TrashKind::Chat,

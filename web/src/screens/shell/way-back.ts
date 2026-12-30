@@ -47,6 +47,11 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   undo: 'goes back',
 
   comment: isNew('Put it in the trash instead.'),
+  new_page: isNew('Put it in the trash instead.'),
+  write_page: 'passed over',
+  change_page: 'passed over',
+  check_page: 'passed over',
+  page_wrong: 'passed over',
   learn: isNew('Put it in the trash instead.'),
   add_team: isNew('Put it in the trash instead.'),
   add_team_like: 'goes back',

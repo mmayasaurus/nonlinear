@@ -53,6 +53,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let agent = read.cli.agent.as_deref();
     let practice = read.cli.practice;
     ending.practice = practice;
+    ending.markdown = matches!(command, Command::Page { what: None, .. });
     if practice
         && matches!(
             command,
@@ -137,6 +138,11 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::List { .. }
         | Command::Areas { .. }
+        | Command::Pages { .. }
+        | Command::Page {
+            what: None | Some(crate::args::PageCommand::Versions { .. }),
+            ..
+        }
         | Command::Projects
         | Command::Mine
         | Command::View { .. }
@@ -148,7 +154,8 @@ pub(crate) fn changes(command: &Command) -> bool {
             what: Some(Asks::List),
             ..
         } => false,
-        Command::SignOn { .. }
+        Command::Page { .. }
+        | Command::SignOn { .. }
         | Command::SignOff
         | Command::Run { .. }
         | Command::Claim { .. }
@@ -453,7 +460,7 @@ impl Ready {
     }
 
     /// Asks for something that changes nothing, and shows what came.
-    fn look<T: DeserializeOwned>(
+    pub(crate) fn look<T: DeserializeOwned>(
         &mut self,
         command: &Command,
         op: Op,
@@ -642,6 +649,7 @@ impl Ready {
                     )
                 })
             }
+            Command::Pages { .. } | Command::Page { .. } => self.pages(command),
             Command::Projects => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {
                     if projects.is_empty() {

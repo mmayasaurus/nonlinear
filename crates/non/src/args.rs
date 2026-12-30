@@ -123,6 +123,37 @@ pub(crate) enum Command {
     /// Your teams' projects, numbers and open issue counts
     #[command(after_help = "Example:\n  non projects")]
     Projects,
+    /// Find pages by title or text
+    #[command(after_help = "Example:\n  non pages deadline")]
+    Pages {
+        /// Words to look for
+        words: Vec<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Read a page by title or number, or change it
+    #[command(
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true,
+        after_help = "Example:\n  non page 12"
+    )]
+    Page {
+        #[command(subcommand)]
+        what: Option<PageCommand>,
+        /// Page title or number
+        #[arg(required = true)]
+        page: Option<String>,
+        /// Read under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Version number, if not the latest
+        #[arg(long)]
+        version: Option<u32>,
+        /// Print just the Markdown
+        #[arg(long)]
+        raw: bool,
+    },
     /// What you have claimed or own, in any team
     #[command(after_help = "Example:\n  non mine")]
     Mine,
@@ -576,6 +607,71 @@ pub(crate) enum Hooks {
         /// Which program it is for
         #[arg(long, value_enum, value_name = "PROGRAM")]
         program: Program,
+    },
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct PageText {
+    /// Page title or number
+    pub page: String,
+    /// Read Markdown from this file instead of standard input
+    #[arg(long, conflicts_with = "text")]
+    pub file: Option<PathBuf>,
+    /// The Markdown to save
+    #[arg(long)]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum PageCommand {
+    /// Write a page you have read on this shift
+    Write {
+        #[command(flatten)]
+        words: PageText,
+        /// Replace text under this heading
+        #[arg(long)]
+        section: Option<String>,
+        /// Allow removing the owner's words or much of the page
+        #[arg(long)]
+        take_out: bool,
+        /// Save conflicts for the owner to review
+        #[arg(long)]
+        beside: bool,
+    },
+    /// Append Markdown to a page you have read
+    Add {
+        #[command(flatten)]
+        words: PageText,
+        /// Add the text at the end of this section
+        #[arg(long)]
+        under: Option<String>,
+    },
+    /// Create a page
+    New {
+        #[command(flatten)]
+        words: PageText,
+        /// Parent page title or number
+        #[arg(long = "in")]
+        parent: Option<String>,
+        /// Project number from non projects
+        #[arg(long, value_parser = project)]
+        project: Option<i64>,
+    },
+    /// Record how you checked the page
+    Check {
+        /// Page title or number
+        page: String,
+        /// Date to check again, as YYYY-MM-DD
+        #[arg(long)]
+        until: Option<String>,
+        /// How you checked the page
+        #[arg(long)]
+        how: String,
+    },
+    /// List earlier versions of the page
+    Versions {
+        /// Page title or number
+        page: String,
     },
 }
 

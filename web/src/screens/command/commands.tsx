@@ -323,9 +323,10 @@ export function arrange(
   typed: string,
   more: readonly Command[] = [],
   guide: readonly Command[] = [],
+  pages: readonly Command[] = [],
 ): Section[] {
   const words = plain(typed.trim())
-  const shown = words === '' ? groups : groups.filter(({ onlyEmpty }) => !onlyEmpty)
+  const shown: readonly CommandGroup[] = words === '' ? groups : [...groups.filter(({ onlyEmpty }) => !onlyEmpty), { title: 'Pages', commands: pages }]
   const replaced =
     words === ''
       ? new Set(shown.flatMap(({ commands }) => commands.flatMap(({ replaces }) => (replaces === undefined ? [] : [replaces]))))

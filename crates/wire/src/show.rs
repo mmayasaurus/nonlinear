@@ -125,7 +125,7 @@ impl Show {
     }
 
     /// Whoever did something, inside a sentence.
-    fn who(&self, name: &str) -> String {
+    pub fn who(&self, name: &str) -> String {
         if self.is_me(name) {
             "you".into()
         } else if name == "owner" {
@@ -713,6 +713,7 @@ impl Show {
             },
         );
         let label = match hit.kind.as_str() {
+            "page" => format!("Page {id}, last edited by {by}"),
             "issue" => format!("{id}, filed by {by}"),
             "comment" => format!("A comment on {id}, by {by}. The issue is called"),
             "file" => {

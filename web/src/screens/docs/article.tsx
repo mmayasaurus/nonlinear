@@ -57,6 +57,7 @@ export interface ArticleProps extends Omit<OpenPage, 'page'>, PageChanges {
   drop?: (name: string) => void
   /** Shows the list again, where there is no room for it beside the page. */
   onList?: () => void
+  onInside?: () => void
   /** Where a page of this name is, for `[[How claims work]]`. */
   pages?: PageHref | undefined
   crew: readonly string[]
@@ -76,7 +77,7 @@ const none = {}
 /** One page: its name, whose it is, how far it can be trusted, and then only the text. Give it the
     `key` of its page: nothing is carried over to another one. */
 export function Article(props: ArticleProps) {
-  const { page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
+  const { onLeaveOut, page, name, text, isSaving, about, writing, isNew, onSeen, isAboutOpen, onAbout, onVersions, drop, onList, pages, crew, ownerName, faceOf, returnTo, note, off, textOff = off } = props
   const { id, owner, checked, here, beside, left_out: leftOut, needs_work: needsWork } = page
   const what = note ? 'note' : 'page'
   // Only what is still there: the owner can have written in one of the places since.
@@ -87,7 +88,7 @@ export function Article(props: ArticleProps) {
   const state = useClock((now) => JSON.stringify(stateOf(checked, dayAt(now))))
   const { says, icon, color } = note?.state ?? (page.private ? onlyMe : (JSON.parse(state) as State))
   /** As text, and behind how many letters somebody goes on writing. */
-  const [asText, setAsText] = useState<number | null>(null)
+  const [asText, setAsText] = useState<number | null>(() => text.enter && (isNew || page.text === '' || page.text.length > 250_000) ? 0 : null)
   const isAsText = asText !== null
   /** Somebody said that the marks are in the way. That holds for what comes later, too. */
   const [isHidden, setHidden] = useState(false)
@@ -109,6 +110,7 @@ export function Article(props: ArticleProps) {
     if (document.activeElement?.matches('.docs-open')) nameWords.current?.focus()
   }, [])
   const due = typeof checked === 'object' && 'due' in checked && !note ? checked.due : null
+  const needsReview = due !== null || (!note && typeof checked === 'object' && 'wrong' in checked)
   // The marks say where in this very text something was changed, and so do the questions. In words
   // of the owner's that the server doesn't have yet, nobody could say that.
   const canMark = !isAsText && text.value === page.text
@@ -189,6 +191,11 @@ export function Article(props: ArticleProps) {
                     About this {what}
                   </Button>
                 </span>
+                {text.enter && (
+                  <Button look="quiet" size="snug" onPress={() => { setAsText(isAsText ? null : 0) }}>
+                    {isAsText ? 'Preview page' : 'Edit page'}
+                  </Button>
+                )}
                 <More
                   {...props}
                   off={textOff}
@@ -225,7 +232,7 @@ export function Article(props: ArticleProps) {
               {beside.map((one) => <span key={`beside ${String(one.id)}`}><Words>{` You and ${one.author} changed the same piece.`}</Words></span>)}
             </p>
             {page.private && <OnlyMe onShow={() => props.onShowToAgents(id)} returnTo={toName} off={off} />}
-            {due !== null && !isLater && (
+            {needsReview && !isLater && (
               <Check
                 page={id}
                 due={due}
@@ -245,15 +252,15 @@ export function Article(props: ArticleProps) {
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
-              gone={(where) => (due === null && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
+              gone={(where) => (where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before somebody else checked it` : null)}
             />
-            {leftOut && (
+            {leftOut && onLeaveOut && (
               <LeftOutStrip
                 key={leftOut.version}
                 leftOut={leftOut}
                 face={faceOf(leftOut.by)}
                 onPutBack={() => props.onPutPiecesBack(id, leftOut.version)}
-                onLeave={() => props.onLeaveOut(id, leftOut.version)}
+                onLeave={() => onLeaveOut(id, leftOut.version)}
                 returnTo={toName}
                 off={textOff}
               />
@@ -292,11 +299,12 @@ export function Article(props: ArticleProps) {
                     text.onChange(isBehind ? `${value}\n${now.slice(value.length)}` : now)
                   }}
                   onCome={() => {
+                    text.enter?.()
                     setIn('text')
                   }}
                   onLeave={() => {
                     setIn(null)
-                    if (textOff === undefined) text.saveTyped()
+                    if (text.enter || textOff === undefined) text.saveTyped()
                   }}
                   startsAt={asText}
                   off={textOff}
@@ -379,7 +387,7 @@ function SaveIt({ writing: { state }, what, isSaving, onSave, returnTo, off }: O
   )
 }
 
-interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'returnTo' | 'note' | 'off'> {
+interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | 'onMakePrivate' | 'onExport' | 'onInside' | 'returnTo' | 'note' | 'off'> {
   isAsText: boolean
   /** "Show as text" was pressed, and the menu closes. */
   onBegin: () => void
@@ -389,7 +397,7 @@ interface MoreProps extends Pick<ArticleProps, 'page' | 'inside' | 'onTrash' | '
   onLetters: (letters: string) => void
 }
 
-function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
+function More({ page, inside, onInside, onMakePrivate, onExport, onTrash, returnTo, note, off, isAsText, onBegin, onAsText, onLetters }: MoreProps) {
   const [isAsking, setAsking] = useState(false)
   const around = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -403,6 +411,7 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
   )
   const { send, stateOf: how } = useSending()
   const { isSending, problem } = how('trash')
+  const accessProblem = how('private').problem
   const what = note ? 'note' : 'page'
   const trash = note ? 'the Mac’s trash' : 'the trash'
   const it = inside === 0 ? 'it' : 'them'
@@ -422,6 +431,11 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
         >
           {isAsText ? `Show as a ${what}` : 'Show as text'}
         </MenuItem>
+        {onInside && <MenuItem icon="plus" off={off} onAction={onInside}>Add a subpage</MenuItem>}
+        {onMakePrivate && !page.private && (
+          <MenuItem off={off} onAction={() => { send('private', () => onMakePrivate(page.id)) }}>Make this page private</MenuItem>
+        )}
+        {onExport && <MenuItem onAction={() => { onExport(page.id) }}>Export as Markdown…</MenuItem>}
         <MenuRule />
         <MenuItem
           icon="trash"
@@ -433,6 +447,7 @@ function More({ page, inside, onTrash, returnTo, note, off, isAsText, onBegin, o
           {`Put it in ${trash}…`}
         </MenuItem>
       </Menu>
+      {accessProblem !== undefined && <Refused what="This page is still shared.">{accessProblem}</Refused>}
       <Ask
         title={`Put this ${what} in ${trash}?`}
         about={page.name}

@@ -82,12 +82,12 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^(?:Something|Somebody|A) new\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_label_to_team', 'add_link', 'add_project', 'add_status', 'add_team', 'attach', 'chat mac_add', 'chat new', 'comment', 'learn', 'resolve',
+    'add_account', 'add_crew', 'add_label_to_team', 'add_link', 'add_project', 'add_status', 'add_team', 'attach', 'chat mac_add', 'chat new', 'comment', 'learn', 'new_page', 'resolve',
   ])
 })
 
 test('“Put it in the trash instead” is said only where this window can do that', () => {
-  const kinds = { comment: 'comment', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
+  const kinds = { new_page: 'page', comment: 'comment', learn: 'fact', attach: 'file', add_team: 'team', add_project: 'project', add_label_to_team: 'label', add_crew: 'crew', 'chat new': 'chat' } as const
   const screens = join(import.meta.dirname, '..')
   const sources = readdirSync(screens, { recursive: true, encoding: 'utf8' }).filter((path) => /\.tsx?$/.test(path) && !/\.test\.|made-up/.test(path)).map((path) => readFileSync(join(screens, path), 'utf8'))
   const can = (kind: string) => sources.some((source) => new RegExp(String.raw`(?:\btrash: \[|\bwhat=\{)\{ kind: '${kind}'`).test(source))

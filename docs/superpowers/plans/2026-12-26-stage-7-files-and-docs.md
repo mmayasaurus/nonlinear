@@ -311,6 +311,8 @@ a_text_of_1_mb_is_joined_in_no_time()                // 250 ms, 1 s if one side 
 
 ### Task 4: Core: writing a page, with nothing lost
 
+**Live implementation (2026-12-30).** See `crates/core/src/pages/{tree,write}.rs`, `0003_pages.sql` and `crates/wire/src/pages.rs`. The current version points to immutable Markdown in `page_texts`. Each distinct save makes a version. Grouping a run of typing into one version is still planned. `OwnerOp::ChangePage` carries `PageAction`. The join and spelling fixes below have landed. The seeded checkbox failure was in the test’s handling of repeated titles at different heading levels.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 22 adds the choice "Can suggest" to the part "Your agents" of "Share…".*
 
 **Files:** Create: `crates/core/src/pages/{write,versions}.rs`, `crates/wire/src/pages.rs`, `NNNN_pages.sql`. Modify: `crates/wire/src/{call,edit}.rs`, `lib.rs`, `changes.rs`, `history.rs`, `undo_rules.rs`, `replies.rs` (`request_changed_nothing` knows only the crew today), `crates/server/src/call.rs`, `crates/core/src/pages/pieces_tests.rs` (the 60 notes of `web/tests/notes/` go through `pieces`, too: no Rust test reads them yet). Test: `crates/core/tests/page_writing.rs`, `crates/server/tests/page_calls.rs`
@@ -324,7 +326,7 @@ page_typing(page_id PRIMARY KEY, writer, sha, at)                       -- not a
 page_reads(session_id, device_id, page_id, sha, at)      page_beside(id, page_id, version, was, text, author, at, settled)
 ```
 ```rust
-pub struct WritePage { pub page: i64, pub from: Option<String>, pub start: Option<String>, pub text: String, pub section: Option<String>, pub take_out: bool, pub beside: bool, pub cuts: bool }   // `from`: a hash. `start`: the text itself, only from the owner's window
+pub struct WritePage { pub page: i64, pub from: Option<String>, pub start: Option<String>, pub text: String, pub section: Option<String>, pub append: bool, pub take_out: bool, pub beside: bool, pub cuts: bool }   // `from`: a hash. `start`: the text itself, only from the owner's window
 pub enum Wrote { Done { at: i64, version: Option<u32>, sha: String, text: Option<String>, beside: Vec<i64>, cuts: Option<[Vec<u32>; 2]> },    // `text` only if it isn't what was sent
   Moved { version: u32, places: Vec<Place> }, LeavesOut { pieces: Vec<String>, of_the_owner: u32, share: u8 },
   WhichStart }                                                          // `from` names a text that isn't kept any more: nothing is written, and the owner's phone sends `start`. An agent is told to read the page
@@ -335,7 +337,7 @@ Op::WritePage(WritePage)                                                // for t
 // sent and of the answer begin, as CodeMirror counts letters (UTF-16, a line's end as one, `\r\n` too).
 // `Done.text` is also given back if only the line ends differ. `Place.piece` is None if the first one took the piece out: a place then
 // also says which piece stood before it, so that the window knows where to show it.
-OwnerOp::{SettleBeside { id: i64, how: Take | Both | Leave }, PutBackPage { page: i64, version: u32 }, TakeBackPieces { page: i64, version: u32 }}
+OwnerOp::ChangePage { page: i64, change: PageAction } // Settle, PutBack, TakeBack, Rename, Owner, Move or Access
 ```
 **From the trial (2026-12-29):**
 - **`start` is the text itself, and only the owner's window gives it.** If something of others waits at the cursor, the window shows a text that nobody else has, and its next write has to start from that one. The window always sends `start` and no `from`, so its start is never unknown. The owner's phone is a window of the owner's, too, but names the hash first and sends the text when it is asked for it (`WhichStart`, Task 21). Everybody else is refused if they send one: "Only the owner's window can say what it started from. Read the page, then write." An agent could otherwise write into a page that it never read, or hide that it leaves something out. Both `start` and `from` in one write are refused, too. With neither, an agent's write starts from what its session read last. In 9f the window of another person sends it too, for a page that they may write (its Task 7b): the rule is about agents and programs, not about people.
@@ -343,7 +345,7 @@ OwnerOp::{SettleBeside { id: i64, how: Take | Both | Leave }, PutBackPage { page
 - **Text that is saved while somebody types is a change like any other,** through `Store::write`, with a small event of its own: `page.typing`, the page and no text. So a repeated request is known, and a second window hears of it (`Part::Pages`). The history leaves it out as it does `draft.set`: in `history.rs`, in `undo_rules.rs`, and in the index `history_by`, which a numbered file makes anew.
 - **Whether a write was done is never a guess.** The core looks for the request before it can refuse anything (`earlier_reply`). If the answer isn't kept any more, after a week or because the trash was emptied, it says `done: true`. (For the trash that is a fault of today, `GONE` in `store.rs`, and is being mended by itself. This task keeps a test.) And a refusal of `write_page` says `nothing_done` to the owner's window and phone, as it does to agents today (`crates/server/src/call.rs`): no earlier try of this request changed anything.
 - **An agent's text goes through `keep_spelling(old, new)` before the join.** `old` is the text that the agent started from, not the page as it is now, and `new` is what it sent. Else a table that it only lined up anew counts as changed, and the owner is asked without need.
-- **Has to be mended first,** by others, on two branches. This task begins when both are in main, and keeps a test for each through `write_page`:
+- **Already merged.** These two changes are covered by the join and spelling tests.
   - `table-cells`: `keep_spelling` takes a change back if only a cell beyond the last column of the table's head was changed, added or taken out.
   - `join-ticks`: the join can lose a tick without a question if others change the same box, add a point above and take one out below. And a heading or a box that both sides changed can be there twice. The smallest example is in the note. "The rules by chance" (Task 8) would find both.
 - [ ] **Step 1: Write the failing tests:**
@@ -372,10 +374,12 @@ events_name_versions_and_never_texts()   a_text_nobody_names_goes_after_a_day() 
 
 ### Task 5: Core: the tree, who looks after it, links, search, trash
 
+**Live implementation (2026-12-30).** The tree, access checks, dates, page links and search by title and text are in `tree.rs` and `write.rs`. The most restrictive access on the path applies. The shared access table, indexed search, briefs, issue links and reminders remain planned.
+
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 19 marks a page whose code changed, its Task 22 lists pages by their fields, and its Task 23 gives pages the labels of issues.*
 
 **Files:** Create: `crates/core/src/pages/{tree,checked,links}.rs`. Modify: `edit.rs`, `search.rs`, `trash.rs`, `brief_parts.rs`, `brief_warnings.rs`, `inbox.rs`. Test: `crates/core/tests/pages.rs`
-**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, AgentsMay}`; the table `agents_may(kind, thing, may CHECK(may IN ('none','read','suggest','write')), PRIMARY KEY(kind, thing), CHECK(kind <> 'chat' OR may IN ('none','read')))`, one for every kind of thing, where a row is there only if something was chosen, and `agents_may::may(thing) -> AgentsMay`, the one place that decides: what stands at the thing, else at its folder, else at its project, else what is first for its kind. A chat takes nothing from its project: where nothing was chosen for it, no agent finds it ('suggest' can be chosen from 9i's Task 22 on); `Op::{Pages { project, words }, Page { page, version }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String }, Wrong { words: String, by: String, at: String } }`; `Op::PageWrong { page, words }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
+**Interfaces — Produces:** `What::Page(i64)` with `Field::{Name, Icon, Project, Parent, Position, PageOwner, AgentsMay}`; the table `agents_may(kind, thing, may CHECK(may IN ('none','read','suggest','write')), PRIMARY KEY(kind, thing), CHECK(kind <> 'chat' OR may IN ('none','read')))`, one for every kind of thing, where a row is there only if something was chosen, and `agents_may::may(thing) -> AgentsMay`, the one place that decides: what stands at the thing, else at its folder, else at its project, else what is first for its kind. A chat takes nothing from its project: where nothing was chosen for it, no agent finds it ('suggest' can be chosen from 9i's Task 22 on); `Op::{Pages { project, words }, Page { page, version, section }, NewPage(NewPage), CheckPage { page, until, how }}`; `PageLine { id, name, icon, parent, owner, checked: Checked, writer, at, inside: u32 }`; `enum Checked { No, Until(String), Due(String), ChangedSince { by: String }, Wrong { words: String, by: String, at: String } }`; `Op::PageWrong { page, words }`; `page_links(page_id, to_page, to_issue, name)`, made anew at each version; `TrashKind::Page`; `InboxKind::PageDue`; `Part::Pages`, one more name in the list of what the live stream tells (`crates/wire/src/rows.rs`); the part `pages` of a briefing.
 **"Only keep my words" (added on 2026-12-29).** `PageWrong` asks "What is wrong with it?" and can keep the answer without an issue. The page then says "Needs a fresh look", as `Due` does, and the words stand beside it with who wrote them and when: `Checked::Wrong`. The table `pages` gets `wrong_words`, `wrong_by` and `wrong_at` for it, in a numbered file of its own if Task 4's is merged by then. Whoever may check a page may write them. The next check takes them off the page, and the history keeps them. "Make an issue of it…" puts the same words into a new issue, linked with the page, and the page says "Needs a fresh look" until it is checked.
 **The search index has names and texts apart,** so that a new name doesn't index the text again. Measured in 1b with 1,000 issues of 20 KB each, changed in one request: another status took 0.3 seconds, another title 1.5, and 0.45 of that is left if the index has them apart. A search for one word of the name and one of the text still finds the page.
 
@@ -401,6 +405,8 @@ words_about_a_wrong_page_stand_beside_it()      // with who and when; also on a 
 - [ ] **Step 2: Implement, run, commit.** Linear's documents that 1c keeps in `import_raw` become pages here, by the same `translate` function, with their author and date, if 1c is in by then. Expected: 18 passed. `git commit -m "core: put pages in a tree, with owners, checks and links"`
 
 ### Task 6: `non` and MCP: agents read and write pages
+
+**Live implementation (2026-12-30).** The command names below are in `crates/non/src/args.rs` and `pages.rs`. MCP derives `pages`, `page` and `write_page` from them in `tools.rs`. Only the command line accepts a file. Sign on and read the page before writing it. Redirect `non page NUMBER --raw` to save the exact Markdown.
 **Files:** Create: `crates/non/src/pages.rs`. Modify: `args.rs`, `mcp.rs`, `help.txt`. Test: `crates/non/tests/pages.rs`
 
 Commands: `non pages [words] [--project X]`; `non page "How claims work" [--section "…"] [--version 12]`; `non page write "…" [--section "…"] [--take-out] [--beside]`, `non page add "…" [--under "…"]`, `non page new "…" [--in "…"] [--project X]`, each with the text on standard input or by `--file`; `non page check "…" --until 2027-03-01 --how "…"`; `non page versions "…"`. As MCP tools `pages`, `page`, `write_page`.
@@ -413,6 +419,8 @@ The owner is writing in it right now, under "When it ends".
 - [ ] **Step 2: Implement, run, commit.** `git commit -m "non: let agents read and write pages"`
 
 ### Task 7: Web: the page editor
+
+**Live implementation (2026-12-30).** The live screen uses the existing `PlainText` field and `PageText` preview. The trial’s 60 notes are absent from this checkout. The Milkdown editor and its round-trip checks below still need to be built.
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds asking about marked text, and its Task 23 a width for pictures.*
 
@@ -460,6 +468,8 @@ The slash menu: text, three headings, list, numbered list, boxes, quote, callout
 - [ ] **Step 2: Implement** as drawn, with 1b's `Menu`, `Button` and `Dialog`. `markdown.ts` holds all our rules for Milkdown: wikilinks, callouts, marks, comments, highlights. **Step 3:** By hand, in the app: VoiceOver reads a page with each block; dictation; Japanese. **Step 4: Commit.** `git commit -m "web: add the page editor"`
 
 ### Task 8: Web: two at once
+
+**Live implementation (2026-12-30).** `web/src/store/pages.ts` uses the store’s draft and request queue. Each open editor has its own text draft. The focused text waits as a whole until the field loses focus. The conflict panel uses saved alternatives. Per-piece updates, replay on reopening and the two change strips below are still planned.
 **Files:** Create: `web/src/store/pages.ts`, `web/src/screens/docs/Beside.tsx`. Modify: `web/src/store/{store,calls,carrier,listed,ops}.ts`, `web/src/parts/text/`, `web/src/not-saved.tsx`. Test: `web/src/store/pages.test.ts`, `web/tests/page-together.spec.ts` (against a real server, with `non` as the second writer)
 **Interfaces — Consumes:** `openPage`, `Op::WritePage`, 1b's live stream (`Part::Pages`). **Produces:** `follow(page: number, editor): Following`, which belongs to the window's store.
 
@@ -528,6 +538,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 
 ### Task 9: Web: Docs, the tree, a page's side, versions
 
+**Live implementation (2026-12-30).** `web/src/screens/docs/live.tsx` connects the existing `home.tsx`, `pages.tsx`, `article.tsx`, `about-page.tsx` and `versions.tsx`. Use Docs or Pages in a project. Find a title with ⌘K or search the text with Search. Reordering by drag and keyboard and comparing versions by individual pieces remain planned.
+
 *(The guide, 2026-12-29: "How Nonlinear works" stands first in this tree, as a book that can be read and not changed. It comes from the articles that are built into the app, so no table here has it: [the guide](2026-12-29-the-guide.md), Task 8.)*
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds the outline of a page, and its Task 21 "To tidy up" and the list of what was asked and not found.*
@@ -547,6 +559,8 @@ What was tried and how is in [the note](../../notes/stage-7-trial.md), "The rule
 - [ ] **Step 3: Implement as drawn, run. Commit.** `git commit -m "core, web: one window for who can see a thing, agents first"`
 
 ### Task 10: Export as Markdown, always
+
+**Live implementation (2026-12-30).** `Store::pages_for_export` reads one snapshot. `WindowOp::ExportPages` uses the existing Mac folder picker and `crates/server/src/page_export.rs`. Shared pages export together. Select a private page directly to export it. Files contain the saved Markdown as written. Metadata, attached files and rewriting links remain planned.
 **Files:** Create: `crates/core/src/pages/export.rs`. Modify: `desk.rs` (choosing a folder), `crates/non/src/pages.rs`. Test: `crates/core/tests/export.rs`
 **Interfaces — Produces:** `export(pages: &[PageForExport]) -> Vec<(PathBuf, Vec<u8>)>`, pure; `WindowOp::ExportPages { page: Option<i64> }`: one page with those inside, or all. It always makes a new folder with date and time, and never writes into one that is there.
 - [ ] **Step 1: Write the failing tests:** `Name.md` with a folder `Name/` for the pages inside, pictures in `files/`; names with `/`, `:`, only capitals different, an emoji, 300 letters, or the same twice; properties `owner`, `checked until`, and nothing else added; the text itself byte for byte; `[[…]]` as it is, or as plain links if chosen; pages that agents can't see only if asked; a backup that is put back exports the same bytes; a page whose files are missing says which; it works on a copy that can only be looked at.

@@ -530,6 +530,10 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Another".into(),
         },
         OwnerOp::AddCrew(crew),
+        OwnerOp::ChangePage {
+            page: 1,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
         OwnerOp::RenameCrew {
             id: 1,
             name: "agent-y".into(),
@@ -910,6 +914,51 @@ fn agent_ops() -> Vec<(Op, bool)> {
         ),
         (Op::Projects, true),
         (
+            Op::Pages {
+                project: None,
+                words: String::new(),
+            },
+            true,
+        ),
+        (
+            Op::Page {
+                page: 1,
+                version: None,
+                section: None,
+            },
+            true,
+        ),
+        (Op::PageVersions { page: 1 }, true),
+        (
+            Op::NewPage(nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::WritePage(nonlinear_wire::WritePage {
+                page: 1,
+                ..Default::default()
+            }),
+            false,
+        ),
+        (
+            Op::CheckPage {
+                page: 2,
+                until: None,
+                how: text(),
+            },
+            false,
+        ),
+        (
+            Op::PageWrong {
+                page: 2,
+                words: text(),
+            },
+            false,
+        ),
+        (
             Op::LeftOut {
                 name: "agent-z".into(),
             },
@@ -939,6 +988,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
 
 /// Makes the issue that these calls are about, with a file on it.
 async fn with_a_file(s: &Server) {
+    s.store
+        .new_page(
+            &owner_ctx(),
+            &nonlinear_wire::NewPage {
+                name: "Notes".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
     let id = s.issue("one").await;
     let (sha, _) = s.store.save_blob(&owner_ctx(), &b"a file"[..]).unwrap();
     s.store.attach(&owner_ctx(), &id, "b.txt", &sha).unwrap();
@@ -3416,6 +3474,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PracticeReport
         | WindowOp::PracticeProgress
         | WindowOp::LinearKey
+        | WindowOp::ExportPages { .. }
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }

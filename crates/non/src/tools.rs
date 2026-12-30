@@ -15,7 +15,14 @@ use crate::commands::changes;
 pub(crate) const FOLDER: &str = "folder";
 
 /// The commands that have no tool, and why. An agent that asks for one gets to read it.
-const NONE: [(&str, &str); 6] = [
+const NONE: [(&str, &str); 10] = [
+    ("page new", "Create a page with non page new"),
+    (
+        "page add",
+        "Use write_page with the complete section instead",
+    ),
+    ("page versions", "List versions with non page versions"),
+    ("page check", "Record your check with non page check"),
     (
         "attach",
         "It would open files with the rights of this program, and not with yours",
@@ -31,7 +38,9 @@ const NONE: [(&str, &str); 6] = [
 ];
 
 /// What a command takes and its tool doesn't.
-const NOT_GIVEN: [(&str, &str); 3] = [
+const NOT_GIVEN: [(&str, &str); 5] = [
+    ("page", "raw"),
+    ("page write", "file"),
     // It lets go of everything that another run has, and that may be the one that asks. So it
     // is only typed, where the command knows who types it.
     ("sign-on", "take_over"),
@@ -150,6 +159,9 @@ fn start(agent: Option<&str>) -> Vec<String> {
 }
 
 fn tool_name(command: &str) -> String {
+    if command == "page write" {
+        return "write_page".into();
+    }
     command.replace([' ', '-'], "_")
 }
 
@@ -175,7 +187,15 @@ impl Tool {
         Tool {
             name: tool_name(&name),
             says,
-            inputs: own.map(Input::of).collect(),
+            inputs: own
+                .map(Input::of)
+                .map(|mut input| {
+                    if name.starts_with("page ") && input.name == "text" {
+                        input.needed = true;
+                    }
+                    input
+                })
+                .collect(),
             path: path.to_vec(),
         }
     }
@@ -190,8 +210,32 @@ impl Tool {
         let mut inputs = Map::new();
         for input in self.shown() {
             let mut schema = input.kind.schema();
-            // The issue ID needs no repeated explanation on every tool.
-            if input.name != "id" || input.says != "The issue" {
+            // A tool list goes into every conversation. Leave out explanations that
+            // repeat the field name. Keep the fuller help on the command line.
+            if !matches!(
+                (self.name.as_str(), input.name.as_str()),
+                (
+                    _,
+                    "id" | "area"
+                        | "branch"
+                        | "next"
+                        | "works"
+                        | "question"
+                        | "parent"
+                        | "related"
+                        | "no_related"
+                        | "no_label"
+                        | "no_touches"
+                        | "no_duplicate"
+                        | "duplicate"
+                        | "fact"
+                        | "why"
+                        | "choice"
+                ) | ("pages", "words")
+                    | ("comment" | "resolve", "text")
+                    | ("create", "label" | "desc" | "done_means")
+                    | ("stuck", "clear")
+            ) {
                 schema["description"] = json!(input.says);
             }
             if let Some(usual) = &input.usual {

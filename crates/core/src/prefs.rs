@@ -407,8 +407,7 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
             };
             return issue_draft(conn, without_copy_number(on), "comment");
         }
-        // A page can't be put in the trash yet. The piece that lets it gives it a kind here.
-        "page" => return Ok(Absent),
+        "page" => TrashKind::Page,
         "comment" => TrashKind::Comment,
         "fact" => TrashKind::Fact,
         "label" => TrashKind::Label,
@@ -583,6 +582,11 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.add-team.name",
                 "draft.add-team.name-2",
                 "draft.add-team.prefix",
+            ],
+        ),
+        (
+            Item(Page, 100),
+            &[
                 "draft.page-100.name",
                 "draft.page-100.text",
                 "draft.page-100.how",

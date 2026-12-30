@@ -3,6 +3,7 @@
 /crew/crew
 /crew/folders
 /crew/hooks
+/docs
 /drafts
 /history
 /inbox
@@ -22,10 +23,12 @@
 /project/1
 /project/1/brain
 /project/1/issues
+/project/1/pages
 /project/1/settings
 /project/9007199254740991
 /project/9007199254740991/brain
 /project/9007199254740991/issues
+/project/9007199254740991/pages
 /project/9007199254740991/settings
 /projects/new
 /search

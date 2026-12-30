@@ -30,14 +30,14 @@ Your shift:
   run          Start an agent program on your shift, without any paid keys
   hooks        What makes Claude Code or Codex say that an agent is at work
   mcp          These commands as MCP tools, for the program that starts this
-Find work:
   next         What you could claim now: answers and checks first, then new work
   list         The open issues
   areas        The areas that open issues are in
   projects     The projects of your teams, each with its number
+  pages        Find pages by title or text
+  page         Read, write, add to, create or check a page
   mine         What you have claimed or own
   search       Look through issues, comments, names of files, decisions and facts
-Read an issue:
   brief        Everything needed to start on it, in about a page
   view         Its state, files, questions and newest comments
   comments     All of its comments

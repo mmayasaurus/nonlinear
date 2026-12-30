@@ -7,6 +7,7 @@ import { useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '
 import type { NewProject as NewProjectOf } from '../../wire/NewProject.ts'
 import { ProjectBrain } from '../brain/live.tsx'
 import { useToday } from '../brain/today.ts'
+import { ProjectPages } from '../docs/live.tsx'
 import { ProjectIssues } from '../issues/screen.tsx'
 import { useIsBuilt, useTeamShown } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
@@ -23,6 +24,7 @@ import { ProjectSettings } from './settings.tsx'
 export function Project(props: ScreenProps) {
   const { project, page } = props
   if (!project) return null
+  if (page === 'pages') return <ProjectPlace project={project} page="pages"><ProjectPages project={project.id} /></ProjectPlace>
   if (page !== 'brain') return <ProjectIssues {...props} />
   return <ProjectPlace project={project} page="brain"><ProjectBrain project={project} /></ProjectPlace>
 }

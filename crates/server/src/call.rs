@@ -79,6 +79,14 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Areas { .. } => ("areas", Looks),
         Op::Mine => ("mine", Looks),
         Op::Projects => ("projects", Looks),
+        Op::Pages { .. } => ("pages", Looks),
+        Op::Page { .. } => ("page", Looks),
+        Op::PageVersions { .. } => ("page versions", Looks),
+        Op::WritePage(_) => ("write page", Works),
+        Op::NewPage(_) => ("new page", Works),
+        Op::CheckPage { .. } => ("check page", Works),
+        Op::PageWrong { .. } => ("page wrong", Works),
+        Op::Owner(OwnerOp::ChangePage { .. }) => ("change page", Owner),
         Op::View { .. } => ("view", Looks),
         Op::Links { .. } => ("links", Looks),
         Op::Comments { .. } => ("comments", Looks),
@@ -212,6 +220,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Hooks) => ("hooks", Shows),
         Op::Window(WindowOp::HookChange { .. }) => ("hook change", Shows),
         Op::Window(WindowOp::ChangeHooks { .. }) => ("change hooks", Sets),
+        Op::Window(WindowOp::ExportPages { .. }) => ("export pages", Shows),
         Op::Window(WindowOp::PickFolder { .. }) => ("pick folder", Shows),
         Op::Window(WindowOp::SaveAs { .. }) => ("save as", Shows),
         Op::Window(WindowOp::OpenLink { .. }) => ("open link", Shows),
@@ -479,6 +488,7 @@ fn work_on(
     visitor: Result<Option<Visitor>, Refusal>,
 ) -> Result<Answered, Refusal> {
     let Arrived { needs, op, .. } = call;
+    let writing_page = matches!(&op, Ok(Op::WritePage(_)));
     let answer = || {
         // Again, because it may have waited. So may the agent have been retired since its key
         // was looked at, and then it doesn't get to look at anything either.
@@ -551,6 +561,10 @@ fn work_on(
         // Only an agent's changes wait for one another. If the answer was lost,
         // check both the saved replies and the history before saying nothing changed.
         let nothing_done = match (caller, needs) {
+            (Caller::Window, Needs::Works) if writing_page => app
+                .store
+                .nothing_saved_by(caller.actor(), call.request_id)
+                .unwrap_or(false),
             (Caller::Crew(crew), Needs::Works) => app
                 .store
                 .request_changed_nothing(crew, call.request_id)
@@ -955,6 +969,24 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
+            Op::Pages { project, words } => value(store.pages(ctx, project, &words)),
+            Op::Page {
+                page,
+                version,
+                section,
+            } => value(store.page_section(ctx, page, version, section.as_deref())),
+            Op::PageVersions { page } => value(store.page_versions(ctx, page)),
+            Op::NewPage(new) => value(store.new_page(ctx, &new)),
+            Op::WritePage(w) => {
+                if w.start.is_some() && !matches!(self.caller, Caller::Window) {
+                    return Err(only_the_window());
+                }
+                value(store.write_page(ctx, &w))
+            }
+            Op::CheckPage { page, until, how } => {
+                value(store.check_page(ctx, page, until.as_deref(), &how))
+            }
+            Op::PageWrong { page, words } => value(store.page_wrong(ctx, page, &words)),
             Op::Mine => {
                 let mine = ListFilter {
                     mine: true,
@@ -971,7 +1003,7 @@ impl Asked<'_> {
             Op::Links { id } => value(store.links(&id)),
             Op::Comments { id } => value(store.view_issue(&id).map(|issue| issue.comments)),
             Op::File { id, version } => value(store.attached_file(id, version)),
-            Op::Search { words, limit } => value(store.search(&words, limit)),
+            Op::Search { words, limit } => value(store.search_for(ctx, &words, limit)),
             // In a backup nothing is noted, not even who read a line of the shared brain.
             Op::Brief { id, part }
                 if self.app.is_only_looked_at()
@@ -1134,6 +1166,7 @@ impl Asked<'_> {
                 value(store.add_team_like(ctx, &prefix, &name, &like))
             }
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
+            OwnerOp::ChangePage { page, change } => value(store.change_page(ctx, page, &change)),
             OwnerOp::NotRelated { from, to } => value(store.not_related(ctx, &from, &to)),
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))

@@ -30,7 +30,7 @@ export interface PagesProps extends PageChanges {
   onAbout: (isOpen: boolean) => void
   /** Makes a page at the top of the list with this name, and gives back which one it is. As the
       others that change something, it ends in the sentence of the server if that says no. */
-  onNew: (name: string) => Promise<number>
+  onNew: (name: string, parent?: number) => Promise<number>
   /** Whether all versions of the open page show, in the place of the list and the page. The head of
       the project is quiet then (`isQuiet`): "Put this one back" is what to press. */
   isVersionsOpen: boolean
@@ -108,10 +108,10 @@ export function Pages(props: PagesProps) {
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
-  const make = () => {
+  const make = (parent?: number) => {
     const from = at
     send('new', async () => {
-      const made = await onNew(NEW)
+      const made = await onNew(NEW, parent)
       // Whoever went to another page meanwhile stays there.
       if (now.current.at !== from) return
       setFresh(made)
@@ -149,8 +149,8 @@ export function Pages(props: PagesProps) {
     return <None onMake={make} {...{ isSending, off, refused }} />
   }
   const linked = (to: string) => {
-    const page = pages.find((one) => one.name === to)
-    return page && props.hrefOf(page)
+    const matches = pages.filter((one) => one.name === to)
+    return matches.length === 1 && matches[0] ? props.hrefOf(matches[0]) : undefined
   }
   if (props.isVersionsOpen && id !== null && name !== undefined) {
     return (
@@ -186,7 +186,7 @@ export function Pages(props: PagesProps) {
         />
         <div className="docs-list-foot">
           {refused}
-          <Button icon="plus" off={off} isPending={isSending} onPress={make}>
+          <Button icon="plus" off={off} isPending={isSending} onPress={() => { make() }}>
             New page
           </Button>
         </div>
@@ -204,6 +204,7 @@ export function Pages(props: PagesProps) {
               // The list comes, and the button goes with the page.
               wantsLine.current = id
             }}
+            onInside={() => { make(id) }}
             isNew={fresh === id}
             onSeen={() => {
               if (fresh === id) setFresh(null)
@@ -241,6 +242,7 @@ export function Pages(props: PagesProps) {
 }
 
 interface OpenedProps extends PagesProps {
+  onInside: () => void
   id: number
   linked: (name: string) => string | undefined
   onList: () => void
@@ -298,7 +300,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       {...props}
       {...opened}
       page={page}
-      pages={linked}
+      pages={opened.linked ?? linked}
       drop={drop}
       onVersions={() => {
         onVersions(true)

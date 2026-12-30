@@ -11,6 +11,7 @@ mod folders;
 mod hooks;
 mod inbox;
 mod own_models;
+mod pages;
 mod paid;
 pub mod pasted;
 mod path;
@@ -66,6 +67,7 @@ pub use own_models::{
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
     RunsWhere, UNTIL_QUIT,
 };
+pub use pages::*;
 pub use paid::{NO_PROFILES, PAID, before_the_folder, paid, take_out_paid};
 pub use path::plain;
 pub use practice::*;

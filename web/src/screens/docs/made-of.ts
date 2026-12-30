@@ -1,42 +1,11 @@
+import type { Checked } from '../../wire/Checked.ts'
+import type { PageLine } from '../../wire/PageLine.ts'
 import type { ChangedPlace } from '../../parts/changed.ts'
 import type { Drafting } from '../../parts/drafts.ts'
 import type { Writing } from '../panes/store.ts'
 
-// What the pages called "Docs" are made of. The core has none of this yet: these are the forms
-// that the plan of stage 7 names (Tasks 3 to 5), as `crates/wire` writes such things down. Whoever
-// connects the pages takes the types from `web/src/wire/` here, and changes nothing else.
-
-/** Whether somebody has looked at a page and found it right. A day is like "2027-01-23". */
-export type Checked =
-  | 'no'
-  /** `null`: for good. */
-  | { until: string | null }
-  /** The day until which it counted is over. */
-  | { due: string }
-  /** Somebody else changed it since. */
-  | { changed_since: { by: string } }
-
-/** A page, as a list has it. */
-export interface PageLine {
-  id: number
-  name: string
-  /** The page that it lies in. */
-  parent: number | null
-  /** `null`: it is for all projects. Task 5 doesn't name this one, and the list of all
-      projects together can't do without it. */
-  project: number | null
-  /** Who looks after it: `owner`, the name of an agent, or nobody. */
-  owner: string | null
-  checked: Checked
-  /** Who changed it last, and when. */
-  writer: string
-  at: number
-  /** "Only me": nobody else sees it, and no agent does. For an agent it isn't there at all. */
-  private: boolean
-  /** Agents can only read it. */
-  only_owner_writes: boolean
-}
-
+// The gallery and the live screen share the same view of a page.
+export type { Checked, PageLine }
 /** What somebody has just changed in a page, and nobody has looked at yet. */
 export interface PageChange {
   by: string
@@ -172,12 +141,14 @@ export interface AboutPage {
 
 /** The page that is open, with what somebody is writing in it. */
 export interface OpenPage {
+  /** A title can point to a page that has since been renamed. */
+  linked?: ((name: string) => string | undefined) | undefined
   /** `undefined`: it isn't here yet. `null`: there is no such page any more. */
   page: PageView | null | undefined
   /** As `useField` of the store gives them. What somebody else writes meanwhile never takes the
       place of what is being written here. */
   name: Writing
-  text: Writing
+  text: Writing & { enter?: () => void }
   /** Something of this page is on its way to the server. */
   isSaving: boolean
   /** `undefined` while it is looked for. It is only needed while it is open. */
@@ -197,12 +168,13 @@ export interface OldVersions {
 /** What can be changed about a page, one function for each. Each ends in the sentence of the
     server if that says no. */
 export interface PageChanges {
+  onExport?: (page: number | null) => void
   /** Takes back what somebody changed in this version, and leaves whatever came later. */
   onTakeBack: (page: number, version: number) => Promise<TakenBack>
   /** Puts what this version took out back where it was. */
   onPutPiecesBack: (page: number, version: number) => Promise<void>
   /** Leaves it out, and asks no more. It stays in the versions. */
-  onLeaveOut: (page: number, version: number) => Promise<void>
+  onLeaveOut?: (page: number, version: number) => Promise<void>
   /** What becomes of the other text for a piece that both changed. */
   onSettle: (page: number, beside: number, how: Settle) => Promise<void>
   /** Says that the page is right until this day, or for good. `how`: how they know. */
@@ -213,6 +185,7 @@ export interface PageChanges {
   onIssue: (page: number, words: string) => Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
   onOnlyOwnerWrites: (page: number, isOn: boolean) => Promise<void>
+  onMakePrivate?: (page: number) => Promise<void>
   /** Lets the agents of the project see a page that only the owner saw. */
   onShowToAgents: (page: number) => Promise<void>
   /** Makes a new version that is like this old one. */

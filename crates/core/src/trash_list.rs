@@ -198,6 +198,7 @@ fn title(conn: &Connection, one: &Binned) -> Result<String, CoreError> {
         TrashKind::Fact => "SELECT NULL, text FROM brain WHERE id = ?1",
         TrashKind::Crew => "SELECT NULL, name FROM crew WHERE id = ?1",
         TrashKind::Team => "SELECT NULL, name FROM teams WHERE id = ?1",
+        TrashKind::Page => "SELECT NULL, name FROM pages WHERE id = ?1",
         TrashKind::Chat => "SELECT NULL, name FROM chats WHERE id = ?1",
     };
     let (group, name): (Option<String>, String) =
@@ -218,7 +219,7 @@ pub(crate) fn who_put_it_there(conn: &Connection) -> Result<WentThere, CoreError
     let mut statement = conn.prepare(
         "SELECT kind, issue_id, before, actor, id FROM events
          WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash', 'comment.trash',
-             'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash')
+             'issue.trash', 'label.trash', 'link.trash', 'page.trash', 'project.trash', 'team.trash')
          ORDER BY id",
     )?;
     let mut rows = statement.query([])?;

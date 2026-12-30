@@ -101,7 +101,7 @@ export function About({ page, about, crew, ownerName, faceOf, what, onVersions, 
             <GoodUntil value={until.value} onPick={until.pick} off={off} />
           </Fact>
           <li className="docs-about-switch">
-            <Switch label="Only I write here" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={off} />
+            <Switch label="Only I write here" isSelected={onlyOwner.value} onChange={onlyOwner.pick} off={page.private ? 'This page is private.' : off} />
             <small>Agents can then only read it.</small>
           </li>
           {problem !== undefined && <li><Refused what="Nothing was changed.">{problem}</Refused></li>}

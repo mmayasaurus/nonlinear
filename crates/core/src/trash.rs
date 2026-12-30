@@ -193,6 +193,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
         TrashKind::Team => ["team", "teams", "team"],
+        TrashKind::Page => ["page", "pages", "page"],
         TrashKind::Chat => ["chat", "chats", "chat"],
     }
 }
@@ -256,6 +257,7 @@ impl Binned {
             TrashKind::Crew => "name, NULL, NULL, NULL, NULL, NULL",
             TrashKind::Team => "prefix, NULL, NULL, NULL, NULL, emptied_at",
             // Never by its name: that is made of the owner's words.
+            TrashKind::Page => "name, NULL, project_id, NULL, NULL, emptied_at",
             TrashKind::Chat => "'', NULL, NULL, NULL, NULL, emptied_at",
         };
         let sql = format!(
@@ -283,6 +285,7 @@ impl Binned {
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
+                    TrashKind::Page => format!("page number {id}"),
                     TrashKind::Chat => format!("chat number {id}"),
                 },
                 issue: r.get(2)?,
@@ -329,6 +332,22 @@ impl Binned {
 
     /// What it is on or in, however far up, if that is in the trash.
     fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+        if self.kind == TrashKind::Page {
+            let above = conn
+                .query_row(
+                    "WITH RECURSIVE ancestors(id) AS (
+                        SELECT parent_id FROM pages WHERE id=?1
+                        UNION SELECT parent_id FROM pages JOIN ancestors ON pages.id=ancestors.id)
+                     SELECT pages.id FROM pages JOIN ancestors USING(id)
+                     WHERE trashed_at IS NOT NULL LIMIT 1",
+                    [self.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(id) = above {
+                return Binned::numbered(conn, TrashKind::Page, id).map(Some);
+            }
+        }
         for (kind, id) in [
             (TrashKind::Issue, self.issue),
             (TrashKind::Project, self.project),
@@ -589,6 +608,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::Link
         | TrashKind::File
         | TrashKind::Label
+        | TrashKind::Page
         | TrashKind::Chat => {}
     }
     if one.kind == TrashKind::Issue {
@@ -604,6 +624,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::Link => "link.trash",
         TrashKind::File => "attachment.trash",
         TrashKind::Label => "label.trash",
+        TrashKind::Page => "page.trash",
         TrashKind::Chat => "chat.trash",
         _ => "team.trash",
     };
@@ -678,6 +699,7 @@ pub(crate) fn take_out(
             pass_projects(conn, one.id, Lead::PutBack)?;
             "team.put_back"
         }
+        TrashKind::Page => "page.put_back",
         TrashKind::Chat => "chat.put_back",
     };
     one.mark(tx, None)?;

@@ -395,6 +395,29 @@ pub enum Op {
     },
     Owner(OwnerOp),
     Window(WindowOp),
+    Pages {
+        project: Option<i64>,
+        words: String,
+    },
+    Page {
+        page: i64,
+        version: Option<u32>,
+        section: Option<String>,
+    },
+    PageVersions {
+        page: i64,
+    },
+    NewPage(crate::NewPage),
+    WritePage(crate::WritePage),
+    CheckPage {
+        page: i64,
+        until: Option<String>,
+        how: String,
+    },
+    PageWrong {
+        page: i64,
+        words: String,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -610,6 +633,10 @@ pub enum OwnerOp {
     NotRelated {
         from: String,
         to: String,
+    },
+    ChangePage {
+        page: i64,
+        change: crate::PageAction,
     },
 }
 

@@ -124,7 +124,7 @@ const others: Record<string, string> = {
 const things: Record<string, string> = {
   project: 'a project', team: 'a team', status: 'a status', label: 'a label', crew: 'an agent',
   brain: 'an entry of the shared brain', fact: 'an entry of the shared brain', comment: 'a comment',
-  attachment: 'a file', link: 'a link', chat: 'a chat',
+  attachment: 'a file', link: 'a link', chat: 'a chat', page: 'a page',
 }
 
 /** What a line is about, in words: the field that it changed, "priority", and what that is a part
@@ -158,6 +158,12 @@ const deeds: Record<string, string> = {
   'import.page': 'saved a page from the source',
   'import.batch': 'imported a batch of records',
   'brain.add': 'added to the shared brain',
+  'page.new': 'created a page',
+  'page.version': 'saved a page version',
+  'page.change': 'changed a page',
+  'page.check': 'checked a page',
+  'page.wrong': 'flagged a page for review',
+  'page.settle': 'resolved a page conflict',
   'project.add': 'made a project',
   'status.add': 'made a status',
   'label.create': 'made a label',

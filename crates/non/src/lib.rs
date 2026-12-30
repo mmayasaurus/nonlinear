@@ -22,6 +22,7 @@ mod mentions_tests;
 mod new_folder;
 mod once;
 mod output;
+mod pages;
 mod place;
 mod run;
 mod save;

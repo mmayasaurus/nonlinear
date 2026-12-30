@@ -61,6 +61,10 @@ import type { PracticeLook } from '../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../wire/PracticeProgress.ts'
 import type { PracticeReport } from '../wire/PracticeReport.ts'
 import type { PracticeTeam } from '../wire/PracticeTeam.ts'
+import type { PageLine } from '../wire/PageLine.ts'
+import type { PageView } from '../wire/PageView.ts'
+import type { PageVersion } from '../wire/PageVersion.ts'
+import type { Wrote } from '../wire/Wrote.ts'
 import type { ProjectLine } from '../wire/ProjectLine.ts'
 import type { RepoChoice } from '../wire/RepoChoice.ts'
 import type { Reported } from '../wire/Reported.ts'
@@ -102,6 +106,13 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Each area with its number of open issues. */
   areas: [string, number][]
   projects: ProjectLine[]
+  pages: PageLine[]
+  page: PageView
+  page_versions: PageVersion[]
+  new_page: number
+  write_page: Wrote
+  check_page: null
+  page_wrong: null
   mine: IssueView[]
   view: IssueView
   comments: CommentView[]
@@ -138,6 +149,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
 interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   add_team: number
   add_team_like: MadeLike
+  change_page: null
   add_project: number
   add_status: number
   add_label_to_team: number
@@ -233,6 +245,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   hooks: HookPlace[]
   hook_change: HookChange
   change_hooks: null
+  export_pages: string | null
   pick_folder: string | null
   save_as: string | null
   open_link: null
@@ -319,6 +332,13 @@ const kinds = {
   list: 'looks',
   areas: 'looks',
   projects: 'looks',
+  pages: 'looks',
+  page: 'looks',
+  page_versions: 'looks',
+  new_page: 'changes',
+  write_page: 'changes',
+  check_page: 'changes',
+  page_wrong: 'changes',
   mine: 'looks',
   view: 'looks',
   comments: 'looks',
@@ -354,6 +374,7 @@ const kinds = {
 const ownerKinds = {
   add_team: 'changes',
   add_team_like: 'changes',
+  change_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
   add_label_to_team: 'changes',
@@ -450,6 +471,7 @@ const windowKinds = {
   hook_change: 'looks',
   // A second one finds the lines as they should be, and that counts as done.
   change_hooks: 'changes',
+  export_pages: 'once',
   pick_folder: 'once',
   save_as: 'once',
   open_link: 'once',
@@ -517,7 +539,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'ask_linear_key', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
+  'ask_linear_key', 'export_pages', 'pick_folder', 'save_as', 'practice_save_report', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */

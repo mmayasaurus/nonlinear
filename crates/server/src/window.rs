@@ -481,6 +481,18 @@ pub(crate) async fn answer(
             .await
         }
 
+        WindowOp::ExportPages { page } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("export pages")?;
+            ask(
+                &app,
+                window,
+                turn,
+                move |app| Ok(app.store.pages_for_export(&ctx, page)?),
+                crate::page_export::save,
+            )
+            .await
+        }
         WindowOp::PickFolder { why } => {
             let fits = !why.trim().is_empty() && why.chars().count() <= WHY;
             if !fits || !is_readable_line(&why) {

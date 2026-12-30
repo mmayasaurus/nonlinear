@@ -49,6 +49,13 @@ fn seen_by(op: &Op) -> fn() {
         Op::RunsOn => which_account_and_which_hooks,
         Op::Next { .. } => what_is_next,
         Op::List(_) | Op::Areas { .. } | Op::Mine | Op::Search { .. } => what_is_looked_for,
+        Op::Pages { .. }
+        | Op::Page { .. }
+        | Op::PageVersions { .. }
+        | Op::NewPage(_)
+        | Op::WritePage(_)
+        | Op::CheckPage { .. }
+        | Op::PageWrong { .. } => what_is_read,
         Op::Projects => what_is_added_to_a_team,
         Op::Links { .. } | Op::View { .. } | Op::Comments { .. } | Op::Brief { .. } => what_is_read,
         Op::Create { .. } => a_new_issue,
@@ -73,6 +80,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::ChangePage { .. } => what_is_read,
             OwnerOp::NotRelated { .. } => how_issues_are_tied,
             OwnerOp::AddTeamLike { .. } => a_team_like_another,
             OwnerOp::SetWaitsForMe { .. } => what_is_next,
@@ -163,6 +171,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::PracticeIssueUrl { .. }
             | WindowOp::PracticeReport
             | WindowOp::PracticeProgress
+            | WindowOp::ExportPages { .. }
             | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
@@ -682,6 +691,76 @@ async fn what_is_looked_for() {
 #[tokio::test]
 async fn what_is_read() {
     let s = Server::new();
+    let page: i64 = ask(
+        &s,
+        &s.owner(),
+        Op::NewPage(nonlinear_wire::NewPage {
+            name: "Notes".into(),
+            text: "First".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let _: Vec<nonlinear_wire::PageLine> = ask(
+        &s,
+        &s.owner(),
+        Op::Pages {
+            project: None,
+            words: "First".into(),
+        },
+    )
+    .await;
+    let v: nonlinear_wire::PageView = ask(
+        &s,
+        &s.owner(),
+        Op::Page {
+            page,
+            version: None,
+            section: None,
+        },
+    )
+    .await;
+    let _: nonlinear_wire::Wrote = ask(
+        &s,
+        &s.owner(),
+        Op::WritePage(nonlinear_wire::WritePage {
+            page,
+            from: Some(v.sha),
+            text: "Second".into(),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let versions: Vec<nonlinear_wire::PageVersion> =
+        ask(&s, &s.owner(), Op::PageVersions { page }).await;
+    assert_eq!(versions.len(), 2);
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::PageWrong {
+            page,
+            words: "Review".into(),
+        },
+    )
+    .await;
+    let _: () = ask(
+        &s,
+        &s.owner(),
+        Op::CheckPage {
+            page,
+            until: None,
+            how: "Read".into(),
+        },
+    )
+    .await;
+    let _: () = owner(
+        &s,
+        OwnerOp::ChangePage {
+            page,
+            change: nonlinear_wire::PageAction::Owner(None),
+        },
+    )
+    .await;
     let issue = NewIssue {
         description: "What it is about".into(),
         done_means: vec!["It shines".into()],
@@ -2530,6 +2609,32 @@ async fn what_the_window_asks_of_the_mac() {
     let (answer, asked) = asks(WindowOp::PickFolder { why: why.clone() }).await;
     assert_eq!(answer, json!(folder));
     assert_eq!(asked, AskedOfMac::PickFolder { why });
+
+    // Never overwrite another page, even on a case-insensitive disk.
+    let long = "a".repeat(300);
+    for name in ["One/Two", "one:two", &long] {
+        s.store
+            .new_page(
+                &owner_ctx(),
+                &nonlinear_wire::NewPage {
+                    name: name.into(),
+                    text: format!("{name}\r\n"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    let (answer, _) = asks(WindowOp::ExportPages { page: None }).await;
+    let out = Path::new(answer.as_str().unwrap());
+    assert_eq!(fs::read_dir(out).unwrap().count(), 3);
+    assert_eq!(
+        fs::read_to_string(out.join("One-Two.md")).unwrap(),
+        "One/Two\r\n"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("one-two 2.md")).unwrap(),
+        "one:two\r\n"
+    );
 
     // Which version it is shows in what is in the copy.
     for (version, words) in [(None, "the second"), (Some(1), "the first")] {

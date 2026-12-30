@@ -6,6 +6,7 @@ import type { ListFilter } from "./ListFilter.ts";
 import type { NewAsk } from "./NewAsk.ts";
 import type { NewHandoff } from "./NewHandoff.ts";
 import type { NewIssue } from "./NewIssue.ts";
+import type { NewPage } from "./NewPage.ts";
 import type { Notice } from "./Notice.ts";
 import type { OwnerOp } from "./OwnerOp.ts";
 import type { Process } from "./Process.ts";
@@ -13,6 +14,7 @@ import type { ProofFile } from "./ProofFile.ts";
 import type { Report } from "./Report.ts";
 import type { Sign } from "./Sign.ts";
 import type { WindowOp } from "./WindowOp.ts";
+import type { WritePage } from "./WritePage.ts";
 
 /**
  * What is asked for. The fields are those of the `Store` method of the same
@@ -30,4 +32,4 @@ blocked_by: Array<string>,
 /**
  * The IDs of issues that don't block it any more.
  */
-not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp };
+not_blocked_by: Array<string>, related?: Array<string>, not_related?: Array<string>, duplicate?: Array<string>, not_duplicate?: Array<string>, } } | { "relate": { from: string, kind: string, to: string, } } | { "unrelate": { from: string, kind: string, to: string, } } | { "resolve": { id: string, text: string, } } | { "done": { id: string, had?: Had | null, text: string, } } | { "learn": { kind: string, text: string, source: string | null, project: number | null, } } | { "heard": { sign: Sign, } } | { "run": Report } | { "told": { notice: Notice, } } | { "owner": OwnerOp } | { "window": WindowOp } | { "pages": { project: number | null, words: string, } } | { "page": { page: number, version: number | null, section: string | null, } } | { "page_versions": { page: number, } } | { "new_page": NewPage } | { "write_page": WritePage } | { "check_page": { page: number, until: string | null, how: string, } } | { "page_wrong": { page: number, words: string, } };

@@ -1,5 +1,9 @@
-//! The text of a page: cut into pieces, and two versions of it joined. No database, no clock.
-#![cfg_attr(not(test), expect(dead_code, reason = "nothing writes pages yet"))]
+//! Markdown pages, their versions and the join between writers.
+
+mod export;
+pub use export::PageForExport;
+mod tree;
+mod write;
 
 mod aside;
 mod check;
@@ -14,9 +18,8 @@ mod spelling;
 mod words;
 
 // What the rest of the core takes from here.
-#[expect(unused_imports, reason = "nothing writes pages yet")]
 pub use self::{
-    join::{Joined, Place, join},
+    join::{Place, join},
     pieces::{Piece, PieceKind, pieces},
     spelling::keep_spelling,
 };

@@ -254,6 +254,10 @@ pub enum WindowOp {
         does: HookDoes,
         seen: String,
     },
+    /// Export a saved page and its children, or all shared pages. Cancel returns null.
+    ExportPages {
+        page: Option<i64>,
+    },
     /// Lets the owner choose a folder. Answers its path, or `null` if they didn't. `why`
     /// is the one line that they read above it.
     PickFolder {

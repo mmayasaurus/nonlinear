@@ -1,6 +1,7 @@
 import { LiveCommandMenu } from './command/live.tsx'
 import { CrewAndAccounts } from './crew/live.tsx'
 import { crewPages } from './crew/settings-search.ts'
+import { LiveDocs } from './docs/live.tsx'
 import { FileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
 import { AllHistory, IssueHistory } from './history/live.tsx'
@@ -40,6 +41,8 @@ export const screens: readonly Line[] = [
   { address: '/inbox', name: 'Inbox', place: 'news', icon: 'inbox', key: 'inbox', useCount: useHowManyUnread, screen: WhatHappened },
   { address: '/mine', name: 'My issues', place: 'news', icon: 'person', key: 'mine', screen: Mine },
 
+  { address: '/docs', name: 'Docs', place: 'news', icon: 'docs', screen: LiveDocs },
+
   // The team that the window shows, and its projects.
   { address: '/team/:team/issues', name: 'All issues', place: 'team', icon: 'mine', key: 'all', screen: TeamIssues },
   {
@@ -54,7 +57,7 @@ export const screens: readonly Line[] = [
     address: '/project/:project/:page?',
     name: ({ project }) => project?.name ?? 'A project',
     place: 'project',
-    pages: { issues: 'Issues', brain: 'Shared brain' },
+    pages: { issues: 'Issues', brain: 'Shared brain', pages: 'Pages' },
     screen: Project,
   },
   { address: '/project/:project/settings', name: ({ project }) => `Settings of ${project?.name ?? 'a project'}`, screen: SettingsOfProject },

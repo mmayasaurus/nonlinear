@@ -5,6 +5,7 @@ import type { NewCrew } from "./NewCrew.ts";
 import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
+import type { PageAction } from "./PageAction.ts";
 import type { ReadLines } from "./ReadLines.ts";
 import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
@@ -20,4 +21,4 @@ team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel 
 /**
  * As in `Op::Create`.
  */
-blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } };
+blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: string, like: string, } } | { "call_owner": { name: string | null, from?: string | null, } } | { "set_waits_for_me": { limit: number | null, } } | { "set_second_backup_folder": { folder: string | null, from: string | null, } } | "back_up_now" | { "not_related": { from: string, to: string, } } | { "change_page": { page: number, change: PageAction, } };

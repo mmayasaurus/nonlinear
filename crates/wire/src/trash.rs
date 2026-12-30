@@ -28,10 +28,11 @@ pub enum TrashKind {
     Team,
     /// A chat with an AI model, with what was said in it and the files that went along.
     Chat,
+    Page,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 10] = [
+    pub const ALL: [TrashKind; 11] = [
         TrashKind::Issue,
         TrashKind::Comment,
         TrashKind::File,
@@ -42,6 +43,7 @@ impl TrashKind {
         TrashKind::Crew,
         TrashKind::Team,
         TrashKind::Chat,
+        TrashKind::Page,
     ];
 }
 

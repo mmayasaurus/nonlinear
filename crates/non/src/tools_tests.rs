@@ -40,6 +40,7 @@ fn every_command_is_a_tool_or_says_why_not() {
 fn no_tool_takes_a_path() {
     let mut cli = Cli::command();
     cli.build();
+    assert!(!tool("write_page").only_looks());
     let mut paths = Vec::new();
     for tool in all() {
         let command = tool
@@ -56,7 +57,11 @@ fn no_tool_takes_a_path() {
     }
     // Or this test would look at nothing.
     let file = |tool: &str| (tool.to_owned(), "description_file".to_owned());
-    assert_eq!(paths, [file("create"), file("edit")]);
+    let page_file = |tool: &str| (tool.to_owned(), "file".to_owned());
+    assert_eq!(
+        paths,
+        [page_file("write_page"), file("create"), file("edit")]
+    );
 }
 
 /// Nobody reads of them, but whoever tries one gets to the server, which says who can.

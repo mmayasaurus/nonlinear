@@ -269,6 +269,44 @@ pub(crate) fn all_typed(typed: &str) -> Vec<String> {
 }
 
 impl Store {
+    /// A page can be private even in a project the caller can see. Use the same
+    /// filtered list as Docs, without recording a read on the caller's shift.
+    pub fn search_for(
+        &self,
+        ctx: &crate::Ctx,
+        words: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, CoreError> {
+        let mut hits = self.search(words, limit)?;
+        let more = if limit == 0 {
+            usize::MAX
+        } else {
+            limit.saturating_sub(hits.len())
+        };
+        if more > 0 && !words.trim().is_empty() {
+            for p in self.pages(ctx, None, words)?.into_iter().take(more) {
+                hits.push(Hit {
+                    kind: "page".into(),
+                    place: "page".into(),
+                    id: p.id.to_string(),
+                    title: p.name,
+                    at: p.at,
+                    project: p.project,
+                    snippet: String::new(),
+                    by_person: false,
+                    outside: false,
+                    authors: vec![p.writer.clone()],
+                    by: p.writer,
+                    reported: false,
+                    comment: None,
+                    file: None,
+                    versions: None,
+                });
+            }
+        }
+        Ok(hits)
+    }
+
     /// Looks through issues, comments, the names of files and the shared brain, the best
     /// match first and then the newest. An issue's ID finds that issue first. 0 means
     /// no limit.

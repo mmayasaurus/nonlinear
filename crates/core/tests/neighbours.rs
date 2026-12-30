@@ -32,6 +32,7 @@ struct Twin {
     files: Vec<i64>,
     /// A chat with a model, in which the same was asked and answered.
     chat: i64,
+    page: i64,
 }
 
 /// Two teams with the same in each, made side by side.
@@ -73,6 +74,17 @@ fn twins() -> (Bench, [Twin; 2]) {
         let whole = nonlinear_core::SaidState::Whole;
         assert!(b.store.chat_said(coming, whole).unwrap());
         Twin {
+            page: b
+                .store
+                .new_page(
+                    &owner(),
+                    &nonlinear_wire::NewPage {
+                        name: SAID.into(),
+                        text: SAID.into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
             chat,
             team,
             project,
@@ -326,6 +338,7 @@ fn only_what_was_chosen_goes() {
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
             TrashKind::Chat => one.chat.to_string(),
+            TrashKind::Page => one.page.to_string(),
         };
         let before = all(&b);
         trash(&b, *kind, &id);
@@ -498,6 +511,13 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "chat_said 1, 2: gone",
             "chats 1: emptied_at model name trashed_at",
             "search_chats 2, 3, 4: gone",
+        ],
+    ),
+    (
+        TrashKind::Page,
+        &[
+            "page_versions 1 1: gone",
+            "pages 1: emptied_at name trashed_at",
         ],
     ),
 ];

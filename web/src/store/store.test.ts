@@ -606,12 +606,15 @@ test('an answer that got lost: it is sent again as the same request, and done on
   }
 })
 
-for (const [name, op, reply] of [
+const firstAnswers: [string, Op, JsonValue][] = [
+  ['write_page', { write_page: { page: 1, start: 'First', text: 'Second', from: null, section: null, append: false, take_out: false, beside: false, cuts: false } },
+    { done: { at: 2, version: 2, sha: 'a', text: null, beside: [], cuts: null } }],
   ['file_issue', filing, { id: 'TST-3', events: [7] }],
   ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: null } } }, [8]],
   ['call_owner', { owner: { call_owner: { name: null } } }, [9]],
   ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, [10]],
-] satisfies [string, Op, JsonValue][]) {
+]
+for (const [name, op, reply] of firstAnswers) {
   test(name + ' gets the first answer back when it was lost', async () => {
     const server = one()
     const store = await open(server)

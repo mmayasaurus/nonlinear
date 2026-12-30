@@ -567,6 +567,10 @@ fn trashed_words(
         "link" => link(conn, id)?,
         "label" => (label_names(conn, &json!([id]))?, false),
         "brain" => (fact(conn, event, id)?, false),
+        "page" => (
+            named("SELECT name FROM pages WHERE id = ?1 AND emptied_at IS NULL")?,
+            false,
+        ),
         "project" => (named("SELECT name FROM projects WHERE id = ?1")?, false),
         "team" => (
             named("SELECT name || ' (' || prefix || ')' FROM teams WHERE id = ?1")?,
@@ -709,6 +713,17 @@ fn words(
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "ask.told" | "claim.told" | "crew.key" => crew()?,
         "brain.add" => fact(conn, event, number("brain"))?,
+        "page.new" | "page.version" | "page.check" | "page.wrong" | "page.change"
+        | "page.settle" => number("page")
+            .map(|id| {
+                one(
+                    conn,
+                    "SELECT name FROM pages WHERE id=?1 AND emptied_at IS NULL",
+                    id,
+                )
+            })
+            .transpose()?
+            .flatten(),
         "session.continue" | "session.start" => text("program")
             .zip(text("folder"))
             .map(|(program, folder)| format!("{program} in {folder}")),

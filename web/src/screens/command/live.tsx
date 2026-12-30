@@ -8,7 +8,7 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { copyLater } from '../copying.ts'
 import { useLook } from '../find/look.ts'
-import { searchFor } from '../find/leads.ts'
+import { pageHref, searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
 import { lookNow } from '../issues/look.tsx'
 import { quoteNow, type ActiveQuote } from '../issue/quote.ts'
@@ -204,6 +204,15 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   }, [lately, offered, basics, store, asked, fileAnswers, off, go])
 
   const [typed, setTyped] = useState('')
+  const words = typed.trim()
+  const docs = useLook(isOpen && words !== '' && isBuilt('/docs') ? { pages: { project: null, words: '' } } : undefined, { parts: ['pages'] })?.answer
+  const pages = docs?.filter(({ name }) => hasWords(name, words)).slice(0, MOST).map((page): Command => ({
+    id: `page ${String(page.id)}`,
+    icon: 'docs',
+    words: page.name,
+    note: basics.projects.find(({ id }) => id === page.project)?.name ?? 'Docs',
+    onDo: () => { go.to(pageHref(page)) },
+  }))
   const canOpen = isBuilt('/issue/:issue')
   const issues = useMemo(() => (isOpen && canOpen ? findIn(all, typed) : []), [isOpen, canOpen, all, typed])
   return (
@@ -223,7 +232,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }, last, off, none),
         ]}
         onSearch={setTyped}
-        found={{ words: typed, issues }}
+        found={{ words: typed, issues, pages }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}

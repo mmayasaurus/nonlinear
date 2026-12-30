@@ -31,6 +31,7 @@ export interface DocsProps {
   projectHref: (project: number) => string
   /** Makes a page for all projects, and opens it. */
   onNew: (name: string) => Promise<unknown>
+  onExport?: (page: number | null) => void
   ownerName: string
   faceOf: (name: string) => string | null
   off?: string | undefined
@@ -43,7 +44,7 @@ const FIRST = 100
 const ON_CARD = 2
 
 /** "Docs": the pages of all projects together. */
-export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, faceOf, off }: DocsProps) {
+export function Docs({ pages, projects, hrefOf, projectHref, onNew, onExport, ownerName, faceOf, off }: DocsProps) {
   const [which, setWhich] = useState<Which>('all')
   const [most, setMost] = useState(FIRST)
   const lines = useNextLine()
@@ -75,7 +76,7 @@ export function Docs({ pages, projects, hrefOf, projectHref, onNew, ownerName, f
     )
   }
   return (
-    <Screen title="Docs" sub="Pages from every project" right={button}>
+    <Screen title="Docs" sub="Pages from every project" right={<>{onExport && <Button look="quiet" onPress={() => { onExport(null) }}>Export shared pages…</Button>}{button}</>}>
       <Scroller label="Docs" className="docs-home-scroll">
         <div className="docs-home">
           {refused}

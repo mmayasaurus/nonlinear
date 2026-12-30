@@ -15,7 +15,7 @@ export interface State {
 export function stateOf(checked: Checked, today: string): State {
   if (checked === 'no') return { says: 'Not checked yet', color: 'mut' }
   if ('until' in checked) return { says: checked.until === null ? 'Checked, for good' : `Checked, good until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
-  if ('due' in checked) return { says: 'Needs a fresh look', icon: 'away', color: 'prog' }
+  if ('due' in checked || 'wrong' in checked) return { says: 'Needs a fresh look', icon: 'away', color: 'prog' }
   return { says: 'Changed since it was checked', icon: 'away', color: 'prog' }
 }
 
@@ -26,7 +26,7 @@ export const onlyMe: State = { says: 'Only me', icon: 'person', color: 'ink' }
 export function stateInTable(checked: Checked, today: string): State {
   if (checked === 'no') return { says: 'Not yet', color: 'mut' }
   if ('until' in checked) return { says: checked.until === null ? 'For good' : `Until ${dayInWords(checked.until, today, 'plain')}`, icon: 'seal', color: 'done' }
-  return { says: 'due' in checked ? 'Needs a fresh look' : 'Changed since then', color: 'prog' }
+  return { says: 'due' in checked || 'wrong' in checked ? 'Needs a fresh look' : 'Changed since then', color: 'prog' }
 }
 
 /** Whether somebody has to look at it again: the day is over, or it was changed since. */
