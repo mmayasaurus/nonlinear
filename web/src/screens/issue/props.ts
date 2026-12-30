@@ -210,6 +210,7 @@ export interface IssuePageProps {
   flags: readonly Flag[]
   /** What `history` gives: the newest first. */
   history: readonly HistoryLine[]
+  onShowTexts?: ((event: number) => void) | undefined
   /** There is more history than what is here. */
   isMoreHistory?: boolean
   /** Shows older ones too. Without it only the page with the whole history has them. */

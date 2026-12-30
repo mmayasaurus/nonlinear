@@ -746,6 +746,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::WaitingOnYou
                 | WindowOp::NamedIn { .. }
                 | WindowOp::History { .. }
+                | WindowOp::HistoryTexts { .. }
                 | WindowOp::ChangesSince { .. }
                 | WindowOp::Trash
                 | WindowOp::BeforeTrash(_)

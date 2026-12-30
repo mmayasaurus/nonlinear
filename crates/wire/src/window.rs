@@ -47,6 +47,8 @@ pub enum WindowOp {
         #[serde(default)]
         by: HistoryBy,
     },
+    /// One `HistoryLine` with its texts whole. Ask only when somebody wants to compare them.
+    HistoryTexts { event: i64 },
     /// Whether the event the window saw before a restart still has the same time and kind.
     HasEvent(Newest),
     /// Answers `Changes`, as they come on `GET /v1/changes?at=N` too.

@@ -37,7 +37,7 @@ function useLines(count: number) {
     [store],
   )
   const now = useSyncExternalStore(store.subscribe, () =>
-    read(String(data), (before, limit) => ({ window: { inbox: { filter: 'happened', before, limit } } }), count),
+    read('happened', data, (before, limit) => ({ window: { inbox: { filter: 'happened', before, limit } } }), count),
   )
   const asked = JSON.stringify(now.parts)
   useEffect(() => {

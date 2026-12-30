@@ -15,5 +15,6 @@ This screen shows every recorded change across all of Nonlinear—issues, labels
 ## Good to know
 
 - Each line about an issue links straight to that issue, unless it is in the trash.
+- When a text is shortened, choose `button:Show both texts` to compare the full versions and copy either one before you undo the change.
 - Changes made together in one step stand grouped under a single `button:Undo all` button so you can see every affected issue before taking them back.
 - For changes to one issue alone, open `screen:/issue/:issue/history` from that issue’s page.

@@ -17,7 +17,7 @@ import type { Reply } from '../wire/Reply.ts'
 import type { RowsPage } from '../wire/RowsPage.ts'
 import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
-import { asksOthers, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
+import { asksOthers, callName, dialogFor, kindOf, takesMinutes, type AnswerTo, type Look } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
 import { Line, type Before, type Unsaved } from './line.ts'
 import { asDraft, bothTexts, changesOf, linesShown, DRAFT, draftAbout, draftPlace, draftsOf, isDraftKept, isDraftKey, isForFolder, isKeptIn, issuesOf, keeps, moreOf, prefOf, statusSeen, textOf } from './ops.ts'
@@ -1019,7 +1019,11 @@ export class Store {
     for (const [old] of unwatched.slice(0, Math.max(0, unwatched.length - KEPT))) this.#asked.delete(old)
     return () => {
       asked.watchers.delete(mine)
-      if (asked.watchers.size === 0) asked.end?.()
+      if (asked.watchers.size === 0) {
+        asked.end?.()
+        // Two whole texts can take several MB. Nothing else needs them after Close.
+        if (callName(op) === 'history_texts') this.#asked.delete(key)
+      }
       if (asked.watchers.size === 0 && asked.retry !== undefined) {
         clearTimeout(asked.retry)
         this.#old.parts = true
