@@ -364,6 +364,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 11/4 | Show what changes in a worktree while it happens | 11/3 |
 | 11/5 | Agents read notes on lines and answer them | 11/3 |
 | 11/6 | The Code screen: an issue's files and changes, live | 11/4, 11/5 |
+| 11/6b | Follow an agent's changes beside the chat with it | 11/6, 5/5 |
 | 11/7 | Prove that the owner can follow agents at work | 11/6 |
 | 11/8 | Changes in the code on the phone | 11/7, 2/15 |
 | 11/9 | | 11/2, 11/3 |
@@ -5557,6 +5558,15 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A note moves with its lines, and one whose lines are gone stands at the top with the old ones.
 - Done: Letters that nobody can see are shown.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 11/6b
+
+- For: The owner watches what changes and talks about it at the same time.
+- Done: A chat, a one-to-one talk and an issue's room can show the changes at the right, as wide as the owner likes.
+- Done: With an agent, the changes follow the issue it is working on.
+- Done: Marked lines go into the text box as a quote, with the file and the line numbers.
+- Done: What is typed, the place in the talk and the place in the file all stay when something new comes.
+- Done: In a small window the changes take the place of the talk, and one press goes back.
 
 ### 11/7
 
