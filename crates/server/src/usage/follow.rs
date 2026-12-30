@@ -39,11 +39,17 @@ pub(crate) struct Counting {
     asking: Mutex<Option<WhichAccount>>,
     // Even if the disk is full when a model answers, don't ask that program again.
     stopped: Mutex<Vec<(AiProgram, Ms)>>,
+    // And don't start it again at once if its answer couldn't be saved.
+    tried: Mutex<Vec<(WhichAccount, Ms)>>,
 }
 
 impl Counting {
     fn asking(&self) -> MutexGuard<'_, Option<WhichAccount>> {
         self.asking.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tried(&self) -> MutexGuard<'_, Vec<(WhichAccount, Ms)>> {
+        self.tried.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The owner has just turned it on or off. Off, a look that goes on ends soon.
@@ -232,8 +238,15 @@ pub(crate) fn ask_again(app: &App) {
     }
 }
 
-fn due(known: Option<&KnownAllowances>, now: Ms) -> bool {
-    known.is_none_or(|old| now - old.at >= 600_000)
+fn due(app: &App, account: &Account, known: Option<&KnownAllowances>) -> bool {
+    let tried = app
+        .counting
+        .tried()
+        .iter()
+        .find(|(which, _)| *which == account.which())
+        .map(|(_, at)| *at);
+    let last = known.map(|old| old.at).max(tried);
+    last.is_none_or(|at| app.store.now() - at >= 600_000)
 }
 
 /// What the program of each account said last about its limits.
@@ -247,7 +260,7 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
             can_ask,
             // This request also queues the other accounts that are due.
             is_asking: asking.is_some_and(|which| {
-                which == account.which() || (can_ask && due(known.as_ref(), app.store.now()))
+                which == account.which() || (can_ask && due(app, &account, known.as_ref()))
             }),
             account: account.id,
             family: account.family().into(),
@@ -305,6 +318,7 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         store.at_work_on()?
     };
     let check = store.before_pause();
+    let mut not_saved = None;
     for account in store.accounts()? {
         if !page
             && !on
@@ -318,7 +332,7 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         }
         let program = account.program;
         let (known, can_ask) = plan(app, &account)?;
-        if !can_ask || !due(known.as_ref(), store.now()) {
+        if !can_ask || !due(app, &account, known.as_ref()) {
             continue;
         }
         // Mark the folder before looking again. Removal either sees this check or
@@ -328,6 +342,10 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
             continue;
         }
         *app.counting.asking() = Some(account.which());
+        app.counting
+            .tried()
+            .retain(|(which, _)| *which != account.which());
+        app.counting.tried().push((account.which(), store.now()));
         let _asking = Asking(app);
         app.live.name(Part::Usage);
         let answer = allowances::ask(places, &account, store.now(), &app.asked.stop);
@@ -345,9 +363,12 @@ fn ask_plans(app: &App, page: bool) -> Result<(), CoreError> {
         if check().is_err() {
             break;
         }
-        store.save_allowances(program, account.id, &answer)?;
+        // The others are asked all the same.
+        if let Err(why) = store.save_allowances(program, account.id, &answer) {
+            not_saved = Some(why);
+        }
     }
-    Ok(())
+    not_saved.map_or(Ok(()), Err)
 }
 
 /// The folders that are read once the owner wants tokens counted, each once, and only those that

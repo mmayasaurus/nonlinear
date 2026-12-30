@@ -321,8 +321,9 @@ export class NewIssues {
       // Whoever wrote there threw it away since, or another window has filed it. With the file
       // alone it would be a draft that nobody wrote.
       if (before && !isNothing(before.known) && isNothing(this.#textsOf(id))) {
-        const its = this.#filedAs(before.known, before.since)
-        throw new Error(its === undefined ? 'The draft that it was for isn’t there any more.' : `${its} was filed meanwhile. Attach it there.`)
+        return this.#filedSoon(before.known, before.since).then((its) => {
+          throw new Error(its === undefined ? 'The draft that it was for isn’t there any more.' : `${its} was filed meanwhile. Attach it there.`)
+        })
       }
       const draft = this.draft(id)
       // The same contents can go along under two names.
@@ -348,6 +349,24 @@ export class NewIssues {
   #filedAs({ title }: Texts, since: number): string | undefined {
     const its = this.#store.rows().filter((row) => row.title === title.trim() && row.created_at >= since)
     return its.length === 1 ? its[0]?.id : undefined
+  }
+
+  /** The same, or a moment later: that a draft is gone can be here before the issue is. */
+  #filedSoon(texts: Texts, since: number): Promise<string | undefined> {
+    return new Promise((resolve) => {
+      const look = () => {
+        const its = this.#filedAs(texts, since)
+        if (its !== undefined) end(its)
+      }
+      const end = (its?: string) => {
+        clearTimeout(late)
+        stop()
+        resolve(its)
+      }
+      const late = setTimeout(() => { end() }, 1_000)
+      const stop = this.#store.subscribe(look)
+      look()
+    })
   }
 
   // ---- Filing ----
