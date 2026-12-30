@@ -1146,9 +1146,10 @@ impl Asked<'_> {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))
             }
-            OwnerOp::SetSecondBackupFolder { folder } => {
-                value(store.set_second_backup_folder(ctx, folder.as_deref()))
-            }
+            OwnerOp::SetSecondBackupFolder {
+                folder,
+                only_if_none,
+            } => value(store.choose_second_backup_folder(ctx, folder.as_deref(), only_if_none)),
             OwnerOp::BackUpNow => {
                 jobs::none_just_made(store)?;
                 let backup = jobs::back_up(store, &self.app.settings.log, &self.app.live);

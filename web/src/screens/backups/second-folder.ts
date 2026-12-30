@@ -65,14 +65,11 @@ export function sayStopped(store: Store, before: SecondPlace, place: string, onB
       onPress: () => {
         if (store.whichData() !== data) return
         store
-          // Another window can have chosen one a moment ago.
-          .call(BACKUPS)
-          .then(async ({ second }) => {
-            if (second !== null) return
-            await store.call({ owner: { set_second_backup_folder: { folder: before.folder } } })
-            onBack()
+          .call({ owner: { set_second_backup_folder: { folder: before.folder, only_if_none: true } } })
+          .then(onBack)
+          .catch(() => {
+            // The window says why the folder wasn't chosen, as when choosing by hand.
           })
-          .catch(failed('Backups aren’t copied there again.'))
       },
     },
   })

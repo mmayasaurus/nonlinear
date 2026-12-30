@@ -56,6 +56,16 @@ impl Store {
         ctx: &Ctx,
         folder: Option<&Path>,
     ) -> Result<(), CoreError> {
+        self.choose_second_backup_folder(ctx, folder, false)
+    }
+
+    /// With `only_if_none`, undo a stop only while no other folder has been chosen.
+    pub fn choose_second_backup_folder(
+        &self,
+        ctx: &Ctx,
+        folder: Option<&Path>,
+        only_if_none: bool,
+    ) -> Result<(), CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can choose where backups go.".into(),
@@ -68,10 +78,15 @@ impl Store {
             .map(|folder| make_in_time(self.dir(), folder, self.now()))
             .transpose();
         let own = made.as_ref().ok().cloned().flatten();
-        let asked = folder.map(Path::to_string_lossy);
+        let asked = (folder.map(Path::to_string_lossy), only_if_none);
         let mut used = false;
         let set = self.write(ctx, "set_second_backup_folder", &asked, |tx| {
             let before = read_choice(kept_choice(tx.conn)?.as_deref())?;
+            if only_if_none && before.is_some() {
+                return Err(CoreError::Invalid(
+                    "A second backup folder has already been chosen.".into(),
+                ));
+            }
             let chosen = match made? {
                 Some(own) => Some(Chosen {
                     folder: text(&own)?,

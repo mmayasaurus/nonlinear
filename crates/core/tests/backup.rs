@@ -4173,6 +4173,34 @@ fn a_slow_disk_holds_nobody_up_while_a_folder_is_made_on_it() {
 }
 
 #[test]
+fn undoing_a_stop_keeps_a_second_folder_chosen_since() {
+    let b = quick();
+    let chosen = TempDir::new().unwrap();
+    second(&b, chosen.path());
+    let stop = || {
+        b.store
+            .set_second_backup_folder(&owner_ctx(), None)
+            .unwrap()
+    };
+    let undo = || {
+        b.store
+            .choose_second_backup_folder(&owner_ctx(), Some(chosen.path()), true)
+    };
+    stop();
+    let elsewhere = TempDir::new().unwrap();
+    let new = second(&b, elsewhere.path());
+    undo().unwrap_err();
+    assert_eq!(b.store.second_folder().unwrap().unwrap().own, new);
+    assert_eq!(names(chosen.path()).len(), 1);
+    stop();
+    undo().unwrap();
+    assert_eq!(
+        b.store.second_folder().unwrap().unwrap().chosen,
+        chosen.path()
+    );
+}
+
+#[test]
 fn choosing_none_stops_the_second_copy_and_leaves_what_is_there() {
     let b = quick();
     b.store

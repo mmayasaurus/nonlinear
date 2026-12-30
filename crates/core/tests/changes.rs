@@ -1340,7 +1340,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("owner", "crew.account", "", "Second")],
     );
     says(
-        &|| done(b.store.rename_account(&owner(), second, "Third").unwrap()),
+        &|| {
+            done(
+                b.store
+                    .rename_account(&owner(), second, "Second", "Third")
+                    .unwrap(),
+            )
+        },
         &[("owner", "account.rename", "Second", "Third")],
     );
     let moves = [AccountMove {

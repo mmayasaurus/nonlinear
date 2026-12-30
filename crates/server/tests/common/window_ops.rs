@@ -161,6 +161,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::RenameAccount {
             account: SECOND,
+            from: word.into(),
             label: format!("Another {word}"),
         },
         WindowOp::MoveCrew {

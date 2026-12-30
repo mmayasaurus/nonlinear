@@ -446,7 +446,7 @@ fn what_the_page_about_the_crew_gets_looks_like_this() {
     let moves = json!([{ "crew": 1, "account": { "program": "claude", "id": 7 } }]);
     for call in [
         json!({ "add_account": { "program": "codex", "label": "", "own_key": false, "usual": true } }),
-        json!({ "rename_account": { "account": which, "label": "Mine" } }),
+        json!({ "rename_account": { "account": which, "from": "Codex", "label": "Mine" } }),
         json!({ "remove_account": { "account": which, "moves": moves } }),
         json!({ "move_crew": { "crew": [1, 2], "account": which } }),
     ] {

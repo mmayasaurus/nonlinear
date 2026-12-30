@@ -67,6 +67,8 @@ pub enum CoreError {
     DamagedFile(String),
     #[error("{0}")]
     AccountFolderGone(String),
+    #[error("This account is called \"{0}\" now.")]
+    AccountRenamed(String),
     /// The request was carried out, but its answer is gone.
     #[error("{0}")]
     AlreadyDone(String),
