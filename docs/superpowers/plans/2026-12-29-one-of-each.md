@@ -21,6 +21,9 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | What costs money beside a plan | One part "What may cost money": going on when the plan is used up, and paid fast modes | At the account | 12 8 |
 | How much of a free online day is used | One setting with two steps: from half on slower, from 70 percent on only what waits for you | How it gets there | Where it runs 8 |
 | Files with passwords in a repository | "Secret files", three sentences below one another: what models get, what the tests need, what is kept before each turn | A repository's page | 9i 2, 9h 22 or 11 3 makes the part |
+| A page inside Nonlinear: the running app, a website that an agent uses | One "Browser" with tabs, beside a chat or the code. "Open in the browser" is the owner's own one | Beside a chat, or the code (`web_view.rs`) | Watching agents 4; the running app in it 11 12 |
+| Which websites agents may open | Ask me for each website (at first) / Ask for none / None, with "Always" and "Never". It holds under "Go ahead", too | Beside "What agents may do without asking" (`web_rights`) | Watching agents 3 |
+| What works for an agent right now | "Helpers" and "In the background": one list, the same lines in two places. Who may start helpers stays in "Who does what" (6c 41) | The panel beside a chat; under each agent in Crew | Watching agents 7 to 9; ports 9i 12 |
 | Being away | One "I'm away" with one end and two choices, both off at first: tell other people, let agents go on with small questions | The menu bar, Crew, your profile (`owner.away`) | 9i 26; "Tell other people" 9f 7h |
 | Putting something off | `H`, one window, each place with its own first choice. A reminder comes once; what repeats is an issue that repeats | Issues, projects, pages, chats, reviews | 4 3 and 9; 9h 12, 20 |
 | What happened meanwhile | "While you were away", the newest part of the inbox | The Inbox, on the Mac and the phone | 1b 12; 2 4 |
@@ -47,6 +50,9 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | Milestones | The parts of a project |
 | Pieces | The parts of a goal's plan |
 | Steps | Of a way of working, and of a guided way |
+| Helpers | Who works for an agent: what its own program started, and a model of the owner's that it asked. A sign at the line says which |
+| Browser | The part inside Nonlinear. With "the", in "Open in the browser": the owner's own |
+| The pane | The page that the app draws itself, and no other part of the window |
 | Place | Where work is saved. What carries things to the phone and to people is a way |
 | Rules | What agents have to follow, wherever it was written |
 | Automations | What Nonlinear does by itself: "when this, then that" |
@@ -58,6 +64,8 @@ Many plans need the same thing: a setting, a list, a word on the screen, a store
 | Lists of settings, of moved ones, and their search | `SETTINGS`, and `GONE { id, now, since, was_on }` for the search, the news, a setup file and "moved to" | `crates/wire/src/settings.rs` | 13 1 |
 | What other apps call our things | One list for `⌘K`, the search of settings and the guide | `web/src/words/elsewhere.ts` | 13 1 |
 | The store of what agents have to follow | `house_rules`, with versions, several "for whom" for a line, and `goes_for` as the one place that says for whom it counts. Rules for one goal (`RuleFor::Goal`) and one conversation (`RuleFor::Chat`) are in it, too. What is done with a company's own text is no line: `their_words` | `crates/core/src/house_rules.rs` | 6c 29; what was elsewhere moves with 6c 34 |
+| What runs for a run | `running::of` and `StopRunning`, in memory only | `crates/server/src/running.rs` | Watching agents 7, 8 |
+| The way of a page to the internet | One gate, which keeps it away from this Mac and its own network | `crates/server/src/web/gate.rs` | Watching agents 3 |
 | May agents use a sign-in of another app | One store, also for tools that stand alone (`SignInOf`) | `crates/core/src/may_sign_in.rs` | More AI programs 3b |
 | A window for a secret | `Desk::ask_secret` | `crates/app/src/ask_secret.rs` | 1c 5, API keys 5 or 12 5d, as API keys 5 has it |
 | A window for a yes or no | `Desk::ask` | `crates/app/src/desk.rs` | 11 9 or 12 5d |

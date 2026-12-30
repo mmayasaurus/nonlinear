@@ -248,9 +248,11 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 
 ### Task 12: What runs where, and a note on the running app
 
-**Files:** Create: `crates/server/src/running.rs`, `web/src/screens/chats/Running.tsx`, `NNNN_ports.sql`. Modify: 12b's `runner.rs`, 11b's `runs.rs` and `app_view.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/app_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** 12b's Task 12; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. **Interfaces. Produces:** `running::of(run) -> Vec<Running { pid, command, since, port: Option<u16>, ours: bool }>`, from the group of processes that each program has; `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `OwnerOp::StopRunning { run, pid, started_at }`; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
+*The list of what runs, its lines and `StopRunning` are built by [Watching agents](2026-12-29-watching-agents.md), Tasks 7 to 9. This task gives each copy its ports, puts them on those lines, and adds the note.*
 
-- [ ] **Step 1: Write the failing tests:** `a_watcher_that_an_agent_left_is_listed_with_its_time`; `stopping_one_leaves_the_agent_and_its_other_commands`; `only_what_nonlinear_started_can_be_stopped`, and a number that was given to another program since is refused (`started_at`); `two_worktrees_never_get_the_same_numbers`, also after a restart; `a_number_that_something_else_holds_is_passed_over`; `a_project_that_doesnt_read_the_variable_is_named`; the list stands above the text box and on the crew page, with Open, the last lines and Stop; `non app` answers from it.
+**Files:** Create: `NNNN_ports.sql`. Modify: `crates/server/src/running.rs`, `web/src/parts/Running.tsx` and `web_view.rs` of that plan, 12b's `runner.rs`, 11b's `runs.rs`, 9h's `non app`, stage 3's `start.rs`, 5's crew page, stage 8's `notes.rs`. Test: `crates/server/tests/running.rs`, `crates/app/src/web_view_tests.rs`, `web/tests/app-note.spec.ts`. **Waits for:** Task 8 of that plan; the ports for 11b's Task 12 and stage 3's Task 5; the note for stage 8's Task 3 and 9h's Task 18. **Interfaces. Consumes:** `running::of`, `Running.port`. **Produces:** `ports(clone_id, folder, first)`, ten numbers for each worktree; `NONLINEAR_PORT` and `NONLINEAR_PORT_1` to `_9` for its commands; `PinnedTo::AppSpot { run, address, mark: Mark, picture: ProofFile, words: String }`.
+
+- [ ] **Step 1: Write the failing tests:** `two_worktrees_never_get_the_same_numbers`, also after a restart; `a_number_that_something_else_holds_is_passed_over`; `a_project_that_doesnt_read_the_variable_is_named`; a line with a port has "Open", which shows it in the Browser; `non app` answers from the list.
 - [ ] **Step 2: The note.** A press on the running app, with "Note" switched on, takes a picture and pins a note to that spot, with the words that stand there; `whoever_has_the_issue_hears_it_at_the_next_action`; `the_picture_is_an_attachment_and_in_the_next_backup`; `a_newer_commit_says_that_the_spot_may_have_moved`; `the_app_itself_gets_no_press_while_note_is_on`; `a_page_from_elsewhere_cant_be_noted_on`.
 - [ ] **Step 3: Run, implement as drawn, run. Commit.** `git commit -m "server, web: show what runs where, and note on the running app"`
 
@@ -371,7 +373,7 @@ last              25 look around, and a watched first run (6a, 9b) · 27 small t
 **Files:** those of the task named at each step. **Waits for:** that task.
 
 - [ ] **Step 1 (12, Tasks 3, 6 and 12):** a program with a running command, a helper or an open question never counts as quiet. A half-typed Japanese word, `⇧Enter` and Esc are tested in 12a's text box, and a wrapped line copied from 11b's terminal. "Chats" shows what the owner began; runs of goals and automations stand folded by project and put themselves away with their issue.
-- [ ] **Step 2 (1b, Task 16; 12, Task 14):** each state says what it goes by ("heard from it 4 minutes ago, by its hook"), and a program whose signs stopped is named. An agent's own helpers are lines under it.
+- [ ] **Step 2 (1b, Task 16; 12, Task 14):** each state says what it goes by ("heard from it 4 minutes ago, by its hook"), and a program whose signs stopped is named. An agent's own helpers are lines under it: built by [Watching agents](2026-12-29-watching-agents.md), Task 7.
 - [ ] **Step 3 (12, Task 12; 11, Task 6; 3, Tasks 5 and 9):** the day a company's program stops using the plan has its message, and a drill. At a hidden password file: "Agents may still read it", with the setting, and a program that has a list of files it must not read gets ours (a trial for each). The random word that `non pr` puts into a pull request is named on the repository's page, with a switch to leave it out.
 - [ ] **Step 4 (2, Tasks 9, 12 and 15):** before pairing, the phone says what it can't do yet. Everything unsent says "Waits until you open Nonlinear again." Buttons in a notice get their test, or the line in "One page, several plans" goes. One try each on an Android phone and an iPad, written down. A phone one version behind still reads and answers.
 - [ ] **Step 5 (2, Task 9; Where it runs, Tasks 6, 8 and 16):** if the owner turns it on (decision 10), the phone's page also opens in a browser of a computer that was paired like a phone: sealed as a phone is, with the phone's rights and never the window's, and its pairing ends by itself. If stage 13's Task 12c hasn't done it yet, the page "Phones" is called "Phones and other devices" from here on. "Where it runs" refuses a page for browsers that has the owner's rights; this one has a phone's. "Straight to this Mac" is offered first. The word at 70 percent of a free day is the second step of "How much of it Nonlinear may use" ("Where it runs", Task 8). **Commit** each step by itself.
@@ -502,7 +504,7 @@ The 31 next in line of the comparison, in its order. No task builds them.
 | 23 | Hide private things while the screen is shared | 9f |
 | 24 | Named arrangements of the window | 4, Task 14 |
 | 25 | Many pages as a public website | 9d, Task 16 |
-| 26 | Take over the browser for one step, then hand it back | 11b, after 9h's Task 24 |
+| 26 | Take over the browser for one step, then hand it back | Planned since, with the Browser: [Watching agents](2026-12-29-watching-agents.md), Task 4 |
 | 27 | Mark as unread again, and a line where the new begins | 1b's Inbox |
 | 28 | A page as a well laid out PDF | 7, Task 10 |
 | 29 | Cut a page in two, or make two pages one | 7, Task 5 |
@@ -515,9 +517,9 @@ The 31 next in line of the comparison, in its order. No task builds them.
 |---|---|
 | An alarm for unusual use of a plan | It needs weeks of usual use to compare with. 1b says when an allowance runs out at this speed, and Task 7 what Nonlinear added |
 | Chats and workers against one number | It would be a limit of ours. The two numbers stay the owner's, and Task 13 says when the Mac is short |
-| Asking at each new web address | A company's program decides its own way to the web. Nonlinear sees only tools that go through it, and "Who can see what" names who can read and send |
+| Asking at each new web address, for a program's own way to the web | A company's program decides that itself. In the Browser of [Watching agents](2026-12-29-watching-agents.md) each new website asks. Else Nonlinear sees only tools that go through it, and "Who can see what" names who can read and send |
 | A password for a public page | A link that ends when you say does it (9d, Task 16), with no password to keep |
 | Notes on a spot of a PDF | Later, as one more place for a note, with stage 7's Task 22 |
 | New packages with known holes | 6d's Task 45 asks before a new package. Knowing holes needs somebody's list, kept fresh: later |
 
-Quoted lines of code in a page that notice a change. Going back in a folder on another computer. A translation. Columns side by side, relations and formulas in tables. What the comparison would leave out stays out: speaking in place of typing, a whole browser inside the app, agents that drive other programs of the Mac.
+Quoted lines of code in a page that notice a change. Going back in a folder on another computer. A translation. Columns side by side, relations and formulas in tables. What the comparison would leave out stays out: speaking in place of typing, and agents that drive other programs of the Mac. A browser inside the app was on that list too, until the owner asked for one on the same day: [Watching agents](2026-12-29-watching-agents.md).

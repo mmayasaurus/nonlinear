@@ -871,6 +871,8 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 
 ### Task 41: Web: the page "Who does what"
 
+*(Which helpers work right now stands beside a chat and in Crew, by [Watching agents](2026-12-29-watching-agents.md). Here it is said who may start them, and how many.)*
+
 *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` sits under **Crew** in Crew and accounts' grouped left list once it passes six sections, waiting for the owner. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
 
 **Files:** Create: `web/src/screens/who/{Jobs,JobWho,MainAgent}.tsx`. Modify: `TurnOn.tsx`, the tabs of "Crew and accounts", `Said.tsx`, `Offer.tsx`, the issue's page, `Why.tsx`. Test: `web/tests/who.spec.ts`
