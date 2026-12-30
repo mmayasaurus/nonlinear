@@ -2,8 +2,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Asks, type Nonlinear } from './nonlinear.ts'
-import { hold as holdCall } from './real-parts.ts'
+import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
+import { attach, hold as holdCall } from './real-parts.ts'
 
 // "Usage and stats" in the window that ships, on a real server with a real database. The session
 // files of the AI programs are made up, and lie beside the data folder.
@@ -232,13 +232,6 @@ test.describe('Work', () => {
 
 // ---- The files of an issue ----
 
-/** Saves a file as an agent's program does, and puts it on an issue. */
-async function attach(nonlinear: Nonlinear, to: string, name: string, content: string | Buffer, by: Asks = nonlinear) {
-  const key = new URL(nonlinear.withKey()).hash.slice('#key='.length)
-  const response = await fetch(`${nonlinear.address}/v1/blobs`, { method: 'PUT', headers: { Authorization: `Bearer ${key}` }, body: new Uint8Array(Buffer.from(content)) })
-  const { ok: { sha } } = (await response.json()) as { ok: { sha: string } }
-  return by.call({ attach: { issue: to, name, sha } })
-}
 /** A small picture: 2 by 2, all in one color. */
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNkSJjBwMDAxAAGAA0kAR+mTVJ+AAAAAElFTkSuQmCC', 'base64')
 const at = (id: string, file: number, version?: number) => `/issue/${id}/file/${String(file)}${version === undefined ? '' : `?version=${String(version)}`}`

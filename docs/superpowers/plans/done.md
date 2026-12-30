@@ -49,7 +49,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/11 | finished | #75, #86, #113, #117, #202 | |
 | 1b/12 | begun | #47, #86, #116, #190, #193, #198 | Waiting on you, the Inbox and notices on the Mac work with real data. A notice on a real Mac hasn't been tried by a person yet, because test builds leave `notice_center.rs` out. |
 | 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
-| 1b/14 | begun | #58, #86, #116, #117 | Files work with real data for pictures, text, films and sound on their own page. Viewing PDFs isn't built yet (no PDF.js, assets or font check), and films and sound don't play inline in checks or comments. |
+| 1b/14 | finished | #58, #86, #116, #117, #215 | |
 | 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
 | 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204 | Crew, AI accounts with allowances and hooks work with real data. The agent work strip opens only from the crew list and not from the sidebar or every portrait, and Step 5 (hooks for one real program on this Mac) is the owner's. |
 | 1b/17 | begun | #89, #107, #111, #192, #204 | First start, Preferences and Backups work with real data. First start doesn't detect iCloud Drive, same-disk folders or where `non` is linked; linking `non` in Preferences and asking before closing a backup window wait on pull request 209, which is open. |

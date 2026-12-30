@@ -201,7 +201,8 @@ test('the same text is there once, with everything that it is for', () => {
 })
 
 test('packages of the page are there with their texts', () => {
-  put('web/dist/.vite/parts.json', ['node_modules/@one/two/index.js', 'node_modules/@one/two/b.js'])
+  put('web/dist/.vite/parts.json', ['node_modules/@one/two/index.js', 'node_modules/@one/two/b.js', 'node_modules/@one/two/wasm/LICENSE_CODEC'])
+  write('web/node_modules/@one/two/wasm/LICENSE_CODEC', 'for the decoder')
   put('web/node_modules/@one/two/package.json', { version: '2.0.0', license: 'MIT' })
   expect(made().problems).toEqual([
     expect.stringContaining('@one/two 2.0.0 is inside, but comes without the text'),
@@ -210,6 +211,7 @@ test('packages of the page are there with their texts', () => {
   const { page, problems } = made()
   expect(problems).toEqual([])
   expect(page).toContain('for the page')
+  expect(page).toContain('for the decoder')
   expect(page).toContain('@one/two 2.0.0')
 })
 
