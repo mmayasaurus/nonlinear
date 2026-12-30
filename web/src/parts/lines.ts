@@ -385,7 +385,7 @@ export function useLines({ around, shown, isOwn, takes = (line) => line, nearest
       scrolling.byHand()
     }
     const onScroll = (event: Event) => {
-      if (!scrolling.isAbout(event)) return
+      if (!scrolling.isIn(event.target)) return
       // While the focus is on its way, no line shows, and `give` looks by itself.
       if (wanted.current) return
       scrolling.onScroll()
@@ -637,7 +637,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       if (isHoldingDown()) afterPress(box, show)
       else show()
     }
-    const onScroll = () => { scrolling.onScroll() }
+    const onScroll = ({ target }: Event) => { if (scrolling.isIn(target)) scrolling.onScroll() }
     const onFocusOut = ({ target, relatedTarget }: FocusEvent) => {
       if (relatedTarget instanceof Node) {
         if (!box.contains(relatedTarget)) at = null

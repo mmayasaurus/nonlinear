@@ -401,10 +401,13 @@ export function afterPress(whose: object, then: (() => void) | undefined) {
 }
 
 /** The browser doesn't always say that a button was let go: not after a drag, and not after a menu
-    of the system. The next time the pointer moves, it says which buttons are down. */
-function onHolding(event: PointerEvent | DragEvent | TouchEvent) {
+    of the system. The next time the pointer moves, it says which buttons are down. And whoever goes
+    on with the keyboard has let go. */
+function onHolding(event: PointerEvent | DragEvent | TouchEvent | KeyboardEvent) {
   const was = isPressing()
-  if ('touches' in event) fingers = event.touches.length
+  if (event instanceof KeyboardEvent) {
+    if (!onlyHeld.has(event.key)) isMouseDown = isDragged = false
+  } else if ('touches' in event) fingers = event.touches.length
   else if (event.type === 'dragstart') isDragged = true
   else if (event.type === 'dragend' || event.type === 'drop') isDragged = isMouseDown = false
   else if (event.type === 'pointerdown') isMouseDown = (event as PointerEvent).pointerType !== 'touch'
@@ -427,7 +430,7 @@ function watch() {
   there[ON] = listening
   const always = { capture: true, signal: listening.signal }
   // Before the others, which hold some presses back: the button is down all the same.
-  for (const kind of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragstart', 'dragend', 'drop', 'touchstart', 'touchend', 'touchcancel'] as const) {
+  for (const kind of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragstart', 'dragend', 'drop', 'touchstart', 'touchend', 'touchcancel', 'keydown'] as const) {
     window.addEventListener(kind, onHolding, { ...always, passive: true })
   }
   window.addEventListener('pointerover', onPointer, { ...always, passive: true })
