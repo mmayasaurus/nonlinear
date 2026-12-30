@@ -101,6 +101,11 @@
     font-weight: 600;
   }
   .there-heard {
+    /* Over the button that nobody sees yet, so nothing stands on the words. A press goes to
+       the button all the same. */
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
     color: var(--mut);
     font-size: 13px;
 
@@ -144,15 +149,10 @@
       pointer-events: auto;
     }
   }
-  /* Until somebody is at the line it is `unseen`, and the words that stand there can be read. The
-     keyboard always gets to it. */
+  /* It is there all the time, so Tab gets to it and a press isn't held back. */
   .there-more {
-    .there-row:is(:hover, :focus-within, :has([aria-expanded='true'])) & {
-      position: static;
-      width: auto;
-      height: auto;
-      overflow: visible;
-      clip-path: none;
+    .there-row:not(:hover, :focus-within, :has([aria-expanded='true'])) & {
+      opacity: 0;
     }
   }
   .there-again {

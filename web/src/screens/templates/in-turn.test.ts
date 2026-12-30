@@ -112,3 +112,53 @@ test('the same change twice goes out once', async () => {
   await Promise.all(both)
   expect(asked).toHaveLength(1)
 })
+
+test('a third edit queued after the first succeeds rebases onto the second save instead of restoring the first', async () => {
+  const { asked, save } = slow()
+  const start = template(1)
+  const setTitle = (title: string) => inIssue((s) => ({ ...s, title }))
+  const one = saveTemplateInTurn('template-1-1', start, setTitle('A'), setTitle('First'), save)
+  const two = saveTemplateInTurn('template-1-1', start, setTitle('B'), setTitle('First'), save)
+  await turn()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]?.seen).toEqual(template(1, { title: 'First' }))
+  asked[0]?.yes()
+  await one
+  await turn()
+  // The first save succeeded, so the draft's `from` is now 'A' while the second save ('B') is pending.
+  const afterOne = template(1, { title: 'A' })
+  const three = saveTemplateInTurn('template-1-1', afterOne, setTitle('C'), setTitle('A'), save)
+  await turn()
+  expect(asked).toHaveLength(2)
+  expect(asked[1]?.seen).toEqual(template(1, { title: 'A' }))
+  asked[1]?.yes()
+  await two
+  await turn()
+  expect(asked).toHaveLength(3)
+  expect(asked[2]?.seen).toEqual(template(1, { title: 'B' }))
+  expect(asked[2]?.template).toEqual(template(1, { title: 'C' }))
+  asked[2]?.yes()
+  await three
+})
+
+test('when the second of three queued saves is refused, the third still goes on from the first', async () => {
+  const { asked, save } = slow()
+  const start = template(1)
+  const setTitle = (title: string) => inIssue((s) => ({ ...s, title }))
+  const setPriority = (priority: number) => inIssue((s) => ({ ...s, priority }))
+  const one = saveTemplateInTurn('template-1-1', start, setTitle('A'), setTitle('First'), save)
+  const two = saveTemplateInTurn('template-1-1', start, setPriority(2), setPriority(3), save).catch(() => 'no')
+  const three = saveTemplateInTurn('template-1-1', start, setTitle('C'), setTitle('First'), save)
+  await turn()
+  asked[0]?.yes()
+  await one
+  await turn()
+  expect(asked[1]?.template).toEqual(template(1, { title: 'A', priority: 2 }))
+  asked[1]?.no()
+  await expect(two).resolves.toBe('no')
+  await turn()
+  expect(asked[2]?.template).toEqual(template(1, { title: 'C', priority: 3 }))
+  expect(asked[2]?.seen).toEqual(template(1, { title: 'A', priority: 3 }))
+  asked[2]?.yes()
+  await three
+})

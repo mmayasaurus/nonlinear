@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, sent, server, serverIsAway, ZONE } from './yours.ts'
+import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, sent, server, serverIsAway, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -114,6 +114,7 @@ test('while a change is on its way there is no second one, and a no leaves the w
 test('a day, and several choices in one change', async ({ page }) => {
   await openYours(page, 'issue', { all: '1' })
   await value(page, 6).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Dec 28')
   await page.keyboard.press('Enter')
   await expect(value(page, 6)).toHaveText('Try it on: December 28')
@@ -138,6 +139,7 @@ test('a field that goes while its window is open leaves the focus on the page', 
 test('when it starts, beside the others', async ({ page }) => {
   await openYours(page, 'issue')
   await page.locator('[data-fact=starts_on]').getByRole('button').click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Dec 21')
   await page.keyboard.press('Enter')
   await expectSent(page, ['starts', null, '2026-12-21'])
@@ -231,6 +233,7 @@ test('a choice says what somebody saw when they chose it', async ({ page }) => {
   await expect(page.getByRole('menu')).toBeVisible()
   await others(page, 'fill', 1, 11, 'agent-b')
   await expect(field(page, 1)).toContainText('A lot')
+  await expectKeysInIt(page)
   await page.keyboard.press('2')
   // Then the server can tell that somebody else was here in between.
   await expectSent(page, ['fill', 1, null, 12])

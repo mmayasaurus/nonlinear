@@ -1,0 +1,115 @@
+/* "A field of your own": `FieldNew` in docs/mockups. */
+@layer screens {
+  .field-new {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    > div > .field input {
+      font-weight: 600;
+    }
+  }
+  .field-new-label {
+    margin-bottom: 7px;
+    font-weight: 600;
+  }
+  .field-new-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .field-new-kind {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: default;
+
+    .mark {
+      color: var(--mut);
+    }
+    &[data-hovered] {
+      border-color: var(--mut);
+    }
+    &[data-selected] {
+      padding: 0 11px;
+      border: 2px solid var(--acc);
+      background: var(--soft);
+      --ko: var(--soft);
+
+      .mark {
+        color: var(--acc);
+      }
+    }
+    &:is([data-focus-visible], [data-press-held]) {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+  }
+  .field-new-choices {
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+  }
+  .field-new-choice {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 40px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: var(--card);
+    outline: none;
+
+    &:is([data-focus-visible], [data-press-held]) {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+    &[data-dragging] {
+      opacity: 0.4;
+    }
+    .button-small {
+      flex: none;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+    }
+  }
+  .field-new-choices [data-drop-target] {
+    outline: 1px solid var(--acc);
+  }
+  .field-new-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+  }
+  .field-new-more {
+    padding: 4px 6px;
+  }
+  .field-new-wrong {
+    color: var(--stuck);
+    font-weight: 600;
+  }
+  .field-new-agents {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    line-height: 1.45;
+
+    > span {
+      display: flex;
+      flex-direction: column;
+
+      > span {
+        color: var(--mut);
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@ import {
   flagName,
   Grip,
   LabelDot,
+  labelName,
   pickedColors,
   PriorityMark,
   priorities,
@@ -146,6 +147,11 @@ test('a color that a project or a label can\'t have is gray', () => {
     expect(drawn(<ProjectMark color={color} />)).toContain('var(--mut)')
     expect(drawn(<LabelDot color={color} />)).toContain('var(--mut)')
   }
+})
+
+test('a label in a group is named with its group', () => {
+  expect(labelName({ group: null, name: 'Database' })).toBe('Database')
+  expect(labelName({ group: 'Kind', name: 'Bug' })).toBe('Kind › Bug')
 })
 
 test('every icon is one line of drawing', () => {

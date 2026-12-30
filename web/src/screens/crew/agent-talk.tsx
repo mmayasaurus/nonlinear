@@ -1,9 +1,9 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
-import type { Sending } from '../../parts/drafts.ts'
+import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
@@ -20,13 +20,19 @@ import './there.css'
 /** What is changed at once: one of the steps, the switch, or one number. */
 export type TalkChange = { talk: Talk } | { everybody: boolean } | { numbers: Partial<TalkNumbers> }
 
+/** The draft name of one custom number under "More options". */
+export const talkNumberDraft = (id: keyof TalkNumbers) => `talk ${id}`
+
 export interface AgentTalkProps {
   view: TalkView
   crew: readonly Pick<CrewView, 'id' | 'name' | 'portrait'>[]
   /** "Who is there" */
   backHref: string
+  /** Drafts for custom numbers typed in "Another number…". */
+  writing: Drafting
   saving: Sending
-  onChange: (change: TalkChange) => void
+  /** `then` runs once the server confirms the change. */
+  onChange: (change: TalkChange, then?: () => void) => void
   off?: string | undefined
 }
 
@@ -34,7 +40,8 @@ const steps: readonly Talk[] = ['off', 'little', 'more', 'free']
 const EVERYBODY = 'Agents may write to everybody at once'
 
 /** "Talk between agents": how much they may write to each other, because that uses their plans. */
-export function AgentTalk({ view, crew, backHref, saving: { isSaving, refused }, onChange, off }: AgentTalkProps) {
+export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off }: AgentTalkProps) {
+  const { isSaving, refused } = saving
   const [isOpen, setOpen] = useState(false)
   const id = useId()
   const about = useId()
@@ -87,7 +94,15 @@ export function AgentTalk({ view, crew, backHref, saving: { isSaving, refused },
               {isOpen && (
                 <ul id={id}>
                   {numberLines.map((line) => (
-                    <NumberOf key={line.id} line={line} value={view.numbers[line.id]} off={off} onChange={(to) => { onChange({ numbers: { [line.id]: to } }) }} />
+                    <NumberOf
+                      key={line.id}
+                      line={line}
+                      value={view.numbers[line.id]}
+                      writing={writing}
+                      saving={saving}
+                      off={off}
+                      onChange={(to, then) => { onChange({ numbers: { [line.id]: to } }, then) }}
+                    />
                   ))}
                 </ul>
               )}
@@ -117,23 +132,45 @@ export function AgentTalk({ view, crew, backHref, saving: { isSaving, refused },
 interface NumberOfProps {
   line: (typeof numberLines)[number]
   value: number | null
-  onChange: (value: number | null) => void
+  writing: Drafting
+  saving: Sending
+  onChange: (value: number | null, then?: () => void) => void
   off: string | undefined
 }
 
-function NumberOf({ line: { name, usual, say, none, ask, unit, most }, value, onChange, off }: NumberOfProps) {
+export function NumberOf({ line: { id, name, usual, say, none, ask, unit, most }, value, writing, saving, onChange, off }: NumberOfProps) {
   const place = useRef<HTMLSpanElement>(null)
   const [isAsking, setAsking] = useState(false)
-  // What was typed stays when the small window closes without a yes.
-  const [text, setText] = useState('')
+  const [tried, setTried] = useState(false)
+  const draft = talkNumberDraft(id)
+  // What was typed stays as a draft until the save is confirmed.
+  const text = textOf(writing, draft)
+  const latest = useRef(text)
+  useLayoutEffect(() => { latest.current = text })
   const typed = typedNumber(text, most)
   const offered = value === null || usual.includes(value) ? usual : [...usual, value].sort((a, b) => a - b)
+  const openChange = (open: boolean) => {
+    setAsking(open)
+    if (!open) setTried(false)
+  }
   const save = (close: () => void) => {
     // A key sends as little as the button does.
-    if (typed === undefined || off !== undefined) return
-    if (typed !== value) onChange(typed)
-    setText('')
-    close()
+    if (typed === undefined || off !== undefined || saving.isSaving) return
+    if (typed === value) {
+      writing.putAway(draft, text)
+      setTried(false)
+      close()
+      return
+    }
+    const sent = text
+    setTried(true)
+    onChange(typed, () => {
+      // Whoever typed another number meanwhile keeps that before them.
+      const isSame = latest.current === sent
+      writing.putAway(draft, sent)
+      setTried(false)
+      if (isSame) close()
+    })
   }
   const wrong = text.trim() === '' || typed !== undefined ? undefined : most === undefined ? 'Type a whole number, from 1 on.' : `Type a whole number from 1 to ${String(most)}.`
   return (
@@ -150,7 +187,7 @@ function NumberOf({ line: { name, usual, say, none, ask, unit, most }, value, on
           choices={[...offered.map((count) => ({ id: String(count), name: capital(say(count)) })), { id: 'own', name: 'Another number…' }, { id: 'none', name: none }]}
           value={value === null ? 'none' : String(value)}
           onChange={(to) => {
-            if (to === 'own') setAsking(true)
+            if (to === 'own') openChange(true)
             else if (to !== (value === null ? 'none' : String(value))) onChange(to === 'none' ? null : Number(to))
           }}
         />
@@ -160,12 +197,12 @@ function NumberOf({ line: { name, usual, say, none, ask, unit, most }, value, on
         about={name}
         anchor={place}
         isOpen={isAsking}
-        onOpenChange={setAsking}
+        onOpenChange={openChange}
         returnTo={() => place.current?.querySelector('button')}
         width={280}
         answers={(close) => (
           <>
-            <Button look="primary" off={off} isDisabled={typed === undefined} onPress={() => { save(close) }}>Save</Button>
+            <Button look="primary" off={off} isDisabled={typed === undefined} isPending={saving.isSaving} onPress={() => { save(close) }}>Save</Button>
             <Button look="quiet" onPress={close}>Cancel</Button>
           </>
         )}
@@ -177,14 +214,18 @@ function NumberOf({ line: { name, usual, say, none, ask, unit, most }, value, on
           inputMode="numeric"
           autoFocus
           value={text}
-          onChange={setText}
+          onChange={(now) => {
+            if (now === '') writing.throwAway(draft)
+            else writing.write(draft, now)
+          }}
           error={wrong}
           hint={unit === '% used' ? 'In percent.' : `It counts ${unit}.`}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') save(() => { setAsking(false) })
+            if (event.key === 'Enter') save(() => { openChange(false) })
             else event.continuePropagation()
           }}
         />
+        <Refused what="Not saved." isKept>{tried && !saving.isSaving ? saving.refused : undefined}</Refused>
       </FieldAsk>
     </li>
   )

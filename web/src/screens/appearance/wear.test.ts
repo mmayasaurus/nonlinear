@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SavedLook, WholeLook } from '../yours/made-of.ts'
-import { chooseSaved, colorsOf, losesColors, nameOfLook, noteOfLook, themeAlone, usualWhole, wearing, withBothSides } from './wear.ts'
+import { chooseSaved, colorsOf, lostBy, nameOfLook, noteOfLook, saidLost, themeAlone, usualWhole, wearing, withBothSides } from './wear.ts'
 
 const look = (more: Partial<WholeLook> = {}): WholeLook => ({ ...usualWhole, ...more })
 const violet = '#744bbb'
@@ -88,18 +88,73 @@ test('whoever colors one side and saves it gets the other one, and it can be rea
   expect(withBothSides(look())).toEqual(look())
 })
 
-test('colors are lost only if they are for the same theme, and saved nowhere', () => {
+/** Another choice for each thing that a look sets. Whoever adds one to `WholeLook` can't leave it out:
+    the types ask for it here, and in the function that decides what is lost. */
+const another: Record<Exclude<keyof WholeLook, 'v' | 'theme' | 'mode'>, { [what: string]: (its: WholeLook) => WholeLook }> = {
+  rows: { 'row height': (its) => ({ ...its, rows: its.rows === 'compact' ? 'roomy' : 'compact' }) },
+  icons: { icons: (its) => ({ ...its, icons: 'stamp' }) },
+  fonts: Object.fromEntries((['app', 'head', 'side', 'list', 'docs', 'button', 'code'] as const).map((job) =>
+    [`font for ${job}`, (its: WholeLook): WholeLook => ({ ...its, fonts: { ...its.fonts, [job]: { own: 9 } } })])),
+  own: Object.fromEntries((['light', 'dark'] as const).map((side) =>
+    [`${side} colors`, (its: WholeLook): WholeLook => ({ ...its, own: { ...its.own, [its.theme]: { light: {}, dark: {}, ...its.own[its.theme], [side]: { ...its.own[its.theme]?.[side], ink: '#123456' } } } })])),
+}
+const looks: readonly SavedLook[] = [
+  { id: 1, name: 'Violet', look: mine },
+  { id: 2, name: 'Paper', look: look({ theme: 'black-sheep', rows: 'compact', fonts: { docs: { built: 'literata' } } }) },
+  { id: 3, name: 'Night', look: look({ theme: 'indigo', icons: 'yarn' }) },
+]
+const settings = (one: SavedLook, to: WholeLook) => lostBy(one.look, to, looks, one.id).map(({ setting }) => setting)
+
+test('the settings of a look that are gone through here are all that it has', () => {
+  // Its number, light or dark, and the theme itself are nothing that somebody made.
+  expect(['v', 'theme', 'mode', ...Object.keys(another)].sort()).toEqual(Object.keys(usualWhole).sort())
+})
+
+for (const [setting, all] of Object.entries(another)) {
+  for (const [what, change] of Object.entries(all)) {
+    test(`one’s own is lost with a word, on every look, and whichever goes on: ${what}`, () => {
+      for (const { id, look: its } of [...looks, { id: null, look: look() }]) {
+        const now = change(its)
+        for (const { look: to } of looks) {
+          // Colors stay with their theme. And of the row there are only two heights: the other look can have the same one.
+          const goes = setting === 'own' ? to.theme === its.theme : setting !== 'rows' || to.rows !== now.rows
+          expect(lostBy(now, to, looks, id).map((one) => one.setting), `${its.theme}, then ${to.theme}`).toEqual(goes ? [setting] : [])
+        }
+      }
+    })
+  }
+}
+
+test('nothing is lost if nothing was changed', () => {
+  for (const one of looks) for (const { look: to } of looks) expect(settings(one, to)).toEqual([])
+  for (const { look: to } of looks) expect(lostBy(look({ theme: to.theme }), to, looks, null)).toEqual([])
+})
+
+test('only what goes counts, and only what is there', () => {
+  const [violetLook, paper] = looks.map((one) => one.look) as [WholeLook, WholeLook]
+  // It has the same font for docs. The one for headings goes.
+  const both = { ...violetLook, fonts: { docs: { built: 'literata' }, head: { own: 9 } } }
+  expect(lostBy(both, paper, looks, 1)).toEqual([{ setting: 'fonts', words: 'font', isMany: false }])
+  // Somebody took the font for docs away. There is none that could come back.
+  expect(lostBy({ ...paper, fonts: {} }, paper, looks, 2)).toEqual([])
+  const all = { ...violetLook, rows: 'compact' as const, icons: 'yarn' as const, fonts: { docs: { own: 9 }, head: { own: 9 } }, own: { fleece: { light: { ink: '#123456' }, dark: {} } } }
+  expect(saidLost(lostBy(all, violetLook, looks, 1))).toBe('Your colors for Fleece, fonts, icons and row height weren’t saved as a look.')
+  expect(saidLost(lostBy({ ...violetLook, rows: 'compact' }, violetLook, looks, 1))).toBe('Your row height wasn’t saved as a look.')
+})
+
+test('colors are lost also if they were picked a while ago, before another theme was on, but not if they are saved', () => {
   const its = look({ own: { fleece: { light: { acc: '#0a7a3c' }, dark: {} } } })
   const saved = (one: WholeLook): SavedLook[] => [{ id: 1, name: 'Green', look: one }]
-  expect(losesColors(mine, its, [])).toBe(true)
+  const isLost = (now: WholeLook, to: WholeLook, all: SavedLook[]) => lostBy(now, to, all, null).some(({ setting }) => setting === 'own')
+  expect(isLost(mine, its, [])).toBe(true)
   // The theme that is on doesn't count, but the one that is put on.
-  expect(losesColors({ ...mine, theme: 'indigo' }, its, [])).toBe(true)
-  expect(losesColors(mine, look({ theme: 'indigo' }), [])).toBe(false)
-  expect(losesColors(mine, its, saved(mine))).toBe(false)
+  expect(isLost({ ...mine, theme: 'indigo' }, its, [])).toBe(true)
+  expect(isLost(mine, look({ theme: 'indigo' }), [])).toBe(false)
+  expect(isLost(mine, its, saved(mine))).toBe(false)
   // Saved by a look on another theme, they come back with none.
-  expect(losesColors(mine, its, saved({ ...mine, theme: 'indigo' }))).toBe(true)
-  expect(losesColors(look({ own: { fleece: { light: {}, dark: {} } } }), its, [])).toBe(false)
-  expect(losesColors(mine, mine, [])).toBe(false)
+  expect(isLost(mine, its, saved({ ...mine, theme: 'indigo' }))).toBe(true)
+  expect(isLost(look({ own: { fleece: { light: {}, dark: {} } } }), its, [])).toBe(false)
+  expect(isLost(mine, mine, [])).toBe(false)
 })
 
 test('a theme by itself has nothing of the look that was on it, and leaves the others alone', () => {

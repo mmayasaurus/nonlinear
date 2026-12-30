@@ -58,6 +58,11 @@ function useThere<T>(from: T) {
 
 function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
   const { now, latest, setNow } = useThere(from)
+  const server = useRef(from)
+  const lag = useRef(false)
+  useLayoutEffect(() => {
+    if (!lag.current) server.current = now
+  })
   const [tried, setTried] = useState<Tried | null>(null)
   const { now: handOns, latest: handOnsNow, setNow: setHandOns } = useThere(3)
   const { store, isElsewhere, off } = useMade(() => undefined)
@@ -77,6 +82,16 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
     'rule-gone': () => {
       setNow((all) => all.filter(({ id }) => id !== 2))
     },
+    'rule-moved': () => {
+      const its = latest.current.find(({ id }) => id === 3)
+      if (its) put(its, 2)
+    },
+    'last-rule-gone': () => {
+      setNow((all) => all.filter(({ id }) => id !== 4))
+    },
+    'all-rules-gone': () => {
+      setNow([])
+    },
     'rule-off': () => {
       setNow((all) => all.map((one) => (one.id === 2 ? { ...one, on: false } : one)))
     },
@@ -85,11 +100,22 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
       const its = now.find(({ id }) => id === 2)
       if (its) write(`rules-${String(team.id)}`, '2', ['Theirs', 'Mine'].map((name) => textOf({ ...wordsOf(its), name, on: true })).join('\n\n'), textOf(wordsOf(its)))
     },
+    'two-windows-again': () => {
+      const its = now.find(({ id }) => id === 2)
+      if (its) write(`rules-${String(team.id)}`, '2', ['Another window', 'Mine again'].map((name) => textOf({ ...wordsOf(its), name, on: true })).join('\n\n'), textOf(wordsOf(its)))
+    },
     'hand-ons-change': () => {
       setHandOns(7)
     },
     'rule-renamed': () => {
       setNow((all) => all.map((one) => (one.id === 2 ? { ...one, name: 'All of the database' } : one)))
+    },
+    'lag-rules': () => {
+      lag.current = true
+    },
+    'sync-rules': () => {
+      lag.current = false
+      setNow(server.current)
     },
   })
   if (isElsewhere) return elsewhere
@@ -104,19 +130,29 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
         let saved = draft.id ?? 0
         await store.ask(JSON.stringify({ save_rule: draft, from }), () => {
           const { before, id, ...rest } = draft
-          const its = latest.current.find((one) => one.id === id)
+          const current = lag.current ? server.current : latest.current
+          const its = current.find((one) => one.id === id)
           if (id !== null && !its) return 'This rule isn’t there any more.'
           if (its && (!from || textOf(wordsOf(its)) !== textOf({ ...from, before: null }))) return 'Somebody changed this rule meanwhile. Nothing was written over.'
-          saved = id ?? Math.max(0, ...latest.current.map((one) => one.id)) + 1
+          saved = id ?? Math.max(0, ...current.map((one) => one.id)) + 1
           const next: RuleView = { times: 0, ...its, ...rest, id: saved, on: true, switched_off: null }
-          if (its && before === null) setNow((all) => all.map((one) => (one.id === id ? next : one)))
-          else put(next, before)
+          const updated = its && before === null
+            ? current.map((one) => (one.id === id ? next : one))
+            : (() => {
+              const others = current.filter((one) => one.id !== next.id)
+              const at = before === null ? others.length : others.findIndex((one) => one.id === before)
+              return [...others.slice(0, at), next, ...others.slice(at)]
+            })()
+          server.current = updated
+          if (!lag.current) setNow(updated)
           return undefined
         })
         return saved
       }}
       onTurn={(id, on) =>
         store.ask(JSON.stringify({ turn: { id, on } }), () => {
+          const its = latest.current.find((one) => one.id === id)
+          if (!its) return 'This rule isn’t there any more.'
           setNow((all) => all.map((one) => (one.id === id ? { ...one, on, switched_off: null } : one)))
           return undefined
         })
@@ -258,16 +294,41 @@ function FormNow({ answers }: { answers: Answers }) {
   const [isCreating, setCreating] = useState(false)
   const [refused, setRefused] = useState<string>()
   const { store, isElsewhere, off } = useMade(() => undefined)
-  /** A question that somebody takes out of the form. */
-  const [without, setWithout] = useState<string>()
+  /** How somebody else changed the open form meanwhile. */
+  const [altered, setAltered] = useState<'question-gone' | 'some-of-gone' | 'some-of-fewer' | 'some-of-to-one' | 'one-of-fewer'>()
   useAgent({
     'question-gone': () => {
-      setWithout('What did you do just before?')
+      setAltered('question-gone')
+    },
+    'some-of-gone': () => {
+      setAltered('some-of-gone')
+    },
+    'some-of-fewer': () => {
+      setAltered('some-of-fewer')
+    },
+    'some-of-to-one': () => {
+      setAltered('some-of-to-one')
+    },
+    'one-of-fewer': () => {
+      setAltered('one-of-fewer')
+    },
+    'some-of-back': () => {
+      setAltered(undefined)
     },
   })
   if (isElsewhere) return elsewhere
   const found = forms.find(({ id }) => id === draft.template)
-  const form = found && { ...found, asks: found.asks.filter(({ name }) => name !== without) }
+  const form = found && {
+    ...found,
+    asks: found.asks.flatMap((one): Ask[] => {
+      if (altered === 'question-gone' && one.name === 'What did you do just before?') return []
+      if (altered === 'some-of-gone' && one.name === 'Who is it for?') return []
+      if (altered === 'some-of-fewer' && one.name === 'Who is it for?') return [{ ...one, kind: { some_of: ['Me', 'My agents'] } }]
+      if (altered === 'some-of-to-one' && one.name === 'Who is it for?') return [{ ...one, kind: { one_of: ['Me', 'My agents'] } }]
+      if (altered === 'one-of-fewer' && one.name === 'Where was it?') return [{ ...one, kind: { one_of: ['List', 'An issue', 'Somewhere else'] } }]
+      return [one]
+    }),
+  }
   return (
     <div className="one-screen-alone">
       <Button onPress={() => { setOpen(true) }}>Open the form</Button>

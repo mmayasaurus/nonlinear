@@ -148,6 +148,26 @@ function isCut(page: Page, { target }: Node): Promise<boolean> {
   })
 }
 
+/** Until nothing moves any more, for two seconds at most: something may turn for as long as it is
+    there. On a slow computer the letters come late. Their lines get shorter, and rows move up. */
+async function standsStill(page: Page) {
+  const places = () =>
+    page.evaluate(async () => {
+      await document.fonts.ready
+      return Array.from(document.querySelectorAll('body *'), (one) => {
+        const { top, left, width, height } = one.getBoundingClientRect()
+        return [top, left, width, height].map(Math.round).join(' ')
+      }).join()
+    })
+  let before = await places()
+  for (let same = 0, i = 0; same < 3 && i < 40; i++) {
+    await new Promise((done) => setTimeout(done, 50))
+    const now = await places()
+    same = now === before ? same + 1 : 0
+    before = now
+  }
+}
+
 /** All that axe looks at whose answer goes by the colors: words on their ground, and links in a
     line of text that nothing but their color tells apart. */
 const COLOR_RULES = ['color-contrast', 'link-in-text-block']
@@ -180,25 +200,34 @@ export async function expectNoBarriers(page: Page, inside?: string, { onlyColors
         one.toggleAttribute('data-looked-at', selector !== undefined)
       }
     }, what)
-  const axe = new AxeBuilder({ page })
-  if (onlyColors) axe.withRules(COLOR_RULES)
-  if (inside) {
-    axe.include(inside)
-    await showOnly(inside)
+  const look = async () => {
+    const axe = new AxeBuilder({ page })
+    if (onlyColors) axe.withRules(COLOR_RULES)
+    if (inside) {
+      axe.include(inside)
+      await showOnly(inside)
+    }
+    const { violations, incomplete, passes } = await axe.analyze()
+    if (inside) await showOnly(undefined)
+    // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
+    // those have are in themes.test.ts.
+    const unsure: string[] = []
+    for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
+      for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html} (${why(node)})`)
+    }
+    return { violations, passes, unsure }
   }
-  const { violations, incomplete, passes } = await axe.analyze()
-  if (inside) await showOnly(undefined)
+  let { violations, passes, unsure } = await look()
+  if (unsure.length > 0) {
+    // It may have been looked at while it was still being arranged.
+    await standsStill(page)
+    ;({ violations, passes, unsure } = await look())
+  }
   const short = (found: typeof violations) =>
     found.flatMap(({ id, nodes }) => nodes.map(({ html }) => `${id}: ${html.slice(0, 200)}`))
   // It did find words to look at.
   expect(passes.map(({ id }) => id)).toContain('color-contrast')
   expect(short(violations)).toEqual([])
-  // Of a single letter, an arrow or a ⌘ axe can't tell whether it is text. The colors that
-  // those have are in themes.test.ts.
-  const unsure: string[] = []
-  for (const { id, nodes } of incomplete.filter(({ id }) => COLOR_RULES.includes(id))) {
-    for (const node of nodes) if (!isShort(node) && !(await isCut(page, node))) unsure.push(`${id}: ${node.html} (${why(node)})`)
-  }
   expect(unsure).toEqual([])
 }
 

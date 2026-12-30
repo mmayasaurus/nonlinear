@@ -7,7 +7,11 @@ const known: Known = {
   ...nothingKnown,
   teams: [{ id: 2, prefix: 'WEB', name: 'Website', statuses: [], proof_rules: {}, agents_check: true, repos: [] }],
   projects: [{ id: 1, team: 'TST', name: 'Phone app', goal: '', color: null, state: 'started', priority: 0, labels: [], lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null }],
-  labels: [{ id: 4, team: null, group: null, pick_one: false, name: 'Import', color: 'prog' }],
+  labels: [
+    { id: 4, team: null, group: null, pick_one: false, name: 'Import', color: 'prog' },
+    { id: 5, team: null, group: 'Kind', pick_one: true, name: 'Bug', color: 'stuck' },
+    { id: 6, team: null, group: 'Area', pick_one: false, name: 'Bug', color: 'rev' },
+  ],
 }
 const when = (by: RuleCondition['by'], ...any: RuleCondition['any']): RuleCondition => ({ by, is: true, any })
 const not = (by: RuleCondition['by'], ...any: RuleCondition['any']): RuleCondition => ({ by, is: false, any })
@@ -33,6 +37,12 @@ test('a rule is said in one sentence', () => {
 test('what somebody chose stands out, and what is gone is said', () => {
   expect(ruleSaid({ only_if: [when('type', 'chore')], then: [goes('To do')] }, known).filter(({ isChosen }) => isChosen).map(({ text }) => text)).toEqual(['chore', 'To do'])
   expect(said([when('label', 99)], { set: { field: 'project', to: 99 } })).toBe('If the label is something that is gone, it goes to something that is gone.')
+})
+
+test('a grouped label keeps its group name in both conditions and effects', () => {
+  expect(said([when('label', 5)], { set: { field: 'labels', to: { add: [6], remove: [] } } })).toBe(
+    'If the label is Kind › Bug, it gets the label Area › Bug.',
+  )
 })
 
 const rule = (id: number, only_if: RuleCondition[], then: Effect[], on = true): RuleView => ({ id, name: `Rule ${String(id)}`, only_if, then, on, times: 0, switched_off: null })

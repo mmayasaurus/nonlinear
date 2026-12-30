@@ -12,11 +12,11 @@ import { Keys } from '../../parts/keys.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
-import { namesIn, type Piece } from '../../parts/pieces.ts'
+import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
-import { choicesFor, firstOf, givenAfter, piecesWritten, placeOf, readGiven, withName, writeGiven, type CanBeNamed, type Closed } from './naming.ts'
+import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
 import type { RoomHere } from './props.ts'
 import { useNow } from './use-now.ts'
 import { choiceSaid, hearingSaid } from './words.ts'
@@ -63,14 +63,12 @@ const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair'
 export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
   const around = use(AllOff)
   const text = textOf(writing, WORDS)
-  const all = [...can.special, ...can.here, ...can.others]
-  const labels = all.map(({ label }) => label)
+  const all = useMemo(() => [...can.special, ...can.here, ...can.others], [can])
+  const keptNames = textOf(writing, NAMES)
   // Only what stands in the text. A part of it can have been sent and gone meanwhile, and a name can
   // have been the beginning of the one that was taken.
-  const given = namesIn(text, labels).filter((label) => readGiven(textOf(writing, NAMES)).includes(label))
-  const givenNow = writeGiven(given)
-  const named = useMemo(() => piecesWritten(text, readGiven(givenNow)), [text, givenNow])
-  const chosen = all.filter(({ label }) => named.some((piece) => piece.is === 'name' && piece.name === label))
+  const given = useMemo(() => resolveGiven(text, readGiven(keptNames), all), [text, keptNames, all])
+  const { pieces: named, chosen, active, tooLong } = useMemo(() => writtenOf(text, given, all), [text, given, all])
 
   // What stands in the field when an answer comes. Nothing if this room isn't looked at any more.
   const latest = useRef<string | null>(text)
@@ -79,17 +77,17 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
     return () => { latest.current = null }
   })
 
-  const names = useNames({ text, all, given, field, onTake: (one, at, caret) => {
-    const now = withName(text, at, caret, one.label)
-    keep(now.text, [...given, one.label])
-    return now
+  const names = useNames({ text, all, active, tooLong, field, onTake: (one, at, caret) => {
+    const next = takenAfter({ text, given }, at, caret, one, all)
+    keep(next.text, next.given)
+    return next
   } })
   const pasted = useRef(false)
-  const keep = (now: string, counts: readonly string[]) => {
+  const keep = (now: string, counts: readonly Mention[]) => {
     if (now === '') writing.throwAway(WORDS)
     else writing.write(WORDS, now)
     const was = textOf(writing, NAMES)
-    const list = writeGiven([...new Set(counts)])
+    const list = writeGiven(now, counts)
     if (list === was) return
     if (list === '') writing.throwAway(NAMES)
     else writing.write(NAMES, list)
@@ -142,7 +140,8 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
         onChange={(now) => {
           const isTyped = !pasted.current
           pasted.current = false
-          keep(now, givenAfter({ text, given }, now, isTyped, labels))
+          const caret = field.current?.selectionStart ?? undefined
+          keep(now, givenAfter({ text, given }, now, isTyped, all, caret))
           names.look()
         }}
         icon={<Marked pieces={named} field={field} text={text} />}
@@ -158,7 +157,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       {/* Behind the field, so that Shift and Tab leave it for what stands before it. */}
       {names.list && <NamesList {...names.list} can={can} here={here} />}
       <Refused isKept>{saying.refused}</Refused>
-      <Foot id={footId} here={here} chosen={chosen} text={text} />
+      <Foot id={footId} here={here} chosen={chosen} tooLong={tooLong} text={text} />
     </div>
   )
 }
@@ -166,7 +165,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
 /** Who hears this, before anything is sent. It describes the field, so VoiceOver reads it there.
     And it is said when it changes without anybody writing: an agent that is named left, for
     example. */
-function Foot({ id, here, chosen, text }: { id: string; here: RoomHere; chosen: readonly CanBeNamed[]; text: string }) {
+function Foot({ id, here, chosen, tooLong, text }: { id: string; here: RoomHere; chosen: readonly CanBeNamed[]; tooLong: boolean; text: string }) {
   const now = useNow()
   const says = hearingSaid(
     {
@@ -177,6 +176,7 @@ function Foot({ id, here, chosen, text }: { id: string; here: RoomHere; chosen: 
       holder: here.holder,
       both: here.agents,
       circle: here.hasCircle,
+      tooLong,
     },
     now,
   )
@@ -230,7 +230,8 @@ function Marked({ pieces, field, text }: { pieces: readonly Piece[]; field: RefO
 interface UseNames {
   text: string
   all: readonly CanBeNamed[]
-  given: readonly string[]
+  active: readonly Mention[]
+  tooLong: boolean
   field: RefObject<HTMLTextAreaElement | null>
   /** Puts the name into the text. Gives back where the caret stands then. */
   onTake: (one: CanBeNamed, at: number, caret: number) => { text: string; caret: number }
@@ -249,13 +250,13 @@ const LIST = ['names']
 /** The keyboard stays in the field, and the list shows which name is marked. The field says so
     with `aria-activedescendant`. VoiceOver doesn't read every change of that, and React Aria says
     such a line once more in a live region of its own for the same reason. So does this. */
-function useNames({ text, all, given, field, onTake }: UseNames) {
+function useNames({ text, all, active, tooLong, field, onTake }: UseNames) {
   const id = useId()
   const [caret, setCaret] = useState<number | null>(null)
   /** The list of this @ is closed: with Esc, or because a name was taken from it. */
   const [closed, setClosed] = useState<Closed | null>(null)
   const [mark, setMark] = useState<{ typed: string; key: string } | null>(null)
-  const found = caret === null ? null : choicesFor(text, Math.min(caret, text.length), all, given)
+  const found = caret === null || tooLong ? null : choicesFor(text, Math.min(caret, text.length), all, active)
   // It stays closed as long as that @ is there, wherever it goes and whatever stands behind it.
   const at = closed && placeOf(closed, text)
   if (closed && at === null) setClosed(null)

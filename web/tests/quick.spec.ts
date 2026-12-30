@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, sent, ZONE } from './yours.ts'
+import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, sent, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE, viewport: { width: 960, height: 640 } })
 
@@ -265,6 +265,7 @@ test.describe('its keys', () => {
     await page.keyboard.press('Control+Alt+KeyN')
     await button(page, 'What VoiceOver is').press('Enter')
     await expect(page.getByText(/reads out loud what is on the screen/)).toBeVisible()
+    await expectKeysInIt(page)
     await page.keyboard.press('Escape')
     await expect(dialog(page)).toBeVisible()
     await button(page, 'Use them anyway').press('Enter')
@@ -301,6 +302,7 @@ test.describe('its keys', () => {
     await page.keyboard.press('Shift+Control+KeyJ')
     await expect(box(page)).toContainText('Now press it once')
     await button(page, 'Choose other keys…').press('Enter')
+    await expect(box(page)).toBeFocused()
     await page.keyboard.press('Shift+KeyN')
     await expect(box(page)).toContainText('One key is missing')
     await others(page, 'says', 'works')
@@ -357,6 +359,7 @@ test.describe('its keys', () => {
 test('Enter twice on "Use them anyway" doesn’t turn them off', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   await page.keyboard.press('Control+Alt+KeyN')
   await button(page, 'Use them anyway').focus()
   await page.keyboard.press('Enter')
@@ -369,6 +372,7 @@ test('Enter twice on "Use them anyway" doesn’t turn them off', async ({ page }
 test('"Try again" for the keys is sent once, and the focus is where they are pressed', async ({ page }) => {
   await openYours(page, 'keys', { save: 'saving' })
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   const box = page.getByRole('group', { name: 'The keys' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
@@ -388,6 +392,7 @@ test('"Try again" for the keys is sent once, and the focus is where they are pre
 test('if the Mac never answers, it doesn’t say for ever that the keys are to be pressed', async ({ page }) => {
   await openYours(page, 'keys', { save: 'saving' })
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   const box = page.getByRole('group', { name: 'The keys' })
   await page.clock.pauseAt(new Date('2026-12-16T15:00:00+01:00'))
   await page.keyboard.press('Shift+Control+KeyJ')
@@ -399,6 +404,7 @@ test('if the Mac never answers, it doesn’t say for ever that the keys are to b
 test('when the keys arrive while a button has the focus, that isn’t lost', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   await page.keyboard.press('Shift+Control+KeyJ')
   await button(page, 'Choose other keys…').focus()
   await others(page, 'says', 'works')
@@ -408,12 +414,14 @@ test('when the keys arrive while a button has the focus, that isn’t lost', asy
 test('the choice of keys begins anew also if something else closed it', async ({ page }) => {
   await openYours(page, 'keys')
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   const box = page.getByRole('group', { name: 'The keys' })
   await page.keyboard.press('Shift+KeyN')
   await expect(box).toContainText('One key is missing')
   await others(page, 'close')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await button(page, 'Change…').press('Enter')
+  await expect(page.getByRole('group', { name: 'The keys' })).toBeFocused()
   await expect(box).toContainText('Press the keys you want')
 })
 

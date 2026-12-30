@@ -135,6 +135,17 @@ test('each group has its title and what is so for all in it, and each agent says
   await expect(page.getByText('This would open who gets TST-34')).toBeVisible()
 })
 
+test('the per-agent menu button keeps its full hit area without hover and opens on click', async ({ page }) => {
+  await open(page)
+  const more = row(page, 1).getByRole('button', { name: 'More about agent-a' })
+  const box = await more.boundingBox()
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(24)
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(24)
+  await page.clock.runFor(1600)
+  await more.click()
+  await expect(page.getByRole('menu', { name: 'More about agent-a' })).toBeVisible()
+})
+
 test('an agent that goes to another group keeps the focus, and the next key is for that agent', async ({ page }) => {
   await open(page)
   await line(page, 1).focus()
@@ -710,6 +721,45 @@ test.describe('talk between agents', () => {
     await expect(page.getByRole('textbox', { name: 'How many letters?' })).toHaveValue('3,500')
     await button(page, 'Save').click()
     await expect(sent(page)).toHaveText([JSON.stringify({ numbers: { letters: 3500 } })])
+  })
+
+  test('a custom number stays until the save is confirmed, also after a refusal or newer typing', async ({ page }) => {
+    await open(page, 'talk')
+    await button(page, /^More options/).click()
+    const hears = page.getByRole('button', { name: /Hears from other agents at most/ })
+    const ask = async () => {
+      await hears.click()
+      await page.getByRole('option', { name: 'Another number…' }).click()
+    }
+    const number = page.getByRole('textbox', { name: 'How many times an hour?' })
+    await ask()
+    await number.fill('12')
+    await meanwhile(page, 'fails')
+    await number.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'How many times an hour?' }).getByRole('status').filter({ hasText: 'Not saved.' })).toContainText('What you wrote is still here.')
+    await expect(number).toHaveValue('12')
+    await expect(hears).toContainText('6 times an hour')
+    await button(page, 'Cancel').click()
+    await page.clock.runFor(1600)
+    await ask()
+    await expect(number).toHaveValue('12')
+
+    // While a save is in flight, typing a new number keeps the newer value open after confirmation.
+    await meanwhile(page, 'works')
+    await meanwhile(page, 'holds')
+    await number.press('Enter')
+    await expect(sent(page)).toHaveCount(2)
+    await expect(number).toHaveValue('12')
+    await number.fill('125')
+    await meanwhile(page, 'answers')
+    await expect(hears).toContainText('12 times an hour')
+    await expect(number).toHaveValue('125')
+    await number.press('Enter')
+    await expect(number).toHaveCount(0)
+    await expect(hears).toContainText('125 times an hour')
+    await page.clock.runFor(1600)
+    await ask()
+    await expect(number).toHaveValue('')
   })
 
   test('everybody at once is a switch, a no is said, and today says who was told how often', async ({ page }) => {

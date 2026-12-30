@@ -389,8 +389,9 @@ test('5,000 issues open within a second, and scrolling holds up no picture for m
   const many = await speed(page)
   expect(many.opens).toBeLessThan(1000)
   // Some computers make only 30 pictures a second, whatever the page does, and a slow one takes
-  // longer for a few issues too.
-  expect(many.half).toBeLessThan(Math.max(32, many.still + 16, few.half + 16))
+  // longer for a few issues too. There one picture more is let through: 16.7 ms, and up to 1 ms that
+  // the two rounded numbers are off.
+  expect(many.half).toBeLessThan(Math.max(32, many.still + 18, few.half + 18))
   expect(await page.locator('.timeline-line').count()).toBeLessThan(60)
 })
 

@@ -26,7 +26,7 @@ test('the announcement hands focus back to the dialog it belongs to', () => {
     <TrashEmpty
       isOpen
       trash={{
-        items: [], in_backups_until: null, other_copies: 0, unfinished: false,
+        items: [], in_backups_until: null, backup_folder_unreadable: false, other_copies: 0, unfinished: false,
         files_that_stay: { sent_again: 0, maybe_of_a_newer_copy: 0 }, files_may_stay_longer: [],
       }}
       drafts={{ these: [], message: 'New words', shown: 'second', changed: true }}

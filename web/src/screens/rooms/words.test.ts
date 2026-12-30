@@ -113,6 +113,15 @@ describe('below the field', () => {
     expect(says({ circle: true })).toBe('A word from you, and they hear of each other again.')
     expect(says({ circle: true, named: [working] })).toMatch(/^agent-a hears/)
   })
+  test('when the text is too long to read in time, nobody is told by a name', () => {
+    expect(says({ tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. Everybody reads it the next time they look.')
+    expect(says({ room: { project: 1 }, tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. Everybody here reads it the next time they look.')
+    expect(says({ room: { issue: 'TST-21' }, holder: other, tooLong: true })).toBe(
+      'This text is too long to read in time, so nobody is told by a name. agent-b hears this at its next step. Everybody else reads it the next time they look.',
+    )
+    expect(says({ circle: true, tooLong: true })).toBe('This text is too long to read in time, so nobody is told by a name. A word from you, and they hear of each other again.')
+    expect(says({ room: { pair: [1, 2] }, both: [working, other], tooLong: true })).toBe('Both hear it at their next step.')
+  })
 })
 
 describe('how far a message got', () => {

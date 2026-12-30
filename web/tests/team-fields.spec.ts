@@ -81,6 +81,7 @@ test('another name is written in its place: Enter saves it, Esc doesn’t', asyn
   await expect(line(page, 2)).toBeFocused()
 
   await more(page, 'Hours it saves', 'Change its name')
+  await expect(page.getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Something else')
   await page.keyboard.press('Escape')
   await expectSent(page, ['name', 2, 'Hours it saves', 'Hours saved'])
@@ -150,6 +151,7 @@ test('it can be read in the dark, and nothing is cut off in the smallest window'
 test('a name that somebody writes isn’t gone without a word if its field goes meanwhile', async ({ page }) => {
   await openYours(page, 'fields')
   await more(page, 'Hours saved', 'Change its name')
+  await expect(page.getByRole('textbox')).toBeFocused()
   await page.keyboard.type('Hours it saves')
   await others(page, 'drop', 2)
   await expect(page.getByRole('status').filter({ hasText: '“Hours it saves” wasn’t saved' })).toContainText('“Hours saved” isn’t there any more.')
@@ -256,5 +258,8 @@ test('what is held when the server goes away isn’t moved', async ({ page }) =>
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-drop-target]')).toHaveCount(0)
+  await expect(line(page, 5)).toBeVisible()
+  await page.getByRole('link', { name: '3 issues', exact: true }).focus()
+  await expect(page.getByRole('link', { name: '3 issues', exact: true })).toBeFocused()
   await expectSent(page)
 })

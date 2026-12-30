@@ -87,14 +87,17 @@ impl From<TrashId> for ToTrash {
 
 /// One thing in the trash as the list showed it, for removing it for good. If it was put back
 /// and went there again since then, there can be more on it than anybody has seen.
+///
+/// The number of a line in the history is never given out twice. A time can come again, if the
+/// clock was wrong.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct ShownInTrash {
     pub kind: TrashKind,
     pub id: String,
-    /// `TrashItem::at`
-    pub at: Ms,
+    /// `TrashItem::event`
+    pub event: i64,
 }
 
 /// Files in a chat's own folder that go with it when the trash is emptied.
@@ -137,6 +140,8 @@ pub struct TrashItem {
     /// Who put it there, as in `HistoryLine::by`, and when.
     pub by: String,
     pub at: Ms,
+    /// The number of the line in the history that says so, for `ShownInTrash`.
+    pub event: i64,
     pub holds: Holds,
     /// The ID of the issue that a comment or a file is on.
     pub on: Option<String>,
@@ -160,7 +165,7 @@ pub struct TrashItem {
 pub struct Trash {
     pub items: Vec<TrashItem>,
     /// Until when the backups that are there now still have what is removed for good today,
-    /// including messages and files in chats. `null` if there is no backup. No event tells
+    /// including messages and files in chats. `null` if no backup was found. No event tells
     /// that this is another day by now. A file that another chat or attachment still uses
     /// stays. Copies a program keeps outside Nonlinear are not counted.
     ///
@@ -173,6 +178,9 @@ pub struct Trash {
     /// own. It never goes by itself, and neither do the files that it names. And while
     /// `files_may_stay_longer` says something, files stay past this day.
     pub in_backups_until: Option<Ms>,
+    /// A backup folder couldn't be read. The last day is unknown, even if another
+    /// folder gave a day for `in_backups_until`.
+    pub backup_folder_unreadable: bool,
     /// How many other copies of the database there are by now, from before a start or an
     /// upgrade. They have those words too, and nobody can say until when: they go by how many
     /// there are and not by the day. A file that one of them names stays in the backup

@@ -118,3 +118,22 @@ test('a fourth save under a new rule’s number still waits for the third that w
   asked[3]?.yes(7)
   await fourth
 })
+
+test('three queued saves of a new rule never create a second rule when the second save is refused', async () => {
+  const { asked, save } = slow()
+  const first = saveInTurn('rules-1', 'new', draft('A', { before: 3 }), save)
+  const second = saveInTurn('rules-1', 'new', draft('B', { before: 3 }), save).catch(() => 'no')
+  const third = saveInTurn('rules-1', 'new', draft('C', { before: 3 }), save)
+  await turn()
+  expect(asked[0]?.draft).toMatchObject({ id: null, name: 'A', before: 3 })
+  asked[0]?.yes(7)
+  await expect(first).resolves.toBe(7)
+  await turn()
+  expect(asked[1]?.draft).toMatchObject({ id: 7, name: 'B', before: null, from: { name: 'A' } })
+  asked[1]?.no()
+  await expect(second).resolves.toBe('no')
+  await turn()
+  expect(asked[2]?.draft).toMatchObject({ id: 7, name: 'C', before: null, from: { name: 'A' } })
+  asked[2]?.yes(7)
+  await expect(third).resolves.toBe(7)
+})

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, ZONE } from './yours.ts'
+import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -110,6 +110,7 @@ test('a new folder has a name that no other one has', async ({ page }) => {
 test('until the server has a new folder, its name stays in the field', async ({ page }) => {
   await openYours(page, 'favorites', { save: 'refused' })
   await page.getByRole('button', { name: 'New folder' }).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Someday')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Escape')
@@ -249,6 +250,7 @@ test('a line that goes while the keys hold it leaves the keys free', async ({ pa
 test('a new folder that is on its way isn’t made twice', async ({ page }) => {
   await openYours(page, 'favorites', { save: 'saving' })
   await page.getByRole('button', { name: 'New folder' }).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Someday')
   await page.keyboard.press('Enter')
   await expectSent(page, ['folder', 'Someday'])
@@ -260,6 +262,7 @@ test('a new folder that is on its way isn’t made twice', async ({ page }) => {
   await page.mouse.move(5, 5)
   await page.getByRole('button', { name: 'New folder' }).click()
   await expect(name).toHaveValue('Someday')
+  await expectKeysInIt(page)
   await page.keyboard.press('Enter')
   await expectSent(page, ['folder', 'Someday'])
   await others(page, 'folderLands')
@@ -270,6 +273,7 @@ test('a new folder that is on its way isn’t made twice', async ({ page }) => {
 test('a no to a new folder is said, and its name stays', async ({ page }) => {
   await openYours(page, 'favorites', { save: 'refused' })
   await page.getByRole('button', { name: 'New folder' }).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Someday')
   await page.keyboard.press('Enter')
   await expect(page.locator('.pop')).toContainText('Not saved. The disk of this Mac is full.')
@@ -280,6 +284,7 @@ test('a no to a new folder is said, and its name stays', async ({ page }) => {
 test('no folder is made from a window that is open when the server goes away', async ({ page }) => {
   await openYours(page, 'favorites')
   await page.getByRole('button', { name: 'New folder' }).click()
+  await expectKeysInIt(page)
   await page.keyboard.type('Someday')
   await others(page, 'away', true)
   const name = page.getByRole('textbox', { name: 'Name of the folder' })

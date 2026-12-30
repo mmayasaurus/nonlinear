@@ -28,6 +28,11 @@ export interface RowsProps extends RowsLook {
 const rowOf = (target: EventTarget) =>
   target instanceof Element ? target.closest<HTMLElement>('[data-issue]') : null
 
+/** Whether a key was pressed on the row itself, or on a cell of it in a table, and not in
+    something that stands or hangs there. */
+const isOnIt = (row: HTMLElement | null, target: EventTarget) =>
+  row !== null && (row === target || (target instanceof Element && target.matches('[role=gridcell][data-key], [role=rowheader][data-key]') && row.contains(target)))
+
 /** What a list and a board do alike: choosing several, opening one, and the keys. `around` is
     for what stands around the lists, `list` for each `GridList`. */
 export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, off }: RowsProps, isBoard = false) {
@@ -60,7 +65,7 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, 
       focus. What it would choose leaves out where it began. */
   const byArrow = ({ target, key, shiftKey, metaKey, ctrlKey, altKey }: KeyboardEvent): ReadonlySet<string> | null => {
     if (!shiftKey || metaKey || ctrlKey || altKey || (key !== 'ArrowDown' && key !== 'ArrowUp')) return null
-    const id = rowOf(target) === target ? rowOf(target)?.dataset['issue'] : undefined
+    const id = isOnIt(rowOf(target), target) ? rowOf(target)?.dataset['issue'] : undefined
     const rows = groups.map((group) => group.rows.map((row) => row.id))
     const line = isBoard ? rows.find((column) => id !== undefined && column.includes(id)) : rows.flat()
     const next = id === undefined ? undefined : line?.[line.indexOf(id) + (key === 'ArrowDown' ? 1 : -1)]
@@ -103,7 +108,7 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, 
       onKeyDownCapture: (event: KeyboardEvent) => {
         const at = rowOf(event.target)
         // React Aria sends an arrow key once more, to what is around the row.
-        if (at === event.target) {
+        if (isOnIt(at, event.target)) {
           const now = byArrow(event)
           isArrowed.current = now !== null
           if (now) onChoose(now)
@@ -123,7 +128,7 @@ export function useRows({ groups, chosen, onChoose, onOpen, onChange, snoozing, 
         // on the row itself counts. The buttons in it keep their letters to themselves.
         const at = rowOf(target)
         const id = at?.dataset['issue']
-        if (!at || at !== target || id === undefined) return
+        if (!at || !isOnIt(at, target) || id === undefined) return
         if (key.toLowerCase() === 'x') {
           event.preventDefault()
           turn(id)

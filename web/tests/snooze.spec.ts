@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { expectNoBarriers } from './gallery.ts'
-import { expectFocusKept, expectSent, openYours, others, server, serverIsAway, ZONE } from './yours.ts'
+import { expectFocusKept, expectKeysInIt, expectSent, openYours, others, server, serverIsAway, ZONE } from './yours.ts'
 
 test.use({ timezoneId: ZONE })
 
@@ -31,9 +31,11 @@ test('the menu of the issue leads there too, and all of it goes by keyboard', as
   await dots(page).focus()
   await page.keyboard.press('Enter')
   await expect(line(page, /^Snooze/)).toBeVisible()
+  await expectKeysInIt(page)
   await page.keyboard.type('sn')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menu', { name: 'Snooze TST-17 until' })).toBeVisible()
+  await expectKeysInIt(page)
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expectSent(page, ['snooze', { until: at('17'), end_claim: null }])
@@ -59,6 +61,8 @@ test('a day that is over isn’t taken, and that is said', async ({ page }) => {
   await openYours(page, 'issue', { of: 'free' })
   await page.keyboard.press('h')
   await line(page, /^Pick a day/).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectKeysInIt(page)
   await page.keyboard.type('Dec 14, 2026')
   await page.keyboard.press('Enter')
   await expect(page.getByText('That time is over')).toBeVisible()
@@ -178,8 +182,7 @@ test('what is snoozed is out of sight until the filter asks for it', async ({ pa
   await button(page, 'Filter').click()
   await page.getByRole('menuitem', { name: 'Snoozed' }).click()
   await page.getByRole('menuitemradio', { name: 'With the others' }).click()
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
+  await expect(page.locator('.pop')).toHaveCount(0)
   await expect(page.locator('[data-issue=TST-17]')).toHaveCount(1)
   await expect(page.locator('.issue-condition')).toContainText('Show what is snoozed, too')
 })
@@ -339,7 +342,9 @@ test('nor to one that is on its way, also not once that is over', async ({ page 
   // It is as if it wasn't pressed: the next key counts.
   await page.keyboard.press('s')
   await expect(page.getByRole('menu', { name: 'Status of TST-17' })).toBeVisible()
+  await expectKeysInIt(page)
   await page.keyboard.press('Escape')
+  await expect(page.locator('[data-issue=TST-17]')).toBeFocused()
   // And if it begins while the menu is open, that goes.
   await page.keyboard.press('h')
   await expect(page.getByRole('menu', { name: 'Snooze TST-17 until' })).toBeVisible()
@@ -386,7 +391,7 @@ test('nor if some are finished and the others are snoozed', async ({ page }) => 
   await page.getByRole('button', { name: /Finished issues/ }).click()
   await page.getByRole('option', { name: 'None' }).click()
   // The list is closed, and then the window around it.
-  await expect(page.locator('.pop')).toHaveCount(1)
+  await expectKeysInIt(page)
   await page.keyboard.press('Escape')
   await expect(page.locator('.pop')).toHaveCount(0)
   await others(page, 'sleep', 'open')
@@ -401,7 +406,9 @@ test('with a filter, what is snoozed and out of sight isn’t counted', async ({
   await button(page, 'Filter').click()
   await page.getByRole('menuitem', { name: 'Priority' }).click()
   await page.getByRole('menuitemcheckbox').first().click()
+  await expectKeysInIt(page, 2)
   await page.keyboard.press('Escape')
+  await expectKeysInIt(page)
   await page.keyboard.press('Escape')
   const bar = page.locator('.issue-filters')
   await expect(bar).toContainText(/of \d+/)

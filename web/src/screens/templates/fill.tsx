@@ -18,7 +18,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Chip } from '../../parts/tick.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { Answers, Ask, FormDraft } from './made-of.ts'
-import { answersIn, answersTo, answerTo, isAnswered, missingIn, notYet, outOfPlace, withAnswer } from './words.ts'
+import { answersIn, answersTo, answerTo, isAnswered, lostAnswers, missingIn, notYet, restoreOutOfPlace, setAnswer, withoutOutOfPlace } from './words.ts'
 import './templates.css'
 
 export interface FormFillProps {
@@ -53,6 +53,14 @@ const FILING = 'Not while this is being filed'
 const keyOf = (template: number, name: string) => JSON.stringify([template, name])
 const ofKey = (key: string) => JSON.parse(key) as [number, string]
 
+/** Restores a thrown-away answer with its original type: multi-select answers keep their array in `from`. */
+function restoredAnswer(text: string, from = ''): string | readonly string[] {
+  if (from === '') return text
+  const original = JSON.parse(from) as readonly string[]
+  if (text === original.join('\n')) return original
+  return [...new Set(text.split('\n').filter((one) => one !== ''))]
+}
+
 /** A form that somebody fills in, so that nothing is forgotten in the issue that is made of it. */
 export function FormFill(props: FormFillProps) {
   return (
@@ -85,22 +93,19 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
   useLayoutEffect(() => {
     latest.current = draft
   })
-  const setIn = (template: number, name: string, answer: string | readonly string[]) => {
-    if (isCreating) return
-    const next = withAnswer(latest.current, name, answer, template)
+  const update = (next: FormDraft) => {
     latest.current = next
     onChange(next)
   }
-  const set = (name: string, answer: string | readonly string[]) => {
-    setIn(draft.template, name, answer)
+  const set = (ask: Ask, answer: string | readonly string[]) => {
+    if (!isCreating) update(setAnswer(latest.current, ask, answer))
   }
-  const lost = new Set(outOfPlace(draft, asks).map(({ name }) => name))
-  const allDrafts = Object.fromEntries(draft.answers.flatMap(({ template, answers: its }) =>
-    Object.entries(its).flatMap(([name, answer]) => {
-      const text = typeof answer === 'string' ? answer : answer.join('\n')
-      return text.trim() === '' ? [] : [[keyOf(template, name), { from: '', text }]]
-    }),
-  ))
+  const lost = lostAnswers(draft, asks)
+  const lostNames = new Set(lost.map(({ name }) => name))
+  const allDrafts = Object.fromEntries(lost.map(({ name, value }) => [
+    keyOf(draft.template, name),
+    { from: typeof value === 'string' ? '' : JSON.stringify(value), text: typeof value === 'string' ? value : value.join('\n') },
+  ]))
   const goTo = (name: string | undefined) => {
     const all = body.current?.querySelectorAll<HTMLElement>('.form-ask') ?? []
     const its = [...all].find((one) => one.dataset['ask'] === name)
@@ -163,21 +168,23 @@ function Filling({ form, templates, onTemplate, draft, onChange, kept, onAttach,
       <AllOff value={rests}>
         <div ref={body} className="form-fill-body">
           {asks.map((ask) => (
-            <One key={ask.name} ask={ask} answers={answers} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask.name, answer) }} />
+            <One key={ask.name} ask={ask} answers={answers} isMissing={missing.includes(ask)} onAnswer={(answer) => { set(ask, answer) }} />
           ))}
           <YouWereWriting
             drafts={allDrafts}
             gone={(key) => {
               const [template, name] = ofKey(key)
-              return template === draft.template && lost.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
+              return template === draft.template && lostNames.has(name) ? `an answer to “${name}”, which has no place in this form now` : null
             }}
-            write={(key, text) => {
+            write={(key, text, from) => {
+              if (isCreating) return
               const [template, name] = ofKey(key)
-              setIn(template, name, text)
+              update(restoreOutOfPlace(latest.current, template, name, restoredAnswer(text, from), asks))
             }}
             throwAway={(key) => {
+              if (isCreating) return
               const [template, name] = ofKey(key)
-              setIn(template, name, '')
+              update(withoutOutOfPlace(latest.current, asks, name, template))
             }}
           />
           {draft.files.length > 0 && (

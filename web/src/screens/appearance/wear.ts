@@ -1,5 +1,6 @@
 import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react'
 import { iconSets, type IconSet } from '../../icons/ink.tsx'
+import { listed } from '../../parts/listed.ts'
 import { blocksIn } from '../../theme/blocks.ts'
 import { derive, isDark, type Own } from '../../theme/derive.ts'
 import { otherSide } from '../../theme/fix.ts'
@@ -179,18 +180,59 @@ export function chooseSaved(now: WholeLook, { theme, rows, icons, fonts: chosen,
   return { ...now, theme, rows, icons, fonts: chosen, own: Object.fromEntries([...others, ...(own[theme] ? [[theme, own[theme]] as const] : [])]) }
 }
 
-const colorsIn = (look: WholeLook, theme: string): string => {
-  const sides = look.own[theme]
-  return JSON.stringify([sorted(sides?.light), sorted(sides?.dark)])
+/** All that a saved look sets and somebody can have made their own. The theme itself is none of it:
+    it comes with the app, and its tile puts it on again. */
+type Setting = Exclude<keyof WholeLook, 'v' | 'theme' | 'mode'>
+interface SettingOfLook {
+  /** The single things in it, by a name for each. What nobody set isn't there. `theme`: the one whose
+      colors count. */
+  has: (look: WholeLook, theme: string) => object
+  /** What it is called in a sentence. `count`: how many things go. */
+  words: (theme: string, count: number) => string
+  isMany: (count: number) => boolean
+}
+/** Whoever gives looks a new setting adds it here, or this doesn't compile. In the order in which it is said. */
+const settings: Readonly<Record<Setting, SettingOfLook>> = {
+  own: {
+    has: ({ own }, theme) => Object.fromEntries((['light', 'dark'] as const).flatMap((side) => Object.entries(own[theme]?.[side] ?? {}).map(([color, hex]) => [`${side} ${color}`, hex]))),
+    words: (theme) => `colors for ${themeOf({ theme }).name}`,
+    isMany: () => true,
+  },
+  fonts: { has: ({ fonts: chosen }) => chosen, words: (_, count) => (count === 1 ? 'font' : 'fonts'), isMany: (count) => count > 1 },
+  icons: { has: ({ icons }) => ({ icons }), words: () => 'icons', isMany: () => true },
+  rows: { has: ({ rows }) => ({ rows }), words: () => 'row height', isMany: () => false },
 }
 
-/** Whether colors go that are saved nowhere, if `to` is put on: those that somebody picked for its
-    theme, also a while ago, before another theme was on. */
-export function losesColors(now: WholeLook, to: WholeLook, saved: readonly SavedLook[]): boolean {
+export interface Lost {
+  setting: Setting
+  words: string
+  isMany: boolean
+}
+
+/** What goes of somebody's own if the saved look `to` is put on. One's own is what differs from the
+    saved look that is on, or from the theme as it comes. `on`: the look that was chosen last.
+
+    Colors stay with their theme while another one is on. So they can also be from a while ago, and
+    then a saved look can have them although it isn't on: that is no loss. */
+export function lostBy(now: WholeLook, to: WholeLook, saved: readonly SavedLook[], on: number | null): Lost[] {
   const { theme } = to
-  const mine = colorsIn(now, theme)
-  const isKept = (one: WholeLook) => one.theme === theme && colorsIn(one, theme) === mine
-  return mine !== colorsIn(usualWhole, theme) && !isKept(to) && !saved.some((one) => isKept(one.look))
+  const from = saved.find(({ id }) => id === nameOfLook(now, saved, on).id)?.look ?? usualWhole
+  const haveColors = saved.some((one) => one.look.theme === theme && JSON.stringify(sorted(settings.own.has(one.look, theme))) === JSON.stringify(sorted(settings.own.has(now, theme))))
+  return (Object.keys(settings) as Setting[]).flatMap((setting) => {
+    if (setting === 'own' && haveColors) return []
+    const { has, words, isMany } = settings[setting]
+    const [before, after] = [from, to].map((look) => new Map(Object.entries(has(look, theme)).map(([name, value]) => [name, JSON.stringify(value)])))
+    const goes = Object.entries(has(now, theme)).filter(([name, value]) => {
+      const says = JSON.stringify(value)
+      return says !== after?.get(name) && says !== before?.get(name)
+    })
+    return goes.length === 0 ? [] : [{ setting, words: words(theme, goes.length), isMany: isMany(goes.length) }]
+  })
+}
+
+/** "Your colors for Fleece and font weren’t saved as a look." */
+export function saidLost(lost: readonly Lost[]): string {
+  return `Your ${listed(lost.map(({ words }) => words))} ${lost.length > 1 || lost[0]?.isMany ? 'weren’t' : 'wasn’t'} saved as a look.`
 }
 
 /** The theme of a look by itself, without anything that the look brought along. Light or dark stays,

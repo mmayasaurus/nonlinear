@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button as Handle } from 'react-aria-components/Button'
-import { DropIndicator, useDragAndDrop, type DragAndDrop } from 'react-aria-components/useDragAndDrop'
+import { DropIndicator } from 'react-aria-components/useDragAndDrop'
 import { ListDropTargetDelegate } from 'react-aria/ListDropTargetDelegate'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { ToggleButton } from 'react-aria-components/ToggleButton'
@@ -8,8 +8,8 @@ import { Icon } from '../../icons/icon.tsx'
 import { icons, type IconName } from '../../icons/icons.ts'
 import { FlagMark, Grip, LabelDot, ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
-import { endsLostDrag } from '../../parts/after-drag.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { useDragList } from '../../parts/drag.ts'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
@@ -72,7 +72,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     const into = folders.find(({ id }) => id === its.into)
     setSays(into ? `${nameOf(key)} is in “${into.name}” now` : `${nameOf(key)} was moved`)
   }
-  const { dragAndDropHooks }: DragAndDrop = useDragAndDrop({
+  const { dragAndDropHooks } = useDragList({
     // Not by leaving `getItems` out: a list that can be dragged at one moment and not at the next one breaks the page.
     isDisabled: off !== undefined,
     getItems: (keys) =>
@@ -97,7 +97,7 @@ export function Favorites({ favorites, folders, closed, onFold, here, onOpen, on
     },
     onDragEnd: ({ keys: [key] }) => {
       // Its handle goes when the server does, and the keys were on that.
-      if (!endsLostDrag(dragAndDropHooks)) focusAfterMove(() => lineOf(String(key)))
+      focusAfterMove(() => lineOf(String(key)))
     },
     // By itself React Aria takes the last line for what is let go below it. There the end begins.
     dropTargetDelegate: {
