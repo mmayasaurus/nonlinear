@@ -174,7 +174,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
     says(&|| drop(move_it().unwrap()), &[]);
     let rename = || {
         b.store
-            .rename_account(&owner_ctx(), usual(AiProgram::Codex), "Another")
+            .rename_account(&owner_ctx(), usual(AiProgram::Codex), "Codex", "Another")
     };
     says(&|| drop(rename().unwrap()), &[]);
 

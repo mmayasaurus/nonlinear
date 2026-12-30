@@ -807,7 +807,7 @@ fn what_nonlinear_writes_itself_is_no_sign_of_life() {
     let second = tree.join("second");
     fs::create_dir(&second).unwrap();
     s.store
-        .set_second_backup_folder(&owner_ctx(), Some(&second))
+        .set_second_backup_folder(&owner_ctx(), Some(&second), None)
         .unwrap();
     let a = s.at_work("agent-a", &tree);
     s.watches(&[&a]);
@@ -834,7 +834,7 @@ fn work_in_the_folder_for_second_copies_counts() {
         let chosen = place.top.join(chosen);
         let choose = s
             .store
-            .set_second_backup_folder(&owner_ctx(), Some(&chosen));
+            .set_second_backup_folder(&owner_ctx(), Some(&chosen), None);
         choose.unwrap();
         let a = s.at_work("agent-a", &tree);
         s.watches(&[&a]);

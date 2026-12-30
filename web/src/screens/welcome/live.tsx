@@ -214,7 +214,7 @@ function Team({ onNext, ...shared }: Shared) {
 
 function Backup({ onNext, ...shared }: Shared) {
   const store = useStore()
-  const { send, isSaving, refused, changed, forget, textOf, write, putAway } = useStep()
+  const { send, isSaving, refused, shown, changed, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
   const path = textOf('folder')
   const { answer, problem: why } = useAnswer(BACKUPS, { parts: ['backups'] })
@@ -265,7 +265,8 @@ function Backup({ onNext, ...shared }: Shared) {
       onGo={(where) => {
         const folder = 'folder' in where ? where.folder : drive
         if (folder === undefined) return
-        send({ owner: { set_second_backup_folder: { folder } } }, () => {
+        // This step shows no earlier choice until a refusal names one.
+        send({ owner: { set_second_backup_folder: { folder, from: shown ?? null } } }, () => {
           if (path !== undefined) putAway('folder', path)
           onNext('backup', 'agent')
         })
