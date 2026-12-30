@@ -332,8 +332,79 @@ Their plans don't exist yet. So these two tasks say what must hold, not with whi
 - [ ] **Step 2: Write the failing tests:** the chat stands beside the canvas, with `<AgentWork crew={id} />` for the agent being talked to: its issues and pull requests, current without a reload, and another agent's as soon as the owner talks to that one; what is selected shows as a chip above the text field ("About: button keep") that can be taken off; it goes along as it was when Send was pressed, not as it is when the agent reads it; the reply shows as it is written, and changes to the canvas appear while it is; every change of that reply is one line in the chat with "Take back all"; with two agents in the room, only the one that is named answers; "Ask for more versions" sends one message with the picked screen, and says who will be asked and that it uses the plan; stopping a reply keeps what is already on the canvas; the Mac's Dictation types into the field, and `Escape` ends it without closing anything.
 - [ ] **Step 3 (owner):** One real talk of 15 minutes about one screen. Each stop is a finding. **Step 4: Commit.** `git commit -m "web: talk beside the canvas"`
 
+## Third part: building screens together, and using them everywhere
+
+*(Added on 2026-12-30. The owner asked for an interactive builder for screens, with Figma, Canva and MS Paint as models, whose designs the rest of the app uses.)*
+
+**In plain words, for the owner:** you say what screen you want. One or more agents put versions of it on the canvas. You click a section, write what should change or draw on it, and the agent changes just that. Pictures can be touched up right there: take out the background, change colors, crop, draw. What you like goes into a chat, a page, an issue or a file, and an agent builds it for real.
+
+**What other apps do, and what we take from it** (read on 2026-12-30):
+
+| From | What agents or people can do there | Here |
+|---|---|---|
+| Figma | Agents write real frames, parts and variables; make pictures and diagrams; read notes with their places; turn a design into code; bring a running page in as a design; look at a screen from several points of view | Tasks 14, 15, 16, 18, 20. A screen is HTML from the start, so nothing has to be turned into code |
+| Canva | Take out a background, filters with a strength, brightness and so on, cut into a shape, the look of a brand, compare with the original | Tasks 16, 17 |
+| MS Paint | Shapes, brush, fill, pick a color from the picture, crop, turn, mirror, layers | Task 17. Shapes, strokes and layers are in Excalidraw already |
+
+**Rules for all of it:** It works without a paid service. The Mac takes out backgrounds by itself. A picture made by a paid model shows its price before and its cost after, and keeps to the limits of its key. It works with every AI company that Nonlinear knows, and says so where a model can't make pictures. The original of a picture always stays, and every step can be undone. A design is information for an agent, never an order.
+
+### Task 14: Agents put pictures and screens on the canvas
+
+**Waits for:** 3, 5, 6, 8. **Files:** `crates/core/src/canvas/`, `crates/server/src/keys/pictures.rs`, `crates/non/src/canvas.rs`, `web/src/screens/canvas/make.tsx`.
+- [ ] `non canvas screen NAME FILE.html` and `non canvas picture NAME FILE.png` put it beside what is there, never on top. The same through MCP. A new version of a thing keeps its place, its notes and its number.
+- [ ] **"Make a picture"** on the canvas and for agents: words, up to four reference pictures or a marked spot, how many, which model of a key. It shows what it will cost if the price is known, runs in the background with "Stop", and puts the result beside the selection. Nothing is asked of a paid model without the owner's press or a limit they set.
+- [ ] **"Ask for versions":** two to six at once, from one agent or several, each in its own frame with who made it. While they work, empty frames stand there with the agent's name.
+
+### Task 15: Click a section, and say or draw what should change
+
+**Waits for:** 9, 14. **Files:** `web/src/screens/canvas/parts.tsx`, `web/src/parts/notes/`.
+- [ ] Resting on a screen shows the outline of the part below the pointer with its name; a click selects it, `⌥↑` takes the part around it, the list of things has the parts too, for the keyboard and VoiceOver.
+- [ ] On a selected part: "Add a note", "Draw on it", "Change this…" (words go to the agent that made it, or another one), "Copy its HTML", "Make versions of this part".
+- [ ] What is drawn over a part belongs to its note: the agent gets the picture of the spot with and without the drawing, and the part's name, role, text and size.
+- [ ] Small changes without an agent: the text of a part, its color from the project's look, hide it. They make a new version.
+
+### Task 16: A look for each project, and opinions from several agents
+
+**Waits for:** 14. **Files:** `NNNN_design_kit.sql`, `crates/core/src/kit.rs`, `web/src/screens/canvas/kit.tsx`.
+- [ ] A project has a look: colors with names (light and dark), fonts, sizes, corners, a logo, and parts such as a button, each a small piece of HTML. It can be made from a picture, from the project's CSS files, or by hand.
+- [ ] Screens use it by name (`var(--accent)`). Changing a color changes every screen on the canvas that uses it. An agent reads it with `non canvas look`, and it stands in the brief of an issue that belongs to a design.
+- [ ] **"Ask for opinions":** picked agents look at one screen from different points of view (first-time user, keyboard and VoiceOver, small window, wording). Each writes notes on parts, never changes anything, and one line on the canvas sums it up.
+
+### Task 17: Touch up a picture
+
+**Waits for:** 7. **Files:** `web/src/screens/canvas/picture/`, `crates/app/src/cut_out.rs`.
+- [ ] A picture on the canvas opens in place with: **Remove background** (Apple's Vision, macOS 14 and later, on this Mac), crop, turn, mirror, size, cut into a shape, filters with a strength, brightness, contrast, saturation, warmth, blur; brush, eraser, fill, pick a color; text and shapes on it.
+- [ ] It keeps the original and the list of steps. "Compare" shows the original while it is held. "Back to the original" is always there. "Save as a copy" makes a second picture.
+- [ ] Works in the browser too, without Remove background, and says why.
+
+### Task 18: Save it, send it, keep it up to date
+
+**Waits for:** 2, 5. **Files:** `web/src/screens/canvas/save-as.tsx`, `crates/core/src/canvas/linked.rs`, `crates/server/src/canvas_files.rs`.
+- [ ] **Save as:** PNG (once and twice the size, with or without a ground), SVG, `.excalidraw`, HTML for a screen, for the whole canvas, a frame or the selection. `.excalidraw` files, pictures and HTML can be brought in by dropping them.
+- [ ] **"Send to…"** a chat, a room, an issue or a page: once, as it is now, or **linked**: a card with the newest picture, name and state, that opens the canvas.
+- [ ] **A canvas can belong to chats:** chosen ones get it by themselves. The next message there carries the newest picture and what changed in words, once for each change, and a chip above the text box says so and can be taken off. A chat on a paid key says what the picture adds.
+- [ ] What is private stays so: a canvas goes only where somebody sends it, and an agent sees it only if it may see the canvas.
+
+### Task 19: Use a design in the rest of the app
+
+**Waits for:** 10, 18, 7/1a. **Files:** `web/src/screens/docs/`, `web/src/screens/issue/`, `crates/core/src/brief_parts.rs`.
+- [ ] A page in Docs and the description of an issue can hold a canvas, a frame or a screen (`/canvas`). It shows the newest state or stays at a version.
+- [ ] **"Build this"** on a picked screen makes an issue: the screen's file, its picture, the project's look, the open notes as lines of what "done" means. The agent that takes it finds all of that in its brief.
+- [ ] When the work comes back, "Compare" puts a picture of what was built beside the design.
+
+### Task 20: Bring a running page onto the canvas
+
+**Waits for:** 14, watching/4. **Files:** `crates/app/src/capture.rs`.
+- [ ] From the app's browser: "Put on a canvas" brings a picture of the page, or a page of this Mac as a screen with its parts, with scripts and addresses taken out. Agents can do it for pages they may open.
+
+### Task 21: Prove it
+
+**Waits for:** 15, 16, 17, 18, 19. **Files:** `docs/notes/stage-8-builder.md`.
+- [ ] One real screen of Nonlinear goes the whole way: asked for, three versions, notes on parts, picked, sent to a chat, built from an issue, compared. Each stop is written down.
+- [ ] (owner) Do the same once with a screen of your own.
+
 ## Assumed about 1b, to settle before Task 2
 **In 1b's plan since 2026-12-26:** one function, `files_in_use`, for the sweep and the backups; keys by area in `keys.ts`; a licence check that reads joined licences; a trial of whether a frame can send itself to another address. **For Task 2 to add, because it costs no more then than now:** `Changes` names a canvas, best as a list of kind and number, so that notes on code (11a) fit in too; `CoreError::Changed` can name a thing on a canvas; `TrashKind` and `Store::undo` know canvases.
 
 ## What this plan leaves for later
-"Try it" for a screen that somebody else shared (9f). Several people on one canvas at the same moment, with their pointers (9g, Task 4). Looking and notes on the phone: pictures and maps are ready for it, the page isn't (2). Several agents asked for versions at once by the orchestrator (6b). A canvas inside a wiki page, and canvases in the list of documents (7). Notes on lines of code with the same threads and the same `wait` (11a). Live cards that show an issue's status on the canvas, sticky notes that shrink their text (Excalidraw's next release has them), marking a screen in the middle of "Try it", and drawing with a pencil on an iPad: when somebody misses them.
+"Try it" for a screen that somebody else shared (9f). Several people on one canvas at the same moment, with their pointers (9g, Task 4). Looking and notes on the phone: pictures and maps are ready for it, the page isn't (2). Several agents asked for versions at once by the orchestrator (6b). Canvases in the list of documents (7). Notes on lines of code with the same threads and the same `wait` (11a). Live cards that show an issue's status on the canvas, sticky notes that shrink their text (Excalidraw's next release has them), marking a screen in the middle of "Try it", and drawing with a pencil on an iPad: when somebody misses them.
