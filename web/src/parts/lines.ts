@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
+import { hasLeftPage, isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { afterPress, isPressing as isHoldingDown, wasPressedOn } from './press.ts'
 import { scrollerOf, watchScrolling } from './scrolled.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
@@ -705,7 +705,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       const { key, next } = at
       at = null
       if (!isNowhere()) return
-      if (!isMine(key)) restKeys()
+      if (!isMine(key) && !hasLeftPage()) restKeys()
       give(next.map(find).find((one) => one !== undefined) ?? (box.isConnected ? box : page))
     }
     const changes = new MutationObserver(goOn)

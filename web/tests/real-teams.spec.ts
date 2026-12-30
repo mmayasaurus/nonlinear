@@ -405,6 +405,14 @@ test.describe('the shared brain', () => {
     await expect(lines(page).filter({ hasText: 'two hours' })).toHaveCount(0)
     await message(page, 'A line of the shared brain is in the trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(lines(page).filter({ hasText: 'two hours' })).toBeVisible()
+
+    // Whoever leaves the page from one of its lines goes on at once: no key rests for that.
+    await page.waitForTimeout(500)
+    await lines(page).getByRole('button', { name: /^More about/ }).first().focus()
+    await page.keyboard.type('ga')
+    await expect(heading(page, 'All issues')).toBeVisible()
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New issue' })).toBeVisible()
   })
 
   test('two write at once: nothing is written over without a word, and a reload keeps the words', async ({ nonlinear, openWindow }) => {

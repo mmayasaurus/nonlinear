@@ -91,16 +91,27 @@ function isMove({ key, altKey, target }: KeyboardEvent): boolean {
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
     with Enter or Space, where nothing is written. One turn later nobody remembers it. */
 let answered: string | null = null
+/** A key or a press is what this turn began with. */
+let isByHand = false
 let turn: MessageChannel | undefined
 let isListening = false
 
 function notePress(event: Event) {
   answered = answerIn(event)
-  // A message comes when this turn is over, and everything that the press led to is done. A
-  // timer could come much later.
-  turn ??= new MessageChannel()
-  turn.port1.onmessage = () => {
-    answered = null
+  isByHand = true
+  forgetAfterThisTurn()
+}
+
+/** A message comes when this turn is over, and everything that the press led to is done. A timer
+    could come much later. */
+function forgetAfterThisTurn() {
+  if (!turn) {
+    turn = new MessageChannel()
+    turn.port1.onmessage = () => {
+      answered = null
+      isByHand = false
+      hasLeft = false
+    }
   }
   turn.port2.postMessage(null)
 }
@@ -118,18 +129,36 @@ export function answerIn(event: Event): string | null {
 
 /** From the first time that something opens, and for good: several things can be open at once,
     and each press is little work. */
-function listenForPresses() {
+export function listenForPresses() {
   if (isListening) return
   isListening = true
-  for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) window.addEventListener(press, notePress, true)
+  // The third press of a mouse and what the app asks for, such as a notice that was pressed.
+  for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click', 'mouseup', 'auxclick', 'nonlinear:go']) window.addEventListener(press, notePress, true)
 }
+
+/** Whether what happens now is what whoever sits here has just pressed for, and no answer of the
+    server that came later. */
+export const isPressedForNow = () => isByHand
+
+/** Whoever sits here went to another page, and the one before has just gone. */
+let hasLeft = false
+
+/** For the router, once a page has taken the place of another one: whoever sits here went there
+    themselves. So what went with the old page wasn't taken from them, and no key rests for it. To
+    call in the effect that comes with the new page: what goes away looks right after that. */
+export function leavesPage() {
+  hasLeft = true
+  forgetAfterThisTurn()
+}
+
+export const hasLeftPage = () => hasLeft
 
 /** Whether what closes now does so because of an answer inside of something that hangs: one
     that takes its own card away, for example. Then nobody is in the middle of a word. What
     another one does, an agent or the server, mostly comes in a turn of its own. If it comes
     right behind a key, that key was a letter or it was not: only this tells them apart.
 
-    This is one of three measures of whose doing something was: press.ts says which is for what. */
+    This is one of four measures of whose doing something was: press.ts says which is for what. */
 const isAnswerInThisTurn = (id: string) => answered === id
 
 interface HangingProps {
@@ -174,7 +203,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isAnswerInThisTurn(id)) restKeys()
+    if (!isAnswerInThisTurn(id) && !hasLeft) restKeys()
     change(false, true)
   })
   /** React Aria gives the focus back with the next picture. If the button went too, a window around it
@@ -410,8 +439,8 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
 /** For what can go away while the focus is in it: a question that an agent passes an answer
     on to, a check that is over, a field that closes. The focus goes where `returnTo` says,
     such as the button that opens it again, or else to the page. If it went because whoever sits here
-    pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
-    word would be keys of the page otherwise.
+    pressed something in it, or went to another page, that is all. If it went by itself, the keys
+    rest: the rest of a word would be keys of the page otherwise.
 
     `isOwn` is for a part that knows better whose doing it was: one that sent something
     knows whether the server took it. It is asked in the moment in which the part goes.
@@ -432,7 +461,7 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
       // Only now it is known whether it went: React's strict mode only tries this out.
       queueMicrotask(() => {
         if (it.isConnected) return
-        if (!isTheirs) restKeys()
+        if (!isTheirs && !hasLeft) restKeys()
         const has = document.activeElement
         if (!has || has === document.body) (ifShown(where()) ?? document.querySelector('main'))?.focus()
       })

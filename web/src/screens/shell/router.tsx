@@ -1,6 +1,7 @@
-import { createContext, use, useCallback, useMemo, type ReactNode } from 'react'
+import { createContext, use, useCallback, useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
 import { BrowserRouter, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
+import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
 import type { Built } from './screen.ts'
 
 // The one file that knows the router, which is React Router in its plain form: it keeps the
@@ -19,11 +20,26 @@ export function Router({ children }: { children: ReactNode }) {
   )
 }
 
+/** The next address comes by itself, after an answer of the server for example: nobody pressed
+    anything for it right then. A step back that this file knows nothing of is by hand, too. */
+let comesByItself = false
+const noteWhoGoes = () => {
+  comesByItself = !isPressedForNow()
+}
+
 function ForLinks({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  useLayoutEffect(listenForPresses, [])
+  // Not for a choice of the same page. It comes with the new one, right before what went with the old one asks whose doing that was.
+  useLayoutEffect(() => {
+    if (!comesByItself) leavesPage()
+    comesByItself = false
+  }, [pathname])
   return (
     <RouterProvider
       navigate={(address) => {
+        noteWhoGoes()
         settle(navigate(address, { replace: isHere(address) }))
       }}
       useHref={useHref}
@@ -113,15 +129,19 @@ export function useGo(): Going {
   return useMemo(
     () => ({
       to: (address, { instead = false } = {}) => {
+        noteWhoGoes()
         settle(navigate(address, { replace: instead || isHere(address) }))
       },
       back: () => {
+        noteWhoGoes()
         settle(navigate(-1))
       },
       forward: () => {
+        noteWhoGoes()
         settle(navigate(1))
       },
       by: (steps) => {
+        noteWhoGoes()
         settle(navigate(steps))
       },
     }),
