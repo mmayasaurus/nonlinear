@@ -564,6 +564,24 @@ export class NewIssues {
       an earlier set out of the trash in the moment between the look and the adding, both are there:
       that is left as it is. */
   async #addList(sent: Sent, draft: IssueDraft, known: number) {
+    // Whoever closes the window now has pressed Add already, so it stays until the list is on its way.
+    const looking = this.#store.keepsBeside()
+    const nothing = () => undefined
+    looking.is({ op: sent.op, state: 'saving', says: '', needsYou: false, canDrop: false, mayBeDone: false, again: nothing, drop: () => nothing })
+    const ends = this.#store.showsItself(({ key }) => key === looking.key)
+    let answer: Promise<unknown>
+    try {
+      await this.#findRound(sent, draft, known)
+      ;({ answer } = this.#send(sent, false))
+    } finally {
+      looking.is(undefined)
+      ends()
+    }
+    await answer
+  }
+
+  /** Looks for the first round of this list that was never added, or says that it was added already. */
+  async #findRound(sent: Sent, draft: IssueDraft, known: number) {
     const { id } = sent
     for (;;) {
       let made: readonly MadeIssue[]
@@ -592,7 +610,6 @@ export class NewIssues {
       // Another window can have put it away meanwhile. This would bring half of it back.
       if (!isNothing(this.#textsOf(id))) this.change({ ...this.draft(id), round })
     }
-    await this.#send(sent, false).answer
   }
 
   /** What requests made, whatever became of it since. */
