@@ -430,11 +430,13 @@ async fn whoever_got_in_is_heard_however_many_came_at_once() {
 }
 
 /// The system ended the connection before anybody here had seen it, or seems to have done so
-/// without a word. A time that is up has two names.
+/// without a word. A time that is up has two names. A Mac calls each setting of a connection
+/// that is over already an "Invalid argument".
 fn turned_away(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
         ErrorKind::ConnectionReset
+            | ErrorKind::InvalidInput
             | ErrorKind::BrokenPipe
             | ErrorKind::WouldBlock
             | ErrorKind::TimedOut
