@@ -234,6 +234,7 @@ export function useLines({ around, shown, isOwn, takes: given, nearest }: LinesP
         if (at.current && at.current.key !== key) at.current.had.one = null
         focusOnly(target)
         if (!isStill()) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        else if (key !== undefined && !scrolling.isAway()) afterPress(around, () => { if (at.current?.key === key) bring(key) })
         scrolling.note()
       } else if (isHoldingDown() && !scrolling.isAway()) {
         // It has to be scrolled to, and that waits until nothing is held down any more.
