@@ -125,6 +125,9 @@ scripts/check-private.sh
 scripts/check-addresses.sh PROGRAM…
 ```
 
+After a change to a plan in `docs/superpowers/plans/`, or to `scripts/bring-plans.py`, also run
+`scripts/test-bring-plans.py`. It says in a sentence what no longer fits, and where to mend it.
+
 `check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
 `--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
 everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
@@ -885,6 +888,10 @@ When you build a screen:
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
   looks as if it had closed by itself.
+- **No letter is lost:** `web/src/parts/letters.ts` hands each `input` event of a field on to the
+  page as one piece. Otherwise an answer that comes in the middle of a letter is drawn first, and
+  the letter is gone. So nothing else may listen to `input` on the window before it, and such an
+  event has `isTrusted` as `false`. `web/tests/no-letter-lost.spec.ts` tries it field by field.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
