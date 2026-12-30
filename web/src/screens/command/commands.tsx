@@ -296,7 +296,8 @@ export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => vo
     id: `guide ${article.id}`,
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,
-    note: why.startsWith('Called ') ? why : (summary || why),
+    // Without a summary, or with an empty one, the line says why it is here.
+    note: summary && !why.startsWith('Called ') ? summary : why,
     onDo: () => {
       open(article.id)
     },

@@ -117,7 +117,9 @@ export const isView = (op: Op) => typeof op === 'object' && 'view' in op
 /** An answer about one issue, with what it doesn't have yet on top. */
 export function viewSeen(answer: JsonValue | undefined, { basics, onTop }: Pick<There, 'basics' | 'onTop'>) {
   if (!basics || answer === undefined || answer === null) return answer
-  return onTop.reduce((view, { op, at }) => viewWith(view, op, basics, at), answer as unknown as IssueView) as unknown as JsonValue
+  let view = answer as unknown as IssueView
+  for (const { op, at } of onTop) view = viewWith(view, op, basics, at)
+  return view as unknown as JsonValue
 }
 
 /** Where a row stands in the list that the server gives: by team, then by number. */

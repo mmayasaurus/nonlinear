@@ -49,7 +49,8 @@ export function useShortcuts(where: () => Exclude<Where, 'dialog'>, act: (does: 
     }
     const { does, took, begun: since } = read(event)
     begun.current = since
-    if (took || (does && act(does))) event.preventDefault()
+    if (!took && !(does && act(does))) return
+    event.preventDefault()
   })
   useEffect(() => {
     const first = (event: KeyboardEvent) => {
