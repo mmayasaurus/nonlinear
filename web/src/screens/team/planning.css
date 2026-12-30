@@ -66,6 +66,9 @@
       margin-left: -6px;
     }
   }
+  .team-while-on {
+    display: contents;
+  }
   .team-word {
     font-weight: 500;
   }

@@ -1,7 +1,8 @@
-import { use, useState, type ReactNode } from 'react'
+import { use, useLayoutEffect, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { number } from '../../parts/number.ts'
 import { AllOff } from '../../parts/off.tsx'
@@ -85,6 +86,21 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
 
+/** What is only there while something is on. Another window can turn that off. The focus goes to
+    what turns it on then, also from a list that was open: `back` is for its `returnTo`. */
+function OnlyWhileOn({ row = false, children }: { row?: boolean; children: ReactNode | ((back: ReturnTo) => ReactNode) }) {
+  const [{ isIn, back }] = useState(() => {
+    let around: HTMLElement | null | undefined
+    return {
+      isIn: (box: HTMLElement | null) => { around = box?.parentElement?.closest<HTMLElement>('.team-row, .settings-line') },
+      back: () => around?.querySelector<HTMLElement>('[role=switch], [role=radio][aria-checked=true]'),
+    }
+  })
+  const box = useGoesAway<HTMLDivElement>(back)
+  useLayoutEffect(() => { isIn(box.current) }, [box, isIn])
+  return <div ref={box} className={row ? 'team-row' : 'team-while-on'}>{typeof children === 'function' ? children(back) : children}</div>
+}
+
 function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
@@ -95,8 +111,8 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
         <Row><Switch label="On" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }} /></Row>
         {on && (
           <>
-            <Row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></Row>
-            <Row>
+            <OnlyWhileOn row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></OnlyWhileOn>
+            <OnlyWhileOn row>
               <span className="team-word">Who sorts it</span>
               <Segments
                 label="Who sorts it"
@@ -109,20 +125,23 @@ function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlann
                 }}
               />
               {isShared && (
-                <Picker
-                  label="Which agent"
-                  none="Choose one"
-                  caret
-                  off={off}
-                  choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
-                  value={sorted_by}
-                  onChange={(name) => {
-                    setChoosing(false)
-                    set({ sorted_by: name })
-                  }}
-                />
+                <OnlyWhileOn>{(back) => (
+                  <Picker
+                    returnTo={back}
+                    label="Which agent"
+                    none="Choose one"
+                    caret
+                    off={off}
+                    choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
+                    value={sorted_by}
+                    onChange={(name) => {
+                      setChoosing(false)
+                      set({ sorted_by: name })
+                    }}
+                  />
+                )}</OnlyWhileOn>
               )}
-            </Row>
+            </OnlyWhileOn>
             {isShared && <p className="plan-quiet">It can take something in that you would have declined.</p>}
           </>
         )}
@@ -154,10 +173,12 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
     >
       <Segments label="Estimates" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
       {scale !== 'off' && (
-        <Row>
+        // Any number has another button. The row goes with the old one, so the focus isn't lost.
+        <OnlyWhileOn row key={String(scale === 'any')}>{(back) => (<>
           <span>Split an issue into parts first if it is above</span>
-          {scale === 'any' ? <AnySplit value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
+          {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
             <Picker
+              returnTo={back}
               label="Split it above"
               none=""
               caret
@@ -168,7 +189,7 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
               onChange={(id) => { set({ split_above: id === NEVER ? null : Number(id) }) }}
             />
           )}
-        </Row>
+        </>)}</OnlyWhileOn>
       )}
       {no}
     </SettingsLine>
@@ -176,11 +197,11 @@ function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
 }
 
 /** With any number as an estimate, any number can be the one above which it is too big. */
-function AnySplit({ value, estimates, off, onChange }: { value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {
+function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: ReturnTo; value: number | null; estimates: Estimates; off: string | undefined; onChange: (to: number | null) => void }) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
   return (
-    <Popup label="Split it above" side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
+    <Popup label="Split it above" returnTo={returnTo} side="bottom start" width={260} button={<Button size="snug" off={off}><span className="unseen">Split it above: </span>{value === null ? 'Never' : sizeName(value, estimates)}<span className="picker-caret"><Icon name="chevron" size={12} color="mut" /></span></Button>}>
       {(close) => {
         const take = (to: number | null) => {
           if (isOff) return
@@ -208,12 +229,12 @@ function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
       <div role="group" aria-label="Cycles">
         <Row><Switch label="On" off={off} isSelected={now.on} onChange={(on) => { set({ on }) }} /></Row>
         {now.on && (
-          <Row>
+          <OnlyWhileOn row>{(back) => (<>
             <span>Each one takes</span>
-            <Picker label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+            <Picker returnTo={back} label="How long each one takes" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
             <span>and begins on a</span>
-            <Picker label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
-          </Row>
+            <Picker returnTo={back} label="The day on which it begins" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+          </>)}</OnlyWhileOn>
         )}
         {no}
       </div>

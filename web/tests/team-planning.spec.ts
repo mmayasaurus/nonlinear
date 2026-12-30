@@ -68,6 +68,32 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
   expect(await saved(page)).toMatchObject([['cycles', { on: true, weeks: 2, weekday: 1 }]])
 })
 
+for (const { what, is, on, then } of [
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'On'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'On'] },
+  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /How long each one takes$/], then: ['switch', 'On'] },
+  { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Off'] },
+  { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Split it above$/], then: ['radio', 'Any number'] },
+] as const) {
+  for (const isOpen of on[0] === 'button' ? [false, true] : [false]) {
+    test(`${what}: what another window turns off gives the focus back from ${String(on[1])}${isOpen ? ' while its list is open' : ''} to ${then[1]}, and the keys rest`, async ({ page }) => {
+      await open(page, 'TeamPlanning')
+      const it = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: what }) })
+      await it.getByRole(on[0], { name: on[1] }).focus()
+      if (isOpen) {
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('listbox')).toBeVisible()
+      }
+      await others(page, is)
+      const back = it.getByRole(then[0], { name: then[1], exact: true })
+      await expect(back).toBeFocused()
+      // What was meant for the control that went must not turn it on again.
+      await page.keyboard.press('Space')
+      expect(await saved(page)).toEqual([])
+    })
+  }
+}
+
 test('two choices right after each other are both kept', async ({ page }) => {
   await open(page, 'TeamPlanning', { answers: 'never' })
   await pick(page, /How long each one takes$/, '3 weeks')
