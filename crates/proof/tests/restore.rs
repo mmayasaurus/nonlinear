@@ -731,7 +731,18 @@ fn is_the_same(old: &Look, new: &Look) {
         (
             "claims",
             "SELECT id FROM claims WHERE ended_at IS NULL",
-            &["ended_at", "end_reason", "ended_by", "ended_event"],
+            &[
+                "ended_at",
+                "end_reason",
+                "ended_by",
+                "ended_event",
+                // Where its agent was, so that it hears of the loss.
+                "quiet_run",
+                "quiet_program",
+                "quiet_folder",
+                "quiet_worktree",
+                "end_untold",
+            ],
         ),
         (
             "sessions",
@@ -779,8 +790,8 @@ fn is_the_same(old: &Look, new: &Look) {
         );
         let more = match &*table {
             "crew_keys" => 2,
-            // The notice.
-            "asks" => 1,
+            // The notice, and its line in the inbox.
+            "asks" | "inbox" => 1,
             "events" => since.len(),
             // GitHub restore baseline (`pulls.restore_event` and `pulls.github`).
             "settings" => 2,
