@@ -43,6 +43,7 @@ use crate::log::Log;
 use crate::look::Look;
 use crate::programs::Places;
 use crate::refusal::Refusal;
+use crate::talk::own::Own;
 use crate::turns::Turns;
 use crate::watch::Watching;
 use crate::window::Window;
@@ -103,8 +104,13 @@ pub struct Settings {
     pub places: Option<Places>,
     /// Without a provider the window can still read its chats.
     pub talk_with: Option<Arc<dyn crate::talk::TalkWith>>,
+    /// What runs the owner's own models, besides what `places` has. For tests.
+    pub engines: Vec<Arc<dyn crate::talk::engine::Engine>>,
+    /// How much memory this computer has, in bytes, if it says so.
+    pub memory: fn() -> Option<u64>,
+    /// How many at first. The owner can set another number.
     pub chats_at_once: usize,
-    /// None keeps a quiet program until the server ends.
+    /// At first, as above. None keeps a quiet program until the server ends.
     pub keep_chat: Option<Duration>,
 }
 
@@ -129,10 +135,27 @@ impl Default for Settings {
             github: Asking::default(),
             places: None,
             talk_with: None,
+            engines: Vec::new(),
+            memory: this_macs_memory,
             chats_at_once: 6,
             keep_chat: Some(Duration::from_secs(600)),
         }
     }
+}
+
+/// How much memory this Mac has, in bytes. It never changes while Nonlinear runs.
+fn this_macs_memory() -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::sync::OnceLock;
+
+        use objc2_foundation::NSProcessInfo;
+
+        static MEMORY: OnceLock<u64> = OnceLock::new();
+        Some(*MEMORY.get_or_init(|| NSProcessInfo::processInfo().physicalMemory()))
+    }
+    #[cfg(not(target_os = "macos"))]
+    None
 }
 
 /// Everything a request needs.
@@ -178,6 +201,10 @@ pub struct App {
     /// What the AI programs said last.
     pub(crate) asked: Asked,
     pub(crate) talks: crate::chats::Talks,
+    /// The owner's own models.
+    pub(crate) own: Arc<Own>,
+    /// What the owner chose for them in the Mac's own window.
+    pub(crate) picks: crate::talk::own_calls::Picks,
     /// Where requests come from, while that is looked up.
     pub(crate) looking_up: LookingUp,
 }
@@ -238,6 +265,11 @@ impl App {
                     Ok(conn.query_row(sql, [], |row| row.get(0))?)
                 })?;
             }
+            crate::talk::run::end_leftovers(store.dir(), &settings.log);
+        }
+        let mut engines = settings.engines.clone();
+        if let Some(places) = &settings.places {
+            engines.push(Arc::new(crate::talk::Splash::new(places.clone())));
         }
         live.hear(&store);
         Ok(App {
@@ -263,6 +295,8 @@ impl App {
             inside: Inside::default(),
             asked: Asked::default(),
             talks: crate::chats::Talks::default(),
+            own: Arc::new(Own::new(engines)),
+            picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
         })
     }

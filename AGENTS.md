@@ -84,17 +84,20 @@ Read these before you change anything. The project owner is "the owner".
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), when the newest second copy of a backup was made,
+  and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which process it is that `non run` started, when each of the 256 parts of the attached files was read last for
-  backups, which files were found damaged or missing until they are right again, which are being
-  put back until the owner has heard of it, which
-  attached files couldn't be put back without changing the backup counts, which files were sent, that its database was put back from a
-  backup until the owner is told, and that no key from before opens anything
+  going back, which process it is that `non run` started, how long each of the
+  owner's own models took to start last time, when each of the 256 parts of the
+  attached files was read last for backups, which files were found damaged or
+  missing until they are right again, which are being put back until the owner
+  has heard of it, which attached files couldn't be put back without changing
+  the backup counts, which files were sent, that its database was put back from
+  a backup until the owner is told, and that no key from before opens anything
   then, that the numbers in the copy of a backup go on above those given out
-  (one line in the history says that all the same), from which number on a
-  team goes on that a backup doesn't have, which table files built it, how far
-  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
+  (one line in the history says that all the same), from which number on a team
+  goes on that a backup doesn't have, which table files built it, how far the
+  emptying of the trash has come, that the name of a folder goes with that once
+  its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -127,6 +130,9 @@ Read these before you change anything. The project owner is "the owner".
   documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
   Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
   version.
+- Until the first release, a change to the tables goes into `0001_init.sql` or
+  `0002_chats.sql` itself. Nobody has a database yet that was made with an older
+  one. From the first release on, each change is a new file.
 
 ## Checks to run
 
@@ -330,6 +336,47 @@ nowhere else: in no file, database, log, answer or message.
   those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
+
+## The owner's own models
+
+They belong to no AI account, and another program runs them: Splash, which Nonlinear starts, and
+later others. `crates/server/src/talk/engine.rs` says what each has to give. Its own file has only
+what is different.
+
+- **Never start the real one,** not even for its version. `crates/server/tests/common/engine.rs`
+  stands in its place: a script called `splash` that runs the test program again. With
+  `nonlinear-server --window-for-tests` that is a `splash` in `.local/bin` of the folder that
+  `NONLINEAR_PRETENDS` names. These tests make socket files, so run them outside a command sandbox:
+  `cargo test -p nonlinear-server --test talk_splash --test talk_own`.
+- What a page may name is a number, a setting of the server's own list, and the owner's words. A
+  file or folder is chosen in the Mac's own window (`MacPick`), for the program whose number goes
+  along, and its path stays in the server.
+- **Before sending a request to a model at a port on this Mac, check who took the connection.**
+  `reach.rs` asks `who.rs` on each connection, even before asking whether the model is ready.
+  A socket file in a folder of our own is better, wherever an engine has one.
+- **No test listens at an address that other computers can reach,** only at 127.0.0.1 or ::1. The
+  Mac's firewall asks the owner otherwise, and the test waits for that.
+- What opens something (the internet, a port, a page, a file by its path) and any option that nobody
+  has looked at needs `Desk::yes`. What it opens stands there first, with every file, folder,
+  address and unknown option whole (`Opens::with`). If that is too much for one question, it isn't
+  asked and nothing is changed. Only the line behind it is cut. It has a switch of its own, and the free
+  line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
+  and only one that lets nobody in or out is `Fine`.
+- The key is made at each start. It goes in by the environment and is in no line, log, note or
+  database. What such a program prints is kept only until it is ready, without the key and with
+  every path cut to its last name: after that its lines could be about what somebody wrote.
+- Of the owner's environment it gets only the names in `PASSED_ON` in `run.rs`, and beside them its
+  key and a `HOME` that we set. Never pass on all of the owner's: a variable there could open what is
+  shut.
+- **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
+  never the second.
+- `run.rs` begins and ends such a program, and finds it again after a hard stop by a lock that only
+  the program and Nonlinear can hold. Never end a process by a number alone.
+- Where a model runs (`RunsWhere`) decides what is said and whether this Mac's memory is asked
+  about, and never what the model may do.
+- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too. Once
+  it is over nobody waits for the engine to close the connection.
+- No tool is ever sent, also not in the free line of a chat (`free_fields` in `forms.rs`).
 
 ## The Mac app
 

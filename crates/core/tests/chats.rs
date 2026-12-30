@@ -1490,6 +1490,35 @@ fn so_far_says_when_an_answer_failed_without_giving_the_reason() {
 }
 
 #[test]
+fn a_note_about_a_stopped_answer_is_saved_once_and_stays_out_of_the_conversation() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let answer = take(&b, say(&b, chat, "Hello?"));
+    let finish = || {
+        b.store
+            .chat_said_with_last(
+                answer,
+                SaidState::Stopped,
+                "First words".into(),
+                Some("The reason."),
+            )
+            .unwrap()
+    };
+    assert!(finish());
+    assert!(!finish());
+    assert_eq!(
+        said(&b.store, chat),
+        [
+            (SaidBy::Owner, "Hello?".into(), SaidState::Whole),
+            (SaidBy::Model, "First words".into(), SaidState::Stopped),
+            (SaidBy::Note, "The reason.".into(), SaidState::Whole),
+        ]
+    );
+    let copy = b.store.chat_so_far(chat, 1000).unwrap();
+    assert!(copy.contains("First words") && !copy.contains("The reason."));
+}
+
+#[test]
 fn so_far_keeps_the_newest_whole_messages_and_says_what_it_left_out() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -2860,7 +2889,7 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             let sql =
                 "SELECT t.name || '.' || c.name FROM sqlite_schema t, pragma_table_info(t.name) c
                        WHERE t.type = 'table' AND t.sql NOT LIKE 'CREATE TABLE ''search%'
-                           AND (t.name LIKE 'chat%' OR t.name IN ('mac_models', 'tuning_usual'))
+                           AND (t.name LIKE 'chat%' OR t.name IN ('mac_engines', 'mac_models', 'own_tokens', 'tuning_usual'))
                        ORDER BY 1";
             let mut statement = c.prepare(sql)?;
             let columns = statement.query_map([], |r| r.get(0))?;
@@ -2899,8 +2928,17 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "chats.trashed_at",
             "chats.tuning",
             "chats.used_at",
+            "mac_engines.added_at",
+            "mac_engines.address",
+            "mac_engines.gone_at",
+            "mac_engines.id",
+            "mac_engines.kind",
+            "mac_engines.listens",
+            "mac_engines.name",
             "mac_models.added_at",
             "mac_models.emptied_at",
+            "mac_models.engine",
+            "mac_models.file",
             "mac_models.folder",
             "mac_models.helper",
             "mac_models.hub",
@@ -2908,8 +2946,14 @@ fn a_backup_has_the_chats_and_the_models_of_this_mac_but_no_key() {
             "mac_models.last_start_secs",
             "mac_models.name",
             "mac_models.start",
+            "mac_models.their_name",
             "mac_models.trashed_at",
             "mac_models.usual",
+            "own_tokens.day",
+            "own_tokens.input",
+            "own_tokens.mac_model",
+            "own_tokens.output",
+            "own_tokens.what",
             "tuning_usual.model",
             "tuning_usual.program",
             "tuning_usual.tuning",

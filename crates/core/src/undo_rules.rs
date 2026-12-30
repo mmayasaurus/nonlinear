@@ -187,6 +187,20 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),
     ("set_tuning_usual", Err(SETTING)),
+    // ---- The owner's own models. What opens one needs the Mac's own yes each time, so
+    // nothing of it comes back by an undo. ----
+    (
+        "mac_engine_at",
+        Err("Undo can't change where to find the program. Choose its old location again."),
+    ),
+    (
+        "mac_model_add",
+        Err("A new model can't be taken back. Put it away instead."),
+    ),
+    (
+        "mac_model_change",
+        Err("A change to a model can't be taken back. Set the model as it was instead."),
+    ),
     ("chat_said", Err(OWN)),
     ("chats_were_cut_off", Err(OWN)),
     // ---- What is gone ----
@@ -406,6 +420,20 @@ impl Verdict {
                 }
                 "account.remove" if refused == Some(GONE_ACCOUNT) => {
                     refused = Some(why_it_stays(conn, row.get(9)?)?);
+                }
+                "mac_model.away" => {
+                    refused = Some("This model was put away. Bring it back instead.");
+                }
+                "mac_model.back" => {
+                    refused = Some("This model was brought back. Put it away instead.");
+                }
+                // Both lines of the step show the same reason.
+                "mac_model.open" => {
+                    refused = Some(if op.as_deref() == Some("mac_model_add") {
+                        "Undo can't remove a new model or change what it may open. Put it away instead."
+                    } else {
+                        "Undo can't change what a model may open. Change the model's settings instead."
+                    });
                 }
                 "issue.trash" | "issue.put_back" if !along => {
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");

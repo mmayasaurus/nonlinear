@@ -3,10 +3,11 @@ import { expect, test, vi } from 'vitest'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
+import type { ChatWait } from '../../wire/ChatWait.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import { FirstChat } from './first-chat.tsx'
 import type { MoreOfModels } from './not-in-wire.ts'
-import { Trouble } from './trouble.tsx'
+import { Trouble, whyNoSending } from './trouble.tsx'
 import type { ChatAccount } from './words.ts'
 
 const nothing = () => undefined
@@ -57,4 +58,23 @@ test('when a plan starts again is said as one says it', () => {
   expect(until('2026-12-27T09:00:00')).toMatch(/It should have started again yesterday at 9:00\sAM ?\./)
   expect(until('2026-12-25T09:00:00')).toMatch(/It should have started again on Friday at 9:00\sAM ?\./)
   vi.useRealTimers()
+})
+
+test('a chat with a model on this Mac says when it waits for its turn, and that the model isn’t running', () => {
+  const strip = (waits: ChatWait) => {
+    const place = { mac: { model: 1 } }
+    const page: ChatPage = {
+      chat: { id: 1, name: 'A chat', place, model: 'Small One', used_at: 0, state: { waits }, found: null },
+      tuning: {}, instructions: '', more: false, limit: null, said: [],
+    }
+    const does = { onGoOn: nothing, onAskAgain: nothing, onSignIn: nothing, onStop: nothing, onModelSettings: nothing }
+    const html = renderToStaticMarkup(<Trouble page={page} accounts={[]} model={model(1, 'Small One', place)} saving={{}} returnTo={() => null} onOther={nothing} does={does} />)
+    return { says: words(html), no: whyNoSending(page) }
+  }
+  expect(strip({ turn: { before: 0 } }).says).toMatch(/Waits for Small One\. Next up\..*Cancel/)
+  expect(strip({ turn: { before: 1 } }).says).toContain('Waits for Small One. 1 is before it.')
+  expect(strip({ turn: { before: 2 } })).toEqual({ says: expect.stringContaining('2 are before it.') as string, no: undefined })
+  const start = strip({ start: { model: 1 } })
+  expect(start.says).toMatch(/Small One isn’t running.*hasn’t been sent\..*Its settings….*Go on with another model…/)
+  expect(start.no).toBe('Not while Small One isn’t running')
 })

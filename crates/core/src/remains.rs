@@ -19,18 +19,22 @@ const FILES: &str = "files";
 pub const FOR_OTHERS: &str = "copies";
 /// Where each chat with an AI model has an empty folder of its own, for its program to run in.
 const CHATS: &str = "chats";
+/// Where Nonlinear notes which programs it started for the owner's own models, so that the next
+/// start finds one that outlived a hard stop.
+pub const ENGINES: &str = "engines";
 /// How the name of every copy begins that was made before an upgrade.
 pub(crate) const BEFORE_UPGRADE: &str = "before-upgrade";
 
 /// Everything in a data folder that Nonlinear only makes once it has a database, but for the
 /// copies from before an upgrade. A test in the server looks at what a real one makes. So whoever
 /// adds something new there finds out that it belongs here.
-const ONCE_THERE_IS_ONE: [&str; 10] = [
+const ONCE_THERE_IS_ONE: [&str; 11] = [
     // In a data folder that a backup was just put into, until the owner is told.
     crate::go_back::NOTE,
     FILES,
     FOR_OTHERS,
     CHATS,
+    ENGINES,
     BACKUPS,
     COPIES,
     CREW_FILE,

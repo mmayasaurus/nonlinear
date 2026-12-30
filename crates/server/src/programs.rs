@@ -22,7 +22,9 @@ use nix::unistd::{Uid, User};
 use nonlinear_core::Account;
 use nonlinear_wire::{ACCOUNTS_FOLDER, AiProgram, SignedIn, before_the_folder, take_out_paid};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
+use rustix::process::{
+    Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_process_group, waitid,
+};
 use serde::Deserialize;
 
 /// How long a program may take for one answer.
@@ -142,15 +144,11 @@ impl Places {
     }
 
     /// The first program by this name, if it can be started.
-    fn find(&self, name: &str) -> Option<PathBuf> {
-        let can_run = |file: &PathBuf| {
-            let about = file.metadata();
-            about.is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
-        };
+    pub(crate) fn find(&self, name: &str) -> Option<PathBuf> {
         self.search
             .iter()
             .map(|folder| folder.join(name))
-            .find(can_run)
+            .find(|file| can_run(file))
     }
 
     pub(crate) fn has(&self, program: AiProgram) -> bool {
@@ -177,6 +175,11 @@ impl Places {
     pub(crate) fn own_folder(&self, name: &str) -> Option<PathBuf> {
         Account::is_folder_name(name).then(|| self.accounts.join(name))
     }
+}
+
+pub(crate) fn can_run(file: &Path) -> bool {
+    let about = file.metadata();
+    about.is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
 }
 
 /// An AI program as it says that it is, for one account.
@@ -541,7 +544,7 @@ fn antigravity(said: &Said) -> Option<SignedIn> {
 
 /// The first word that is a version, such as `2.1.354`. Nothing else is ever taken out of
 /// what a program prints.
-fn version_in(text: &str) -> Option<String> {
+pub(crate) fn version_in(text: &str) -> Option<String> {
     let is_version = |word: &&str| {
         let of_a_version = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
         word.len() <= VERSION
@@ -575,7 +578,11 @@ pub(crate) struct Asked {
 impl Asked {
     /// A chat keeps its input open. A question about the program has none.
     /// Both end with all their children, including after a failed start of a reader.
-    pub(crate) fn start(mut command: Command, input: Stdio) -> Result<Self, NoAnswer> {
+    pub(crate) fn start(
+        mut command: Command,
+        input: Stdio,
+        output: Stdio,
+    ) -> Result<Self, NoAnswer> {
         use std::os::unix::ffi::OsStrExt;
         for (name, _) in env::vars_os() {
             if name.as_bytes().starts_with(b"NONLINEAR_") || name == "FLEET_AGENT" {
@@ -584,7 +591,7 @@ impl Asked {
         }
         command
             .stdin(input)
-            .stdout(Stdio::piped())
+            .stdout(output)
             .stderr(Stdio::piped())
             .process_group(0);
         Ok(Self {
@@ -601,6 +608,14 @@ impl Asked {
             waitid(WaitId::Pid(Pid::from_child(&self.program)), look),
             Ok(None)
         )
+    }
+
+    /// Asks only the program itself. What it has started is its own to end, and whoever asks
+    /// still ends all of them by letting go of this.
+    pub(crate) fn ask_to_end(&self) {
+        if !self.is_over {
+            let _ = kill_process(Pid::from_child(&self.program), Signal::TERM);
+        }
     }
 
     fn end(&mut self) -> Option<i32> {
@@ -631,7 +646,7 @@ pub(crate) fn ask(
     if over(until) {
         return Err(NoAnswer::Silent);
     }
-    let mut asked = Asked::start(command, Stdio::null())?;
+    let mut asked = Asked::start(command, Stdio::null(), Stdio::piped())?;
     let mut out = Heard::from(asked.program.stdout.take());
     let mut err = Heard::from(asked.program.stderr.take());
     while !asked.has_ended() {

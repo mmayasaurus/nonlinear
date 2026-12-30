@@ -504,7 +504,13 @@ fn only_these_files_start_programs() {
             "crates/server/src/gh.rs",
             "crates/server/src/git.rs",
             PROGRAMS,
+            // `Asked::start` starts Splash for the owner's own models.
+            "crates/server/src/talk/run.rs",
+            // Splash gives its version through `ask`.
+            "crates/server/src/talk/splash.rs",
             STAND_IN,
+            // The Mac's `/usr/sbin/lsof` says who has the other end of a connection.
+            "crates/server/src/talk/who.rs",
             PAID,
             // The Mac's own /bin/ps, to see which programs still run.
             "crates/wire/src/process.rs",
@@ -571,6 +577,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ),
         // How much of a plan is used, and tokens by day.
         ("limits.rs", "save_limits_in"),
+        ("mac_models.rs", "own_tokens_add"),
         (
             "tokens.rs",
             "save_tokens tokens_are_away tokens_are_only_in tokens_are_read",
@@ -591,6 +598,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ),
         ("files.rs", "attach_from"),
         ("go_back.rs", "end_claims_in"),
+        ("mac_models.rs", "mac_model_started"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as"),

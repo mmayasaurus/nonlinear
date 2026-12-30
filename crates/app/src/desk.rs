@@ -17,6 +17,7 @@ use tempfile::TempDir;
 
 use crate::notices::Notices;
 use crate::outside::Outside;
+use crate::quit::{A_COPY, Answer, Question};
 use crate::saved;
 
 /// Our own windows and icons.
@@ -27,6 +28,9 @@ pub trait Front: Send + Sync {
     fn waiting(&self, waiting: u32);
     /// The owner is asked first, if there is a reason.
     fn quit(&self);
+    /// Shows a question in a dialog of the Mac and waits for the answer. Not from the main
+    /// thread. Nothing, if it can't be asked.
+    fn asks(&self, question: Question) -> Option<Answer>;
     /// Opens a window on a copy of a backup, which another server of this app shows. When
     /// that window is gone, `closed` in there is called.
     fn look_inside(&self, copy: Opened) -> Result<(), String>;
@@ -122,6 +126,25 @@ exit 1
 impl Desk for Mac {
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.outside.choose_folder(why)
+    }
+
+    fn pick_file(&self, why: &str) -> Option<PathBuf> {
+        self.outside.choose_file(why)
+    }
+
+    fn yes(&self, words: &str, button: &'static str) -> bool {
+        let answer = self.front.asks(Question {
+            title: "Do you want this?".into(),
+            text: if self.everyday {
+                words.into()
+            } else {
+                format!("{A_COPY}\n\n{words}")
+            },
+            // Return says no. A yes has to be meant.
+            first: "Cancel",
+            second: Some(button),
+        });
+        answer == Some(Answer::Second)
     }
 
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {

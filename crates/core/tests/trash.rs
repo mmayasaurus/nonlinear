@@ -1920,7 +1920,12 @@ fn every_column_with_a_text_is_thought_of() {
         ("chat_said", "said_by state"),
         ("chats", "program"),
         // What the owner set up for all chats: the models of this Mac, and how new chats begin.
-        ("mac_models", "folder helper hub name start usual"),
+        ("mac_engines", "address kind listens name"),
+        (
+            "mac_models",
+            "file folder helper hub name start their_name usual",
+        ),
+        ("own_tokens", "day what"),
         ("tuning_usual", "model program tuning"),
         // Readings: names of programs, limits, models and runs, hashes, and days.
         ("limit_readings", "account name"),

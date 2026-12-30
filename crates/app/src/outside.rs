@@ -27,6 +27,8 @@ pub trait Outside: Send + Sync {
     fn run_in_terminal(&self, program: &Path) -> Result<(), String>;
     /// Lets the owner choose a folder, with this line above it.
     fn choose_folder(&self, why: &str) -> Option<PathBuf>;
+    /// The same for a file.
+    fn choose_file(&self, why: &str) -> Option<PathBuf>;
     /// Lets the owner choose where a file goes, which begins with this name. It asks before
     /// something else is replaced.
     fn choose_place(&self, name: &str) -> Option<PathBuf>;
@@ -82,6 +84,10 @@ impl Outside for TheMac {
             .set_title(why)
             .set_can_create_directories(true)
             .pick_folder()
+    }
+
+    fn choose_file(&self, why: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new().set_title(why).pick_file()
     }
 
     fn choose_place(&self, name: &str) -> Option<PathBuf> {

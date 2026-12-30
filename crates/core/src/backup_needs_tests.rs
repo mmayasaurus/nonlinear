@@ -90,6 +90,8 @@ fn every_column_that_can_name_a_file_is_known() {
             "sent_files.sha" | "file_senders.sha" => (),
             // Where a reading of usage left off in another program's file.
             "token_files.file" => (),
+            // One of the owner's own models. It is theirs, outside of the data folder.
+            "mac_models.file" => (),
             _ => assert!(
                 column.strip_suffix(".sha").is_some_and(|table| FILE_TABLES
                     .iter()

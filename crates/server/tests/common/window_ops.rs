@@ -5,8 +5,8 @@ use std::path::Path;
 
 use nonlinear_server::Places;
 use nonlinear_wire::{
-    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
-    TrashKind, Tuning, WhichAccount, WindowOp,
+    AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, MacChange, MacPick, NewAccount, Newest, Rows,
+    SignInTo, TrashId, TrashKind, Tuning, WhichAccount, WindowOp,
 };
 use serde_json::json;
 
@@ -202,6 +202,21 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Chats(ChatOp::MacEngines),
+        WindowOp::Chats(ChatOp::MacModels),
+        WindowOp::Chats(ChatOp::MacPick {
+            engine: 1,
+            what: MacPick::Folder,
+        }),
+        WindowOp::Chats(ChatOp::MacAdd { picked: 1 }),
+        WindowOp::Chats(ChatOp::MacChange {
+            model: 1,
+            change: MacChange::Name(word.into()),
+        }),
+        WindowOp::Chats(ChatOp::MacStart { model: 1 }),
+        WindowOp::Chats(ChatOp::MacStop { model: 1 }),
+        WindowOp::Chats(ChatOp::MacBefore { model: 1 }),
+        WindowOp::Chats(ChatOp::MacKey { model: 1 }),
         WindowOp::ReadList {
             team: "TST".into(),
             text: word.into(),
@@ -213,7 +228,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
 /// one.
 pub fn window_place(op: &WindowOp) -> usize {
     match op {
-        WindowOp::ReadList { .. } => 68,
+        WindowOp::ReadList { .. } => 77,
         WindowOp::Rows(_) => 0,
         WindowOp::Basics => 1,
         WindowOp::History { .. } => 2,
@@ -287,6 +302,15 @@ pub fn window_place(op: &WindowOp) -> usize {
             ChatOp::Rename { .. } => 65,
             ChatOp::Usual { .. } => 66,
             ChatOp::WhoWorks => 67,
+            ChatOp::MacEngines => 68,
+            ChatOp::MacModels => 69,
+            ChatOp::MacPick { .. } => 70,
+            ChatOp::MacAdd { .. } => 71,
+            ChatOp::MacChange { .. } => 72,
+            ChatOp::MacStart { .. } => 73,
+            ChatOp::MacStop { .. } => 74,
+            ChatOp::MacBefore { .. } => 75,
+            ChatOp::MacKey { .. } => 76,
         },
     }
 }

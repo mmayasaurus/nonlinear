@@ -1256,6 +1256,12 @@ impl Desk for Waiting {
         self.wait();
         folder
     }
+    fn pick_file(&self, why: &str) -> Option<PathBuf> {
+        self.desk.pick_file(why)
+    }
+    fn yes(&self, words: &str, button: &'static str) -> bool {
+        self.desk.yes(words, button)
+    }
     fn save_as(&self, name: &str, from: &Path) -> Result<Option<PathBuf>, String> {
         self.desk.save_as(name, from)
     }
@@ -1424,6 +1430,14 @@ impl Desk for Held {
     fn pick_folder(&self, _: &str) -> Option<PathBuf> {
         self.take();
         None
+    }
+    fn pick_file(&self, _: &str) -> Option<PathBuf> {
+        self.take();
+        None
+    }
+    fn yes(&self, _: &str, _: &'static str) -> bool {
+        self.take();
+        false
     }
     fn save_as(&self, _: &str, _: &Path) -> Result<Option<PathBuf>, String> {
         self.take();

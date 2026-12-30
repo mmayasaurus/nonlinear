@@ -25,7 +25,14 @@ export function whyNoSending(page: ChatPage, more?: MoreOfModel): string | undef
   const { waits } = state
   if (waits === 'sign_in') return `Not while ${whoRuns(page)} isn’t signed in`
   if (waits === 'no_program') return `Not while ${whoRuns(page)} isn’t on this Mac`
+  if ('start' in waits) return `Not while ${whoRuns(page)} isn’t running`
   return 'limit' in waits ? 'Not before the plan starts again' : undefined
+}
+
+/** "Next up." and "2 are before it." */
+function howFar(before: number): string {
+  if (before === 0) return 'Next up.'
+  return before === 1 ? '1 is before it.' : `${String(before)} are before it.`
 }
 
 /** "It starts again tomorrow at 9:00 AM", and "on Tuesday at 9:00 AM". The moment can be over: the
@@ -62,6 +69,10 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
       {name}
     </Button>
   )
+  const cancel = <Button size="snug" isPending={saving.stop?.isSaving ?? false} onPress={does.onStop}>Cancel</Button>
+  const its = model && 'mac' in model.place && does.onModelSettings && (
+    <Button size="snug" onPress={() => { does.onModelSettings?.(model) }}>Its settings…</Button>
+  )
   const noAgain = <Refused what="That didn’t work.">{saving.go_on?.refused}</Refused>
   const noAsk = <Refused what="Not asked again.">{saving.ask_again?.refused}</Refused>
   const kept = 'What you wrote stays here and hasn’t been sent.'
@@ -76,15 +87,14 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
   }
   if (moreOfChat?.line) {
     const { computer, before, busy } = moreOfChat.line
-    const how = before === 0 ? 'Next up.' : before === 1 ? '1 is before it.' : `${String(before)} are before it.`
     return (
       <Halt
         key="line"
         returnTo={returnTo}
         icon="away"
         color="acc"
-        title={`Waits for ${computer}. ${how}`}
-        actions={<Button size="snug" isPending={saving.stop?.isSaving ?? false} onPress={does.onStop}>Cancel</Button>}
+        title={`Waits for ${computer}. ${howFar(before)}`}
+        actions={cancel}
       >
         {busy === 1 ? '1 answer is' : `${String(busy)} answers are`} being finished now. Your chats go before the tasks of agents. Nobody is cut off in the middle of an answer.
       </Halt>
@@ -129,6 +139,20 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
         </Halt>
       )
     }
+    if ('turn' in waits) {
+      return (
+        <Halt key="line" returnTo={returnTo} icon="mac" color="acc" title={`Waits for ${who}. ${howFar(waits.turn.before)}`} actions={cancel}>
+          It goes on by itself. Nobody is cut off in the middle of an answer.
+        </Halt>
+      )
+    }
+    if ('start' in waits) {
+      return (
+        <Halt key="start" returnTo={returnTo} icon="mac" color="prog" title={`${who} isn’t running`} actions={<>{its}{other}</>}>
+          It wasn’t started by itself, because this Mac could get slow or another model would have to stop. {kept}
+        </Halt>
+      )
+    }
     return (
       <Halt
         key="problem"
@@ -140,9 +164,7 @@ export function Trouble({ page, accounts, model, more, moreOfChat, saving, retur
         actions={
           <>
             {again('Try again')}
-            {model && 'mac' in model.place && does.onModelSettings && (
-              <Button size="snug" onPress={() => { does.onModelSettings?.(model) }}>Its settings…</Button>
-            )}
+            {its}
             {other}
           </>
         }

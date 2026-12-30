@@ -1459,6 +1459,10 @@ struct Windows {
 }
 
 impl Front for Windows {
+    fn asks(&self, question: Question) -> Option<Answer> {
+        Nonlinear::of(&self.app).ask(question)
+    }
+
     fn new_window(&self, address: &str) -> Result<(), String> {
         let (say, said) = mpsc::channel();
         let address = address.to_owned();
