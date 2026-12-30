@@ -17,7 +17,8 @@ export function useChooseSecond() {
       .call({ window: { pick_folder: { why: 'Choose where a second copy of your backups goes' } } })
       .then((folder) => {
         if (folder === null) return
-        store.call({ owner: { set_second_backup_folder: { folder } } }).catch(() => {
+        // Waited for, so that a folder chosen after this one is also saved after it.
+        return store.call({ owner: { set_second_backup_folder: { folder } } }).catch(() => {
           // The window says what was refused, and why.
         })
       })

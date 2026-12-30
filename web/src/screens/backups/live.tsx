@@ -206,7 +206,7 @@ function Question({ backup: { at, dir }, onClose }: { backup: Snapshot; onClose:
       since={answer ? sinceOf(answer) : null}
       keptAs={answer?.kept_as ?? null}
       notCounted={answer === undefined ? problem : undefined}
-      working={answer ? answer.working : 0}
+      working={answer ? answer.working : problem === undefined ? 0 : null}
       state={state}
       onClose={onClose}
       onGoBack={goBack}

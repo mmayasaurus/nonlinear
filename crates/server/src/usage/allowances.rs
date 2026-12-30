@@ -206,7 +206,9 @@ fn label(name: &str) -> Option<&str> {
             .all(|b| b.is_ascii_alphanumeric() || b" .,-_()+&".contains(&b))
         && !name
             .split(|c: char| !c.is_ascii_digit())
-            .any(|n| n.len() >= 7);
+            .any(|n| n.len() >= 7)
+        // No name has such a long word, but a key does.
+        && name.split(' ').all(|word| word.len() <= 32);
     safe.then_some(name)
 }
 
