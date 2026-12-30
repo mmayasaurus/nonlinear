@@ -40,7 +40,7 @@ export interface AboutIssue {
 
 export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
   /** The same count the agents get, even while the list is still coming in. */
-  waiting: WaitingOnYou['waiting']
+  summary: WaitingOnYou | undefined
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
@@ -121,9 +121,24 @@ export function Waiting(props: WaitingProps) {
   /** For a check: finished anew it still waits, and else the next one comes. */
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
-  if (all.length === 0) {
+  const { summary } = props
+  const empty = all.length === 0 && props.knowsAll && summary?.waiting === 0
+  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty))
+    ? <HowMany summary={summary} since={since} />
+    : undefined
+
+  if (all.length === 0 && !empty) {
     return (
-      <Screen title="Waiting on you">
+      <Screen title="Waiting on you" sub={sub}>
+        {lost}
+        <div aria-busy="true" />
+      </Screen>
+    )
+  }
+
+  if (empty) {
+    return (
+      <Screen title="Waiting on you" sub={sub}>
         {lost}
         <Quiet>
           <Empty icon="check" color="done" title="Nothing waits for you" actions={<Button href={props.boardHref}>Go to the board</Button>}>
@@ -141,7 +156,7 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={<HowMany count={props.waiting} since={since} />}>
+    <Screen title="Waiting on you" sub={sub}>
       {lost}
       <Panes>
         <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
@@ -163,8 +178,18 @@ const titles: Record<WaitingKind, string> = {
   over: 'Over',
 }
 
-function HowMany({ count, since }: { count: number; since: number | undefined }) {
+function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | undefined }) {
+  const { waiting: count, held_agents: agents, waits_for_me: limit } = summary
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
+  if (limit !== null && count >= limit) {
+    const held = agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
+    const waits = count === 1 ? '1 thing waits' : `${String(count)} things wait`
+    if (limit === 0) {
+      const waiting = count === 0 ? '' : `${waits} for you. `
+      return `${waiting}New work is paused. ${held}`
+    }
+    return `No new work while ${waits} for you. ${held}`
+  }
   if (count === 0) return 'Nothing needs you now'
   if (since === undefined) return count === 1 ? '1 thing' : `${String(count)} things`
   return count === 1 ? `1 thing, since ${day}` : `${String(count)} things, the oldest since ${day}`

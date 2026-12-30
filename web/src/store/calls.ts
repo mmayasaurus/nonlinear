@@ -36,7 +36,6 @@ import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NameCounts } from '../wire/NameCounts.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
-import type { Next } from '../wire/Next.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
@@ -72,7 +71,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only the companion of `non run` says this: whether it is noted. */
   runs_as: boolean
   sign_off: null
-  next: NextItem[] | Next
+  next: NextItem[]
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]

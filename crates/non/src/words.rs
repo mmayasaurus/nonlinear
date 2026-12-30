@@ -243,12 +243,14 @@ pub(crate) fn asked_for_a_handoff(issues: &[HeldIssue]) -> String {
 }
 
 /// A hold is a successful answer, including when there is nothing to do.
-pub(crate) fn held_for_owner(show: &Show, next: nonlinear_wire::Next) -> String {
-    let Some(held) = next.held else {
-        return show.next(&next.items);
-    };
+pub(crate) fn held_for_owner(
+    show: &Show,
+    items: &[nonlinear_wire::NextItem],
+    held: &nonlinear_wire::HeldForOwner,
+    in_an_area: bool,
+) -> String {
     let mut text = nonlinear_wire::waiting_for_owner(held.waiting);
-    if let Some(first) = next.items.first() {
+    if let Some(first) = items.first() {
         let id = &first.issue.id;
         let why = match first.why {
             nonlinear_wire::NextKind::Check => "needs a check",
@@ -261,18 +263,23 @@ pub(crate) fn held_for_owner(show: &Show, next: nonlinear_wire::Next) -> String 
         text.push_str(&format!(" {id} {why}."));
         text.push_str(&format!(
             " To take it: non claim {id}\n\n{}",
-            show.next(&next.items)
+            show.next(items)
         ));
     }
-    for row in held.still_open {
+    for row in &held.still_open {
         text.push_str(&format!(
             "\nYou still have {}. To continue: non brief {}",
             row.id, row.id
         ));
     }
-    text.push_str(
-        "\nTake no new work. If nothing here needs you, stop until the owner lifts the hold.",
-    );
+    if in_an_area && items.is_empty() {
+        text.push_str("\nTake no new work. ");
+        text.push_str(&nothing_next(true));
+    } else {
+        text.push_str(
+            "\nTake no new work. If nothing here needs you, stop until the owner lifts the hold.",
+        );
+    }
     text
 }
 

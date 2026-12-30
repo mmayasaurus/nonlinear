@@ -158,7 +158,7 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repo_unknown: bool,
     },
-    /// Answers a list of `NextItem`, or `Next` while the owner holds new work.
+    /// Answers a list of `NextItem`. A hold goes beside it in `Reply.held`.
     /// A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
@@ -587,6 +587,9 @@ pub struct Reply {
     /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
+    // Only on next during a hold. Older clients still get the usual list in ok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<crate::HeldForOwner>,
 }
 
 /// The newest event, including draft saves. In other data the same number can have

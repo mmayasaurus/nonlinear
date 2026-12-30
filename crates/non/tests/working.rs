@@ -1107,6 +1107,10 @@ fn it_says_so_to_the_agent_and_exits_0() {
         said.contains("non claim TST-4") && !said.contains("TST-1"),
         "{said}"
     );
+    let (code, reply) = a.json(&["next"]);
+    assert_eq!(code, 0);
+    assert_eq!(reply["ok"][0]["issue"]["id"], "TST-4", "{reply}");
+    assert_eq!(reply["held"]["waiting"], 7);
     a.does(&["claim", "TST-4"]);
     let said = a.does(&["next"]);
     assert!(
@@ -1117,5 +1121,28 @@ fn it_says_so_to_the_agent_and_exits_0() {
     assert!(
         why.contains("7 things wait for the owner") && !why.contains("non next"),
         "{why}"
+    );
+}
+
+#[test]
+fn a_hold_in_an_empty_area_points_to_checks_elsewhere() {
+    let team = Team::on(std::sync::Arc::new(common::Server::start()));
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    let id = team.issue("Needs a check");
+    b.does(&["claim", &id]);
+    b.does(&["done", &id, "Please check."]);
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":0}}}));
+    a.does(&["sign-on"]);
+    let said = a.does(&["next", "--area", "Elsewhere"]);
+    assert!(
+        said.contains("There is nothing in that area that you could claim now. Anywhere: non next"),
+        "{said}"
+    );
+    assert!(!said.contains("stop until"), "{said}");
+    let all = a.does(&["next"]);
+    assert!(
+        all.contains(&id) && !all.contains("Anywhere: non next"),
+        "{all}"
     );
 }

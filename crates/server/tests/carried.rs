@@ -518,8 +518,9 @@ async fn what_is_next() {
     let reply = s
         .call(&b, json!({"next":{"area":null,"limit":1}}))
         .await
-        .ok();
-    assert_eq!(reply["items"], json!([]));
+        .body;
+    // An older non reads only the list in ok, including during a hold.
+    assert_eq!(reply["ok"], json!([]));
     assert_eq!(reply["held"]["waiting"], s.store.open_asks().unwrap().len());
     assert_eq!(reply["held"]["still_open"][0]["id"], "TST-1");
     assert_eq!(refused(&s, &a, claim("TST-2")).await, "waits_for_me");

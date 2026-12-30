@@ -114,18 +114,19 @@ impl Store {
     }
 }
 
-/// A failed check sends the work back until it is finished again. An older
-/// failure must not let a reopened issue through.
+/// Moving a check back to active work by hand says no too. Finishing it
+/// again or putting it aside ends the mend, even if it is opened later.
 pub(crate) fn sent_back(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
-    static SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let open = crate::teams::open_condition("after ->> 'kind'");
-        format!("SELECT kind = 'check.fail' FROM events WHERE issue_id = ?1
+    let sql = "SELECT kind = 'check.fail' OR
+                      (kind = 'issue.status' AND after ->> 'kind' IN ('todo', 'progress', 'review'))
+               FROM events WHERE issue_id = ?1
                  AND (kind IN ('check.fail', 'check.pass') OR
-                      (kind = 'issue.status' AND (after ->> 'kind' = '{NEEDS_CHECK}' OR NOT ({open}))))
-                 ORDER BY id DESC LIMIT 1")
-    });
+                      (kind = 'issue.status' AND (
+                          (before ->> 'kind' = 'needs_check' AND undoes IS NULL)
+                          OR after ->> 'kind' NOT IN ('todo', 'progress', 'review'))))
+               ORDER BY id DESC LIMIT 1";
     Ok(conn
-        .prepare_cached(&SQL)?
+        .prepare_cached(sql)?
         .query_row([issue], |r| r.get(0))
         .optional()?
         .unwrap_or(false))

@@ -17,6 +17,7 @@ pub(crate) struct Done {
     pub notice: Option<Notice>,
     /// The command that shows all of a list, if this isn't all of it.
     pub more: Option<String>,
+    pub held: Option<nonlinear_wire::HeldForOwner>,
 }
 
 /// What didn't.
@@ -131,6 +132,9 @@ impl Ending {
                     // Only then, so that nobody has to look what is in it.
                     if let Some(more) = done.more {
                         document["more"] = json!(more);
+                    }
+                    if let Some(held) = done.held {
+                        document["held"] = json!(held);
                     }
                     self.print(To::Output, What::Json(&document));
                 } else {

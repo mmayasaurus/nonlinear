@@ -218,3 +218,72 @@ fn no_limit_needs_no_extra_query_to_offer_or_take_work() {
         }
     }
 }
+
+#[test]
+fn unreadable_limits_leave_the_rest_of_history_alone() {
+    let b = Bench::quick();
+    limit(&b, Some(6));
+    for (before, after) in [
+        (json!({}), json!(null)),
+        (
+            json!({"limit":"unknown"}),
+            json!({"limit":4_294_967_296_u64}),
+        ),
+    ] {
+        b.store
+            .write(&owner_ctx(), "seed", &(), |tx| {
+                tx.event("owner.waits_for_me", None, before.clone(), after.clone())
+            })
+            .unwrap();
+    }
+    let lines = b.store.history(None, None, 3).unwrap();
+    for line in &lines[..2] {
+        assert!(line.before.is_none() && line.after.is_none(), "{line:?}");
+    }
+    assert_eq!(lines[2].before.as_deref(), Some("No limit"));
+    assert_eq!(lines[2].after.as_deref(), Some("6"));
+}
+
+#[test]
+fn a_check_sent_back_by_hand_lasts_only_until_it_is_finished_again() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Needs changes");
+    let move_to = |status| b.store.set_status(&owner_ctx(), &id, status).unwrap();
+    let offered = || {
+        b.store
+            .next(&a.ctx(), None, 0)
+            .unwrap()
+            .iter()
+            .any(|item| item.issue.id == id)
+    };
+    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+    limit(&b, Some(0));
+    move_to("todo");
+    assert!(offered());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Mended.").unwrap();
+    b.store.check(&owner_ctx(), &id, true, "It works.").unwrap();
+    move_to("todo");
+    assert!(!offered());
+    assert!(matches!(
+        b.store.claim(&a.ctx(), &id, false, &[]),
+        Err(CoreError::StandDown { .. })
+    ));
+}
+
+#[test]
+fn putting_a_mend_in_the_backlog_ends_it() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Leave it for later");
+    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+    b.store
+        .check(&owner_ctx(), &id, false, "Try again.")
+        .unwrap();
+    limit(&b, Some(0));
+    for status in ["backlog", "todo"] {
+        b.store.set_status(&owner_ctx(), &id, status).unwrap();
+    }
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+}
