@@ -92,20 +92,26 @@ fn listed(text: &str, hits: &mut Vec<Hit>) {
             .match_indices('\n')
             .nth(11)
             .map_or(text.len(), |(n, _)| at + n + 1);
-        let (form, _, _, _) = LIST[i];
-        for parts in forms.patterns[i].captures_iter(&text[start..end]) {
+        let (form, _, least, _) = LIST[i];
+        let part = &text[start..end];
+        let mut next = 0;
+        while let Some(parts) = forms.patterns[i].captures_at(part, next) {
             let key = parts
                 .iter()
                 .skip(1)
                 .flatten()
                 .next()
                 .unwrap_or_else(|| parts.get_match());
+            // The space between two keys can belong to both of them, so go on
+            // right behind this one. Each form asks for some letters.
+            next = key.end();
             let value = key.as_str();
             // Only a service name followed by an assignment can capture
             // a reference instead of a key. Azure includes one delimiter.
             let contextual = key.start() > parts.get_match().start() + 1;
             let tail = value.rsplit(['_', '-']).next().unwrap_or_default();
-            if value.ends_with("EXAMPLE")
+            if (least > 0.0 && entropy(value) <= least)
+                || value.ends_with("EXAMPLE")
                 || (tail.len() >= 12 && tail.bytes().all(|b| b == tail.as_bytes()[0]))
                 || (contextual && named::placeholder(value))
             {

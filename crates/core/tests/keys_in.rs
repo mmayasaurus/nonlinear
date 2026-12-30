@@ -90,17 +90,18 @@ fn only_added_lines_in_the_same_file_go_together() {
         line,
         text: text.into(),
     };
+    let frame = |side: &str| format!("-----{side} PRIVATE KEY-----");
     let key = make("ghp_{A36}", &mut StdRng::seed_from_u64(1));
     // A key with only base64 letters can also occur inside the frame.
     let body = make("AKIA{W16}", &mut StdRng::seed_from_u64(3));
     let added = [
-        line("a", 4, "-----BEGIN PRIVATE KEY-----"),
+        line("a", 4, &frame("BEGIN")),
         line("a", 5, &body),
-        line("a", 6, "-----END PRIVATE KEY-----"),
+        line("a", 6, &frame("END")),
         line("a", 7, &key[..22]),
         // Line 8 only moved. The two pieces aren't neighbours.
         line("a", 9, &key[22..]),
-        line("a", 10, "-----BEGIN EC PRIVATE KEY-----"),
+        line("a", 10, &frame("BEGIN EC")),
         line("a", 11, &body),
         line("b", 12, &key),
     ];
