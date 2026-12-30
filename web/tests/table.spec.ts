@@ -167,7 +167,7 @@ test('5,000 issues and 25 columns open within a second, and only what is in sigh
   expect(await drawn.count()).toBeLessThanOrEqual(80)
 })
 
-test('1,000 issues scroll smoothly both ways, with never more than 80 rows in the page', async ({ page }) => {
+test('1,000 issues scroll smoothly both ways, with never more than 80 rows in the page', { tag: '@clock' }, async ({ page }) => {
   test.slow()
   /** So many pixels with each frame. `slow`: 95 frames of 100 took no longer, in milliseconds. */
   const roll = (what: string, down: number, aside: number) => page.evaluate(async ([its, y, x]) => {
@@ -195,11 +195,13 @@ test('1,000 issues scroll smoothly both ways, with never more than 80 rows in th
   const rollTable = async () => [await roll('.table', 190, 0), await roll('.table', 0, 30)] as const
   // GitHub's computers have no graphics chip, the Macs neither, and draw a table of any length more
   // slowly than that. There it may only not be slower than one with 300 issues, which is long enough
-  // to be rolled in the same way.
+  // to be rolled in the same way. The better of two rolls counts, because somebody else's stop in it
+  // would let anything through. And no picture may take twice as long as the slowest seen there.
   let few = 0
   if (isCI || process.platform !== 'darwin') {
     await open(page, { rows: '300', all: '' })
-    few = Math.max(...(await rollTable()).map(({ slow }) => slow))
+    const slowest = async () => Math.max(...(await rollTable()).map(({ slow }) => slow))
+    few = Math.min(await slowest(), await slowest(), 340)
   }
   await open(page, { rows: '1000', all: '' })
   const all: Record<string, Awaited<ReturnType<typeof roll>>>[] = []

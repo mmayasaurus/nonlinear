@@ -409,10 +409,10 @@ test.describe('the shared brain', () => {
     // Whoever leaves the page from one of its lines goes on at once: no key rests for that.
     await page.waitForTimeout(500)
     await lines(page).getByRole('button', { name: /^More about/ }).first().focus()
-    await page.keyboard.type('ga')
-    await expect(heading(page, 'All issues')).toBeVisible()
-    await page.keyboard.press('c')
+    await page.keyboard.type('gac')
     await expect(page.getByRole('dialog', { name: 'New issue' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(heading(page, 'All issues')).toBeVisible()
   })
 
   test('two write at once: nothing is written over without a word, and a reload keeps the words', async ({ nonlinear, openWindow }) => {
