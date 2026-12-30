@@ -10,6 +10,7 @@ mod edit;
 mod folders;
 mod hooks;
 mod paid;
+pub mod pasted;
 mod path;
 pub mod phone;
 mod process;
