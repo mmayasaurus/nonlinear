@@ -1,7 +1,7 @@
 //! Search, the shared brain, `next` and briefs: finding what there is to know.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
@@ -9,6 +9,7 @@ use nonlinear_core::{
     NewIssue, NextItem, NextKind, ProofFile, StandDownCode, TrashKind, What,
 };
 use rusqlite::Connection;
+use rustix::time::{ClockId, clock_gettime};
 use serde_json::{Value, json};
 
 /// Only the owner checks an agent's work, in every team, written into the table by hand.
@@ -507,9 +508,14 @@ fn a_snippet_of_a_long_text_is_like_any_other() {
 }
 
 /// SQLite's own snippets can take time proportional to the square of the number of hits.
-/// Compare a search with a plain scan of the same logs while this Mac is just as busy.
+/// Compare a search with a plain scan of the same logs. Only what this thread itself computes
+/// counts, however long it has to wait for other tests to let it go on.
 #[test]
 fn a_word_on_every_line_of_long_logs_is_found_at_once() {
+    let worked = || {
+        let now = clock_gettime(ClockId::ThreadCPUTime);
+        Duration::new(now.tv_sec.unsigned_abs(), u32::try_from(now.tv_nsec).unwrap())
+    };
     let b = Bench::quick();
     let id = b.issue("A build that fails");
     let log = "12:00:01 error 17 retry\n".repeat(41_500);
@@ -517,7 +523,7 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
         b.store.comment(&owner_ctx(), &id, &log).unwrap();
     }
     let only_reads = || {
-        let since = Instant::now();
+        let since = worked();
         let read = |c: &Connection| {
             let mut texts = c.prepare("SELECT body FROM comments")?;
             let texts = texts.query_map([], |r| r.get::<_, String>(0))?;
@@ -528,14 +534,14 @@ fn a_word_on_every_line_of_long_logs_is_found_at_once() {
             Ok(lines)
         };
         assert_eq!(b.store.read(read).unwrap(), 83_000);
-        since.elapsed()
+        worked() - since
     };
     for limit in [1, 0] {
         // The best of a few, because whatever else this computer does takes time too.
         let took = (0..2).map(|_| {
-            let since = Instant::now();
+            let since = worked();
             let hits = b.store.search("error", limit).unwrap();
-            let took = since.elapsed();
+            let took = worked() - since;
             assert_eq!(hits.len(), if limit == 0 { 2 } else { limit });
             for hit in hits {
                 assert!(hit.snippet.starts_with("12:00:01 error 17"), "{hit:?}");
