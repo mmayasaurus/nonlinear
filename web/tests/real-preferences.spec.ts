@@ -1578,7 +1578,7 @@ test.describe('the trash', () => {
     await askAboutOne(page)
     await expect(aboutDrafts(page)).toContainText(`write a comment on ${id}.`)
     await expect(aboutDrafts(page)).not.toContainText('change the title')
-    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, event: expect.any(Number) }] } }])
+    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, event: expect.any(Number), shared_projects: [] }] } }])
     expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
   })
 

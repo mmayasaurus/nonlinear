@@ -398,7 +398,9 @@ their names: if you add or rename one of them, do the same in the job `page` in
   Change the drawing, not the files.
 - `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
   no finished app.
-- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+- Notices on the Mac: `crates/server/src/mac_notices.rs` hands each line of the inbox to the app once,
+  by the kinds that the owner chose, and says which are over. It also sets the number on the icon.
+  `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
   stands on a locked screen, so it never says more than what happened and which agent did it, the
   issue and its title.
   Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
@@ -861,6 +863,8 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   by it.
 - **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
   other, made from the lines as they are then. Never send the list as the page shows it.
+- **A long list that is read in parts** goes through `inParts` from `web/src/store/in-parts.ts`, as the
+  history and the Inbox do.
 - **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
 - **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
   lets a page write to the clipboard only in the moment of the press.
