@@ -74,6 +74,7 @@ impl Store {
 }
 
 /// The copy before an upgrade and the new pages in the log both go on the data disk.
+/// If a failed upgrade left the copy there, asking for its room again does no harm.
 /// A step can need more, or another program can fill the disk in the meantime. SQLite
 /// then takes back the whole upgrade.
 pub(crate) fn short_for_upgrade(

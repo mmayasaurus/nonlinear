@@ -134,6 +134,31 @@ pub enum CoreError {
 }
 
 impl CoreError {
+    /// Keep the reason for refusing a start alongside the warning about the log.
+    pub fn with_missing_log(mut self) -> CoreError {
+        match &mut self {
+            CoreError::Internal(message) | CoreError::CantUse { message, .. } => {
+                message.insert_str(0, MISSING_LOG);
+            }
+            _ => {}
+        }
+        self
+    }
+
+    /// A page that gives its own reason for a refusal must keep this warning too.
+    pub fn warns_of_missing_log(&self) -> bool {
+        match self {
+            CoreError::CantUse {
+                why: CantUse::UpgradeSpace { missing_log, .. },
+                ..
+            } => *missing_log,
+            CoreError::Internal(message) | CoreError::CantUse { message, .. } => {
+                message.starts_with(MISSING_LOG)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether the database is damaged, at whatever moment that was noticed.
     pub fn is_damage(&self) -> bool {
         let before_a_start = |why: &CantUse| *why == CantUse::Damaged;
@@ -250,9 +275,8 @@ const AGAINST_A_RULE: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-pub(crate) const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. The \
-                                      newest work may be missing too. Keep any copy of the log \
-                                      that turns up. ";
+const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. The newest work \
+                           may be missing too. Keep any copy of the log that turns up. ";
 
 /// Agents read this too, so it says who goes back to a backup. It is the way by hand: the
 /// app can go back to a backup while it runs, but no page offers that yet, and no message

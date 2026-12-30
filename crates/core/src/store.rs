@@ -22,7 +22,7 @@ use crate::backup_make::DATABASE;
 use crate::changes::News;
 use crate::chat_says::Waiting;
 use crate::disk::{is_waited_for, wait_for_the_disk};
-use crate::error::{MISSING_LOG, WRONG_WORD, about_path, disk_words, name_folder, while_reading};
+use crate::error::{WRONG_WORD, about_path, disk_words, name_folder, while_reading};
 use crate::home::LOG;
 use crate::remains::BEFORE_UPGRADE;
 use crate::table_files::{TableFile, bring_up_to_date};
@@ -1176,59 +1176,58 @@ fn open_database(
     let upgrading = version > 0 && version < migrations.len();
     // A refused upgrade never gets to tell_cut_off. Keep the notice for the next start too.
     let missing_log = upgrading && !found.to_tell.is_empty();
-    let warning = if missing_log { MISSING_LOG } else { "" };
     let warn = |error| {
         if !missing_log {
             return error;
         }
-        match name_folder(error, &home.dir).at_the_start(&home.dir) {
-            CoreError::Internal(message) => CoreError::Internal(format!("{warning}{message}")),
-            other => other,
-        }
+        name_folder(error, &home.dir)
+            .at_the_start(&home.dir)
+            .with_missing_log()
     };
-    if upgrading {
-        if let Some(needed) =
-            crate::room::short_for_upgrade(&conn, &home.dir, keep_free).map_err(warn)?
-        {
-            let message = format!(
-                "{warning}The database update hasn't started. Free up space on the disk with \
-                 Nonlinear's data folder until about {needed} is free, then try again."
-            );
-            return Err(CantUse::UpgradeSpace {
-                needed,
-                missing_log,
+    let finish = || {
+        if upgrading {
+            if let Some(needed) = crate::room::short_for_upgrade(&conn, &home.dir, keep_free)? {
+                let message = format!(
+                    "The database update hasn't started. Free up space on the disk with \
+                     Nonlinear's data folder until about {needed} is free, then try again."
+                );
+                return Err(CantUse::UpgradeSpace {
+                    needed,
+                    missing_log,
+                }
+                .because(message));
             }
-            .because(message));
+            copy_aside(&conn, home, version, sync_folder)?;
         }
-        copy_aside(&conn, home, version, sync_folder).map_err(warn)?;
-    }
-    bring_up_to_date(&mut conn, migrations).map_err(warn)?;
-    // Putting a backup back can already change rows before the switch to WAL.
-    conn.pragma_update(None, "foreign_keys", true)?;
-    // One from before there was such a mark. Every other one has it by now.
-    shape::note(&conn, &shape::mark_after(migrations)?).map_err(|why| warn(why.into()))?;
-    if version > 0 {
-        put_back::note(&mut conn, &home.dir, now, chats, found).map_err(warn)?;
-    }
+        bring_up_to_date(&mut conn, migrations)?;
+        // Putting a backup back can already change rows before the switch to WAL.
+        conn.pragma_update(None, "foreign_keys", true)?;
+        // One from before there was such a mark. Every other one has it by now.
+        shape::note(&conn, &shape::mark_after(migrations)?)?;
+        if version > 0 {
+            put_back::note(&mut conn, &home.dir, now, chats, found)?;
+        }
 
-    let journal: String =
-        conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
-    if !journal.eq_ignore_ascii_case("wal") {
-        return Err(CantUse::UnsafeDisk.because(about_path(
-            "The disk with the folder below can't keep the database safe. Choose a folder on this \
-             computer.",
-            &home.dir,
-        )));
-    }
-    // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
-    conn.pragma_update(None, "recursive_triggers", true)?;
-    conn.pragma_update(None, "temp_store", TEMPORARY)?;
-    // SQLite makes the log only when it first reads or writes with one. From here
-    // on it is there, and `Home` can note which file it is.
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // Again, because a backup has had no log until now.
-    before_start::goes_by_its_own_log(&conn, home)?;
-    Ok(conn)
+        let journal: String =
+            conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
+        if !journal.eq_ignore_ascii_case("wal") {
+            return Err(CantUse::UnsafeDisk.because(about_path(
+                "The disk with the folder below can't keep the database safe. Choose a folder on \
+                 this computer.",
+                &home.dir,
+            )));
+        }
+        // Without this, INSERT OR REPLACE could overwrite history without firing its guard.
+        conn.pragma_update(None, "recursive_triggers", true)?;
+        conn.pragma_update(None, "temp_store", TEMPORARY)?;
+        // SQLite makes the log only when it first reads or writes with one. From here
+        // on it is there, and `Home` can note which file it is.
+        conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+        // Again, because a backup has had no log until now.
+        before_start::goes_by_its_own_log(&conn, home)?;
+        Ok(conn)
+    };
+    finish().map_err(warn)
 }
 
 /// The version of the database, which is refused if it is newer than the newest that is

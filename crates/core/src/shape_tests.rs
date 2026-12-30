@@ -218,12 +218,17 @@ fn a_backup_of_another_shape_is_not_put_back() {
 /// gets its line in `FROZEN`. From then on this fails if one of them is changed.
 #[test]
 fn a_frozen_table_file_never_changes() {
-    for (at, frozen) in super::FROZEN.iter().enumerate() {
+    let shapes = super::Shape::after_each(MIGRATIONS).unwrap();
+    let mut steps = MIGRATIONS.iter().zip(shapes);
+    for (at, &(sql, shape)) in super::FROZEN.iter().enumerate() {
         let number = at + 1;
+        let now = steps
+            .next()
+            .map(|(file, made)| (file.checksum(), made.mark()));
         assert_eq!(
-            MIGRATIONS.get(at).map(TableFile::checksum).as_deref(),
-            Some(*frozen),
-            "Table file number {number} was released and has changed. Put it \
+            now,
+            Some((sql.to_owned(), shape.to_owned())),
+            "Step number {number} was released and has changed. Put it \
              back as it was, and add a new numbered file with the change."
         );
     }

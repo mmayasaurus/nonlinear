@@ -396,6 +396,17 @@ fn the_database_is_damaged() {
         // It says so only where that is sure.
         assert_eq!(problem.words.contains("changed nothing"), with_a_log);
         holds(&problem);
+        if !with_a_log {
+            let remains = what_remains(&folder);
+            let warned = why(
+                &error.with_missing_log(),
+                &at(&folder, &remains),
+                When::AtTheStart,
+            );
+            assert_eq!(warned.title, problem.title);
+            assert!(warned.words.contains("Your newest work may be missing"));
+            assert_eq!(warned.steps, problem.steps);
+        }
     }
 }
 

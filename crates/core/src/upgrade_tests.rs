@@ -15,7 +15,7 @@ use rusqlite_migration::HookResult;
 use tempfile::TempDir;
 
 use super::{DATABASE, LOG, MIGRATIONS, Store, copy_aside, how_many_aside};
-use crate::error::{CoreError, MISSING_LOG, damaged};
+use crate::error::damaged;
 use crate::table_files::TableFile;
 use crate::testing::owner_ctx;
 use crate::{
@@ -120,7 +120,7 @@ fn a_refused_upgrade_says_that_the_log_was_missing() {
             "{why}"
         );
     }
-    assert!(CoreError::Internal(format!("{MISSING_LOG}{}", damaged())).is_damage());
+    assert!(damaged().with_missing_log().is_damage());
     // The notice still belongs in the database once a start works.
     let store = open(&dir, &one_more());
     store.start_worked().unwrap();

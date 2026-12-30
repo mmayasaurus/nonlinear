@@ -24,10 +24,12 @@ use crate::table_files::TableFile;
 /// Where a database keeps the mark of the files that built it.
 const MARK: &str = "shape";
 
-/// SHA-256 of each released table file, first one first. Empty until the first release.
-/// The file also has starting data that the shape alone wouldn't catch.
+/// For each released step in order, the SHA-256 of the SQL file (including starting data)
+/// and the mark of the shape after all steps through this one (including their Rust parts).
+/// When closing a file, append ("", ""), run `cargo test -p nonlinear-core --lib
+/// a_frozen_table_file_never_changes` and copy the pair on the left into that line.
 #[cfg(test)]
-const FROZEN: &[&str] = &[];
+const FROZEN: &[(&str, &str)] = &[];
 
 /// Everything in a database by its kind and its name, with the words that made it.
 #[derive(Debug, Clone, PartialEq, Eq)]
