@@ -199,6 +199,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Fit {
+            folder: format!("/{word}").into(),
+        },
     ]
 }
 
@@ -236,6 +239,7 @@ pub fn window_place(op: &WindowOp) -> usize {
         WindowOp::BeforeTrash(_) => 23,
         WindowOp::GitHub => 24,
         WindowOp::ReposToChoose => 25,
+        WindowOp::Fit { .. } => 68,
         WindowOp::MacShows => 26,
         WindowOp::AskForNotices => 27,
         WindowOp::OpenNoticeSettings => 28,

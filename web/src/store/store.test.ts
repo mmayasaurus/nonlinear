@@ -6190,7 +6190,7 @@ test('a one-time slow call can run out of time waiting for a turn, also on its s
 
 test.each([
   'accounts', 'github', 'repos_to_choose', 'mac_shows', 'backups', 'kept_in_copies',
-  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } },
+  { look_at_folder: { folder: '/a' } }, { before_going_back: { backup: '/b' } }, { fit: { folder: '/c' } },
 ] as const)('nothing else waits for %j', async (op) => {
   const server = one()
   const store = await open(server)

@@ -96,8 +96,9 @@ pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
-    AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
-    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WindowOp,
+    AiProgram, BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE,
+    KeptCopies, Leftover, MacShows, PlaceKind, PlaceState, Point, SecondPlace, SignInTo, Since,
+    ToldInPage, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

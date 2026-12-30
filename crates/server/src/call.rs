@@ -168,6 +168,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::DraftsNamed { .. }) => ("drafts named", Shows),
         Op::Window(WindowOp::GitHub) => ("github", Shows),
         Op::Window(WindowOp::ReposToChoose) => ("repos to choose", Shows),
+        Op::Window(WindowOp::Fit { .. }) => ("fit", Shows),
         Op::Window(WindowOp::Crew) => ("crew", Shows),
         Op::Window(WindowOp::WorkOf { .. }) => ("work of", Shows),
         Op::Window(WindowOp::Accounts) => ("accounts", Shows),

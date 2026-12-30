@@ -5,7 +5,7 @@ mod common;
 
 use axum::{body::Body, http::Method};
 use common::open::Open;
-use common::{Agent, Server, request};
+use common::{Agent, Server, request, talking};
 use nonlinear_core::testing::stand_in;
 use nonlinear_core::testing::{owner_ctx, shown};
 use nonlinear_core::{Store, TrashId, TrashKind};
@@ -274,18 +274,6 @@ async fn a_stream_belongs_only_to_this_page_and_names_its_chats() {
             403
         );
     }
-}
-
-fn talking() -> (Server, Agent, Arc<Prepared>) {
-    let win = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
-    let key = win.key.clone();
-    let fake = Arc::new(Prepared::default());
-    let s = Server::with(|settings| {
-        settings.window = Some(win);
-        settings.talk_with = Some(fake.clone());
-    });
-    let who = Agent { key, ..s.owner() };
-    (s, who, fake)
 }
 
 async fn begin(s: &Server, page: &Agent) -> i64 {
@@ -774,6 +762,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::Fit { .. }
                 | WindowOp::AtLogin { .. }
                 | WindowOp::MacShows
                 | WindowOp::AskForNotices

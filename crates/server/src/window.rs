@@ -166,6 +166,12 @@ pub(crate) async fn answer(
             takes_its_time(link);
             value(Ok(github::to_choose(&app).await?))
         }
+        WindowOp::Fit { folder } => {
+            takes_its_time(link);
+            let how = app.settings.watching.clone();
+            let at = app.store.now();
+            blocking(move || value(Ok(crate::fit::look_with(&folder, at, &how)))).await?
+        }
         WindowOp::Crew => at_the_store(app, |app| value(app.store.crew_at_work())).await,
         WindowOp::WorkOf { crew } => {
             at_the_store(app, move |app| value(app.store.member_at_work(crew))).await

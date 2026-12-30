@@ -194,6 +194,8 @@ pub enum WindowOp {
     /// pushed to last first, 1,000 at most. Those that are archived are left out. GitHub is
     /// asked for it each time, so it can take a few seconds.
     ReposToChoose,
+    /// Answers `Fit` for the commit at the top of this worktree.
+    Fit { folder: PathBuf },
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
@@ -242,6 +244,40 @@ pub enum WindowOp {
     /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
     /// refused, nothing was changed.
     GoBack { backup: PathBuf },
+}
+
+/// Signs of what an agent can use. Nothing in the project was run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Fit {
+    pub at: crate::Ms,
+    /// The full commit ID, or an empty string if there was none to look at.
+    pub commit: String,
+    pub points: Vec<Point>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct Point {
+    pub what: FitWhat,
+    /// `null` when the files couldn't tell us.
+    pub there: Option<bool>,
+    pub good_for: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum FitWhat {
+    Tests,
+    OneCommandBuilds,
+    AGuideForAgents,
+    #[serde(rename = "checks_on_github")]
+    ChecksOnGitHub,
+    AReadyFile,
+    WhatTheTestsNeed,
+    MainIsProtected,
+    DoneMeansThatCanBeTested,
 }
 
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
