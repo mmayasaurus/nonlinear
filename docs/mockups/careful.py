@@ -350,7 +350,8 @@ def PlacesMore():
     row = lambda inner, first=False: f'<li style="display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px 0 16px; {"" if first else "border-top: 1px solid var(--line)"}">{inner}</li>'
     files = row(f'<span style="flex: 1; {B}">Files that agents make</span>{select(p, MAC, p.ic("mac", 15, MUT), label="Files that agents make: " + MAC)}', True)
     may = row(f'<span style="flex: 1; {B}">Agents may add places, and take things away there</span>{switch(False, "No")}')
-    fold_bar = fold(p, "More options", "6", "By kind of work, and what leaves this Mac. You don’t need these.", open_=True).replace("min-height: 43px", "min-height: 38px")
+    backups_row = row(f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: block; {B}">Backups</span><span style="display: block; {SMALL}; {MUT}">Backups have a page of their own.</span></span><a href="Backups.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Open Backups</a>')
+    fold_bar = fold(p, "More options", "5", "By kind of work, and what leaves this Mac. You don’t need these.", open_=True).replace("min-height: 43px", "min-height: 36px")
 
     also = lambda kind: f'<button aria-haspopup="listbox" aria-label="{kind}: also a copy in" style="border: 0; padding: 0 4px; height: 30px; background: none; {SMALL}; font-weight: 400; white-space: nowrap; {MUT}">Also a copy in …</button>'
     def kind_row(name):
@@ -361,7 +362,7 @@ def PlacesMore():
             f'{also(name)}'
             f'</li>'
         )
-    kind_rows = "".join(kind_row(k) for k in ("Documents", "Attachments", "Conversations", "Backups"))
+    kind_rows = "".join(kind_row(k) for k in ("Documents", "Attachments", "Conversations"))
     cloud_only = (
         f'<li style="display: flex; align-items: center; gap: 14px; padding: 8px 12px 9px 41px; border-top: 1px solid var(--line)">'
         f'<span style="flex: 1; min-width: 0; line-height: 1.38">'
@@ -384,7 +385,7 @@ def PlacesMore():
         f'</li>'
     )
     more_sec = f'<li style="border-top: 1px solid var(--line)">{fold_bar}<ul aria-label="More options for all projects" style="{UL}">{kind_rows}{cloud_only}{data_lies}</ul></li>'
-    forall_open = f'<ul aria-label="For all projects" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{files}{may}{more_sec}</ul>'
+    forall_open = f'<ul aria-label="For all projects" style="{UL}; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card); overflow: hidden">{files}{may}{backups_row}{more_sec}</ul>'
     return page("Places, with More options open", p, prefs(p, "places", column(top + placelist(p) + h("For all projects", top=12) + forall_open, pad=16, wide=820)))
 
 # ------------------------------------------------ 7. ProfileMineMore (ProfileMine with More options open)

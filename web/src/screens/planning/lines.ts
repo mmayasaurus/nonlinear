@@ -1,0 +1,82 @@
+import { dayInWords } from '../../parts/ago.tsx'
+import { daysTo, later } from '../../parts/days.ts'
+import type { GraphColumn, GraphLine } from '../../parts/graph.tsx'
+import { number } from '../../parts/number.ts'
+import type { Flow, NoPace, Pace, Sum, Which } from './made-of.ts'
+import { both } from './words.ts'
+
+/** In what the work is counted. */
+export type Measure = 'issues' | 'points'
+
+const much = (sum: Sum | null, measure: Measure) => (sum === null ? null : sum[measure])
+/** Points can be halves. */
+const plus = (one: number | null, other: number | null) => (one === null || other === null ? null : one + other)
+
+/** The lines of the graph, the highest first. What has begun stands on what is done. */
+export function lines({ points }: Flow, measure: Measure): GraphLine<Which>[] {
+  const now = points.at(-1)
+  const of = (sum: (point: Flow['points'][number]) => Sum | null) => points.map((point) => much(sum(point), measure))
+  const [all, begun, done] = [of((point) => point.all), of((point) => point.begun), of((point) => point.done)]
+  return [
+    { id: 'all', name: 'in all', high: all, says: now ? now.all[measure] : null },
+    { id: 'begun', name: 'begun', high: begun.map((one, i) => plus(one, done[i] ?? null)), says: now ? much(now.begun, measure) : null },
+    { id: 'done', name: 'done', high: done, says: now ? now.done[measure] : null },
+  ]
+}
+
+/** The same numbers for the table, and what is left: neither begun nor done. */
+export function columns({ points }: Flow, measure: Measure): GraphColumn<Which>[] {
+  const of = (say: (point: Flow['points'][number]) => number | null) => points.map(say)
+  return [
+    { id: 'all', name: 'in all', at: of(({ all }) => all[measure]) },
+    { id: 'begun', name: 'begun', at: of(({ begun }) => much(begun, measure)) },
+    { id: 'done', name: 'done', at: of(({ done }) => done[measure]) },
+    { id: 'not_begun', name: 'not begun', at: of(({ all, begun, done }) => (begun === null ? null : all[measure] - begun[measure] - done[measure])) },
+  ]
+}
+
+/** What the sentence about the end goes by. */
+export interface Around {
+  today: string
+  /** The first day of what is counted. */
+  first: string
+  /** So many whole weeks it takes before a day is named. */
+  needs: number
+  /** So many issues are in it now. */
+  all: number
+}
+
+/** The first day on which enough whole weeks have gone by, if none of them is left out from now
+    on. The week that runs now is the next one that counts. */
+export function readOn({ first, needs, today }: Pick<Around, 'first' | 'needs' | 'today'>, weeks: number): string {
+  const begun = Math.floor(daysTo(today, first) / 7)
+  return later(first, { weeks: begun + Math.max(1, needs - weeks) })
+}
+
+const were = (count: number) => `${number(count)} ${count === 1 ? 'was' : 'were'}`
+const weeksOf = (count: number) => (count === 1 ? 'week' : `${number(count)} weeks`)
+
+/** The sentence about when it is finished, or why nobody can say. `strong` is the answer, and
+    stands out. A day on which it ends is only ever in there. */
+export function whenFinished(pace: Pace | NoPace, around: Around): { before: string; strong: string; after: string } {
+  const { today, needs, all } = around
+  const none = (strong: string, after = '') => ({ before: '', strong, after })
+  if (pace === 'nothing_left') return all === 0 ? none('Nothing is in it any more.') : none('Everything in it is done.')
+  if ('too_short' in pace) {
+    const { weeks } = pace.too_short
+    const from = readOn(around, weeks)
+    const away = daysTo(from, today)
+    const day = away === 1 ? 'tomorrow' : dayInWords(from, today, away < 7 ? 'date' : 'plain').replace(away < 7 ? /,.*/ : '', '')
+    return none('It is too early to say when it will be finished.', ` That takes ${number(needs)} whole ${needs === 1 ? 'week' : 'weeks'}, and there ${weeks === 1 ? 'is 1' : `are ${weeks === 0 ? 'none' : number(weeks)}`} so far. From ${day} on you read it here.`)
+  }
+  if ('more_comes_than_goes' in pace) {
+    const { weeks, added, done } = pace.more_comes_than_goes
+    const said = `In the last ${weeksOf(weeks)} ${number(added.length)} ${added.length === 1 ? 'issue was' : 'issues were'} added and ${were(done.length)} finished.`
+    return none(added.length === done.length ? 'As much comes as goes.' : 'More comes than goes.', ` ${said} If it goes on like this, there is no end.`)
+  }
+  const before = `If it goes on like the last ${weeksOf(pace.weeks)}, it is finished `
+  if (pace.late === null) return { before, strong: `on ${dayInWords(pace.early, today, 'plain')} at the earliest`, after: '. At its slowest nothing got done, so there is no latest day.' }
+  const [early, late] = both(pace.early, pace.late, today)
+  if (pace.late === pace.early) return { before, strong: `around ${early}`, after: '.' }
+  return { before, strong: `between ${early} and ${late}`, after: '.' }
+}

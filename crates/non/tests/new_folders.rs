@@ -690,6 +690,11 @@ fn the_companion_signs_on_once_the_owner_has_said_yes() {
     assert_eq!(on_shift(&team), 0);
     owner_says(&team, YES);
     until("the companion signs on", || on_shift(&team) == 1);
+    // From then on it can say which process its program is.
+    until("the process to be noted", || {
+        let all = team.server.store.launched().unwrap();
+        all.iter().any(|it| it.process.pid == program.0.id())
+    });
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     until("the end of the program", || on_shift(&team) == 0);
@@ -716,7 +721,9 @@ fn the_companion_uses_no_key_of_the_agent_before_the_yes() {
     program.0.kill().unwrap();
     program.0.wait().unwrap();
     assert!(companion.0.wait().unwrap().success());
-    let calls = calls(&fake);
+    let mut calls = calls(&fake);
+    // It says this beside everything else, so it can come at any place.
+    calls.retain(|(op, _)| op != "runs_as");
     assert_eq!(calls.last().unwrap().0, "run", "{calls:?}");
     let questions = calls.iter().filter(|(op, _)| op == "name_in_folder");
     assert_eq!(questions.count(), 4, "{calls:?}");

@@ -49,4 +49,89 @@ test('what was written in the first start says in which step, and leads back the
   expect(said(draft('welcome', 'prefix', 'WOO'), draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old'), draft('welcome', 'agent', 'agent-x'))).toEqual([
     { title: 'Your first team', words: 'Wool\nWOO', at }, { title: 'A second backup folder', words: '/Volumes/Old', at }, { title: 'Your first agent', words: 'agent-x', at },
   ])
+  // Once the first start has moved on or ended, /welcome can't show an earlier step's words.
+  const atStep = (step: 'team' | 'backup' | 'agent' | 'over') =>
+    keptThings([draft('welcome', 'team', 'Wool'), draft('welcome', 'folder', '/Volumes/Old')]).map((thing) => saidOf(thing, known, begins, step).at)
+  expect(atStep('team')).toEqual([at, undefined])
+  expect(atStep('backup')).toEqual([undefined, at])
+  expect(atStep('over')).toEqual([undefined, undefined])
+})
+
+test('a new project draft keeps its team, and loses its destination when that team is gone', () => {
+  expect(said(draft('team-TST', 'new project name', 'Wool'), draft('team-TST', 'new project goal', 'Warm'))).toEqual([
+    { title: 'A new project in Test', words: 'Wool\nWarm', at: { screen: '/projects/new', choices: { team: 'TST' } } },
+  ])
+  expect(said(draft('team-OLD', 'new project name', 'Wool'))).toEqual([
+    { title: 'A new project', words: 'Wool', at: { screen: '/projects/new', choices: { team: 'OLD' } }, isGone: true },
+  ])
+  expect(said(draft('odd', 'new project name', 'Wool'))).toEqual([
+    { title: 'Something that you wrote', words: 'Wool' },
+  ])
+})
+
+test('each destination keeps the draft’s page and scope, and leaves Copy it where the screen can’t show the words', () => {
+  // Team settings tabs: statuses, labels, group renames, and a new team.
+  expect(keptThings([
+    draft('team-TST', 'new status name', 'Blocked'), draft('team-TST', 'new status kind', 'todo'),
+    draft('team-TST', 'new label name', 'Small'), draft('team-TST', 'new label group', 'Size'),
+    draft('add-team', 'name', 'Website'), draft('add-team', 'prefix', 'WEB'),
+  ]).map(({ id }) => id)).toEqual(['team-TST new status', 'team-TST new label', 'add-team team'])
+
+  expect(said(
+    draft('team-TST', 'new status name', 'Blocked'),
+    draft('team-TST', 'new label name', 'Small'),
+    draft('team-TST', 'name of the group Size', 'Fit'),
+    draft('add-team', 'name', 'Website'),
+    draft('add-team', 'prefix', 'WEB'),
+  )).toEqual([
+    { title: 'A new status in Test', words: 'Blocked', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'statuses' } } },
+    { title: 'A new label in Test', words: 'Small', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
+    { title: 'Another name for the group Size in Test', words: 'Fit', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
+    { title: 'A new team', words: 'Website\nWEB', at: { screen: '/teams/new' } },
+  ])
+
+  // "How to work here" lives on Shared brain, not in Project settings.
+  expect(said(draft('project-7', 'agreement', 'Ask first'), draft('project-7', 'new learned', 'Leftover'), draft('project-7', 'other', 'Lost'))).toEqual([
+    { title: 'The text “How to work here” of Wool', words: 'Ask first', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
+    { title: 'Something new for the shared brain of Wool', words: 'Leftover' },
+    { title: 'Something about Wool', words: 'Lost' },
+  ])
+
+  // A shared brain line with its project leads there; an older one without a project keeps Copy it.
+  expect(said(draft('fact-5', 'text.7', 'Wash cold'), draft('fact-5', 'text.9', 'Gone'), draft('fact-5', 'text', 'Unknown'))).toEqual([
+    { title: 'A line of the shared brain of Wool', words: 'Wash cold', at: { screen: '/project/:project/:page?', parts: { project: 7, page: 'brain' } } },
+    { title: 'A line of the shared brain', words: 'Gone', at: { screen: '/project/:project/:page?', parts: { project: 9, page: 'brain' } }, isGone: true },
+    { title: 'The text of a line of the shared brain', words: 'Unknown' },
+  ])
+
+  // Statuses, labels, and notices keep their own place; drafts a page can't show keep Copy it.
+  const withLabel = { ...known, labels: [{ id: 4, team: 'TST', group: null, name: 'Bug', color: null, pick_one: false }] }
+  expect(keptThings([draft('status-1', 'name', 'Ready'), draft('status-99', 'name', 'Old'), draft('label-4', 'name', 'Fault'), draft('label-99', 'name', 'Gone')]).map((thing) => saidOf(thing, withLabel, begins))).toEqual([
+    { title: 'The name of Status todo', words: 'Ready', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'statuses' } } },
+    { title: 'The name of a status', words: 'Old', isGone: true },
+    { title: 'The name of Bug', words: 'Fault', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
+    { title: 'The name of a label', words: 'Gone', isGone: true },
+  ])
+
+  expect(said(draft('ask-12', 'answer 12', 'Done'), draft('ask-12', 'other', 'Lost'))).toEqual([
+    { title: 'An answer to something that Nonlinear told you', words: 'Done', at: { screen: '/waiting', choices: { open: 'ask-12' } } },
+    { title: 'An answer to something that Nonlinear told you', words: 'Lost' },
+  ])
+
+  // Issue drafts that the issue page has no place for keep Copy it instead of hiding it behind Go on writing.
+  expect(said(
+    draft('TST-1', 'touches', 'a.ts'),
+    draft('TST-1', 'check 123', 'Looks good'),
+    draft('TST-1', 'done_means', 'Line one'),
+    draft('TST-1', 'check', 'Without timestamp'),
+    draft('TST-1', 'handoff', 'Tried it'),
+    draft('TST-1', 'something', 'Other'),
+  ).map(({ at }) => at)).toEqual([
+    { screen: '/issue/:issue', parts: { issue: 'TST-1' } },
+    { screen: '/issue/:issue', parts: { issue: 'TST-1' } },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ])
 })

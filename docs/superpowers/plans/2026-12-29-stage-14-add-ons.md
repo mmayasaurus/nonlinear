@@ -77,7 +77,7 @@
 
   Then `Access-Control-Allow-Origin: *`, because the frame's origin is `null` and fonts and modules would fail. `Cross-Origin-Resource-Policy: cross-origin`, not the `same-origin` of `pages.rs`. And `nosniff`, `no-referrer`, `no-store` as there.
 - **A page only for a frame.** An `.html` file is given only if the request says `Sec-Fetch-Dest: iframe`. That, and not `frame-ancestors`, keeps a window from going there.
-- **Two changes to our walls.** `POLICY` gets `http://127.0.0.1:<addon port>/addon/` in `frame-src` while that port is open. `Shows::Page` gets `addons: Arc<OnceLock<Ours>>`, and `may_go` lets that port through. The exact text in `crates/server/tests/pages.rs` stays as it is for "no add-on" and gets a second one for "with". Nothing in `crates/app/tests/rules.rs` is taken out.
+- **Two changes to our walls.** The one list of what may be framed (`FRAMES` in `pages.rs`, stage 8) gets `http://127.0.0.1:<addon port>/addon/` while that port is open. `Shows::Page` gets `addons: Arc<OnceLock<Ours>>`, and `may_go` lets that port through. The exact text in `crates/server/tests/pages.rs` stays as it is for "no add-on" and gets a second one for "with". Nothing in `crates/app/tests/rules.rs` is taken out.
 - **A policy counts from when a page is loaded.** So when the first piece is switched on, each open window loads again by itself, as soon as nothing in it is unsaved (`useUnsaved`).
 - **The frame** is `<iframe sandbox="allow-scripts">` and nothing more: no pop-ups, no forms, no dialogs, no storage. Two add-ons can't see each other. What it wants from the internet it asks the server for by message, and the server holds the host against what is ticked (`where_to` of 9e, `elsewhere::connect` of 9e or 12). So unticking a host works at once.
 - **Messages.** Our page (`web/src/addons/bridge.ts`) makes one `MessageChannel` for each frame and hands over one end in the first message, with slot, rights, language and colors. Each message is an `AddonMessage`. Calls go on as `WindowOp::AddonCall`, and the core checks them. The window's key never goes into a frame.
@@ -163,7 +163,7 @@ A badge is set with `POST /api/1/addon/badge` (new).
 }
 ```
 
-`runtime` is `fenced`, or `program` for one that needs Full access. Our server names itself to each host as "Nonlinear add-on" and the add-on's name. **A pack** has `"kinds": ["pack"]`, `"wants": []`, no `places` and no `worker`, and `"pack": { "looks": ["look.json"], "views": ["views.nonlinear-setup"], "rules": ["rules.nonlinear-setup"], "skills": ["skills/review-checklist"] }`: the form of 9e's Task 10d.
+`runtime` is `fenced`, or `program` for one that needs Full access. Our server names itself to each host as "Nonlinear add-on" and the add-on's name. **A pack** has `"kinds": ["pack"]`, `"wants": []`, no `places` and no `worker`, and `"pack": { "looks": ["look.json"], "views": ["views.nonlinear-setup"], "rules": ["rules.nonlinear-setup"], "skills": ["skills/review-checklist"] }`: the form of 9e's Task 10d, opened by its one sheet.
 
 **Names.** On this Mac an add-on has a number (`addons.id`), which never comes again and stands in its address (`:addon`). In a list it is `<maker>/<slug>`: the maker's name at GitHub and the `id` above. If two on this Mac have the same slug, the tools of the second begin with `<slug>-2`, because the hub takes each short name once.
 
@@ -174,7 +174,7 @@ Read in the code on 2026-12-28. All in `web/src/screens/`, unless it says otherw
 | Slot | Where today | A list today? | Smallest change |
 |---|---|---|---|
 | `pages` | `all.ts`, `shell/{screen.ts,sidebar.tsx,shell.tsx}` | Yes | Two addresses, `/addons` and `/addons/:addon/:view?` (`:page` is taken for fixed pages). `Sidebar` takes `addonEntries` for a group "Add-ons" above the foot, last in band 4 of [One page, several plans](2026-12-28-one-page-several-plans.md), only if there is one |
-| `settings` | `shell/{settings-find.ts,settings-side.tsx}`, `preferences/settings-search.ts` | Yes (`buildSettingsGroups`) | A page "Add-ons" in Preferences, This Mac, between "Finding" and "New versions". `SettingsSide` takes `addonSettingsGroups`, so "Find a setting" and `⌘K` find them |
+| `settings` | `shell/{settings-find.ts,settings-side.tsx}` | Yes (`buildSettingsGroups`) | A page "Add-ons" in Preferences, This Mac, between "Finding" and "New versions". `SettingsSide` takes `addonSettingsGroups`, so "Find a setting" and `⌘K` find them |
 | `commands` | `command/{commands.tsx,command-menu.tsx}`, `web/src/keys.ts` | Half | One more `CommandGroup`, at the end of group 2 there. What changes something has `changes: true`. `Situation` gets `extra?: readonly AddonBinding[]` and `KeyRead` gets `addon?: string`. Ours and `taken` are asked first, so no add-on can take a key of ours |
 | `issue.badges` | `issues/row.tsx` (`Facts`, `cardLook`) and `issue-top` in `issue/issue-page.tsx` | No | Off at first. Each stands under "Display" with the add-on's name, for each view, and is turned on there. On a card and a row it counts as one of the four quiet marks ([One page, several plans](2026-12-28-one-page-several-plans.md), 14); what has no room stands behind "+2". On the issue's page all show. Their words go into `cardLook`, so the arrows between columns stay right |
 | `issue.actions` | `issue/menu.tsx` (`IssueMenu`) | No | At the end of the menu |

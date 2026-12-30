@@ -35,6 +35,7 @@ mod removed;
 mod safe;
 mod settings_file;
 mod splice;
+mod still_runs;
 pub mod talk;
 mod turns;
 mod usage;
@@ -78,7 +79,7 @@ pub use window::Window;
 
 use copies::When;
 use door::without_folder;
-use jobs::{save_a_sign_of_life, tell_what_was_found};
+use jobs::{end_what_has_gone, save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
@@ -147,6 +148,8 @@ pub async fn serve_until(
             // Nothing else can refuse the start any more.
             app.store.start_worked()?;
             tell_what_was_found(&app);
+            // Whoever asks from here on finds nobody at work who isn't.
+            end_what_has_gone(&app);
             Ok(app)
         });
         begun.await.map_err(|error| error.at_the_start(&dir))?
@@ -246,8 +249,8 @@ pub async fn serve_until(
     if timeout(grace, finished).await.is_err() {
         log.line("stopped without waiting any longer for what was still running");
     }
-    // It gives up by itself.
-    let _ = closing.await;
+    // It gives up by itself, unless no thread was left for it.
+    let _ = timeout(2 * CLOSING, closing).await;
     // A program that was asked something ends within a moment.
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());

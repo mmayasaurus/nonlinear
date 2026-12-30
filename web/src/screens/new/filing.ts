@@ -4,6 +4,7 @@ import { bothTexts, draftPlace, isDraftKey, isKeptIn, prefOf } from '../../store
 import { same } from '../../store/shown.ts'
 import type { DraftLine as Kept, Store, Unsaved } from '../../store/store.ts'
 import type { Filed } from '../../wire/Filed.ts'
+import type { IssueView } from '../../wire/IssueView.ts'
 import { staysWithNext } from '../files/files.tsx'
 import { onTheirWay, type Goes } from '../files/on-their-way.ts'
 import { emptyDraft, isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
@@ -17,6 +18,12 @@ import { aboutNew, draftIn, idOfNew, isNothing, isSameText, parts, textsIn, text
 
 /** Under these names the window keeps which draft was open last, and where the last issue was filed. */
 const prefs = { open: 'new.open', last: 'new.last' } as const
+
+/** Where an issue belongs: its team, and its project if it is in one. */
+export interface ParentPlace {
+  team: string
+  project: number | null
+}
 
 export interface NewIssuesNow {
   /** The draft that is open, or that opens with the next "New issue". */
@@ -83,12 +90,16 @@ export class NewIssues {
   readonly #say: typeof toast
   /** Of what was thrown away, until the word about it is gone. */
   readonly #thrown = new Map<string, readonly Kept[]>()
+  /** Team and project of parents handed to `opens`, for ones finished long ago or in the trash. */
+  readonly #parents = new Map<string, ParentPlace>()
+  #data: number
   /** What closes New issue, while it is on the screen. */
   #screen: (() => void) | undefined
   #undoing: Tells = { changed: (text, _events, _issues, note) => { this.#tell(text, note) }, sent: () => undefined }
 
   constructor(store: Store, notes = notesOfThisWindow<Texts>(), say = toast) {
     this.#store = store
+    this.#data = store.whichData()
     this.#notes = notes
     this.#say = say
     for (const [id, note] of Object.entries(notes.all())) this.#mayBeFiled.set(id, { ...note, id, another: false, isFromBefore: true })
@@ -171,7 +182,11 @@ export class NewIssues {
     const [before, shown, next] = [this.#textsOf(id), textsOf(now), textsOf({ ...now, ...Object.fromEntries(mine) })]
     for (const part of parts) {
       // The first word is kept together with what the draft began with, such as its team.
-      if (next[part] !== before[part] && (next[part] !== shown[part] || before[part] === '')) this.#store.write(aboutNew(id), part, next[part] === '' ? null : next[part])
+      // `picks` also notes what it began with in `from`, so `#isAsBegun` knows after a reload
+      // whether somebody picked anything, even if its parent isn't among the store's rows.
+      if (next[part] !== before[part] && (next[part] !== shown[part] || before[part] === '')) {
+        this.#store.write(aboutNew(id), part, next[part] === '' ? null : next[part], part === 'picks' ? shown[part] : '')
+      }
     }
     this.#set({ filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
@@ -198,25 +213,54 @@ export class NewIssues {
 
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
       goes on writing, and neither is a draft that belongs somewhere else. A sub-issue in which
-      somebody has written or picked something stays: they go on with it. */
-  readonly opens = (parent: string | null = null) => {
-    const { parent: its } = this.draft(this.#now.open)
-    if (parent !== null && its !== parent) this.begin('', this.#partOf(parent))
-    else if (this.#sent.some(({ id }) => id === this.#now.open) || (parent === null && its !== null && this.#isAsBegun(its))) this.begin()
+      somebody has written or picked something stays: they go on with it. `place` is the parent's
+      team and project when the caller already has the issue, for one finished long ago or in the
+      trash. */
+  readonly opens = (parent: string | null = null, place?: ParentPlace) => {
+    const { open } = this.#now
+    const draft = this.draft(open)
+    const { parent: its } = draft
+    if (parent !== null) {
+      const known = this.#knownOf(parent, place)
+      if (known) this.#parents.set(parent, known)
+      const isOutdated = its === parent && known !== undefined && this.#isAsBegun(its) && (draft.team !== known.team || draft.project !== known.project)
+      if (its !== parent || this.#sent.some(({ id }) => id === open) || isOutdated) this.begin('', this.#partOf(parent, known))
+    } else if (this.#sent.some(({ id }) => id === open) || (its !== null && this.#isAsBegun(its))) this.begin()
+  }
+
+  /** Where `parent` belongs, if known from the store or from an earlier `opens` call. */
+  readonly placeOf = (parent: string): ParentPlace | undefined => this.#knownOf(parent)
+
+  /** Where `parent` belongs now if the store knows it, else what the caller handed over. */
+  #knownOf(parent: string, place?: ParentPlace): ParentPlace | undefined {
+    if (this.#store.whichData() !== this.#data) {
+      this.#parents.clear()
+      this.#data = this.#store.whichData()
+    }
+    const now = this.#store.calledNow(parent)
+    const row = this.#store.row(now)
+    if (row) return { team: row.team, project: row.project }
+    const view = (this.#store.answered({ view: { id: now } }).answer ?? this.#store.answered({ view: { id: parent } }).answer) as IssueView | undefined
+    if (view) return { team: view.team, project: view.project }
+    return place ?? this.#parents.get(now) ?? this.#parents.get(parent)
   }
 
   /** What a sub-issue has before anybody writes. */
-  #partOf(parent: string): Begins {
-    const row = this.#store.row(parent)
-    return { ...this.#last(), ...(row && { team: row.team, project: row.project }), parent }
+  #partOf(parent: string, place?: ParentPlace): Begins {
+    const known = this.#knownOf(parent, place)
+    return { ...this.#last(), ...(known && { team: known.team, project: known.project }), parent }
   }
 
   /** Whether the open sub-issue has only what it began with. After the page was loaded anew nobody
-      knows that any more, but for what its issue gives it. */
+      knows `begins` any more, so `picks` keeps what it began with in `from`. */
   #isAsBegun(parent: string): boolean {
     const { open, begins } = this.#now
     const draft = this.draft(open)
-    const picks = [begins, this.#partOf(parent)].map((one) => textsOf(emptyDraft(open, one)).picks)
+    const kept = this.#store.drafts(aboutNew(open)).drafts['picks']?.from ?? ''
+    const known = kept === '' ? this.#knownOf(parent) : undefined
+    const picks = kept !== ''
+      ? [kept]
+      : [begins, ...(known ? [this.#partOf(parent, known)] : [])].map((one) => textsOf(emptyDraft(open, one)).picks)
     return isEmpty(draft) && !this.#awaitsFiles(open) && picks.includes(textsOf(draft).picks)
   }
 

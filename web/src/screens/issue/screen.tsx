@@ -18,6 +18,7 @@ import { copyLater } from '../copying.ts'
 import { doingNow } from '../crew/words.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
+import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
@@ -169,6 +170,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const go = useGo()
   const isBuilt = useIsBuilt()
   const undoing = useUndoing()
+  const newIssues = useNewIssues()
   const flags = useLast(useRow(id))?.flags ?? noFlags
   const choices = useChoices(issue)
   const crew = useCrewNow(issue)
@@ -293,7 +295,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onGive={(next, from) => {
           endClaim(from, next)
         }}
-        onAddSubIssue={isBuilt('/new') ? () => { go.to(`/new?parent=${id}`) } : undefined}
+        onAddSubIssue={isBuilt('/new') ? () => {
+          newIssues.opens(id, { team: issue.team, project: issue.project })
+          go.to(`/new?parent=${id}`)
+        } : undefined}
         onSearch={setTyped}
         onTie={(kind, other) => {
           if (kind === 'parent') parentOf(id, issue.parent, other)

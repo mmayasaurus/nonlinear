@@ -85,7 +85,7 @@
 | Junk by the thousand | Fill the disk, hide the real ones, use up the allowance | The limits above, as you set them. The phone isn't touched |
 | Somebody with another's link | Read a client's page | They can. The page says so, shows only what you chose, and a new link ends the old one |
 | Whoever runs or takes over the letterbox | Read, swap, leave out | Sealed both ways; swapping is noticed; leaving out isn't, and the threat model says so |
-| You, by mistake | Publish something private | Public words are separate and start empty. A search for names of the crew, other teams, folders, addresses and your private word list stops with "Is this meant to be public?" |
+| You, by mistake | Publish something private | Public words are separate and start empty. The look-through of 9e (keys, passwords, names of the crew, other teams, folders, addresses and your list "Never send these") stops with "Is this meant to be public?" |
 | An agent | Publish something, or read who asked | At first it can write a draft and no more. No `non` command publishes. An address is shown only with "Agents see who asked" |
 
 ### What can be set
@@ -172,7 +172,7 @@ docs/security/front.md      docs/notes/ stage-9d-trial.md stage-9d-results.md
 last  18 mail by a rule · 18b mail by a domain (after 17) · 19 photos from the phone · 20 votes, colleagues, the rest
 ```
 
-Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8; Task 2b for 1c and 9a's Task 18; "what is new" in Task 8 for 9b's Task 16, and Task 9's last step for 9b's Task 2. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. **Task 3 can come at any time after 1b,** and it is the one that helps most.
+Up to four builders in 9d-1. **What it waits for:** 9d-1 for 1b; Task 3 also for stage 4's shortcut (without it, the button is in the window and the menu bar only); Task 6 for 9a's forms and stage 3's Task 8; Task 2b for 1c and 9a's Task 18; "what is new" in Task 8 for 9b's Task 16, and Task 9's last step for 9b's Task 2. 9d-2 for stage 2 being live (its Task 15), and Task 16 for stage 7. Task 8 also for 9e's 10b, Task 18 for 9e's 2 and 3, and Task 19 for stage 7's 21. **Task 3 can come at any time after 1b,** and it is the one that helps most.
 
 # 9d-1: without a new door
 
@@ -299,7 +299,7 @@ Waits for 9a's forms and stage 3's Task 8.
 **Files:** Create: `crates/core/src/public.rs`, `NNNN_public.sql`, `crates/server/src/page_file.rs`, `crates/non/src/public.rs`. Test: `crates/core/tests/public.rs`, `crates/server/tests/page_file.rs`
 **Interfaces. Produces:** tables `public_items(id AUTOINCREMENT, team_id, issue_id, project_id, title, words, step CHECK(step IN ('thinking','planned','now','done','wont')), place, on_page)`, `public_pages(id AUTOINCREMENT, kind CHECK(kind IN ('plan','news','request','client','document')), team_id, customer_id, name, address, reader BLOB, off_at)`, `published(page_id, n, sha, size, at, by, PRIMARY KEY(page_id, n))`, the page itself as one of 1a's files (`reader` is the locking half of its reader's key, empty for the plan);
 ```rust
-pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, what: Crew | Team | Folder | Address | PrivateWord }. The search itself is `look_through` of 9e (Task 10), with the same kinds: whichever is built first makes it. Here it asks, and blacks nothing out
+pub struct Change { pub new: Vec<String>, pub gone: Vec<String>, pub other: Vec<(String, String)>, pub doubts: Vec<Doubt> }   // Doubt: { where_, found: Found }, with the kinds of `look_through` (9e, Task 10b), keys and passwords too. This task waits for that one and has no search of its own. Here it asks, and blacks nothing out
 impl Store { pub fn page_now(&self, page: i64) -> Result<(PageText, Change), CoreError>;  pub fn publish(&self, ctx: &Ctx, page: i64, sha: &str) -> Result<u32, CoreError>; }   // `sha` of what was shown
 pub fn page_file(text: &PageText, look: &PageLook) -> String;      // one HTML file: no script, no address of anybody, fonts of the reader's own device
 ```
@@ -421,9 +421,9 @@ And for the reader: to be read only, no comment, pictures inside, all by keyboar
 
 ### Task 18: Mail that comes in by itself: a rule in the Mac's Mail
 
-**Files:** Create: `crates/non/src/mail_in.rs`, `scripts/mail-rule.applescript`, `NNNN_drop_keys.sql`. Modify: `keys.rs`, `auth.rs`, `call.rs`. Test: `crates/server/tests/drop_key.rs`, `crates/non/tests/mail_in.rs`. **Waits for** Task 4 and decision 6.
+**Files:** Create: `crates/non/src/mail_in.rs`, `scripts/mail-rule.applescript`. Modify: `reach.rs` and `call.rs` of 9e (`May::PutRequest`, the right to put a request in and nothing else). Test: `crates/server/tests/mail_key.rs`, `crates/non/tests/mail_in.rs`. **Waits for** Task 4, decision 6, and 9e's Tasks 2 and 3: the key of this rule is an app's key like every other one, so it stands on "Who can get in" and is closed there.
 
-- [ ] **Step 1: Read and try first.** Apple's guide says that a rule can run a script from Mail's own scripts folder. I could read that only in a search result. If it doesn't work, this task ends here, and mails are dropped in by hand. **Step 2: Write the failing tests:** `a_drop_key_can_put_a_request_in_and_nothing_else` (goes through every action by name; it can't even read what it put in); `a_hundred_mails_at_once_are_a_hundred_requests`; `closed_it_keeps_them_for_the_next_start` (a folder of ours; nothing is thrown away, and after 7 days the owner is told); `the_same_mail_twice_is_one_request`; `what_a_program_wrote_is_left_out_and_counted` (one press takes one in after all, and the setting all of them); `an_answer_joins_its_request` (from the same address; from another one it is only suggested); `my_own_mail_makes_no_customer`. **Step 3: Implement.** `non request --mail -` with that key. The owner sees the script and puts it there; Nonlinear changes nothing in Mail. **Commit.** `git commit -m "non: take a mail that the Mac's own Mail hands over"`
+- [ ] **Step 1: Read and try first.** Apple's guide says that a rule can run a script from Mail's own scripts folder. I could read that only in a search result. If it doesn't work, this task ends here, and mails are dropped in by hand. **Step 2: Write the failing tests:** `the_mails_key_can_put_a_request_in_and_nothing_else` (goes through every action by name; it can't even read what it put in); `a_hundred_mails_at_once_are_a_hundred_requests`; `closed_it_keeps_them_for_the_next_start` (a folder of ours; nothing is thrown away, and after 7 days the owner is told); `the_same_mail_twice_is_one_request`; `what_a_program_wrote_is_left_out_and_counted` (one press takes one in after all, and the setting all of them); `an_answer_joins_its_request` (from the same address; from another one it is only suggested); `my_own_mail_makes_no_customer`. **Step 3: Implement.** `non request --mail -` with that key. The owner sees the script and puts it there; Nonlinear changes nothing in Mail. **Commit.** `git commit -m "non: take a mail that the Mac's own Mail hands over"`
 
 ### Task 18b: Mail through a domain that the owner has already
 
@@ -433,9 +433,9 @@ And for the reader: to be read only, no comment, pictures inside, all by keyboar
 
 ### Task 19: Photos and files from the phone
 
-**Files:** Modify: `online/src/`, `crates/wire/src/phone.rs`, `phone_mail.rs`, `web/src/phone/{outbox,carrier}.ts`, `docs/security/phone.md`. Test: `online/test/pieces.test.ts`, `web/tests/phone/photo.spec.ts`. **Waits for** stage 2 being live, and Task 3.
+**Files:** Modify: `crates/wire/src/phone.rs`, `phone_mail.rs`, `web/src/phone/outbox.ts`, `docs/security/phone.md`. Test: `web/tests/phone/photo.spec.ts`. **Waits for** stage 2 being live, Task 3, and stage 7's Task 21, which builds the one way for big things from the phone. If this is wanted before the pages, that part of Task 21 is built first, by itself.
 
-- [ ] **Step 1: Write the failing tests:** a photo or a picture from the library, with one sentence, becomes a new issue, a comment or a request; 6 MB over a connection that breaks 20 times arrive once; the place where a photo was taken is removed from it on the phone; without internet it waits, and says so; half a file never becomes an attachment. **Step 2: Implement.** It changes how the phone's mail is cut into pieces (`online/` takes one piece today), **so stage 2's Tasks 2 and 14 are done again for that change. Commit.** `git commit -m "core, online, web: send a photo from the phone"`
+- [ ] **Step 1: Write the failing tests:** a photo or a picture from the library, with one sentence, becomes a new issue, a comment or a request; 6 MB over a connection that breaks 20 times arrive once; the place where a photo was taken is removed from it on the phone; without internet it waits, and says so; half a file never becomes an attachment. **Step 2: Implement.** The pieces, the disk and the largest size are those of that way, and the online copy stays as it is. **Commit.** `git commit -m "core, web: send a photo from the phone"`
 
 ### Task 20: What makes little sense for one person
 

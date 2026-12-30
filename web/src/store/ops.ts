@@ -196,6 +196,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
   if ('rename_crew' in owner) return `crew name ${String(owner.rename_crew.id)}`
   if ('call_owner' in owner) return 'owner.name'
+  if ('set_waits_for_me' in owner) return 'owner.waits_for_me'
   if ('set_second_backup_folder' in owner) return 'second backup folder'
   return undefined
 }
@@ -238,7 +239,7 @@ export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups
   if ('window' in op && typeof op.window === 'object' && 'count_tokens' in op.window) return 'usage'
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
-    if ('answer' in op.owner || 'reject_report' in op.owner) return 'asks'
+    if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
@@ -375,7 +376,7 @@ export const isWritten = (field: Field) => typed.has(field) || alsoWritten.has(f
 /** Where a call has something that was picked and not written. Whatever isn't in here counts as
     written: rather a word too many than one that is lost. */
 const picked: ReadonlySet<string> = new Set([
-  'id', 'ids', 'issue', 'team', 'teams', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
+  'id', 'ids', 'issue', 'team', 'teams', 'like', 'sha', 'kind', 'parent', 'color', 'state', 'lead', 'portrait', 'starts_on',
   'due_on', 'move_to', 'from', 'to', 'folder', 'key', 'anyway', 'place', 'does', 'program', 'seen', 'crew', 'held_by', ...ties,
 ])
 

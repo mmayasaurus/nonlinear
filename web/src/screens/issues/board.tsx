@@ -3,8 +3,9 @@ import { useDrop } from 'react-aria/useDrop'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { useDragAndDrop } from 'react-aria-components/useDragAndDrop'
-import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Button, IconButton } from '../../parts/button.tsx'
+import { ListLayout } from '../../parts/list-layout.ts'
 import type { Place } from '../../store/store.ts'
 import { claimIn, statusNumber } from '../../store/ops.ts'
 import type { Group } from './arrange.ts'
@@ -338,12 +339,12 @@ function useCarrying({ hand, props, focusOn }: CarryingProps) {
       hand.onPlace(place)
       return
     }
-    change(toStatus([row], [place.status], known), on, ([edit]) => {
+    change(toStatus([row], [place.status], known), on, { send: ([edit]) => {
       // With whoever the question named, if there was one.
       const from = edit?.changes[0]?.from ?? null
       const seen = statusNumber(from)
       hand.onPlace({ ...place, ...(typeof seen === 'number' && { from: seen }), had: claimIn(from) })
-    })
+    } })
   }
 
   const move = (next: Carried) => {

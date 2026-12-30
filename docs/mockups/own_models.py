@@ -1289,10 +1289,13 @@ def ChatTunesOwn():
             f'{DOWN(p, 11)}</button>'
         )
 
-    def tune_card(col_title, sub_cap, model_name, place, ic_name, parts_html, foot_html, warn=False):
+    def tune_card(col_title, sub_cap, model_name, place, ic_name, first_part, rest_parts, foot_html, warn=False):
         inst = (
-            f'<button style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 0; border: 0; background: none; text-align: left; font-weight: 500">'
-            f'{p.ic("write", 16, MUT)}<span style="flex: 1">Instructions for this chat…</span>'
+            f'<button style="display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px; '
+            f'padding: 5px 0; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); '
+            f'background: none; text-align: left; font-weight: 600">'
+            f'{p.ic("write", 15, "color: var(--acc)")}<span style="flex: 1">Custom instructions</span>'
+            f'<span style="{SMALL}; font-weight: 400; {MUT}">Add…</span>'
             f'<span style="display: flex; {MUT}">{p.ic("chevron", 13)}</span></button>'
         )
         card_ = (
@@ -1302,10 +1305,9 @@ def ChatTunesOwn():
             f'<div style="display: flex; align-items: center; gap: 8px; padding: 11px 10px 8px 14px">'
             f'<div style="flex: 1; min-width: 0">{model_pick_btn(model_name, place, ic_name, warn)}</div>'
             f'<button style="{QUIET}; height: 26px; {SMALL}">Reset</button></div>'
-            f'<div style="flex: 1; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 13px">'
-            f'{parts_html}'
+            f'<div style="flex: 1; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 12px">'
+            f'{first_part}{inst}{rest_parts}'
             f'<div style="margin-top: auto; display: flex; flex-direction: column; gap: 9px">'
-            f'{inst}'
             f'<button style="{SEC}; justify-content: center; width: 100%; box-sizing: border-box">Use for new chats with {model_name}</button>'
             f'</div></div>'
             f'<div style="display: flex; gap: 9px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); border-radius: 0 0 11px 11px; {SMALL}; line-height: 1.45">'
@@ -1327,17 +1329,16 @@ def ChatTunesOwn():
     c1 = tune_card(
         "On this Mac · Splash", "Started by Nonlinear, shut in",
         "Gemma 27B", "On this Mac", "mac",
-        thinks_row("A little", "Thinking makes better answers, and slower ones.")
-        + temp_slider("Imaginative", "1.2", 60)
-        + fine_btn,
+        thinks_row("A little", "Thinking makes better answers, and slower ones."),
+        temp_slider("Imaginative", "1.2", 60) + fine_btn,
         f'{p.ic("mac", 16, "color: var(--acc)")}<span><strong>Stays on this Mac.</strong> Nothing here costs money.</span>',
     )
 
     c2 = tune_card(
         "On this Mac · Ollama", "Runs already in Ollama",
         "Qwen 32B", "This Mac (Ollama)", "mac",
-        thinks_row("A little")
-        + temp_slider("Normal", "0.7", 35)
+        thinks_row("A little"),
+        temp_slider("Normal", "0.7", 35)
         + max_answer_row()
         + quiet_note("Ollama has fewer tuning options here. How much it keeps in mind is set in Ollama."),
         f'{p.ic("mac", 16, "color: var(--acc)")}<span><strong>Runs on this Mac, in Ollama.</strong> Nothing here costs money.</span>',
@@ -1346,8 +1347,8 @@ def ChatTunesOwn():
     c3 = tune_card(
         "On gpu-box", "Another computer of yours",
         "Qwen 80B", "gpu-box", "link",
-        temp_slider("Normal", "0.7", 35)
-        + max_answer_row()
+        temp_slider("Normal", "0.7", 35),
+        max_answer_row()
         + quiet_note("gpu-box accepts imagination and longest answer. Keeps 128,000 tokens in mind."),
         f'{p.ic("link", 16, "color: var(--acc)")}<span><strong>Runs on gpu-box.</strong> What you write goes there. No cost per request.</span>',
     )
@@ -1361,9 +1362,8 @@ def ChatTunesOwn():
     c4 = tune_card(
         "Ollama’s cloud", "Listed under Ollama",
         "Qwen 480B", "Ollama’s cloud", "cloud",
-        by_use_box
-        + temp_slider("Normal", "0.7", 35)
-        + max_answer_row(),
+        temp_slider("Normal", "0.7", 35),
+        by_use_box + max_answer_row(),
         f'{p.ic("cloud", 16, "color: var(--prog)")}<span><strong>Runs at Ollama.</strong> What you write goes there. <strong style="color: var(--prog)">Costs money by use.</strong></span>',
         warn=True,
     )
@@ -1765,17 +1765,27 @@ def AgentRunsOnOwn(small=False, mode="Light"):
         f'<span style="display: block; {SMALL}">{"Gives it work and checks everything first." if small else "Merino gives it work and checks everything before you do."}</span></span>'
         f'{checker_pick}</div></div>'
     )
+    alone_sub = (
+        "Follows team “Who checks an agent’s work”. Small models make more mistakes."
+        if small else
+        "Follows the team’s “Who checks an agent’s work” setting. Small models make more mistakes; where nobody checks, each finished issue says “Nobody checked this”."
+    )
     alone_card = (
         f'<div style="padding: {"6px 9px 6px" if small else "10px 13px 11px"}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">'
         f'<div role="radio" aria-checked="false" tabindex="-1" style="display: flex; align-items: flex-start; gap: 9px">'
         f'{ring(False)}'
         f'<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: {13 if small else 14}px; font-weight: 700">It works alone</span>'
-        f'<span style="display: block; {SMALL}; {MUT}">Small models make more mistakes, and some don’t stop at anything. Nobody looks at the work before you do.</span></span>'
+        f'<span style="display: block; {SMALL}; {MUT}">{alone_sub}</span></span>'
         f'</div></div>'
     )
+    proof_ref = (
+        "" if small else
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}">Team setting: Another kind of model</a>'
+    )
     oversight = (
-        f'<div><span style="display: block; margin-bottom: {3 if small else 6}px; font-size: {13 if small else 14}px; font-weight: 700">Who checks its work?</span>'
-        f'<div role="radiogroup" aria-label="Who checks its work" style="display: flex; flex-direction: column; gap: {5 if small else 8}px">'
+        f'<div><div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: {3 if small else 6}px">'
+        f'<span style="font-size: {13 if small else 14}px; font-weight: 700">Who checks an agent’s work</span>{proof_ref}</div>'
+        f'<div role="radiogroup" aria-label="Who checks an agent’s work" style="display: flex; flex-direction: column; gap: {5 if small else 8}px">'
         f'{check_card}{alone_card}</div></div>'
     )
 

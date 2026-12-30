@@ -1,0 +1,197 @@
+import { useId, useLayoutEffect, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { useClock, when, When } from '../../parts/ago.tsx'
+import { Button } from '../../parts/button.tsx'
+import type { ChangedPlace } from '../../parts/changed.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import type { PageHref } from '../../parts/markdown.tsx'
+import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
+import { MarkedText } from '../../parts/page/changed-text.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { PaneList } from '../panes/panes.tsx'
+import { useSending } from '../panes/sending.tsx'
+import { Refused } from '../said/refused.tsx'
+import type { OldVersions, Stretch } from './made-of.ts'
+import { versionInWords, whoIs } from './words.ts'
+
+export interface VersionsProps {
+  page: number
+  /** What the page is called. */
+  name: string
+  /** All versions of the page, and one of them beside the page as it is now. It is a hook of the
+      store. */
+  usePageVersions: (page: number, version: number | null) => OldVersions
+  onPutBack: (page: number, version: number) => Promise<void>
+  /** Back to the page. */
+  onClose: () => void
+  pages?: PageHref | undefined
+  /** Where the focus goes if the page goes meanwhile. */
+  returnTo: ReturnTo
+  ownerName: string
+  faceOf: (name: string) => string | null
+  off?: string | undefined
+}
+
+/** All versions of a page at the left, and at the right the one that is chosen beside the page as it
+    is now. Pieces that belong together stand at the same height. */
+export function Versions({ page, name, usePageVersions, onPutBack, onClose, pages, returnTo, ownerName, faceOf, off }: VersionsProps) {
+  const [chosen, setChosen] = useState<number | null>(null)
+  const { versions, compare } = usePageVersions(page, chosen)
+  // At first the one before the page as it is now.
+  const [newest, before] = versions ?? []
+  if (chosen === null && before) setChosen(before.version)
+  const one = versions?.find(({ version }) => version === chosen)
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('back')
+  const box = useGoesAway<HTMLElement>(returnTo)
+  useLayoutEffect(() => {
+    // The button that led here has gone.
+    if (document.activeElement === null || document.activeElement === document.body) box.current?.focus()
+  }, [box])
+  const isNow = one !== undefined && one === newest
+  const face = (who: string, size: number) =>
+    who === 'outside' ? <Icon name="same" size={size} /> : <Portrait name={who === 'owner' ? ownerName : who} face={faceOf(who)} owner={who === 'owner'} size={size} silent />
+  const says = useClock((now) => (one ? when(one.at, now, 'line') : ''))
+  if (!versions || !newest) return <section ref={box} className="docs-waits" aria-busy="true" aria-label="Versions" tabIndex={-1}>Looking up the versions…</section>
+  return (
+    <section ref={box} className="docs-versions" aria-label={`Versions of ${name}`} tabIndex={-1}>
+      <div className="docs-versions-list">
+        <Button look="quiet" onPress={onClose}>
+          <span className="docs-versions-back"><Icon name="chevron" size={13} /></span>
+          <Words>{name}</Words>
+        </Button>
+        <PaneList
+          label="Versions"
+          open={chosen === null ? null : String(chosen)}
+          onOpen={(key) => {
+            setChosen(Number(key))
+          }}
+          groups={[{
+            key: 'versions',
+            title: 'Versions',
+            isPart: true,
+            items: versions.map((version) => ({
+              key: String(version.version),
+              said: versionInWords(version),
+              content: (
+                <>
+                  {face(version.checked_by ?? version.author, 24)}
+                  <span className="docs-version">
+                    <strong>{version === newest ? 'Now' : <When at={version.at} form="line" />}</strong>
+                    <small><Words>{versionInWords(version)}</Words>{version === newest && <>, <When at={version.at} form="at" /></>}</small>
+                  </span>
+                </>
+              ),
+            })),
+          }]}
+        />
+      </div>
+      <div className="docs-versions-both">
+        <div className="docs-versions-head">
+          <div>
+            <span>
+              <h2 className="docs-versions-title">
+                <strong>{isNow || !one ? 'Now' : <When at={one.at} form="line" />}</strong>
+                {/* With little room there is no list, and its lines are behind this. */}
+                <Menu
+                  label="Versions"
+                  returnTo={() => document.querySelector<HTMLElement>('.docs-open .docs-name-words') ?? box.current}
+                  side="bottom start"
+                  width={300}
+                  button={<Button look="quiet" size="small" label={`Another version than ${isNow ? 'now' : says}`}><span className="docs-versions-down"><Icon name="chevron" size={12} /></span></Button>}
+                >
+                  <MenuItem icon="file" text={`Back to ${name}`} onAction={onClose}><Words>{`Back to ${name}`}</Words></MenuItem>
+                  <MenuRule />
+                  <MenuSection label="Versions" value={chosen} onChange={(to: number) => { setChosen(to) }}>
+                    {versions.map((version) => (
+                      <MenuItem key={version.version} id={version.version} text={versionInWords(version)} note={versionInWords(version)}>
+                        {version === newest ? 'Now' : <When at={version.at} form="line" />}
+                      </MenuItem>
+                    ))}
+                  </MenuSection>
+                </Menu>
+              </h2>
+              <small>{one && <Words>{versionInWords(one)}</Words>}</small>
+            </span>
+            {one && !isNow && (
+              <Button
+                look="primary"
+                icon="undo"
+                off={off}
+                isPending={isSending}
+                onPress={() => {
+                  send('back', () => onPutBack(page, one.version), () => {
+                    toast({ text: `The page is as it was ${says.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`, note: 'What was there before is still in the versions.', icon: 'undo' })
+                    onClose()
+                  })
+                }}
+              >
+                Put this one back
+              </Button>
+            )}
+          </div>
+          <div>
+            <span>
+              <h2 className="docs-versions-title"><strong>Now</strong></h2>
+              <small><Words>{newest.how === 'written' && newest.places > 0 ? `With what ${newest.author === 'owner' ? 'you' : whoIs(newest.author)} changed` : versionInWords(newest)}</Words></small>
+            </span>
+          </div>
+        </div>
+        {problem !== undefined && <div className="docs-panel-no"><Refused what="Nothing was put back.">{problem}</Refused></div>}
+        <Scroller key={chosen} label="The two versions" className="docs-versions-scroll">
+          {isNow ? (
+            <p className="docs-versions-says">This is the page as it is now. Choose an older one to see what has changed since.</p>
+          ) : compare?.version !== chosen ? (
+            <p className="docs-versions-says" aria-busy="true">Looking it up…</p>
+          ) : (
+            <div className="docs-stretches">
+              {compare.stretches.map((stretch, i) => <SideBySide key={i} {...stretch} {...{ pages, faceOf, ownerName }} />)}
+            </div>
+          )}
+        </Scroller>
+        <p className="docs-versions-foot">
+          <mark className="changed-new">Marked</mark> is new. <del className="changed-gone">Crossed out</del> is gone. Putting one back makes a new version, so what is there now stays in the list.
+        </p>
+      </div>
+    </section>
+  )
+}
+
+interface SideBySideProps extends Stretch, Pick<VersionsProps, 'pages' | 'faceOf' | 'ownerName'> {}
+
+/** One stretch of both, so that they begin at the same height. */
+function SideBySide({ was, now, places, pages, faceOf, ownerName }: SideBySideProps) {
+  const id = useId()
+  const older = places.flatMap((one): ChangedPlace[] => (one.was === null ? [] : [{ line: one.was_line, was: one.now, now: one.was, shows: 'gone' }]))
+  const newer = places.filter((one) => one.now !== null)
+  return (
+    <div className="docs-stretch" role="group" aria-labelledby={id}>
+      {/* Read one after the other, somebody has to hear which of the two it is. */}
+      <span id={id} className="unseen">{places.length > 0 ? 'Something differs here' : 'The same in both'}</span>
+      <div className="page-text">
+        {places.length > 0 && <span className="unseen">Before:</span>}
+        {was !== null && <MarkedText text={was} places={older} pages={pages}>{() => null}</MarkedText>}
+      </div>
+      <div className="page-text">
+        {places.length > 0 && <span className="unseen">Now:</span>}
+        {now !== null && (
+          <MarkedText text={now} places={newer.map((one) => ({ line: one.now_line, was: one.was, now: one.now, shows: 'new' }))} pages={pages}>
+            {(place) => {
+              const by = newer[Number(place) - 1]?.by ?? 'owner'
+              const words = by === 'owner' ? 'You wrote this' : `${whoIs(by)} wrote this`
+              return (
+                <span className="docs-stretch-by" title={words}>
+                  {by === 'outside' ? <Icon name="same" size={20} /> : <Portrait name={by === 'owner' ? ownerName : by} face={faceOf(by)} owner={by === 'owner'} size={20} silent />}
+                  <span className="unseen"><Words>{words}</Words></span>
+                </span>
+              )
+            }}
+          </MarkedText>
+        )}
+      </div>
+    </div>
+  )
+}

@@ -106,17 +106,19 @@ pub(super) fn open(
                             Ok(pair) => pair,
                             Err(Error::Http(reply)) => {
                                 let (parts, body) = reply.into_parts();
+                                // No key has gone out yet: they are in the first message.
                                 return response(
                                     parts.status.as_u16(),
                                     &parts.headers,
                                     body.unwrap_or_default(),
                                     true,
+                                    None,
                                 )
                                 .map(drop);
                             }
                             Err(_) => return Err(CarryError::NotThere),
                         };
-                    response(101, reply.headers(), Vec::new(), true)?;
+                    response(101, reply.headers(), Vec::new(), true, None)?;
                     let single = |name: &'static str| {
                         let mut values = reply.headers().get_all(name).iter();
                         values

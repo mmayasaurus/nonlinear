@@ -162,6 +162,8 @@ struct Known {
     /// GitHub had no answer about it the last time, though it answers.
     is_odd: bool,
     asked: Option<Instant>,
+    /// When its last turn was, whatever came of it.
+    tried: Option<Instant>,
     /// When the last look began that found out everything until then.
     last_look: Option<(Ms, Option<Ms>)>,
     /// A look had to leave something out. So something may be missing, and nobody can tell for
@@ -615,6 +617,13 @@ impl GitHub {
 
     /// Looks at each repository whose turn it is.
     async fn look_at_all(&self, app: &Arc<App>, linked: &[RepoToAsk]) {
+        // A round ends at one without an answer. If that was always the first, those behind it
+        // would never have a turn. So whoever had one last comes last.
+        let mut linked: Vec<&RepoToAsk> = linked.iter().collect();
+        {
+            let all = lock(&self.repos);
+            linked.sort_by_key(|repo| all.get(&key(&repo.name)).and_then(|known| known.tried));
+        }
         for repo in linked {
             let known = {
                 let mut all = lock(&self.repos);
@@ -628,6 +637,7 @@ impl GitHub {
                     continue;
                 }
                 known.asked = Some(Instant::now());
+                known.tried = known.asked;
                 known.was_whole = repo.whole;
                 known.clone()
             };

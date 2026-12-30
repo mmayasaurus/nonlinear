@@ -74,12 +74,13 @@ Read these before you change anything. The project owner is "the owner".
   "last heard from" times, readings of usage (how much of an AI plan is used,
   and tokens by day), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which files were sent, that its database was put back from a
-  backup until the owner is told, and that no key from before opens anything
-  then, that the numbers in the copy of a backup go on above those given out
-  (one line in the history says that all the same), from which number on a
-  team goes on that a backup doesn't have, which table files built it, how far
-  the emptying of the trash has come, that the name of a folder goes with that once its agent has left,
+  going back, which process it is that `non run` started, which files were
+  sent, that its database was put back from a backup until the owner is told,
+  and that no key from before opens anything then, that the numbers in the copy
+  of a backup go on above those given out (one line in the history says that all
+  the same), from which number on a team goes on that a backup doesn't have,
+  which table files built it, how far the emptying of the trash has come, that
+  the name of a folder goes with that once its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -124,6 +125,9 @@ scripts/check-private.sh
 scripts/check-addresses.sh PROGRAM…
 ```
 
+After a change to a plan in `docs/superpowers/plans/`, or to `scripts/bring-plans.py`, also run
+`scripts/test-bring-plans.py`. It says in a sentence what no longer fits, and where to mend it.
+
 `check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
 `--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
 everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host
@@ -143,15 +147,34 @@ It builds a temporary copy and tries one fault at a time.
 cargo test -p nonlinear-carry-kit -j 4 --locked --test kit the_kit_notices_each_break_on_a_line -- --ignored
 ```
 
-On GitHub, pull requests run the guards, licenses, holes, web checks, the seven Linux Rust
-parts (`scripts/rust-part.sh`), and all browser tests in eight Linux shards. On Macs, pull
-requests run workspace clippy, `nonlinear-app`, and the Mac-specific tests (`mac`), the app
-build (`app`), the page tries (`page`), and `look.spec` and `texts.spec` (`look`). Pushes to
-`main` run all of that plus the full Rust suite (`checks`) and the full Mac browser suite
-(`e2e (1)`, `e2e (2)`), and a newer push to `main` stops an older run. Pushing a `try/` branch
-or starting `.github/workflows/try.yml` runs the Linux Rust and browser parts before a pull
-request. `scripts/rust-part.sh --check` runs in `guards` to verify every non-app crate and test
-file lands in the seven parts once.
+On GitHub, every pull request runs the guards. One that isn't only plans and notes also runs the licenses,
+holes and web checks. Of the longer jobs it gets only those in which its files can change something: the seven Linux Rust parts (`scripts/rust-part.sh`),
+all browser tests in eight Linux shards, and four jobs on Macs, of which GitHub gives five at a time for
+all pull requests together: workspace clippy, `nonlinear-app` and what goes by the Mac (`mac`), the
+finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up
+(`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
+kind of file belongs in it.
+
+**What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
+gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite
+(`e2e (1)`, `e2e (2)`), `app` and `page`. "Run workflow" at the workflow "CI" does that for any branch at
+once. A red round on `main` comes before everything else.
+
+**A mend needs no test of its own, and neither does a new piece for each of its cases.** Write a new test
+only if the mistake could come back without anybody noticing, and no test that is there would catch it.
+One more line in a test that is there is better than a new one. Not for wording, for each value of a
+list, or for what the types hold already. How you know that it works belongs in the pull request, not in
+a test for each sentence of it. A test that never caught anything another one doesn't catch too can go.
+This goes before a plan's "write the failing test" and before a bot that asks for more tests.
+
+**The checks have a budget.** From the upload to the last check a pull request takes at most 25
+minutes, and a usual one at most 10 minutes on Macs. If three in a row take longer, the next piece of
+work is to look through the checks: what runs twice, what the change can't touch, and which tests take
+longest and whether they still earn it.
+
+Pushing a `try/` branch or starting `.github/workflows/try.yml` runs the Linux Rust and browser
+parts before a pull request. `scripts/rust-part.sh --check` runs in `guards` to verify every
+non-app crate and test file lands in the seven parts once.
 
 On pull requests and on `main`, `guards` checks addresses in the source and `crates/app/pages`,
 and `web` checks `web/dist`. Three Linux Rust parts check the programs their tests build:
@@ -413,8 +436,11 @@ Going back to a backup asks every page that can save, including hidden ones, bef
 the copy and again before stopping the server. Windows looking into a backup don't count.
 If anything isn't saved, the windows stay open and can save again. Only a page that stays
 silent on a second try within a minute can be passed over. It is asked again before the
-server stops, and if it answers, its answer counts. `crates/app/src/leaving.rs` says what was
-looked up about this in tao, Tauri and AppKit. A screen has nothing to do for it.
+server stops, and if it answers, its answer counts. Once the server has stopped, each page is
+asked a last time, and a window with something written since then stays beside the new one, whether
+going back worked or not. The same goes for the red button while Nonlinear starts.
+`crates/app/src/leaving.rs` says what was looked up about this in tao, Tauri and AppKit. A
+screen has nothing to do for it.
 
 Nothing that a page saves in `pagehide` gets to the server when the app throws a window away.
 That was tried. So nothing may wait for `pagehide` to be saved in the app.
@@ -922,6 +948,10 @@ When you build a screen:
   `onClose` says that it is closed, not that nobody answered. Menus and questions stand beside
   the list, one for all its rows, and not in each row: one that goes away with its row
   looks as if it had closed by itself.
+- **No letter is lost:** `web/src/parts/letters.ts` hands each `input` event of a field on to the
+  page as one piece. Otherwise an answer that comes in the middle of a letter is drawn first, and
+  the letter is gone. So nothing else may listen to `input` on the window before it, and such an
+  event has `isTrusted` as `false`. `web/tests/no-letter-lost.spec.ts` tries it field by field.
 - **The keys of a card or a row:** what is typed in something that hangs on it comes to
   its `onKeyDown` as well. So that begins with
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
@@ -1101,6 +1131,24 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **A row with cells of its own,** as in the table of issues: the line of a cell is its row, so
+  `useLines` and all that goes by lines works there too. Give it `takes`, which says what part of
+  a row takes the focus that comes back: the cell of the column that somebody is in. A `Table` of
+  React Aria has no `disallowTypeAhead`: it goes to a row by the text of its heading cell. So
+  that text begins with a sign that nobody types, see `SILENT` in `web/src/screens/table/table.tsx`.
+- **Another way to look at the issues of a place** goes into `another` of `Issues`
+  (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
+  claims and the focus are there already. `useTable` is the example. Its columns are one list,
+  `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
+- **Lines that somebody puts in another order** are a `GridList` of React Aria with all that `useMoving`
+  gives back, and a `MoveGrip` in each line, from `web/src/screens/table/moving.tsx`: the pointer, the
+  keys and VoiceOver work then. A list with `keyboardNavigationBehavior="tab"` lets no key but Tab out
+  of a line, and so a small window around it would never hear Esc. `useMoving` sees to that, and to
+  a line that goes away while it is moved. In a test go to the line itself first and then with Tab
+  to its grip, as a person does. React Aria begins to move at the line that had the focus last,
+  and a `focus()` on the grip isn't that.
+- **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
+  changed, and whoever was asked may not have seen it go.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

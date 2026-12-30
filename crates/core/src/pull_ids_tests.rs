@@ -1,6 +1,7 @@
-use nonlinear_wire::PullState;
+use PullKind::{Finishes, Not, Part, Related};
+use nonlinear_wire::{PullKind, PullState};
 
-use super::named_in;
+use super::{kind_of, named_in};
 use crate::SeenPull;
 
 fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
@@ -24,7 +25,7 @@ fn pull(branch: &str, title: &str, body: &str) -> SeenPull {
 
 fn named(branch: &str, title: &str, body: &str) -> Vec<String> {
     let named = named_in(&pull(branch, title, body), false);
-    named.iter().map(|one| one.id()).collect()
+    named.iter().map(|(one, _)| one.id()).collect()
 }
 
 #[test]
@@ -101,8 +102,201 @@ fn a_description_has_to_say_that_it_fixes_it() {
     ] {
         assert_eq!(named("", "", body), [""; 0], "{body}");
     }
-    // Only what comes right after the word.
-    assert_eq!(named("", "", "Fixes TST-1, TST-2"), ["TST-1"]);
+}
+
+fn kinds(branch: &str, title: &str, body: &str) -> Vec<PullKind> {
+    named_in(&pull(branch, title, body), false)
+        .into_iter()
+        .map(|(_, kind)| kind)
+        .collect()
+}
+
+#[test]
+fn each_word_gives_its_kind() {
+    for (kind, words) in [
+        (
+            Finishes,
+            "fix|fixes|fixed|close|closes|closed|resolve|resolves|resolved|complete|completes|completed|implement|implements|implemented",
+        ),
+        (Part, "part of|ref|refs|references|contributes to|toward"),
+        (Related, "relates to|related to"),
+        (Not, "skip|ignore"),
+    ] {
+        for word in words.split('|') {
+            let before = format!("**{}:** ", word.to_ascii_uppercase());
+            assert_eq!(kind_of(&before), Some(kind), "{word}");
+            assert_eq!(kinds("", "", &format!("{before}tst-1")), [kind], "{word}");
+        }
+    }
+    for before in [
+        "",
+        "fixing ",
+        "prefixes ",
+        "unrelated to ",
+        "part of\n",
+        "part-of ",
+        "ref_",
+        "xref ",
+        "https://a.b/part of ",
+    ] {
+        assert_eq!(kind_of(before), None, "{before}");
+        assert!(
+            named("", "", &format!("{before}TST-1")).is_empty(),
+            "{before}"
+        );
+    }
+    assert!(kinds("", "", "").is_empty());
+    assert_eq!(kinds("tst-1", "TST-2", "TST-3"), [Finishes, Finishes]);
+}
+
+#[test]
+fn a_word_beats_a_bare_number() {
+    for (word, kind) in [
+        ("fixes", Finishes),
+        ("part of", Part),
+        ("related to", Related),
+        ("skip", Not),
+    ] {
+        let said = format!("{word} tst-1");
+        for (branch, title, body) in [
+            ("TST-1", said.as_str(), ""),
+            (&said, "TST-1", ""),
+            ("TST-1", "", &said),
+            ("", "TST-1", &said),
+            ("", &said, "TST-1"),
+            (&said, "", "TST-1"),
+        ] {
+            assert_eq!(
+                kinds(branch, title, body),
+                [kind],
+                "{branch} {title} {body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_branch_can_say_it_without_spaces() {
+    assert_eq!(kinds("part-of-tst-1", "TST-1", ""), [Part]);
+    assert_eq!(kinds("related-to/tst-1", "", "Fixes TST-1"), [Related]);
+    assert_eq!(kinds("skip/tst-1", "", ""), [Not]);
+}
+
+#[test]
+fn only_a_word_on_its_own_counts() {
+    for token in [
+        "test_skip",
+        "head_ref",
+        "--ignore",
+        "--skip",
+        "git-ref",
+        "pre-fix",
+        "config.skip",
+        "src/fix.rs",
+        "src/fix",
+        "src/core/skip",
+        "non-related to",
+        "test_part of",
+        "https://a.b/ignore",
+        "a.b/Fixes",
+        "Fixes/other/skip",
+        "src/Closes/Fixes",
+    ] {
+        let before = format!("Update {token}: ");
+        assert_eq!(kind_of(&before), None, "{token}");
+        let text = format!("{before}TST-1");
+        assert!(kinds("", "", &text).is_empty(), "{token}");
+        assert_eq!(kinds("tst-1", &text, "Fixes TST-1"), [Finishes], "{token}");
+    }
+    assert!(kinds("", "", "Update `test_skip` TST-1").is_empty());
+    for text in [
+        "(fixes TST-1)",
+        "*Fixes* TST-1",
+        "\"Closes TST-1\"",
+        "Closes/Fixes TST-1",
+    ] {
+        assert_eq!(kinds("", "", text), [Finishes], "{text}");
+    }
+}
+
+#[test]
+fn a_branch_word_comes_first_or_just_before_the_id() {
+    for branch in [
+        "skip-the-change-tst-1",
+        "feature/skip_tst-1",
+        "topic-skip/tst-1",
+    ] {
+        assert_eq!(kinds(branch, "", ""), [Not], "{branch}");
+    }
+    assert_eq!(kinds("part-of-the-change-tst-1", "", ""), [Part]);
+    assert_eq!(kinds("feature-skip-the-change-tst-1", "", ""), [Finishes]);
+    assert_eq!(kinds("feature-nonskip-tst-1", "", ""), [Finishes]);
+    assert_eq!(kinds("", "Skip the change TST-1", ""), [Finishes]);
+}
+
+#[test]
+fn a_branch_word_reaches_each_id_in_its_list() {
+    for (branch, kind) in [
+        ("part-of-tst-1-and-tst-2", Part),
+        ("skip/tst-1-and-tst-2", Not),
+        ("feature/related_to_tst-1/and/tst-2", Related),
+        ("topic/refs-tst-1_and_tst-2", Part),
+    ] {
+        assert_eq!(kinds(branch, "", ""), [kind, kind], "{branch}");
+    }
+    assert_eq!(kinds("skip/tst-1-then-tst-2", "", ""), [Not, Finishes]);
+}
+
+#[test]
+fn the_weakest_word_wins() {
+    let words = [
+        ("Fixes", Finishes),
+        ("Part of", Part),
+        ("Related to", Related),
+        ("Ignore", Not),
+    ];
+    for (i, &(first, _)) in words.iter().enumerate() {
+        for &(second, kind) in &words[i + 1..] {
+            for (a, b) in [(first, second), (second, first)] {
+                let title = format!("{a} TST-1");
+                let body = format!("{b} TST-1");
+                assert_eq!(kinds("", &title, &body), [kind]);
+                assert_eq!(
+                    kinds("", "", &format!("{title}. {body}")),
+                    [kind],
+                    "{a} {b}"
+                );
+            }
+        }
+    }
+    let mut many: String = (1..5000).map(|n| format!("Fixes TST-{n} ")).collect();
+    many.push_str("Ignore TST-1");
+    let found = kinds("", "", &many);
+    assert_eq!(found.len(), 20);
+    assert_eq!(found[0], Not);
+}
+
+#[test]
+fn several_numbers_after_one_word() {
+    let text = "Fixes TST-1, TST-2, and TST-3. TST-4. Refs TST-5 and TST-6.\nIgnore TST-7,\nTST-8";
+    assert_eq!(
+        named("", "", text),
+        ["TST-1", "TST-2", "TST-3", "TST-5", "TST-6", "TST-7"]
+    );
+    assert_eq!(
+        kinds("", "", text),
+        [Finishes, Finishes, Finishes, Part, Part, Not]
+    );
+    assert_eq!(
+        kinds("", "Ignore TST-1, TST-2. TST-3", ""),
+        [Not, Not, Finishes]
+    );
+    assert_eq!(named("", "", "Fixes TST-1, see TST-2 and TST-3"), ["TST-1"]);
+    assert_eq!(
+        named("", "", "Fixes TST-1, `TST-2`, TST-3"),
+        ["TST-1", "TST-2", "TST-3"]
+    );
+    assert_eq!(named("", "", "Fixes TST-1, `see TST-2`, TST-3"), ["TST-1"]);
 }
 
 /// GitHub shows a backslash unless a sign comes after it, and it parts the words beside it.
@@ -145,7 +339,7 @@ fn what_a_stranger_or_a_program_writes_below_the_title_names_nothing() {
             ..pull("tst-1", "Say hello (TST-2)", "Fixes TST-3")
         };
         let named = named_in(&one, from_outside);
-        named.iter().map(|one| one.id()).collect::<Vec<_>>()
+        named.iter().map(|(one, _)| one.id()).collect::<Vec<_>>()
     };
     assert_eq!(named(false, true), ["TST-1", "TST-2", "TST-3"]);
     for (from_outside, by_a_person) in [(true, true), (false, false), (true, false)] {
@@ -491,6 +685,7 @@ fn a_description_only_counts_where_it_is_in_sight() {
             "<div>\n[a](<details>)\n</div>\n\nfixes TST-1",
         ),
         ("an address", "https://a.b/Fixes:TST-1"),
+        ("two IDs in an address", "https://a.b/TST-2/Fixes:TST-1"),
         (
             "one that ends with the word",
             "See https://a.b/issues/Fixes: TST-1",

@@ -147,6 +147,7 @@ async fn knowing_a_hash_cant_make_a_chats_file_public() {
     for op in [
         json!({"attach":{"issue":issue,"name":"a.txt","sha":sha}}),
         json!({"create":{"issue":{"title":"two","files":[{"name":"a.txt","sha":sha}]},"anyway":true}}),
+        json!({"create_many":{"issues":[{"title":"two","files":[{"name":"a.txt","sha":sha}]}],"under":[null]}}),
     ] {
         s.call(&s.owner(), op).await.refused(404);
     }
@@ -679,6 +680,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Whoami
             | Op::LeftOut { .. }
             | Op::SignOn { .. }
+            | Op::RunsAs { .. }
             | Op::RunsOn
             | Op::SignOff
             | Op::WhoseRun
@@ -705,6 +707,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::AskAnswered { .. }
             | Op::Stuck { .. }
             | Op::Create { .. }
+            | Op::CreateMany { .. }
             | Op::Edit(_)
             | Op::EditIssue { .. }
             | Op::Relate { .. }
@@ -718,6 +721,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::NameInFolder { .. } => "nothing",
             Op::Owner(one) => match one {
                 OwnerOp::AddTeam { .. }
+                | OwnerOp::AddTeamLike { .. }
                 | OwnerOp::AddProject(_)
                 | OwnerOp::AddStatus { .. }
                 | OwnerOp::AddLabelToTeam(_)
@@ -736,12 +740,14 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::JoinLabels { .. }
                 | OwnerOp::FileIssue { .. }
                 | OwnerOp::CallOwner { .. }
+                | OwnerOp::SetWaitsForMe { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
                 | OwnerOp::BackUpNow => "nothing",
             },
             Op::Window(one) => match one {
                 WindowOp::Rows(_)
                 | WindowOp::Basics
+                | WindowOp::WaitingOnYou
                 | WindowOp::History { .. }
                 | WindowOp::ChangesSince { .. }
                 | WindowOp::Trash
@@ -791,6 +797,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::HasEvent(_)
                 | WindowOp::Brain { .. }
                 | WindowOp::Alike { .. }
+                | WindowOp::ReadList { .. }
                 | WindowOp::TimeSpent { .. }
                 | WindowOp::AsText { .. }
                 | WindowOp::InSettings { .. }
@@ -821,9 +828,12 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let mut starts = Vec::new();
     let mut asks = Vec::new();
     for op in common::window_ops::window_ops("word") {
-        let index = common::window_ops::window_place(&op);
         let op = Op::Window(op);
         let may = kind(&op);
+        let name = match &op {
+            Op::Window(WindowOp::Chats(op)) => common::window_ops::call_name(op),
+            other => format!("{other:?}"),
+        };
         if may == "starts" && !fake.begun().is_empty() {
             // Stop a quiet program so each start is seen by itself.
             if !fake.sent().is_empty() {
@@ -837,7 +847,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
         match may {
             "starts" => {
                 answer.ok();
-                starts.push(index);
+                starts.push(name);
                 let sends = !matches!(op, Op::Window(WindowOp::Chats(ChatOp::New { .. })));
                 assert_eq!(
                     after,
@@ -847,25 +857,14 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             }
             "asks" => {
                 answer.ok();
-                asks.push(index);
+                asks.push(name);
                 assert_eq!(after, (before.0, before.1, before.2 + 1));
             }
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
-    let at = |op: ChatOp| common::window_ops::window_place(&WindowOp::Chats(op));
-    let begins = [
-        at(ChatOp::New { model: 1 }),
-        at(ChatOp::Say {
-            chat: 1,
-            words: String::new(),
-            files: Vec::new(),
-        }),
-        at(ChatOp::GoOn { chat: 1 }),
-        at(ChatOp::AskAgain { chat: 1 }),
-    ];
-    assert_eq!(starts, begins);
-    assert_eq!(asks, [at(ChatOp::Models)]);
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(asks, ["models"]);
 }
 
 async fn stream(s: &Server, page: &Agent, path: &str) -> Body {

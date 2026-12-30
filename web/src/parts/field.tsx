@@ -11,6 +11,7 @@ import {
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
 import './composing.ts'
+import './letters.ts'
 import { Lead } from './button.tsx'
 import { AWAY, ONLY_HERE } from './away.ts'
 import { AllOff, useOff, type CanBeOff } from './off.tsx'

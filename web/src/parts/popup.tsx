@@ -19,7 +19,8 @@ import './popup.css'
 
 /** What a small window hangs on, and what happens when it opens and closes. */
 export type Hung = {
-  onOpenChange?: (isOpen: boolean) => void
+  /** `byItself`: nobody closed it. What it hangs on went away, or can't be used any more. */
+  onOpenChange?: (isOpen: boolean, byItself?: boolean) => void
   /** Where the focus goes if what had it before is gone. Without it: the page itself. */
   returnTo?: ReturnTo | undefined
   side?: PopoverProps['placement']
@@ -162,8 +163,9 @@ interface AskProps {
   isOpen: boolean
   /** It is closed: by Esc, by a press beside it, or because what it hangs on went away.
       That doesn't mean that nobody answered. If an answer takes away what the question hangs
-      on, this comes right after it. */
-  onClose: () => void
+      on, this comes right after it. `byItself`: what it hangs on went away, and nobody closed
+      it. */
+  onClose: (byItself?: boolean) => void
   /** Where the focus goes then, if what had it before is gone. Without it: the page itself. */
   returnTo?: ReturnTo
   side?: PopoverProps['placement']
@@ -190,8 +192,8 @@ export function Ask({
       label={about ? `${title}, ${about}` : title}
       side={side}
       width={width}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) onClose()
+      onOpenChange={(isOpen, byItself) => {
+        if (!isOpen) onClose(byItself)
       }}
     >
       <div className="ask">
