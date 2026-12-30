@@ -256,51 +256,22 @@ function useRemovedParts(props: TemplatesProps) {
       last.current.close?.()
     }
   }, [])
-  const putBack = (batches: Removed['batches']) => {
-    const no = (note: string) => {
-      toast({ text: 'It didn’t come back.', note, wrong: true, stays: true })
-    }
-    const { team, templates, onSave, off } = now.current
-    if (off !== undefined) {
-      no(off)
-      return
-    }
-    for (const id of new Set(batches.map((one) => one.id))) {
-      const its = templates.find((one) => one.id === id)
-      if (!its || !('issue' in its.body)) {
-        no('This template isn’t there any more.')
-        continue
-      }
-      const ofTemplate = batches.filter((one) => one.id === id)
-      const put: Change = (one) => {
-        if (!('issue' in one.body)) return one
-        const parts = [...one.body.issue.parts]
-        // Undo the newest removal first, so each earlier removal's indices match again.
-        for (const { gone } of ofTemplate.toReversed()) {
-          for (const { part, at } of gone) parts.splice(at, 0, part)
-        }
-        return { ...one, body: { issue: { ...one.body.issue, parts } } }
-      }
-      saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
-        no(why instanceof Error ? why.message : String(why))
-      })
-    }
-  }
-  return (id: number, name: string, gone: readonly GonePart[]) => {
-    const { batches: before, close } = removed.current
-    const batches = [...before, { id, name, gone }]
+  /** `why` they didn't come back, if somebody has tried that. */
+  function offer(batches: Removed['batches'], why?: string) {
+    const { close } = removed.current
     const mine: Removed = { batches }
     // Before the old message goes, which would begin anew otherwise.
     removed.current = mine
     close?.()
     const all = batches.flatMap((one) => one.gone)
-    const names = listed(all.map(({ part }) => `“${part.title}”`))
-    const sameTemplate = new Set(batches.map((one) => one.id)).size === 1
-    const from = sameTemplate ? ` from “${batches.at(-1)?.name ?? name}”` : ''
+    const names = `The ${all.length === 1 ? 'sub-issue' : 'sub-issues'} ${listed(all.map(({ part }) => `“${part.title}”`))}`
+    const from = new Set(batches.map((one) => one.id)).size === 1 ? ` from “${batches.at(-1)?.name ?? ''}”` : ''
     mine.close = toast({
-      text: `The ${all.length === 1 ? 'sub-issue' : 'sub-issues'} ${names} ${all.length === 1 ? 'is' : 'are'} gone${from}`,
+      ...(why === undefined
+        ? { text: `${names} ${all.length === 1 ? 'is' : 'are'} gone${from}` }
+        : { text: `${names} didn’t come back.`, note: why, wrong: true, stays: true }),
       action: {
-        name: 'Undo',
+        name: why === undefined ? 'Undo' : 'Try again',
         icon: 'undo',
         onPress: () => {
           putBack(batches)
@@ -311,6 +282,40 @@ function useRemovedParts(props: TemplatesProps) {
         if (removed.current === mine) removed.current = { batches: [] }
       },
     })
+  }
+  function putBack(batches: Removed['batches']) {
+    // The message is gone by now, and with it the only way back. What went since then stands behind.
+    const no = (these: Removed['batches'], why: string) => {
+      offer([...these, ...removed.current.batches], why)
+    }
+    const { team, templates, onSave, off } = now.current
+    if (off !== undefined) {
+      no(batches, off)
+      return
+    }
+    for (const id of new Set(batches.map((one) => one.id))) {
+      const ofTemplate = batches.filter((one) => one.id === id)
+      const its = templates.find((one) => one.id === id)
+      if (!its || !('issue' in its.body)) {
+        no(ofTemplate, 'This template isn’t there any more.')
+        continue
+      }
+      const put: Change = (one) => {
+        if (!('issue' in one.body)) return one
+        const parts = [...one.body.issue.parts]
+        // Undo the newest removal first, so each earlier removal's indices match again.
+        for (const { gone } of ofTemplate.toReversed()) {
+          for (const { part, at } of gone) parts.splice(at, 0, part)
+        }
+        return { ...one, body: { issue: { ...one.body.issue, parts } } }
+      }
+      saveTemplateInTurn(aboutTemplate(team, id), its, put, (one) => one, onSave).catch((why: unknown) => {
+        no(ofTemplate, why instanceof Error ? why.message : String(why))
+      })
+    }
+  }
+  return (id: number, name: string, gone: readonly GonePart[]) => {
+    offer([...removed.current.batches, { id, name, gone }])
   }
 }
 

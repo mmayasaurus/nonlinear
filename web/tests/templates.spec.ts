@@ -1027,6 +1027,39 @@ test('Undo brings back every sub-issue that is really gone, also if the server r
   expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2'])
 })
 
+test('sub-issues that didn’t come back can be tried again until they are there, with what went meanwhile', async ({ page }) => {
+  await openStill(page)
+  const save = async (lines: string) => {
+    await button(page, /^Sub-issues: /).press('Enter')
+    await page.getByRole('textbox', { name: 'Sub-issues' }).fill(lines)
+    await page.keyboard.press('Meta+Enter')
+    await answered(page)
+  }
+  await save('First\nWrite the test first\nThird')
+  await save('Write the test first\nThird')
+  await meanwhile(page, 'fails')
+  await button(page, 'Undo').press('Enter')
+  await answered(page)
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page)).toContainText('The sub-issue “First” didn’t come back.')
+  await expect(messages(page)).toContainText('Nonlinear isn’t running.')
+  // It stays, and it fails once more.
+  await page.clock.runFor(60_000)
+  await button(page, 'Try again').press('Enter')
+  await answered(page)
+  await expect(messages(page)).toContainText('The sub-issue “First” didn’t come back.')
+  // Another one goes meanwhile. One press brings back both.
+  await meanwhile(page, 'works')
+  await save('Write the test first')
+  await expect(messages(page)).toHaveCount(1)
+  await expect(messages(page)).toContainText('The sub-issues “First” and “Third” are gone from “Found on the way”')
+  await button(page, 'Undo').press('Enter')
+  await answered(page)
+  expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2', 'Third 0'])
+  await expect(button(page, 'Sub-issues: First, Write the test first, Third')).toBeVisible()
+  await expect(messages(page)).toHaveCount(0)
+})
+
 test('a text answer that isn’t a real calendar date counts as missing when the question becomes a date, and stays shown', async ({ page }) => {
   await openStill(page, 'FormFill')
   await did(page).fill('2026-02-30')

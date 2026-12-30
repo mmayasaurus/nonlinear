@@ -31,7 +31,7 @@ export async function saveTemplateInTurn(
     const base = done ? done.now : given
     from = base
     const next = change(base)
-    const was = done && done.states.some((one) => same(seen(one), one)) ? done.now : seen(base)
+    const was = done?.states.some((one) => same(seen(one), one)) ? done.now : seen(base)
     if (done && same(next, done.now) && same(was, done.now)) return done
     await save(next, was)
     return { now: next, states: done ? [...done.states, next] : [was, next] }
