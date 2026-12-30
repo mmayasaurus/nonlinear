@@ -1049,7 +1049,8 @@ test('while it is asked, the cell shows what it would say, and the second answer
   await expect(page.getByText('Drag the edge of a heading to make a column wider.')).toBeVisible()
 })
 
-async function askAboutOneClaim(page: Page, far: boolean) {
+async function openStatusForAll(page: Page, claim: 'far' | 'covered' | 'partly covered') {
+  const far = claim === 'far'
   await open(page, { rows: '200' })
   await page.evaluate(() => {
     const { table } = window as unknown as Page_
@@ -1062,7 +1063,12 @@ async function askAboutOneClaim(page: Page, far: boolean) {
   })
   await expect(row(page, 'TST-1')).toBeInViewport()
   if (far) await page.locator('.table').evaluate((box) => { box.scrollTop = box.scrollHeight })
-  else {
+  else if (claim === 'partly covered') {
+    const edge = await heading(page, 'Status').boundingBox()
+    if (!edge) throw new Error('There is no status heading.')
+    const y = await top(cell(page, 'TST-1', 'status'))
+    await page.locator('.table').evaluate((box, by) => { box.scrollTop += by }, y - edge.y - edge.height + 6)
+  } else {
     // As far as the heading just covers its cell, which is still drawn then.
     const isCovered = () => cell(page, 'TST-1', 'status').evaluate((its) => {
       const heading = its.closest('.table')?.querySelector('[data-heading="status"]')
@@ -1080,6 +1086,12 @@ async function askAboutOneClaim(page: Page, far: boolean) {
   await page.keyboard.press(selectAll)
   await expect(page.getByText('200 of 200 picked')).toBeVisible()
   await cell(page, edited, 'status').click()
+  await expect(menu(page)).toBeVisible()
+  return edited
+}
+
+async function askAboutOneClaim(page: Page, claim: 'far' | 'covered' | 'partly covered') {
+  const edited = await openStatusForAll(page, claim)
   await menu(page).getByRole('menuitemradio', { name: 'Done', exact: true }).click()
   await pictures(page)
   const question = page.getByRole('dialog', { name: /has one of these 200/ })
@@ -1090,16 +1102,43 @@ async function askAboutOneClaim(page: Page, far: boolean) {
 }
 
 test('the claim question stays open when the only claimed row is far above the table', async ({ page }) => {
-  const { question } = await askAboutOneClaim(page, true)
+  const { question } = await askAboutOneClaim(page, 'far')
   await question.getByRole('button', { name: 'Move all 200, end the claim' }).click()
   expect((await sent(page))[0]).toHaveLength(200)
 })
 
-test('a clipped claim leaves the question at the edited cell, then at the heading if that issue goes', async ({ page }) => {
-  const { question, edited } = await askAboutOneClaim(page, false)
+test('the claim question stays open when an issue set aside for comparison goes', async ({ page }) => {
+  const edited = await openStatusForAll(page, 'far')
+  await others(page, edited, { status: 5 })
+  await expect(cell(page, edited, 'status')).toHaveText('In review')
+  await menu(page).getByRole('menuitemradio', { name: 'Done', exact: true }).click()
+  await asked(page, 200).getByRole('button', { name: 'Change all 200' }).click()
+  const question = page.getByRole('dialog', { name: /has one of these 199/ })
+  await expect(question).toBeInViewport()
+  await takesAway(page, edited)
+  await pictures(page)
+  await expect(question).toBeInViewport()
+  expect(await sent(page)).toEqual([])
+  await question.getByRole('button', { name: 'Move all 199, end the claim' }).click()
+  expect((await sent(page))[0]).toHaveLength(199)
+})
+
+test('the claim question stays by a partly covered cell whose middle is in sight', async ({ page }) => {
+  const { question } = await askAboutOneClaim(page, 'partly covered')
+  const first = await cell(page, 'TST-1', 'status').boundingBox()
+  const edge = await page.locator('.table-heading:has([data-heading="status"])').boundingBox()
+  if (!first || !edge) throw new Error('There is no status cell or heading.')
+  expect(first.y).toBeLessThan(edge.y + edge.height)
+  expect(first.y + first.height / 2).toBeGreaterThan(edge.y + edge.height)
+  expect(Math.abs(await top(question) - first.y - first.height)).toBeLessThan(20)
+})
+
+test('the claim question stays at the heading when the edited issue goes and comes back', async ({ page }) => {
+  const { question, edited } = await askAboutOneClaim(page, 'covered')
   const box = await question.boundingBox()
   if (!box) throw new Error('There is no question.')
   expect(Math.abs(box.y + box.height - await top(cell(page, edited, 'status')))).toBeLessThan(40)
+  const rows = await page.evaluate(() => (window as unknown as Page_).table.rows)
   await takesAway(page, edited)
   const rest = page.getByRole('dialog', { name: /has one of these 199/ })
   await expect(rest).toBeVisible()
@@ -1109,6 +1148,11 @@ test('a clipped claim leaves the question at the edited cell, then at the headin
   if (!after) throw new Error('There is no question about the remaining issues.')
   const y = await top(page.locator('[data-heading="status"]'))
   expect(Math.min(Math.abs(after.y - y), Math.abs(after.y + after.height - y))).toBeLessThan(50)
+  await give(page, { rows })
+  await expect(cell(page, edited, 'status')).toBeVisible()
+  await pictures(page)
+  await expect(rest).toBeInViewport()
+  expect(Math.abs(await top(rest) - after.y)).toBeLessThan(2)
   expect(await sent(page)).toEqual([])
   await rest.getByRole('button', { name: 'Move all 199, end the claim' }).click()
   expect((await sent(page))[0]).toHaveLength(199)

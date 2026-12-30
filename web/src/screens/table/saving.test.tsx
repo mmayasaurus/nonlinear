@@ -406,7 +406,8 @@ for (const claimed of [false, true]) {
     const rows = [{ ...a, status: 5, status_kind: 'review' }, { ...b, claim: claimed ? b.claim : null }]
     const seen = new Map([a, b].map((one) => [one.id, statusChange.value(one, known)]))
     const onEdit = vi.fn()
-    const find = vi.fn(() => null)
+    const edited = drawnCell()
+    const find = vi.fn(({ row }: { row: string }) => row === a.id ? edited : null)
     const onAsk = vi.fn()
     function Harness() {
       state.effects.length = 0
@@ -488,15 +489,17 @@ for (const [there, mine] of [['', 'None'], ['Another note', '']] as const) {
   })
 }
 
-test('when the first issue already has the status, the question stands at the claim that would end', () => {
+test('when the first issue already has the status, only the heading can stand in for a hidden claim', () => {
   const a = { ...row('TST-14'), status: 7, status_kind: 'done', claim: null }
   const b = row('TST-15')
   const rows = [a, b]
-  const find = vi.fn(() => null)
+  const edited = drawnCell()
+  const heading = {} as HTMLElement
+  const find = vi.fn(({ row }: { row: string }) => row === a.id ? edited : null)
   function Harness() {
     const [first, setFirst] = useState(true)
     const saving = useSaving({
-      its: makeIts(rows, [a.id, b.id], vi.fn()), rows, columns, find, heading: () => null, whereIs: () => '', onAsk: vi.fn(),
+      its: makeIts(rows, [a.id, b.id], vi.fn()), rows, columns, find, heading: () => heading, whereIs: () => '', onAsk: vi.fn(),
     })
     if (first) {
       saving.save({ id: a.id, column: 'status' }, finish, 'Done')
@@ -505,11 +508,12 @@ test('when the first issue already has the status, the question stands at the cl
     return <>{saving.asks}</>
   }
   renderToStaticMarkup(<Harness />)
-  expect(state.claim.mock.calls[0]?.[1].current).toBeNull()
+  expect(state.claim.mock.calls[0]?.[0]).toEqual(finish([b]))
+  expect(state.claim.mock.calls[0]?.[1].current).toBe(heading)
   expect(find).toHaveBeenCalledWith({ row: b.id, column: 'status' })
 })
 
-function drawnCell(top = 200, left = 300) {
+function drawnCell(top = 200, left = 300, width = 120, height = 36) {
   const table = {
     getBoundingClientRect: () => ({ top: 100, left: 100 }),
     clientHeight: 500, clientWidth: 800, clientTop: 1, clientLeft: 0,
@@ -517,11 +521,12 @@ function drawnCell(top = 200, left = 300) {
   vi.stubGlobal('getComputedStyle', () => ({ scrollPaddingTop: '36px', scrollPaddingLeft: '120px' }))
   return {
     closest: () => table,
-    getBoundingClientRect: () => ({ top, left, bottom: top + 36, right: left + 120 }),
+    getBoundingClientRect: () => ({ top, left, width, height, bottom: top + height, right: left + width }),
   } as unknown as HTMLElement
 }
 
-for (const place of ['another claim', 'the edited cell', 'the heading', 'above the table', 'under the headings', 'below the table', 'behind the fixed columns']) {
+for (const place of ['another claim', 'the edited cell', 'the heading', 'above the table', 'under the headings', 'below the table', 'behind the fixed columns',
+  'partly under the headings', 'partly below the table', 'partly behind the fixed columns', 'zero width', 'zero height']) {
   test(`a claim question chooses a visible place once: ${place}`, () => {
     const a = row('TST-14')
     const b = row('TST-15')
@@ -530,9 +535,13 @@ for (const place of ['another claim', 'the edited cell', 'the heading', 'above t
     const drawn = new Map<string, HTMLElement>()
     const heading = {} as HTMLElement
     const edited = drawnCell()
-    const claim = drawnCell()
     if (place !== 'the heading') drawn.set(c.id, edited)
-    if (place === 'another claim') drawn.set(b.id, claim)
+    if (place === 'another claim') drawn.set(b.id, drawnCell())
+    if (place === 'partly under the headings') drawn.set(b.id, drawnCell(133))
+    if (place === 'partly below the table') drawn.set(b.id, drawnCell(573))
+    if (place === 'partly behind the fixed columns') drawn.set(b.id, drawnCell(200, 219.5))
+    if (place === 'zero width') drawn.set(a.id, drawnCell(200, 300, 0))
+    if (place === 'zero height') drawn.set(a.id, drawnCell(200, 300, 120, 0))
     if (place === 'above the table') drawn.set(a.id, drawnCell(20))
     if (place === 'under the headings') drawn.set(a.id, drawnCell(101))
     if (place === 'below the table') drawn.set(a.id, drawnCell(602))
@@ -555,7 +564,8 @@ for (const place of ['another claim', 'the edited cell', 'the heading', 'above t
     expect(onEdit).not.toHaveBeenCalled()
     expect(state.claim).toHaveBeenCalledOnce()
     const anchor = state.claim.mock.calls[0]?.[1]
-    const expected = place === 'another claim' ? claim : place === 'the heading' || place === 'behind the fixed columns' ? heading : edited
+    const claim = drawn.get(b.id)
+    const expected = claim ?? (place === 'the heading' || place === 'behind the fixed columns' ? heading : edited)
     expect(anchor?.current).toBe(expected)
     if (expected !== heading) expect(onAsk).toHaveBeenCalledWith(expected === claim ? b.id : c.id)
     // A row drawn later must not take the question away from its place.
@@ -564,27 +574,31 @@ for (const place of ['another claim', 'the edited cell', 'the heading', 'above t
   })
 }
 
-test('the claim question moves to the heading only when its issue leaves the table', () => {
+test('the claim question stays at the heading when its issue comes back', () => {
   const a = row('TST-14')
   const b = row('TST-33')
   const heading = {} as HTMLElement
   const edited = drawnCell()
   let drawn = true
   function Harness() {
-    const [first, setFirst] = useState(true)
-    const rows = first ? [a, b] : [a]
+    const [step, setStep] = useState(0)
+    const rows = step === 1 ? [a] : [a, b]
     const saving = useSaving({
       its: makeIts(rows, [a.id, b.id], vi.fn()), rows, columns,
       find: ({ row }) => drawn && row === b.id ? edited : null, heading: () => heading, whereIs: () => '', onAsk: vi.fn(),
     })
     flush()
-    if (first) {
+    if (step === 0) {
       saving.save({ id: b.id, column: 'status' }, finish, 'Done')
       const anchor = state.claim.mock.calls[0]?.[1]
       expect(anchor?.current).toBe(edited)
       drawn = false
       expect(anchor?.current).toBeNull()
-      setFirst(false)
+      setStep(1)
+    } else if (step === 1) {
+      expect(state.claim.mock.calls[0]?.[1].current).toBe(heading)
+      drawn = true
+      setStep(2)
     }
     return <>{saving.asks}</>
   }

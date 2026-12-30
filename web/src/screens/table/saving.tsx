@@ -106,8 +106,11 @@ function inSight(cell: HTMLElement | null) {
   const left = box.left + table.clientLeft
   const { scrollPaddingTop, scrollPaddingLeft } = getComputedStyle(table)
   const rect = cell.getBoundingClientRect()
-  return rect.top >= top + Number.parseFloat(scrollPaddingTop) && rect.bottom <= top + table.clientHeight
-    && rect.left >= left + Number.parseFloat(scrollPaddingLeft) && rect.right <= left + table.clientWidth
+  const x = (rect.left + rect.right) / 2
+  const y = (rect.top + rect.bottom) / 2
+  return rect.width > 0 && rect.height > 0
+    && y >= top + (Number.parseFloat(scrollPaddingTop) || 0) && y <= top + table.clientHeight
+    && x >= left + (Number.parseFloat(scrollPaddingLeft) || 0) && x <= left + table.clientWidth
 }
 
 export function sayNotSaved(column: string, id: string, text: string, isKept: boolean) {
@@ -186,14 +189,15 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
       const claimed = here && ends.some(({ row }) => row.id === cell.id)
         ? cell.id
         : ends.find(({ row }) => inSight(find({ row: row.id, column: cell.column })))?.row.id
-      const id = claimed ?? (here ? cell.id : undefined)
-      const held = id ?? first.row.id
+      const inEdits = edits.some(({ what }) => 'issue' in what && what.issue === cell.id)
+      let on = claimed ?? (here && inEdits ? cell.id : undefined)
+      const held = on ?? first.row.id
       onAsk(held)
       setClaimOf(held)
       const anchor = anchorOf(() => {
-        // If the issue goes, the question about the others still needs a place.
-        if (id === undefined || !currentRows.current.some((row) => row.id === id)) return heading(cell.column)
-        return find({ row: id, column: cell.column })
+        // An issue that comes back is no longer part of this question.
+        if (on !== undefined && !currentRows.current.some((row) => row.id === on)) on = undefined
+        return on === undefined ? heading(cell.column) : find({ row: on, column: cell.column })
       })
       change(edits, anchor, () => { setClaimOf(undefined) })
     } else onEdit(edits, then)
