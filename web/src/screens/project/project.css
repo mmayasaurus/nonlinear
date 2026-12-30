@@ -76,7 +76,7 @@
   }
   .project-several-there {
     margin-left: 8px;
-    color: var(--done);
+    color: var(--mut);
   }
   .project-new {
     display: flex;
