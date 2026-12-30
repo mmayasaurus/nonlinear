@@ -464,6 +464,8 @@ frame there. Leave closed places out when opening the line again.
 When a door is at its limit, replace its oldest line. Do this for each
 door in the list. Count each replaced line once. If the home still has
 no room, answer `"full"` and keep the old lines. Replace them only on admission.
+Whoever isn't let in because of `"full"` or `used_up` still counts among those who
+wait, and has `CARRIER_PATIENCE` seconds in all to take that answer.
 
 **A sign of life.** After 30 seconds without sending anything the device
 sends the text `here`. Answer with the same text. These are the only text
@@ -482,8 +484,10 @@ seconds again.
 
 Every incoming byte counts on both sides. A slow piece may take more than
 90 seconds. While the other side takes it in, it may look for minutes as if it had
-stopped, for the same reason as with a file below: so a blocked write has
-`CARRIER_SLOW` seconds. Who says nothing in the meantime goes after 90. The first list still has to arrive within `CARRIER_PATIENCE`.
+stopped, for the same reason as with a file below: so a blocked write of mail has
+`CARRIER_SLOW` seconds. Whoever says nothing in the meantime goes after 90. If a line
+has nothing coming, a blocked write ends it after `CARRIER_PATIENCE`.
+The first list still has to arrive within `CARRIER_PATIENCE`.
 After admission, give an unfinished message that long to make progress and
 at most `CARRIER_MESSAGE` in all. A ping on its own leaves no message open.
 A ping between fragments doesn't restart the hour. Keep a finite deadline

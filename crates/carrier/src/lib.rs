@@ -30,7 +30,7 @@ pub struct Settings {
     pub patience: Option<std::time::Duration>,
     /// A trickle of bytes cannot keep a half message forever.
     pub message: Option<std::time::Duration>,
-    /// How long a write may go without progress.
+    /// How long a write of mail to a line may go without progress. Any other write has `patience`.
     pub slow: Option<std::time::Duration>,
     /// How long an answer to a stranger may go without the other side taking a byte.
     pub answer: Option<std::time::Duration>,

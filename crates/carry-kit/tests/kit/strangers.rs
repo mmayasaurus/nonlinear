@@ -406,28 +406,39 @@ fn whoever_has_sent_more_than_half_of_the_list_stays() {
     says_open(&mut phone);
 }
 
+/// Neither whoever is refused, nor a good key that has nothing coming: only a piece of mail is
+/// worth the long wait for a slow phone.
 #[test]
-fn a_refused_line_full_of_pongs_does_not_stay() {
-    let ours = Ours::with_limits(None, |s| {
-        s.patience = None;
-        s.slow = None;
-    });
-    let mut line = upgraded(&ours, plain(&ours));
-    let ping = Frame::ping(vec![b'p'; 125]);
-    let mut one = Vec::new();
-    let mut ping = ping;
-    ping.header_mut().mask = Some([0; 4]);
-    ping.format(&mut one).unwrap();
-    let stream = line.get_mut();
-    stream
-        .write_all(&one.repeat(2_000_000 / one.len()))
-        .unwrap();
-    let mut wrong = Vec::new();
-    let mut frame = Frame::message("[]", OpCode::Data(Data::Text), true);
-    frame.header_mut().mask = Some([0; 4]);
-    frame.format(&mut wrong).unwrap();
-    stream.write_all(&wrong).unwrap();
-    assert!(ends_unread(stream));
+fn a_line_full_of_pongs_does_not_stay() {
+    for (lines, good) in [(None, false), (Some(0), true), (None, true)] {
+        let ours = Ours::with_limits(None, |s| {
+            s.patience = Some(Duration::from_secs(3));
+            s.slow = None;
+            s.limits.lines = lines;
+        });
+        let list = good.then(|| door(&ours));
+        let list = serde_json::to_string(&Vec::from_iter(&list)).unwrap();
+        let mut line = upgraded(&ours, plain(&ours));
+        let bytes = |mut frame: Frame| {
+            let mut bytes = Vec::new();
+            frame.header_mut().mask = Some([0; 4]);
+            frame.format(&mut bytes).unwrap();
+            bytes
+        };
+        let ping = bytes(Frame::ping(vec![b'p'; 125]));
+        let list = bytes(Frame::message(list, OpCode::Data(Data::Text), true));
+        let stream = line.get_mut();
+        stream
+            .write_all(&ping.repeat(2_000_000 / ping.len()))
+            .unwrap();
+        stream.write_all(&list).unwrap();
+        // It goes on saying that it is there, and never reads.
+        let since = Instant::now();
+        while stream.write_all(&ping).is_ok() {
+            assert!(since.elapsed() < LONG, "lines: {lines:?}, good key: {good}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 }
 
 #[test]
