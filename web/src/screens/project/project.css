@@ -1,7 +1,9 @@
 @layer screens {
   .project-screen .page-head h1 {
     min-width: 0;
+    /* The ground of the button in it goes that much further out than its words. */
     margin-right: -5px;
+    padding-right: 5px;
 
     .button {
       gap: 4px;
