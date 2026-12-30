@@ -19,7 +19,7 @@ use common::{
     Agent, Said, Server, Team, again, in_time, non, program, run, until_read, when_no_backup_runs,
 };
 use nonlinear_server::{StandIn, Window};
-use nonlinear_wire::{CopyKind, OUTSIDE, hex};
+use nonlinear_wire::{CopyKind, OUTSIDE, SERVER_FILE, hex};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -1783,7 +1783,7 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     let dir = Arc::into_inner(server).unwrap().stop();
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Backup { of: 1 });
     let server = Server::with(dir, Some(window.unwrap()));
-    assert!(!server.home.join("server.json").exists());
+    assert!(!server.home.join(SERVER_FILE).exists());
     let about = || -> String {
         let all = "SELECT (SELECT max(id) FROM events) || (SELECT json_group_array(json_array(
                        id, folder, external_id, hooked, wrapped, last_heard, expires_at, ended_at,
@@ -1809,7 +1809,7 @@ fn a_backup_that_is_looked_into_is_never_found_by_an_agents_program() {
     assert!(mark.exists());
     // And nothing in the backup has changed.
     assert_eq!(about(), before);
-    assert!(!server.home.join("server.json").exists());
+    assert!(!server.home.join(SERVER_FILE).exists());
 }
 
 /// From the press on "Go back" to the stop, Nonlinear takes no changes: they would be gone

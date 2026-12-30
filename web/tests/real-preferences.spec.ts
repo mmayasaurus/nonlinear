@@ -152,10 +152,10 @@ test.describe('Preferences', () => {
     await page.getByRole('link', { name: 'Preferences' }).click()
     const list = page.getByRole('navigation', { name: 'Settings' })
     await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences'])
-    await expect(list.getByRole('link')).toHaveText(['General', 'Appearance'])
+    await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Backups'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     // No page has a line for these yet, so nothing leads there.
-    for (const words of ['back up', 'command non', 'add an account', 'hooks']) {
+    for (const words of ['command non', 'add an account', 'hooks']) {
       await find.fill(words)
       await expect(list.getByRole('status')).toHaveText('Nothing found')
     }
@@ -744,6 +744,17 @@ test.describe('Preferences', () => {
 test.describe('the history', () => {
   const lines = (page: Page) => page.locator('.past-line')
   const line = (page: Page, words: string) => lines(page).filter({ hasText: words })
+
+  test('an open history sees that tokens are counted, and no longer, when that was changed elsewhere', async ({ nonlinear, openWindow }) => {
+    await file(nonlinear.call, 'Dye the wool')
+    const page = await openWindow({ path: '/history' })
+    await expect(lines(page).first()).toBeVisible()
+    await expect(line(page, 'whether tokens are counted')).toHaveCount(0)
+    for (const on of [true, false]) {
+      await nonlinear.call({ window: { count_tokens: { on } } })
+      await expect(line(page, 'whether tokens are counted')).toHaveCount(on ? 1 : 2)
+    }
+  })
 
   test('of an issue: what an agent changes comes by itself, and one press takes it back', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')

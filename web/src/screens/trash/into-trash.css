@@ -1,0 +1,57 @@
+/* The question before something goes into the trash with all that is in it. */
+@layer screens {
+  .into-trash {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    line-height: 1.5;
+  }
+  .into-trash-list {
+    margin: 0;
+    padding: 5px 15px;
+    border-radius: 9px;
+    background: var(--well);
+    list-style: none;
+    --ko: var(--well);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 36px;
+    }
+  }
+  .into-trash-held {
+    margin: 0;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      padding: 5px 0;
+    }
+    li + li {
+      border-top: 1px solid var(--line);
+    }
+    strong {
+      flex: none;
+      min-width: 74px;
+      max-width: 40%;
+      overflow-wrap: anywhere;
+    }
+  }
+  .into-trash-issue {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .into-trash-id {
+    color: var(--mut);
+    font-size: 13px;
+  }
+}

@@ -13,6 +13,7 @@ mod copies;
 mod desk;
 mod door;
 mod downloaded;
+pub mod fit;
 mod gh;
 mod git;
 mod github;
@@ -53,7 +54,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use nonlinear_core::{CantUse, CoreError, Moved, Store, without_path};
-use nonlinear_wire::ServerFile;
+use nonlinear_wire::{SERVER_FILE, ServerFile};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
@@ -83,7 +84,7 @@ use jobs::{end_what_has_gone, save_a_sign_of_life, tell_what_was_found};
 use listen::{Few, Link, Patience};
 
 /// For the log, if the next start will take this run for one that was cut off.
-const STAYS: &str = "server.json couldn't be taken away. If it stays, the next start will say \
+const STAYS: &str = "couldn't be taken away. If it stays, the next start will say \
                      that Nonlinear was cut off";
 
 /// How long is waited at the end until everything is in the database itself.
@@ -192,6 +193,8 @@ pub async fn serve_until(
     let watching = task::spawn(watch_files(Arc::clone(&app), every));
     // Never waited for: whatever it has begun is GitHub's program, and that is left alone.
     let asking = task::spawn(github::follow(Arc::clone(&app)));
+    let plans = task::spawn(usage::plans(Arc::clone(&app)));
+    let counting = task::spawn(usage::follow(Arc::clone(&app)));
     let mut working = task::spawn(work(Arc::clone(&app), every));
 
     let ended = tokio::select! {
@@ -207,10 +210,17 @@ pub async fn serve_until(
     // The streams never end by themselves, and neither does a dialog that is still open.
     app.stop_programs();
     live.end();
+    app.counting.stop();
     // Give the programs the same time as open calls. In particular don't
     // leave them running while we wait for the last connection.
     let chats = Arc::clone(&app);
-    let ending_chats = task::spawn_blocking(move || chats.stop_chats());
+    let ending_chats = task::spawn_blocking(move || {
+        // The owner's own models take the same time to end as the chats do.
+        chats.own.runs.begin_the_end();
+        let ended = chats.stop_chats();
+        chats.own.runs.wait_for_the_end();
+        ended
+    });
     app.copies.give_way();
     // A backup that is looked into goes with the server that opened it.
     let closing = {
@@ -231,7 +241,7 @@ pub async fn serve_until(
     let tidied = timeout(Duration::from_secs(1), tidying).await;
     if let Err(error) = tidied.unwrap_or_else(|_| Err(too_long())) {
         let why = without_folder(&store, &error.to_string());
-        log.line(format!("{STAYS}. What went wrong: {why}"));
+        log.line(format!("{SERVER_FILE} {STAYS}. What went wrong: {why}"));
     }
     let _ = finish.send(());
     let finished = async {
@@ -253,6 +263,9 @@ pub async fn serve_until(
     let asked = Arc::clone(&app);
     let asking = task::spawn_blocking(move || asked.asked.wait());
     let _ = timeout(CLEARING, asking).await;
+    // A look at the session files ends within a moment too, and saves what it has.
+    let _ = timeout(CLEARING, counting).await;
+    let _ = timeout(CLEARING, plans).await;
     let _ = timeout(CLEARING, leaving).await;
     // It gives way at once, unless the disk doesn't answer.
     let _ = timeout(CLEARING, clearing).await;
@@ -386,7 +399,7 @@ pub fn close(store: Store, log: &Log) {
     let ours = here.filter(|here| here.pid == process::id());
     if let Some(Err(error)) = ours.map(|here| gone(&home.dir, &here)) {
         let why = without_path(&error.to_string(), &home.dir, "(the data folder)");
-        log.line(format!("{STAYS}. What went wrong: {why}"));
+        log.line(format!("{SERVER_FILE} {STAYS}. What went wrong: {why}"));
     }
 }
 
@@ -396,7 +409,7 @@ pub fn close(store: Store, log: &Log) {
 /// If it stays, it names a process that isn't there, and programs notice that. But the
 /// next start takes a run that has left one for a run that was cut off.
 fn gone(dir: &Path, here: &ServerFile) -> Result<(), CoreError> {
-    let file = dir.join(keyring::SERVER);
+    let file = dir.join(SERVER_FILE);
     let done = match keyring::where_it_is(dir) {
         Some(found) if found == *here => fs::remove_file(file),
         Some(_) => Ok(()),

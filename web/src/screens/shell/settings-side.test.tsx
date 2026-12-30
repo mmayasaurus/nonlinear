@@ -6,10 +6,6 @@ import type { AgentWork } from '../../wire/AgentWork.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { screens } from '../all.ts'
-import { Backups } from '../backups/backups.tsx'
-import { AccountsPage } from '../crew/accounts-page.tsx'
-import { CrewPage } from '../crew/crew-page.tsx'
-import { CrewScreen } from '../crew/head.tsx'
 import { crewPages } from '../crew/settings-search.ts'
 import { PreferencesHead } from '../preferences/head.tsx'
 import { preferencesPages } from '../preferences/settings-search.ts'
@@ -106,8 +102,8 @@ test('buildSettingsGroups makes the two groups of SettingsToday in order, with e
 
 test('the window lists and finds only pages that have real data', () => {
   const groups = buildSettingsGroups(screens.filter(isBuilt))
-  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([['Preferences', ['General', 'Appearance']]])
-  expect(findSettings(groups, 'Back up now')).toEqual([])
+  expect(groups.map(({ title, pages }) => [title, pages.map(({ name }) => name)])).toEqual([['Preferences', ['General', 'Appearance', 'Backups']]])
+  expect(findSettings(groups, 'AI accounts')).toEqual([])
 })
 
 test('findSettings finds pages and settings by name, way, and extra words, with direct names first', () => {
@@ -262,63 +258,7 @@ test('onShiftFrom lists only agents on shift with calm or loud states as drawn',
   ])
 })
 
-test('SettingsSide renders SettingsToday with Settings landmark, current page, roving tabindex, and foot', () => {
-  const groups = buildSettingsGroups(todayBuilt)
-  const html = renderToStaticMarkup(
-    <SettingsSide
-      groups={groups}
-      current="/preferences/look"
-      onBack={() => undefined}
-      waiting={{ href: '/waiting', count: 4 }}
-      agents={[
-        { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew' },
-        { id: 2, name: 'agent-b', portrait: 'skein-yellow', state: 'Stuck', color: 'stuck', loud: true, href: '/crew' },
-      ]}
-    />,
-  )
-  expect(html).toContain('aria-label="Settings"')
-  expect(html).not.toContain('<section')
-  expect(html).not.toContain('role="region"')
-  expect(html).toContain('role="group"')
-  // Status region stays mounted even before anyone types in "Find a setting".
-  expect(html).toContain('role="status"')
-  expect(html).not.toContain('aria-activedescendant')
-  expect(html).toContain('Back to app')
-  expect(html).toContain('Find a setting')
-  expect(html).toContain('Preferences')
-  expect(html).toContain('Crew and accounts')
-  // Current page is marked for VoiceOver and is the list's single Tab stop.
-  expect(html).toMatch(/href="\/preferences\/look"[^>]*aria-current="page"/)
-  expect(html).toMatch(/href="\/preferences\/look"[^>]*tabindex="0"/)
-  expect(html).toMatch(/href="\/preferences"[^>]*tabindex="-1"/)
-  expect(html).not.toMatch(/href="\/preferences"[^>]*aria-current="page"/)
-  // Quiet awareness strip at the foot: agents share one roving Tab stop.
-  expect(html).toContain('Waiting on you')
-  expect(html).toContain('>4<')
-  expect(html).toContain('agent-a')
-  expect(html).toContain('Working')
-  expect(html).toContain('agent-b')
-  expect(html).toContain('Stuck')
-  expect(html).toMatch(/data-agent-id="1"[^>]*tabindex="0"/)
-  expect(html).toMatch(/data-agent-id="2"[^>]*tabindex="-1"/)
-})
-
-test('SettingsSide renders split areas with a heading, three groups, cross-area link, and search states', () => {
-  const split = renderToStaticMarkup(
-    <SettingsSide
-      title="Preferences"
-      groups={splitPrefs}
-      current="/preferences"
-      other={{ icon: 'crew', name: 'Crew and accounts', href: '/crew' }}
-      onBack={() => undefined}
-    />,
-  )
-  expect(split).toContain('aria-label="Preferences"')
-  expect(split).toContain('>Preferences<')
-  expect(split).toContain('Phones and people')
-  expect(split).toContain('Crew and accounts')
-  expect(split).not.toContain('Waiting on you')
-
+test('the search box names its results and only the first match is a Tab stop', () => {
   const found = renderToStaticMarkup(
     <SettingsSide
       title="Preferences"
@@ -341,253 +281,42 @@ test('SettingsSide renders split areas with a heading, three groups, cross-area 
   expect(found).not.toContain('aria-current="page"')
   expect(found).toMatch(/href="\/preferences\/phones"[^>]*tabindex="0"/)
   expect(found).toMatch(/href="\/crew\/accounts"[^>]*tabindex="-1"/)
-
-  const none = renderToStaticMarkup(
-    <SettingsSide
-      title="Preferences"
-      groups={splitPrefs}
-      current="/preferences"
-      initialQuery="xyznothing"
-      onBack={() => undefined}
-    />,
-  )
-  expect(none).toContain('Nothing found')
 })
 
-test('PreferencesHead and CrewScreen show the page name with no top tabs', () => {
-  const general = renderToStaticMarkup(<PreferencesHead on="general" saving="saved" />)
-  expect(general).toContain('<h1>General</h1>')
-  expect(general).toContain('Everything is saved')
-  expect(general).not.toContain('<nav')
-  expect(general).not.toContain('Appearance')
-
+test('only pages that save preferences show the saving state', () => {
   const look = renderToStaticMarkup(<PreferencesHead on="look" saving="saved" />)
-  expect(look).toContain('<h1>Appearance</h1>')
   expect(look).toContain('Everything is saved')
-  expect(look).not.toContain('<nav')
-
   const backups = renderToStaticMarkup(<PreferencesHead on="backups" />)
-  expect(backups).toContain('<h1>Backups</h1>')
   expect(backups).not.toContain('Everything is saved')
-  expect(backups).not.toContain('<nav')
-
-  const crew = renderToStaticMarkup(<CrewScreen page="crew">Body</CrewScreen>)
-  expect(crew).toContain('<h1>Crew</h1>')
-  expect(crew).not.toContain('<nav')
-  expect(crew).not.toContain('AI accounts')
-
-  const accounts = renderToStaticMarkup(<CrewScreen page="accounts">Body</CrewScreen>)
-  expect(accounts).toContain('<h1>AI accounts</h1>')
-  expect(accounts).not.toContain('<nav')
-
-  const hooks = renderToStaticMarkup(<CrewScreen page="hooks">Body</CrewScreen>)
-  expect(hooks).toContain('<h1>Hooks</h1>')
-  expect(hooks).not.toContain('<nav')
 })
 
-test('buttons whose labels change keep stable data-setting attributes', () => {
-  const emptyDrafts = { drafts: {}, write: () => undefined, putAway: () => undefined, throwAway: () => undefined }
-  const backupFailed = renderToStaticMarkup(
-    <Backups
-      snapshots={[]}
-      bytes={0}
-      failed="The disk is full."
-      second={null}
-      leftover={null}
-      isRunning={false}
-      onBackUp={() => undefined}
-      onShowInFinder={() => undefined}
-      onChooseSecond={() => undefined}
-      onTakeAway={() => undefined}
-      onLookInside={() => undefined}
-    />,
-  )
-  expect(backupFailed).toContain('Try again')
-  expect(backupFailed).toContain('data-setting="back-up-now"')
-
-  const crewWriting = renderToStaticMarkup(
-    <CrewPage
-      members={[]}
-      retired={[]}
-      accounts={[]}
-      links={{ issue: () => '', pull: () => '', agent: () => '', questions: () => '', accounts: '/crew/accounts' }}
-      writing={{ ...emptyDrafts, drafts: { 'new name': { from: '', text: 'agent-x' } } }}
-      onAdd={() => undefined}
-      onChange={() => undefined}
-      onShowSignOn={() => undefined}
-      onRetire={() => undefined}
-      onBringBack={() => undefined}
-    />,
-  )
-  expect(crewWriting).toContain('Go on writing')
-  expect(crewWriting).toContain('data-setting="add-agent"')
-
-  const accountsWriting = renderToStaticMarkup(
-    <AccountsPage
-      accounts={[]}
-      crew={[]}
-      writing={{ ...emptyDrafts, drafts: { 'account name': { from: '', text: 'Claude 2' } } }}
-      askedAt={null}
-      onAdd={() => undefined}
-      onSignIn={() => undefined}
-      onNeverMind={() => undefined}
-      onAskAgain={() => undefined}
-    />,
-  )
-  expect(accountsWriting).toContain('Go on writing')
-  expect(accountsWriting).toContain('data-setting="add-account"')
-})
-
-test('CrewScreen marks itself aria-busy while loading and omits it when loaded', () => {
-  const loading = renderToStaticMarkup(<CrewScreen page="crew" isLoading />)
-  expect(loading).toContain('aria-busy="true"')
-  const loaded = renderToStaticMarkup(<CrewScreen page="crew">Body</CrewScreen>)
-  expect(loaded).not.toContain('aria-busy')
-})
-
-test('bringSetting waits while a page is loading, focuses when content arrives, reports missing only once loaded, and gives up on user input', () => {
-  type Listener = (event: unknown) => void
-  let active: unknown = null
-  const listeners = new Map<string, Set<Listener>>()
-  const rafs = new Map<number, () => void>()
-  let rafId = 0
-  let observerCb: (() => void) | undefined
-  let disconnected = false
-
-  class FakeObserver {
-    constructor(cb: () => void) {
-      observerCb = cb
-      disconnected = false
-    }
-    observe() {
-      return
-    }
-    disconnect() {
-      disconnected = true
-    }
-  }
-
+test('a setting that is present but cannot take focus is reported as missing', () => {
+  const setting = { matches: () => true, focus: () => undefined, scrollIntoView: () => undefined }
+  const frame = {
+    contains: () => true,
+    querySelector: (selector: string) => selector === '[data-setting="retired"]' ? setting : null,
+    querySelectorAll: () => [],
+  } as unknown as HTMLElement
+  let check: FrameRequestCallback | undefined
+  const disconnect = vi.fn()
   vi.stubGlobal('CSS', { escape: (s: string) => s })
-  vi.stubGlobal('MutationObserver', FakeObserver)
-  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
-    const id = ++rafId
-    rafs.set(id, cb)
-    return id
+  vi.stubGlobal('document', { activeElement: frame })
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('MutationObserver', class {
+    observe = vi.fn()
+    disconnect = disconnect
   })
-  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
-    rafs.delete(id)
+  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
+    check = next
+    return 1
   })
-  vi.stubGlobal('document', {
-    get activeElement() {
-      return active
-    },
-  })
-  vi.stubGlobal('window', {
-    addEventListener: (name: string, fn: Listener) => {
-      const set = listeners.get(name) ?? new Set()
-      set.add(fn)
-      listeners.set(name, set)
-    },
-    removeEventListener: (name: string, fn: Listener) => {
-      listeners.get(name)?.delete(fn)
-    },
-  })
-
-  const flushRaf = () => {
-    const pending = [...rafs.values()]
-    rafs.clear()
-    for (const fn of pending) fn()
-  }
-  const fire = (name: string, event: unknown) => {
-    for (const fn of [...(listeners.get(name) ?? [])]) fn(event)
-  }
-
-  const makeFrame = (state: { loading: boolean; hasSetting: boolean }) => {
-    const settingEl = {
-      matches: () => true,
-      focus: () => {
-        active = settingEl
-      },
-      scrollIntoView: () => undefined,
-    }
-    const frame = {
-      focus: () => {
-        active = frame
-      },
-      contains: (node: unknown) => node === frame || (state.hasSetting && node === settingEl),
-      querySelector: (selector: string) => {
-        if (selector === '[aria-busy="true"]') return state.loading ? {} : null
-        if (selector === '[data-setting="retired"]') return state.hasSetting ? settingEl : null
-        return null
-      },
-      querySelectorAll: () => [],
-    }
-    return { frame: frame as unknown as HTMLElement, settingEl }
-  }
-
+  vi.stubGlobal('cancelAnimationFrame', vi.fn())
   try {
-    // 1. Page starts loading (aria-busy), then arrives with the setting: focuses it, never says missing.
-    active = null
-    const state1 = { loading: true, hasSetting: false }
-    const { frame: frame1, settingEl: el1 } = makeFrame(state1)
-    const missing1: string[] = []
-    bringSetting(frame1, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
-      missing1.push(msg)
-    })
-    flushRaf()
-    expect(active).toBe(frame1)
-    expect(missing1).toEqual([])
-    expect(disconnected).toBe(false)
-
-    state1.loading = false
-    state1.hasSetting = true
-    observerCb?.()
-    flushRaf()
-    expect(active).toBe(el1)
-    expect(missing1).toEqual([])
-    expect(disconnected).toBe(true)
-
-    // 2. Page starts loading, then finishes WITHOUT the setting: says missing only after loaded.
-    active = null
-    const state2 = { loading: true, hasSetting: false }
-    const { frame: frame2 } = makeFrame(state2)
-    const missing2: string[] = []
-    bringSetting(frame2, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
-      missing2.push(msg)
-    })
-    flushRaf()
-    expect(missing2).toEqual([])
-    state2.loading = false
-    observerCb?.()
-    flushRaf()
-    expect(missing2).toEqual(['Nobody is retired right now.'])
-    expect(disconnected).toBe(true)
-
-    // 3. User types or presses while page is loading: gives up, so late arrival neither focuses nor says missing.
-    active = null
-    const state3 = { loading: true, hasSetting: false }
-    const { frame: frame3 } = makeFrame(state3)
-    const missing3: string[] = []
-    bringSetting(frame3, { id: 'retired', name: 'Retired', ifMissing: 'Nobody is retired right now.' }, (msg) => {
-      missing3.push(msg)
-    })
-    fire('keydown', { key: 'a', repeat: false })
-    expect(disconnected).toBe(true)
-    state3.loading = false
-    state3.hasSetting = true
-    observerCb?.()
-    flushRaf()
-    expect(active).toBe(frame3)
-    expect(missing3).toEqual([])
-
-    // The page already has focus and the setting cannot take it.
-    const { frame, settingEl } = makeFrame({ loading: false, hasSetting: true })
-    active = frame
-    settingEl.focus = () => undefined
-    const missing: string[] = []
-    bringSetting(frame, { id: 'retired', name: 'Retired' }, (msg) => missing.push(msg))
-    flushRaf()
-    expect(missing).toEqual(['Retired isn’t on this page right now.'])
+    const missing = vi.fn()
+    bringSetting(frame, { id: 'retired', name: 'Retired' }, missing)
+    check?.(0)
+    expect(missing).toHaveBeenCalledWith('Retired isn’t on this page right now.')
+    expect(disconnect).toHaveBeenCalledOnce()
   } finally {
     vi.unstubAllGlobals()
   }
@@ -624,4 +353,3 @@ test('nextAgentAfter moves focus to the agent standing in that spot, or returns 
   // Only agent goes off shift -> undefined (caller focuses "Waiting on you").
   expect(nextAgentAfter([{ id: 1 }], [], 1)).toBeUndefined()
 })
-

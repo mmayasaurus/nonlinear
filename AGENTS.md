@@ -21,15 +21,27 @@ Read these before you change anything. The project owner is "the owner".
 - **Never lose work.** Nothing is deleted. `trashed_at` hides it. Only the
   owner empties the trash. By itself the program takes away only copies that it
   made (old backups, copies of attached files that nobody changed, and those in
-  `before-start/` beyond the newest 20), files that somebody sent and nobody
-  attached for a day, and what a backup folder keeps of an attached file once no
-  backup, no other copy of the database and the database itself needs it any
-  more. That is set aside in the backup folder first, in `set-aside`, and goes a
+  `before-start/` beyond the newest 20), files that somebody sent, that
+  nobody attached for a day and that no draft names, and what a backup folder
+  keeps of an attached file once no backup, no other copy of the database and the
+  database itself needs it any more. That is set aside in the backup folder first, in `set-aside`, and goes a
   day later, together with the `._` file that the Mac puts beside it on some
-  disks. Every start also clears what was left unfinished in `before-start/`. `crates/core/src/backup_let_go.rs` is the only code that does it,
+  disks. Every start also clears what was left unfinished in `before-start/`. When a backup replaces
+  a damaged attached file in `files/`, the old file is kept in `files/damaged/` and is never
+  cleared by itself; emptying the trash takes away the copies in `files/damaged/` of what it
+  removes, and only of that. The server gives the owner a damaged file with `as_it_is`, but no
+  page has a button for that yet, so the words in `files.rs` don't offer it. Whoever adds the
+  buttons changes the words too. `crates/core/src/backup_let_go.rs` is the only code that does it,
   and `crates/core/src/backup_needs.rs` says what is needed. Whoever keeps a
   copy of the database in a new place, or lets a database name a file in a new
   way, changes that file too.
+- **Nobody waits for the disk with the second backup folder.** It may never answer, and a thread
+  that waits for it can't be stopped. So whatever asks it something goes through `ask_disk` in
+  `crates/core/src/disk_look.rs`, which gives up after 3 seconds, and at once while an earlier
+  question is still out. Only the copying itself waits, in a thread of its own. A test uses
+  `a_disk_that_hangs`, never a real disk image: one that hung inside macOS once slowed down the
+  whole Mac until it was restarted. What still has the store at the end of the program is left
+  behind with `Store::end_without_waiting`.
 - **Never refuse a folder that nobody changed,** whatever moment the last run
   was stopped at. `crates/core/src/before_start.rs` decides that.
 - **The table files** in `crates/core/src/migrations/` are still changed in place, and a start
@@ -44,14 +56,14 @@ Read these before you change anything. The project owner is "the owner".
   says what to do by hand after a file of the database was swapped. Whoever
   changes what a start does or keeps, or how Nonlinear is stopped, changes it
   too, and `crates/server/tests/read_me.rs`, which does what it says. The app can
-  go back to a backup while it runs, but no page offers that yet. So no message
-  names a screen for it, and all of them still say the way by hand. Whoever
-  wires that page changes what is read while Nonlinear runs, so that it names
-  the app's way first and keeps the way by hand below it. Change `DAMAGED` and
-  `WRONG_WORD` in `error.rs`, `damaged` in `backup_notices.rs`, and the text, with a test that
-  ties the words to the labels on the page. What is said when a start is
-  refused stays by hand, since there is no window then: `go_on_from` in
-  `error.rs`, and `by_hand` in the app's `reasons.rs`.
+  go back to a backup while it runs: Preferences, Backups, "Look inside", then
+  "Go back to this backup…". What is read while Nonlinear runs names that way
+  first and keeps the way by hand below it, because that is what is left if
+  Nonlinear doesn't start: `DAMAGED`, `WRONG_WORD` and `IN_THE_APP` in `error.rs`,
+  `damaged` in `backup_notices.rs`, and the text. If a label on those screens
+  changes, `web/src/screens/backups/in-the-app.test.ts` says so. What is said when a
+  start is refused stays by hand, since there is no window with Preferences
+  then: `go_on_from` in `error.rs`, and `by_hand` in the app's `reasons.rs`.
 - **Going back to a backup never removes anything, and never leaves less than a
   whole data folder.** `crates/core/src/go_back.rs` says at its top what is on
   the disk after each step. A folder whose name begins with `.restoring-` is
@@ -72,15 +84,20 @@ Read these before you change anything. The project owner is "the owner".
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
   "last heard from" times, readings of usage (how much of an AI plan is used,
-  and tokens by day), when the newest second copy of a backup was made,
+  and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
-  going back, which process it is that `non run` started, which files were
-  sent, that its database was put back from a backup until the owner is told,
-  and that no key from before opens anything then, that the numbers in the copy
-  of a backup go on above those given out (one line in the history says that all
-  the same), from which number on a team goes on that a backup doesn't have,
-  which table files built it, how far the emptying of the trash has come, that
-  the name of a folder goes with that once its agent has left,
+  going back, which process it is that `non run` started, how long each of the
+  owner's own models took to start last time, when each of the 256 parts of the
+  attached files was read last for backups, which files were found damaged or
+  missing until they are right again, which are being put back until the owner
+  has heard of it, which attached files couldn't be put back without changing
+  the backup counts, which files were sent, that its database was put back from
+  a backup until the owner is told, and that no key from before opens anything
+  then, that the numbers in the copy of a backup go on above those given out
+  (one line in the history says that all the same), from which number on a team
+  goes on that a backup doesn't have, which table files built it, how far the
+  emptying of the trash has come, that the name of a folder goes with that once
+  its agent has left,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -113,6 +130,9 @@ Read these before you change anything. The project owner is "the owner".
   documentation. The pinned versions are in `Cargo.toml` and `web/package.json`.
   Don't move `rusqlite` past 0.43 until `rusqlite_migration` accepts the newer
   version.
+- Until the first release, a change to the tables goes into `0001_init.sql` or
+  `0002_chats.sql` itself. Nobody has a database yet that was made with an older
+  one. From the first release on, each change is a new file.
 
 ## Checks to run
 
@@ -154,6 +174,13 @@ all pull requests together: workspace clippy, `nonlinear-app` and what goes by t
 finished app (`app`), the page tries (`page`), and how long the Mac's own letters hold a page up
 (`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
 kind of file belongs in it.
+
+`scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
+at the clock. Give a test that measures time the tag `@clock`: `test('…', { tag: '@clock' }, …)`. The tests
+of very long texts run on Linux only if something changes that lays them out. On a pull request a browser
+test that fails is tried once more, and the list at the end calls it "flaky" if it passes then. That is for
+a busy computer, not for a mistake that comes and goes: `main` and the night try nothing twice, and what
+they find gets its cause looked for.
 
 **What is left out isn't lost.** Each push to `main` runs all Linux jobs. If `main` has changed, it also
 gets a full round on Macs every four hours, with the whole Rust suite (`checks`), the whole browser suite
@@ -338,6 +365,47 @@ nowhere else: in no file, database, log, answer or message.
   those are, before the owner says yes.
 - The app adds commands only, never the hook with `mcp_tool` that `non hooks show` has too: a Codex
   before 0.148.0 that finds one runs no hook in that file.
+
+## The owner's own models
+
+They belong to no AI account, and another program runs them: Splash, which Nonlinear starts, and
+later others. `crates/server/src/talk/engine.rs` says what each has to give. Its own file has only
+what is different.
+
+- **Never start the real one,** not even for its version. `crates/server/tests/common/engine.rs`
+  stands in its place: a script called `splash` that runs the test program again. With
+  `nonlinear-server --window-for-tests` that is a `splash` in `.local/bin` of the folder that
+  `NONLINEAR_PRETENDS` names. These tests make socket files, so run them outside a command sandbox:
+  `cargo test -p nonlinear-server --test talk_splash --test talk_own`.
+- What a page may name is a number, a setting of the server's own list, and the owner's words. A
+  file or folder is chosen in the Mac's own window (`MacPick`), for the program whose number goes
+  along, and its path stays in the server.
+- **Before sending a request to a model at a port on this Mac, check who took the connection.**
+  `reach.rs` asks `who.rs` on each connection, even before asking whether the model is ready.
+  A socket file in a folder of our own is better, wherever an engine has one.
+- **No test listens at an address that other computers can reach,** only at 127.0.0.1 or ::1. The
+  Mac's firewall asks the owner otherwise, and the test waits for that.
+- What opens something (the internet, a port, a page, a file by its path) and any option that nobody
+  has looked at needs `Desk::yes`. What it opens stands there first, with every file, folder,
+  address and unknown option whole (`Opens::with`). If that is too much for one question, it isn't
+  asked and nothing is changed. Only the line behind it is cut. It has a switch of its own, and the free
+  line refuses it. A new option goes into `OPTIONS` in `splash_options.rs`, by the maker's own pages,
+  and only one that lets nobody in or out is `Fine`.
+- The key is made at each start. It goes in by the environment and is in no line, log, note or
+  database. What such a program prints is kept only until it is ready, without the key and with
+  every path cut to its last name: after that its lines could be about what somebody wrote.
+- Of the owner's environment it gets only the names in `PASSED_ON` in `run.rs`, and beside them its
+  key and a `HOME` that we set. Never pass on all of the owner's: a variable there could open what is
+  shut.
+- **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
+  never the second.
+- `run.rs` begins and ends such a program, and finds it again after a hard stop by a lock that only
+  the program and Nonlinear can hold. Never end a process by a number alone.
+- Where a model runs (`RunsWhere`) decides what is said and whether this Mac's memory is asked
+  about, and never what the model may do.
+- An answer is whole only if its engine said why it ended. `[DONE]` comes after an error, too. Once
+  it is over nobody waits for the engine to close the connection.
+- No tool is ever sent, also not in the free line of a chat (`free_fields` in `forms.rs`).
 
 ## The Mac app
 
@@ -527,7 +595,12 @@ for each type. Those files are made. Never change one by hand.
 
 Everything goes to the server and comes from it through `web/src/store/`. A screen never
 calls the server itself: `check` refuses `fetch` and its like anywhere else, and the browser's
-storage everywhere. The parts of a screen get all they need as props, and what puts a screen
+storage everywhere. Only `screens/new/notes.ts` (issues and
+projects that are being filed), `screens/files/noted.ts` (files on their way) and
+`screens/issue/after-load.ts` (words that were sent from the page of an issue) use
+`sessionStorage`, because after a reload nobody else knows what was going on: each is a note for
+this window alone, and nothing that somebody
+wrote is kept only there. The parts of a screen get all they need as props, and what puts a screen
 together takes it from the hooks here. `const store = useStore()` gives the functions. They
 stay the same, so they can go into a list of dependencies.
 
@@ -550,7 +623,8 @@ stay the same, so they can go into a list of dependencies.
   ```
 - `useAnswer`: only calls marked `looks` in `calls.ts`. Say what it goes by, and it is asked again when
   that changes: `issues`, `parts`, or `anyIssue: true` for a list in which any could come up.
-  One of the three has to be there. Until the first answer `answer` is `undefined`. `problem` is
+  One of the three has to be there. A page of what was finished long ago also says of which time
+  it is, with `finished`: so an issue that comes back into it is seen, and no other asks for it. Until the first answer `answer` is `undefined`. `problem` is
   a sentence. After a temporary fault the last answer stays beside it while the store tries again.
   ```tsx
   const { answer: asks, problem } = useAnswer('ask_list', { parts: ['asks'] })
@@ -819,6 +893,54 @@ What the window does for a screen, and what the screen does itself:
   beside an entry** is its `useCount`.
 - Try it with `openWindow({ shows: 'shell' })`: made-up screens, in `./shell/made-up/`.
 
+**Where the real data comes in.** Each folder of screens has a `screen.tsx`, such as
+`web/src/screens/issues/screen.tsx`, and that is what `all.ts` brings in: one component for each
+line. It takes `ScreenProps`, reads with the hooks of the store, and gives the built component its
+props. The built component asks for nothing by itself, so the gallery can still show it with
+made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a real server.
+
+- **A way to a screen that isn't built yet** shows nowhere: `useIsBuilt()('/new')` says whether it
+  is, and the prop for it is optional. It comes by itself once that line has its screen. If the link
+  leads to one page of a screen, name that too: `isBuilt('/preferences/:page?', 'backups')`.
+- **After a change:** `useUndoing()` from `./shell/undoing.tsx`. `changed(text, events, issues, note)`
+  says it with an "Undo", for whatever doesn't show where it was pressed. `undo(event, together)` is for a
+  line of the history, and asks first if it takes back more than that line says.
+  `noted(events, issues, text)` is for a change that shows by itself: ⌘Z takes it back too. `text`
+  says what was changed if it is no issue. Settings and the shared brain take `useNotedEdit` and
+  `useNotedField` from `./shell/noted.ts` instead of the store's, which do that. Give
+  `sent(answer)` each of these calls at once, so that ⌘Z waits for it and doesn't take back the
+  change before. A form does that with `useSend(undoing.sent)`. ⌘Z takes back the changes of this
+  window first, and once there are none left, the owner's last one in the history. The command menu
+  names which one that is, and asks about it with `undoLast(here, true)`. `./shell/tells.test.ts`
+  finds a change that a screen sends and tells nobody of, if the core can take it back.
+- **After what can't be taken back**, such as something new, no screen has to tell anybody: the
+  store does. ⌘Z says once that it can't, and leaves the change before it alone.
+  `./shell/way-back.ts` has the words for each call. A new call doesn't compile until it stands
+  there, and a test compares the list with the core's own. "Put it in the trash instead" stands
+  there only if a page of this window can do that.
+- **An issue that goes to another team** gets another ID and is the same issue. Its screen goes on,
+  with the field that somebody types in. So a `key` for an issue is `useSameIssue(id)` and never the
+  ID, and what you note about an issue goes by `store.calledNow(id)`. A screen gets the new ID as a
+  prop, and what it asks for is asked for anew: keep the last answer until the next one is there.
+- **How far a change is, right where it was made:** the page of an issue notes what it sends by the
+  place that it was written in, with `useSendsFrom(issue)` from `./issue/sent.ts`, and `savingOf`
+  says it there. `<NotSaved />` leaves those out while the page is there. If somebody else changed
+  the same first, the window asks, and the page says nothing.
+- **Changes that wait for each other** outside of the store's line, such as those of "Done means",
+  go into `store.keepsBeside()`: only then the window stays open for them, and a no that comes after
+  the page was left is said.
+- **Files** go through `useIssueFiles`, `useFileVersions` or `useSending` in `./files/live.ts`, one
+  queue for the whole window. The store counts one that was refused as not saved. It is said once: by
+  the page that shows it, by a message, or in the list of what isn't saved.
+- **Before the trash:** `<TrashQuestion>` from `./issues/trash-question.tsx`, wherever a claim can end
+  by it.
+- **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
+  other, made from the lines as they are then. Never send the list as the page shows it.
+- **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
+- **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
+  lets a page write to the clipboard only in the moment of the press.
+- **To put issues in another team:** `<MovingTeam rows={…} onClose={…} />` from `./team/moving.tsx`.
+
 ## A guided way
 
 Whatever gets connected has one part that leads there: `web/src/walk/`, `<Walk>` for the way itself,
@@ -869,7 +991,11 @@ When you build a screen:
 - **Off:** what would change something while the server is away gets
   `off="Not while Nonlinear doesn’t answer"`. It can still be reached, says why, and
   does nothing. If it is open, it closes. A `Popup` with a `Field` in it stays instead,
-  and everything in it is off by itself. A day to pick closes. In a menu without a button, on a card, each
+  and every button in it is off by itself. A day to pick closes. **A field is never off for that reason:** what is
+  written can still be written, only saving waits, and `Field` says so below the words. Give it
+  the same `off` as its button, with `whileAway(off)` from `web/src/parts/away.ts` if other
+  reasons don't concern it. What only opens a field stays on: `<StillWrites>` around it, or
+  `offToWrite(off)`. In a menu without a button, on a card, each
   line needs `off` of its own. `isDisabled` is only for a button that waits for a field
   here. If it turns itself off, as "Send" does when the field is empty again, it loses
   the focus: give that to the field.
@@ -897,7 +1023,8 @@ When you build a screen:
   `if (!event.currentTarget.contains(event.target as Node)) return`. A key that opens
   something calls `preventDefault`, or its letter is written into the line to search
   with. A list of React Aria on a page gets `{...lettersAreShortcuts}` from
-  `web/src/parts/lines.ts`, or it takes C and all the others for itself.
+  `web/src/parts/lines.ts`, or it takes C and all the others for itself. A closed `Picker` does
+  take letters: they open its list at the match, and change nothing.
 - **Agents change the lists while somebody uses the keyboard in them.** So the focus can
   stand on another line than a moment ago, and the next key would change an issue that
   nobody meant. One rule holds that: **a key that does something does nothing if the focus

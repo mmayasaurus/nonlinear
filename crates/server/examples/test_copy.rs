@@ -9,6 +9,15 @@
 //! `test_copy copy FINISHED FOLDER` makes such a copy and serves it, and
 //! `test_copy again FOLDER PORT KEY` goes on with one. Both print one line of JSON when they
 //! answer, and stop when they are asked to or when whoever started them is gone.
+//!
+//! A folder `home` beside the data folder stands for the owner's home. AI programs are looked for
+//! in its `.local/bin` and nowhere else, and their settings are in there too. So a test puts
+//! small programs of its own there, and no real one is ever started.
+//!
+//! What the Mac would have been asked for goes into `mac.jsonl` beside the data folder, one line
+//! of JSON for each. If there is a folder `picked` too, the owner picks that one in each dialog.
+//! Without it they close the dialog. A backup that is opened to look into has a server and a key
+//! of its own: both go into `copies.jsonl` there, one line for each.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -19,9 +28,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk};
+use nonlinear_core::testing::{Bench, fill, nothing_waits_for_the_disk, stand_in};
 use nonlinear_core::{Clock, Home, Store, SystemClock};
-use nonlinear_server::{Log, Settings, StandIn, Window, close, listen, serve_until};
+use nonlinear_server::{
+    Answers, Log, Places, Settings, StandIn, Window, close, listen, serve_until,
+};
 use nonlinear_wire::CopyKind;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, MAIN_DB};
@@ -32,6 +43,10 @@ use tokio::sync::oneshot;
 /// The clock with which a bench begins.
 const BEGINNING: i64 = 1_700_000_000_000;
 const DATABASE: &str = "nonlinear.db";
+/// Long enough for a small program that was just written, also on a busy Mac.
+const PATIENCE: Duration = Duration::from_secs(60);
+/// How often is looked for new tokens, so that no test waits for minutes.
+const SOON: Duration = Duration::from_millis(500);
 
 fn main() {
     let given: Vec<String> = std::env::args().skip(1).collect();
@@ -57,12 +72,64 @@ fn main() {
 }
 
 fn serve(folder: &Path, port: u16, key: Option<String>) {
-    let mut window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
+    // The browser can supply an answer before a restart. Only this test program
+    // ever looks in this home folder.
+    let home = folder.with_file_name("home");
+    if home.join("usage.json").is_file() {
+        let bin = home.join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        stand_in(
+            &bin.join("agy"),
+            r#"
+            [ "$*" = "usage --json" ] || exit 1
+            cat "$HOME/usage.json"
+        "#,
+        );
+    }
+    let mac = Arc::new(a_mac(folder));
+    tells_of_copies(Arc::clone(&mac), folder.with_file_name("copies.jsonl"));
+    let mut window = Window::new(mac, CopyKind::Test).unwrap();
     if let Some(key) = key {
         window.key = key;
     }
     with_a_server(folder, async |store| {
         run(store, folder, port, window).await;
+    });
+}
+
+fn a_mac(folder: &Path) -> StandIn {
+    let (asked, picked) = (
+        folder.with_file_name("mac.jsonl"),
+        folder.with_file_name("picked"),
+    );
+    let mac = StandIn::heard_by(move |what| {
+        let file = OpenOptions::new().create(true).append(true).open(&asked);
+        // In one go with its end: two calls can ask at the same moment.
+        let line = serde_json::to_string(what).unwrap() + "\n";
+        file.unwrap().write_all(line.as_bytes()).unwrap();
+    });
+    mac.prepare(Answers {
+        folder: picked.is_dir().then_some(picked),
+        ..Answers::default()
+    });
+    mac
+}
+
+/// The app opens a window for each. A test does that itself, and needs its key for that.
+fn tells_of_copies(mac: Arc<StandIn>, into: PathBuf) {
+    std::thread::spawn(move || {
+        let mut told = Vec::new();
+        loop {
+            for copy in mac.windows_of_copies() {
+                if !told.contains(&copy.port) {
+                    let file = OpenOptions::new().create(true).append(true).open(&into);
+                    let line = format!("{}\n", json!({ "port": copy.port, "key": copy.key }));
+                    file.unwrap().write_all(line.as_bytes()).unwrap();
+                    told.push(copy.port);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     });
 }
 
@@ -225,9 +292,14 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
             _ = is_alone => {}
         }
     };
+    let mut places = Places::under(&folder.with_file_name("home"));
+    places.non = Some(places.search[0].join("non"));
+    places.patience = PATIENCE;
     let settings = Settings {
         log: Log::standard(),
         window: Some(window),
+        places: Some(places),
+        counting: SOON,
         ..Settings::default()
     };
     serve_until(store, listener, settings, stop).await.unwrap();

@@ -18,6 +18,6 @@ since: Since,
  */
 kept_as: string, 
 /**
- * How many agents have an issue now.
+ * How many agents have an issue now. `null` if a damaged database can't say it.
  */
-working: number, };
+working: number | null, };

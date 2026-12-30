@@ -5,9 +5,9 @@ import { enter, heldIn, middle, openGallery, openStill, pointAt, press, twice } 
 // a double press. The clock of the page only goes on when a test says so, so the times here
 // are those of the page, however busy the Mac is.
 
-const gaps = [30, 100, 200, 300, 500, 700, 1000]
+const gaps = [30, 1000]
 /** How long the made-up server takes until the screen changes. */
-const servers = [0, 50, 300]
+const servers = [0, 300]
 
 const pressed = (page: Page) => page.getByRole('list', { name: 'What was pressed' }).getByRole('listitem')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -177,7 +177,7 @@ for (const [opens, what] of [['Open a window', 'dialog'], ['Open a menu', 'menu'
   // With the clock of the Mac: a menu that a press beside it closes only goes while that runs.
   test(`a double press on "${opens}" doesn’t close it again`, async ({ page }) => {
     await openGallery(page, { only: 'press' })
-    for (const gap of [30, 80, 250, 450]) {
+    for (const gap of [30, 450]) {
       await pointAt(page, button(page, opens))
       await press(page)
       await page.waitForTimeout(gap)

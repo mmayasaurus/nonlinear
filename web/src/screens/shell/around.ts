@@ -13,14 +13,19 @@ export interface ScreenKeys {
 }
 
 export interface AroundAScreen {
+  /** Only the screen in front offers the guide, in its head or in its dialog. */
+  guide?: { isOpen: boolean; toggle: () => void; dialog?: boolean } | undefined
   /** The name of the entry of the history that is shown. */
   entry: string
   /** The same entry got another name, as when somebody chose a view. */
   instead: boolean
   /** Takes the keys for a screen, and gives back what lets go of them. */
   takeKeys: (keys: ScreenKeys) => () => void
-  /** Whether a line of the list of screens has its screen: by its address, such as `/new`. */
-  isBuilt: (address: string) => boolean
+  /** Whether a line of the list of screens has its screen: by its address, such as `/new`. `page`:
+      and this page of it. */
+  isBuilt: (address: string, page?: string) => boolean
+  /** The prefix of the team that the sidebar shows. Nothing if there is none. */
+  team: string | undefined
 }
 
 export const Around = createContext<AroundAScreen | undefined>(undefined)
@@ -33,14 +38,20 @@ function useAround(): AroundAScreen {
 
 /** Says whether another screen is there yet, by its address in ../all.ts. A link to one that isn't
     built would lead nowhere, so a screen shows no such link. It shows by itself once that line has
-    its screen.
+    its screen. A screen can be there before all of its pages are: name the page too.
 
     ```tsx
     const isBuilt = useIsBuilt()
     const history = isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', { issue }) : null
     ``` */
-export function useIsBuilt(): (address: string) => boolean {
+export function useIsBuilt(): AroundAScreen['isBuilt'] {
   return useAround().isBuilt
+}
+
+/** The prefix of the team that the window shows, for a screen that makes something new in it and
+    has no team in its address, such as "Add a project". */
+export function useTeamShown(): string | undefined {
+  return useAround().team
 }
 
 /** Something that a screen keeps for as long as its entry of the history is there: which

@@ -34,7 +34,7 @@ const BYTES: u64 = 64 << 20;
 
 /// The longest line that is looked at. One with an answer is far below that, and what somebody
 /// pasted into a conversation can be anything.
-const LINE: u64 = 64 << 20;
+pub(crate) const LINE: u64 = 64 << 20;
 
 /// After so much of a longer one it is asked again whether to stop.
 const ASK: u64 = 8 << 20;
@@ -123,6 +123,27 @@ pub struct Counted {
     pub too_old: usize,
     /// It got to the end. If not, it was told to stop, and the next look goes on from there.
     pub is_done: bool,
+}
+
+/// How many session files there are in these folders. It opens none.
+pub(crate) fn how_many(sources: &[Source]) -> usize {
+    let mut shared = Shared {
+        all: Vec::new(),
+        seen: HashSet::new(),
+    };
+    let folders = |source: &Source| source.folders().into_iter().filter(|one| one.is_dir());
+    for folder in sources.iter().flat_map(folders) {
+        shared.all.extend(folder.canonicalize());
+    }
+    let mut there = There::default();
+    for source in sources {
+        for folder in folders(source) {
+            if shared.is_new(source.program, &folder) {
+                there.look_into(source, &shared.all, &folder, 0);
+            }
+        }
+    }
+    there.files.len()
 }
 
 /// Counts what is new in these folders, which are all that there are: one that was read before and

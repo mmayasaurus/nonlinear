@@ -135,7 +135,22 @@ pub(crate) const SPELLING: &str =
 /// Adds an option to a command that somebody may copy.
 pub(crate) fn with_option(command: &mut String, name: &str, value: Option<&str>) {
     if let Some(value) = value {
-        command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        if value.starts_with('-') {
+            command.push_str(&format!(" {name}={}", for_a_shell(value)));
+        } else {
+            command.push_str(&format!(" {name} {}", for_a_shell(value)));
+        }
+    }
+}
+
+/// Options must come before the -- that protects a file name beginning with a dash.
+pub(crate) fn attach_line(id: &str, path: &std::path::Path, options: &str) -> String {
+    let path = path.to_string_lossy();
+    let file = for_a_shell(&path);
+    if path.starts_with('-') {
+        format!("non attach {id}{options} -- {file}")
+    } else {
+        format!("non attach {id} {file}{options}")
     }
 }
 

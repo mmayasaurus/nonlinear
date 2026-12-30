@@ -7,6 +7,7 @@ import { restKeys } from '../../parts/hanging.ts'
 import './moving.css'
 
 interface MovingProps {
+  isDisabled?: boolean
   /** The lines that there are now, by their keys, from the top down. */
   keys: readonly string[]
   nameOf: (key: string) => string
@@ -16,11 +17,12 @@ interface MovingProps {
 /** For a `GridList` whose lines are moved by their grip, with the pointer or the keys: Enter
     takes a line, the arrows lead to the place, and Enter puts it there. Esc leaves it. Give the
     list all that this gives back: `<GridList {...useMoving({ … })}>`. */
-export function useMoving({ keys, nameOf, onMove }: MovingProps) {
+export function useMoving({ keys, nameOf, onMove, isDisabled = false }: MovingProps) {
   const box = useRef<HTMLElement>(null)
   /** What is moved now, and the lines that there were then. */
   const moved = useRef<{ key: string; all: readonly string[] } | null>(null)
   const { dragAndDropHooks } = useDragAndDrop({
+    isDisabled,
     getItems: (all) => [...all].map((key) => ({ 'text/plain': nameOf(String(key)) })),
     pointerDragSource: 'handle',
     onDragStart: ({ keys: [key] }) => {
@@ -67,11 +69,13 @@ function onEscape(event: KeyboardEvent) {
   const { target, currentTarget } = event
   if (event.key !== 'Escape' || isComposing(event)) return
   if (!(target instanceof Element) || !(currentTarget instanceof Element) || target.matches('[role=row]')) return
+  // In a name being changed in place, Esc cancels the edit.
+  if (target.closest('[data-keeps-escape]')) return
   event.preventDefault()
   event.stopPropagation()
   currentTarget.parentElement?.dispatchEvent(new KeyboardEvent('keydown', event))
 }
 
-export function MoveGrip({ name }: { name: string }) {
-  return <Handle slot="drag" className="table-grip" aria-label={`Move ${name}`}><Grip /></Handle>
+export function MoveGrip({ name, className = 'table-grip' }: { name: string; className?: string }) {
+  return <Handle slot="drag" className={className} aria-label={`Move ${name}`}><Grip /></Handle>
 }

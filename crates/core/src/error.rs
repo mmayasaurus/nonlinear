@@ -62,6 +62,9 @@ pub enum CoreError {
     NotFound(String),
     #[error("{0}")]
     Invalid(String),
+    /// The stored file on disk does not match its hash; the owner may still ask for it as it is.
+    #[error("{0}")]
+    DamagedFile(String),
     #[error("{0}")]
     AccountFolderGone(String),
     /// The request was carried out, but its answer is gone.
@@ -131,6 +134,31 @@ pub enum CoreError {
 }
 
 impl CoreError {
+    /// Keep the reason for refusing a start alongside the warning about the log.
+    pub fn with_missing_log(mut self) -> CoreError {
+        match &mut self {
+            CoreError::Internal(message) | CoreError::CantUse { message, .. } => {
+                message.insert_str(0, MISSING_LOG);
+            }
+            _ => {}
+        }
+        self
+    }
+
+    /// A page that gives its own reason for a refusal must keep this warning too.
+    pub fn warns_of_missing_log(&self) -> bool {
+        match self {
+            CoreError::CantUse {
+                why: CantUse::UpgradeSpace { missing_log, .. },
+                ..
+            } => *missing_log,
+            CoreError::Internal(message) | CoreError::CantUse { message, .. } => {
+                message.starts_with(MISSING_LOG)
+            }
+            _ => false,
+        }
+    }
+
     /// Whether the database is damaged, at whatever moment that was noticed.
     pub fn is_damage(&self) -> bool {
         let before_a_start = |why: &CantUse| *why == CantUse::Damaged;
@@ -247,23 +275,39 @@ const AGAINST_A_RULE: &str =
 /// Used where the folder isn't known. `name_folder` replaces it.
 const CANT_WRITE: &str = "Nonlinear can't write to its data folder, so nothing was saved.";
 
-/// Agents read this too, so it says who goes back to a backup. It is the way by hand: the
-/// app can go back to a backup while it runs, but no page offers that yet, and no message
-/// names a screen that isn't there. The attached files belong to a backup as much as its
-/// database does.
+const MISSING_LOG: &str = "Part or all of the log nonlinear.db-wal was missing. The newest work \
+                           may be missing too. Keep any copy of the log that turns up. ";
+
+/// Agents read this too, so it says who goes back to a backup. The app's own way comes first.
+/// The way by hand stays below it, because it is what is left if Nonlinear doesn't start any
+/// more. The attached files belong to a backup as much as its database does.
 const DAMAGED: &str = "The database file is damaged, so nothing was saved. Stop work now, so that \
-                       nothing more is lost. The owner can go on from the newest backup: stop \
-                       Nonlinear, move every file whose name begins with nonlinear.db out of its \
-                       data folder, keep them, and put a copy of nonlinear.db from that backup in \
-                       their place. If the folder \"files\" is gone from the data folder too, copy \
-                       the one from \"backups\" as well: it has the attached files.";
+                       nothing more is lost. The owner can go back to a backup in Nonlinear: open \
+                       Preferences, choose Backups, press \"Look inside\" beside a backup, and then \
+                       \"Go back to this backup…\". If Nonlinear doesn't start any more, by hand: \
+                       stop Nonlinear, move every file whose name begins with nonlinear.db out of \
+                       its data folder, keep them, and put a copy of nonlinear.db from the newest \
+                       backup in their place. If the folder \"files\" is gone from the data folder \
+                       too, copy the one from \"backups\" as well: it has the attached files.";
+
+/// How the owner goes back to a backup in the app, in the words that stand on its screens.
+/// Only for what is read while Nonlinear runs: there is no window with Preferences when a
+/// start is refused. `web/src/screens/backups/in-the-app.test.ts` holds it against the screens.
+pub(crate) const IN_THE_APP: &str = "in Nonlinear, open Preferences, choose Backups, press \"Look \
+                                     inside\" beside the backup that you want, and then \"Go back \
+                                     to this backup…\". Nonlinear takes the attached files from the \
+                                     backup too, and keeps everything as it is now in a folder \
+                                     beside its data folder.";
 
 /// The word for names in the Keychain isn't one that Nonlinear makes. The keys are still there,
 /// but only the right word finds them.
 pub(crate) const WRONG_WORD: &str = "Nonlinear can't find its keys in the Mac's Keychain, because \
-     the word for that in the database was changed. No key was read or kept. To put it right, stop \
+     the word for that in the database was changed. No key was read or kept. To put it right, go \
+     back to a backup from before that: open Preferences, choose Backups, press \"Look inside\" \
+     beside a backup, and then \"Go back to this backup…\". If that doesn't work, by hand: stop \
      Nonlinear, move every file whose name begins with nonlinear.db out of its data folder, keep \
-     them, and put a copy of nonlinear.db from a backup from before that in their place.";
+     them, and put a copy of nonlinear.db from that backup in their place. \
+     If the folder \"files\" is missing too, copy it from beside the backups.";
 
 /// The live database is no longer in order.
 pub(crate) fn damaged() -> CoreError {
@@ -271,8 +315,12 @@ pub(crate) fn damaged() -> CoreError {
 }
 
 pub(crate) fn is_damaged(error: &CoreError) -> bool {
-    matches!(error, CoreError::Internal(message) if message == DAMAGED
-        || (message.contains(NOT_READ) && message == &DAMAGED.replace(NOT_SAVED, NOT_READ)))
+    let CoreError::Internal(message) = error else {
+        return false;
+    };
+    let message = message.strip_prefix(MISSING_LOG).unwrap_or(message);
+    message == DAMAGED
+        || (message.contains(NOT_READ) && message == DAMAGED.replace(NOT_SAVED, NOT_READ))
 }
 
 /// The same before a start, when nothing of it has been opened for saving. Then somebody
@@ -292,9 +340,10 @@ pub(crate) fn damaged_before_start(dir: &Path) -> CoreError {
 }
 
 /// What people can do by hand if they can't have the database back. The app can go back to a
-/// backup while it runs, but no page offers that yet, so no message says so. And this is
-/// what is left when a start is refused. The files that are there are only moved: the newest
-/// work may be in the log beside the database.
+/// backup while it runs, and whoever says this while it does names that way first: see
+/// `IN_THE_APP`. This is what is left when a start is refused, or when the app's way doesn't
+/// work. The files that are there are only moved: the newest work may be in the log beside
+/// the database.
 ///
 /// The newest copy can be newer than any backup.
 pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
@@ -314,7 +363,8 @@ pub(crate) fn go_on_from(there: ToGoBackTo) -> String {
         format!(
             "take what was created last (not by a backup's name, the time in there is UTC): what \
              is in the newest folder in before-start, or nonlinear.db from the newest backup in \
-             {backups}. WHAT TO DO in before-start/READ ME.txt says how."
+             {backups}. WHAT TO DO in before-start/READ ME.txt says how. If you use a backup \
+             and the folder \"files\" is missing too, copy it from beside the backups."
         )
     } else if there.backup {
         let go_back = by_hand(

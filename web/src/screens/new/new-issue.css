@@ -61,6 +61,11 @@
     }
   }
 
+  /* One line of text by itself is a bit too low to be pressed easily. */
+  .new-issue textarea {
+    min-height: 24px;
+  }
+
   .new-issue-title {
     padding: 9px 0 11px;
     font-family: var(--font-head);

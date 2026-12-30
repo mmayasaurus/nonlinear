@@ -22,6 +22,7 @@ use nonlinear_core::{
     Clock, Found, Home, Kept, LastLog, Ms, Store, SystemClock, ToTell, what_remains,
 };
 use nonlinear_server::{Log, Settings, listen, serve_until};
+use nonlinear_wire::SERVER_FILE;
 use rusqlite::Connection;
 use rusqlite::config::DbConfig;
 use serde_json::json;
@@ -997,7 +998,7 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
     for (can_be_read, why) in [(true, "Permission denied"), (false, "It can't be read.")] {
         let place = Place::new();
         let (server, id, all) = at_work(&place.top);
-        let address = place.data.join("server.json");
+        let address = place.data.join(SERVER_FILE);
         if can_be_read {
             fs::set_permissions(&place.data, Permissions::from_mode(0o500)).unwrap();
         } else {
@@ -1009,9 +1010,11 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
             fs::set_permissions(&place.data, Permissions::from_mode(0o700)).unwrap();
         }
         assert_eq!(code, Some(0), "{said}");
-        let words = "server.json couldn't be taken away. If it stays, the next start will say \
-                     that Nonlinear was cut off. What went wrong: ";
-        assert_eq!(said.matches(words).count(), 1, "{said}");
+        let words = format!(
+            "{SERVER_FILE} couldn't be taken away. If it stays, the next start will say \
+                     that Nonlinear was cut off. What went wrong: "
+        );
+        assert_eq!(said.matches(&words).count(), 1, "{said}");
         assert!(said.contains(why) || said.contains(TOO_SLOW), "{said}");
         assert!(!said.contains(place.top.to_str().unwrap()), "{said}");
 
@@ -1027,7 +1030,7 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
             server.ends()
         };
         assert_eq!(code, Some(0));
-        let silent = !said.contains("server.json");
+        let silent = !said.contains(SERVER_FILE);
         assert!(silent || said.contains(TOO_SLOW), "{said}");
     }
 }
@@ -1037,11 +1040,11 @@ fn an_address_that_stays_after_a_stop_is_a_line_in_the_log() {
 fn an_address_that_is_gone_before_a_stop_is_nothing_to_say() {
     let place = Place::new();
     let (server, _, _) = at_work(&place.top);
-    place.takes_away("server.json");
+    place.takes_away(SERVER_FILE);
     server.ask_to_stop();
     let (code, said) = server.ends();
     assert_eq!(code, Some(0), "{said}");
-    let silent = !said.contains("server.json");
+    let silent = !said.contains(SERVER_FILE);
     assert!(silent || said.contains(TOO_SLOW), "{said}");
     assert_eq!(place.found(), Found::default());
 }
@@ -1218,7 +1221,7 @@ fn a_run_that_is_cut_off_before_it_did_anything_lacks_nothing() {
     let mut said_that_it_runs = 0;
     for n in 0..AtEachStep::STEPS {
         let left = step.to.path().join(n.to_string());
-        let runs = left.join("server.json").exists();
+        let runs = left.join(SERVER_FILE).exists();
         said_that_it_runs += usize::from(runs);
         let store = Store::open(Home::open(&left).unwrap(), Arc::new(SystemClock)).unwrap();
         let found = store.found();
@@ -1360,7 +1363,7 @@ fn every_start_after_a_hard_stop_goes_on() {
             4 => {
                 // As soon as it says that it runs, with nothing in the log from before.
                 Running::start(&place.top).stops();
-                let address = place.data.join("server.json");
+                let address = place.data.join(SERVER_FILE);
                 let server = Running::begin(&place.top);
                 let since = Instant::now();
                 while !address.exists() && since.elapsed() < running::LONG {

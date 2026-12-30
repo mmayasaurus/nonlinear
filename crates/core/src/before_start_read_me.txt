@@ -5,6 +5,14 @@ Take your time. Nothing gets worse if you wait, as long as Nonlinear is stopped.
 If Nonlinear doesn't start, do what it says. If it sends you here, go straight
 to WHAT TO DO.
 
+If Nonlinear starts, and all you want is to go back to a backup, don't do it by
+hand. In Nonlinear, open Preferences, choose Backups, press "Look inside" beside
+the backup that you want, and then "Go back to this backup…". Nonlinear takes
+the attached files from the backup too, and keeps everything as it is now in a
+folder beside its data folder. The rest of this text is the way by hand. It is
+for when Nonlinear doesn't start, and for when the newest work is in a folder
+in here and in no backup.
+
 If it starts, first look whether anything is missing in it. If not, leave
 everything as it is. The rest is for when somebody swapped nonlinear.db or
 nonlinear.db-wal in Nonlinear's data folder, moved one of them away, or put an
@@ -32,6 +40,15 @@ Each folder with a number has the database as it was just before one start:
 nonlinear.db, and nonlinear.db-wal with the newest changes, if there were any.
 The highest number is the newest. Don't open anything in here with a database
 program, not even to look. That changes it.
+
+A file whose name begins with before-upgrade- is a copy from before an update.
+It is in the data folder and already has the changes from the log in it.
+Never put nonlinear.db-wal beside that copy or a backup. If a missing log turns
+up, use WHICH FOLDER TO TAKE below.
+
+Nonlinear clears unfinished update copies when it starts or needs room to update.
+If there isn't enough room for the update, free up space on the disk and try
+again. Keep the copies and backups.
 
 
 WHICH FOLDER TO TAKE
@@ -118,7 +135,11 @@ again.
 If you took nonlinear.db from a folder in here, do that only if the folder
 "files" is gone from the data folder, or empty. If it isn't, leave it where it
 is: it may have newer files that no backup has. What is missing then may still
-be in "backups". Leave that there too: Nonlinear can't put the two together yet.
+be in "backups". Leave that there too. The next backup looks for missing
+files there and puts back good copies. Whenever a backup replaces a damaged
+file, it keeps the old copy in "damaged" inside "files" in the data folder, and
+leaves it there for you until you move it to the Trash or remove the file for
+good.
 
 With a nonlinear.db from a folder in here, Nonlinear goes on without a notice as
 if nothing had happened since then: agents that you have retired can be back,

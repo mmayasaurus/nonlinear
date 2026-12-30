@@ -8,6 +8,18 @@ const keys = async (page: Page, ...pressed: string[]) => {
   for (const key of pressed) await page.keyboard.press(key)
 }
 
+test('a guide link opens another article and its word can be explained with the keyboard', async ({ page }) => {
+  const said = await openGallery(page, { only: 'guide', show: 'bring-back' })
+  const article = page.getByRole('article')
+  await article.getByRole('link', { name: 'claim' }).press('Enter')
+  const word = article.getByRole('button', { name: 'What “claim” means' })
+  await word.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(word).toBeFocused()
+  expect(said).toEqual([])
+})
+
 test('a menu: arrows, a menu beside it, Esc, and back to its button', async ({ page }) => {
   await openGallery(page)
   const more = page.getByRole('region', { name: 'Menus' }).getByRole('button', { name: 'More' })

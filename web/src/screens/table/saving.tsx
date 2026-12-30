@@ -199,7 +199,7 @@ export function useSaving({ its, rows, columns, find, heading, whereIs, onAsk }:
         if (on !== undefined && !currentRows.current.some((row) => row.id === on)) on = undefined
         return on === undefined ? heading(cell.column) : find({ row: on, column: cell.column })
       })
-      change(edits, anchor, () => { setClaimOf(undefined) })
+      change(edits, anchor, { then: () => { setClaimOf(undefined) } })
     } else onEdit(edits, then)
   }
 

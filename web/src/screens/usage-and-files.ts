@@ -1,6 +1,16 @@
-// What "Usage and stats" and the files of an issue need from the server and don't get yet.
-// Once `crates/wire/` has the same, its types take the place of these. The names are written
-// as they would come from there.
+import type { Allowance } from '../wire/Allowance.ts'
+import type { Behind } from '../wire/Behind.ts'
+import type { Counts } from '../wire/Counts.ts'
+import type { FilesRead } from '../wire/FilesRead.ts'
+import type { NoIssueTokens } from '../wire/NoIssueTokens.ts'
+import type { OtherTokens } from '../wire/OtherTokens.ts'
+import type { SessionFolder } from '../wire/SessionFolder.ts'
+import type { WorkDay } from '../wire/WorkDay.ts'
+
+// What "Usage and stats" and the files of an issue show. ./usage/from-server.ts makes it of what
+// the server says. The prices of tokens are not known yet.
+
+export type { Behind, Counts, WorkDay }
 
 /** UTC milliseconds. */
 export type Ms = number
@@ -18,7 +28,8 @@ export interface Limit {
   /** As the program calls it, if Nonlinear has no words of its own for it. */
   name: string
   /** In percent. Can be more than 100. What is no number from 0 on is shown as "Not known". */
-  used: number
+  used: number | null
+  allowance?: Allowance
   /** When it begins again. Nothing if the program didn't say. */
   full_again: Ms | null
   /** When it is used up if it goes on like this. Only if that can be told. */
@@ -39,7 +50,7 @@ export interface LastKnown {
     every 10 minutes, so each answer has its own time. */
 export type PlanAnswer =
   | { kind: 'limits'; at: Ms; limits: Limit[] }
-  | { kind: 'no_answer'; at: Ms; last: LastKnown | null }
+  | { kind: 'no_answer'; at: Ms; last: LastKnown | null; reason?: string }
   /** It did answer, but in a form that Nonlinear doesn't know. `shows`: what a person types
       in the program itself to see it, such as `/usage`. */
   | { kind: 'odd'; at: Ms; shows: string | null; last: LastKnown | null }
@@ -49,7 +60,7 @@ export type PlanAnswer =
   | { kind: 'used_model'; at: Ms; shows: string | null; last: LastKnown | null }
   | { kind: 'paid_key' }
   /** There is no way to ask this program. */
-  | { kind: 'cannot_ask' }
+  | { kind: 'cannot_ask'; notTold?: boolean }
   /** It is asked for the first time just now. */
   | { kind: 'asking' }
 
@@ -69,20 +80,14 @@ export interface PlanAccount {
   /** From when it can be asked again, whatever it answered, also with a model. Before that a
       press would ask nothing, so the button says so. `null`: now. */
   ask_again_at: Ms | null
+  canAsk?: boolean
+  isAsking?: boolean
   answer: PlanAnswer
 }
 
 // ---------------------------------------------------------------- Tokens
 
 export type Span = '7' | '30' | '90' | 'all'
-
-export interface Counts {
-  read: number
-  written: number
-  /** Text kept from a moment before. */
-  read_again: number
-  sessions: number
-}
 
 export interface TokenIssue {
   id: string
@@ -104,12 +109,18 @@ export interface Tokens {
   days: { day: string; tokens: number | null }[]
   /** In the crew's order. `null`: this one isn't counted. */
   agents: (Agent & { model: string | null; counts: Counts | null })[]
+  /** What nobody in the crew read and wrote, or nobody that can be told: the owner's own sessions
+      are among it. So the table comes to the same sum as the days. */
+  no_agent: Counts | null
   programs: { name: string; counts: Counts | null }[]
+  /** In the order in which they are listed, behind them those that were removed. `key` is their
+      own: two can have the same name. */
+  accounts: { key: string; name: string; counts: Counts | null }[]
   models: { name: string; counts: Counts | null }[]
   /** The ones with the most, the biggest first. */
   issues: TokenIssue[]
-  other_issues: { issues: number; tokens: number; sessions: number } | null
-  no_issue: { tokens: number; sessions: number } | null
+  other_issues: OtherTokens | null
+  no_issue: NoIssueTokens | null
   /** Whose files are read, such as "Claude" and "Codex". */
   counted_programs: string[]
   /** In dollars, at the prices for paid keys. `null`: a price isn't known. */
@@ -119,29 +130,21 @@ export interface Tokens {
   paid_in_span: string[] | null
   /** Old files are still being read, so the numbers grow. */
   is_reading: boolean
+  /** How far that is, once somebody has counted the files. */
+  files: FilesRead | null
+  /** Of which programs something is missing, so that their numbers can be too low: files and
+      folders that couldn't be read, and lines in a form that Nonlinear doesn't know. */
+  missing: { program: string; not_read: number; not_understood: number }[]
 }
 
 /** Counting is off until the owner turns it on. */
 export interface NotCounting {
-  folders: { program: string; folder: string }[]
+  folders: SessionFolder[]
   /** It was on before, and the owner turned it off again. What was counted then is kept. */
   counted_before: boolean
 }
 
 // ---------------------------------------------------------------- Work
-
-/** A number, and the issues behind it. The number can be bigger than there are issues: an issue
-    that was finished three times counts three times. Then the page says both. */
-export interface Behind {
-  count: number
-  issues: string[]
-}
-
-export interface WorkDay {
-  day: string
-  finished: Behind
-  opened: Behind
-}
 
 /** Half of them took no longer than `half`. */
 export interface HowLong {
@@ -166,8 +169,10 @@ export interface WorkStats {
   /** In the crew's order. `at_work` in milliseconds, `null` if it isn't known. */
   agents: (Agent & { finished: Behind; checked: Behind; sent_back: Behind; at_work: Ms | null })[]
   projects: {
+    id: number
     name: string
-    color: string
+    /** `null`: nobody has chosen one. */
+    color: string | null
     open: Behind
     finished: Behind
     overdue: Behind
@@ -205,23 +210,30 @@ export type Going = {
   name: string
   /** In bytes. */
   size: number
+  /** The number of the file whose next version it becomes. Without it, its name decides. */
+  file?: number
 } & (
   | { state: 'attached' }
   | { state: 'going'; sent: number }
-  /** It waits for its turn. `version`: it becomes this one of a file that is there. */
-  | { state: 'next'; version: number | null }
+  /** It waits for its turn. `version`: it becomes this one of a file that is there. `isHeld`: the
+      version before it wasn't attached, and it waits until that is tried again or let go. */
+  | { state: 'next'; version: number | null; isHeld?: boolean }
   | { state: 'too_big' }
-  /** What the server said, or that it didn't answer. It can be tried again. */
-  | { state: 'refused'; why: string }
-  /** The owner stopped it, alone or with "Stop all of them". */
-  | { state: 'stopped' }
+  /** What the server said, or that it didn't answer. It can be tried again. `inTrash`: the file
+      whose version it was to become is there, and is put back first then. `isGone`: that file was
+      removed for good, so trying again would never help. */
+  | { state: 'refused'; why: string; inTrash?: boolean; isGone?: boolean }
+  /** The owner stopped it, alone or with "Stop all of them". `isBack`: the file whose version it
+      was to become was put back for it, just before. */
+  | { state: 'stopped'; isBack?: boolean }
 )
 
 /** What was fetched of a file. The window decides by `fileKind` how much of it. */
 export type FileContent =
   | { state: 'fetching'; got: number | null }
-  /** What the server said. */
-  | { state: 'refused'; why: string }
+  /** What the server said. `isLost`: it said nothing, because it was away. Then it is fetched
+      again once it is back. */
+  | { state: 'refused'; why: string; isLost?: boolean }
   /** Pictures, sound and films: all of it. */
   | { state: 'here'; blob: Blob }
   /** Text, web pages and SVG. `lines` and `whole` are about the file, not about `text`. */

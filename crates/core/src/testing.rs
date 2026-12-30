@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::backup_make::DATABASE;
 pub use crate::disk::nothing_waits_for_the_disk;
+pub use crate::disk_look::stand_in::{Hangs, a_disk_that_hangs};
 use crate::edit::{Purpose, edit_in};
 use crate::{
     Actor, Clock, CoreError, Ctx, Edit, Had, Home, Ms, NewCrew, NewIssue, Rows, ShownInTrash,
@@ -45,6 +46,30 @@ pub fn chat_with_file(store: &Store, content: &[u8]) -> (i64, String) {
     };
     store.chat_say(&owner_ctx(), chat, "", &[file]).unwrap();
     (chat, sha)
+}
+
+/// The name of what `draft_with_file` keeps.
+pub const FILE_DRAFT: &str = "draft.new-1.picks";
+
+/// A draft of a new issue that has this file, as the window keeps one, in the place of the one
+/// before it. Gives back the hash of the file. `put_draft_away` ends it.
+pub fn draft_with_file(store: &Store, content: &[u8]) -> String {
+    let (sha, _) = store.save_blob(&owner_ctx(), content).unwrap();
+    let text = format!("team TST\nfile {sha} my notes.txt");
+    keep_draft(store, serde_json::json!({ "from": "", "text": text }));
+    sha
+}
+
+pub fn put_draft_away(store: &Store) {
+    keep_draft(store, serde_json::Value::Null);
+}
+
+fn keep_draft(store: &Store, value: serde_json::Value) {
+    let there = store.drafts_named(&[FILE_DRAFT.into()]).unwrap();
+    let there = there.first().and_then(|draft| draft.value["text"].as_str());
+    store
+        .set_draft(&owner_ctx(), FILE_DRAFT, there, value, None)
+        .unwrap();
 }
 
 /// A clock that moves only when told to.
@@ -592,6 +617,11 @@ pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
         }
     };
     these.iter().map(one).collect()
+}
+
+/// As long as this is kept, the store takes a backup to be under way, and starts no other.
+pub fn hold_backups(store: &Store) -> MutexGuard<'_, ()> {
+    store.running.hold_the_first()
 }
 
 /// The owner, with a request id of its own.

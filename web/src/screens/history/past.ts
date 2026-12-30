@@ -107,7 +107,7 @@ export function whoDid(by: string): string {
 /** Fields that are called what they are, after "changed the". */
 const plain = [
   'title', 'description', 'type', 'area', 'status', 'priority', 'estimate', 'project', 'owners', 'labels', 'name',
-  'goal', 'color', 'lead', 'health', 'agreement', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
+  'goal', 'color', 'lead', 'health', 'orchestrator', 'state', 'group', 'label', 'strengths', 'account',
   'teams',
 ]
 /** Those that are called something else. */
@@ -115,7 +115,7 @@ const others: Record<string, string> = {
   due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
   done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
-  body: 'words',
+  body: 'words', agreement: 'text “How to work here”',
 }
 
 /** What isn't an issue, as it is called after "of" or before "in the trash". */
@@ -182,6 +182,12 @@ const deeds: Record<string, string> = {
   'chat.model': 'went on with another AI model in a chat',
   'chat.tune': 'changed how a chat is answered',
   'tuning.usual': 'changed how new chats are answered',
+  'mac_model.add': 'added a model of your own',
+  'mac_model.change': 'changed a model of your own',
+  'mac_model.open': 'opened something for a model of your own',
+  'mac_model.away': 'put a model of your own away',
+  'mac_model.back': 'took a model of your own back',
+  'mac_engine.change': 'said where a program for models is',
   'trash.empty': 'emptied things out of the trash for good',
   'session.start': 'signed on',
   'session.continue': 'came back',
@@ -192,7 +198,7 @@ const deeds: Record<string, string> = {
   'status.hidden': 'changed whether a status is shown',
   'label.pick_one': 'changed how many labels of a group an issue can have',
   'brain.check_again_on': 'changed the day on which an entry of the shared brain is checked again',
-  'brain.checked_by': 'changed who checks an entry of the shared brain',
+  'brain.checked_by': 'changed who checked an entry of the shared brain',
   'team.agents_check': 'changed how the work of a team is checked',
   'team.proof_rules': 'changed the proof that the work of a team needs',
 }

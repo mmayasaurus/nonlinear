@@ -107,6 +107,8 @@ fn a_backup_that_failed_names_the_real_cause() {
     assert!(why.contains("\"backups\""), "{why}");
     assert!(why.contains("isn't a folder"), "{why}");
     assert_eq!(known["snapshots"], json!([]));
+    // Nobody may take that for "there are none".
+    assert!(known["cant_be_read"].is_string(), "{known}");
 
     // Once one works, nothing is said any more.
     fs::remove_file(&folder).unwrap();
