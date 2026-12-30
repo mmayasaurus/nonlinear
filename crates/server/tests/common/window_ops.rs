@@ -199,6 +199,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::WaitingOnYou,
     ]
 }
 
@@ -208,6 +209,7 @@ pub fn window_place(op: &WindowOp) -> usize {
     match op {
         WindowOp::Rows(_) => 0,
         WindowOp::Basics => 1,
+        WindowOp::WaitingOnYou => 68,
         WindowOp::History { .. } => 2,
         WindowOp::ChangesSince { .. } => 3,
         WindowOp::SetPref { .. } => 4,

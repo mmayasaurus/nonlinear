@@ -461,6 +461,7 @@ for (const [name, op, reply] of [
   ['file_issue', filing, { id: 'TST-3', events: [7] }],
   ['join_labels', { owner: { join_labels: { from: 1, into: 2, seen: null } } }, [8]],
   ['call_owner', { owner: { call_owner: { name: null } } }, [9]],
+  ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, [10]],
 ] satisfies [string, Op, JsonValue][]) {
   test(name + ' gets the first answer back when it was lost', async () => {
     const server = one()
@@ -4086,6 +4087,7 @@ const choices: [string, Op, Op][] = [
   ['relate', { relate: { from: 'TST-1', kind: 'related', to: 'TST-2' } }, { unrelate: { from: 'TST-2', kind: 'related', to: 'TST-1' } }],
   ['rename_crew', { owner: { rename_crew: { id: 1, name: 'agent-a' } } }, { owner: { rename_crew: { id: 1, name: 'agent-b' } } }],
   ['call_owner', { owner: { call_owner: { name: 'A' } } }, { owner: { call_owner: { name: null } } }],
+  ['set_waits_for_me', { owner: { set_waits_for_me: { limit: 6 } } }, { owner: { set_waits_for_me: { limit: null } } }],
   ['set_second_backup_folder', { owner: { set_second_backup_folder: { folder: 'one' } } }, { owner: { set_second_backup_folder: { folder: null } } }],
   ['change_hooks', { window: { change_hooks: { place: 'one', does: 'add', seen: 'a' } } }, { window: { change_hooks: { place: 'one', does: 'take_away', seen: 'b' } } }],
 ]

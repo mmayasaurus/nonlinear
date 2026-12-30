@@ -36,6 +36,7 @@ import type { ModelView } from '../wire/ModelView.ts'
 import type { MovedToTeam } from '../wire/MovedToTeam.ts'
 import type { NameCounts } from '../wire/NameCounts.ts'
 import type { NameFolders } from '../wire/NameFolders.ts'
+import type { Next } from '../wire/Next.ts'
 import type { NextItem } from '../wire/NextItem.ts'
 import type { Op } from '../wire/Op.ts'
 import type { Outcome } from '../wire/Outcome.ts'
@@ -49,6 +50,7 @@ import type { SecondPlace } from '../wire/SecondPlace.ts'
 import type { Spent } from '../wire/Spent.ts'
 import type { Trash } from '../wire/Trash.ts'
 import type { Undone } from '../wire/Undone.ts'
+import type { WaitingOnYou } from '../wire/WaitingOnYou.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
@@ -70,7 +72,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   /** Only the companion of `non run` says this: whether it is noted. */
   runs_as: boolean
   sign_off: null
-  next: NextItem[]
+  next: NextItem[] | Next
   list: IssueView[]
   /** Each area with its number of open issues. */
   areas: [string, number][]
@@ -126,6 +128,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
+  set_waits_for_me: number[]
   set_second_backup_folder: null
   back_up_now: BackedUp
 }
@@ -150,6 +153,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   chats: ChatAnswers
   rows: RowsPage
   basics: Basics
+  waiting_on_you: WaitingOnYou
   history: HistoryLine[]
   has_event: boolean
   changes_since: Changes
@@ -285,6 +289,7 @@ const ownerKinds = {
   join_labels: 'changes',
   file_issue: 'changes',
   call_owner: 'changes',
+  set_waits_for_me: 'changes',
   set_second_backup_folder: 'changes',
   back_up_now: 'once',
 } as const satisfies Record<Name<OwnerOp>, Kind>
@@ -308,6 +313,7 @@ const windowKinds = {
   },
   rows: 'looks',
   basics: 'looks',
+  waiting_on_you: 'looks',
   history: 'looks',
   has_event: 'looks',
   changes_since: 'looks',

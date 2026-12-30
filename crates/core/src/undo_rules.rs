@@ -34,6 +34,7 @@ pub(crate) enum Way {
     Trash,
     /// The owner is called again what they were called before.
     Called,
+    WaitsForMe,
     /// The labels of something that had them changed when two labels were joined, or when
     /// that was taken back. As an edit, unless it is in the trash by now.
     Worn(Kind),
@@ -56,6 +57,7 @@ impl Way {
 const CALLS: &[(&str, Result<(), &str>)] = &[
     ("add_label", Ok(())),
     ("call_owner", Ok(())),
+    ("set_waits_for_me", Ok(())),
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
@@ -267,6 +269,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "issue.team" => Way::Team,
         "account.rename" => Way::Account,
         "owner.name" => Way::Called,
+        "owner.waits_for_me" => Way::WaitsForMe,
         "label.join" | "label.unjoin" => Way::Joined,
         // Taking back that an issue was filed puts it into the trash, as long as nothing has
         // happened to it. Nothing else is new in a way that the trash can take.

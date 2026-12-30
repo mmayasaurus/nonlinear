@@ -131,6 +131,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
         Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
+        Op::Owner(OwnerOp::SetWaitsForMe { .. }) => ("set waits for me", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
@@ -150,6 +151,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
@@ -840,7 +842,15 @@ impl Asked<'_> {
                     _ => value(Ok(names)),
                 }
             }
-            Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
+            Op::Next { area, limit } => {
+                let next = store.next_with_hold(ctx, area.as_deref(), limit)?;
+                // Keep the usual list, including for older copies of non.
+                if next.held.is_none() {
+                    value(Ok(next.items))
+                } else {
+                    value(Ok(next))
+                }
+            }
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
@@ -1064,6 +1074,7 @@ impl Asked<'_> {
                 }
                 value(store.file(ctx, issue, anyway, &blocked_by))
             }
+            OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))

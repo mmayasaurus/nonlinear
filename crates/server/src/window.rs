@@ -72,6 +72,9 @@ pub(crate) async fn answer(
             at_the_store(app, move |app| crate::chats::answer(app, &ctx, op)).await
         }
         WindowOp::Rows(which) => at_the_store(app, move |app| value(app.store.rows(which))).await,
+        WindowOp::WaitingOnYou => {
+            at_the_store(app, move |app| value(app.store.waiting_on_you())).await
+        }
         WindowOp::Basics => {
             let copy = window.copy;
             at_the_store(app, move |app| value(app.store.basics(copy))).await

@@ -395,6 +395,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
     // What the agents call the owner.
     let call = || drop(b.store.call_owner(&owner(), Some("Skipper"), None).unwrap());
     says(&call, &[("owner", "owner.name", "", "Skipper")]);
+    let limit = || drop(b.store.set_waits_for_me(&owner(), Some(6)).unwrap());
+    says(&limit, &[("owner", "owner.waits_for_me", "No limit", "6")]);
     // Two labels become one, and are two again.
     let label = |name: &str| {
         let new = NewLabel {

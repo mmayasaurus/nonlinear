@@ -213,7 +213,7 @@ impl Store {
         let others = others(with);
         self.write(ctx, "claim", &(id, anyway, with), |tx| {
             let others = others?;
-            let session = own_session(tx.conn, tx.ctx)?.ok_or_else(|| {
+            let (session, limit) = own_session(tx.conn, tx.ctx, true)?.ok_or_else(|| {
                 CoreError::Invalid(
                     "You can only claim an issue while you're on shift. \
                      Sign on first, then try again."
@@ -251,6 +251,24 @@ impl Store {
                 } else {
                     Err(claimed(tx, &claim, &issue.name))
                 };
+            }
+            // A number chosen by the agent is subject to the same hold as next.
+            // The owner gives work directly in end_claim, and a repeat returned above.
+            if !needs_check
+                && let Some(waiting) = crate::waits_for_me::held(tx.conn, limit)?
+                && crate::next::news(tx.conn, issue.id, crew)?.is_none()
+                && !crate::next::sent_back(tx.conn, issue.id)?
+            {
+                let reason = nonlinear_wire::waiting_for_owner(waiting);
+                return Err(CoreError::StandDown {
+                    code: StandDownCode::WaitsForMe,
+                    message: format!(
+                        "{reason} No new work. Continue your claims, check finished work, \
+                         fix what was sent back or follow up on answers. Otherwise stop until \
+                         the owner lifts the hold."
+                    ),
+                    detail: json!({ "waiting": waiting }),
+                });
             }
             // Being blocked doesn't keep work from being checked.
             let blocked_by = if needs_check {
@@ -821,8 +839,8 @@ pub(crate) fn lengthen(tx: &Tx, session: &str) -> Result<(), CoreError> {
 /// crew member's own. It is the agent itself that asks, so its run isn't one that only a
 /// hook has put it into any more.
 pub(crate) fn asked(tx: &Tx) -> Result<(), CoreError> {
-    match own_session(tx.conn, tx.ctx)? {
-        Some(session) => said_itself(tx, session),
+    match own_session(tx.conn, tx.ctx, false)? {
+        Some((session, _)) => said_itself(tx, session),
         None => Ok(()),
     }
 }
@@ -868,17 +886,21 @@ pub(crate) fn heard_last(tx: &Tx, session: &str, heard: Ms) -> Result<(), CoreEr
 pub(crate) fn own_session<'a>(
     conn: &Connection,
     ctx: &'a Ctx,
-) -> Result<Option<&'a str>, CoreError> {
+    taking_work: bool,
+) -> Result<Option<(&'a str, Option<u32>)>, CoreError> {
     let (Actor::Crew(crew), Some(session)) = (ctx.actor, ctx.session.as_deref()) else {
         return Ok(None);
     };
-    let live: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sessions
-             WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL)",
-        params![session, crew],
-        |r| r.get(0),
-    )?;
-    Ok(live.then_some(session))
+    // Read the limit with the session so that next and claim need no extra
+    // query with no limit. A sign of life doesn't look at settings at all.
+    let sql = "SELECT CASE WHEN ?3 THEN (SELECT value ->> '$' FROM settings WHERE key = 'waits_for_me') END
+               FROM sessions WHERE id = ?1 AND crew_id = ?2 AND ended_at IS NULL";
+    Ok(conn
+        .prepare_cached(sql)?
+        .query_row(params![session, crew, taking_work], |r| {
+            Ok((session, r.get(0)?))
+        })
+        .optional()?)
 }
 
 fn live_sessions(conn: &Connection) -> Result<Vec<String>, CoreError> {

@@ -180,6 +180,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // The owner's own line there.
         "owner.name" => (&[Part::Crew], Others::None),
+        "owner.waits_for_me" => (&[Part::Asks], Others::None),
         "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
             (&[Part::Brain], Others::None)
         }

@@ -23,6 +23,7 @@ test('filing, joining labels and the owner’s name have names of their own', ()
   expect(name(filing)).toBe('A new issue')
   expect(name({ owner: { join_labels: { from: 1, into: 2, seen: null } } })).toBe('Joining two labels')
   expect(name({ owner: { call_owner: { name: null } } })).toBe('Your name')
+  expect(name({ owner: { set_waits_for_me: { limit: 6 } } })).toBe('The limit on new work')
 })
 
 test('what a change is about, in words', () => {

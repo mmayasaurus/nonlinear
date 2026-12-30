@@ -228,6 +228,30 @@ fn numbered_where(
     Ok(finished.collect())
 }
 
+/// Only the columns that decide NeedsYourCheck. Don't load comments, files or
+/// the rest of each card while somebody else waits to make a claim.
+pub(crate) fn checks_for_owner(conn: &Connection) -> Result<u32, CoreError> {
+    let mut statement = conn.prepare(
+        "SELECT i.proof_level, t.proof_rules, i.type, t.agents_check
+         FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+         WHERE s.kind = ?1 AND i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND NOT EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id AND ended_at IS NULL)",
+    )?;
+    let mut rows = statement.query([NEEDS_CHECK])?;
+    let mut count = 0;
+    while let Some(r) = rows.next()? {
+        let level = level_of(
+            r.get(0)?,
+            &r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?.as_deref(),
+        )?;
+        if owner_accepts(&level, r.get(3)?, NEEDS_CHECK) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
 /// What stands in the columns that `rows_where` asks for.
 fn made(r: &Row) -> Result<Made, CoreError> {
     let team: String = r.get(1)?;

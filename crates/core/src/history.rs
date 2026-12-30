@@ -350,6 +350,9 @@ fn words(
         }),
         "pref.set" => text("pref"),
         "owner.name" => text("name"),
+        "owner.waits_for_me" => Some(crate::waits_for_me::words(serde_json::from_value(
+            side["limit"].clone(),
+        )?)),
         // Before it the one that went, and after it the one that everything has instead.
         "label.join" | "label.unjoin" => {
             label_names(conn, &json!([number("label").or(number("into"))]))?

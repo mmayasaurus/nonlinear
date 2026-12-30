@@ -37,6 +37,9 @@ fn a_call_reads_as_it_is_written() {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
         json!({ "window": "name_folders" }),
+        json!({ "window": "waiting_on_you" }),
+        json!({ "owner": { "set_waits_for_me": { "limit": 0 } } }),
+        json!({ "owner": { "set_waits_for_me": { "limit": null } } }),
         json!({ "window": { "ask_about_folders": { "on": false } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": "drafts" }),
@@ -280,6 +283,7 @@ fn what_would_undo_something_is_never_only_left_out() {
             "after",
         ),
         (json!({ "owner": { "call_owner": {} } }), "name"),
+        (json!({ "owner": { "set_waits_for_me": {} } }), "limit"),
     ] {
         let error = serde_json::from_value::<Op>(call.clone()).unwrap_err();
         let missing = format!("missing field `{field}`");

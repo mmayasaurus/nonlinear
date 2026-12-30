@@ -628,6 +628,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             anyway: true,
             blocked_by: Vec::new(),
         },
+        OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
 
@@ -656,6 +657,7 @@ fn owner_place(op: &OwnerOp) -> usize {
         OwnerOp::CallOwner { .. } => 18,
         OwnerOp::JoinLabels { .. } => 19,
         OwnerOp::FileIssue { .. } => 20,
+        OwnerOp::SetWaitsForMe { .. } => 21,
     }
 }
 
@@ -3383,6 +3385,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::GoBack { .. } => true,
         WindowOp::Rows(_)
         | WindowOp::Basics
+        | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
         | WindowOp::ChangesSince { .. }
         | WindowOp::PickFolder { .. }

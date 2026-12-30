@@ -1077,3 +1077,45 @@ fn a_new_issue_gets_what_was_said_of_it() {
     assert_eq!(issue["created_by"], "agent-a");
     assert_eq!(issue["outside"], false);
 }
+
+#[test]
+fn it_says_so_to_the_agent_and_exits_0() {
+    // The limit is for everybody, so this server can't be shared.
+    let team = Team::on(std::sync::Arc::new(common::Server::start()));
+    let a = team.agent("agent-a");
+    let b = team.agent("agent-b");
+    for title in ["One", "Two", "Three", "Four"] {
+        team.issue(title);
+    }
+    b.does(&["claim", "TST-4"]);
+    b.does(&["done", "TST-4", "Look at it."]);
+    // The server itself can have a notice open already.
+    for n in team.server.store.open_asks().unwrap().len()..7 {
+        team.server
+            .store
+            .system_notice(&format!("Please look at {n}."))
+            .unwrap();
+    }
+    team.owner(json!({"owner":{"set_waits_for_me":{"limit":6}}}));
+    a.does(&["sign-on"]);
+    let said = a.does(&["next"]);
+    assert!(
+        said.contains("7 things wait for the owner. Until they have looked: TST-4 needs a check."),
+        "{said}"
+    );
+    assert!(
+        said.contains("non claim TST-4") && !said.contains("TST-1"),
+        "{said}"
+    );
+    a.does(&["claim", "TST-4"]);
+    let said = a.does(&["next"]);
+    assert!(
+        said.contains("TST-4") && !said.contains("non next"),
+        "{said}"
+    );
+    let why = a.fails(2, &["claim", "TST-1"]);
+    assert!(
+        why.contains("7 things wait for the owner") && !why.contains("non next"),
+        "{why}"
+    );
+}

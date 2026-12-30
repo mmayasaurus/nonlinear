@@ -1,0 +1,220 @@
+//! New work can wait. What has already started can go on.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use common::edits::set;
+use common::question;
+use nonlinear_core::testing::{Bench, owner_ctx};
+use nonlinear_core::{CoreError, Field, NextKind, TrashKind};
+use serde_json::json;
+
+fn limit(b: &Bench, n: Option<u32>) {
+    b.store.set_waits_for_me(&owner_ctx(), n).unwrap();
+}
+
+#[test]
+fn with_no_limit_nothing_changes() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Something new");
+    b.store.system_notice("Please look.").unwrap();
+    let next = || b.store.next(&a.ctx(), None, 0).unwrap();
+    let before = next();
+    assert_eq!(before[0].issue.id, id);
+    limit(&b, Some(1));
+    assert!(next().is_empty());
+    limit(&b, None);
+    assert_eq!(next(), before);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+}
+
+#[test]
+fn at_the_limit_next_offers_checks_mends_and_answers_and_no_new_issue() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    let new = b.issue("New work");
+    let check = b.issue("Check this");
+    let mend = b.issue("Sent back");
+    for id in [&check, &mend] {
+        b.store.claim(&z.ctx(), id, false, &[]).unwrap();
+        b.store.done(&z.ctx(), id, "Built it.").unwrap();
+    }
+    b.store
+        .check(&owner_ctx(), &mend, false, "Try again.")
+        .unwrap();
+    let answered = b.issue("Answered");
+    let ask = b.store.ask(&a.ctx(), question(&answered)).unwrap();
+    b.store.answer(&owner_ctx(), ask, "Left.").unwrap();
+    b.store.system_notice("Please look.").unwrap();
+    limit(&b, Some(1));
+    let next = b.store.next(&a.ctx(), None, 0).unwrap();
+    assert_eq!(
+        next.iter().map(|one| &one.issue.id).collect::<Vec<_>>(),
+        [&answered, &check, &mend]
+    );
+    assert_eq!(next[0].why, NextKind::Answered);
+    assert_eq!(next[1].why, NextKind::Check);
+    for id in [&answered, &check, &mend] {
+        b.store.claim(&a.ctx(), id, false, &[]).unwrap();
+    }
+    assert!(b.store.claim(&a.ctx(), &new, true, &[]).is_err());
+
+    // An old answer and an old failure are no way to start fresh work.
+    b.store.unclaim(&a.ctx(), &answered, None).unwrap();
+    b.store.done(&a.ctx(), &mend, "Fixed it.").unwrap();
+    b.store
+        .check(&owner_ctx(), &mend, true, "Looks good.")
+        .unwrap();
+    b.store.set_status(&owner_ctx(), &mend, "todo").unwrap();
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    for id in [&answered, &mend] {
+        assert!(matches!(
+            b.store.claim(&a.ctx(), id, false, &[]),
+            Err(CoreError::StandDown { .. })
+        ));
+    }
+}
+
+#[test]
+fn what_the_owner_gives_by_hand_always_starts() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let mine = b.issue("Already mine");
+    let given = b.issue("Given by hand");
+    b.store.claim(&a.ctx(), &mine, false, &[]).unwrap();
+    limit(&b, Some(0));
+    let refusal = b.store.claim(&a.ctx(), &given, false, &[]).unwrap_err();
+    assert!(matches!(refusal, CoreError::StandDown { .. }));
+    assert!(refusal.to_string().contains("owner"));
+    b.store
+        .end_claim(&owner_ctx(), &given, Some(a.id), None)
+        .unwrap();
+    for id in [&mine, &given] {
+        assert!(
+            b.store
+                .claim(&a.ctx(), id, false, &[])
+                .unwrap()
+                .already_yours
+        );
+        b.store.done(&a.ctx(), id, "Built it.").unwrap();
+    }
+}
+
+#[test]
+fn one_look_frees_one() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("New work");
+    let needs = b.issue("Only the owner may check this");
+    set(&b, &needs, Field::ProofLevel, json!(null), json!("owner")).unwrap();
+    b.store.done(&a.ctx(), &needs, "Built it.").unwrap();
+    let asked = b.issue("A question");
+    let ask = b.store.ask(&a.ctx(), question(&asked)).unwrap();
+    limit(&b, Some(2));
+    let free = || {
+        b.store
+            .next(&a.ctx(), None, 0)
+            .unwrap()
+            .iter()
+            .any(|one| one.issue.id == id)
+    };
+    assert!(!free());
+    b.store
+        .trash(&owner_ctx(), TrashKind::Issue, &asked)
+        .unwrap();
+    assert!(free());
+    b.store
+        .put_back(&owner_ctx(), TrashKind::Issue, &asked)
+        .unwrap();
+    assert!(!free());
+    b.store.answer(&owner_ctx(), ask, "Right.").unwrap();
+    assert!(free());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+}
+
+#[test]
+fn the_top_of_waiting_on_you_says_how_many_agents_it_holds() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    let id = b.issue("Two questions");
+    let ask = b.store.ask(&a.ctx(), question(&id)).unwrap();
+    let mut another = question(&id);
+    another.question = "Where?".into();
+    b.store.ask(&z.ctx(), another).unwrap();
+    b.store.system_notice("Please look.").unwrap();
+    let waiting = || b.store.waiting_on_you().unwrap();
+    assert_eq!(waiting().waits_for_me, None);
+    assert_eq!((waiting().waiting, waiting().held_agents), (3, 0));
+    limit(&b, Some(3));
+    assert_eq!(waiting().held_agents, 2);
+    let next = b.store.next_with_hold(&a.ctx(), None, 0).unwrap();
+    assert_eq!(next.held.unwrap().waiting, waiting().waiting);
+    b.store
+        .report_answer(&a.ctx(), &ask.to_string(), None)
+        .unwrap();
+    assert_eq!((waiting().waiting, waiting().held_agents), (2, 0));
+    b.store.reject_report(&owner_ctx(), ask).unwrap();
+    assert_eq!(waiting().held_agents, 2);
+}
+
+#[test]
+fn only_the_owner_sets_the_limit_and_can_take_it_back() {
+    use common::asked::{lines_after, undo, undo_anyway};
+    use common::newest_event;
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let at = newest_event(&b);
+    assert!(matches!(
+        b.store.set_waits_for_me(&a.ctx(), Some(6)),
+        Err(CoreError::Forbidden(_))
+    ));
+    let set = |n| b.store.set_waits_for_me(&owner_ctx(), n).unwrap();
+    let first = set(Some(6))[0];
+    assert!(set(Some(6)).is_empty());
+    let lines = lines_after(&b, at);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].can_undo);
+    assert_eq!(lines[0].before.as_deref(), Some("No limit"));
+    assert_eq!(lines[0].after.as_deref(), Some("6"));
+    assert!(
+        b.store
+            .changes_since(at)
+            .unwrap()
+            .parts
+            .contains(&nonlinear_core::Part::Asks)
+    );
+    set(Some(0));
+    let back = undo_anyway(&b, first).unwrap();
+    assert_eq!(b.store.waiting_on_you().unwrap().waits_for_me, None);
+    undo(&b, back.events[0]).unwrap();
+    assert_eq!(b.store.waiting_on_you().unwrap().waits_for_me, Some(0));
+}
+
+#[test]
+fn no_limit_needs_no_extra_query_to_offer_or_take_work() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("New work");
+    let read = common::listen_to_reading(&b);
+    b.store.next(&a.ctx(), None, 0).unwrap();
+    let write = common::listen_to_writing(&b);
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    for heard in [read, write] {
+        let statements = heard.lock().unwrap();
+        assert!(statements.iter().any(|sql| sql.contains("FROM sessions")));
+        for sql in statements.iter() {
+            assert!(
+                !sql.contains("waits_for_me") || sql.contains("FROM sessions"),
+                "{sql}"
+            );
+            assert!(
+                !sql.contains("SELECT count(*) FROM asks")
+                    && !sql.contains("SELECT i.proof_level, t.proof_rules, i.type, t.agents_check"),
+                "{sql}"
+            );
+        }
+    }
+}

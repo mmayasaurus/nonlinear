@@ -89,19 +89,22 @@ pub use usage::{
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, HeldIssue, Hit, IssueView, Link, Me, NextItem, NextKind, Notice, NoticeAsk,
-    NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot, VersionView,
+    FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next, NextItem, NextKind,
+    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot,
+    VersionView,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,
 };
 pub use window::{
     AiProgram, BackupsView, BeforeGoingBack, Cloud, FromBefore, GO_BACK_PAGE, KeptCopies, Leftover,
-    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WindowOp,
+    MacShows, PlaceKind, PlaceState, SecondPlace, SignInTo, Since, ToldInPage, WaitingOnYou,
+    WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};
 pub use edit::{Had, Joining};
+pub use words::waiting_for_owner;
 pub use words::{BRANCH_NAME, FILES, LET_GO, NEEDS_CHECK, RETIRED, retired};
 
 /// UTC milliseconds.

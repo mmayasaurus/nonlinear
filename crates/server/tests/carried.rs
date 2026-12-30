@@ -70,6 +70,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::EditIssue { .. } => an_issue_and_what_it_waits_for,
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
+            OwnerOp::SetWaitsForMe { .. } => what_is_next,
             OwnerOp::AddTeam { .. }
             | OwnerOp::AddCrew(_)
             | OwnerOp::RenameCrew { .. }
@@ -89,6 +90,7 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::Trash(_) | OwnerOp::PutBack(_) | OwnerOp::EmptyTrash(_) => what_goes_away,
         },
         Op::Window(op) => match op {
+            WindowOp::WaitingOnYou => what_is_next,
             WindowOp::Chats(_) => what_is_said_in_a_chat,
             WindowOp::Rows(_)
             | WindowOp::Basics
@@ -509,6 +511,28 @@ async fn what_is_next() {
     let first = next(Some("There"), 0).await.remove(0);
     assert_eq!(first.overlaps[0].issue, "TST-1");
     assert_eq!(first.overlaps[0].files, ["src/a.rs"]);
+
+    let set = json!({"owner":{"set_waits_for_me":{"limit":0}}});
+    let changed = s.call(&s.owner(), set).await.ok();
+    assert_eq!(changed.as_array().unwrap().len(), 1);
+    let reply = s
+        .call(&b, json!({"next":{"area":null,"limit":1}}))
+        .await
+        .ok();
+    assert_eq!(reply["items"], json!([]));
+    assert_eq!(reply["held"]["waiting"], s.store.open_asks().unwrap().len());
+    assert_eq!(reply["held"]["still_open"][0]["id"], "TST-1");
+    assert_eq!(refused(&s, &a, claim("TST-2")).await, "waits_for_me");
+
+    let (other, window, _) = with_a_window(CopyKind::Test);
+    let top = other
+        .call(&window, json!({"window":"waiting_on_you"}))
+        .await
+        .ok();
+    assert_eq!(
+        top,
+        json!({"waiting":other.store.open_asks().unwrap().len(), "waits_for_me":null, "held_agents":0})
+    );
 }
 
 #[tokio::test]

@@ -204,8 +204,12 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 exact.extend(mark);
             }
-            Way::Called => {
-                let (so, more) = called_again(tx, &event, at)?;
+            Way::Called | Way::WaitsForMe => {
+                let (so, more) = if *way == Way::Called {
+                    called_again(tx, &event, at)?
+                } else {
+                    crate::waits_for_me::take_back(tx, &event, at)?
+                };
                 said.also.push((None, so));
                 went_too.extend(more);
             }

@@ -21,11 +21,12 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { Lost } from './lost.tsx'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
@@ -38,6 +39,8 @@ export interface AboutIssue {
 }
 
 export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+  /** The same count the agents get, even while the list is still coming in. */
+  waiting: WaitingOnYou['waiting']
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
@@ -78,8 +81,7 @@ export function Waiting(props: WaitingProps) {
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
   const shown = all.find(({ key }) => key === isOpen)
-  const count = countWaiting(asks, checks)
-  const since = waitingSince(asks, checks)
+  const since = props.knowsAll ? waitingSince(asks, checks) : undefined
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
   const unsaved = useUnsaved()
@@ -139,7 +141,7 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
+    <Screen title="Waiting on you" sub={<HowMany count={props.waiting} since={since} />}>
       {lost}
       <Panes>
         <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
@@ -164,6 +166,7 @@ const titles: Record<WaitingKind, string> = {
 function HowMany({ count, since }: { count: number; since: number | undefined }) {
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
   if (count === 0) return 'Nothing needs you now'
+  if (since === undefined) return count === 1 ? '1 thing' : `${String(count)} things`
   return count === 1 ? `1 thing, since ${day}` : `${String(count)} things, the oldest since ${day}`
 }
 

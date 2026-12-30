@@ -25,6 +25,8 @@ pub enum WindowOp {
     Chats(crate::ChatOp),
     /// Answers a `RowsPage`.
     Rows(Rows),
+    /// Answers `WaitingOnYou`. Ask again when asks, crew, teams or any issue change.
+    WaitingOnYou,
     /// Answers `Basics`.
     Basics,
     /// Answers a list of `HistoryLine` for one issue or all, newest first, without draft saves.
@@ -247,6 +249,16 @@ pub enum WindowOp {
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
 /// name of the backup's folder follows.
 pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
+
+/// The top of "Waiting on you", across all teams.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WaitingOnYou {
+    pub waiting: u32,
+    pub waits_for_me: Option<u32>,
+    /// Agents on shift for whom new work is on hold.
+    pub held_agents: u32,
+}
 
 /// What is known about the backups.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -39,9 +39,7 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
   return all
 }
 
-/** How many things need the owner: the number in the sidebar, on the icon and in the menu bar.
-    All of them take it from here, so that it is the same everywhere. An answer that an agent
-    passed on isn't in it. */
+/** For the gallery, which has no server. The window gets its total from the core. */
 export function countWaiting(asks: readonly AskView[], checks: readonly IssueView[]): number {
   return asks.filter((ask) => ask.answered_at === null).length + checks.length
 }

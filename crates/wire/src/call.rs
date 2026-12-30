@@ -158,7 +158,8 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repo_unknown: bool,
     },
-    /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
+    /// Answers a list of `NextItem`, or `Next` while the owner holds new work.
+    /// A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
         limit: usize,
@@ -531,6 +532,12 @@ pub enum OwnerOp {
         )]
         #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
         from: Option<Option<String>>,
+    },
+    /// Hold new work at this many things waiting for the owner. Zero always
+    /// holds it, null turns it off. Answers the events that can be taken back.
+    SetWaitsForMe {
+        #[serde(deserialize_with = "Option::deserialize")]
+        limit: Option<u32>,
     },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {

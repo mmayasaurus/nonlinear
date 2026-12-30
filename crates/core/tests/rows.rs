@@ -483,14 +483,18 @@ fn each_flag_has_its_reason() {
         .add_label(&owner_ctx(), &id, "I want to see it")
         .unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    let waiting = || b.store.waiting_on_you().unwrap().waiting;
+    assert_eq!(waiting(), 1);
     // Nor is it while an agent is at it, which began before the owner did the checks.
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
     seed(&b, "seed", "UPDATE teams SET agents_check = 0");
     assert_eq!(flags(&b, &id), none);
+    assert_eq!(waiting(), 1);
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
+    assert_eq!(waiting(), 2);
     seed(&b, "seed", "UPDATE teams SET agents_check = 1");
 
     let id = b.issue("In review");

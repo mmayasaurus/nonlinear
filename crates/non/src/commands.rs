@@ -453,14 +453,20 @@ impl Ready {
         };
         let Reply { mut ok, notice, .. } = self.call(command, op(one_more))?;
         let mut more = None;
-        if let Some(list) = ok.as_array_mut()
+        let held = matches!(command, Command::Next { .. }) && ok.is_object();
+        let list = if held { &mut ok["items"] } else { &mut ok };
+        if let Some(list) = list.as_array_mut()
             && limit > 0
             && list.len() > limit
         {
             list.pop();
             more = Some(all);
         }
-        let mut text = words(&self.show, found(&ok)?);
+        let mut text = if held {
+            crate::words::held_for_owner(&self.show, found(&ok)?)
+        } else {
+            words(&self.show, found(&ok)?)
+        };
         if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"
