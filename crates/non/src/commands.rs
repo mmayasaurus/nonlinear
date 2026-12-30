@@ -5,9 +5,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use nonlinear_wire::{
-    AskView, Attached, AttachedFile, CommentView, Hit, IssueView, ListFilter, Me, NameCounts,
-    NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile, Reply,
-    Saved, for_a_shell, quoted, quoted_from,
+    AskView, Attached, AttachedFile, CommentView, HeldForOwner, Hit, IssueView, ListFilter, Me,
+    NameCounts, NewAsk, NewHandoff, NewIssue, NextItem, Notice, Op, Place, ProjectLine, ProofFile,
+    Reply, Saved, for_a_shell, quoted, quoted_from,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 text,
                 notice: None,
                 more: None,
+                held: None,
             };
             return Ending::new(json, false).end(Ok(done), None);
         }
@@ -74,6 +75,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 text: shown.text,
                 notice: None,
                 more: None,
+                held: None,
             };
             return ending.end(Ok(done), None);
         }
@@ -435,6 +437,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 
@@ -445,13 +448,18 @@ impl Ready {
         command: &Command,
         (limit, all): (usize, String),
         op: impl FnOnce(usize) -> Op,
-        words: impl FnOnce(&Show, Vec<T>) -> String,
+        words: impl FnOnce(&Show, Vec<T>, Option<&HeldForOwner>) -> String,
     ) -> Result<Done, Failed> {
         let one_more = match limit {
             0 => 0,
             limit => limit.saturating_add(1),
         };
-        let Reply { mut ok, notice, .. } = self.call(command, op(one_more))?;
+        let Reply {
+            mut ok,
+            notice,
+            held,
+            ..
+        } = self.call(command, op(one_more))?;
         let mut more = None;
         if let Some(list) = ok.as_array_mut()
             && limit > 0
@@ -460,7 +468,7 @@ impl Ready {
             list.pop();
             more = Some(all);
         }
-        let mut text = words(&self.show, found(&ok)?);
+        let mut text = words(&self.show, found(&ok)?, held.as_ref());
         if let Some(all) = &more {
             text.push_str(&format!(
                 "\n\nThere are more than these {limit}. All of them: {all}"
@@ -471,6 +479,7 @@ impl Ready {
             text,
             notice,
             more,
+            held,
         })
     }
 
@@ -494,6 +503,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 
@@ -513,15 +523,28 @@ impl Ready {
                     area: area.clone(),
                     limit,
                 };
-                self.look_at_some(command, (*limit, all), op, |show, items: Vec<NextItem>| {
-                    if items.is_empty() {
-                        return nothing_next(area.is_some());
-                    }
-                    format!(
-                        "{}\n\nTo take one: non claim ID. To read about it first: non brief ID",
-                        show.next(&items)
-                    )
-                })
+                self.look_at_some(
+                    command,
+                    (*limit, all),
+                    op,
+                    |show, items: Vec<NextItem>, held| {
+                        if let Some(held) = held {
+                            return crate::words::held_for_owner(
+                                show,
+                                &items,
+                                held,
+                                area.is_some(),
+                            );
+                        }
+                        if items.is_empty() {
+                            return nothing_next(area.is_some());
+                        }
+                        format!(
+                            "{}\n\nTo take one: non claim ID. To read about it first: non brief ID",
+                            show.next(&items)
+                        )
+                    },
+                )
             }
             Command::List {
                 team,
@@ -549,7 +572,7 @@ impl Ready {
                     command,
                     (*limit, all),
                     op,
-                    |show, issues: Vec<IssueView>| match (issues.is_empty(), narrowed) {
+                    |show, issues: Vec<IssueView>, _| match (issues.is_empty(), narrowed) {
                         (false, _) => show.list(&issues),
                         (true, true) => {
                             "No open issue is like that. To see every open one: non list".into()
@@ -621,7 +644,7 @@ impl Ready {
                     words: words.join(" "),
                     limit,
                 };
-                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>| {
+                self.look_at_some(command, (*limit, all), op, |show, hits: Vec<Hit>, _| {
                     if hits.is_empty() {
                         return "Nothing was found. Every word has to be there, so try fewer, or \
                                 other ones."
@@ -874,6 +897,7 @@ impl Ready {
         let Command::Create {
             outside,
             title,
+            from,
             team,
             desc,
             description_file,
@@ -896,25 +920,89 @@ impl Ready {
         let mut labels = labels.clone();
         // One of a group, of which an issue has only one.
         labels.extend(platform.iter().map(|name| format!("Platform › {name}")));
+        let issue = NewIssue {
+            team: team.clone(),
+            title: title.join(" "),
+            description: desc.clone().unwrap_or_default(),
+            kind: kind.clone(),
+            area: area.clone(),
+            priority: priority.unwrap_or_default(),
+            project: *project,
+            parent: parent.clone(),
+            labels,
+            done_means: done_means.clone(),
+            touches: touches.clone(),
+            outside: *outside,
+            status: None,
+            owners: Vec::new(),
+            due_on: None,
+            files: Vec::new(),
+        };
+        if let Some(text) = from {
+            let mut issues = Vec::new();
+            let mut under = Vec::new();
+            let mut shown: Vec<(usize, String)> = Vec::new();
+            // Map even skipped lines to the nearest parent that will be filed.
+            let mut chosen: Vec<Option<usize>> = Vec::new();
+            let (lines, heading) = nonlinear_wire::pasted::read_with_heading(text);
+            for line in lines {
+                let above = line.under.and_then(|i| chosen[i]);
+                if line.ticked {
+                    chosen.push(above);
+                    continue;
+                }
+                chosen.push(Some(issues.len()));
+                let mut new = issue.clone();
+                new.title = line.title;
+                new.description = line.text;
+                if above.is_some() {
+                    new.parent = None;
+                    new.labels.clear();
+                }
+                let depth = above.map_or(0, |i| shown[i].0 + 1);
+                shown.push((depth, new.title.clone()));
+                issues.push(new);
+                under.push(above);
+            }
+            if issues.is_empty() {
+                return Err(Failed::new(
+                    "There are no unticked lines. Give a list with at least one issue to file.",
+                ));
+            }
+            let op = Op::CreateMany {
+                issues,
+                under,
+                anyway: *anyway,
+            };
+            return self.change(command, op, |_, ids: Vec<String>| {
+                let mismatch = ids.len() != shown.len();
+                let mut text = if mismatch {
+                    "Nonlinear sent the wrong number of issue IDs. Check `non list` before filing again.".into()
+                } else if ids.len() == 1 {
+                    "Filed one issue.".into()
+                } else {
+                    format!("Filed {} issues.", ids.len())
+                };
+                if *outside {
+                    text.push('\n');
+                    text.push_str(nonlinear_wire::OUTSIDE);
+                }
+                if let Some(title) = heading {
+                    text.push_str("\nTaken as a heading:\n");
+                    text.push_str(&quoted("", &title));
+                }
+                if mismatch {
+                    return text;
+                }
+                for (id, (depth, title)) in ids.iter().zip(shown) {
+                    let indent = "  ".repeat(depth);
+                    text.push_str(&format!("\n{indent}{id}\n{}", quoted(&indent, &title)));
+                }
+                text
+            });
+        }
         let op = Op::Create {
-            issue: NewIssue {
-                team: team.clone(),
-                title: title.join(" "),
-                description: desc.clone().unwrap_or_default(),
-                kind: kind.clone(),
-                area: area.clone(),
-                priority: priority.unwrap_or_default(),
-                project: *project,
-                parent: parent.clone(),
-                labels,
-                done_means: done_means.clone(),
-                touches: touches.clone(),
-                outside: *outside,
-                status: None,
-                owners: Vec::new(),
-                due_on: None,
-                files: Vec::new(),
-            },
+            issue,
             anyway: *anyway,
             blocked_by: blocked_by.clone(),
         };
@@ -1028,6 +1116,7 @@ impl Ready {
             text,
             notice,
             more: None,
+            held: None,
         })
     }
 

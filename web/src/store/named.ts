@@ -59,7 +59,7 @@ const fields: Record<Field, string> = {
 }
 export const nameOfField = (field: Field): string => fields[field]
 /** What a text in a call was written into, by its key there. */
-export const nameOfKey = (key: string): string => (key in fields ? nameOfField(key as Field) : key.replaceAll('_', ' '))
+export const nameOfKey = (key: string): string => (Object.hasOwn(fields, key) ? nameOfField(key as Field) : key.replaceAll('_', ' '))
 
 type Named = Pick<SharedBasics, 'teams' | 'projects' | 'labels' | 'crew'>
 
@@ -84,6 +84,7 @@ const calls: Record<string, (id: string) => string> = {
   join_labels: () => 'Joining two labels',
   empty_trash: () => 'Emptying the trash',
   call_owner: () => 'Your name',
+  set_waits_for_me: () => 'The limit on new work',
   handoff: (id) => `A handoff for ${id}`,
   attach: (id) => `A file for ${id}`,
   prove: (id) => `The proof for ${id}`,
@@ -93,6 +94,7 @@ const calls: Record<string, (id: string) => string> = {
   resolve: (id) => `What was found out about ${id}`,
   learn: () => 'A fact for the shared brain',
   add_team: () => 'A new team',
+  add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
   add_label_to_team: () => 'A new label',
@@ -133,7 +135,8 @@ export function nameOfChange(op: Op, basics: Named): string {
   if (name === 'reject_report' && typeof ask === 'number') return `Turning down the reported answer to question ${String(ask)}`
   if (name === 'move_to_team' && typeof team === 'string') return `The move to ${team}`
   const id = [number, issue].find((one) => typeof one === 'string')
-  return calls[name]?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
+  const say = Object.hasOwn(calls, name) ? calls[name] : undefined
+  return say?.(id ?? 'an issue') ?? (id === undefined ? 'A change' : `A change to ${id}`)
 }
 
 const kindOfThings = (changes: readonly { what: What }[]) => (changes.every(({ what }) => 'issue' in what) ? 'issues' : 'things')

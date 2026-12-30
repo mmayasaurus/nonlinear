@@ -7,6 +7,7 @@ import { Markdown } from '../../parts/markdown.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Draft } from '../../parts/drafts.ts'
+import { oneLine } from '../new/draft.ts'
 import { isOnItsWay, sentFrom, type Place, type Writing } from './props.ts'
 import { useNeighbor } from './pieces.tsx'
 import { forget, SavingNote } from './saving.tsx'
@@ -253,8 +254,6 @@ interface TitleProps {
   writing: Writing
   onSave: (from: string, to: string, then: () => void) => void
 }
-
-const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')
 
 export function TitleInPlace({ title, outside, writing, onSave }: TitleProps) {
   const { back, field, ...it } = useInPlace('title', title, writing, true, ({ from, text }, then) => {

@@ -1121,7 +1121,7 @@ export class Store {
 
   /** What the question shows and its answer expects, without any changes still on their way. */
   readonly issueValue = (field: Field, view: IssueView): JsonValue | undefined =>
-    field in issueValues ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
+    Object.hasOwn(issueValues, field) ? issueValues[field as IssueField](view, this.#rows.get(view.id), this.#basics) : undefined
 
   /** What a field of a row is now, in the form in which an edit names it. Nothing for what a row
       doesn't have, such as the description. */
@@ -1133,7 +1133,7 @@ export class Store {
     if (!row) return undefined
     if (field === 'status') return statusSeen(row.status, row.claim)
     if (field === 'order') return row.order
-    return field in plain ? row[plain[field as keyof typeof plain]] : undefined
+    return Object.hasOwn(plain, field) ? row[plain[field as keyof typeof plain]] : undefined
   }
 
   /** The same for what is no issue. A comment is on the page of its issue, if a screen shows
@@ -1148,7 +1148,7 @@ export class Store {
       return undefined
     }
     const thing = this.#basics && thingOf(this.#basics, what)
-    const value = thing && field in thing ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
+    const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
     return typeof value === 'object' && value !== null ? undefined : value
   }
 
