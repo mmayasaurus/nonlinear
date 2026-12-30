@@ -71,6 +71,7 @@ export function LiveCrew() {
   const [open, setOpen] = useState<Open | null>(null)
   /** Only this window. A yes may come when another one is open. */
   const close = () => { setOpen((now) => (now === open ? null : now)) }
+  useClosesWithItsData(open?.what === 'retire', close)
 
   if (!answer) {
     return (
@@ -251,7 +252,6 @@ function Retiring({ crew, isHere, off, returnTo, onClose }: RetiringProps) {
   const undoing = useUndoing()
   const { answer, problem } = useAnswer({ window: { work_of: { crew: crew.id } } }, byWork)
   const { send, isSaving, refused, forget } = useSend(undoing.sent)
-  useClosesWithItsData(onClose)
   // Once it is retired there is no such answer any more, and the question may still stand here.
   const [last, setLast] = useState(answer)
   if (answer && answer !== last) setLast(answer)

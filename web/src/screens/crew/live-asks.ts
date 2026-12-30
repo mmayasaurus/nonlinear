@@ -91,15 +91,19 @@ export function useAfterYes(close: () => void): (then?: () => void) => void {
 }
 
 /** A question goes by the data that it was opened on. Once the owner has gone back to a backup, it
-    closes. Somebody may be about to answer it, so the keys rest. */
-export function useClosesWithItsData(close: () => void) {
+    closes. Somebody may be about to answer it, so the keys rest. This belongs to the page and not
+    to the question: that one is gone while the page loads the other data, and would begin anew. */
+export function useClosesWithItsData(isAsking: boolean, close: () => void) {
   const data = useWhichData()
   const last = useRef(data)
-  const onOther = useEffectEvent(close)
+  const onOther = useEffectEvent(() => {
+    if (!isAsking) return
+    restKeys()
+    close()
+  })
   useLayoutEffect(() => {
     if (last.current === data) return
     last.current = data
-    restKeys()
     onOther()
   }, [data])
 }

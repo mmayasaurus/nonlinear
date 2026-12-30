@@ -26,6 +26,7 @@ export function LiveHooks() {
   useAskedEvery(HOOKS, waits ? 10_000 : 60_000)
   useAskedOnReturn(HOOKS)
   const [open, setOpen] = useState<Open | null>(null)
+  useClosesWithItsData(open !== null, () => { setOpen(null) })
   const ask = (does: HookDoes) => (place: HookPlace) => { setOpen({ does, place }) }
   const lookAgain = () => {
     store.askAgain(HOOKS).catch(() => {
@@ -73,7 +74,6 @@ function Asking({ does, place, off, onLook, onClose }: AskingProps) {
   const [seen, setSeen] = useState<{ answer: HookAnswer } | { refused: string }>()
   const { send, isSaving, refused, forget } = useSend()
   const afterYes = useAfterYes(onClose)
-  useClosesWithItsData(onClose)
   /** Only the last look counts. */
   const looks = useRef(0)
   const look = useCallback(() => {
