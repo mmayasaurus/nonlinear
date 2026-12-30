@@ -9,7 +9,7 @@ import { WRITING } from '../shortcuts/use-shortcuts.ts'
     list in the middle of a page of settings has none, and there the arrows aren't for it. */
 const LIST = ':is([role=grid], [role=treegrid], [role=listbox])[data-place]'
 /** A plain list. It has no keys of its own, so the arrows go from line to line here. */
-const PLAIN = '[data-lines]'
+const PLAIN = '[data-plain-list]'
 
 /** What takes the focus in a line of a plain list: what the line leads to, or the line. A button
     only if there is nothing else: in the history that is an Undo, and the next key can be Enter. */

@@ -67,7 +67,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
     <CrewScreen page="crew" action={<AddAgent writing={writing} onAdd={onAdd} off={off} />}>
       <PaidKey names={members.filter(isPaid).map(({ crew }) => crew.name)} href={links.accounts} />
       <div className="crew-body">
-        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-lines>
+        <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew" data-plain-list>
           <div className="crew-inside">
           <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
           {members.length === 0 ? (

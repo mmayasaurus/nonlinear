@@ -43,7 +43,7 @@ export function DraftsPage({ drafts, onCopy, ...throwing }: DraftsPageProps) {
   return (
     <Screen title="Drafts" sub={drafts.length > 0 && 'What you wrote and didn’t send'}>
       <div className="drafts-page" data-place="drafts">
-        <ul ref={list} tabIndex={-1} aria-label="Drafts" data-lines>
+        <ul ref={list} tabIndex={-1} aria-label="Drafts" data-plain-list>
           {drafts.map(({ id, title, words, savedAt, refused, isUnclear, gone, onOpen }) => (
             <li key={id} data-key={id} tabIndex={-1} aria-label={title}>
               <div className="drafts-page-words">
