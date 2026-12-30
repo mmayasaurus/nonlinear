@@ -154,12 +154,12 @@ pub(crate) fn team_id(conn: &Connection, prefix: &str) -> Result<i64, CoreError>
 
 /// The one team that whoever asks can work in. With several nobody can tell
 /// which is meant, so this never guesses.
-pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
-    let crew = match tx.ctx.actor {
+pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
+    let crew = match actor {
         Actor::Crew(id) => Some(id),
         _ => None,
     };
-    let mut statement = tx.conn.prepare(
+    let mut statement = conn.prepare(
         "SELECT id, prefix FROM teams
          WHERE trashed_at IS NULL
            AND (EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?1 AND team_id = teams.id)
@@ -172,12 +172,12 @@ pub(crate) fn only_team(tx: &Tx) -> Result<i64, CoreError> {
     let why = match teams.as_slice() {
         [(only, _)] => return Ok(*only),
         [] => {
-            let any: bool = tx.conn.query_row(
+            let any: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NULL)",
                 [],
                 |r| r.get(0),
             )?;
-            let had_one: bool = tx.conn.query_row(
+            let had_one: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM teams WHERE trashed_at IS NOT NULL
                      AND emptied_at IS NULL)",
                 [],
