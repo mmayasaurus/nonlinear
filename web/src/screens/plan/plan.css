@@ -1460,6 +1460,10 @@
   }
   .lead-yes-plan {
     flex: 1;
+    /* "Done means" opens downwards, also if its button has been scrolled away. By itself WebKit
+       would hold the steps below in their place: the lines would open out of sight, and whoever
+       stood at the end would stand at the new end, as if they had read to it. */
+    overflow-anchor: none;
     background: var(--card);
     --ko: var(--card);
 

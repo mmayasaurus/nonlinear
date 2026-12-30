@@ -10,7 +10,7 @@ use rusqlite::OptionalExtension;
 
 use crate::backup_keep::snapshots_in;
 use crate::backup_notices::{DAMAGED, FAILED, UNREACHABLE};
-use crate::backup_second::is_there;
+use crate::backup_second::{chosen_folder, is_there};
 use crate::go_back::size_of;
 use crate::{CoreError, Ms, Store};
 
@@ -92,7 +92,7 @@ impl Store {
         let Some(own) = self.second_choice()?.folder else {
             return Ok(None);
         };
-        let chosen = own.parent().unwrap_or(&own).to_owned();
+        let chosen = chosen_folder(&own).to_owned();
         self.read(|conn| {
             let last_copy = last_second_copy(conn, self.now())?;
             Ok(Some(SecondFolder {

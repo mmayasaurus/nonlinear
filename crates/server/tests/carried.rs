@@ -2114,18 +2114,22 @@ async fn where_backups_go() {
     // Apart from the data folder, as it has to be.
     let apart = TempDir::new().unwrap();
     let second = apart.path().canonicalize().unwrap();
-    let choose = |folder: Option<&PathBuf>| OwnerOp::SetSecondBackupFolder {
-        folder: folder.cloned(),
-    };
+    let choose =
+        |folder: Option<&PathBuf>, from: Option<&PathBuf>| OwnerOp::SetSecondBackupFolder {
+            folder: folder.cloned(),
+            from: from.cloned(),
+        };
     let copies = || std::fs::read_dir(&second).unwrap().count();
-    let () = owner(&s, choose(Some(&second))).await;
+    let () = owner(&s, choose(Some(&second), None)).await;
+    let undo = choose(Some(&second), None);
+    refused(&s, &s.owner(), Op::Owner(undo)).await;
     let made: BackedUp = owner(&s, OwnerOp::BackUpNow).await;
     let BackedUp::Made(snapshot) = made else {
         panic!("{made:?}");
     };
     assert_eq!(s.store.snapshots().unwrap(), [snapshot]);
     assert!(copies() > 0);
-    let () = owner(&s, choose(None)).await;
+    let () = owner(&s, choose(None, Some(&second))).await;
     let folder: String = s.one("SELECT value FROM settings WHERE key = 'backup.second_folder'");
     assert_eq!(folder, "null");
 }
@@ -3115,6 +3119,7 @@ async fn which_account_and_which_hooks() {
     };
     let rename = WindowOp::RenameAccount {
         account: second,
+        from: "Second".into(),
         label: "Another".into(),
     };
     let events: Vec<i64> = ask(&s, &window, Op::Window(rename)).await;

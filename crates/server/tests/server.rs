@@ -549,7 +549,10 @@ fn owner_ops() -> Vec<OwnerOp> {
             text: "Done.".into(),
             had: None,
         },
-        OwnerOp::SetSecondBackupFolder { folder: None },
+        OwnerOp::SetSecondBackupFolder {
+            folder: None,
+            from: None,
+        },
         OwnerOp::BackUpNow,
         OwnerOp::AddProject(NewProject {
             team: "TST".into(),

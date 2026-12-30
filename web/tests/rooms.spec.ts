@@ -1119,6 +1119,8 @@ test('whoever is at the end goes along, and whoever has scrolled up stays there'
   const top = async () => Math.round((await seen.boundingBox())?.y ?? -1)
   await expect.poll(() => fromEnd(page)).toBeGreaterThan(500)
   await meanwhile(page, 'agent-writes-much')
+  // Until these are drawn too, and the oldest have gone for them. There were 50 lines before.
+  await expect(lines(page).filter({ hasText: 'number 12' })).toHaveCount(2)
   await expect(lines(page)).toHaveCount(50)
   // The button stands above them all, so the list goes up to it first.
   await button(page, 'Show earlier messages').focus()

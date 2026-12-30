@@ -1522,7 +1522,7 @@ test.describe('the trash', () => {
     await throwAway(nonlinear, await file(nonlinear.call, 'Dye the wool'))
     const folder = testInfo.outputPath('copies')
     mkdirSync(folder, { recursive: true })
-    await nonlinear.call({ owner: { set_second_backup_folder: { folder } } })
+    await nonlinear.call({ owner: { set_second_backup_folder: { folder, from: null } } })
     const name = readdirSync(folder).find((one) => one.startsWith('nonlinear-backup-'))
     if (!name) throw new Error('The second backup folder is missing.')
     const second = `${folder}/${name}`

@@ -43,7 +43,15 @@ fn add(b: &Bench, label: &str) -> WhichAccount {
 }
 
 fn rename(b: &Bench, which: WhichAccount, label: &str) -> Result<Vec<i64>, CoreError> {
-    b.store.rename_account(&owner_ctx(), which, label)
+    let from = b
+        .store
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|one| one.which() == which)
+        .map(|one| one.label)
+        .unwrap_or_default();
+    b.store.rename_account(&owner_ctx(), which, &from, label)
 }
 
 fn move_to(b: &Bench, crew: &[&Agent], account: WhichAccount) -> Result<Vec<i64>, CoreError> {
@@ -174,12 +182,32 @@ fn a_usual_sign_in_gets_another_name_too() {
 }
 
 #[test]
+fn a_rename_waits_if_the_name_changed_while_writing() {
+    let b = Bench::quick();
+    let second = add(&b, "Second");
+    rename(&b, second, "SECOND").unwrap();
+    let no = nothing_changes(&b, &owner_ctx(), |ctx| {
+        b.store.rename_account(ctx, second, "Second", "Third")
+    });
+    let CoreError::AccountRenamed(shown) = no else {
+        panic!("{no}");
+    };
+    assert_eq!(shown, "SECOND");
+    let events = b
+        .store
+        .rename_account(&owner_ctx(), second, &shown, "Third")
+        .unwrap();
+    undo(&b, events[0]).unwrap();
+    assert!(labels(&b).contains(&(second.id, "SECOND".into())));
+}
+
+#[test]
 fn a_new_name_keeps_to_the_rules_of_a_new_account() {
     let b = Bench::quick();
     let second = add(&b, "Second");
     let why = |label: &str| {
         let refused = nothing_changes(&b, &owner_ctx(), |ctx| {
-            b.store.rename_account(ctx, second, label)
+            b.store.rename_account(ctx, second, "Second", label)
         });
         refused.to_string()
     };
@@ -1285,7 +1313,9 @@ fn only_the_owner_does_any_of_this() {
     }];
     let ctx = one.ctx();
     for refused in [
-        b.store.rename_account(&ctx, second, "x").map(drop),
+        b.store
+            .rename_account(&ctx, second, "Second", "x")
+            .map(drop),
         b.store.move_crew(&ctx, &[one.id], second).map(drop),
         b.store.remove_account(&ctx, second, &moves),
     ] {
@@ -1311,7 +1341,13 @@ fn the_same_request_does_it_once() {
         assert_eq!(newest_event(&b), at);
     };
     twice(&|ctx| json!(b.store.move_crew(ctx, &[one.id], second).unwrap()));
-    twice(&|ctx| json!(b.store.rename_account(ctx, second, "Third").unwrap()));
+    twice(&|ctx| {
+        json!(
+            b.store
+                .rename_account(ctx, second, "Second", "Third")
+                .unwrap()
+        )
+    });
     let moves = [AccountMove {
         crew: one.id,
         account: CLAUDE,

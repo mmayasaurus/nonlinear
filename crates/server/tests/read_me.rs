@@ -891,7 +891,8 @@ fn a_backup_in_a_new_folder_has_everything_that_was_in_it() {
     let mut server = Running::start(&old.top);
     server.is_quiet();
     let id = server.add_issue();
-    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+    let choose =
+        json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": second } } });
     assert_eq!(server.ask(choose).0, 200);
     server.say(&id, "the last before the backup", 10);
     server.stops();
@@ -1122,7 +1123,7 @@ fn with_nothing_to_go_back_to_the_refusal_says_what_is_left() {
         let second = place.top.join("second");
         if has_a_second {
             fs::create_dir(&second).unwrap();
-            let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+            let choose = json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": second } } });
             assert_eq!(server.ask(choose).0, 200);
         }
         server.stops();
