@@ -15,6 +15,7 @@ describe('what happened, in words', () => {
     expect(says('issue.priority', { by: 'owner' })).toBe('You changed the priority')
     expect(says('folder.name', { by: 'owner' })).toBe('You said whether the name in a folder counts')
     expect(says('folders.ask', { by: 'owner' })).toBe('You changed whether you are asked about new folders')
+    expect(says('owner.waits_for_me', { by: 'owner' })).toBe('You changed the limit on new work')
     expect(says('claim.end')).toBe('agent-a let it go')
     expect(says('claim.end', { by: 'system' })).toBe('Nonlinear ended the claim')
     expect(says('claim.end', { by: 'owner' })).toBe('You ended the claim')

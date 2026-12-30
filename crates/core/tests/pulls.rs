@@ -2080,6 +2080,21 @@ fn whoever_only_had_it_when_somebody_elses_was_merged_may_check_it() {
     assert!(may_check(&b, &second, &id));
 }
 
+#[test]
+fn a_claim_kept_until_a_merge_can_continue_when_new_work_is_on_hold() {
+    let b = bench();
+    let id = b.issue("Already under way");
+    let a = b.agent("agent-a", "one");
+    let one = pull(1, &id, 1);
+    look(&b, slice::from_ref(&one));
+    claim(&b, &a, &id);
+    b.pass(60_000);
+    look(&b, &[now(&one, Merged, later(&b))]);
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    b.store.set_waits_for_me(&owner_ctx(), Some(0)).unwrap();
+    claim(&b, &a, &id);
+}
+
 /// Nobody knows who pushed them.
 #[test]
 fn whoever_had_it_while_new_commits_came_may_not_check_it() {

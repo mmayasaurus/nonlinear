@@ -622,6 +622,35 @@ fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError
     Ok(conn.query_row(&sql, [issue, crew], |r| r.get(0))?)
 }
 
+/// Whether anybody began this issue, whatever its status has been since.
+pub(crate) fn begun(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
+    // Allow a second to give a claim straight back, unless the clock went
+    // back or jumped during it. Hide silent returns from WORKED_ON_IT only
+    // here. They still rule out a self-check.
+    let sql = format!(
+        "WITH past AS (
+             SELECT c.*, c.ended_at - c.started_at >= 1000 OR c.ended_at < c.started_at OR EXISTS(
+                 SELECT 1 FROM events e WHERE e.kind = 'clock.gap'
+                   AND e.id > c.after_event AND e.id <= c.ended_event
+             ) OR EXISTS(
+                 SELECT 1 FROM handoffs h WHERE h.issue_id = ?1 AND h.claim_id = c.id
+                   AND (NOT h.automatic OR h.reason IS NOT NULL OR h.tried <> '')
+             ) AS begun FROM main.claims c WHERE c.issue_id = ?1
+         ), claims AS (
+             SELECT * FROM past WHERE begun OR end_reason NOT IN ('unclaimed', 'signed off')
+         )
+         SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND kind = 'check.fail')
+             OR EXISTS(SELECT 1 FROM past WHERE begun)
+             OR EXISTS(SELECT 1 FROM done_means WHERE issue_id = ?1 AND author LIKE 'crew:%')
+             OR EXISTS(SELECT 1 FROM comments WHERE issue_id = ?1 AND trashed_at IS NULL
+                       AND kind = 'proof' AND author LIKE 'crew:%')
+             OR EXISTS(SELECT 1 FROM crew WHERE {WORKED_ON_IT})"
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([issue], |r| r.get(0))?)
+}
+
 fn own_work(message: String) -> CoreError {
     CoreError::StandDown {
         code: StandDownCode::CantCheckOwnWork,

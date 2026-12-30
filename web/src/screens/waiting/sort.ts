@@ -1,6 +1,7 @@
 import type { AskView } from '../../wire/AskView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 
 /** One thing under "Waiting on you". Its `key` stays the same when it is answered, so what is
     open stays open. */
@@ -39,8 +40,12 @@ export function sortWaiting(asks: readonly AskView[], checks: readonly IssueView
   return all
 }
 
-/** How many things need the owner. An answer that an agent passed on isn't in it. The window
-    itself takes the number from ./what-waits.ts: this is for the page with made-up things. */
+/** Zero pauses new work even when nothing waits. */
+export function onHold({ waiting, waits_for_me }: WaitingOnYou): boolean {
+  return waits_for_me !== null && waiting >= waits_for_me
+}
+
+/** What still waits in this list. The window gets its total from the core. */
 export function countWaiting(asks: readonly AskView[], checks: readonly IssueView[]): number {
   return asks.filter((ask) => ask.answered_at === null).length + checks.length
 }

@@ -246,6 +246,7 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     <Waiting
       {...store}
       off={off}
+      summary={{ waiting: countWaiting(all, checks), waits_for_me: null, held_agents: 0 }}
       asks={all}
       checks={checks}
       count={countWaiting(all, checks)}

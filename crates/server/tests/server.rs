@@ -633,6 +633,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             name: "Next".into(),
             like: "TST".into(),
         },
+        OwnerOp::SetWaitsForMe { limit: Some(6) },
     ]
 }
 
@@ -3326,6 +3327,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::GoBack { .. } => true,
         WindowOp::Rows(_)
         | WindowOp::Basics
+        | WindowOp::WaitingOnYou
         | WindowOp::History { .. }
         | WindowOp::ChangesSince { .. }
         | WindowOp::PickFolder { .. }
