@@ -562,9 +562,14 @@ fn a_few_are_asked_at_a_time_and_each_program_once_for_its_version() {
 fn whoever_asks_meanwhile_gets_the_same_answer() {
     let s = server(|_| ());
     let count = s.dir.path().join("count");
-    let times = || fs::read_to_string(&count).map_or(0, |text| text.lines().count());
-    let slowly = format!("echo x >> '{}'; sleep 1; {PLAN}", count.display());
+    let started = || fs::read_to_string(&count).unwrap_or_default();
+    let times = || started().lines().count();
+    let slowly = format!("echo \"$*\" >> '{}'; sleep 1; {PLAN}", count.display());
     program(&s, "claude", &slowly);
+    // The first look also has the server ask how much of the plan is left, in the background,
+    // and check the sign-in once more for that. It asks that again only after ten minutes.
+    signed_in(&s, "Claude");
+    until("it has asked what is left", || started().contains("/usage"));
     // On a busy Mac the eight can come one after the other. Then they are asked again.
     let shared = (0..5).any(|_| {
         let before = times();

@@ -1,6 +1,6 @@
 # What is finished, and what is begun
 
-As of 2026-12-29. The plans have hardly any ticks, so this list says it: from the merged pull requests, the code on `main`, and the notes of the trials. `scripts/bring-plans.py` goes by it: what is **finished** or **left out** gets no issue in Nonlinear, and what is **begun** gets one that says what is missing.
+As of 2026-12-30. The plans have hardly any ticks, so this list says it: from the merged pull requests, the code on `main`, and the notes of the trials. `scripts/bring-plans.py` goes by it: what is **finished** or **left out** gets no issue in Nonlinear, and what is **begun** gets one that says what is missing.
 
 - One line for each task that is finished, begun or left out. A task without a line is open.
 - A task counts as finished only if nothing of it is known to be missing. Where that isn't sure, it stands here as begun, and says so.
@@ -44,17 +44,18 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/6 | finished | #28 | |
 | 1b/7 | begun | #35, #38, #47 | The app is built and tried from inside. Not sure: nothing says that Step 6, the tries by hand on a real Mac, was done in full (the Dock, a restart, sleep, a disk that is pulled out). |
 | 1b/8 | finished | #37, #42, #61, #86 | |
-| 1b/9 | begun | #70, #86 | The list and the board are built. Real data comes with pull request 116, which is open. |
-| 1b/10 | begun | #86 | The page is built. Real data comes with pull request 116, which is open. |
-| 1b/11 | begun | #75, #86, #113 | The window for a new issue, search and the command menu are built. Real data comes with pull request 117, which is open. |
-| 1b/12 | begun | #47, #86 | "Waiting on you" gets real data with pull request 116, which is open. The inbox and the notices on the Mac work with real data on the branch `inbox-live`, which isn't in a pull request yet. A notice on a real Mac still has to be looked at. |
-| 1b/13 | begun | #75, #86 | The screens are built. Real data comes with pull request 116, which is open. |
-| 1b/14 | begun | #58, #86 | The page of a file is built. Real data comes with pull requests 116 and 117, which are open. |
-| 1b/15 | begun | #69, #111, #154 | History and trash work with real data. ⌘Z on every screen comes with pull requests 116 and 117, which are open. |
-| 1b/16 | begun | #50, #74, #86, #107 | The core, the server and the screens are there. The screens still show made-up data. Step 5, the hooks for one real program, is the owner's. |
-| 1b/17 | begun | #89, #107, #111 | The first start and Preferences work with real data. The page of the backups isn't in the window yet. |
-| 1b/18 | begun | #66, #86 | The core and the server follow pull requests. The page where a team's repositories are chosen comes with pull request 116, which is open. |
-| 1b/18b | begun | #68, #86 | The counting is there. The new form in which each allowance counts apart isn't built, and the page gets real data with pull request 117, which is open. |
+| 1b/9 | begun | #70, #86, #116, #117 | The list and board work with real data. `crates/wire/src/view.rs` isn't built, and dragging with 5,000 issues isn't proved to stay under 32 ms a frame on a calm Mac. |
+| 1b/10 | finished | #86, #116, #117, #202 | |
+| 1b/11 | finished | #75, #86, #113, #117, #202 | |
+| 1b/12 | begun | #47, #86, #116, #190, #193, #198 | Waiting on you, the Inbox and notices on the Mac work with real data. A notice on a real Mac hasn't been tried by a person yet, because test builds leave `notice_center.rs` out. |
+| 1b/13 | finished | #75, #86, #116, #117, #194, #202 | |
+| 1b/14 | begun | #58, #86, #116, #117 | Files work with real data for pictures, text, films and sound on their own page. Viewing PDFs isn't built yet (no PDF.js, assets or font check), and films and sound don't play inline in checks or comments. |
+| 1b/15 | finished | #69, #111, #116, #117, #154, #197, #202 | |
+| 1b/16 | begun | #50, #74, #86, #107, #197, #198, #204 | Crew, AI accounts with allowances and hooks work with real data. The agent work strip opens only from the crew list and not from the sidebar or every portrait, and Step 5 (hooks for one real program on this Mac) is the owner's. |
+| 1b/17 | begun | #89, #107, #111, #192, #204 | First start, Preferences and Backups work with real data. First start doesn't detect iCloud Drive, same-disk folders or where `non` is linked; linking `non` in Preferences and asking before closing a backup window wait on pull request 209, which is open. |
+| 1b/18 | finished | #66, #86, #116, #131, #163 | |
+| 1b/18b | begun | #68, #86, #117, #191, #204 | Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
+| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, `AGENTS.md` doesn't say how agents find work with `non`, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
 
 ## Practice, the phone, GitHub, and make it yours
 
@@ -62,47 +63,74 @@ The names of the plans, such as `1b`, stand at the head of the script.
 |---|---|---|---|
 | 1c/1 | begun | #40 | The plan was read against the code. The trial with a real key isn't done. |
 | 1c/2 | finished | #73 | |
-| 2/1 | begun | #39, #88, #98 | What the threat model asks to be drawn, and one more look at the plan when the window is finished. |
+| 1c/3 | finished | #193 | |
+| 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |
 | 2/6 | finished | #138 | |
 | 2/10 | begun | #110 | The screens are built with made-up data. They aren't connected, and nobody has tried them on a real iPhone. |
 | 2/10b | begun | #108 | The page is built with a made-up company. The part in the server, and the app's own box for a key, are missing. |
-| 3/1 | begun | #39, #98 | The drawings are there. The tries with GitHub and git aren't written down. |
-| 4/1 | begun | #39, #98, #125 | Not sure: the views are drawn. Nobody has compared all that the task names with what is drawn. |
+| 3/1 | begun | #39, #98, #171 | The drawings are there and updated. Reading the plan against the code, saving real GraphQL answers and the tries with GitHub and git aren't written down. |
+| 4/1 | begun | #39, #98, #125, #171 | The views and their missing states are drawn. Reading the plan again once 1b is finished, checking every item named in Steps 2 and 3, and the owner's yes to the new drawings are missing. |
 | 4/7a | finished | #97 | |
 | 4/7b | finished | #97 | |
 | 4/8a | finished | #95 | |
-| 4/10 | begun | | Pull request 150, which is open, has the page with made-up data. Real data and own fields are missing. |
+| 4/8b | begun | #172 | Wearing a look and loading own fonts are built in the gallery under appearance. `web/src/theme/own-fonts.ts`, connecting to real looks and fonts from Task 6, and wearing them in the live app are missing. |
+| 4/8c | begun | #172 | The Appearance screens (colors, fonts, icons and saved looks) are built in the gallery with made-up data. Replacing the live Preferences page, real saved looks and app menu support are missing. |
+| 4/9 | begun | #172 | Snooze, reactions, favorites in folders and own fields are built in the gallery with made-up data. Saved views, core and server support, and their place in the live app are missing. |
+| 4/10 | begun | #150, #181 | The table is built and shows made-up data in the gallery. Real data, own fields and its place in the app are missing. |
 | 4/11 | begun | #148 | The calendar is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
 | 4/12 | begun | #148 | The timeline is built, and shows made-up data in the gallery. Its place in the app and real data are missing. |
 | 4/13 | begun | #140 | The map is in the gallery with made-up data. Its place in the app and real data are missing. |
+| 4/16 | begun | #172 | The Quick-Add and key-picker pages are built in the gallery with made-up data. The Mac global hotkey, floating window in `crates/app` and real data are missing. |
 
 ## Rooms, the orchestrator, pages and the canvas
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
-| 5/1 | begun | #39, #125 | The drawings are there and approved. The trial with real programs isn't done. |
-| 6/1 | begun | #39, #125 | The drawings are there and approved. The trial with real accounts isn't done. |
+| 5/1 | begun | #39, #125, #171 | The drawings are there, including the missing room states. The trial with real programs and the owner's yes to the new drawings aren't done. |
+| 5/11 | begun | #172 | The Rooms screens are built in the gallery with made-up data (brought in from pull request 164). Core and server support, the sidebar and real data are missing. |
+| 5/11b | begun | #172 | Settling and folding threads works in Rooms in the gallery with made-up data. Core storage, `non`, issue comments and real data are missing. |
+| 5/13 | begun | #172 | The crew states, pausing, take-back and stop-all screens are built in the gallery with made-up data. Core and server support and connecting them to the live Crew page are missing. |
+| 6/1 | begun | #39, #125, #171 | The drawings are there, including the missing orchestrator states. The trial with real accounts and the owner's yes to the new drawings aren't done. |
+| 6/4 | begun | #173 | Offered buttons and orchestrator questions (`web/src/screens/plan/offer.tsx`) are built in the gallery with made-up data. `crates/core/src/offers.rs`, server ops and wiring to the live app are missing. |
+| 6/5 | begun | #173 | The Plan page and orchestrator chat panel are built in the gallery with made-up data. Core and server support and their place in the live app are missing. |
+| 6/6 | begun | #173 | Turning notes into issues is built in the gallery with made-up data. Server offers and connecting it to the live app are missing. |
+| 6/12 | begun | #173 | The plan review and yes screen (`web/src/screens/plan/yes.tsx`) is built in the gallery with made-up data. Moving it into `web/pane/`, `Inside`, `crates/app/src/pane.rs` and real server data are missing. |
+| 6/22 | begun | #173 | The Plan page with goals, plans, running pieces and logs is built in the gallery with made-up data. Core, app pane and server support and real data are missing. |
 | 7/1 | begun | #144 | What needs a person: reading the 40 joined pages, and ten minutes with VoiceOver, dictation and a Japanese keyboard. |
-| 7/2 | begun | #125 | Pages and folders are drawn and approved. Not sure that every picture that the task names is there. |
-| 7/3 | finished | #100, #127, #141 | |
-| 7/9 | begun | | Pull request 152, which is open, has the pages with made-up data. |
-| 7/16 | begun | | Pull request 152, which is open, has the pages with made-up data. |
+| 7/2 | begun | #125, #171 | Pages, folders and their missing states are drawn. Reading the plan against the code, the 7c repository-file drawings and the owner's yes to the new drawings are missing. |
+| 7/3 | finished | #100, #127, #141, #158, #196 | |
+| 7/8 | begun | #152 | Side-by-side conflicts, the change strip and left-out paragraphs (`web/src/screens/docs/both.tsx`, `change-strip.tsx`, `left-out.tsx`) are built in the gallery with made-up data. `web/src/store/pages.ts`, the live editor of Task 7, `Op::WritePage` and real data are missing. |
+| 7/9 | begun | #152 | Docs, the page tree, the side panel and versions are built in the gallery with made-up data. Core and server support, the editor of Task 7 and real data are missing. |
+| 7/16 | begun | #152 | Looking through folders and reading or editing notes and files as text are built in the gallery with made-up data. Server and core support and real data are missing. |
+| 7/17 | begun | #152 | The table grid for files is built in the gallery with made-up data. `crates/core/src/table.rs` and reading or saving real files are missing. |
 | 8/1 | begun | #39 | The drawings are there and approved. The trial isn't done. |
 
 ## Planning, and the rest of stage 9
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
-| 9a/1 | begun | #125 | 22 light pages are drawn and approved. The small and the dark ones, and the few that the task still names, are missing. |
-| 9a/7 | begun | | Pull request 155, which is open, has the pages with made-up data. |
-| 9a/11 | begun | | Pull request 151, which is open, has the pages with made-up data. |
-| 9a/14 | begun | | Not sure how much of it pull request 151, which is open, has: recurring issues and estimates, with made-up data. |
-| 9a/17 | begun | | Pull request 151, which is open, has cycles and the roadmap with made-up data. |
+| 9a/1 | begun | #125, #171 | The light, dark, small and missing state drawings are there, with Automations. Reading the plan against the code and Linear's changelog, a few small states such as calendar export, and the owner's yes to the new drawings are missing. |
+| 9a/7 | begun | #151, #155, #172 | Triage, templates, rules and estimates are built in the gallery with made-up data. Core and server support, the unified Automations page and real data are missing. |
+| 9a/11 | begun | #151 | The project overview, milestones, graph and updates are built in the gallery with made-up data. Core and server support and real data are missing. |
+| 9a/14 | begun | #151 | Recurring issues and estimate voting are built in the gallery with made-up data. Core and server support and real data are missing. |
+| 9a/17 | begun | #151 | Cycles and the roadmap are built in the gallery with made-up data. Core and server support, calendar (`.ics`) export and real data are missing. |
 | 9e/14 | left out | | It is part of "Tools and skills" now. |
+| 9f/1 | begun | #171 | Who can get in, the security log, sharing and people screens are drawn. Reading the plan against the code and the owner's yes to the drawings are missing. |
+| 9h/1 | begun | #72, #171 | Drawings exist for time in status and chats on the phone. Reading the plan against the code and most of the drawings in Groups 1 to 6 are missing. |
+| 9h/3 | begun | #168 | Parsing a pasted list, `Op::CreateMany`, `WindowOp::ReadList`, `non create --from -` and the MCP tool are built. The New issue page flow and turning a description into sub-issues are missing. |
+| 9h/4 | begun | #163 | Four link kinds in the core and `PullKind` in wire are built. `non pr --part` and choosing a link kind by hand wait on stage 3. |
+| 9h/7 | begun | #208 | Space looks at an issue in the list, on the board and in My issues, and cards move with Option and an arrow. The look at a project and at a search hit is missing. |
+| 9h/8 | begun | #201 | `issues.status_since`, `WindowOp::InStatuses`, and the list and board display, filter and sort are built. Showing time in each status on an issue, the table column, the 9b measure and showing how long beside Stuck are missing. |
+| 9h/10 | finished | #205 | |
+| 9h/11 | begun | #162 | `OwnerOp::AddTeamLike` in the core copies statuses, labels and proof rules. The "Like" choice on Add a team, plus templates and automations, are missing. |
+| 9i/2 | begun | #199 | Keeping work-folder states in the core and server, with the trial note, is built. Wiring into hooks, the chat runner, showing changed files in a chat and the Code screen are missing. |
+| 9i/6 | begun | #203 | Scanning text for about 220 key forms, private keys and passwords is built in the core. The `not_a_key` table, stopping pushes in `non pr`, 6d checks and the repository page are missing. |
+| 9i/10 | begun | #183, #190 | The limit in the core, `non next` and the live Waiting on you page are built. Holding new pieces in the orchestrator driver, Protections (6d) and the setup default (13) are missing. |
+| 9i/15 | begun | #182 | Scanning a repository in the server (`fit.rs` and `WindowOp::Fit`) is built. Showing the points on a repository page with one-press issue creation and before a first goal is missing. |
 
-## The workbench, chats, and what came with the AI programs
+## The workbench, chats, what came with the AI programs, and the setup
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
@@ -110,22 +138,31 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 12/1 | begun | #32, #34, #93 | The drawings are there. The results of the trial with real accounts aren't written down. |
 | 12/2 | finished | #78 | |
 | 12/3 | finished | #109 | |
+| 12/5 | begun | #161 | The common engine layer, `mac_engines`, `own_tokens` and talking with Splash are built and tested with stand-ins. Starting each of the owner's real setups on a quiet Mac and comparing isn't done. |
 | 12/5a | begun | #76 | It is built and in use. Not sure: the one test with the real Keychain, which only the owner runs, isn't written down. |
 | 12/6 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
-| 12/7 | begun | | Pull request 149, which is open, has it with made-up chats. |
+| 12/7 | begun | #149 | Many chats side by side with tabs, floating and chat window minimum size are built. The pages show made-up chats in the gallery and aren't connected to the server. |
 | 12/8 | begun | #143 | The pages are built with made-up chats. They aren't connected to the server. |
-| tools/1 | begun | #72, #98 | The drawings are there. The look at the owner's own accounts, and the drawings of Step 2b, are missing. |
-| keys/1 | begun | #88 | The keys are drawn. The pages for runs in the cloud, such as `CloudFirst`, are missing. |
-| openrouter/1 | begun | #72 | Drawn and approved, but for `HostsMore`. Not sure whether that page has another name. |
+| 13/1 | begun | #187, #189 | Only the small lists `web/src/words/about.ts` and `elsewhere.ts` exist for the guide. The shared `SETTINGS` and `GONE` table, `MoreOptions`, the little "i" and folding Preferences are missing. |
+| 13/8b | begun | #171 | The setup screens are drawn in `setup_walk.py` and `setup_rest.py`. Reading the plan against the code and the owner's yes to the drawings are missing. |
+| tools/1 | begun | #72, #98, #171 | The drawings are there and updated. Reading the plan against the code, the owner's look at their own accounts, Step 2b's three drawings and the owner's yes are missing. |
+| keys/1 | begun | #88, #171 | The keys are drawn, and Anthropic profiles were added. The cloud-run pages (`CloudFirst` and the rest), `KeyAddressUnknown` and the owner's yes are missing. |
+| openrouter/1 | begun | #72, #88, #171 | Drawn for the main screens, including `AddOpenRouterWaits` and `OpenRouterKey`. `HostsMore`, the 2026-12-29 updates to the pictures and the owner's yes are missing. |
 | programs/1 | finished | #91 | |
 
-## Where it runs, and finding things
+## Where it runs, finding things, and the guide
 
 | Task | State | Pull requests | What is missing |
 |---|---|---|---|
 | runs/1 | finished | #79 | |
-| runs/1b | begun | #105 | The carrier in Rust has them. The online copy at Cloudflare doesn't. |
+| runs/1b | begun | #105, #206 | The carrier in Rust has them. The online copy at Cloudflare doesn't have logs, open lines or rooms yet. |
 | runs/2 | begun | #106 | The list of addresses and the check are there. "What hangs on the makers" on the page "New versions" in Preferences is missing. |
 | finding/1 | finished | #71 | |
 | finding/2 | finished | #88 | |
 | finding/3 | finished | #127 | |
+| guide/1 | finished | #171, #195 | |
+| guide/2 | begun | #187 | Reading article heads, checking shape, the Vite plugin and the Article component are built. Resolving `setting:` forms waits on stage 13's `SETTINGS` table, and `head.ts` still accepts `tried: not yet`. |
+| guide/3 | finished | #189 | |
+| guide/4 | begun | #189 | The panel, search and shell wiring work in the app. `use-guide.test.ts` and the before-and-after draw timing written into `docs/notes/guide-results.md` are missing. |
+| guide/5 | finished | #200 | |
+| guide/6 | begun | #202, #204 | All 86 articles are written so every built screen has one. None has been tried step by step by hand yet (all say `tried: not yet`), and `scripts/guide-old.sh`, `docs/notes/guide-old.md`, `web/tests/guide-buttons.spec.ts` and checking `non:` in `crates/non/src/mentions_tests.rs` are missing. |
