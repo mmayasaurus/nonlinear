@@ -308,7 +308,7 @@ fn many_rows_take_no_more_questions_than_few() {
 /// the others that a claim would warn of.
 fn expected(view: &IssueView, with: Vec<String>, flagged: bool) -> Vec<Flag> {
     if view.finished_at.is_some() {
-        return Vec::new();
+        return flagged.then_some(Flag::Flagged).into_iter().collect();
     }
     let nobody = view.claim.is_none();
     let quiet = view.claim.as_ref().is_some_and(|c| c.running_quiet);
@@ -594,9 +594,9 @@ fn an_issue_with_three_problems_has_three_flags() {
         flags(&b, &id),
         [Flag::WaitingOnYou, Flag::Blocked { by }, Flag::Flagged]
     );
-    // One that is finished needs no look any more, whatever is left of that.
+    // One that is finished needs no look any more. The owner's own flag is still theirs.
     set_status(&b, &id, "canceled");
-    assert_eq!(flags(&b, &id), []);
+    assert_eq!(flags(&b, &id), [Flag::Flagged]);
 }
 
 // ---- Which rows ----

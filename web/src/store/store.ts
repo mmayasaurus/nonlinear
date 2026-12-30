@@ -207,7 +207,7 @@ type IssueField = Exclude<Field,
 >
 
 /** A question goes by the issue's page. A row may be gone two weeks after it was finished.
-    Only the row has the order and the flag, and finished rows show no flags. */
+    Only the row has the order and the flag. */
 const issueValues = {
   title: (view) => view.title,
   description: (view) => view.description,
@@ -229,7 +229,7 @@ const issueValues = {
   labels: (view) => view.labels,
   done_means: (view) => linesShown(view.done_means),
   order: (_, row) => row?.order,
-  flagged: (_, row) => row?.finished_at === null ? row.flags.includes('flagged') : undefined,
+  flagged: (_, row) => row?.flags.includes('flagged'),
   not_stuck: (view) => view.stuck,
 } satisfies Record<IssueField, (view: IssueView, row: IssueRow | undefined, basics: Basics | undefined) => JsonValue | undefined>
 

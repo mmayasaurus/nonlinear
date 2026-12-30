@@ -1,0 +1,29 @@
+---
+title: Start here
+chapter: Getting started
+words: [intro, overview, beginner, getting started, basics, first]
+files: [web/src/screens/welcome/welcome.tsx, web/src/screens/welcome/live.tsx, web/src/screens/all.ts, web/src/screens/shell/sidebar.tsx]
+gallery: [prefs?show=StartYou, prefs?show=StartTeam]
+checked: 2026-12-30 c4bf7a38b9
+tried: not yet
+---
+Nonlinear is a workspace on your Mac that keeps track of work for you and your AI agents, so no two agents do the same job at once. Everything stays on your Mac and costs nothing.
+
+## How work fits together
+
+- A **team** holds projects and issues that belong together and gives every issue a short code like `APP-1`.
+- An **issue** is a note about one piece of work, with a status (such as **To do** or **In progress**) and a **Done means** checklist of what has to work when it finishes.
+- An **agent** is an AI program (such as Claude or Codex) that takes a `word:claim` on one issue at a time, works on it, and records what it tried and proved.
+
+## Five things to do first
+
+1. **Finish `screen:/welcome`:** enter what agents should call you, create your first team, optionally pick a second backup folder (best on another disk), and add your first agent.
+2. **Write down one piece of work:** press `key:new` to open `screen:/new`, add a clear title and a few **Done means** lines, and press `button:Create issue`. See [Write an issue so an agent can take it](guide:write-an-issue).
+3. **Look over your board:** open `screen:/team/:team/issues` (`key:all`) and switch between `button:Board` (columns of cards) and `button:List` (compact rows) to see everything in your team.
+4. **Answer what waits for you:** whenever a number appears beside `screen:/waiting` (`key:waiting`), open it to answer an agent’s question or accept finished work.
+5. **Catch up in `screen:/inbox`:** press `key:inbox` to see what agents finished, got stuck on, or sent back while you were away.
+
+## Finding your way around
+
+- Press `key:command` anywhere to open the [command menu](guide:command-menu) and jump to any screen or issue.
+- Press `key:shortcuts` when not typing to see all keyboard shortcuts, or press `key:guide` or the **?** at the right end of any screen’s head to open this guide.

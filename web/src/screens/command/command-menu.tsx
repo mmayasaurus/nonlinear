@@ -18,6 +18,7 @@ import { Title } from '../../parts/title.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { findArticles, wordsOf } from '../guide/search.ts'
+import { finishes } from '../issues/flags.ts'
 import { arrange, canDo, fromTheGuide, marksFirst, mayChoose, stillTrue, type Command, type CommandGroup } from './commands.tsx'
 import { lineAt, useSteadyPress } from './steady-press.ts'
 import './command-menu.css'
@@ -364,11 +365,11 @@ function LineLead({ listRef, children }: { listRef: RefObject<ListState | null>;
 }
 
 /** That somebody outside wrote it, the first flag, and who has it. */
-function About({ issue: { flags: [flag], claim, outside }, crew }: { issue: IssueRow; crew: readonly CrewView[] }) {
+function About({ issue: { flags: [flag], status_kind, claim, outside }, crew }: { issue: IssueRow; crew: readonly CrewView[] }) {
   return (
     <>
       {outside && <FromOutside />}
-      {flag !== undefined && <Flag kind={flagKind(flag)} />}
+      {flag !== undefined && !finishes(status_kind) && <Flag kind={flagKind(flag)} />}
       {claim && <Portrait name={claim.crew} face={crew.find(({ name }) => name === claim.crew)?.portrait} size={20} />}
     </>
   )

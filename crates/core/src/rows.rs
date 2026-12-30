@@ -297,13 +297,14 @@ fn made(r: &Row) -> Result<Made, CoreError> {
 }
 
 /// Why an issue needs a look, in the order of the enum. `by` blocks it, and `with`
-/// touches the same files.
+/// touches the same files. A finished one needs no look, and has only the owner's own flag:
+/// "My issues" keeps it for two weeks because of that.
 fn flags(one: &Made, by: Vec<String>, with: Vec<String>) -> Vec<Flag> {
     let IssueRow {
         status_kind, claim, ..
     } = &one.row;
     if finishes(status_kind) {
-        return Vec::new();
+        return one.flagged.then_some(Flag::Flagged).into_iter().collect();
     }
     let quiet = claim.as_ref().is_some_and(|claim| claim.running_quiet);
     let flags = [

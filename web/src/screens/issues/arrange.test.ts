@@ -130,7 +130,7 @@ test('overdue is a flag that the window works out, and a finished issue has none
   const late = row(1, { due_on: '2026-12-24', flags: ['stuck', 'flagged'] })
   expect(flagsOf(late, today)).toEqual(['stuck', 'overdue', 'flagged'])
   expect(flagsOf(late, '2026-12-24')).toEqual(['stuck', 'flagged'])
-  const done = row(2, { due_on: '2026-12-24', status: 7, finished_at: daysAgo(1) })
+  const done = row(2, { due_on: '2026-12-24', status: 7, finished_at: daysAgo(1), flags: ['flagged'] })
   expect(flagsOf(done, today)).toEqual([])
   const rows = [late, row(3, { due_on: '2026-12-01' }), row(4), done]
   expect(left(rows, { by: 'flag', is: true, any: ['overdue'] })).toEqual([1, 3])

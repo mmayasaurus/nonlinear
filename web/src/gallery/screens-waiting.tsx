@@ -541,6 +541,7 @@ function InboxNow({ from }: { from: NewsLine[] }) {
       since={now - 192 * MIN}
       began={now}
       crew={crew}
+      teams={known.teams}
       row={(id) => {
         const one = rowOf(id)
         if (!one || id !== 'TST-21') return one
@@ -556,8 +557,8 @@ function InboxNow({ from }: { from: NewsLine[] }) {
       onReadAll={() => {
         setLines((all) => all.map((one) => ({ ...one, read_at: one.read_at ?? Date.now() })))
       }}
-      onGive={(issue) => {
-        toast({ text: `This would ask who gets ${issue}` })
+      onGive={(issue, to) => {
+        toast({ text: `This would give ${issue} to ${to}` })
       }}
       waitingHref="#waiting"
       roomHref={(one) => `#room-${one.room_name}`}
@@ -597,6 +598,9 @@ function MineNow() {
         // As the server does it: without the flag, TST-21 isn't one of the owner's any more.
         const without = edits.flatMap(({ what, changes }) => ('issue' in what && changes.some(({ field, to }) => field === 'flagged' && to === false) ? [what.issue] : []))
         setAll((before) => before.map((row) => (without.includes(row.id) ? { ...row, flags: row.flags.filter((flag) => flag !== 'flagged') } : row)))
+      }}
+      onTrash={(ids) => {
+        setAll((before) => before.filter(({ id }) => !ids.includes(id)))
       }}
       off={awayAtFirst}
     />

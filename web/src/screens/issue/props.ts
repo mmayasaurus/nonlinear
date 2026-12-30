@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { Does } from '../../keys.ts'
 import type { Drafting, Sending } from '../../parts/drafts.ts'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -190,6 +191,16 @@ export type TieKind = 'blocks' | 'blocked_by' | 'parent' | 'duplicate_of' | 'rel
 
 export type FoundIssue = Pick<IssueRow, 'id' | 'title' | 'status_kind' | 'outside'>
 
+/** Which detail picker a keyboard shortcut opens on an issue’s page (`S`, `P`, `L`, `A`). */
+export type OpenFact = 'status' | 'priority' | 'labels' | 'owners'
+
+export const factKeys = [
+  ['status', 'status'],
+  ['priority', 'priority'],
+  ['label', 'labels'],
+  ['owner', 'owners'],
+] as const satisfies readonly (readonly [Does, OpenFact])[]
+
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   issue: IssueView
@@ -215,6 +226,9 @@ export interface IssuePageProps {
   off?: string | undefined
   /** Issues to tie it to. `null` while they are looked for. */
   found: readonly FoundIssue[] | null
+  /** Which detail picker a shortcut opened. Without it each picker manages itself. */
+  openFact?: OpenFact | null | undefined
+  onOpenFact?: ((fact: OpenFact | null) => void) | undefined
   /** Snoozing, reactions and fields of the owner's own. What isn't given isn't there. */
   yours?: IssueYours | undefined
   /** The talks of two agents that are about this issue. Only the owner reads them here. */

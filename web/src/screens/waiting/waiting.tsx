@@ -448,10 +448,22 @@ function iconOf(name: string) {
 
 /** A file that shows that something works, with a small picture of it if it is one. */
 function Proof({ file, href, picture }: { file: AttachmentView; href: string | undefined; picture: string | undefined }) {
+  const [failed, setFailed] = useState<string>()
+  const src = picture !== undefined && failed !== picture ? picture : undefined
   return (
     <div className="proof">
       <div className="proof-picture">
-        {picture === undefined ? <Icon name={iconOf(file.name)} size={34} color="mut" /> : <img src={picture} alt="" />}
+        {src === undefined ? (
+          <Icon name={iconOf(file.name)} size={34} color="mut" />
+        ) : (
+          <img
+            src={src}
+            alt=""
+            onError={() => {
+              setFailed(picture)
+            }}
+          />
+        )}
       </div>
       <div className="proof-name">
         <Icon name={iconOf(file.name)} size={18} color="acc" />

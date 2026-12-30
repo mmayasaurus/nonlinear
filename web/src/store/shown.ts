@@ -56,7 +56,7 @@ function inStatus(row: IssueRow, id: JsonValue, order: number, basics: Named, no
     status_since: status.id === row.status ? row.status_since : now,
     status_kind: status.kind,
     order,
-    flags: finished ? [] : row.flags,
+    flags: finished ? row.flags.filter((flag) => flag === 'flagged') : row.flags,
     finished_at: finished ? (row.finished_at ?? now) : null,
   }
 }

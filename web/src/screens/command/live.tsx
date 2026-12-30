@@ -102,7 +102,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, openGuide }: Al
     if (what === 'none') {
       if (about && 'selected' in about) about.selected.onNone()
     } else if (what === 'copy') copy(ids)
-    else if (what === 'flag') edit(toFlagged(rows, true))
+    else if (what === 'flag-on' || what === 'flag-off') edit(toFlagged(rows, what === 'flag-on'))
     else doNext({ what, rows })
   }
   const its = rows.length === 0 ? [] : [

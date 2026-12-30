@@ -208,14 +208,14 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
   const ended = moved && before.claim !== null && row.claim === null && endsClaim(before.status_kind, row.status_kind)
   if (!ended && (before.claim?.crew !== row.claim?.crew || before.claim?.kind !== row.claim?.kind)) return false
   // Compare even the lists of blockers and shared files. Leave out only what the edit
-  // itself can explain. Finishing hides every flag, but clears Stuck and ends the claim.
+  // itself can explain. Finishing hides every flag but the owner's own, clears Stuck and ends the claim.
   if (!isSame('flags')) {
     const left = (one: IssueRow) => one.flags.filter((flag) => {
       const kind = flagKind(flag)
       if (kind === 'flagged' && sent.has('flagged')) return false
       if (!moved) return true
-      if (one === before && finishes(row.status_kind)) return false
-      if (one === row && finishes(before.status_kind) && (kind === 'blocked' || kind === 'waiting_on_you' || kind === 'flagged')) return false
+      if (one === before && finishes(row.status_kind) && kind !== 'flagged') return false
+      if (one === row && finishes(before.status_kind) && (kind === 'blocked' || kind === 'waiting_on_you')) return false
       if (ended && one === before && (kind === 'running_quiet' || kind === 'same_files')) return false
       if (before.status_kind === row.status_kind || one.claim) return true
       if (kind === 'needs_owner') return one.status_kind !== 'review'

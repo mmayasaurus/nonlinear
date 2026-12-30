@@ -54,6 +54,10 @@ export interface NewIssueProps {
   onPutBack: (id: string) => void
   /** The word about these is gone, and nothing brings them back any more. */
   onForget: (ids: string[]) => void
+  /** Where the page of all drafts lives, if it is built. */
+  allDraftsHref?: string | undefined
+  /** Drafts on that page that aren't in `drafts`. */
+  otherDrafts?: number | undefined
   /** Issues that may be the same one. The first three are shown. */
   alike: readonly IssueRow[]
   /** Without it nothing leads to an issue. */
@@ -167,7 +171,7 @@ export function NewIssue(props: NewIssueProps) {
 }
 
 function Writing({
-  draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, alike, onOpenIssue, filed,
+  draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, creating, refused, unsure, onAttach, coming, more, off, closedHere,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
@@ -259,6 +263,8 @@ function Writing({
               onForget={onForget}
               returnTo={toTitle}
               alone={kept.state === 'saved' && !isEmpty(draft) ? 'Draft saved' : ''}
+              allHref={allDraftsHref}
+              otherCount={otherDrafts}
             />
           )}
         </span>
