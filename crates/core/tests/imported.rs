@@ -2879,14 +2879,15 @@ fn choosing_one_label_changes_its_sibling_too() {
         .find(|l| l.name == "Big")
         .unwrap()
         .id;
-    common::edits::change_it(
-        &b,
-        What::Label(big),
-        Field::PickOne,
-        json!({"pick_one":false,"issues":1,"projects":1}),
-        json!(true),
-    )
-    .unwrap();
+    // The question carries a mark of what it was asked about. That goes back with the yes.
+    let choose =
+        |from| common::edits::change_it(&b, What::Label(big), Field::PickOne, from, json!(true));
+    let asked = choose(json!({"pick_one":false,"issues":1,"projects":1}));
+    let Err(CoreError::Changed { now, .. }) = asked else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((&now["issues"], &now["projects"]), (&json!(1), &json!(1)));
+    choose(now).unwrap();
     quiet_copy(&b, &d);
     assert_eq!(s.basics(CopyKind::Test).unwrap().projects[0].labels, [big]);
     assert_eq!(s.view_issue(ID).unwrap().labels.len(), 1);
