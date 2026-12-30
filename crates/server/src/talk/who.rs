@@ -22,14 +22,15 @@ use crate::programs::ask;
 /// A busy Mac can take seconds for it.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// A child can keep the note open after its group's leader has gone.
-pub(super) fn group_has_note(group: Pid, path: &Path) -> bool {
+/// A child can keep the note open after its group's leader has gone. Nothing if the Mac gave no
+/// answer in time: that is no word about it, and never a no.
+pub(super) fn group_has_note(group: Pid, path: &Path) -> Option<bool> {
     // We opened the note to read it. Our own group can never be evidence.
     if !getpgid(None).is_ok_and(|ours| ours != group) {
-        return false;
+        return Some(false);
     }
     if cfg!(target_os = "linux") {
-        return group_has_note_in(Path::new("/proc"), group, path);
+        return Some(group_has_note_in(Path::new("/proc"), group, path));
     }
     // lsof -a asks for both the group and the file. Only the numbers come back.
     let mut command = Command::new("/usr/sbin/lsof");
@@ -39,8 +40,8 @@ pub(super) fn group_has_note(group: Pid, path: &Path) -> bool {
         .arg("--")
         .arg(path)
         .env_clear();
-    ask(command, PATIENCE, &AtomicBool::new(false))
-        .is_ok_and(|said| said.code == Some(0) && said.out.starts_with('p'))
+    let said = ask(command, PATIENCE, &AtomicBool::new(false)).ok()?;
+    Some(said.code == Some(0) && said.out.starts_with('p'))
 }
 
 fn group_has_note_in(proc: &Path, group: Pid, path: &Path) -> bool {

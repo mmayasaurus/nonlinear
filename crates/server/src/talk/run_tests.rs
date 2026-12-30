@@ -262,16 +262,20 @@ fn a_child_keeps_the_group_and_the_note_after_the_leader_ends() {
             leader.kill().unwrap();
             leader.wait().unwrap();
         }
-        let result = end_leftover(&path, |_| {
-            let mut found = Vec::new();
-            if leader.try_wait().unwrap().is_none() {
-                found.push(Process {
-                    pid,
-                    began: "then".into(),
-                });
-            }
-            Some(found)
-        });
+        let result = end_leftover(
+            &path,
+            |_| {
+                let mut found = Vec::new();
+                if leader.try_wait().unwrap().is_none() {
+                    found.push(Process {
+                        pid,
+                        began: "then".into(),
+                    });
+                }
+                Some(found)
+            },
+            group_has_note,
+        );
         let survived = child.try_wait().unwrap().is_none();
         for program in [&mut leader, &mut child] {
             let _ = program.kill();
@@ -286,6 +290,48 @@ fn a_child_keeps_the_group_and_the_note_after_the_leader_ends() {
     }
 }
 
+/// How it ends for a program of ours if the Mac answers like this, one answer after the other.
+fn ended_by(answers: &[Option<bool>]) -> (bool, usize) {
+    use std::os::unix::process::CommandExt;
+    let dir = TempDir::new().unwrap();
+    let (note, input) = Note::begin(dir.path(), 1, dir.path()).unwrap();
+    let mut old = Command::new("/bin/sleep")
+        .arg("30")
+        .process_group(0)
+        .stdin(Stdio::from(input))
+        .spawn()
+        .unwrap();
+    let pid = old.id();
+    writeln!(&note.file, "{pid}\nthen").unwrap();
+    let path = note.path.clone();
+    drop(note);
+    let mut asked = 0;
+    let result = end_leftover(
+        &path,
+        |_| {
+            let began = "then".into();
+            Some(vec![Process { pid, began }])
+        },
+        |_, _| {
+            asked += 1;
+            answers[asked - 1]
+        },
+    );
+    let _ = old.kill();
+    old.wait().unwrap();
+    assert_eq!(result.is_err(), path.exists());
+    (result.is_ok(), asked)
+}
+
+#[test]
+fn a_mac_that_gives_no_answer_in_time_is_asked_again_and_a_no_is_a_no() {
+    assert_eq!(ended_by(&[Some(true)]), (true, 1));
+    assert_eq!(ended_by(&[None, None, Some(true)]), (true, 3));
+    assert_eq!(ended_by(&[None, None, None]), (false, 3));
+    assert_eq!(ended_by(&[Some(false)]), (false, 1));
+    assert_eq!(ended_by(&[None, Some(false)]), (false, 2));
+}
+
 #[test]
 fn even_a_matching_leader_needs_the_note_in_its_group() {
     use std::os::unix::process::CommandExt;
@@ -298,12 +344,16 @@ fn even_a_matching_leader_needs_the_note_in_its_group() {
         .unwrap();
     let pid = leader.id();
     writeln!(&note.file, "{pid}\nthen").unwrap();
-    let result = end_leftover(&note.path, |_| {
-        Some(vec![Process {
-            pid,
-            began: "then".into(),
-        }])
-    });
+    let result = end_leftover(
+        &note.path,
+        |_| {
+            Some(vec![Process {
+                pid,
+                began: "then".into(),
+            }])
+        },
+        group_has_note,
+    );
     let survived = leader.try_wait().unwrap().is_none();
     let _ = leader.kill();
     leader.wait().unwrap();
@@ -318,7 +368,7 @@ fn a_held_note_does_not_make_a_reused_number_ours() {
     writeln!(&note.file, "{}\na different beginning", other.id()).unwrap();
     let path = note.path.clone();
     drop(note);
-    let result = end_leftover(&path, Process::find_all);
+    let result = end_leftover(&path, Process::find_all, group_has_note);
     let ended = other.try_wait().unwrap().is_some();
     if !ended {
         other.kill().unwrap();
@@ -379,7 +429,7 @@ fn the_program_gets_the_lock_and_its_arguments_unchanged() {
     assert_eq!(lines.last(), ["$1 & 'two'", "error"]);
     assert!(is_held(&open(&path, false).unwrap()).unwrap());
     drop(child);
-    end_leftover(&path, Process::find_all).unwrap();
+    end_leftover(&path, Process::find_all, group_has_note).unwrap();
 }
 
 /// Stop just after spawn, before Note::has. The child must never reach the model.
@@ -408,6 +458,6 @@ fn a_hard_stop_before_the_note_is_whole() {
     assert!(status.success());
     let path = dir.path().join("1");
     assert!(is_free_soon(&open(&path, false).unwrap()).unwrap());
-    end_leftover(&path, Process::find_all).unwrap();
+    end_leftover(&path, Process::find_all, group_has_note).unwrap();
     assert!(!marker.exists());
 }

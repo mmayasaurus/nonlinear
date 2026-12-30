@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
+use std::iter;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -32,6 +33,7 @@ use tokio::sync::watch;
 
 use super::engine::{Door, Engine, Reach, StartLine, Started};
 use super::reach::{self, NoReach, SAYS_WHO};
+use super::who::group_has_note;
 use crate::App;
 use crate::log::Log;
 use crate::programs::{Asked, LAST_WORDS, never_waits};
@@ -45,6 +47,8 @@ const PATIENCE: Duration = Duration::from_secs(1);
 /// whole server has 5.
 const GRACE: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_millis(20);
+/// How often it is asked whose program an old one is, if no answer comes.
+const ASKS: usize = 3;
 /// How many of its last lines are kept until it is ready, and how long each can be.
 const LINES: usize = 20;
 const LINE: usize = 500;
@@ -791,7 +795,7 @@ pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
         if !note.file_name().to_str().is_some_and(is_ours) {
             continue;
         }
-        if end_leftover(&note.path(), Process::find_all).is_err() {
+        if end_leftover(&note.path(), Process::find_all, group_has_note).is_err() {
             log.line(
                 "A program for one of your own models may still run from before. If the Mac is \
                  short of memory, end it in Activity Monitor.",
@@ -800,9 +804,16 @@ pub(crate) fn end_leftovers(dir: &Path, log: &Log) {
     }
 }
 
+/// On a Mac that has far too much to do an answer can come too late. What stays then is a whole
+/// model in its memory, so nobody takes silence for a no: it is asked again.
+fn asked_again<T>(ask: impl FnMut() -> Option<T>) -> Option<T> {
+    iter::repeat_with(ask).take(ASKS).flatten().next()
+}
+
 fn end_leftover(
     path: &Path,
     mut find: impl FnMut(&[u32]) -> Option<Vec<Process>>,
+    mut has_note: impl FnMut(Pid, &Path) -> Option<bool>,
 ) -> io::Result<()> {
     let mut file = open(path, false)?;
     let mut text = String::new();
@@ -822,12 +833,12 @@ fn end_leftover(
             // Check the group still has the note before each signal.
             let mut send = |signal| -> io::Result<()> {
                 let number = pid.as_raw_pid().cast_unsigned();
-                match find(&[number]).as_deref() {
+                match asked_again(|| find(&[number])).as_deref() {
                     Some([leader]) if leader.began == began => {}
                     Some([]) => {}
                     _ => return Err(ErrorKind::InvalidData.into()),
                 }
-                if !super::who::group_has_note(pid, path) {
+                if asked_again(|| has_note(pid, path)) != Some(true) {
                     return Err(ErrorKind::InvalidData.into());
                 }
                 let _ = kill_process_group(pid, signal);

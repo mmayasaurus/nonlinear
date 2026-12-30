@@ -826,6 +826,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     let (s, page, fake) = talking();
     let mut starts = Vec::new();
     let mut asks = Vec::new();
+    let mut sent = 0;
     for op in common::window_ops::window_ops("word") {
         let index = common::window_ops::window_place(&op);
         let op = Op::Window(op);
@@ -835,6 +836,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             if !fake.sent().is_empty() {
                 ended(&s, 1).await;
             }
+            // Until the answer was there, nothing more has gone out.
+            assert_eq!(fake.sent().len(), sent, "before {op:?}");
             s.call(&page, chats(json!({"stop":{"chat":1}}))).await.ok();
         }
         let before = (fake.begun().len(), fake.sent().len(), fake.looks());
@@ -853,6 +856,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     (before.0 + 1, before.1 + usize::from(sends), before.2),
                     "{op:?}"
                 );
+                sent = after.1;
             }
             "asks" => {
                 answer.ok();
@@ -862,6 +866,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             _ => assert_eq!(after, before, "{op:?}"),
         }
     }
+    ended(&s, 1).await;
+    assert_eq!(fake.sent().len(), sent, "after the last one");
     assert_eq!(starts, [58, 59, 60, 61]);
     assert_eq!(asks, [55]);
 }

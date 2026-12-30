@@ -9,7 +9,10 @@ use super::*;
 #[test]
 fn our_own_open_note_never_counts() {
     let note = tempfile::NamedTempFile::new().unwrap();
-    assert!(!group_has_note(getpgid(None).unwrap(), note.path()));
+    assert_eq!(
+        group_has_note(getpgid(None).unwrap(), note.path()),
+        Some(false)
+    );
 }
 
 #[test]

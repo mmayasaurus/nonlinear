@@ -348,8 +348,9 @@ what is different.
 - The key is made at each start. It goes in by the environment and is in no line, log, note or
   database. What such a program prints is kept only until it is ready, without the key and with
   every path cut to its last name: after that its lines could be about what somebody wrote.
-- The environment has only the names in `PASSED_ON` in `run.rs`. Never pass on all of the owner's: a
-  variable there could open what is shut.
+- Of the owner's environment it gets only the names in `PASSED_ON` in `run.rs`, and beside them its
+  key and a `HOME` that we set. Never pass on all of the owner's: a variable there could open what is
+  shut.
 - **A conversation isn't the program.** Stop, ten quiet minutes and another setting end the first and
   never the second.
 - `run.rs` begins and ends such a program, and finds it again after a hard stop by a lock that only

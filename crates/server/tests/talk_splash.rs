@@ -913,8 +913,9 @@ fn an_old_one_is_found_and_ended_only_if_it_is_ours() {
     let note = fs::OpenOptions::new().read(true).append(true).open(&path);
     let note = note.unwrap();
     note.try_lock().unwrap();
+    // If nobody ends it, this test is red in half a minute and doesn't wait for ever.
     let mut ours = Command::new("sleep")
-        .arg("1000")
+        .arg("30")
         .stdin(note.try_clone().unwrap())
         .process_group(0)
         .spawn()
@@ -923,7 +924,7 @@ fn an_old_one_is_found_and_ended_only_if_it_is_ours() {
     writeln!(&note, "{}\n{}", process.pid, process.began).unwrap();
     drop(note);
     // Somebody else's: its number stands in a note that nobody holds.
-    let mut other = Command::new("sleep").arg("1000").spawn().unwrap();
+    let mut other = Command::new("sleep").arg("60").spawn().unwrap();
     fs::write(engines.join("2"), format!("/\n{}\n", other.id())).unwrap();
     fs::write(engines.join("not-a-number"), "").unwrap();
     // Waited for beside it: only whoever began a process can put it away.
