@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -593,6 +593,11 @@ pub fn shown(store: &Store, these: &[TrashId]) -> Vec<ShownInTrash> {
         }
     };
     these.iter().map(one).collect()
+}
+
+/// As long as this is kept, the store takes a backup to be under way, and starts no other.
+pub fn hold_backups(store: &Store) -> MutexGuard<'_, ()> {
+    store.running.hold_the_first()
 }
 
 /// The owner, with a request id of its own.

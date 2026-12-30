@@ -147,8 +147,10 @@ impl Jobs {
         // Anything else leaves what the owner was told. A server that has just
         // started doesn't know how long the Mac has been awake without a backup.
 
-        if is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR) && check().is_ok()
-        {
+        // While one is under way a second would be refused, and its hour would be lost. The
+        // next round asks again.
+        let is_due_now = is_due(self.newest, now, HOUR) && is_due(self.last_backup, now, HOUR);
+        if is_due_now && !store.is_backing_up() && check().is_ok() {
             self.last_backup = Some(now);
             self.backup = Some(back_up(store, log, &self.app.live));
         }

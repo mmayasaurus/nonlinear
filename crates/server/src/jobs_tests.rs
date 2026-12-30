@@ -468,3 +468,28 @@ fn a_pause_during_a_round_prevents_a_backup_in_that_round() {
     jobs.round();
     jobs.last_backup().unwrap().recv().unwrap().unwrap();
 }
+
+/// A backup is in the list before the last of it is written down. A round that
+/// comes just then would be refused, and the next one is an hour away.
+#[test]
+fn a_round_that_meets_a_backup_under_way_doesnt_lose_its_turn() {
+    let (_dir, app, lines) = with_log();
+    let app = Arc::new(app);
+    let mut jobs = super::Jobs::new(app.clone());
+    let under_way = nonlinear_core::testing::hold_backups(&app.store);
+    jobs.round();
+    if let Some(backup) = jobs.last_backup() {
+        let _ = backup.recv();
+    }
+    drop(under_way);
+    jobs.round();
+    let backup = jobs
+        .last_backup()
+        .expect("the next round makes the backup");
+    backup.recv().unwrap().unwrap();
+    let lines = lines.lock().unwrap();
+    assert!(
+        !lines.iter().any(|line| line.contains("backup failed")),
+        "{lines:?}"
+    );
+}

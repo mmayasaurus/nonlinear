@@ -136,6 +136,11 @@ impl Running {
         matches!(self.first.try_lock(), Err(TryLockError::WouldBlock))
     }
 
+    #[cfg(feature = "testing")]
+    pub(crate) fn hold_the_first(&self) -> MutexGuard<'_, ()> {
+        lock(&self.first)
+    }
+
     /// The place of the one second copy that may run in this folder at a time.
     /// Nothing if another one has it.
     fn begin(&self, folder: &Path, now: Ms) -> Option<Place<'_>> {
