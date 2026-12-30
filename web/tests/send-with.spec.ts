@@ -20,24 +20,26 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await agent.call({ ask: { issue: first, question: 'Which shade?', choices: [], pick: null, reason: null, meanwhile: null } })
   await agent.call({ stuck: { id: first, why: 'The vat is cold.' } })
 
-  // Issue 2: finished so it waits for a verdict (owner_accepts is true by default without another checker).
+  // Issue 2: finished, and only the owner accepts it, so it waits for a verdict.
   const second = await file(nonlinear.call, 'Card the fleece', { status: todo })
+  await nonlinear.call({ edit: [{ what: { issue: second }, changes: [{ field: 'proof_level', from: null, to: 'owner' }] }] })
   await agent.call({ claim: { id: second, anyway: false, with: [] } })
   await agent.call({ done: { id: second, text: 'All carded.' } })
 
   // Default is "usual" (⌘Enter in comments, Enter in chats): Preferences, General shows all three choices.
-  const page = await openWindow({ path: '/preferences' })
+  // It is loaded anew below.
+  const page = await openWindow({ path: '/preferences', mayComplain: true })
   await expect(heading(page, 'General')).toBeVisible()
   await expect(sendWithGroup(page).getByRole('radio', { name: '⌘Enter in comments, Enter in chats' })).toBeChecked()
   await expect(page.getByText('New issue and texts that you change in place always use ⌘Enter.')).toBeVisible()
 
   // Switch to "Enter everywhere" and confirm reload and a second window both see it.
-  await sendWithGroup(page).getByRole('radio', { name: 'Enter everywhere', exact: true }).click()
+  await sendWithGroup(page).getByText('Enter everywhere', { exact: true }).click()
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('enter')
   await page.reload()
   await expect(sendWithGroup(page).getByRole('radio', { name: 'Enter everywhere', exact: true })).toBeChecked()
 
-  const other = await openWindow({ path: `/issue/${first}` })
+  const other = await openWindow({ path: `/issue/${first}`, mayComplain: true })
   await expect(commentField(other)).toBeVisible()
   await expect(other.locator('.issue-say .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
   await expect(other.locator('.question-own .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
@@ -47,12 +49,12 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.keyboard.press('Enter')
   await expect(commentField(other)).toHaveValue('')
 
-  // ⇧Enter and ⌥Enter insert newlines; IME (isComposing and WebKit keyCode 229) sends nothing.
+  // ⇧Enter begins a new line. ⌥Enter does too on a Mac, but Playwright's WebKit doesn't type it. IME (isComposing and WebKit keyCode 229) sends nothing.
   await commentField(other).click()
   await commentField(other).pressSequentially('- one')
   await other.keyboard.press('Shift+Enter')
   await commentField(other).pressSequentially('- two')
-  await other.keyboard.press('Alt+Enter')
+  await other.keyboard.press('Shift+Enter')
   await commentField(other).pressSequentially('- three')
   await expect(commentField(other)).toHaveValue('- one\n- two\n- three')
 
@@ -109,8 +111,10 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await missing.press('Enter')
   await expect.poll(async () => (await there(nonlinear, second)).status_kind).toBe('todo')
 
-  // Inbox reply sends on Enter and shows the same hint.
+  // Inbox reply sends on Enter and shows the same hint. The field is there while an agent has the issue.
+  await agent.call({ claim: { id: first, anyway: true, with: [] } })
   await other.goto(nonlinear.withKey('/inbox'))
+  await other.getByRole('listbox', { name: 'What happened' }).getByRole('option', { name: 'agent-a got stuck' }).click()
   const reply = field(other, 'Write to agent-a')
   await expect(other.locator('.news-write .field-hint')).toHaveText('Enter sends. ⇧Enter begins a new line.')
   await reply.fill('Heat the vat first')
@@ -118,6 +122,9 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await expect.poll(async () => (await nonlinear.call({ comments: { id: first } })).map(({ body }) => body)).toContain('Heat the vat first')
 
   // New issue keeps Enter to move from title to description and ⌘Enter to create.
+  // The reply field has the keys now, so from another page.
+  await other.goto(nonlinear.withKey('/mine'))
+  await expect(heading(other, 'My issues')).toBeVisible()
   await other.keyboard.press('c')
   const title = other.getByRole('textbox', { name: 'Title' })
   await expect(title).toBeFocused()
@@ -127,11 +134,11 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.keyboard.press('Escape')
 
   // Switching to "⌘Enter everywhere" or back to "usual" updates the hint across windows right away.
-  await sendWithGroup(page).getByRole('radio', { name: '⌘Enter everywhere', exact: true }).click()
+  await sendWithGroup(page).getByText('⌘Enter everywhere', { exact: true }).click()
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('command')
   await other.goto(nonlinear.withKey(`/issue/${first}`))
   await expect(other.locator('.issue-say .field-hint')).toHaveText('⌘Enter sends.')
-  await sendWithGroup(page).getByRole('radio', { name: '⌘Enter in comments, Enter in chats', exact: true }).click()
+  await sendWithGroup(page).getByText('⌘Enter in comments, Enter in chats', { exact: true }).click()
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('usual')
   await expect(other.locator('.issue-say .field-hint')).toHaveText('⌘Enter sends.')
   await other.close()
