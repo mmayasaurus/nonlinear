@@ -46,6 +46,9 @@ interface Common {
   /** The drafts of the page. Everything that is written or chosen here is kept in them, under
       the names that `agentDraft` gives, also after "Cancel" and after a link in here. */
   writing: Drafting
+  /** Throws written words away, by the name of their draft, with an Undo: what the page's
+      `useThrowAway` gave. The Undo stays when this form is closed. */
+  drop: (name: string) => void
   /** What the server said against it, in its own words. It may be about anything. It belongs to
       what this window sent: drop it when the window closes and when it sends again, or it stands
       in the next one. A sender for each window, which goes with it, does that by itself. */
@@ -88,7 +91,7 @@ export function AgentForm(props: AgentFormProps) {
 }
 
 function Form(props: AgentFormProps) {
-  const { crew, retired, accounts: known, teams, accountsHref, writing, refused, changed: given, onChosen, isSaving = false, off, onClose } = props
+  const { crew, retired, accounts: known, teams, accountsHref, writing, drop, refused, changed: given, onChosen, isSaving = false, off, onClose } = props
   const accounts = known ?? []
   // As it is now. That goes on changing while the form is open, and what nobody has touched
   // here goes along with it.
@@ -293,7 +296,10 @@ function Form(props: AgentFormProps) {
           mine={toSend(shown, was, accounts, now).changes?.find(({ field }) => field === changed.field)?.to as ChangedMeanwhile['there']}
           onTheirs={() => {
             onChosen?.()
-            if (changed.field !== 'family') writing.throwAway(draft(changed.field))
+            const { field } = changed
+            if (field === 'name' || field === 'strengths') drop(draft(field))
+            // What was only picked can be picked again.
+            else if (field !== 'family') writing.throwAway(draft(field))
           }}
           onMine={() => {
             onChosen?.()

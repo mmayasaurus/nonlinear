@@ -39,6 +39,8 @@ export interface CrewPageProps {
   beside?: ReactNode
   /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
   writing: Drafting
+  /** What the page's `useThrowAway` gave, if a form over it throws words away too. */
+  drop?: ((name: string) => void) | undefined
   onAdd: () => void
   onChange: (crew: CrewView) => void
   onShowSignOn: (crew: CrewView) => void
@@ -54,7 +56,7 @@ export interface CrewPageProps {
 }
 
 /** The crew: who is on shift, what each one is doing, and what it runs on. */
-export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, onAdd, bringingBack = {}, folders, off, ...does }: CrewPageProps) {
+export function CrewPage({ members, retired, accounts, links, askedToStop = [], chosen = null, beside, writing, drop, onAdd, bringingBack = {}, folders, off, ...does }: CrewPageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ crew }: CrewMember) => crew.account !== null && paid.includes(crew.account)
   const list = useRef<HTMLElement>(null)
@@ -66,7 +68,7 @@ export function CrewPage({ members, retired, accounts, links, askedToStop = [], 
       <div className="crew-body">
         <section className="crew-list" aria-label="Crew" ref={list} tabIndex={-1} data-place="crew">
           <div className="crew-inside">
-          <YouWereWriting {...writing} gone={(name) => whoseWords(name, members, retired)} />
+          <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
           {members.length === 0 ? (
             <div className="crew-empty">
               <Empty icon="crew" title="Nobody is in the crew yet">

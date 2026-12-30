@@ -34,7 +34,7 @@ for (const [later, teams] of [['strengths'], ['name'], [undefined], ['name', 'ev
     let saved: () => void = () => { throw new Error('Nothing was sent') }
     renderToStaticMarkup(
       <AgentForm
-        was={was} crew={[was]} retired={[]} accounts={[]} teams={[]} accountsHref="#" writing={writing} onClose={() => undefined}
+        was={was} crew={[was]} retired={[]} accounts={[]} teams={[]} accountsHref="#" writing={writing} drop={writing.throwAway} onClose={() => undefined}
         onChange={(changes, then) => {
           expect(changes).toEqual([
             { field: 'strengths', from: 'Before', to: 'Sent' },
