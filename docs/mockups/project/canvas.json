@@ -4223,18 +4223,8 @@
    "expand": "fill",
    "is_interactive": true
   },
-  "WaysMore.dc.html": {
-   "x": 1520,
-   "y": 42270,
-   "w": 1440,
-   "h": 900,
-   "title": "Ways of working, with everything open",
-   "page": "later",
-   "expand": "fill",
-   "is_interactive": true
-  },
   "Way.dc.html": {
-   "x": 3040,
+   "x": 1520,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4244,7 +4234,7 @@
    "is_interactive": true
   },
   "WayMore.dc.html": {
-   "x": 4560,
+   "x": 3040,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4254,7 +4244,7 @@
    "is_interactive": true
   },
   "WayStep.dc.html": {
-   "x": 6080,
+   "x": 4560,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4264,7 +4254,7 @@
    "is_interactive": true
   },
   "RuleStronger.dc.html": {
-   "x": 7600,
+   "x": 6080,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4274,7 +4264,7 @@
    "is_interactive": true
   },
   "RuleStrongerSelf.dc.html": {
-   "x": 9120,
+   "x": 7600,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4284,7 +4274,7 @@
    "is_interactive": true
   },
   "WishBox.dc.html": {
-   "x": 10640,
+   "x": 9120,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4294,7 +4284,7 @@
    "is_interactive": true
   },
   "WayCant.dc.html": {
-   "x": 12160,
+   "x": 10640,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4304,7 +4294,7 @@
    "is_interactive": true
   },
   "WayDark.dc.html": {
-   "x": 13680,
+   "x": 12160,
    "y": 42270,
    "w": 1440,
    "h": 900,
@@ -4313,7 +4303,7 @@
    "expand": "fill"
   },
   "WaySmall.dc.html": {
-   "x": 15200,
+   "x": 13680,
    "y": 42270,
    "w": 960,
    "h": 640,
@@ -12754,7 +12744,6 @@
   "HandedWhy.dc.html",
   "ChatAutomatic.dc.html",
   "Ways.dc.html",
-  "WaysMore.dc.html",
   "Way.dc.html",
   "WayMore.dc.html",
   "WayStep.dc.html",

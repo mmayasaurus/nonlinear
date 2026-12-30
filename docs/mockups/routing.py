@@ -214,12 +214,6 @@ WAYS = [("Quick", "Docs and chores", ["Build", "Your commands", "Pull request", 
         ("Usual", "Bugs, and everything else", ["Build", "Your commands", "1 adversarial review", "Pull request", "Check that it works", "Merge"], "About 1 more run"),
         ("Careful", "Features, and anything marked “Look closer” or “Be careful”", ["Plan", "Build", "Your commands", "3 adversarial reviews", "Second opinion", "5 more steps"], "About 4 more runs")]
 RULES = [("At most 400 changed lines in a pull request", True), ("At most 4 agents at once", True), ("Ask me before you add a package", False), ("Write so that somebody new understands it", False)]
-# Rules of our own, as they are at first: three are on, and one is off. Each is a setting with one plain sentence, and none of them is locked:
-# what nobody can turn off is only what the Mac or a company doesn't let anybody do, and that is said where it comes up.
-ATFIRST = [("Nobody accepts proof of their own work", "Without it, an agent can call its own work done.", True),
-           ("Whoever reviews it didn’t build it", "Whoever built it often misses the same thing twice.", True),
-           ("Nothing on GitHub is overwritten by force", "Force can wipe out what others have saved there. Each project can have its own.", True),
-           ("Several agents on one issue", "One has the issue and the others join it. Only the one that has it finishes it. Each team can have its own.", False)]
 def sure(p, yes):
     """The two kinds of rules, told apart by a mark and by words."""
     ic, c, t = ("seal", "--done", "Nonlinear makes sure") if yes else ("comment", "--mut", "Every agent is told")
@@ -229,23 +223,13 @@ def wayrow(p, way, first):
     then = f'<span style="flex: none; display: flex; {MUT}; opacity: .8">{p.ic("chevron", 11)}</span>'
     words = then.join(f'<span style="white-space: nowrap; {MUT if "more steps" in s else ""}">{s}</span>' for s in steps)
     return f'<li style="{"" if first else "border-top: 1px solid var(--line)"}"><a {"href=\"Way.dc.html\"" if name == "Careful" else "role=\"link\" tabindex=\"0\""} style="display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px"><span style="flex: 1; min-width: 0; line-height: 1.45"><span style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 15px; font-weight: 700">{name}</span><span style="{MUT}">{which}</span></span><span style="display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px">{words}</span></span><span style="flex: none; {SMALL}; {MUT}">{more}</span>{far(p)}</a></li>'
-def waysbody(p, rules_=RULES, offers=None, first="", more=False, up=0):
-    """`offers`: what is offered below a rule. `first`: the box on top, with its answers. `more`: the rules that are set at first are open."""
+def waysbody(p):
     ways = card([wayrow(p, w, i == 0) for i, w in enumerate(WAYS)] + [adding(p, "Add a way")], "Ways of working")
-    dots = lambda t: f'<button aria-label="More about “{t}”" style="flex: none; width: 28px; height: 28px; margin-right: -6px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("more", 17)}</button>'
-    offers = offers or {}
-    rules = card([f'<li style="{"" if i == 0 else "border-top: 1px solid var(--line)"}"><div style="display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 14px 0 16px"><span style="flex: 1; min-width: 0; font-weight: 500">{t}</span>{sure(p, yes)}{dots(t)}</div>{offers.get(t, "")}</li>' for i, (t, yes) in enumerate(rules_)] + [adding(p, "Add a rule")], "Rules for everybody")
-    honest = f'<p style="margin: 9px 0 0; {SMALL}; line-height: 1.5; {MUT}">What Nonlinear makes sure of is checked before the work goes on. What agents are told, they mostly follow, but nobody can promise it.</p>'
-    fixed = f'<section style="margin-top: 8px"><h2 style="margin: 0; font-size: inherit; font-weight: inherit">{fold(p, "More options", len(ATFIRST), "Rules that are set at first. You don’t need these.", open_=more, pad=2)}</h2>'
-    if more: fixed += f'<ul style="{UL}; padding-left: 25px">{"".join(f"<li style=\"display: flex; align-items: center; gap: 14px; min-height: 46px; border-top: 1px solid var(--line)\"><span style=\"flex: 1; min-width: 0; line-height: 1.4\"><span style=\"font-weight: 500\">{t}</span><span style=\"display: block; {SMALL}; {MUT}\">{why}</span></span><span style=\"flex: none; margin-right: -6px\">{flip(on, t)}</span></li>" for t, why, on in ATFIRST)}</ul>'
     rules_note = f'<p style="margin: 18px 2px 0; {SMALL}; line-height: 1.5; {MUT}">Rules for every agent, for one agent, and “What should be different?” live under <a href="RulePage.dc.html" style="font-weight: 600; color: var(--acc); text-decoration: underline">Rules</a>.</p>'
-    body = first + intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + rules_note
-    if offers or more:
-        body = (first or "") + intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + f'<h2 style="margin: 22px 0 9px; font-size: 15px; font-weight: 700">Rules for every agent</h2>' + rules + honest + fixed + "</section>"
-    return column(body, up=up)
-def Ways(more=False):
+    return column(intro("The steps that each piece of work goes through, from before anybody starts until after it is merged.") + ways + rules_note)
+def Ways():
     p = Page()
-    return page("Ways of working, with everything open" if more else "Ways of working", p, crewpage(p, "ways", waysbody(p, more=more, up=250 if more else 0)))
+    return page("Ways of working", p, crewpage(p, "ways", waysbody(p)))
 
 # ------------------------------------------------ One way, opened
 # name, what it does here, who (None: the main agent picks)
@@ -430,24 +414,32 @@ def WayStep():
     return page("Adding a step", p, crewpage(p, "ways", column(wayhead(p, way=1) + wayline(p, USUAL, open_=""), wide=860, pad=16)) + veil(d, 78))
 
 # ------------------------------------------------ Rules: helpers and stronger-way offers
-GROUPS = ["Before work", "While working", "Limits", "Before the pull request", "Before merging", "When stuck", "Writing"]
 MINE = RULES[2][0]  # what the owner has typed
-def whom(p): return f'<div style="display: flex; align-items: center; gap: 12px"><span style="{B}">{named("For whom?")}</span>{radios(p, "For whom?", "Everybody", "Everybody", "One team…", "One project…", "Certain agents…")}</div>'
-def words(p, t="", hint=""):
-    """The field for one's own words."""
-    inside = f"{t}{CARET}" if t else f'<span style="{MUT}">{hint}</span>'
-    return f'<div role="textbox" aria-label="The rule, in my own words" style="box-sizing: border-box; min-height: 58px; padding: 9px 13px; border: 1px solid var(--{"acc" if t else "line"}); border-radius: 8px; background: var(--card); font-size: 15px; line-height: 1.45">{inside}</div>'
 # How agents hear of a rule: from the surest to the loosest. In the words of the screen, and what each is good for.
 HEAR = [("Nonlinear makes sure", "Without it the work doesn’t go on. For numbers, files and commands."), ("Told at the right moment", "Said when somebody is about to do it. Costs nothing until then."), ("Always in mind", "Stands in their rules. Costs a little with every message."),
         ("Said again every 30 minutes", "For long work, in which early words fade."), ("After compaction", "When a long conversation is shortened to make room, agents can forget what was said early on. This says it again right after."),
         ("Only for certain work", "Said with the issue: only for docs, or only for one project."), ("Reviewers look for it", "For what can only be judged afterwards."), ("There to look up", "A page that agents open when they need it. For long guides.")]
 TAKEN = ("Told at the right moment", "Reviewers look for it")
-NOTHERE = {"There to look up": "Too short for a page"}  # a way that can't work for this rule, with the reason
 def RuleStronger():
-    """A rule that was broken gets an offer, right where it stands under Rules."""
+    """A rule that was broken gets an offer, right where it stands on the new page Rules."""
+    import rules_page, settings_list
+    from rest import saved
     p = Page()
-    offer_ = f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 1px 16px; padding: 0 14px 12px 16px; line-height: 24px"><span><strong>Broken 3 times this week.</strong> Shall agents hear it at the moment they add a package, too?</span><span style="display: inline-flex; gap: 16px"><button style="{LINK}">Yes, tell them then</button><a href="RulePageNew.dc.html" style="{AWAY}; text-decoration: underline">Change how…</a><button style="{AWAY}; text-decoration: underline">Show the 3</button><button style="{AWAY}">Not now</button></span></div>'
-    return page("A rule that needs a stronger way", p, crewpage(p, "rules", waysbody(p, offers={MINE: offer_})))
+    offer_ = f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 1px 16px; padding: 0 16px 11px 16px; line-height: 24px"><span><strong>Broken 3 times this week.</strong> Shall agents hear it at the moment they add a package, too?</span><span style="display: inline-flex; gap: 16px"><button style="{LINK}">Yes, tell them then</button><a href="RulePageNew.dc.html" style="{AWAY}; text-decoration: underline">Change how…</a><button style="{AWAY}; text-decoration: underline">Show the 3</button><button style="{AWAY}">Not now</button></span></div>'
+    every = [(t, "Always in mind" if t == MINE else how, on) for t, how, on in rules_page.EVERY_RULES]
+    INFO.update(rules_page.RULES_INFO)
+    try:
+        some = rules_page.some_section(
+            p, p.av("Madder", 20), "Madder", "3 rules", rules_page.MADDER_RULES,
+            f"Also hears {rules_page.EVERY_ON} rules for every agent, 2 for GPT-6.3-Astra, and 1 for Codex.",
+            ("What Madder really gets", "InstructionsSeenNow.dc.html"),
+        )
+        inner = rules_page.top_wish(p) + rules_page.every_section(p, rules=every, offers={MINE: offer_}) + some + rules_page.protects_section(p)
+        col = column(inner, wide=840, pad=14)
+        body = settings_list.settings_frame(p, "crew", "rules", "Rules", col, right=saved(p), main_thumb=(0, 560))
+        return page("A rule that needs a stronger way", p, body)
+    finally:
+        for k in rules_page.RULES_INFO: del INFO[k]
 
 def RuleStrongerSelf():
     """The same, where Nonlinear decides: it has done it already, says so in the Inbox, and one press takes it back."""
@@ -500,11 +492,9 @@ TOLD = [("Everybody", "All agents", "Whoever reads this is new to programming. E
         ("Kinds of work", "Adversarial review", "Look first for what would really hurt: lost data, a way in for strangers, money. Try to break it yourself before you write that it can break. For each thing, say how to see it, how bad it is, and one way to mend it. If you find nothing, say so, and don’t invent anything."),
         ("Projects", "Claims and status", "An issue never has two owners, not even for a moment. Everything that touches a claim goes through one place in the core. Look there first."),
         ("Agents", "Madder", "Slow down at dates and times. That is where mistakes got past you before.")]
-OTHERS = {"Companies": "Claude, Gemini, GLM", "Kinds of work": f"The other {len(JOBS) - 1}", "Projects": "The other 3", "Agents": f"The other {len(NOW) - 1}"}
 count = lambda t: len(re.findall(r"[\w’]+", t))
 ALWAYS = "Write so that somebody new understands it."
 assert ALWAYS[:-1] == RULES[3][0]
-SUM = round(sum(count(t) for *_, t in TOLD) + count(OURS) + count(ALWAYS), -1)
 def sign_(p, group_, who):
     """What stands before a name: a face, the wave of a project, or an icon."""
     return p.av(who, 22) if who in RUNS else wave("--prog", 18) if group_ == "Projects" and who == "Claims and status" else p.ic({"Everybody": "crew", "Companies": "cloud", "Kinds of work": "list", "Projects": "folder", "Agents": "person"}[group_], 18, MUT)
@@ -624,7 +614,7 @@ def WayCant():
 R = [
  [("Jobs", "Who does what", Jobs, False), ("JobWho", "Who does one job", JobWho, False), ("MainAgent", "Choosing the main agent", MainAgent, False), ("JobsTurnOn", "Before the main agent picks for the first time", JobsTurnOn, False), ("JobsSmall", "Who does what, small window", lambda: Jobs(True), True)],
  [("HandedOn", "The main agent hands something on", HandedOn, False), ("HandedWhy", "Why this one", HandedWhy, False), ("ChatAutomatic", "A chat that picks its model itself", ChatAutomatic, False)],
- [("Ways", "Ways of working", Ways, False), ("WaysMore", "Ways of working, with everything open", lambda: Ways(True), False), ("Way", "A way of working, opened", Way, False), ("WayMore", "A way of working, with all options", lambda: Way(more=True), False), ("WayStep", "Adding a step", WayStep, False), ("RuleStronger", "A rule that needs a stronger way", RuleStronger, False), ("RuleStrongerSelf", "A rule got a stronger way by itself", RuleStrongerSelf, False), ("WishBox", "One box for every wish", WishBox, False), ("WayCant", "A step that can’t be done", WayCant, False), ("WayDark", "A way of working, opened, dark", lambda: Way(mode="Dark", more=True), False), ("WaySmall", "A way of working, small window", lambda: Way(True), True)],
+ [("Ways", "Ways of working", Ways, False), ("Way", "A way of working, opened", Way, False), ("WayMore", "A way of working, with all options", lambda: Way(more=True), False), ("WayStep", "Adding a step", WayStep, False), ("RuleStronger", "A rule that needs a stronger way", RuleStronger, False), ("RuleStrongerSelf", "A rule got a stronger way by itself", RuleStrongerSelf, False), ("WishBox", "One box for every wish", WishBox, False), ("WayCant", "A step that can’t be done", WayCant, False), ("WayDark", "A way of working, opened, dark", lambda: Way(mode="Dark", more=True), False), ("WaySmall", "A way of working, small window", lambda: Way(True), True)],
  [("InstructionsRevise", "Revising what the company wrote", InstructionsRevise, False), ("InstructionsChanged", "The company’s text has changed", InstructionsChanged, False), ("PreferencesInfo", "The little i in the settings", PreferencesInfo, False)],
  [("IssueSteps", "An issue on its way", IssueSteps, False), ("IssueRunsOn", "What an issue runs on", IssueRunsOn, False)],
 ]
