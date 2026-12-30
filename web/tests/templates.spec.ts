@@ -998,6 +998,35 @@ test('two sub-issue removals in a row become one protected Undo message that bri
   await expect(button(page, 'Sub-issues: First, Write the test first, Third')).toBeVisible()
 })
 
+test('Undo brings back every sub-issue that is really gone, also if the server refused an earlier removal', async ({ page }) => {
+  await openStill(page)
+  const save = async (lines: string) => {
+    await button(page, /^Sub-issues: /).press('Enter')
+    await page.getByRole('textbox', { name: 'Sub-issues' }).fill(lines)
+    await page.keyboard.press('Meta+Enter')
+    await answered(page)
+  }
+  await save('First\nWrite the test first')
+  expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2'])
+  // The first removal is still on its way when the second is written, which goes by what is drawn.
+  await meanwhile(page, 'holds')
+  await save('Write the test first')
+  await save('')
+  await expect(sent(page)).toHaveCount(2)
+  await meanwhile(page, 'fails')
+  await meanwhile(page, 'answers')
+  await page.clock.runFor(10)
+  await meanwhile(page, 'works')
+  await answered(page)
+  await answered(page)
+  await expect(sent(page)).toHaveCount(3)
+  expect(await partsSent(page)).toEqual([])
+  await expect(messages(page)).toContainText('The sub-issues “First” and “Write the test first” are gone from “Found on the way”')
+  await button(page, 'Undo').press('Enter')
+  await answered(page)
+  expect(await partsSent(page)).toEqual(['First 0', 'Write the test first 2'])
+})
+
 test('a text answer that isn’t a real calendar date counts as missing when the question becomes a date, and stays shown', async ({ page }) => {
   await openStill(page, 'FormFill')
   await did(page).fill('2026-02-30')

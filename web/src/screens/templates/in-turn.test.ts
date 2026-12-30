@@ -80,7 +80,8 @@ test('after a no, the next save goes out from the server’s template without th
   expect(asked[1]?.template).toEqual(template(1, { title: 'First', priority: 2 }))
   expect(asked[1]?.seen).toEqual(start)
   asked[1]?.yes()
-  await second
+  // And it says that it was changed from there, not from what had been drawn meanwhile.
+  await expect(second).resolves.toEqual(start)
 })
 
 test('somebody else’s change to another field still clashes instead of being written over', async () => {

@@ -444,16 +444,17 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
   })
   const editingNow = useRef(new Set<string>())
   /** `seen` puts back what stood in its place when the writing began, if that was before now. */
-  const save = (place: string, change: Change, then?: () => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
+  const save = (place: string, change: Change, then?: (from: TemplateView) => void, seen: Change = (one) => one, isSeen?: () => boolean) => {
     if (off !== undefined) return
     setChanges((all) => [...all, change])
+    let from = given
     send(place, { no: `“${given.name}” wasn’t changed.`, ...(isSeen && { isSeen }) }, async () => {
       try {
-        await saveTemplateInTurn(about, given, change, seen, onSave)
+        from = await saveTemplateInTurn(about, given, change, seen, onSave)
       } finally {
         setChanges((all) => all.filter((one) => one !== change))
       }
-    }, then, true)
+    }, then && (() => { then(from) }), true)
   }
   const { body, name, used, default_for: who } = template
   const kind = kindOf(template)
@@ -471,7 +472,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
     const change: Change = (one) => ({ ...one, name: text.trim() })
     const seen: Change = (one) => ({ ...one, name: from.trim() })
     // Written on while it was sent, it goes on from the words as they were typed. The server has them without a space at the end.
-    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isRenameSeen }, () => saveTemplateInTurn(about, given, change, seen, onSave), () => {
+    send('name', { no: `“${name}” wasn’t renamed.`, isSeen: isRenameSeen }, async () => { await saveTemplateInTurn(about, given, change, seen, onSave) }, () => {
       writing.putAway(NAME, text)
       setRenaming(false)
     })
@@ -550,7 +551,7 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
           onChange={(place, change, then, seen, isDraftField) => {
             const inIssue = (does: (shape: IssueShape) => IssueShape): Change => (one) => ('issue' in one.body ? { ...one, body: { issue: does(one.body.issue) } } : one)
             const isSeen = isDraftField ? () => draftsNow.current[place] !== undefined && !editingNow.current.has(place) : undefined
-            save(place, inIssue(change), then, seen && inIssue(seen), isSeen)
+            save(place, inIssue(change), then && ((from) => { if ('issue' in from.body) then(from.body.issue) }), seen && inIssue(seen), isSeen)
           }}
         />
       )}
@@ -577,7 +578,7 @@ interface ShapeProps extends Pick<TemplatesProps, 'team' | 'known' | 'types' | '
   writing: StepWriting
   stateOf: ReturnType<typeof useSendingTold>['stateOf']
   onWriting: (place: string, isWriting: boolean) => void
-  onChange: (place: string, change: InShape, then?: () => void, seen?: InShape, isDraftField?: boolean) => void
+  onChange: (place: string, change: InShape, then?: (from: IssueShape) => void, seen?: InShape, isDraftField?: boolean) => void
 }
 
 const HOLES = 'What stands in [square brackets] is filled in each time.'
@@ -621,9 +622,10 @@ function Shape({ shape, writing, stateOf, onWriting, onChange, onDrop, onGone, .
       <section>
         <h4>Sub-issues</h4>
         <InPlace {...place('Sub-issues')} text={shape.parts.map(({ title }) => title).join('\n')} none="Add sub-issues that come with it" hint="One below the other." onSave={(from, to, then) => {
-          const gone = partsOf(linesOf(to), shape.parts).gone.map((part) => ({ part, at: shape.parts.indexOf(part) }))
-          onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), () => {
+          onChange('Sub-issues', (one) => ({ ...one, parts: partsOf(linesOf(to), one.parts).parts }), ({ parts }) => {
             then()
+            // By what the server had: a change that it refused was drawn already when this was written.
+            const gone = partsOf(linesOf(to), parts).gone.map((part) => ({ part, at: parts.indexOf(part) }))
             if (gone.length > 0) onGone(gone)
           }, (one) => ({ ...one, parts: partsOf(linesOf(from), one.parts).parts }), true)
         }}>
