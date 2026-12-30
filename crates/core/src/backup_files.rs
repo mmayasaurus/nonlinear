@@ -18,8 +18,8 @@ use crate::backup_notices::{
 };
 use crate::brief::shown_safely;
 use crate::files::{
-    PutBack, PutBackWhy, StoredFile, checked_copy, copy_kept_while, damaged_copies, file_of_chat,
-    is_kept, is_whole, still_ours,
+    PutBack, PutBackWhy, StoredFile, check_kept, checked_copy, copy_kept_while, damaged_copies,
+    file_of_chat, is_kept, is_whole, still_ours,
 };
 use crate::issues::{quoted, quoted_from};
 use crate::views::file_is_outside;
@@ -73,12 +73,16 @@ pub(crate) fn copy_files(
         let bad = order
             .live
             .is_some_and(|dir| !order.is_usable || !has(dir, read));
+        if bad {
+            (order.forget)(&file.sha);
+        }
         // The copy may be needed now. Not if only the folder of all of them is wrong: they
         // would all be read, and each hour again.
         let whole = read || (bad && order.is_usable);
         if !has(order.top, whole) {
             (order.may_count)()?;
             if !(order.fetch)(&file.sha)? {
+                (order.forget)(&file.sha);
                 missing.insert(file.sha.clone());
                 return Ok(());
             }
@@ -628,14 +632,13 @@ impl Store {
                 if !may_mend(&mut copy) {
                     return;
                 }
-                let whole = is_whole(self.dir(), sha);
+                let checked = check_kept(self.dir(), sha);
                 if !may_mend(&mut copy) {
                     return;
                 }
-                if whole {
-                    drop(copy);
-                } else {
-                    match self.put_file_back(copy, sha) {
+                if let Err(seen) = checked {
+                    match self.put_file_back(copy, sha, seen) {
+                        Ok(PutBack::Whole) => {}
                         Ok(PutBack::Replaced) => {
                             damaged.insert(sha.clone());
                         }
@@ -654,6 +657,8 @@ impl Store {
                             return;
                         }
                     }
+                } else {
+                    drop(copy);
                 }
                 // Somebody may have put it back while the second disk was busy.
                 still_bad = false;
@@ -710,18 +715,25 @@ impl Store {
         if pending.is_empty() && noted.is_empty() {
             return Ok(());
         }
-        let aside = damaged_copies(self.dir()).unwrap_or_default();
-        for sha in &noted {
-            let is_known = pending.gone.contains(sha) || pending.damaged.contains(sha);
+        let aside = damaged_copies(self.dir()).ok();
+        noted.retain(|sha| {
+            if pending.gone.contains(sha) || pending.damaged.contains(sha) {
+                return true;
+            }
+            // After a stop only the old copy tells missing from damaged. Wait for a look.
+            let Some(aside) = &aside else {
+                return false;
+            };
             // One that isn't back is still in doubt, and the next backup sees to it.
-            if !is_known && is_whole(self.dir(), sha) {
+            if is_whole(self.dir(), sha) {
                 let which = match aside.contains(sha) {
                     true => &mut pending.damaged,
                     false => &mut pending.gone,
                 };
                 which.insert(sha.clone());
             }
-        }
+            true
+        });
         let forget = |tx: &Tx| change_hashes(tx, MENDING_SETTING, &noted, &BTreeSet::new());
         if pending.is_empty() {
             return self.without_history(forget);
@@ -741,7 +753,11 @@ impl Store {
                 text.push_str(&format!("\nThese were damaged:\n{}", lines(&damaged_names)));
             }
             // One that is missing now can have been damaged before that.
-            if !damaged_names.is_empty() || !pending.gone.is_disjoint(&aside) {
+            if !damaged_names.is_empty()
+                || aside
+                    .as_ref()
+                    .is_some_and(|old| !pending.gone.is_disjoint(old))
+            {
                 text.push_str(
                     "\nThe old files are in “damaged” inside “files” in the data folder. Once the \
                      new ones open, you can move the old ones to the Trash.",

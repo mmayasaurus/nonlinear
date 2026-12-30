@@ -37,6 +37,8 @@ pub(crate) struct Order<'a> {
     /// Brings the attachment with a hash into the backup folder's files. Says no
     /// if it can't be had.
     pub fetch: &'a dyn Fn(&str) -> Result<bool, CoreError>,
+    /// Forget a download check as soon as damage is found, even if this backup stops.
+    pub forget: &'a dyn Fn(&str),
     /// The hashes of those that were bad before.
     pub doubted: &'a BTreeSet<String>,
     /// When each of the 256 hash-prefix parts was last read whole for this folder.

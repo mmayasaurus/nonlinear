@@ -31,7 +31,7 @@ use serde::de::DeserializeOwned;
 use crate::crew::still_here;
 use crate::disk::wait_for_the_disk;
 use crate::emptying::is_about_to_go;
-use crate::files::{files_in_use, kept_at, take_away, write_failed, written_at};
+use crate::files::{files_in_use, kept_at, take_away, take_away_damaged, write_failed, written_at};
 use crate::{CoreError, Ctx, FilesThatStay, Ms, Store, Tx};
 
 /// How long a file is kept that was sent and isn't attached.
@@ -148,6 +148,12 @@ impl Store {
             let old = sent_before(conn, now - UNATTACHED)?;
             let needed = needed(conn, now)?;
             let files = old.iter().filter(|(sha, _)| !needed.contains(sha));
+            // Emptying may have spared an old copy because this file was sent again.
+            // Take it first, while the live file still keeps its note for a retry.
+            let damaged = files
+                .clone()
+                .filter(|(sha, at)| written_at(self.dir(), sha) == Some(*at));
+            take_away_damaged(self, damaged.map(|(sha, _)| sha.as_str()), &check)?;
             take_away(
                 self,
                 files.map(|(sha, written)| (sha.as_str(), *written)),

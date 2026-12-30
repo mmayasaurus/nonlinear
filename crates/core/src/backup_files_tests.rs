@@ -71,8 +71,9 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
     let top = TempDir::new().unwrap();
     let live = TempDir::new().unwrap();
     let mut files = Vec::new();
-    for part in 0..4u8 {
-        let sha = format!("{part:02x}{}", "0".repeat(62));
+    // The budget runs out during part 01. Both files in it must be read.
+    for (part, last) in [(0u8, 0), (1, 0), (1, 1), (2, 0), (3, 0)] {
+        let sha = format!("{part:02x}{}{last}", "0".repeat(61));
         for dir in [top.path(), live.path()] {
             let folder = dir.join("files").join(&sha[..2]);
             fs::create_dir_all(&folder).unwrap();
@@ -99,6 +100,7 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
         now: 1000,
         version: 1,
         fetch: &|_| Ok(false),
+        forget: &|_| (),
         doubted: &BTreeSet::new(),
         read_parts: &last,
         within_budget: &|| calls.fetch_add(1, Ordering::SeqCst) < 1,
@@ -107,8 +109,10 @@ fn periodic_reading_stops_when_the_budget_runs_out_and_continues_next_time() {
     let mut mend = BTreeSet::new();
     let (missing, read_parts) = copy_files(files, &order, &mut mend).unwrap();
     assert_eq!(read_parts, [0, 1]);
-    assert_eq!(missing.len(), 2);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(missing.len(), 3);
     assert!(missing.contains(&format!("00{}", "0".repeat(62))));
+    assert!(missing.contains(&format!("01{}1", "0".repeat(61))));
     assert!(missing.contains(&format!("01{}", "0".repeat(62))));
 }
 
@@ -160,6 +164,7 @@ fn a_missing_file_is_not_fetched_after_release() {
         now: 1000,
         version: 1,
         fetch: &|_| panic!("fetch after release"),
+        forget: &|_| (),
         doubted: &BTreeSet::new(),
         read_parts: &[None; 256],
         within_budget: &|| true,
@@ -191,6 +196,7 @@ fn a_file_already_there_is_not_checked_after_release() {
         now: 1000,
         version: 1,
         fetch: &|_| unreachable!(),
+        forget: &|_| (),
         doubted: &BTreeSet::new(),
         read_parts: &[Some(1000); 256],
         within_budget: &|| true,

@@ -95,6 +95,82 @@ fn a_file_of_exactly_the_limit_is_kept() {
 }
 
 #[test]
+#[ignore = "measures the wait before a download, with up to 2 GB in the temporary folder"]
+fn time_before_a_file_can_be_sent() {
+    for bytes in [100_000_000, 2_000_000_000] {
+        let b = Bench::quick();
+        // The larger file is over the limit for an upload.
+        let (sha, size) = save(
+            b.dir.path(),
+            Endless(0).take(bytes),
+            bytes,
+            &b.store.naming,
+            |_, _| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(size, bytes);
+        for turn in 1..=3 {
+            let start = std::time::Instant::now();
+            b.store.blob_path(&sha).unwrap();
+            eprintln!("{bytes} bytes, look {turn}: {:?}", start.elapsed());
+        }
+        fs::remove_file(super::kept_at(b.dir.path(), &sha).unwrap()).unwrap();
+    }
+}
+
+#[test]
+fn an_unchanged_file_is_read_once_until_it_is_in_doubt() {
+    let b = Bench::quick();
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    // Its name and time can still be read. Opening it again would fail.
+    set_mode(&path, 0o000);
+    assert_eq!(b.store.blob_path(&sha).unwrap(), path);
+    assert!(!super::is_whole(b.dir.path(), &sha));
+    b.store.note_doubted(&sha);
+    assert!(b.store.blob_path(&sha).is_err());
+    set_mode(&path, 0o600);
+}
+
+#[test]
+fn a_change_of_size_time_or_file_number_needs_another_read() {
+    let b = Bench::quick();
+    for change in ["size", "time", "number"] {
+        let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+        let path = b.store.blob_path(&sha).unwrap();
+        let time = path.metadata().unwrap().modified().unwrap();
+        if change == "number" {
+            fs::rename(&path, b.dir.path().join("old")).unwrap();
+        }
+        fs::write(&path, if change == "size" { "bad" } else { "wrong" }).unwrap();
+        let now = if change == "time" {
+            time + Duration::from_secs(10)
+        } else {
+            time
+        };
+        crate::sent::set_time(&path, now).unwrap();
+        assert!(b.store.blob_path(&sha).is_err(), "{change}");
+    }
+}
+
+#[test]
+fn a_backup_reads_even_a_file_that_still_looks_the_same_and_forgets_the_check() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let path = b.store.blob_path(&sha).unwrap();
+    let time = path.metadata().unwrap().modified().unwrap();
+    fs::write(&path, "wrong").unwrap();
+    crate::sent::set_time(&path, time).unwrap();
+    b.store.back_up().unwrap();
+    assert!(matches!(
+        b.store.blob_for(crate::Actor::Owner, &sha, false),
+        Err(CoreError::DamagedFile(_))
+    ));
+}
+
+#[test]
 fn a_full_disk_and_a_closed_folder_are_said_in_the_usual_words() {
     let dir = Path::new("/data");
     for kind in [ErrorKind::StorageFull, ErrorKind::QuotaExceeded] {
@@ -353,6 +429,28 @@ fn a_failed_last_sync_takes_back_both_ways_of_setting_a_file_aside() {
 }
 
 #[test]
+fn a_file_attached_again_after_the_check_is_not_set_aside() {
+    let b = Bench::quick();
+    let id = b.issue("one");
+    let send = || b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap().0;
+    let sha = send();
+    b.store.attach(&owner_ctx(), &id, "a.txt", &sha).unwrap();
+    let live = b.store.blob_path(&sha).unwrap();
+    let copy = super::checked_copy(b.dir.path(), b.dir.path(), &sha, &|| Ok(()))
+        .unwrap()
+        .unwrap();
+    fs::write(&live, "wrong").unwrap();
+    let seen = super::check_kept(b.dir.path(), &sha).unwrap_err();
+    // The owner sends the original while the backup waits to give its copy a name.
+    b.store.attach(&owner_ctx(), &id, "a.txt", &send()).unwrap();
+    let before = crate::home::identity(&live);
+    let outcome = b.store.put_file_back(copy, &sha, seen).unwrap();
+    assert_eq!(outcome, super::PutBack::Whole);
+    assert_eq!(crate::home::identity(&live), before);
+    assert!(super::damaged_copies(b.dir.path()).unwrap().is_empty());
+}
+
+#[test]
 fn a_hash_in_large_letters_puts_the_file_back_under_its_usual_name() {
     let b = Bench::new();
     let id = b.issue("one");
@@ -365,7 +463,7 @@ fn a_hash_in_large_letters_puts_the_file_back_under_its_usual_name() {
         .unwrap();
     fs::write(&live, b"bad").unwrap();
     assert_eq!(
-        b.store.put_file_back(copy, &upper),
+        b.store.put_file_back(copy, &upper, None),
         Ok(super::PutBack::Replaced)
     );
     assert_eq!(fs::read(live).unwrap(), b"right");
@@ -415,7 +513,7 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
         .unwrap()
         .unwrap();
     let (paused, _) = b.store.take_no_changes().unwrap();
-    let outcome = b.store.put_file_back(copy, &sha);
+    let outcome = b.store.put_file_back(copy, &sha, None);
     assert_eq!(outcome, Err(super::PutBackWhy::Stopped));
     assert_eq!(fs::read(&live).unwrap(), b"bad");
     drop(paused);
@@ -429,7 +527,7 @@ fn put_file_back_refuses_a_swapped_or_paused_folder() {
     fs::create_dir(&other).unwrap();
     fs::rename(b.dir.path(), aside.path().join("own")).unwrap();
     fs::rename(&other, b.dir.path()).unwrap();
-    let outcome = b.store.put_file_back(copy, &sha);
+    let outcome = b.store.put_file_back(copy, &sha, None);
     assert_eq!(outcome, Err(super::PutBackWhy::Stopped));
     assert_eq!(fs::read_dir(b.dir.path()).unwrap().count(), 0);
     fs::rename(b.dir.path(), aside.path().join("other")).unwrap();
@@ -533,7 +631,7 @@ fn a_replacement_waiting_at_release_does_not_remove_the_next_runs_file() {
     let path = copy.path().to_owned();
     assert!(b.store.end_without_waiting());
     fs::write(&path, b"another run").unwrap();
-    assert!(b.store.put_file_back(copy, &sha).is_err());
+    assert!(b.store.put_file_back(copy, &sha, None).is_err());
     assert_eq!(fs::read(path).unwrap(), b"another run");
 }
 

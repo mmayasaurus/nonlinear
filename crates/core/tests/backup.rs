@@ -2194,6 +2194,36 @@ fn nothing_is_saved_once(b: &Bench, so: impl Fn() -> bool + Send + 'static) {
         .unwrap();
 }
 
+#[test]
+fn a_part_stays_due_if_the_first_copy_fails_on_a_later_file() {
+    let b = quick();
+    let id = b.issue("one");
+    let right = due_in(&b, 1, "right");
+    let sha = attach(&b, &id, "a.txt", &right);
+    b.store.back_up().unwrap();
+    let path = stored(b.dir.path(), &sha);
+    spoil(&path);
+    // Part 00 is read whole. Copying a new file in 01 then fails.
+    attach(&b, &id, "b.txt", &due_in(&b, 2, "later"));
+    let blocked = backups(&b).join("files/01");
+    fs::write(&blocked, "in the way").unwrap();
+    let part = "SELECT value ->> '$.first[0]' FROM settings WHERE key = 'backup.read_parts'";
+    let before = live(&b, part);
+    b.clock.advance(HOUR);
+    let why = b.store.back_up().unwrap_err().to_string();
+    assert!(why.contains("files/01"), "{why}");
+    assert_eq!(live(&b, part), before);
+    assert_ne!(fs::read_to_string(&path).unwrap(), right);
+    let doubted = "SELECT count(*) FROM settings WHERE key = 'backup.doubted'";
+    assert_eq!(live(&b, doubted), 0);
+    fs::remove_file(blocked).unwrap();
+    let b = with_its_file(b, |_| ());
+    b.clock.advance(HOUR);
+    b.store.back_up().unwrap();
+    assert!(live(&b, part) > before);
+    assert_eq!(fs::read_to_string(&path).unwrap(), right);
+}
+
 /// Cut off between reading a file and putting it back from the first backup folder.
 #[test]
 fn damage_that_was_found_is_remembered_if_the_mending_is_cut_off() {
@@ -2280,6 +2310,49 @@ fn what_was_put_back_is_told_by_the_next_start_if_this_one_ends_before() {
         assert!(told[0].1.contains("a.txt"), "{}", told[0].1);
         assert!(told[0].1.contains("“damaged”"), "{}", told[0].1);
     }
+}
+
+#[test]
+fn only_the_notice_that_needs_the_damaged_folder_waits_for_it() {
+    let b = quick();
+    let id = b.issue("one");
+    let damaged = attach(&b, &id, "old.txt", "right");
+    let missing = attach(&b, &id, "new.txt", "another");
+    b.store.back_up().unwrap();
+    let path = stored(b.dir.path(), &damaged);
+    fs::write(&path, "bad").unwrap();
+    let there = path.clone();
+    nothing_is_saved_once(&b, move || {
+        fs::read(&there).is_ok_and(|now| now == b"right")
+    });
+    let _ = b.store.back_up();
+    assert_eq!(fs::read(path).unwrap(), b"right");
+    let b = with_its_file(b, |_| ());
+    let aside = b.dir.path().join("files/damaged");
+    let away = b.dir.path().join("away");
+    fs::rename(&aside, &away).unwrap();
+    symlink(&away, &aside).unwrap();
+    fs::remove_file(stored(b.dir.path(), &missing)).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    assert!(told[0].1.contains("new.txt"), "{}", told[0].1);
+    assert!(!told[0].1.contains("old.txt"), "{}", told[0].1);
+    heard(&b, "Nonlinear put back");
+
+    fs::remove_file(&aside).unwrap();
+    fs::rename(away, aside).unwrap();
+    b.store.back_up().unwrap();
+    let told = open_notices(&b, "Nonlinear put back");
+    assert_eq!(told.len(), 1);
+    let text = &told[0].1;
+    assert!(
+        text.contains("old.txt") && text.contains("“damaged”"),
+        "{text}"
+    );
+    assert!(!text.contains("new.txt"), "{text}");
+    let mending = "SELECT count(*) FROM settings WHERE key = 'backup.mending'";
+    assert_eq!(live(&b, mending), 0);
 }
 
 #[test]

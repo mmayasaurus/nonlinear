@@ -30,7 +30,7 @@ use crate::backup_notices::{
 use crate::backup_second::{Choice, explain, is_there, kept_choice};
 use crate::disk_look::{ask_disk, ask_patiently};
 use crate::error::{ToGoBackTo, about_path, damaged, is_damaged};
-use crate::files::{can_be_looked_into, copy_kept_while, make_folder};
+use crate::files::{Stamp, can_be_looked_into, copy_kept_while, make_folder};
 use crate::store::{SYSTEM, copy_database};
 use crate::{CoreError, Moved, Ms, Snapshot, Store, Tx};
 
@@ -77,6 +77,8 @@ pub(crate) struct Running {
     held: Mutex<Vec<Ms>>,
     /// Damaged files noticed when somebody tried to read or attach them, until that is saved.
     doubted: Mutex<BTreeSet<String>>,
+    /// Live files already read for a download. Backups always check for themselves.
+    whole: Mutex<BTreeMap<String, Stamp>>,
     /// Files that a backup is putting back just now.
     mending: Mutex<BTreeSet<String>>,
     /// Files already put back on disk whose notice has not been saved yet.
@@ -499,8 +501,17 @@ impl Store {
         self.let_go_in(BackupFolder::Second, top, known, meddle)
     }
 
+    pub(crate) fn checked_downloads(&self) -> MutexGuard<'_, BTreeMap<String, Stamp>> {
+        lock(&self.running.whole)
+    }
+
+    fn forget_download(&self, sha: &str) {
+        self.checked_downloads().remove(sha);
+    }
+
     /// Notes a damaged file so the next backup reads it whole regardless of its turn.
     pub(crate) fn note_doubted(&self, sha: &str) {
+        self.forget_download(sha);
         lock(&self.running.doubted).insert(sha.to_owned());
         // Never waits, because somebody waits for the file. What isn't saved now is later.
         self.save_doubted_with(|these| {
@@ -831,6 +842,7 @@ impl Store {
                 self.still_in_place()?;
                 Ok(taken || copy_kept_while(self.dir(), &top, sha, &|| self.still_in_place())?)
             },
+            forget: &|sha| self.forget_download(sha),
             doubted: &doubted,
             read_parts: &read_parts,
             within_budget: &|| started.elapsed() < READ_BUDGET,
@@ -922,6 +934,7 @@ impl Store {
                 Ok(taken
                     || (!first.missing.contains(sha) && self.fetch_for_second(top, sha, &check)?))
             },
+            forget: &|sha| self.forget_download(sha),
             doubted: &doubted,
             read_parts: &read_parts,
             within_budget: &|| started.elapsed() < READ_BUDGET,

@@ -45,6 +45,8 @@ pub struct BlobAt {
 /// What happened when a backup tried to put a live file back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PutBack {
+    /// Somebody else put it back while the backup was waiting.
+    Whole,
     /// The live database no longer names this file (e.g. removed for good).
     Unneeded,
     /// Replaced a damaged live file after setting it aside in `files/damaged`.
@@ -342,7 +344,20 @@ impl Store {
     pub fn blob_for(&self, actor: Actor, sha: &str, as_it_is: bool) -> Result<BlobAt, CoreError> {
         match saved(self.dir(), sha) {
             Ok(saved) => {
-                let (actual, _) = saved.actual_sha(self.dir())?;
+                let seen = stamp(&saved.found);
+                let known = self.checked_downloads().get(&saved.sha) == Some(&seen);
+                let actual = if known {
+                    saved.sha.clone()
+                } else {
+                    let (actual, _) = saved.actual_sha(self.dir())?;
+                    // Don't remember a check against a name that changed during the read.
+                    if actual == saved.sha
+                        && look(self.dir(), &saved.path)?.is_some_and(|now| stamp(&now) == seen)
+                    {
+                        self.checked_downloads().insert(saved.sha.clone(), seen);
+                    }
+                    actual
+                };
                 if actual == saved.sha {
                     return Ok(BlobAt {
                         path: saved.path,
@@ -441,11 +456,18 @@ fn may_attach(ctx: &Ctx) -> Result<(), CoreError> {
     ctx.actor.author().map(drop)
 }
 
+/// Size, time of the last write and file number on this disk.
+pub(crate) type Stamp = (u64, i64, u64);
+
+fn stamp(found: &Metadata) -> Stamp {
+    (found.len(), written(found), found.ino())
+}
+
 /// A file that is kept.
 struct Saved {
     /// In lowercase, as it is stored.
     sha: String,
-    size: u64,
+    found: Metadata,
     path: PathBuf,
 }
 
@@ -458,6 +480,10 @@ impl Saved {
     fn checked_size(&self, dir: &Path) -> Result<Option<u64>, CoreError> {
         let (sha, size) = self.actual_sha(dir)?;
         Ok((sha == self.sha).then_some(size))
+    }
+
+    fn is_whole(&self, dir: &Path) -> bool {
+        self.checked_size(dir).is_ok_and(|size| size.is_some())
     }
 }
 
@@ -495,11 +521,7 @@ fn saved(dir: &Path, sha: &str) -> Result<Saved, CoreError> {
         real_folder(dir, &folder, &found)?;
     }
     match look(dir, &path)? {
-        Some(found) if found.is_file() => Ok(Saved {
-            sha,
-            size: found.len(),
-            path,
-        }),
+        Some(found) if found.is_file() => Ok(Saved { sha, found, path }),
         _ => Err(missing_file()),
     }
 }
@@ -514,7 +536,7 @@ fn whole(
 ) -> Result<Saved, CoreError> {
     let saved = saved(dir, sha)?;
     // What is written down about a file is never edited, so a wrong size would stay for good.
-    if !recorded(conn, &saved)? && checked? != Some(saved.size) {
+    if !recorded(conn, &saved)? && checked? != Some(saved.found.len()) {
         return Err(CoreError::Invalid(
             "The stored file with that hash is damaged: what is in it no longer \
              matches the hash. Save the file again, then attach it."
@@ -533,7 +555,7 @@ pub(crate) fn whole_file(
     checked: Result<Option<u64>, CoreError>,
 ) -> Result<(String, u64), CoreError> {
     let saved = whole(conn, dir, sha, checked)?;
-    Ok((saved.sha, saved.size))
+    Ok((saved.sha, saved.found.len()))
 }
 
 /// What is at a path, without following a link there. Nothing if nothing is.
@@ -654,18 +676,28 @@ impl Store {
         &self,
         copy: NamedTempFile,
         sha: &str,
+        seen: Option<Stamp>,
     ) -> Result<PutBack, PutBackWhy> {
         let dir = self.dir();
         let sha = sha.to_ascii_lowercase();
         let sha = sha.as_str();
         let mut waiting = Some(copy);
         let _alone = self.naming.lock().unwrap_or_else(PoisonError::into_inner);
+        // A second upload may have replaced it since the check. Nobody can send
+        // another now, and the writer stays free while we read the changed file.
+        let whole = self.may_go_on()
+            && !self.is_going_back()
+            && saved(dir, sha)
+                .is_ok_and(|file| Some(stamp(&file.found)) != seen && file.is_whole(dir));
         let outcome = self.while_nobody_writes(|conn| {
             if !self.may_go_on() || self.is_going_back() {
                 return Ok(Err(PutBackWhy::Stopped));
             }
             if !crate::sent::is_named(conn, sha)? {
                 return Ok(Ok(PutBack::Unneeded));
+            }
+            if whole {
+                return Ok(Ok(PutBack::Whole));
             }
             let (folder, path) = place(dir, sha);
             if let Err(error) = make_folder(dir, &folder) {
@@ -891,15 +923,23 @@ pub(crate) fn kept_at(dir: &Path, sha: &str) -> Option<PathBuf> {
 /// Whether the files in a folder have one with this hash, of the size it should
 /// be. Reading all of them each time would take too long.
 pub(crate) fn is_kept(dir: &Path, sha: &str, size: u64) -> bool {
-    saved(dir, sha).is_ok_and(|saved| saved.size == size)
+    saved(dir, sha).is_ok_and(|saved| saved.found.len() == size)
 }
 
 /// Whether the files in a folder have one with this hash, and what is in it still
 /// fits. Reads all of it.
 pub(crate) fn is_whole(dir: &Path, sha: &str) -> bool {
-    saved(dir, sha)
-        .and_then(|file| file.checked_size(dir))
-        .is_ok_and(|size| size.is_some())
+    check_kept(dir, sha).is_ok()
+}
+
+/// On a failed check, remember which file we looked at, if there was one.
+pub(crate) fn check_kept(dir: &Path, sha: &str) -> Result<(), Option<Stamp>> {
+    let file = saved(dir, sha).map_err(|_| None)?;
+    if file.is_whole(dir) {
+        Ok(())
+    } else {
+        Err(Some(stamp(&file.found)))
+    }
 }
 
 /// Ends where reading fails. The hash then shows that not all of it came, and
@@ -1328,7 +1368,7 @@ fn attachment_named(tx: &Tx, issue: i64, name: &str) -> Result<Option<(i64, Stri
 /// Whether this hash has been written down, and always with the size that the
 /// file has now.
 fn recorded(conn: &Connection, saved: &Saved) -> Result<bool, CoreError> {
-    let size = size_column(saved.size);
+    let size = size_column(saved.found.len());
     Ok(conn.query_row(
         "SELECT coalesce(min(size) = ?2 AND max(size) = ?2, 0)
          FROM (SELECT size FROM attachment_versions WHERE sha = ?1
@@ -1390,7 +1430,7 @@ fn add_version(
         }
     };
     is_named_from_now(tx, dir, &saved.sha)?;
-    let size = size_column(saved.size);
+    let size = size_column(saved.found.len());
     tx.conn.execute(
         "INSERT INTO attachment_versions(attachment_id, version, sha, size, author, at)
          VALUES(?1, ?2, ?3, ?4, ?5, ?6)",

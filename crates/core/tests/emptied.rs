@@ -1566,6 +1566,45 @@ fn a_file_that_was_just_sent_stays_when_the_same_one_is_removed() {
     assert!(b.store.finish_emptying().unwrap());
 }
 
+#[test]
+fn when_a_resend_expires_its_old_damaged_copy_goes_too() {
+    let b = Bench::quick();
+    let id = b.issue("One");
+    let file = attach(&b, &owner_ctx(), &id, "gone.txt", b"right");
+    let sha = file_of(&b, file);
+    let live = b.store.blob_path(&sha).unwrap();
+    b.store.back_up().unwrap();
+    fs::write(&live, "bad").unwrap();
+    b.store.back_up().unwrap();
+    let aside = b.dir.path().join("files/damaged");
+    // Only the damaged copy is there when emptying lists what has to go.
+    fs::remove_file(&live).unwrap();
+    trash(&b, TrashKind::File, file);
+    let one = shown(&b.store, &these(&[(TrashKind::File, &file)]));
+    let send_again = || {
+        b.store.save_blob(&owner_ctx(), &b"right"[..]).unwrap();
+        true
+    };
+    let asked = nonlinear_wire::EmptyTrash::These(one);
+    let emptied = b
+        .store
+        .empty_trash_with(&owner_ctx(), &asked, send_again)
+        .unwrap();
+    assert!(emptied.finished);
+    b.clock.advance(DAY - 1);
+    b.store.forget_unattached().unwrap();
+    assert!(live.exists());
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 1);
+    b.clock.advance(1);
+    // If the old copy can't go yet, the next clearing must still know about it.
+    fs::set_permissions(&aside, Permissions::from_mode(0o500)).unwrap();
+    assert!(b.store.forget_unattached().is_err());
+    fs::set_permissions(&aside, Permissions::from_mode(0o700)).unwrap();
+    b.store.forget_unattached().unwrap();
+    assert!(!live.exists());
+    assert_eq!(fs::read_dir(&aside).unwrap().count(), 0);
+}
+
 /// One can stay for good. Nothing else of what was removed is remembered for as long, and no
 /// change takes longer because of it.
 #[test]
