@@ -2886,6 +2886,9 @@ fn the_red_button_and_command_w_say_where_a_backup_keeps_changed_files() {
             (!app.text(&copy).contains(question)).then_some(())
         });
     }
+    // The app hears of the last question a moment after it is on the screen. A press before that
+    // still belongs to it.
+    thread::sleep(A_MOMENT);
     // Now no answer at all. The window still goes, and the file still stays.
     app.js(
         &copy,
