@@ -63,6 +63,9 @@ export function watchScrolling() {
   let scrolled = -Infinity
   /** So many pictures long a change of the lines can still move things. */
   let changing = 0
+  /** Since the changes began, the list has gone up from its end by itself. It does that once, and
+      whatever goes on is a hand. */
+  let hasGoneUp = false
   /** So many pictures long the page still scrolls to where the focus came. */
   let leading = 0
   let picture = 0
@@ -102,7 +105,11 @@ export function watchScrolling() {
     // If the list got shorter, it has to go up to the new end, and a picture later the end can be
     // further down again, when the heights of the lines are known.
     const end = box.scrollHeight - box.clientHeight
-    if (y < before.y && (y >= end - 1 || (changing > 0 && before.y > end - box.clientHeight && !isMoving()))) return true
+    if (y < before.y && y >= end - 1) return true
+    if (y < before.y && changing > 0 && before.y > end - box.clientHeight && !isMoving() && !hasGoneUp) {
+      hasGoneUp = true
+      return true
+    }
     // And if something came or went above, it keeps in place what is in sight.
     const now = stood.find((one) => one.box === box)
     return changing > 0 && !isMoving() && now !== undefined && Math.abs(now.top - now.y - (before.top - before.y)) < 2
@@ -124,6 +131,8 @@ export function watchScrolling() {
     note,
     /** The lines have changed. */
     changed: () => {
+      // Agents can go on changing it for as long as somebody scrolls.
+      if (changing === 0) hasGoneUp = false
       changing = CHANGES
       count()
     },

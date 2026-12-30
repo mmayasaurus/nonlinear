@@ -178,6 +178,65 @@ for (const [name, { open, list, line, above }] of Object.entries(kinds)) {
   })
 }
 
+for (const layout of ['list', 'board'] as const) {
+  const { open, list, line } = issues(layout)
+  /** The last one has the focus, and stands at the end. */
+  const atTheEnd = async (page: Page) => {
+    await open(page)
+    const its = list(page)
+    await its.locator(line).first().focus()
+    await page.keyboard.press('End')
+    await pictures(page)
+    await pictures(page)
+    expect(await shows(its)).toBeGreaterThan(20)
+    return { its, id: await focused(page), from: await top(its) }
+  }
+
+  test(`the ${layout}: whoever scrolls up from the end while changes keep coming stays there`, async ({ page }) => {
+    const { its, id, from } = await atTheEnd(page)
+    await its.evaluate(async (one) => {
+      const has = document.activeElement?.getAttribute('data-issue')
+      const status = window.gallery.rows.find((row) => row.id === has)?.status
+      // Two others of the same group change places, about every 50 milliseconds.
+      const [first, second] = window.gallery.rows.filter((row) => row.status === status && row.id !== has).slice(-5, -3)
+      if (!first || !second) throw new Error('There are too few issues in the last group.')
+      for (let picture = 0; picture < 60; picture++) {
+        await new Promise(requestAnimationFrame)
+        if (picture % 3 === 0) {
+          const isTurned = picture % 2 === 0
+          const order = new Map([[first.id, isTurned ? second.order : first.order], [second.id, isTurned ? first.order : second.order]])
+          window.gallery.give({ rows: window.gallery.rows.map((row) => ({ ...row, order: order.get(row.id) ?? row.order })) })
+        }
+        // The changes have been coming for a while when the hand begins, and go on after it.
+        if (picture >= 20 && picture < 40) one.scrollTop -= 25
+      }
+    })
+    await pictures(page)
+    // The first of the 20 steps may be lost: a list that got shorter goes up in the same way.
+    expect(from - await top(its)).toBeGreaterThan(450)
+    expect(await focused(page)).toBe(id)
+  })
+
+  test(`the ${layout}: whoever scrolls up from the end in the moment of a change stays there`, async ({ page }) => {
+    const { its, id, from } = await atTheEnd(page)
+    await its.evaluate((one) => {
+      const { rows, give } = window.gallery
+      const like = rows.find((row) => row.id === document.activeElement?.getAttribute('data-issue'))
+      if (!like) throw new Error('No issue has the focus.')
+      // React draws at once what comes in such an event. So the change is there before the browser
+      // says that something was scrolled. The new one comes last, so nothing in sight moves by it.
+      window.addEventListener('change', () => {
+        one.scrollTop -= 300
+        give({ rows: [...rows, { ...like, id: 'NEW-1', order: 90_000 }] })
+      }, { once: true })
+      window.dispatchEvent(new Event('change'))
+    })
+    await pictures(page)
+    expect(from - await top(its)).toBeGreaterThan(250)
+    expect(await focused(page)).toBe(id)
+  })
+}
+
 test('nothing moves while something is dragged, also after the browser has taken the pointer for it', async ({ page }) => {
   await openGallery(page, { only: 'issues', layout: 'board', rows: '200' })
   const its = page.locator('.issue-cards').first()
