@@ -105,8 +105,8 @@ export async function expectBigEnough(page: Page, inside = 'body'): Promise<numb
     )) {
       // Links within a line of text may be as low as the line.
       if (one.closest('.markdown p, .markdown li')) continue
-      // Of a slider the thumb is what a hand drags. The field in it is only for the keys.
-      const target = one.closest('label, .slider-thumb') ?? one
+      // Of a slider or a column edge the handle is what a hand drags. The field in it is only for the keys.
+      const target = one.closest('label, .slider-thumb, .table-resizer') ?? one
       // What only the keyboard reaches isn't in sight until it has the focus, and counts then.
       if (target.closest('[aria-hidden=true], [hidden], .unseen:not(:focus-within)') || !target.checkVisibility()) continue
       target.scrollIntoView({ block: 'center' })

@@ -1040,6 +1040,24 @@ When you build a screen:
   picture or two after somebody closed a menu, nothing has the focus. A key in that
   moment is lost, so the keys rest then as well. They don't rest whenever nothing has the
   focus, as after the page opens: a key is for the whole window then.
+- **A row with cells of its own,** as in the table of issues: the line of a cell is its row, so
+  `useLines` and all that goes by lines works there too. Give it `takes`, which says what part of
+  a row takes the focus that comes back: the cell of the column that somebody is in. A `Table` of
+  React Aria has no `disallowTypeAhead`: it goes to a row by the text of its heading cell. So
+  that text begins with a sign that nobody types, see `SILENT` in `web/src/screens/table/table.tsx`.
+- **Another way to look at the issues of a place** goes into `another` of `Issues`
+  (`web/src/screens/issues/another.ts`): search, filter, the bar for several, the question about
+  claims and the focus are there already. `useTable` is the example. Its columns are one list,
+  `web/src/screens/table/columns.ts`: another column is another entry, and nothing more.
+- **Lines that somebody puts in another order** are a `GridList` of React Aria with all that `useMoving`
+  gives back, and a `MoveGrip` in each line, from `web/src/screens/table/moving.tsx`: the pointer, the
+  keys and VoiceOver work then. A list with `keyboardNavigationBehavior="tab"` lets no key but Tab out
+  of a line, and so a small window around it would never hear Esc. `useMoving` sees to that, and to
+  a line that goes away while it is moved. In a test go to the line itself first and then with Tab
+  to its grip, as a person does. React Aria begins to move at the line that had the focus last,
+  and a `focus()` on the grip isn't that.
+- **A question that closes by itself** says so: `onClose` of `Ask` is given `true` then. Nothing was
+  changed, and whoever was asked may not have seen it go.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

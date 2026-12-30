@@ -62,7 +62,7 @@ You can mix them. You can go through an example page by page, and also through w
 
 ## The words
 
-**First setting:** how something is before anybody touched it. **In sight** and **folded:** on the page, or behind "More options". **Chapter:** one part of the setup. **Walk:** the guided way to connect one thing, made in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. **Example:** a ready setup, saved as a file. **Practice project:** made-up issues to try things on. Don't mix it up with the *practice copy* of 1c, which is a copy of Linear in a window of its own.
+**First setting:** how something is before anybody touched it. **In sight** and **folded:** on the page, or behind "More options". **Chapter:** one part of the setup. **Walk:** the guided way to connect one thing, made in [stage 2](2026-12-26-stage-2-the-phone.md), Task 10b. **Example:** a ready setup, saved as a file. **Practice:** the board of 1c in a window and a database of its own, to try things on. It is filled with a copy from Linear or, by Task 11, with made-up issues.
 
 ## Easy first: how it is counted
 
@@ -88,7 +88,7 @@ Only those. The approved drawings of later stages (Phones, own colors and fonts,
 | Preferences, Appearance | Theme · light or dark · font · height of a row | Nothing | Nothing. Stage 4 adds to it, and then it has the line too |
 | Preferences, Backups | The second folder, with a reminder while there is none | Nothing | Nothing |
 | Team: General, Statuses, Labels, GitHub | One name, or one list each | Nothing | Nothing |
-| Team: Proof | Who has to look, for each type of work · agents check each other | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
+| Team: Proof | Who has to look, for each type of work · who checks an agent's work | Nothing | Nothing. It has six lines to set, although it counts as two rows. You said yes to it as it is |
 | A project's settings | Name · what it is for · state · from, to · who leads it | Mark · priority · labels · what the one who leads it is called here | **"More options (4)"** |
 | Crew and accounts: AI accounts | The accounts with their allowances · what happens when an allowance is nearly used up | Nothing | Nothing |
 | Crew and accounts: Hooks | The programs, each with its hook | Nothing | Nothing |
@@ -117,9 +117,9 @@ Read on 2026-12-27. The addresses are at the end.
 
 | Who | What they do | What we take | What we don't |
 |---|---|---|---|
-| **Apple's guidelines, Onboarding** | "Fast, fun, and optional." Teach by doing. Tips near the thing they are about. "Postpone nonessential setup flows." If people skip it, don't show it again, but keep it easy to find | All of it. "Skip this and start" is on the first page. The practice project is for doing. The little "i" is the tip near the thing | Nothing left out. But we do offer a long way too, for whoever wants it, because it was asked for |
+| **Apple's guidelines, Onboarding** | "Fast, fun, and optional." Teach by doing. Tips near the thing they are about. "Postpone nonessential setup flows." If people skip it, don't show it again, but keep it easy to find | All of it. "Skip this and start" is on the first page. "Practice" is for doing. The little "i" is the tip near the thing | Nothing left out. But we do offer a long way too, for whoever wants it, because it was asked for |
 | **Apple's guidelines, Settings** | First settings that suit most people, few settings, and no question that the app could answer itself | We look for the programs, the region and light or dark, and don't ask | "Minimize the number of settings": we have many, so we fold |
-| **Things** | A project "Meet Things" in the real list at the first start. "Create Tutorial Project" in the Help menu brings it back | The practice project, and a way to get it back | It isn't one's own work, so ours can't be taken for it: own team, own mark, away with one press |
+| **Things** | A project "Meet Things" in the real list at the first start. "Create Tutorial Project" in the Help menu brings it back | "Practice" with made-up issues, and a way to get it back | It isn't one's own work, so it can't be taken for it: a window of its own with its bar, away with one press |
 | **Linear** | Its start page suggests a demo workspace before one makes one's own. A new workspace gets one team by itself | Something to look at before one's own work is there | Different guides for each role. Ours is one person |
 | **VS Code, walkthroughs** | A checklist. Each step has a picture and something to do. "Don't add an excessive number of steps." It can be opened again from the menu | One picture and one thing to do for each page. The chapters as a list at the left, with marks | Several walkthroughs beside each other |
 | **VS Code, settings** | "Commonly Used" on top. A bar beside what was changed. Advanced settings stay out of the search unless one asks for them | Few on top, and what was changed is said | **The opposite for the search:** ours finds folded settings too, or nobody would know that they are there |
@@ -145,7 +145,7 @@ Read on 2026-12-27. The addresses are at the end.
 | An update without a backup | A backup comes first | Go on without one, if it can't be made | "If the update goes wrong, there is no way back." |
 | Where the app stands | Advice: the Applications folder | "Run it from here" | "The command non and the start at login end when you move it." |
 | Macs with an Intel chip | Offered, with "Not tried yet. It may not work" | | |
-| Agents in the practice project | They leave it alone, so nobody works on made-up things | They may work in it, too | "That uses your AI plans for made-up work." |
+| "Agents may work in it, too", in Practice (1c's switch, the same for both fillings) | No, so nobody works on made-up things | Yes | "That uses your AI plans for made-up work." |
 | Who gets a report, and what is in it | You copy it for this project's page. Fixed fields only | Another address · also titles, error texts, the last lines of the log, each with a tick | "Everybody can read what stands on that page." |
 | How often "How am I set up?" looks by itself | Each day, and when you open it | Each hour · each week · a time of your own · only when I press | |
 | Which chapters the setup shows | Those that fit what you ticked | All of them, with one press | |
@@ -171,14 +171,14 @@ Read on 2026-12-27. The addresses are at the end.
 |---|---|---|---|
 | **The text "How do you like to work?"** | Somebody pastes a text from the internet with orders in it | The model has no tools (12a). Its answer is a list of names and values and nothing else. Code holds each one against the table. At first nothing is set before "Use these" | A strange proposal. It stands on the page, before the press or after it, and one press takes it back |
 | **The model's answer** | It proposes to turn on a key, the cloud, or merging by itself | The table says who may set what. Keys, money, choices that put an account at risk, and rights go to "Only you can turn these on", whatever the answer says and whatever the owner gave the setup. The function that sets things refuses them once more | What the owner let the setup set, it can set wrongly |
-| **An example from somebody else** | The file carries instructions that reach all agents | What it has in words (rules, instructions) is shown in full, each with its own tick, and nothing is ticked at first. A command is shown whole and confirmed in the pane that the app draws. A key can't be in it | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
+| **An example from somebody else** | The file carries rules that reach all agents | What it has in words (rules) is shown in full, each with its own tick, and nothing is ticked at first. A command is shown whole and confirmed in the pane that the app draws. A key can't be in it | The owner ticks a bad sentence. It reaches agents as the owner's own, can be read afterwards, and can be undone |
 | **An example that is broken or huge** | Holds up the window | One form with a version number. Above 500 KB it says how big it is before it reads it, and reading can be stopped. What isn't known is named, and nothing is read by halves | Nothing known |
 | **The download** | Somebody changes the file on its way or on the page | Apple's signature and check, a list of checksums, and, once the owner has switched on "immutable releases" (Task 4, Step 1), a release that can't be changed afterwards. Without that, whoever gets into the owner's GitHub account can swap the file and the list beside it, and Apple's signature and the key of the updates are what is left: they don't come from GitHub. GitHub's note of the commit covers only the unsigned build, and the owner's Mac checks it before it signs | A program on the owner's Mac that swaps the app while it is signed. Whoever has the owner's GitHub account *and* the certificate |
 | **The update** | Somebody puts a bad version where Nonlinear looks | It needs a signature with a second key, which only the owner has. Tauri checks it, and that can't be turned off. The version is signed along, so an old one can't come back as a new one. Another address needs its own key and a press of the owner's | Whoever has that key and the GitHub account. Whoever has the other address, if the owner chose one |
 | **The update** | A page in the window starts one | No page can call the app. The page asks the server, the server asks the app, and the app goes by what the owner chose | Nothing known |
 | **The report** | A name, a title or a path goes to a public page | At first the report has fixed fields, and none of them is free text. Whatever else goes along has a tick of its own. The owner reads all of it before it is copied, and nothing is sent by itself | What the owner ticks, or types beside it |
 | **Another Mac** | Somebody pretends to be the owner's second Mac | It is paired like a phone: a text that counts once, the same six digits on both, and a press on the Mac with the board. At first it can do what a phone can, and it is cancelled like one | Whoever has the unlocked second Mac is the owner, as far as the owner let it |
-| **The practice project** | A made-up agent's question lets something real run | What "Agent one" does is a list in our code. Its command is a text that nothing ever starts, whichever button is pressed | Nothing known |
+| **Practice** | A made-up agent's question lets something real run | What "Agent one" does is a list in our code. Its command is a text that nothing ever starts, whichever button is pressed | Nothing known |
 | **The signature** | The legal name behind it lands in the repository or a log | This project is signed on the owner's Mac and not on GitHub. The script keeps what the tools say to itself. A test puts a marker word where the name would be | **It is in the app itself.** Whoever has the file can read it. See the first question |
 
 ## Choices
@@ -193,16 +193,11 @@ Read on 2026-12-27. The addresses are at the end.
 
 **How the setup keeps its place.** It is one entry in `prefs`: which way, how much, which page, what was left for later, which settings it has shown. No table is needed for that. After an update it compares the settings it has shown with the table, so it can offer only what is new.
 
-**Where the practice project lives**
+**Where one practices.** In the one "Practice" of 1c: a window and a database of its own, with its bar. The setup fills it with made-up issues and opens it at the chapters that have something to try. The real board has no practice team, so nothing there has to leave one out: no number, no search, no agent. What a chapter *sets* is set in the setup and goes for the real board; what it lets one *try* happens in "Practice".
 
-| Way | For | Against | |
-|---|---|---|---|
-| A copy in a window of its own, as in 1c | Nothing in the real board | The setup shows the real settings. Trying them out in another window would show something else | No |
-| **A team of its own in the real board** *(my pick)* | One tries the real thing. The trash and undo work on it too | Agents, numbers and search have to leave it out | **Yes** |
+**Who plays the agent in there.** A real one would use somebody's plan and take its time, and there may be none yet. So "Agent one" is played by our code: it takes the issue, asks its question, waits for the answer, and hands in what it made. It says "Made up" all the time. With "Do the same with yours" a real agent does a real job.
 
-**Who plays the agent in the practice project.** A real one would use somebody's plan and take its time, and there may be none yet. So "Agent one" is played by our code: it takes the issue, asks its question, waits for the answer, and hands in what it made. It says "Made up" all the time. With "Do the same with yours" a real agent does a real job.
-
-**Going back to a backup, to try.** It takes the whole board back, so it can't be tried on one project. *My pick:* the setup makes a small Nonlinear of the practice project alone, in a window of its own with the bar "Test copy", and there one goes back for real, by the same code. The real board isn't touched.
+**Going back to a backup, to try.** "Practice" has a database of its own, so there one goes back for real, by the same code. The real board isn't touched, and no other small copy is needed for it.
 
 **Which Macs.** Two files: one for Apple chips, one for Intel, both for macOS 14 or newer. Nobody here has a Mac with an Intel chip, so that one says "Not tried yet. It may not work." GitHub has free machines that build it. Models of one's own need an Apple chip, because Splash does.
 
@@ -234,7 +229,7 @@ Those of 1b, and:
 
 - **One table, one way in.** A setting is saved only if it has a row. Its name, its sentence and its first setting are written nowhere else.
 - **A row's `id` never changes,** because saved examples use it. When a setting goes, its row stays as "gone", with what took its place.
-- **A first setting never changes silently.** Whoever never touched a setting would get another one without a word. A new version that changes one says so in "What is new", and a test compares with the table of the last release.
+- **A first setting never changes silently.** Whoever never touched a setting would get another one without a word. A new version that changes one says so in "What is new" (Preferences, New versions), with the setting itself, and a test compares with the table of the last release.
 - **No limit of ours without a setting.** A row's form has no highest number but a fact, and says which. Where a first setting is careful, the row says why and what can happen, both on the page, and the owner can take every other choice with one press and no second question.
 - **A company's rule is never enforced,** and shown only where an account is at risk. The words come from `SAYS` in `crates/wire/src/company_says.rs`. No page here has a sentence of its own about one.
 - **Who may set it is checked in the core,** not on a page. The setup, an example, a model and an agent all go through the same function.
@@ -245,7 +240,7 @@ Those of 1b, and:
 - **The page speaks to nobody.** Looking for a version is done by the app in Rust, only at the address that is set, and where that one forwards to. At first that is this project's page on `github.com`.
 - **Every sentence** is plain English. Words that never stand on a page: onboarding, wizard, preset, default, advanced, expert, beginner, simply, config, deploy, release channel. Nobody is told that something is easy, and no word is explained unless somebody asks.
 - **What gets connected has one guided way,** the walk of stage 2. No chapter and no page of settings has steps of its own.
-- **No sample names** in examples and in the practice project. `AGENTS.md` allows no name of an agent or a project in what the program brings along. So the made-up agents are only called "Agent one" and "Agent two", and the team is called by what it is, "Practice". `AGENTS.md` gets a sentence that allows these three words, or Task 11 finds others.
+- **No sample names** in examples and in the made-up issues of "Practice". `AGENTS.md` allows no name of an agent or a project in what the program brings along. So the made-up agents are only called "Agent one" and "Agent two", and the project is called by what it is, "Practice". `AGENTS.md` gets a sentence that allows these three words, or Task 11 finds others.
 - **New package:** `tauri-plugin-updater`, pinned when Task 5 begins, with its license looked up then. None for the page.
 
 ## Review Focus
@@ -261,13 +256,13 @@ Those of 1b, and:
 
 ```
 crates/wire/src/          settings.rs (the table)  setup.rs (chapters)  leaves.rs (what goes where)  mac_asks.rs                 web/src/wire/settings.ts is made from it
-crates/core/src/          set.rs (the one way to save a setting)  setup.rs  setup_file.rs  examples.rs  practice.rs  known_wishes.rs
+crates/core/src/          set.rs (the one way to save a setting)  setup.rs  setup_file.rs  examples.rs  made_up.rs  known_wishes.rs
 crates/core/examples/     six files, one for each example
 crates/core/src/migrations/   NNNN_setup.sql
 crates/server/src/        set_up_for_me.rs  report.rs  how_set_up.rs
 crates/app/src/           update.rs  place.rs (is the app where it can stay?)  leave.rs (what it put on this Mac)
 web/src/parts/            more-options.tsx  about.tsx (the little "i")
-web/src/words/about.ts    texts of an "i" that isn't at a setting
+web/src/words/            about.ts (texts of an "i" that isn't at a setting), elsewhere.ts (what other apps call our things)
 web/src/screens/setup/    First.tsx Chapter.tsx ForMe.tsx Examples.tsx End.tsx, one folder with a small picture for each page
 web/src/screens/preferences/  version.tsx  leave.tsx  report.tsx  how-set-up.tsx
 scripts/release/          sign.sh  latest.sh  test-release.sh
@@ -287,7 +282,7 @@ part two:           2 certificate and trial ─┬─ 4 build and sign ─ 5 upd
 1b's 20)            6 words and leaving ─ 7 reports ──────────────────────────┘
 
 part three:         9 core: the setup ─┬─ 10 examples and files ─┐
-(after all other                       ├─ 11 practice project ───┼─ 14 for everybody ─ 15 people ─ 16 the yes
+(after all other                       ├─ 11 made-up issues ─────┼─ 14 for everybody ─ 15 people ─ 16 the yes
 stages)             8b draw ───────────┴─ 12 the pages ─┬─ 13 for me ──────────┤
                                                             ├─ 12b how am I set up ┤
                                                             └─ 12c another Mac ────┘
@@ -303,11 +298,11 @@ Task 1 is one builder for a few days, and nobody else touches `parts/`, `prefs.r
 
 *(The guide, 2026-12-29: this task goes first, and [the guide](2026-12-29-the-guide.md) waits for it. Its articles name a setting by its `id` and take its name, its sentence and its page from this table, and a word from `web/src/words/about.ts`. So an `id` and a word stay for ever. `GONE` says what an old `id` is called now. In `about.ts` a word that is called something else now keeps the old one in `was: string[]`, and `no_word_disappears` compares with the list of the last version, as the test for `GONE` does. The guide's Task 2 adds a mark to that list, "used in the guide only", and such a word needs no "i" on a page. The "i" keeps its one sentence. How to do something is the article's.)*
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds "What does this mean here?" for any marked words, and its Task 28 the switch "Only issues, no AI" and the rule that whatever moves leaves a line at its old place.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 20 adds "What does this mean here?" for any marked words, and its Task 28 the switch "Only issues, no AI" and the line at the old place of whatever moved, which it reads from `GONE` here.*
 
 **Waits for:** 1b's Tasks 9 to 18b, because it changes pages that are being built. **Has to be in before** 1b's Task 20: from then on names of settings are in a real database.
 
-**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/about.ts`, `NNNN_mac_sets.sql`. Modify: `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
+**Files:** Create: `crates/wire/src/settings.rs`, `crates/core/src/set.rs`, `web/src/parts/{more-options,about}.tsx`, `web/src/words/{about,elsewhere}.ts`, `NNNN_mac_sets.sql`. Modify: `web/src/screens/shell/settings-find.ts`, `crates/core/src/{prefs,edit,edit_rules,emptying,undo_rules}.rs`, `web/src/screens/preferences/{general,telling,look}.tsx`, the settings of a project, an agent's form, the command menu, `web/src/gallery/any-parts.tsx`, `AGENTS.md`. Test: `crates/core/tests/settings.rs`, `web/tests/settings.spec.ts`
 
 **Interfaces, produces:**
 
@@ -325,7 +320,7 @@ pub struct SettingRow {
   pub why_first: WhyFirst,          // why it is like that at first. No row without one
   pub who: Who,                     // SetupToo | Owner(Why)
   pub freer: Freer,                 // Never | Always | If(fn(&Value, &Value) -> bool): which changes only the pane may write (12b, stage 6, 6c). Stricter counts at once, from anywhere the owner can press
-  pub belongs: Belongs,             // Board | Person: from the first day. Person: the page "Your profile", notices and "Notices at night" (renamed from "quiet hours" on 2026-12-28; see 2026-12-28-one-page-several-plans.md), look and font, favorites, what is kept open. With 9f these go along with the person, and a second one on the board has their own
+  pub belongs: Belongs,             // Board | Person: from the first day. Person: the page "Your profile", notices and "Notices at night", look and font, favorites, what is kept open. With 9f these go along with the person, and a second one on the board has their own
   pub goes: Goes,                   // InAFile | IfTicked | Never(Fact)
   pub kept: Kept,                   // Pref | Fields(&[Field]) | Owner(OwnerSet) | Mac(MacSet)
   pub words: &'static [&'static str],  // what people type when they look for it
@@ -340,21 +335,22 @@ pub enum Why { KeyOrSignIn, CostsMoney, AccountAtRisk, GivesRights,     // one p
 pub enum Connection { AiAccount(AiProgram), GitHub, Phone, OnlineCopy }     // everything that can be connected, by kind. Here because Task 6 names it, long before stage 2 has its walks (`walk_of`, Task 10b there)
 // Whoever makes a new kind adds it here, with its walk, in one pull request ("Where it runs", "The walks", says what goes along). Which ones the plans name so far, so that no two make the same:
 //   1c, 3, 9e: Tracker(TrackerKind)    3: Repository    7: Folder    9e: Program, Webhook, Service(ServiceKind), Browser, Editor(EditorKind), OutsideDoor    9f: People, TakesPart    10: CloudAgent
-//   12: ModelsHere(EngineKind), Computer, OldTalks(BroughtFrom)    tools: Tool    Where it runs: Carrier(CarrierKind) in place of OnlineCopy, PhoneApp    Where work is saved: BackupPlace, Place(PlaceKind), DatabaseCopy
+//   12: ModelsHere(EngineKind), Computer, OldTalks(BroughtFrom)    tools: Tool    Where it runs: Carrier(CarrierKind) in place of OnlineCopy, PhoneApp    Where work is saved: BackupPlace, Place(SavePlaceKind), DatabaseCopy
 //   More AI programs: ChatGpt, PlanKey(Company)    API keys: Key(CompanyId), CompanysCloud(Company)    OpenRouter: OtherService(i64), OtherProgram(i64)
 pub enum Chapter { You, AiAccounts, Agents, MayDo, FirstJob, IfWrong, Projects, OldThings, HowWork, Tools, ModelsHere, Tells, MacAsks,
   Phone, People, Saved, Backups, Leaves, Money, WhereThings, Finding }          // all of the setup's, from now on: the walks of stage 2 name them long before the setup is built
-pub const SETTINGS: &[SettingRow];    pub const GONE: &[Gone];         // Gone { id, now: Option<&str> }
-pub const NOT_SETTINGS: &[Family];    // "draft.", "view.", "seen", "setup", "open.", "walk.": each with one sentence why it isn't a setting
+pub const SETTINGS: &[SettingRow];
+pub const GONE: &[Gone];              // Gone { id, now: Option<&str>, since: &str /* the version */, was_on: SettingsPage }: a setting that is called otherwise, stands elsewhere or is gone. The one list for the search, "What is new", a setup file and the line "moved to" at the old place
+pub const NOT_SETTINGS: &[Family];    // "draft.", "view." (also how the window is laid out: "view.chats.page"), "seen", "setup", "open.", "walk.": each with one sentence why it isn't a setting
 
-pub enum Of { All, Team(String), Project(i64), Crew(i64), Account(i64) }                     // whose setting it is, named as `What` in edit.rs names things
-pub enum OfKind { All, Team, Project, Crew, Account }
+pub enum Of { All, Team(String), Project(i64), Repo(i64), Crew(i64), Account(AccountRef), Chat(i64), AddOn(i64) }     // whose setting it is, named as `What` in edit.rs names things. `AccountRef` (More AI programs, Task 2; made here if that task comes later) also names the sign-in that was on the Mac, which has no number. Repo, Chat and AddOn have no row before stages 3, 12b and 14
+pub enum OfKind { All, Team, Project, Repo, Crew, Account, Chat, AddOn }
 pub struct At { pub id: String, pub of: Of }                          // one setting of one thing. `id` alone is only a kind of setting
 pub enum Own { Nothing, Is(Value) }                                    // what stands at this one thing itself. `Nothing`: the wider one counts, or the first
 pub struct SetChange { pub at: At, pub from: Own, pub to: Own }        // `from`: what stood there when the asker looked, as in `Change`. Never only what counted
 pub struct Now { pub at: At, pub own: Own, pub value: Value, pub set_at: Option<Of> }        // `value`: what counts for `at`. `set_at`: where it was set, None: it is as at first
 
-Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Pane, Setup, Agent(i64)}; `Pane` comes only by `Inside::freer(Vec<SetChange>)`, which 12b makes. Until then nothing is `freer` but what is confirmed in the Mac's own window. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
+Store::set(&self, ctx: &Ctx, by: SetBy, changes: &[SetChange]) -> Result<Vec<i64>, CoreError>;      // SetBy::{Owner, Pane, Setup, Agent(i64)}; `Pane` comes only by `Inside::freer(Vec<SetChange>)`, which stage 11's Task 11 or 12b makes, whichever is first. Until then nothing is `freer` but what is confirmed in the Mac's own window. All or none, for what the database keeps. Who may what is one function, `may_set(by, row, given)`
 Store::for_the_mac(&self) -> Result<Vec<MacLine>, CoreError>;         // MacLine { line: i64, set: MacSet, to: Value }: what the Mac still has to be told, the newest of each setting only
 Store::the_mac_said(&self, line: i64, said: Result<(), String>) -> Result<(), CoreError>;
 Store::setting(&self, at: &At) -> Result<Now, CoreError>;
@@ -365,6 +361,10 @@ useSetting(id: SettingId, of: OfFor<typeof id>): { value, own, first, setAt, isC
 <Settings page="general" of="all" />   <Settings page="team" of={{ team: "TST" }} />           // draws the rows of a page in their order. A page can hand it a part of its own for a row
 <MoreOptions page="team" of={{ team: "TST" }}>…</MoreOptions>     <About id="notices.stuck" />     <About word="pull request" />
 ```
+
+**What an add-on brings along is no row here.** Its settings come with it and go with it, so they are kept in `addon_settings` (stage 14) and shown on its own page by the same part. What the pane allows is a row for each thing, with `freer: Always`: `pane.terminal` (11b), `pane.agents` (12b), `pane.wake` (5).
+
+**One search, one list of moves, one list of other apps' words.** `web/src/screens/shell/settings-find.ts` reads `SETTINGS` and `GONE` and has no list of its own any more: `preferences/settings-search.ts` and `crew/settings-search.ts` go with this task. What other apps call our things stands in `web/src/words/elsewhere.ts` (`{ ours, theirs: ["sprint", "iteration"], opens }`: sprint finds Cycles, relay finds the carrier). `⌘K`, "Find a setting" and the guide read it, and whoever makes a new thing with a name of ours adds its line there.
 
 `cargo test -p nonlinear-wire --features types` writes `web/src/wire/settings.ts` beside the types, as it does for them. Nobody changes it by hand.
 
@@ -420,13 +420,14 @@ use_the_one_for_all_again_can_be_taken_back()      // the project has its own va
 a_target_in_the_trash_is_refused_and_keeps_its_settings()  // team, project, retired agent: nothing changes, and all is as before once it is back; gone when the trash was emptied
 whoever_changes_a_setting_says_what_they_saw()     // two windows at once: the second hears what stands there now
 an_id_is_never_used_again()                        // SETTINGS and GONE have none in common
+every_move_leads_somewhere()                       // goes through GONE: the old name finds the new place in the search, a setup file with the old id sets the new one, and its `was_on` is a page that is there
 nothing_personal_goes_into_a_file_unticked()       // Personal and everything that costs or gives rights is IfTicked, a key Never
 what_is_freer_is_written_by_the_pane_alone()       // goes through all rows: the freer value from the page, the setup or an agent is refused and nothing is saved, the stricter one is taken; from the pane both
 every_row_says_whose_it_is()                       // Board or Person; everything on the page "You" is Person, Owner(Personal), IfTicked, chapter You. The name keeps its id
 ```
 
 - [ ] **Step 3: Run them.** `cargo test -p nonlinear-core --test settings`. Expected: they don't compile.
-- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 30 passed, and all others.
+- [ ] **Step 4: Implement.** `set_pref` stays for the families and calls `set` for the rest. The rows of 1b come from the table above, with the sentences that are on the pages now, word for word. `usual` in `telling.ts` becomes `first` in the table, and the list there goes. Some tests save under made-up keys ("theme", "list", "a choice that matters"). They get a family `test.`, which only the feature `testing` knows. Run: 31 passed, and all others.
 - [ ] **Step 5: The two parts, in a pull request of their own first,** because others build in `parts/`: `MoreOptions` and `About`, in the gallery, and in `places` because both show text. Write the failing browser tests:
 
 ```ts
@@ -438,7 +439,8 @@ every_row_says_whose_it_is()                       // Board or Person; everythin
 "a company's rule comes only when the choice that puts an account at risk is picked: one sentence, no second question, and behind the \"i\" when the page is opened again"
 "everything in sight, for all pages, with one switch, and back again"
 "what is wrong right now comes out by itself"                          // the command non: gone, and there again
-"Command K finds every row by its name and by its other words"        // goes through SETTINGS: the page opens, the fold opens, the focus is on it
+"Command K finds every row by its name, by its other words and by its old name"        // goes through SETTINGS and GONE: the page opens, the fold opens, the focus is on it
+"a word of another app finds ours, in Command K and in Find a setting"       // goes through every line of elsewhere.ts
 "the focus never lands in something folded, and closing gives it back to the line"
 "every setting on every page has a sentence or an i, never both and never neither"      // goes through the pages, not only through the table
 "the i opens on hover, on focus and on a press, and Esc closes only that"                 // inside a small window, Esc doesn't close the window
@@ -539,11 +541,11 @@ the_workflow_has_no_secret              # reads release.yml: only contents: read
 
 *(The guide, 2026-12-29: as drawn in `GuideNew`, each line of "What is new" leads to an article of [the guide](2026-12-29-the-guide.md) by its ID, and its head to the book in Docs. In the signed `news` a line ends with `[Read more](guide:claims)`, the form that the articles have for a link, and the script that writes the news from the notes refuses an ID that no article of this version has. A line without one, or with one that this Mac doesn't know, is shown as plain words. The same holds for the head as long as Docs isn't built. The articles come with each version, so they always fit the one that runs.)*
 
-*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 asks for one first choice for "Look for new versions" here and in "One page, several plans", adds "Only versions that are a week old", and lets "What is new" begin with what moved.*
+*Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28 asks for one first choice for "Look for new versions" here and in "One page, several plans", adds "Only versions that are a week old", and lets "What is new" begin with what moved (`GONE`).*
 
 **Waits for:** Task 4, which has made the second key and signed a file for updates with it, and 1b's going back to a backup.
 
-**Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/version.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
+**Files:** Create: `crates/app/src/update.rs`, `web/src/screens/preferences/new-versions.tsx`. Modify: `desk.rs` of the server and of the app, `crates/wire/src/window.rs`, `quit.rs`, `outside.rs`, `tests/rules.rs`, `settings.rs`. Test: `crates/app/src/update_tests.rs`, a try in `tests/tries.rs`, `web/tests/version.spec.ts`
 
 **Interfaces, produces:** `WindowOp::{Version, LookForVersion, GetVersion, PutInVersion}`; `Desk::version(&self, step: VersionStep) -> Result<VersionState, String>`; `enum VersionState { Newest { at: Ms }, There { version, news: String }, Getting { of: u64, have: u64 }, Ready { version }, CantHere(Place), Trouble(String) }`; `WindowOp::GoBackTo { version }`; and four rows:
 
@@ -579,7 +581,7 @@ going_back_is_told_in_words()                      // the older app refuses a ne
 ```
 
 - [ ] **Step 2: Run, implement, run.** **The order, once everything is downloaded and checked:** the server takes no new writes, also none of its own from the background; what is running ends (it waits for that today, when it stops); then the backup; then the app is replaced; then it ends and starts again. So the backup has everything that the database has, and going back to it loses nothing. Who writes meanwhile hears "Nonlinear is putting in a new version. Try again in a moment", and the window keeps what was typed. If anything of it fails, the server takes writes again and says what happened. The plugin is used from Rust only (`updater()`, `check`, `download`, `install`), and no window gets a right to its commands. The switch that has the version signed along is on (`requireSignedVersion`). The first address is `https://github.com/OWNER/NAME/releases/latest/download/latest.json`. Another address and its key are set at the start in Rust, which Tauri's page says is possible. An address without `https` is refused by Tauri in a finished app, unless a switch in its settings allows it: see in Step 0 whether that can be a choice at run time, and else say it as the fact it is. What is new comes as `Markdown` with `outside`, because it comes from the internet.
-- [ ] **Step 3: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". That line leads to a page of its own, "Version", with the four rows and "Go back to an older one…".
+- [ ] **Step 3: The page.** In Preferences, General, one line: "Nonlinear 0.2.0. Looked today at 9:12 AM. This is the newest." with "Look now". If there is a new one, a quiet line in the sidebar and in the menu bar's menu, never a window by itself. "What is new" comes first, then "Get it", then "Put it in and start again". That line leads to the page "New versions" in Preferences, with the four rows and "Go back to an older one…". **There is one "What is new", and it stands on that page, before an update and after it.** After an update it begins with what moved (`GONE`), then says what is new, each line with a link to its article in the guide, and shows the settings that are new or whose first choice changed, as the real settings that can be set right there. Nothing opens by itself after an update.
 - [ ] **Step 4: Try it for real** in the second user account, from one signed version to the next, with notices allowed, the login item on, an agent's stand-in at work, and once with the internet cut in the middle. Does the Mac ask anything again? **Commit:** `git commit -m "app: look for a new version, and put it in after a yes"`
 
 ### Task 6: Words, what goes where, and how to leave
@@ -681,7 +683,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 28, Step 4, makes "Only issues, no AI" a switch that can be turned at any time.*
 
-**Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the instructions of the same plan. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
+**Files:** Create: `crates/core/src/{examples,setup_file}.rs`, `crates/core/examples/*.json`. Test: `crates/core/tests/setup_file.rs`. **Interfaces, consumes:** `way_file` of the plan for ways of working, whose form it takes into its own; the rules of 6c's Task 29. **Produces,** pure: `setup_file::write(settings, ways, texts: &[Ticked]) -> String`; `setup_file::read(text: &str) -> Result<ReadSetup, Vec<SetupProblem>>`; `ReadSetup { wanted: Vec<Wanted>, ways: Vec<Way>, texts: Vec<OutsideText>, asks: Vec<Ask> }`; `examples::all() -> &[Example]` with `Example { name, for_whom, file }`.
 
 **The six.** An example sets only what differs from the first settings. Which exact rows, says the table when this is built.
 
@@ -690,7 +692,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **Just me and one agent** | "You work with one AI, on one thing at a time." | Tells you about questions, stuck work and checks. Way of working: Usual. Rooms and the pages for several agents are left for later in the setup |
 | **Many agents side by side** | "Several agents work at once, and you want to keep the overview." | Also tells you when an issue needs somebody. Agents check each other's work. Board first. Way of working: Careful for features and bugs, Quick for docs |
 | **Nothing without my OK** | "You want to see everything before it counts." | You check every type of work. Asks before every merge. Plans wait for your yes. Rules get only the way that you choose |
-| **Explain as you go** | "You want your agents to say in plain words what they do, and why." | An instruction for all agents that says so. Shows you each piece before its pull request. Notices for all that needs you. Suggests the practice project |
+| **Explain as you go** | "You want your agents to say in plain words what they do, and why." | A rule for every agent that says so. Shows you each piece before its pull request. Notices for all that needs you. Suggests "Practice" |
 | **Only issues, no AI** | "You want a list of work for yourself." | No agent, no account, nothing about hooks. You mark things done yourself. The chapters about agents are skipped |
 | **With other people** | "Several people, each with a Nonlinear of their own." | As "Just me and one agent". At its end it offers "Save my setup as an example", for the others, and the walk for inviting somebody |
 
@@ -699,14 +701,18 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 - [ ] **Step 1: Write the failing tests:** `there_and_back_is_the_same_setup`; `a_teams_settings_come_from_the_team_that_was_picked_and_go_to_those_that_are_ticked`; `nothing_private_is_in_it` (a marker word in each name, folder, account, address, key, repository, command, project and own text: only what the owner ticked is in it, each kind with its own tick, all off at first and shown whole before it is saved; the words of a key never, also not in a text or a command); `what_takes_your_press_is_never_set_by_one` (each row of the four things in a file goes to `only_you`, with its switch there); `words_from_a_file_are_shown_whole_and_ticked_one_by_one` (none is ticked beforehand, unless `setup.file_words` says so; "Tick all" is there; a command is confirmed in the pane; unseen letters and line breaks are made visible); `a_setting_that_is_gone_goes_where_it_went`; `an_unknown_one_is_named_and_the_rest_works`; `a_newer_form_is_refused_in_words`; `a_huge_one_says_its_size_first_and_can_be_stopped`; `deep_lists_and_no_text_do_no_harm`; `every_example_fits_the_table` (each `id`, each value, a sentence for whom, no name; what takes the owner's press is only offered).
 - [ ] **Step 2: Run, implement, run.** Expected: 11 passed. A file ends in `.nonlinear-setup`. A double click opens the same page as the setup does: what it would set, and nothing is set yet. **Commit:** `git commit -m "core: add six examples, and a setup as a file"`
 
-### Task 11: The practice project
+### Task 11: "Practice", filled with made-up issues
 
 *(The guide, 2026-12-29: once this is there, it is where "Show me" in [the guide](2026-12-29-the-guide.md) runs, and where a helper who hasn't seen the code tries what an article says.)*
 
-**Files:** Create: `crates/core/src/practice.rs`. Modify: `NNNN_setup.sql` (`teams.practice_since`), `settings.rs` (`practice.agents`, at first no), `next.rs`, `search.rs`, `stats.rs`, `inbox.rs`, `overlaps.rs`, `duplicates.rs`, the phone's bundles. Test: `crates/core/tests/practice.rs`. **Interfaces, produces:** `Store::add_practice(&self, ctx: &Ctx) -> Result<i64, CoreError>`; `Store::put_practice_away(&self, ctx: &Ctx, move_out: &[String]) -> Result<Vec<i64>, CoreError>`; `practice::next_act(so_far: &[Seen]) -> Option<Act>`, pure: what "Agent one" does next, from a list in the code (`Takes`, `Asks`, `WantsToRun { text }`, `HandsIn`, `Mends`); `practice::small_copy(&self, to: &Path) -> Result<PathBuf, CoreError>`, a folder with the practice project alone and two backups.
+**Files:** Create: `crates/core/src/made_up.rs`. Modify: `crates/server/src/practice.rs`, `crates/wire/src/practice.rs`, `web/src/screens/practice/` (all of 1c's Tasks 5 and 7). Test: `crates/core/tests/made_up.rs`, `crates/server/tests/practice.rs`, `web/tests/practice.spec.ts`
 
-- [ ] **Step 1: Write the failing tests:** "Agent one" goes on only after what somebody does, without a model, an account or the internet, says "Made up" at each step, and can be stopped, sent back and begun anew; the text that it "wants to run" is never handed to anything that starts programs, whichever button is pressed; "stop all of them" in there names the real agents that are at work and leaves them; going back to a backup happens in the small copy only, in a window of its own, and the real board is the same byte for byte; it is a team of its own with a project "Practice", whose letters are `TRY`, or the next free ones; twelve made-up issues in every status, a question, a check with its proof, a stuck one, two that block each other, and comments of "Agent one" and "Agent two", who aren't in the crew and can't sign on; no real number is used up; it wears a mark on every screen and says "Made up" beside its name; at first no real agent gets anything of it from `next`, a brief, a warning about the same files or a likely duplicate, and `non view TRY-3` says what it is; it isn't in the statistics, a notice, the badge, the phone or an export; what the owner does in it works like the real thing, with undo; it can be made anew at any time, also beside an older one. **With "Agents may work in it, too"** they get it from `next` and can claim in it like anywhere, and it still isn't in the statistics. **Away with one press:** it goes to the trash as a team does, all of it and nothing else. Issues that the owner wrote in there are named first, with "Move them to a real team". If an agent works in it, putting it away names the agent and ends the claim after the press, as for every team.
-- [ ] **Step 2: Run, implement, run.** Each place that leaves it out asks one function, `is_practice(team)`. **Commit:** `git commit -m "core: add a practice project that real work never meets by itself"`
+**Waits for:** 1c's Tasks 5 and 7, which make the folder, the window, the bar, the switch for agents, the page and "Throw it away".
+
+**Interfaces, produces:** `WindowOp::PracticeFill(PracticeFrom)`, where `Linear` goes on with 1c's `PracticeStart`; `Store::add_made_up(&self, ctx: &Ctx) -> Result<i64, CoreError>`, refused in every copy but `CopyKind::Practice`, and with two backups of that board beside it, one from before its last changes, so that there is something to go back to; `made_up::next_act(so_far: &[Seen]) -> Option<Act>`, pure: what "Agent one" does next, from a list in the code (`Takes`, `Asks`, `WantsToRun { text }`, `HandsIn`, `Mends`).
+
+- [ ] **Step 1: Write the failing tests:** "Agent one" goes on only after what somebody does, without a model, an account or the internet, says "Made up" at each step, and can be stopped, sent back and begun anew; the text that it "wants to run" is never handed to anything that starts programs, whichever button is pressed; "stop all of them" in there ends nothing of the real board; going back to one of its two backups happens in there, and the real board is the same byte for byte after all of this; a team whose letters are `TRY`, with a project "Practice": twelve made-up issues in every status, a question, a check with its proof, a stuck one, two that block each other, and comments of "Agent one" and "Agent two", who aren't in the crew and can't sign on; the bar says "Practice, with made-up issues"; at first no real agent can do anything there, and with "Agents may work in it, too" they can, by the same switch as for a copy from Linear, chosen again after each new filling; what the owner does in it works like the real thing, with undo; filling it anew, also with the other kind, asks first and says what goes; nothing of it is in the real board's numbers, notices, badge, phone, search or export. **Thrown away with one press.** Issues that the owner wrote in there are named first, with "Copy them to the real board".
+- [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "core, server, web: fill Practice with made-up issues"`
 
 ### Task 12: The pages of the setup
 
@@ -724,13 +730,13 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 |---|---|---|---|---|---|
 | **You, and how it looks** | Your name, or none | Light or dark, a theme, the font | Fonts for each part, own colors, icons | Pick a theme and see the board change | |
 | **AI accounts** | One, or none | More accounts, how full each is | Keys with their limits, more programs | | Each company, by signing in and by key |
-| **What your agents may do** | "Ask me before anything", "Ask me for the risky things" or "Go ahead", each with one example | The same for one project | What agents may set, and the table "What agents may change" | "Agent one" wants to run a command, and one says yes or no | |
-| **Your first job, start to finish** | On the practice project: write an issue, say what "done" means, give it to "Agent one", watch, answer its question, check it, done. Then "Do the same with yours": here one names the first team and the first agent, says yes to `non` and its hook, and sees which plan it uses | | | All of it. Without an AI one does the job oneself | |
-| **If something goes wrong** | | Undo, stop one agent, stop all of them, get something out of the trash, go back to a backup | | Each of them, for real, on the practice project | |
+| **What your agents may do** | "Ask me before anything", "Ask me for the risky things" or "Go ahead", each with one example. The middle one is marked "We suggest this", and none is ticked: until one is picked, the first holds | The same for one project | What agents may set, and the table "What agents may change" | "Agent one" wants to run a command, and one says yes or no | |
+| **Your first job, start to finish** | In "Practice": write an issue, say what "done" means, give it to "Agent one", watch, answer its question, check it, done. Then "Do the same with yours": here one names the first team and the first agent, says yes to `non` and its hook, and sees which plan it uses | | | All of it. Without an AI one does the job oneself | |
+| **If something goes wrong** | | Undo, stop one agent, stop all of them, get something out of the trash, go back to a backup | | Each of them, for real, in "Practice" | |
 | **Your agents** | | A main agent, more agents, faces, shifts | Ticks for each account, agents in the cloud | | |
-| **Projects and GitHub** | | A first project, a repository | Folders, both ways with GitHub issues | Drag an issue on the practice board | GitHub |
+| **Projects and GitHub** | | A first project, a repository | Folders, both ways with GitHub issues | Drag an issue in "Practice" | GitHub |
 | **Bring your old things** | | Work from Linear and GitHub, conversations from other apps | Notes, files, tables | | One for each place that they come from |
-| **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, instructions, "What should be different?" | | |
+| **How work is done** | | Who checks what is finished, who does what, a way of working | Rules, with "What should be different?" | | |
 | **Tools and skills** | | What the accounts have already, "Bring them all in", one sign-in for all agents | Each tool by itself | | One for each tool |
 | **Models on this Mac** | | What fits this Mac, how big it is, getting one | Everything there is to set | One question to it, without the internet | The program that runs it, and the model |
 | **Finding things** | | Find by meaning, "Get it ready", how many pages are done | "More options" offers an engine already on this Mac. How much agents get, where it works, code by meaning (off at first) | Ask in other words while the rest of the pages are being read | "Get it ready" (show both sizes, sources and licenses before the press), or choose an engine on this Mac and set up EmbeddingGemma 2 ([Finding things](2026-12-27-finding-things.md), Task 4) |
@@ -740,7 +746,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | **People, and what they see of you** | | Picture, a sentence about you, who can see what; invite somebody, or nobody | Each part by itself | See yourself as somebody else would (9f, Task 11e) | `invite`, `take-invitation` (9f, Task 11g) |
 | **Where your work is saved** | | This Mac, a cloud, how long conversations are kept, with "For good" | For each kind of file; a copy in a database of one's own | | One for each kind of place, `copy-supabase`, `copy-postgres` ([Where work is saved](2026-12-27-where-work-is-saved.md)) |
 | **Backups** | | The second folder, look inside one | How many stay | | Another folder, a place of one's own |
-| **What leaves this Mac** | | One picture, made from `LEAVES`: what goes to which company right now, what stays, and beside each where to switch it off | | | |
+| **What leaves this Mac** | | A part of the page "Who can see what" (Preferences), drawn by the same component and made from `LEAVES`: what goes to which company right now, what stays, and beside each where to switch it off | | | |
 | **Money and keys** | | One sentence: nothing here costs money unless you turn it on | Limits, "Runs on" | | |
 | **Where things are** | | The sidebar, `⌘K`, chats, rooms, pages | The canvas, the workbench, connections | Find something with `⌘K` | |
 
@@ -755,20 +761,21 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 "each chapter can be left for later, gone back to, and opened from the list at the left"
 "how much of it can be changed on every page, and nothing that was done is asked again"
 "what isn't there isn't shown"                                  // no gh, no account, a stage that is switched off: its page says one sentence, or isn't there
-"every page of settings has a chapter, and every chapter a page"            // from the table: a stage that brings settings can't be forgotten here
+"every page of settings has a chapter, and every chapter a page"            // from the table: a stage that brings settings can't be forgotten here. Four pages have none, by name, because one goes there and sets nothing up: New versions, Add-ons, Report trouble, Take Nonlinear off
 "it goes on where it was after a stop"
 "the basics are done with four pages, and with none of them it still opens"
 "a walk in a chapter is the same part as in Preferences, half done in one it is half done in the other"            // by the module, and by trying
 "the made-up job goes from the issue to done, and every press of it is one of the real screens"
 "undo, stop one, stop all, the trash and the backup each really happen, and nothing real is touched"
 "each word that has an i has it once on a page of the setup, at its first place, and nothing is explained in the open"     // goes through all pages
+"what leaves this Mac is the part of Who can see what, by the module, and has no list of its own"
 "what leaves this Mac shows only what is on, changes at once when something is switched off, and has every row of LEAVES"
 "before each question of the Mac's stands why, from the one table, and Not now is there"
 "who can see what: seeing oneself as somebody else shows exactly what that person's bundle has"
 "what doesn't fit is folded and named, and one press shows all chapters"
 "Preferences has Go through the setup again, and shows what is set and not what is first"
-"after an update it offers only what is new, once, and quietly"
-"the practice project is offered, made and put away from here"
+"after an update the setup says nothing and nothing opens by itself: what is new stands in Preferences, New versions"
+"Practice with made-up issues is offered, filled, opened and thrown away from here, and has one switch for agents"
 "an account that is added shows no company's rule, until a choice is picked that puts it at risk"
 "the Mac asks about notices only after a press, and a no is no dead end"
 "at the end: what was set, three things to do now, and where to find it"    // the page can be saved as a text
@@ -789,9 +796,11 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 12c: Another Mac
 
+**The page "Phones" is called "Phones and other devices" from the first task on that puts something else on it:** this one, or 9i's Task 27, Step 5, whichever comes first. The old name leads there (`GONE`).
+
 **Waits for:** Task 10, stage 2 in use, and the window's screens on the phone's carrier (`web/person.html`, 9f). If that page isn't there by then, this task makes it, for the owner alone, and 9f adds other people. **Files:** Create: `crates/wire/walks/another-mac.json`, `crates/server/src/walks/another_mac.rs`, `crates/app/src/other_board.rs`. Modify: `First.tsx`, `crates/app/src/windows.rs`, `pair.rs`, `Connection`. Test: `crates/server/tests/another_mac.rs`, `web/tests/another-mac.spec.ts`
 
-**Two ways, on one page.** *Bring the setup over:* the other Mac saves it as a file (Task 10, "It is for another Mac of mine"), one brings it here by AirDrop or a folder, and it opens as every such file does. The issues stay there. *Connect to it:* the board stays on the other Mac. This one opens it in a window, paired like a phone, by a text that is copied over and the same six digits. So it needs what a phone needs, and its walk begins with that. What it may do is a setting on the Mac with the board, `Owner(GivesRights)`: "What a phone may" (at first), or "Everything that I can do here", with the sentence "Whoever has that Mac unlocked can then empty the trash and add accounts here."
+**Two ways, on one page.** *Bring the setup over:* the other Mac saves it as a file (Task 10, "It is for another Mac of mine"), one brings it here by AirDrop or a folder, and it opens as every such file does. The issues stay there. *Connect to it:* the board stays on the other Mac. This one opens it in a window, paired like a phone, by a text that is copied over and the same six digits. So it needs what a phone needs, and its walk begins with that. This is the one way that the app opens another home; "Where it runs", Task 16, gives it an open line and uses it for a home on a server. What it may do is a setting on the Mac with the board, `Owner(GivesRights)`: "What a phone may" (at first), or "Everything that I can do here", with the sentence "Whoever has that Mac unlocked can then empty the trash and add accounts here."
 
 - [ ] **Step 1: Write the failing tests:** `the_file_from_my_other_mac_brings_all_but_keys_and_sign_ins` (and says which accounts have to be signed in here); `connected_it_shows_the_other_board_and_never_mixes_it_with_its_own` (an own bar with the name of that Mac, and an own window; `non` here still speaks to the board here); `at_first_it_can_do_what_a_phone_can`; `with_everything_given_it_can_do_what_the_owner_can_and_the_history_says_from_where` (its mail then carries the owner's calls, checked on the Mac with the board, and taken back it can't from that press on); `asleep_offline_and_cancelled_are_said_as_on_the_phone`; `it_is_in_the_list_of_phones_there_as_another_mac`; `it_stops_and_goes_on`; `taking_it_away_clears_it_as_a_cancelled_phone_is_cleared` (taken away here, it is cleared here at once. Taken away on the Mac with the board, nothing new comes here from that press on, and what is here already goes when this Mac next hears of it. Until then somebody who has it unlocked can still read what was there, and the page says so before the press). Expected: 8 passed.
 - [ ] **Step 2: Run, implement, run.** Agents work with the board of the Mac that they run on. An agent here that works on the board there is stage 10. The page says so in one sentence. **Commit:** `git commit -m "app, server, web: bring a setup to another Mac, or connect to its board"`
@@ -802,7 +811,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 **How it goes.** Accounts first, one after the other, each by its company's own sign-in, or none. Then the text, with three examples to press: "Explain what you do as you go", "Never merge without me", "As fast as possible, I trust the checks". One sentence says to which company the text goes, or that it stays on this Mac. Our code reads what it knows by itself. The rest goes to the main agent's account, or to any other account or model of one's own that the owner picks there. Without one our code takes the example that fits the known words best, and says so. If no answer comes in 30 seconds, it says that and offers to wait, to ask another one, or to take that example.
 
-- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it doesn't turn on by itself at first,** each tried alone, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on", with its reason, what can happen, and its own switch right there, which is off. So nobody has to go looking for it. With `setup.may_set` given away, the start at login and what is personal are among what it sets. The four things that take the owner's press stay where they are. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; at first no account's name or address, no project, no issue. "Tell it the names of my teams and projects, too" is a tick beside the text. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. "Ask once more" is there, and it is said how much each time used. At first nothing is set before "Use these", and with `setup.asks_first` off the same page comes afterwards. Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes an instruction of it.
+- [ ] **Step 1: Write the failing tests:** each of the three examples, and 30 more sentences in plain and clumsy English, give what a person would expect; "don't merge" and "merge without me" aren't mixed up. **What the model answers is only a list:** an unknown `id`, a wrong value, a text in place of a list, two answers for one setting, 10,000 lines, an answer in another language: what fits is taken, the rest is named or dropped, and nothing breaks. **What it doesn't turn on by itself at first,** each tried alone, with a model that insists and a text that begs for it: anything that costs money, keys, the cloud, a way in from the internet, moving between accounts, several accounts as one, "Revise it" and "Use mine", merging by itself, starting at login. Each stands under "Only you can turn these on", with its reason, what can happen, and its own switch right there, which is off. So nobody has to go looking for it. With `setup.may_set` given away, the start at login and what is personal are among what it sets. The four things that take the owner's press stay where they are. The model gets the names, sentences and choices of the settings, the text, and which kinds of programs are there; at first no account's name or address, no project, no issue. "Tell it the names of my teams and projects, too" is a tick beside the text. What it proposes for a team, a project or an agent is for "each" of them. If the owner's text names one, our code finds the name (`find_place.rs`) and the line is for that one only. No tool, no file. "Ask once more" is there, and it is said how much each time used. At first nothing is set before "Use these", and with `setup.asks_first` off the same page comes afterwards. Each line has its reason, and "Change" opens the real part there. A line can be left out. "Take all of it back" is there afterwards, and on the last page. The text itself is kept nowhere, unless the owner makes a rule of it.
 - [ ] **Step 2: Run, implement as drawn, run.** The page that shows it all goes by chapters. What stays as it is already is one line: "38 things stay as they are." **Step 3: Try it** with two real accounts of the owner's **(owner starts it)**, ten texts each. Write down how many lines were what a person would expect. **Commit:** `git commit -m "server, web: propose a setup from the owner's own words"`
 
 ### Task 14: For everybody
@@ -823,7 +832,7 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 
 ### Task 16: The attack, and the yes
 
-- [ ] **Step 1: A fresh agent, and one of another model family:** a second Mac that isn't the owner's; a made-up agent's command that runs; a connection that is cut and still says "Works"; a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings an instruction in without its being read; a practice project that reaches a real agent; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
+- [ ] **Step 1: A fresh agent, and one of another model family:** a second Mac that isn't the owner's; a made-up agent's command that runs; a connection that is cut and still says "Works"; a file, a text or an agent that turns on something that the owner didn't give away, or gives itself more; a first setting or a limit that the owner can't change; a file that brings a rule in without its being read; "Practice" reaching a real agent that wasn't let in; a setup that writes over something changed meanwhile, or into another team than the line says; a name or a path in a saved example. Each finding gets a failing test, its repair, and the same attack again.
 - [ ] **Step 2 (owner):** Read one page: what was tried, what was mended, what stays open, and where people stopped that is still so. **Only your yes puts the setup in place of the four windows,** and only you decide whether anybody is told about Nonlinear. **Commit:** `git commit -m "docs: record what stage 13 proved"`
 
 ---
@@ -833,8 +842,8 @@ the_four_answers_of_the_first_start_are_kept()          // whoever began with 1b
 | When | What |
 |---|---|
 | **Now, for Task 1** | `PreferencesEasy`, `PreferencesEasyOpen`, `PreferencesEasyChanged`, `PreferencesEasyDark`, `PreferencesEasySmall`, `CommandSetting`, and `SettingCareful`: a careful first choice with its reason and what can happen beside it, before and after it was changed. The settings of a project and an agent's form follow the same pattern and are shown with them, built, before they are merged |
-| **With part two** | The app is opened from the wrong place; "Version" with nothing new, with a new one, while it comes, and before it is put in; its four settings, another address with its key, going back to an older one; "Take Nonlinear off this Mac"; the details for a report; the window of the disk image |
-| **Last, for the setup** | The first page; how much of it; a page of a chapter with a setting to change, one with something to try, one where something is missing; the list of chapters with some left for later; the examples, and one opened; opening a file from somebody, with its texts to tick; "How do you like to work?"; everything it would set, with "Only you can turn these on"; the end; what is new after an update; the practice project on the board, and putting it away; "What do you want to do with it?"; the four pages of the basics, with the made-up job at three of its moments; "If something goes wrong"; "What leaves this Mac"; the page before a question of the Mac's; "How am I set up?" with one of each state; "I have Nonlinear on another Mac already", and the other board in its window; a word with its "i" open; dark and small for the first page, a chapter and the page with everything |
+| **With part two** | The app is opened from the wrong place; "New versions" with nothing new, with a new one, after an update with what moved and the settings that are new, while it comes, and before it is put in; its four settings, another address with its key, going back to an older one; "Take Nonlinear off this Mac"; the details for a report; the window of the disk image |
+| **Last, for the setup** | The first page; how much of it; a page of a chapter with a setting to change, one with something to try, one where something is missing; the list of chapters with some left for later; the examples, and one opened; opening a file from somebody, with its texts to tick; "How do you like to work?"; everything it would set, with "Only you can turn these on"; the end; "Practice" with made-up issues, and throwing it away; "What do you want to do with it?"; the four pages of the basics, with the made-up job at three of its moments; "If something goes wrong"; "What leaves this Mac"; the page before a question of the Mac's; "How am I set up?" with one of each state; "I have Nonlinear on another Mac already", and the other board in its window; a word with its "i" open; dark and small for the first page, a chapter and the page with everything |
 
 ## Checked against what was asked for
 
@@ -892,7 +901,7 @@ This plan changes none of them itself. The rows for the design and the README, a
 | | Task 4, "Who can get in" | The look for new versions stands among the services that Nonlinear speaks to | Whoever comes second |
 | | Part two | Which settings belong to a person and which to the board is a column of the table from Task 1 on. 9f, Task 8 goes by it | Task 1 |
 | 12 | 12a | "Set it up for me" is a chat without tools that leaves no chat behind | Task 13 |
-| `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; that a limit of ours is a setting that says why; how a release is made; the membership is the owner's and nothing needs it to build; the words of the practice project | Tasks 1, 4, 11 |
+| `AGENTS.md` | "The page", "The Mac app", "Costs nothing" | How to add a setting; that a limit of ours is a setting that says why; how a release is made; the membership is the owner's and nothing needs it to build; the words of the made-up issues in "Practice" | Tasks 1, 4, 11 |
 | `README.md`, `CONTRIBUTING.md`, the guides | | New texts | Tasks 6, 7 |
 | All plans that connect something | At the task that connects it | Its walk, by the rule in the plans' `README.md` | In their own pull requests |
 | `docs/mockups/README.md` | Its lists | The new drawings; `StartYou` to `StartNon` end with Task 12 | With each group of drawings |
