@@ -8,6 +8,7 @@ import { copyLater } from '../copying.ts'
 import { useLook } from '../find/look.ts'
 import { searchFor } from '../find/leads.ts'
 import { toFlagged } from '../issues/edits.ts'
+import { lookNow } from '../issues/look.tsx'
 import { useNewIssues } from '../new/live.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt } from '../shell/around.ts'
@@ -78,6 +79,9 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, openGuide }: Al
   }
   const withOne = (row: IssueRow) => (does: OnIssue) => {
     switch (does.what) {
+      case 'look':
+        lookNow()?.(row.id)
+        return
       case 'history':
         go.to(addressOf('/issue/:issue/history', { issue: row.id }))
         return
@@ -108,7 +112,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, openGuide }: Al
   const its = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1 }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
 
   const places = reach.map(({ name, address, line }): Reached & { makes: boolean; isSearch: boolean } => ({

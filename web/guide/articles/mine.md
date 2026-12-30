@@ -2,7 +2,7 @@
 title: My issues
 chapter: Issues and the board
 screens: [/mine]
-does: [select-several, filter-issues, read-flags, write-an-issue]
+does: [look-quickly, select-several, filter-issues, read-flags, write-an-issue]
 related: [flags, start-here, issues]
 keys: [list]
 words: [assigned, owned, flagged, filed, personal]

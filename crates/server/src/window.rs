@@ -6,10 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::http::{StatusCode, Uri};
-use nonlinear_core::{Actor, CoreError, Ctx, FOR_OTHERS, new_key, others_in_copy};
-use nonlinear_wire::{
-    ChatOp, CopyKind, GO_BACK_PAGE, KeptCopies, Part, WindowOp, is_readable_line,
-};
+use nonlinear_core::{Actor, CoreError, Ctx, new_key};
+use nonlinear_wire::{ChatOp, CopyKind, GO_BACK_PAGE, Part, WindowOp, is_readable_line};
 use serde_json::{Value, json};
 use tokio::task;
 
@@ -483,6 +481,25 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::NonLink | WindowOp::LinkNon => {
+            // The window of a backup shares the everyday app's Desk.
+            if window.copy != CopyKind::Everyday {
+                return Err(Refusal::invalid(
+                    "Open Preferences in the Nonlinear you use every day to check or make the link.",
+                ));
+            }
+            let make = op == WindowOp::LinkNon;
+            let turn = if make {
+                takes_its_time(link);
+                app.busy.with_dialog("link non")?
+            } else {
+                app.busy.soon_with("look at non").await?
+            };
+            ask(&app, window, turn, nothing_first, move |desk, ()| {
+                desk.non_link(make).map(|link| json!(link))
+            })
+            .await
+        }
         WindowOp::AtLogin { on } => {
             let turn = match on {
                 Some(_) => app.busy.with("at login")?,
@@ -509,15 +526,14 @@ pub(crate) async fn answer(
         }
         WindowOp::KeptInCopies => {
             only_in_a_copy(&app)?;
-            at_the_store(app, |app| {
-                let folder = app.store.dir().join(FOR_OTHERS);
-                let files = app.copies.changed_by_the_owner(&app.store);
-                let others = others_in_copy(app.store.dir());
-                Ok(json!(KeptCopies {
-                    folder,
-                    files: u32::try_from(files).unwrap_or(u32::MAX),
-                    others: u32::try_from(others).unwrap_or(u32::MAX),
-                }))
+            at_the_store(app, |app| Ok(json!(app.copies.kept(&app.store)))).await
+        }
+        WindowOp::ShowKeptCopies => {
+            only_in_a_copy(&app)?;
+            let turn = app.busy.with("show kept copies")?;
+            let folder = |app: &App| app.copies.folder_to_show();
+            ask(&app, window, turn, folder, |desk, folder| {
+                desk.show_in_finder(&folder).map(|()| Value::Null)
             })
             .await
         }

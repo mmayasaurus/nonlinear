@@ -612,8 +612,7 @@ function QuickKeysHere() {
         atLogin={false}
         onAtLogin={() => undefined}
         quick={<QuickShortcut keys={keys} onChange={() => { setOpen(true) }} onNone={off('none')} off={whyOff} />}
-        non={{ path: '~/.local/bin/non', works: true }}
-        onMoveNon={() => undefined}
+        non={{ path: '~/.local/bin/non', linked: true, problem: null }}
         tells={[]}
         onTell={() => undefined}
         mac="allowed"

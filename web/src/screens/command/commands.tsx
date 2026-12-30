@@ -41,13 +41,14 @@ export interface CommandGroup {
 /** What somebody chose to do with one issue. It says whose claim it was and which way the flag
     goes, as the line said it. If that isn't so any more, do nothing. */
 export type OnIssue = { issue: string } & (
-  | { what: 'status' | 'priority' | 'label' | 'project' | 'owner' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
+  | { what: 'status' | 'priority' | 'label' | 'project' | 'owner' | 'look' | 'history' | 'move' | 'copy' | 'branch' | 'trash' }
   | { what: 'end-claim'; whose: string }
   | { what: 'flag'; on: boolean }
 )
 
 /** What can be done with an issue, on its page or in a list. Whatever the menu on its page has is
-    here too, in the same words: a test holds the two together. `off` is for what changes it.
+    here too, in the same words: a test holds the two together. `canLook` is for a line of a list
+    that has looks. `off` is for what changes it.
     Ending a claim, the flag and the trash change it at once, so they are `changes`. Whoever
     wires this up may still ask first, as the page of an issue does before a claim ends. */
 export function onIssue(
@@ -55,7 +56,7 @@ export function onIssue(
   crew: readonly CrewView[],
   act: (does: OnIssue) => void,
   off?: string,
-  { hasHistory = true, canMove = true }: { hasHistory?: boolean; canMove?: boolean } = {},
+  { hasHistory = true, canMove = true, canLook = false }: { hasHistory?: boolean; canMove?: boolean; canLook?: boolean } = {},
 ): CommandGroup {
   const { id, title, claim, status_kind, priority, flags } = issue
   const one = (does: OnIssue, key: string, words: string, icon: Command['icon'], more: Partial<Command> = {}): Command => ({
@@ -89,6 +90,7 @@ export function onIssue(
           ]
         : []),
       one({ what: 'flag', issue: id, on: !isFlagged }, isFlagged ? 'flag off' : 'flag on', isFlagged ? 'Take your flag off' : 'Put your flag on it', 'flag', { changes: true }),
+      ...(canLook ? [one({ what: 'look', issue: id }, 'look', 'Look at it, without opening it', 'text', { off: undefined, caps: capsFor('look') })] : []),
       ...(hasHistory ? [one({ what: 'history', issue: id }, 'history', 'Show the history', 'away', { off: undefined })] : []),
       ...(canMove ? [one({ what: 'move', issue: id }, 'move', 'Move it to another team…', 'folder')] : []),
       one({ what: 'copy', issue: id }, 'copy', 'Copy as Markdown', 'docs', { off: undefined }),

@@ -2856,6 +2856,60 @@ fn a_window_on_a_copy_of_a_backup_opens_and_closing_it_takes_the_copy_away() {
     assert!(!log.contains("couldn't"), "{log}");
 }
 
+#[test]
+fn the_red_button_and_command_w_say_where_a_backup_keeps_changed_files() {
+    let (mac, backup) = with_a_backup();
+    let app = mac.start();
+    let page = app.page();
+    let look = json!({ "window": { "look_inside": { "backup": backup } } });
+    assert_eq!(app.call(&page, &look)["status"], 200);
+    let copy = app.window("copy-");
+    app.loaded(&copy);
+    let kept = app.call(&copy, &json!({ "window": "kept_in_copies" }));
+    let folder = Path::new(kept["body"]["ok"]["folder"].as_str().unwrap());
+    fs::create_dir_all(folder).unwrap();
+    let file = folder.join("mine.txt");
+    fs::write(&file, "mine").unwrap();
+    let question = "What you changed here is kept";
+    for red in [true, false] {
+        if red {
+            app.red(&copy);
+        } else {
+            app.keys(&copy, &["cmd+w"]);
+        }
+        until("the question about what stays", || {
+            app.text(&copy).contains(question).then_some(())
+        });
+        // Once the page has answered, the time limit must not dismiss the question.
+        if red {
+            thread::sleep(Duration::from_secs(2) + A_MOMENT);
+        }
+        assert!(app.text(&copy).contains(folder.to_str().unwrap()));
+        app.keys(&copy, &["Escape"]);
+        until("the question to go", || {
+            (!app.text(&copy).contains(question)).then_some(())
+        });
+    }
+    // The app hears of the last question a moment after it is on the screen. A press before that
+    // still belongs to it.
+    thread::sleep(A_MOMENT);
+    // Now no answer at all. The window still goes, and the file still stays.
+    app.js(
+        &copy,
+        "addEventListener('nonlinear:close-copy', e => e.stopImmediatePropagation(), true); 1",
+    );
+    let began = Instant::now();
+    app.red(&copy);
+    until("the silent window to go", || {
+        app.windows().get(&copy).is_none().then_some(())
+    });
+    assert!(began.elapsed() >= Duration::from_secs(2));
+    until("the copy of the database to go", || {
+        (!folder.parent().unwrap().join("nonlinear.db").exists()).then_some(())
+    });
+    assert_eq!(fs::read(&file).unwrap(), b"mine");
+}
+
 /// Going back in the app itself: the server stops, the copy of the backup takes the place of
 /// the data folder, and the app starts again with a new window on the backup. Everything
 /// from before is whole in a folder beside it, and the owner is told.
@@ -4079,6 +4133,8 @@ fn the_first_start_offers_a_link_to_non_and_the_second_doesnt() {
         app.call(&page, &json!({ "window": "basics" }))["body"]["ok"]["copy"],
         "everyday"
     );
+    let status = app.call(&page, &json!({ "window": "non_link" }));
+    assert_eq!(status["body"]["ok"]["linked"], true);
     // Asked for by hand, it says that all is well.
     let entry = "Let your agents find Nonlinear…";
     app.menu("Nonlinear", entry);

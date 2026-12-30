@@ -115,8 +115,8 @@ pub use walk::{
 };
 pub use window::{
     AiProgram, BackupsView, BeforeGoingBack, Cloud, Fit, FitWhat, FromBefore, GO_BACK_PAGE,
-    KeptCopies, Leftover, MacShows, PlaceKind, PlaceState, Point, SecondPlace, SignInTo, Since,
-    ToldInPage, WaitingOnYou, WindowOp,
+    KeptCopies, Leftover, MacShows, NonLink, PlaceKind, PlaceState, Point, SecondPlace, SignInTo,
+    Since, ToldInPage, WaitingOnYou, WindowOp,
 };
 // What the screens asked for.
 pub use asked::{Filed, NewFile};

@@ -30,7 +30,7 @@ pub struct Settings {
     pub patience: Option<std::time::Duration>,
     /// A trickle of bytes cannot keep a half message forever.
     pub message: Option<std::time::Duration>,
-    /// How long a write may go without progress.
+    /// How long a write of mail to a line may go without progress. Any other write has `patience`.
     pub slow: Option<std::time::Duration>,
     /// How long an answer to a stranger may go without the other side taking a byte.
     pub answer: Option<std::time::Duration>,
@@ -94,9 +94,10 @@ impl Settings {
             message: Some(std::time::Duration::from_secs(
                 nonlinear_wire::carry::MESSAGE_SECONDS,
             )),
-            slow: Some(std::time::Duration::from_secs(10)),
             // The system reports progress only in steps of hundreds of kilobytes. In between, a
-            // slow reader looks the same as one that has stopped.
+            // slow reader looks the same as one that has stopped. Whoever says nothing at all
+            // goes by `quiet`, long before that.
+            slow: Some(std::time::Duration::from_secs(600)),
             answer: Some(std::time::Duration::from_secs(600)),
             quiet: Some(std::time::Duration::from_secs(90)),
             strangers: Some(128),

@@ -1,12 +1,14 @@
 //! A link to `non`, so that agents find it. The program itself stays inside the app, and
 //! goes with it from one version to the next.
 
+use std::env;
 use std::fs::{self, DirBuilder};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{CWD, RenameFlags, renameat_with};
+use nonlinear_wire::NonLink;
+use rustix::fs::{Access, CWD, RenameFlags, access, renameat_with};
 use uuid::Uuid;
 
 use crate::login::is_passing;
@@ -28,6 +30,51 @@ pub enum Link {
     Stale,
     /// Something else has that name. It stays.
     Taken,
+}
+
+/// `non` inside this app.
+pub fn program() -> Option<PathBuf> {
+    let me = env::current_exe().ok()?.canonicalize().ok()?;
+    Some(me.parent()?.join("non"))
+}
+
+/// What the window can say without starting a shell or changing anything.
+pub fn status(user: &Path, non: &Path) -> NonLink {
+    let there = look(user, non);
+    let bin = user.join(FOLDER);
+    // The link can be there and work even if the folder is no longer writable.
+    let problem = match there {
+        Link::Taken => Some(taken()),
+        Link::Missing | Link::Stale
+            if !bin
+                .ancestors()
+                .find(|dir| dir.symlink_metadata().is_ok())
+                .is_some_and(|dir| {
+                    dir.is_dir() && access(dir, Access::WRITE_OK | Access::EXEC_OK).is_ok()
+                }) =>
+        {
+            Some(folder_problem())
+        }
+        _ => can_link(non).err(),
+    };
+    NonLink {
+        path: SHOWN.into(),
+        linked: there == Link::There && problem.is_none(),
+        problem,
+    }
+}
+
+fn folder_problem() -> String {
+    format!(
+        "Nonlinear can’t put the link in ~/{FOLDER}. Check that it’s a folder you’re allowed to change, then try again."
+    )
+}
+
+fn taken() -> String {
+    format!(
+        "There is something else at {SHOWN} already, so Nonlinear left it as it is. Move it \
+         somewhere else if you don't need it, then try again."
+    )
 }
 
 /// What the owner is asked before anything is made.
@@ -56,8 +103,7 @@ pub fn look(user: &Path, non: &Path) -> Link {
     }
 }
 
-/// Makes the link, if nothing else is there. An error is a sentence for the owner.
-pub fn make(user: &Path, non: &Path) -> Result<(), String> {
+fn can_link(non: &Path) -> Result<(), String> {
     if is_passing(non) {
         return Err(
             "Nonlinear runs from a place that the Mac made for this one time, so a link to it \
@@ -68,21 +114,29 @@ pub fn make(user: &Path, non: &Path) -> Result<(), String> {
     }
     if !non.is_file() {
         return Err(
-            "This copy of Nonlinear comes without the command `non`, so there is nothing to link \
+            "This copy of Nonlinear comes without the command non, so there is nothing to link \
              to."
             .into(),
         );
     }
-    let made = match look(user, non) {
-        Link::There => Ok(()),
-        Link::Taken => Err(ErrorKind::AlreadyExists.into()),
-        Link::Missing | Link::Stale => put(user, non),
-    };
-    made.map_err(|error| match error.kind() {
-        ErrorKind::AlreadyExists => format!(
-            "There is something else at {SHOWN} already, so Nonlinear left it as it is. Move it \
-             somewhere else if you don't need it, then try again."
-        ),
+    Ok(())
+}
+
+/// Makes the link, if nothing else is there. An error is a sentence for the owner.
+pub fn make(user: &Path, non: &Path) -> Result<(), String> {
+    can_link(non)?;
+    match look(user, non) {
+        Link::There => return Ok(()),
+        Link::Taken => return Err(taken()),
+        Link::Missing | Link::Stale => {}
+    }
+    // A broken link in the way of the folder can give AlreadyExists too.
+    DirBuilder::new()
+        .recursive(true)
+        .create(user.join(FOLDER))
+        .map_err(|_| folder_problem())?;
+    put(user, non).map_err(|error| match error.kind() {
+        ErrorKind::AlreadyExists => taken(),
         _ => format!(
             "The link at {SHOWN} couldn't be made. Check that you're allowed to change what is in \
              that folder, then try again. Details: {error}"
@@ -93,9 +147,6 @@ pub fn make(user: &Path, non: &Path) -> Result<(), String> {
 /// Puts the link there in one step, so that there is never half of one. If anything else has come
 /// there since somebody looked, that stays, and this says that it exists.
 fn put(user: &Path, non: &Path) -> io::Result<()> {
-    DirBuilder::new()
-        .recursive(true)
-        .create(user.join(FOLDER))?;
     let at = place(user);
     match fs::read_link(&at) {
         Ok(old) if was_ours(&old) => exchange(&old, non, &at),

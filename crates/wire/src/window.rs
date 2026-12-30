@@ -279,6 +279,10 @@ pub enum WindowOp {
     /// Whether Nonlinear starts when the owner logs in: sets it, or with `null` only asks.
     /// Answers how it is now.
     AtLogin { on: Option<bool> },
+    /// Only in the everyday app. Answers `NonLink` without changing anything.
+    NonLink,
+    /// Offers to put the link at the app's own fixed location. Answers `NonLink`.
+    LinkNon,
     /// Whether the Mac shows notices of Nonlinear. Answers `MacShows`, and asks nobody. The
     /// app says it by itself whenever it changes, with the event `nonlinear:notices`.
     MacShows,
@@ -296,6 +300,8 @@ pub enum WindowOp {
     /// `copies` of that copy. Answers `KeptCopies`. Ask before the window is closed: such
     /// files stay when the rest of the copy goes.
     KeptInCopies,
+    /// Shows the folder kept for this backup window in the Finder.
+    ShowKeptCopies,
     /// Only in the window of a backup: closes that window. The copy goes with it.
     CloseCopy,
     /// Only in the window of a backup: shows the question about going back to this backup
@@ -513,6 +519,16 @@ pub enum Since {
     /// It can't be known: the history of the backup isn't the beginning of the one that is
     /// here, or it can't be read. That is never "nothing".
     Unknown,
+}
+
+/// The link to the command inside this app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NonLink {
+    pub path: String,
+    pub linked: bool,
+    /// What stands in the way of making the link.
+    pub problem: Option<String>,
 }
 
 /// What stays of a copy of a backup when its window is closed, because the owner made it.

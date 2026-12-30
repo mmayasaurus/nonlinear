@@ -16,7 +16,7 @@ You can select several issues on a board or list and update their status, priori
 3. To change a field on all selected issues, press `button:Status` (`key:status`), `button:Priority` (`key:priority`), `button:Label` (`key:label`), `button:Project`, or `button:Owner` (`key:owner`) in the bar at the bottom.
 4. To put them in the trash, press `button:Trash`. To move them to another team (when you have more than one), put your flag on them or take it off, or copy them as Markdown, press `button:More`.
 5. If any selected issue is held by an agent and the change would end its `word:claim`, read the warning and confirm before anything changes.
-6. To clear the selection, press `key:back` or the close button on the right end of the bar.
+6. To clear the selection, press `key:back` or the close button on the right end of the bar. If a [look at an issue](guide:look-quickly) is open, `key:back` closes that first.
 
 ## Good to know
 

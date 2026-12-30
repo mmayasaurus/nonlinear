@@ -150,12 +150,15 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::ShowInFinder { .. }
             | WindowOp::NewWindow { .. }
             | WindowOp::SignIn { .. }
+            | WindowOp::NonLink
+            | WindowOp::LinkNon
             | WindowOp::AtLogin { .. }
             | WindowOp::MacShows
             | WindowOp::AskForNotices
             | WindowOp::OpenNoticeSettings => what_the_window_asks_of_the_mac,
             WindowOp::LookInside { .. }
             | WindowOp::KeptInCopies
+            | WindowOp::ShowKeptCopies
             | WindowOp::CloseCopy
             | WindowOp::AskToGoBack => a_backup_that_is_looked_into,
             WindowOp::Backups
@@ -2549,6 +2552,22 @@ async fn what_the_window_asks_of_the_mac() {
     }
     let expected = (Value::Null, AskedOfMac::OpenNoticeSettings);
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
+
+    let (s, window, desk) = with_a_window(CopyKind::Everyday);
+    desk.prepare(Answers {
+        yes: true,
+        ..Answers::default()
+    });
+    for (op, linked) in [
+        (WindowOp::NonLink, false),
+        (WindowOp::LinkNon, true),
+        (WindowOp::NonLink, true),
+    ] {
+        let make = op == WindowOp::LinkNon;
+        let link: nonlinear_wire::NonLink = ask(&s, &window, Op::Window(op)).await;
+        assert_eq!(link.linked, linked);
+        assert_eq!(desk.asked().pop(), Some(AskedOfMac::NonLink { make }));
+    }
 }
 
 #[tokio::test]
@@ -2787,6 +2806,11 @@ fn a_backup_that_is_looked_into() {
         others: 0,
     };
     assert_eq!(kept, expected);
+    assert_eq!(asks(&page, WindowOp::ShowKeptCopies), Value::Null);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder { path: kept.folder })
+    );
 
     assert_eq!(asks(&page, WindowOp::AskToGoBack), Value::Null);
     let address = format!("{GO_BACK_PAGE}{of}");

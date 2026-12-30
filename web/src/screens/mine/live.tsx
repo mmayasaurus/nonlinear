@@ -9,6 +9,7 @@ import { copyLater } from '../copying.ts'
 import { arrange } from '../issues/arrange.ts'
 import { FilterBar, FilterMenu } from '../issues/filter.tsx'
 import { useKeptView } from '../issues/kept-view.ts'
+import { LiveLook } from '../issues/look-inside.tsx'
 import { OWNER } from '../issues/words.tsx'
 import { counted } from '../said/said.ts'
 import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
@@ -77,6 +78,7 @@ export function Mine() {
       <MyIssues
         {...groups}
         {...{ known, today, off, onEdit, onTrash, onCopy }}
+        looks={LiveLook}
         onOpen={hasPage ? (id) => { go.to(addressOf('/issue/:issue', { issue: id })) } : undefined}
         onMove={known.teams.length > 1 ? setMoving : undefined}
         onNew={isBuilt('/new') ? () => { go.to('/new') } : undefined}

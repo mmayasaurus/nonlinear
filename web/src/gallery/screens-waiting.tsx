@@ -14,6 +14,7 @@ import type { InboxLine } from '../wire/InboxLine.ts'
 import { OWNER } from '../screens/issues/words.tsx'
 import { groupMine } from '../screens/mine/group.ts'
 import { MyIssues } from '../screens/mine/mine.tsx'
+import { MadeUpLook } from './issues.tsx'
 import { roomKey } from '../screens/rooms/words.ts'
 import { aboutOf } from '../screens/panes/store.ts'
 import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
@@ -593,6 +594,7 @@ function MineNow() {
       {...groupMine(all, { you: OWNER, isFiled: (id) => id !== 'TST-21', now })}
       known={known}
       today={today}
+      looks={MadeUpLook}
       hrefOf={(id) => `#${id}`}
       onNew={soon('New issue')}
       onEdit={(edits) => {

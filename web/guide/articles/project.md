@@ -2,9 +2,9 @@
 title: A project’s issues
 chapter: Issues and the board
 screens: [/project/:project/issues]
-does: [move-a-card, select-several, filter-issues, change-what-shows, read-flags]
+does: [look-quickly, move-a-card, select-several, filter-issues, change-what-shows, read-flags]
 related: [shared-brain, project-settings, issues]
-keys: [list, moving]
+keys: [list, board]
 words: [project, board, list, group, scope]
 files: [web/src/screens/project/live.tsx, web/src/screens/project/place.tsx, web/src/screens/project/top.tsx, web/src/screens/issues/screen.tsx]
 gallery: [issues]

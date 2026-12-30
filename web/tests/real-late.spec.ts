@@ -981,9 +981,9 @@ test.describe('a board with many columns', () => {
   test('a card is carried to the last one with the keys, and keeps the focus', async ({ nonlinear, openWindow }) => {
     const { page, first } = await many(nonlinear, openWindow)
     await row(page, first).focus()
-    await page.keyboard.press('Space')
+    await page.keyboard.down('Alt')
     for (let i = 1; i < COLUMNS; i++) await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('Space')
+    await page.keyboard.up('Alt')
     await has(nonlinear, first).toBe({ status: names.at(-1) ?? '' })
     await expect(row(page, first)).toBeFocused()
     await expect(row(page, first)).toBeInViewport({ ratio: 1 })

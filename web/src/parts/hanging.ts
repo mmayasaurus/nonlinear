@@ -91,16 +91,34 @@ function isMove({ key, altKey, target }: KeyboardEvent): boolean {
 /** Where somebody gave an answer in this very turn: pressed something with the pointer, or
     with Enter or Space, where nothing is written. One turn later nobody remembers it. */
 let answered: string | null = null
+/** A key or a press is what this turn began with. */
+let isByHand = false
 let turn: MessageChannel | undefined
 let isListening = false
 
 function notePress(event: Event) {
   answered = answerIn(event)
-  // A message comes when this turn is over, and everything that the press led to is done. A
-  // timer could come much later.
-  turn ??= new MessageChannel()
-  turn.port1.onmessage = () => {
-    answered = null
+  noteHand(event)
+}
+
+/** A letter that is only written into a field leads nowhere. What leads to another page in its turn
+    was on its way already, and the rest of the word isn't meant for that page. */
+function noteHand(event: Event) {
+  const isLetter = event instanceof KeyboardEvent && event.key.length === 1 && !event.metaKey && !event.ctrlKey
+  isByHand = !(isLetter && isWrittenIn(event.target, event.key))
+  forgetAfterThisTurn()
+}
+
+/** A message comes when this turn is over, and everything that the press led to is done. A timer
+    could come much later. */
+function forgetAfterThisTurn() {
+  if (!turn) {
+    turn = new MessageChannel()
+    turn.port1.onmessage = () => {
+      answered = null
+      isByHand = false
+      hasLeft = false
+    }
   }
   turn.port2.postMessage(null)
 }
@@ -118,18 +136,38 @@ export function answerIn(event: Event): string | null {
 
 /** From the first time that something opens, and for good: several things can be open at once,
     and each press is little work. */
-function listenForPresses() {
+export function listenForPresses() {
   if (isListening) return
   isListening = true
   for (const press of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) window.addEventListener(press, notePress, true)
+  // The other buttons of a mouse, and what the app asks for, such as a notice that was pressed. None
+  // of these answers anything that hangs.
+  for (const press of ['mouseup', 'auxclick', 'nonlinear:go']) window.addEventListener(press, noteHand, true)
 }
+
+/** Whether what happens now is what whoever sits here has just pressed for, and no answer of the
+    server that came later. */
+export const isPressedForNow = () => isByHand
+
+/** Whoever sits here went to another page, and the one before has just gone. */
+let hasLeft = false
+
+/** For the router, once a page has taken the place of another one: whoever sits here went there
+    themselves. So what went with the old page wasn't taken from them, and no key rests for it. To
+    call in the effect that comes with the new page: what goes away looks right after that. */
+export function leavesPage() {
+  hasLeft = true
+  forgetAfterThisTurn()
+}
+
+export const hasLeftPage = () => hasLeft
 
 /** Whether what closes now does so because of an answer inside of something that hangs: one
     that takes its own card away, for example. Then nobody is in the middle of a word. What
     another one does, an agent or the server, mostly comes in a turn of its own. If it comes
     right behind a key, that key was a letter or it was not: only this tells them apart.
 
-    This is one of three measures of whose doing something was: press.ts says which is for what. */
+    This is one of four measures of whose doing something was: press.ts says which is for what. */
 const isAnswerInThisTurn = (id: string) => answered === id
 
 interface HangingProps {
@@ -174,8 +212,21 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   const place = useEffectEvent(() => on()?.getBoundingClientRect())
   const isStillOpen = useEffectEvent(() => isOpen)
   const close = useEffectEvent(() => {
-    if (!isAnswerInThisTurn(id)) restKeys()
+    if (!isAnswerInThisTurn(id) && !hasLeft) restKeys()
     change(false, true)
+  })
+  /** React Aria gives the focus back with the next picture. If the button went too, a window around it
+      could take the focus for itself before that, and would keep it. Without a `returnTo` that is
+      only for a window over the page: on the page itself its lists know better. */
+  const giveBack = useEffectEvent(() => {
+    if (document.activeElement !== document.body || (!returnTo && !openWindow())) return
+    isHanding = true
+    try {
+      const to = restoreFocus({ defaultTarget: null })
+      if (to !== document.body) to?.focus({ preventScroll: true })
+    } finally {
+      isHanding = false
+    }
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
@@ -237,7 +288,9 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
       // back at once. An answer inside of it can take away what it hangs on: `close` knows
       // that, and nobody is surprised by it then.
       queueMicrotask(() => {
-        if (!isThere()) close()
+        if (isThere()) return
+        close()
+        giveBack()
       })
     }
   }, [isOpen])
@@ -264,8 +317,13 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
 /** What got the focus last, and the small window that it was in. Both may be gone by now, and
     then they no longer say that they belong together. */
 let latest: { one: Element | null; pop: Element | null } = { one: null, pop: null }
+/** The focus is just being given from here, after something had gone together with its button. Nobody
+    went there: a press that is still being handled can take it away again, and then it has to come
+    back. */
+let isHanding = false
 if (typeof window !== 'undefined') {
   window.addEventListener('focusin', ({ target }) => {
+    if (isHanding) return
     const one = target instanceof Element ? target : null
     latest = { one, pop: one?.closest('.pop') ?? null }
   }, true)
@@ -382,14 +440,23 @@ function backFromAround(had: () => HTMLElement | null) {
   }, { capture: true, signal })
 }
 
+/** The window that is open over the page, the last one if there are several. Nothing behind it can have
+    the focus. A chat that floats and a message are none: they lock nothing. */
+function openWindow(): HTMLElement | null {
+  const open = document.querySelectorAll<HTMLElement>(':is(.veil, .pop):not([data-exiting]) :is([role=dialog], [role=alertdialog])')
+  return ifShown([...open].at(-1))
+}
+
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is
     beside it: every list is a place of its own, and there it is the first line that Tab
-    leads to. So if there is a `returnTo`, only that counts then. The last one is the page
-    itself: its `<main>` needs `tabIndex={-1}`. */
+    leads to. So if there is a `returnTo`, only that counts then. The last one is the window that
+    is still open, or the page itself: its `<main>` needs `tabIndex={-1}`. */
 export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElement | null = () => null) {
   return ({ defaultTarget }: { defaultTarget: Element | null }): HTMLElement | null => {
     const beside = defaultTarget instanceof HTMLElement ? defaultTarget : null
-    const to = had() ?? ifShown(returnTo ? returnTo() : beside) ?? document.querySelector('main')
+    const open = openWindow()
+    const next = ifShown(returnTo ? returnTo() : beside)
+    const to = had() ?? (open && next && !open.contains(next) ? null : next) ?? open ?? document.querySelector('main')
     // To a line of a list React Aria doesn't give it at once. It tells the list, and that takes it
     // when it is drawn next, also from another line that somebody has gone to by then. A line that
     // has the focus now loses it as usual when somebody goes on.
@@ -401,8 +468,8 @@ export function focusAfter(returnTo: ReturnTo | undefined, had: () => HTMLElemen
 /** For what can go away while the focus is in it: a question that an agent passes an answer
     on to, a check that is over, a field that closes. The focus goes where `returnTo` says,
     such as the button that opens it again, or else to the page. If it went because whoever sits here
-    pressed something in it, that is all. If it went by itself, the keys rest: the rest of a
-    word would be keys of the page otherwise.
+    pressed something in it, or went to another page, that is all. If it went by itself, the keys
+    rest: the rest of a word would be keys of the page otherwise.
 
     `isOwn` is for a part that knows better whose doing it was: one that sent something
     knows whether the server took it. It is asked in the moment in which the part goes.
@@ -423,7 +490,7 @@ export function useGoesAway<E extends HTMLElement>(returnTo?: ReturnTo, isOwn?: 
       // Only now it is known whether it went: React's strict mode only tries this out.
       queueMicrotask(() => {
         if (it.isConnected) return
-        if (!isTheirs) restKeys()
+        if (!isTheirs && !hasLeft) restKeys()
         const has = document.activeElement
         if (!has || has === document.body) (ifShown(where()) ?? document.querySelector('main'))?.focus()
       })
