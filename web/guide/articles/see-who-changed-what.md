@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [history, undo, revert, audit, agents, rollback]
 files: [web/src/screens/history/live.tsx, web/src/screens/history/history.tsx, web/src/screens/history/undo-changed.tsx, web/src/screens/shell/undoing.tsx]
 gallery: [prefs?show=History, prefs?show=HistoryAll, prefs?show=HistoryChanged]
-checked: 2026-12-30 7046526b4
+checked: 2026-12-30 c4bf7a38b9
 tried: not yet
 ---
 Every change made by you, an agent, or Nonlinear is logged with who made it, when, and what stood there before. You can inspect that log and take back eligible changes on `screen:/issue/:issue/history` or across everything in `screen:/history`.
@@ -16,7 +16,7 @@ Every change made by you, an agent, or Nonlinear is logged with who made it, whe
 3. To narrow who appears, press `button:Everyone`, `button:Agents`, or `button:You` at the top right.
 4. To load older lines, scroll to the bottom and press `button:Show earlier ones`.
 5. To take a change back, press `button:Undo` (or `button:Undo all` when several changes happened in one step) on the right side of that line.
-6. If the change affected other issues too, check the list and press `button:Undo all` to confirm or `button:Cancel` to stop.
+6. In the history of one issue, or if the step changed more than one thing, Nonlinear asks first. Check what it says and press `button:Undo all` to confirm or `button:Cancel` to stop.
 7. If someone changed the same field since then, compare both values and choose `button:Keep what’s there` or `button:Put back the old one` (or `button:Put it back anyway`).
 
 ## Good to know

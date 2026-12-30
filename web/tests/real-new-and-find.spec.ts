@@ -548,6 +548,8 @@ test.describe('New issue', () => {
     await page.mouse.move(6, 6)
     await page.getByRole('dialog', { name: 'Drafts' }).getByRole('button', { name: /^Buy a new kettle/ }).click()
     await expect(title(page)).toHaveValue('Buy a new kettle')
+    // The first Esc would only be for the list of drafts while that goes.
+    await expect(page.locator('.pop')).toHaveCount(0)
     // Esc still leads to where it was opened.
     await page.keyboard.press('Escape')
     await expect(page.locator('.veil')).toHaveCount(0)

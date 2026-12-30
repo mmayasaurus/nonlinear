@@ -4,7 +4,7 @@ chapter: Working with agents
 words: [reply, approve, accept, send back, question, check]
 files: [web/src/screens/waiting/live.tsx, web/src/screens/waiting/waiting.tsx, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs, crates/core/src/proof.rs]
 gallery: [WaitingAsk, WaitingCheck, WaitingNotice]
-checked: 2026-12-30 9ffb9fce2
+checked: 2026-12-30 c4bf7a38b9
 tried: not yet
 ---
 Agents pause and ask when they need a decision from you, and issues that need your sign-off wait for your check. You can answer both in `screen:/waiting` or directly on the issue’s page.
@@ -22,5 +22,6 @@ Agents pause and ask when they need a decision from you, and issues that need yo
 
 - Your answer goes to the agent at its next step and is saved with the decisions of the project (or team, if the issue has no project).
 - Answers and checks cannot be undone with `key:undo`. Within a day, you can open an answered question under **Over** and press `button:Answer it again` to replace your answer.
+- **Is this one of your agents?** comes from Nonlinear when an agent starts in a new folder. After `button:Yes, that is them`, the agent works under the name in that folder. After `button:No`, it can look at everything but change nothing. You can change this answer at any time in `screen:/crew/folders`.
 - After accepting or sending work back, change the issue’s status if you change your mind.
 - Accepting an issue marks any unproven **Done means** lines as accepted too and moves the issue to **Done**. Sending it back moves it to **To do** with your note.

@@ -4,7 +4,7 @@ chapter: Issues and the board
 words: [undo, revert, redo, history, take back, mistake]
 files: [web/src/screens/shell/undoing.tsx, web/src/screens/shell/way-back.ts, crates/core/src/undo_rules.rs, web/src/screens/history/undo-changed.tsx]
 gallery: [prefs?show=History, prefs?show=HistoryChanged]
-checked: 2026-12-30 2d388c0f10
+checked: 2026-12-30 c4bf7a38b9
 tried: not yet
 ---
 Most changes you or an agent make can be taken back without erasing the record. Every undo writes a new entry in `screen:/history` and offers `button:Do it again` if you change your mind.
@@ -30,4 +30,4 @@ Most changes you or an agent make can be taken back without erasing the record. 
 
 ## Safety checks
 
-Changes made together go back together, and Nonlinear asks first if an undo affects issues not on your screen or if someone changed the same field since.
+Changes made together go back together, and Nonlinear asks first in the history of one issue, if an undo affects issues not on your screen, or if someone changed the same field since.
