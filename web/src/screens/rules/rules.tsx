@@ -530,7 +530,7 @@ function HandOns({ about, handOns, onHandOns, off, writing, onDrop }: Pick<Rules
   const box = useRef<HTMLDivElement>(null)
   const hasDraft = useRef(false)
   const { draft, shown, write, save } = useWritten({
-    name: HAND_ON, text: String(handOns), writing, isSending, off, isWhole: isCount, inTurn: true,
+    name: HAND_ON, text: String(handOns), writing, isSending, off, isWhole: isCount, inTurn: `${about} ${HAND_ON}`,
     clean: (text) => text.trim(),
     onSave: (from, to, then) => {
       send(HAND_ON, {

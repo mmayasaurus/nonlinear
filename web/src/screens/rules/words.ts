@@ -168,12 +168,18 @@ export interface Clash {
 
 /** The first rule above this one that sets the same thing to something else, and so wins. */
 export function clashOf(rules: readonly RuleView[], draft: RuleDraft): Clash | null {
+  /** What a rule without any condition has set already: no rule below it gets to that. */
+  const settled = new Set<Sets>()
   for (const rule of above(rules, draft)) {
     if (!rule.on || !canBothHold(rule.only_if, draft.only_if)) continue
     for (const ours of draft.then) {
       const sets = setsOf(ours)
+      if (sets && settled.has(sets)) continue
       const theirs = rule.then.find((effect) => sets !== null && setsOf(effect) === sets)
       if (sets && theirs && JSON.stringify(theirs) !== JSON.stringify(ours)) return { rule, sets, theirs, ours }
+    }
+    if (rule.only_if.every(({ any }) => any.length === 0)) {
+      for (const sets of rule.then.map(setsOf)) if (sets) settled.add(sets)
     }
   }
   return null

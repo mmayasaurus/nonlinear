@@ -9,6 +9,9 @@ interface Turn<T> {
     a page: whoever leaves and comes back still waits for what they sent before. */
 const underWay = new Map<string, Turn<unknown>>()
 
+/** Whether something is still on its way under `key`, also from before the page was opened again. */
+export const isUnderWay = (key: string) => underWay.has(key)
+
 /** Runs `does` after whatever is on its way under `key`, giving it what the last successful one
     saved (or nothing if none has succeeded yet). `moveTo` gives the line a new key once a new thing
     has its number, without disturbing anything already waiting behind it. */

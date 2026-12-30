@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { inTurn } from './in-turn.ts'
+import { inTurn, isUnderWay } from './in-turn.ts'
 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -27,6 +27,8 @@ test('four calls under one key run one after another, and the fourth waits for t
   await expect(one).resolves.toBe('A')
   await turn()
   expect(asked.map((each) => each.value)).toEqual(['A', 'B'])
+  // Whoever comes back to the page sees that something still waits.
+  expect(isUnderWay('team-1 2')).toBe(true)
   const four = run('team-1 2', 'D')
   await turn()
   expect(asked).toHaveLength(2)
@@ -42,6 +44,7 @@ test('four calls under one key run one after another, and the fourth waits for t
   expect(asked[3]?.before).toBe('C')
   asked[3]?.yes('D')
   await expect(four).resolves.toBe('D')
+  expect(isUnderWay('team-1 2')).toBe(false)
 })
 
 test('moving a line to its new key keeps queued calls ahead of new arrivals, and frees the old key', async () => {
