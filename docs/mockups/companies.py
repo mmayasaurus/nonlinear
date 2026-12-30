@@ -973,10 +973,20 @@ def QuietHours(mode="Light"):
         f'<span style="{SMALL}; {MUT}">{len(QUIET_PICKED)} of {len(MANY_NAMES)}</span>'
         f'</div>{acct_grid}</div>'
     )
+    goal_row = (
+        f'<div style="display: flex; align-items: center; gap: 10px; padding: 7px 11px; border: 1px solid var(--line); '
+        f'border-radius: 8px; background: var(--well); --ko: var(--well)">'
+        f'{p.av("Distaff", 20)}'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.35">'
+        f'<span style="font-size: 14px; font-weight: 600">Move everything out of Linear</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">11:00 PM to 7:00 AM · Added at its yes</span></span>'
+        f'<button style="{SEC}; height: 26px; padding: 0 9px; {SMALL}">Remove</button></div>'
+    )
     controls = (
         f'<div style="margin-top: 10px; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 10px 12px; align-items: start">'
         f'<span style="{sub_lab}; line-height: 30px">From</span>{times_ctrl}'
         f'<span style="{sub_lab}; line-height: 30px">Accounts</span>{scope_ctrl}'
+        f'<span style="{sub_lab}; line-height: 30px">For a goal</span>{goal_row}'
         f'</div>'
     )
     quiet_note = (

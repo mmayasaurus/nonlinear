@@ -242,14 +242,16 @@ def phones_now_body(p, small=False):
         )
 
     night_ctrl = (
-        f'<span style="margin-left: -4px">{flip(True, "Notices at night")}</span>'
-        f'<span style="{SMALL}">from</span>{_time_btn(p, "10:00 PM", small)}'
-        f'<span style="{SMALL}">to</span>{_time_btn(p, "7:00 AM", small)}'
+        f'<span style="margin-left: -4px">{flip(False, "Notices at night")}</span>'
+        f'<span style="{SMALL}; {MUT}">Off</span>'
+        f'<span aria-hidden="true" style="{SMALL}; {MUT}">·</span>'
+        f'<span style="{SMALL}; {MUT}">Quiet</span>{_time_btn(p, "10:00 PM", small)}'
+        f'<span style="{SMALL}; {MUT}">to</span>{_time_btn(p, "7:00 AM", small)}'
     )
     r_night = set_row(
         "Notices at night",
-        "By each phone’s clock. Turn off for never quiet. At 7:00 AM one line says how many wait. This Mac has its own Focus."
-        if not small else "By each phone’s clock. Turn off for never quiet.",
+        "Off at first. Pairing offers it. By each phone’s clock; at 7:00 AM one line says how many wait. This Mac has its own Focus."
+        if not small else "Off at first. Pairing offers it. By each phone’s clock.",
         night_ctrl,
         first=True,
     )
@@ -608,7 +610,10 @@ def PhonesFilesWrong(mode="Light"):
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding-top: 2px">'
         f'<button style="{RED_PRIM}; height: 34px; padding: 0 14px">Switch phones off…</button>'
         f'{extlink(p, "Open Cloudflare account", button=True).replace("height: 30px", "height: 34px; padding: 0 12px")}'
-        f'<button style="{SEC}; height: 34px">Look again</button></div>'
+        f'<button style="{SEC}; height: 34px">Look again</button>'
+        f'<button aria-disabled="true" style="{SEC}; height: 34px; opacity: .45">Put our files up again…</button></div>'
+        f'<p style="margin: 0; {SMALL}; line-height: 1.44; {MUT}; max-width: 74ch">'
+        f'Our files never go up again by themselves. “Put our files up again…” opens only after you have looked at your Cloudflare account.</p>'
         f'</div></section>'
     )
 
@@ -831,19 +836,19 @@ def PhoneSettingsNow():
         f'<div style="padding: 1px 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--card); --ko: var(--card)">{inner}</div></section>'
     )
     more_row = lambda t, now, first=False, sub="": (
-        f'<button style="display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 0; '
-        f'border: 0; {"" if first else "border-top: 1px solid var(--line); "}background: none; text-align: left; font-size: 16px; font-weight: 500; line-height: 1.28">'
+        f'<button style="display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 3px 0; '
+        f'border: 0; {"" if first else "border-top: 1px solid var(--line); "}background: none; text-align: left; font-size: 16px; font-weight: 500; line-height: 1.26">'
         f'<span style="flex: 1; min-width: 0">{t}{f"<br><span style=\"font-size: 13px; font-weight: 400; {MUT}\">{sub}</span>" if sub else ""}</span>'
         f'{f"<span style=\"font-size: 15px; font-weight: 400; {MUT}; white-space: nowrap\">{now}</span>" if now else ""}'
         f'{p.ic("chevron", 18, "color: var(--mut)")}</button>'
     )
-    t_flip = lambda on, t, hint="", first=False: phone_flip(on, t, hint, first).replace("min-height: 50px", "min-height: 44px").replace("font-size: 17px", "font-size: 16px").replace("font-size: 14px", "font-size: 13px")
+    t_flip = lambda on, t, hint="", first=False: phone_flip(on, t, hint, first).replace("min-height: 50px", "min-height: 42px").replace("padding: 4px 0", "padding: 2px 0").replace("font-size: 17px", "font-size: 16px").replace("font-size: 14px", "font-size: 13px")
 
     me = (
-        f'<div style="display: flex; align-items: center; gap: 11px; padding: 7px 0">'
-        f'<span style="display: flex">{p.av("Fred", 36)}</span>'
-        f'<span style="flex: 1; line-height: 1.28"><strong style="font-size: 16px">Fred’s iPhone</strong><br>'
-        f'<span style="font-size: 14px; {MUT}">Your Mac was here 4 seconds ago</span></span>{p.st("done", 21)}</div>'
+        f'<div style="display: flex; align-items: center; gap: 11px; padding: 5px 0">'
+        f'<span style="display: flex">{p.av("Fred", 32)}</span>'
+        f'<span style="flex: 1; line-height: 1.24"><strong style="font-size: 16px">Fred’s iPhone</strong><br>'
+        f'<span style="font-size: 14px; {MUT}">Your Mac was here 4 seconds ago</span></span>{p.st("done", 20)}</div>'
     )
     tell = (
         t_flip(True, "An agent asks me something", first=True)
@@ -852,27 +857,41 @@ def PhoneSettingsNow():
         + t_flip(True, "Nonlinear itself has trouble")
         + more_row("Everything else", "5, all off")
     )
-    night = t_flip(True, "Quiet 10:00 PM to 7:00 AM", "Or Never quiet. One morning summary.", True)
+    night = t_flip(False, "Notices at night", "Off at first. 10 PM to 7 AM when on.", True)
 
     def wait_btn(label, on=False):
         st = "background: var(--card); --ko: var(--card); font-weight: 700; color: var(--ink)" if on else f"background: none; font-weight: 500; {MUT}"
-        return f'<button role="radio" aria-checked="{"true" if on else "false"}" style="flex: 1; min-height: 44px; border: 0; border-radius: 9px; font-size: 15px; white-space: nowrap; {st}">{label}</button>'
+        return f'<button role="radio" aria-checked="{"true" if on else "false"}" style="flex: 1; min-height: 36px; border: 0; border-radius: 9px; font-size: 15px; white-space: nowrap; {st}">{label}</button>'
 
     wait_seg = (
-        f'<div style="padding: 8px 0 8px">'
-        f'<div style="font-size: 15px; font-weight: 600; margin-bottom: 6px">Answer waits before sending</div>'
-        f'<div role="radiogroup" aria-label="How long an answer waits" style="display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--sel)">'
+        f'<div style="padding: 5px 0 6px">'
+        f'<div style="font-size: 15px; font-weight: 600; margin-bottom: 4px">Answer waits before sending</div>'
+        f'<div role="radiogroup" aria-label="How long an answer waits" style="display: flex; gap: 3px; padding: 3px; border-radius: 11px; background: var(--sel)">'
         f'{wait_btn("5 sec", True)}{wait_btn("Other…")}{wait_btn("Not at all")}</div>'
-        f'<p style="margin: 5px 0 0; font-size: 13px; line-height: 1.35; {MUT}">So you can take it back, or send at once.</p></div>'
+        f'<p style="margin: 4px 0 0; font-size: 13px; line-height: 1.3; {MUT}">So you can take it back, or send at once.</p></div>'
+    )
+    guide_row = (
+        f'<a {to("GuidePhoneArticle")} style="display: flex; align-items: center; gap: 8px; width: 100%; min-height: 42px; padding: 3px 0; '
+        f'border-top: 1px solid var(--line); font-size: 16px; font-weight: 500; line-height: 1.26">'
+        f'<span style="flex: 1; min-width: 0">Guide</span>'
+        f'<span style="font-size: 14px; font-weight: 500; color: var(--acc); white-space: nowrap">How Nonlinear works</span>'
+        f'{p.ic("chevron", 18, "color: var(--acc)")}</a>'
+    )
+    disconnect_note = (
+        f'<div style="padding: 6px 0 7px; border-top: 1px solid var(--line); line-height: 1.3">'
+        f'<span style="display: block; font-size: 15px; font-weight: 600">Disconnect this phone</span>'
+        f'<span style="display: block; margin-top: 2px; font-size: 13px; {MUT}">Cancel it on your Mac: Preferences, Phones.</span></div>'
     )
     this_p = (
         more_row("Looks", "Like on my Mac", True)
         + more_row("Kept on this phone", "3.1 MB")
+        + guide_row
         + more_row("More options", "1", sub="Clear copy after 30 days, or Never")
+        + disconnect_note
     )
     nav_hdr = (
-        f'<header style="flex: none; position: relative; display: flex; align-items: center; min-height: 44px; padding: 54px 12px 4px 8px">'
-        f'<a {to("PhoneWaits")} style="display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 10px 0 2px; font-size: 17px; font-weight: 500; color: var(--acc)">'
+        f'<header style="flex: none; position: relative; display: flex; align-items: center; min-height: 40px; padding: 44px 12px 0 8px">'
+        f'<a {to("PhoneWaits")} style="display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 0 10px 0 2px; font-size: 17px; font-weight: 500; color: var(--acc)">'
         f'<span style="display: flex; transform: rotate(180deg)">{p.ic("chevron", 24)}</span>Back</a>'
         f'<h1 style="position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font-size: 18px; font-weight: 700; white-space: nowrap">This phone</h1>'
         f'</header>'
@@ -880,14 +899,14 @@ def PhoneSettingsNow():
     body = (
         nav_hdr
         + goes_on(
-            f'<div style="display: flex; flex-direction: column; gap: 9px">'
+            f'<div style="display: flex; flex-direction: column; gap: 6px">'
             f'<div style="padding: 0 14px; border-radius: 15px; background: var(--well); --ko: var(--well)">{me}</div>'
             f'{box("Tell me on this phone", tell)}'
-            f'{box("Notices at night", night)}'
+            f'{box("", night)}'
             f'{box("", wait_seg)}'
             f'{box("This phone", this_p)}'
             f'</div>',
-            "4px 16px 28px",
+            "2px 16px 26px",
         )
     )
     return phone.screen("its settings (updated)", p, body)

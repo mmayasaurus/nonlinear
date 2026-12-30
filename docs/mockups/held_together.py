@@ -586,15 +586,15 @@ def LeadYesChanged():
             f'{lm.face(p, who, RUNS[who])}'
             f'{lm.face(p, by, "" if by == "Fred" else RUNS[by])}</li>'
         )
-    col_h = f'<div style="{cols}; margin-bottom: -4px; {SMALL}; {MUT}"><span>What changed</span><span>Step and proof</span><span>Does it</span><span>Checks it</span></div>'
+    col_h = f'<div style="{cols}; margin-bottom: -4px; {SMALL}; {MUT}"><span>What changed</span><span>Piece and proof</span><span>Does it</span><span>Checks it</span></div>'
     changed_rows = "".join([
-        crow(0, "New step", "acc", "Bring over the 3 big pictures", "Proven when: all 3 pictures open here", "Niddy", "Merino"),
+        crow(0, "New piece", "acc", "Bring over the 3 big pictures", "Proven when: all 3 pictures open here", "Niddy", "Merino"),
         crow(1, "Somebody else", "prog", rm.STEPS[3][2][0][0], "Was: Madder does it · Now: Romney does it", "Romney", "Fred"),
         crow(2, "Done means", "prog", rm.STEPS[1][2][2][0], "Proven when: no issue is left without its label or its person", "Niddy", "Merino"),
     ])
     same_fold = (
         f'<div style="margin-top: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); --ko: var(--panel)">'
-        f'{fold(p, "4 steps as before", "", "1 proven, 2 working now, 1 next")}</div>'
+        f'{fold(p, "4 pieces as before", "", "1 proven, 2 working now, 1 next")}</div>'
         f'<p style="margin: 10px 2px 0; {SMALL}; line-height: 1.45; {MUT}">Anything else asks you first, here. Uses your plans, never money.</p>'
     )
     goal_line = (
@@ -639,7 +639,8 @@ def LeadYesChanged():
         f'</div>'
         f'<dl style="margin: 2px 0 0">'
         f'{rpick("Agents at once", "At most 4", first=True)}'
-        f'{rpick("Without asking", "Everything in its own copy")}'
+        f'{rpick("Without asking", "Ask me for the risky things")}'
+        f'{rpick("Quiet hours", "11:00 PM to 7:00 AM")}'
         f'{rpick("Your yes ends", "In 7 days", active=True, pop=end_menu)}'
         f'</dl>'
         f'</div>'
@@ -701,7 +702,7 @@ def LeadFailedButtonsSmall():
     opts = [
         opt(p.av("Weld", 24), "Let Weld try once more", "“Remember each comment by its number.”"),
         opt(p.av("Merino", 24), "Give it to somebody else", f"“Merino knows databases.” ({rm.LEAD})", who),
-        opt(p.ic("write", 19, MUT), "Change what is asked for", "“For example, make comments a step of their own.”"),
+        opt(p.ic("write", 19, MUT), "Change what is asked for", "“For example, make comments a piece of their own.”"),
         opt(p.ic("close", 19, MUT), "Leave it out", "NON-35 and NON-36 wait."),
         opt(p.ic("person", 19, MUT), "I’ll look at it myself", "NON-21 waits until you say so."),
     ]
@@ -726,13 +727,13 @@ def LeadStates():
     p = Page()
 
     # 1. Goal More options open + usage so far + why somebody was chosen
-    steps_rad = rad(p, "Steps in one plan", "20", "20", "Other…", "No limit", pad=10)
+    steps_rad = rad(p, "Pieces in one plan", "20", "20", "Other…", "No limit", pad=10)
     sec_rad = rad(p, "Second opinion on the plan", "Off", "Off", "On", pad=10)
     m_open = (
         f'<div style="border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card); overflow: hidden">'
         f'{fold(p, "More options", 2, "", open_=True).replace("min-height: 43px", "min-height: 36px")}'
         f'<div style="padding: 8px 13px 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px">'
-        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="{SMALL}; {B}">Steps in one plan</span>{steps_rad}</div>'
+        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><span style="{SMALL}; {B}">Pieces in one plan</span>{steps_rad}</div>'
         f'<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 8px">'
         f'<span style="line-height: 1.35"><span style="{SMALL}; {B}">Second opinion</span><br>'
         f'<span style="{SMALL}; {MUT}">Another maker’s model looks first.</span></span>{sec_rad}</div>'
@@ -766,7 +767,7 @@ def LeadStates():
     )
     unfold4 = (
         f'<div style="margin-top: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card); overflow: hidden">'
-        f'{fold(p, "4 steps as before", "", "", open_=True).replace("min-height: 43px", "min-height: 34px")}'
+        f'{fold(p, "4 pieces as before", "", "", open_=True).replace("min-height: 43px", "min-height: 34px")}'
         f'<ul style="{UL}; border-top: 1px solid var(--line); padding: 4px 12px 6px; {SMALL}; line-height: 1.75; {MUT}">'
         f'<li>1. Save a full copy of Linear · <strong style="color: var(--done)">Proven</strong></li>'
         f'<li>2. Bring the issues over · Working</li>'
@@ -824,7 +825,7 @@ def LeadStates():
     # 5. Step ... menu, missing issue, notes card on board
     step_pop = (
         f'<div style="{POP}; box-shadow: none; padding: 4px; width: 214px">'
-        f'{menuline(p.ic("write", 15, MUT), "Change this step…", extra="min-height: 30px; padding: 3px 8px")}'
+        f'{menuline(p.ic("write", 15, MUT), "Change this piece…", extra="min-height: 30px; padding: 3px 8px")}'
         f'{menuline(p.ic("close", 15, MUT), "Leave it out", extra="min-height: 30px; padding: 3px 8px")}'
         f'</div>'
     )
@@ -869,10 +870,10 @@ def LeadStates():
 
     panels = [
         ("Goal options, usage & why", "More options open", p1),
-        ("More changes & 4 steps", "left out, checked by, unfolded", p2),
+        ("More changes & 4 pieces", "left out, checked by, unfolded", p2),
         ("Choosing somebody & done", "three-tries edge cases", p3),
         ("Distaff’s choices vs offers", "clearly marked as replies", p4),
-        ("Step menu, missing & notes", "on a plan and a board", p5),
+        ("Piece menu, missing & notes", "on a plan and a board", p5),
         ("Empty & loading plan", "Stop everything stays fixed", p6),
     ]
     return wide_sheet(p, "The orchestrator: more states", "The orchestrator: more states", panels, 3, 890)
@@ -1438,7 +1439,7 @@ HT = [
         ("LeadMainMerge", "Merging while the main branch fails", LeadMainMerge, False),
         ("LeadStopping", "Stopping everything, with one agent still working", LeadStopping, False),
         ("LeadYesChanged", "The yes frame after a change, with two repositories", LeadYesChanged, False),
-        ("LeadStates", "The orchestrator: options, changes, replies, step menu, empty and loading", LeadStates, (1440, 890)),
+        ("LeadStates", "The orchestrator: options, changes, replies, piece menu, empty and loading", LeadStates, (1440, 890)),
         ("LeadFailedButtonsSmall", "Three tries with Pause and Stop everything, smallest window", LeadFailedButtonsSmall, True),
         ("LeadMainMergeDark", "Merging while the main branch fails, dark", lambda: LeadMainMerge("Dark"), False),
     ],

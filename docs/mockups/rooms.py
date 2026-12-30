@@ -272,12 +272,12 @@ def GoalPlan(small=False):
         out.append(f'<section><h3 style="margin: 0 0 {4 if small else 6}px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3><ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
     talk_ = f'<a href="LeadChat.dc.html" style="{SEC}; box-sizing: border-box">{p.ic("comment", 16)}Talk about it</a>' if small else ""
     yes = f'<div style="flex: none; display: flex; align-items: center; gap: 8px; padding: {11 if small else 14}px {18 if small else 28}px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)"><span style="flex: 1; min-width: 0; line-height: 1.45"><strong>Nothing has started.</strong> With your yes {LEAD} makes these 6 issues and starts Shetland.{"" if small else "<br>It uses your plans, never money. Codex has the least left: 29% of the week."}</span><button style="{SEC}">Not now</button><a href="GoalRun.dc.html" style="{PRIM}">{p.ic("check", 16)}Yes, start</a></div>'
-    left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 18px 0" if small else "22px 28px 0"}; display: flex; flex-direction: column; gap: {10 if small else 17}px">{goalhead(p, f"{LEAD}’s plan, 6 steps", GOAL, talk_, 40 if small else 52, small)}{"".join(out)}{"" if small else f"<button style=\"{SEC}; align-self: flex-start\">{p.ic("plus", 16)}Add a step</button>"}</div>{yes}</div>'
+    left = f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column"><div style="flex: 1; min-height: 0; overflow: hidden; padding: {"14px 18px 0" if small else "22px 28px 0"}; display: flex; flex-direction: column; gap: {10 if small else 17}px">{goalhead(p, f"{LEAD}’s plan, 6 pieces", GOAL, talk_, 40 if small else 52, small)}{"".join(out)}{"" if small else f"<button style=\"{SEC}; align-self: flex-start\">{p.ic("plus", 16)}Add a piece</button>"}</div>{yes}</div>'
     items = [said(p, "you", "Move everything out of Linear, with nothing lost."),
         said(p, "it", "Two things before I plan. Do closed issues come along too? And does Linear stay as it is until both sides are compared?"),
         said(p, "you", "Yes to both."),
         step(p, "docs", "Read 9 issues and 4 facts", "1:02 PM"),
-        said(p, "it", "Then it is six steps. The plan is beside this. The copy comes first, so that nothing can get lost."),
+        said(p, "it", "Then it is six pieces. The plan is beside this. The copy comes first, so that nothing can get lost."),
         said(p, "it", "Weld does the import because it has done two before. Change who does what, or tell me what you’d do otherwise.")]
     return planpage(p, "A plan that waits for your yes", left, "" if small else leadpanel(p, items, foot="Writing “yes” here starts nothing. The button does."), small)
 

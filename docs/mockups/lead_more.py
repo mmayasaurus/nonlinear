@@ -207,24 +207,24 @@ def LeadYes(small=False):
         def line(i, name, who, proof):
             by = "you" if CHECKS[i] == "Fred" else f"{CHECKS[i]}, {RUNS[CHECKS[i]]}"
             return f'<li style="display: flex; gap: 12px; padding: 8px 0 9px; border-top: 1px solid var(--line); line-height: 1.42"><span style="flex: none; width: 14px; text-align: right; font-weight: 600; {MUT}">{i + 1}</span><span style="flex: 1; min-width: 0"><span style="{B}">{name}</span><span style="display: block; {SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span><span style="display: flex; align-items: center; gap: 7px; margin-top: 3px; {SMALL}">{p.av(who, 18)}<span><span style="{B}">{who}</span>, {RUNS[who]}. Checked by {by}</span></span></span></li>'
-    top = f'<div style="{cols}; margin-bottom: -4px; {SMALL}; {MUT}"><span></span><span>The 6 steps, in this order. Steps 2 to 4 side by side</span><span>Does it</span><span>Checks it</span></div>'
+    top = f'<div style="{cols}; margin-bottom: -4px; {SMALL}; {MUT}"><span></span><span>The 6 pieces, in this order. Pieces 2 to 4 side by side</span><span>Does it</span><span>Checks it</span></div>'
     goal = f'<p style="margin: -5px 0 5px; font-size: 15px; line-height: 1.5">{GOAL}.<br><span style="{MUT}">Your words for everybody: “Leave Linear as it is until both sides are compared.”</span></p>'
     left = goal + top + f'<ol style="{UL}">{"".join(line(i, *x) for i, x in enumerate(steps))}</ol>'
     if small: left = f'<p style="margin: -4px 0 0; line-height: 1.45">{GOAL}.<br><span style="{MUT}">“Leave Linear as it is until both sides are compared.”</span></p><ol style="{UL}">{"".join(line(i, *x) for i, x in enumerate(steps))}</ol>'
     def pick(t, v, first=False):
-        return f'<div style="display: flex; align-items: center; justify-content: space-between; min-height: {34 if small else 41}px; {"" if first else "border-top: 1px solid var(--line)"}"><dt style="{MUT}">{t}</dt><dd style="margin: 0"><button aria-haspopup="listbox" style="display: flex; align-items: center; gap: 6px; height: 30px; margin-right: -7px; padding: 0 7px; border: 0; border-radius: 7px; background: none; {B}">{v}{DOWN(p, 11)}</button></dd></div>'
-    covers = "".join(pick(t, v, i == 0) for i, (t, v) in enumerate([("Agents at once", "At most 4"), ("Without asking", "In its own copy" if small else "Everything in its own copy"), ("The internet", "crates.io, npmjs.org"), ("Merging", "You press each one"), ("Answer comments", "Of programs" if small else "Only those of programs"), ("Your yes ends", "In 7 days")]))
+        return f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: {30 if small else 37}px; {"" if first else "border-top: 1px solid var(--line)"}"><dt style="{MUT}; white-space: nowrap">{t}</dt><dd style="margin: 0"><button aria-haspopup="listbox" style="display: flex; align-items: center; gap: 5px; height: {26 if small else 30}px; margin-right: -7px; padding: 0 7px; border: 0; border-radius: 7px; background: none; {SMALL if small else ""}; {B}; white-space: nowrap">{v}{DOWN(p, 11)}</button></dd></div>'
+    covers = "".join(pick(t, v, i == 0) for i, (t, v) in enumerate([("Agents at once", "At most 4"), ("Without asking", "Ask me for the risky things"), ("Quiet hours", "11:00 PM to 7:00 AM"), ("The internet", "crates.io, npmjs.org"), ("Merging", "You press each one"), ("Answer comments", "Of programs" if small else "Only those of programs"), ("Your yes ends", "In 7 days")]))
     fact = lambda t: f'<p style="margin: 0; line-height: 1.45; text-wrap: pretty">{t}</p>'
-    if small: fact = lambda t: f'<p style="margin: 0; {SMALL}; line-height: 1.4; text-wrap: pretty">{t}</p>'
-    right = f'<div style="flex: 0 0 {266 if small else 352}px; box-sizing: border-box; padding: {"12px 14px" if small else "17px 20px"} 0; border-left: 1px solid var(--line); background: var(--panel); --ko: var(--panel)"><h3 style="margin: 0 0 5px; font-size: 15px; font-weight: 700">What your yes covers</h3><dl style="margin: 0">{covers}</dl><div style="margin-top: {4 if small else 8}px; padding-top: {9 if small else 15}px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: {7 if small else 13}px">{fact("Anything else asks you first, here.")}{fact("Answers on GitHub stand under your name, marked “Written by an agent”.")}{fact("It uses your plans, never money. Six steps like these used about 9% of one week’s plan.")}{fact(f"Each new copy of the code begins with <code style={chr(34)}{MONO}; {B}{chr(34)}>npm ci</code>")}</div></div>'
+    if small: fact = lambda t: f'<p style="margin: 0; {SMALL}; line-height: 1.38; text-wrap: pretty">{t}</p>'
+    right = f'<div style="flex: 0 0 {308 if small else 368}px; box-sizing: border-box; padding: {"10px 13px" if small else "15px 20px"} 0; border-left: 1px solid var(--line); background: var(--panel); --ko: var(--panel)"><h3 style="margin: 0 0 4px; font-size: 15px; font-weight: 700">What your yes covers</h3><dl style="margin: 0">{covers}</dl><div style="margin-top: {4 if small else 7}px; padding-top: {8 if small else 12}px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: {6 if small else 11}px">{fact("Anything else asks you first, here.")}{fact("Answers on GitHub stand under your name, marked “Written by an agent”.")}{fact("It uses your plans, never money. Six pieces like these used about 9% of one week’s plan.")}{fact(f"Each new copy of the code begins with <code style={chr(34)}{MONO}; {B}{chr(34)}>npm ci</code>")}</div></div>'
     if small:
-        thumb = '<span aria-hidden="true" style="position: absolute; top: 47px; right: 269px; width: 5px; height: 56%; border-radius: 3px; background: var(--line)"></span>'
+        thumb = '<span aria-hidden="true" style="position: absolute; top: 47px; right: 311px; width: 5px; height: 56%; border-radius: 3px; background: var(--line)"></span>'
         q = question(p, 551, "Nothing has started.", "Start this plan?", left, right, S1("Not now") + S1("Yes, start", True) + beside_("Scroll to the end first."), KEYS, True)
         q = swap(q, 'min-height: 0; box-sizing: border-box; margin: 0 8px 8px;', 'position: relative; min-height: 0; box-sizing: border-box; margin: 8px 8px 0;').replace("</section>", thumb + "</section>")
         q = swap(q, "display: flex; flex-direction: column; gap: 9px", "overflow: hidden; display: flex; flex-direction: column; gap: 9px")
         return page("The whole plan, and your yes", p, side(p, "plan", True) + main(head_(p, "plan", True) + q), True)
     waits = f'<span style="display: flex; align-items: center; gap: 7px; {B}; color: var(--ask)">{p.ic("waiting", 18)}Waits for your yes</span>'
-    head = head_(p, "plan") + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 20px 28px 0">{goalhead(p, f"{LEAD}’s plan, 6 steps", GOAL, waits)}</div>'
+    head = head_(p, "plan") + f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 20px 28px 0">{goalhead(p, f"{LEAD}’s plan, 6 pieces", GOAL, waits)}</div>'
     return page("The whole plan, and your yes", p, side(p, "plan") + main(head + question(p, 716, "Nothing has started.", "Start this plan?", left, right, S1("Not now") + P1("Yes, start"), KEYS)))
 
 # ------------------------------------------------ 7. What changed since the last yes
@@ -233,14 +233,14 @@ def LeadChanged():
     def one(i, kind, t, inner, why):
         return f'<li style="display: flex; gap: 16px; padding: 14px 16px 15px; {"border-top: 1px solid var(--line)" if i else ""}; line-height: 1.5"><span style="flex: none; width: 112px; padding-top: 1px; font-weight: 600; color: var(--acc)">{kind}</span><div style="flex: 1; min-width: 0"><h3 style="margin: 0 0 2px; font-size: 15px; font-weight: 700">{t}</h3>{inner}<p style="display: flex; gap: 8px; margin: 7px 0 0; {MUT}">{p.av(LEAD, 20)}<span>“{why}”</span></p></div></li>'
     was_ = lambda a, b: f'<dl style="margin: 0; display: grid; grid-template-columns: 34px minmax(0, 1fr)"><dt style="{MUT}">Was</dt><dd style="margin: 0; {MUT}">{a}</dd><dt>Now</dt><dd style="margin: 0">{b}</dd></dl>'
-    rows = [("New step", "Bring over the 3 big pictures", "Niddy does it, and Merino checks it.<br>Proven when: all 3 pictures open here", "You asked for them in the chat."),
+    rows = [("New piece", "Bring over the 3 big pictures", "Niddy does it, and Merino checks it.<br>Proven when: all 3 pictures open here", "You asked for them in the chat."),
             ("Somebody else", STEPS[3][2][0][0], was_("Madder does it", "<strong>Romney</strong> does it"), "Madder helped with the labels, so it can’t review them."),
             ("“Done means”", STEPS[1][2][2][0], was_("No issue is left without its label", "No issue is left without its label <strong>or its person</strong>"), "Two people were missing in the first try.")]
     list_ = f'<section>{h_("New since your yes", "3 changes")}<ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{"".join(one(i, *r) for i, r in enumerate(rows))}</ul></section>'
-    same = f'<div style="border: 1px solid var(--line); border-radius: 9px">{fold(p, "4 steps as before", "", "1 is proven, 2 are being worked on, 1 is next")}</div>'
+    same = f'<div style="border: 1px solid var(--line); border-radius: 9px">{fold(p, "4 pieces as before", "", "1 is proven, 2 are being worked on, 1 is next")}</div>'
     left = sheet(goalhead(p, f"{LEAD}’s plan, changed at 3:40 PM", GOAL) + list_ + same, bottom("<strong>These 3 changes wait for your yes.</strong><br>What you said yes to goes on without them.", "Leave it as it was", "Look at it and start", "list", p))
     items = [said(p, "you", "Can you bring over the 3 big pictures too?"),
-        said(p, "it", "Yes, as one more step. That’s more than you said yes to, so I ask you first."),
+        said(p, "it", "Yes, as one more piece. That’s more than you said yes to, so I ask you first."),
         said(p, "it", "Two other things have to change as well. All three stand beside this, with the reason.")]
     return planpage(p, "What changed since your yes", left, planchat(p, items, "Writing “yes” here starts nothing. The button does."))
 def h_(t, sub): return f'<h3 style="margin: 0 0 7px; font-size: 14px; font-weight: 700">{t} <span style="font-weight: 400; {MUT}">{sub}</span></h3>'
@@ -250,8 +250,8 @@ def LeadPaused():
     p = Page()
     away = p.ic("away", 15, MUT); no = p.ic("blocked", 15, MUT)
     left = plan(goalhead(p, f"{LEAD} leads this", GOAL, acts_(p)), far_(p, 2, 6, "2 of 6 proven, since 1:05 PM"),
-        tell(p, p.ic("pause", 22, "color: var(--acc)"), "<strong>You paused this at 3:20 PM.</strong> Whoever works now finishes their step.<br>Nothing new starts, and nothing is merged."),
-        group("Finishing their step", "", piece(p, 34, "progress", "Niddy", "", "Working, 31 min", first=True), piece(p, 33, "progress", "Bobbin", "half done", "Rests until 4:10 PM", mark=away)),
+        tell(p, p.ic("pause", 22, "color: var(--acc)"), "<strong>You paused this at 3:20 PM.</strong> Whoever works now finishes their piece.<br>Nothing new starts, and nothing is merged."),
+        group("Finishing their piece", "", piece(p, 34, "progress", "Niddy", "", "Working, 31 min", first=True), piece(p, 33, "progress", "Bobbin", "half done", "Rests until 4:10 PM", mark=away)),
         group("Next", "waits until you go on", piece(p, 21, "review", "Merino", "proven", "To be merged", first=True), piece(p, 35, "todo", "Merino", "", "Blocked by 3 issues", mark=no), piece(p, 36, "todo", "Madder", "by somebody who did none of it", "Blocked by NON-35", mark=no)),
         group("Done", "", piece(p, 32, "done", "Shetland", "264 issues in the copy", "Proven at 1:20 PM", "--done", True)), gap=17)
     items = [aside_note(p, "away", "Bobbin rests until 4:10 PM.", "The 5 hours of GLM are used up. Bobbin keeps NON-33, and goes on by itself where it was."),
@@ -290,11 +290,11 @@ def LeadFew():
             ls += f'<li style="display: flex; align-items: center; gap: 13px; min-height: 54px; padding: 0 10px 0 14px; {"border-top: 1px solid var(--line)" if ls else ""}"><span style="flex: none; width: 16px; text-align: right; font-weight: 600; {MUT}">{i}</span><span style="flex: 1; min-width: 0; line-height: 1.35"><span style="font-size: 15px; font-weight: 600">{name}</span><br><span style="{SMALL}; {MUT}">Proven when: {proof[0].lower() + proof[1:]}</span></span>{pick}{tool(p, "more", "More")}</li>'
         sub = {"3 agents at once": "2 at once, and the third after them", "by somebody who did none of it": "both agents had a part in it, so this one is yours"}.get(sub, sub)
         out.append(f'<section>{h_(t, sub)}<ul style="{UL}; border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">{ls}</ul></section>')
-    note = tell(p, p.ic("crew", 22, "color: var(--acc)"), "<strong>Your crew can do 2 steps at once.</strong> That works too. It only takes longer.", f'<button style="{SEC}">{p.ic("plus", 16)}Add an agent…</button>')
-    left = sheet(goalhead(p, f"{LEAD}’s plan, 6 steps", GOAL) + note + "".join(out), bottom("<strong>Nothing has started.</strong> With your yes, Shetland begins.<br>It uses your plans, never money.", "Not now", "Look at it and start", "list", p)).replace("gap: 17px", "gap: 15px")
+    note = tell(p, p.ic("crew", 22, "color: var(--acc)"), "<strong>Your crew can do 2 pieces at once.</strong> That works too. It only takes longer.", f'<button style="{SEC}">{p.ic("plus", 16)}Add an agent…</button>')
+    left = sheet(goalhead(p, f"{LEAD}’s plan, 6 pieces", GOAL) + note + "".join(out), bottom("<strong>Nothing has started.</strong> With your yes, Shetland begins.<br>It uses your plans, never money.", "Not now", "Look at it and start", "list", p)).replace("gap: 17px", "gap: 15px")
     items = [said(p, "you", "Move everything out of Linear, with nothing lost."),
-        said(p, "it", "It is six steps. You have two agents, so I’ve split them between Merino and Shetland."),
-        said(p, "it", "With one more agent, all three steps in the middle could run side by side, and somebody else could do the review.")]
+        said(p, "it", "It is six pieces. You have two agents, so I’ve split them between Merino and Shetland."),
+        said(p, "it", "With one more agent, all three pieces in the middle could run side by side, and somebody else could do the review.")]
     html = planpage(p, "A crew that is too small for the plan", left, planchat(p, items, "Writing “yes” here starts nothing. The button does."))
     for n, t in (("Jacob", "--ask"), ("Weld", "--stuck")):  # a crew of two: the others aren't there
         html = swap(html, p.av(n, 24), "")
@@ -312,7 +312,7 @@ def sign(p, n, small=False): return p.ic(n, 22, f"margin: 0 {2 if small else 4}p
 # ------------------------------------------------ The main branch fails
 def LeadMainFails():
     p = Page()
-    opts = [option(p, p.av("Merino", 30), "Let Merino mend it first", f"As one more step, before all others. {LEAD} would do this."), option(p, sign(p, "undo"), "Take pull request 36 back", "As one more step too, in a new pull request. Nothing is overwritten."), option(p, sign(p, "person"), "I’ll look at it myself", "Nothing is merged until you say so.")]
+    opts = [option(p, p.av("Merino", 30), "Let Merino mend it first", f"As one more piece, before all others. {LEAD} would do this."), option(p, sign(p, "undo"), "Take pull request 36 back", "As one more piece too, in a new pull request. Nothing is overwritten."), option(p, sign(p, "person"), "I’ll look at it myself", "Nothing is merged until you say so.")]
     fail = f'<ul style="{UL}; margin: 12px 0 15px; border-radius: 9px; background: var(--well); --ko: var(--well)"><li style="display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 14px">{p.st("stuck", 18)}<span style="flex: 1"><strong>Tests of the core</strong> <span style="{MUT}">3 of 212 fail</span></span>{go("See it on GitHub")}</li></ul>'
     ask = several(p, "The main branch fails a check. What now?", "All agents build on this branch. It has failed since pull request 36 was merged at 4:02 PM.<br>Nothing more is merged until this is mended.", fail, opts)
     left = plan(goalhead(p, f"{LEAD} leads this, 3 of 6 proven", GOAL, size=44), ask,
@@ -333,7 +333,7 @@ def LeadFailed(small=False):
     size = 26 if small else 30
     opts = [o(p.av("Weld", size), "Let Weld try once more, in this way", "“Remember each comment by its number, so that none comes twice.”"),
             o(p.av("Merino", size), "Give it to somebody else", f"Merino knows databases. {LEAD} would do this.", who),
-            o(sign(p, "write", small), "Change what is asked for", "For example, the comments become a step of their own."),
+            o(sign(p, "write", small), "Change what is asked for", "For example, the comments become a piece of their own."),
             o(sign(p, "close", small), "Leave it out", "NON-35 and NON-36 need it, so they wait."),
             o(sign(p, "person", small), "I’ll look at it myself", "NON-21 waits until you say so.")]
     field = f'<div role="textbox" aria-label="A hint" style="flex: 1; min-width: 0; box-sizing: border-box; height: 34px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); {MUT}">Add a hint, if you have one</div>'
@@ -353,8 +353,8 @@ LOG = [("3:02 PM", "undo", "Sent NON-21 back for the third time", LEAD, "“All 
        ("1:55 PM", "undo", "Sent NON-21 back to Weld", LEAD, "“Only 212 of the 264 issues had come over. It has to count both sides first.”"),
        ("1:21 PM", "start", "Started Weld, Bobbin and Niddy", "", "NON-32 was proven, and nothing else held them up. Your yes allows 4 at once."),
        ("1:20 PM", "pr", "Merged pull request 32", "Fred", "You merged it yourself. Every check had passed, and Madder had proven it."),
-       ("1:06 PM", "start", "Started Shetland on NON-32", "", "It is the first step, and nothing blocks it."),
-       ("1:05 PM", "check", "Said yes to the plan", "Fred", "6 steps, at most 4 agents at once, for 7 days."),
+       ("1:06 PM", "start", "Started Shetland on NON-32", "", "It is the first piece, and nothing blocks it."),
+       ("1:05 PM", "check", "Said yes to the plan", "Fred", "6 pieces, at most 4 agents at once, for 7 days."),
        ("1:02 PM", "list", "Wrote the plan", LEAD, "“The copy comes first, so that nothing can get lost.”")]
 def LeadLog():
     p = Page()

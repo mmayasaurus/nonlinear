@@ -150,25 +150,25 @@ def JobWhoNow():
         purpose(False, "Usually", f"{LEAD} may take somebody else, and says why."),
         side=True,
     )
-    # Read-only protection fact with link to Rules, What protects you (replaces old toggle)
+    # Read-only protection fact with link to Proof, Who checks an agent's work
     prot_fact = (
         f'<div style="display: flex; align-items: flex-start; gap: 11px; padding: 10px 13px 11px; '
         f'border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
         f'<span style="display: flex; padding-top: 2px; color: var(--done)">{p.ic("seal", 18)}</span>'
         f'<span style="flex: 1; min-width: 0; line-height: 1.42">'
-        f'<span style="display: block; {B}">Somebody who didn’t build it, and another family of models if there is one.</span>'
-        f'<span style="display: block; {SMALL}; {MUT}; margin-top: 1px">Set under Rules, What protects you.</span></span>'
-        f'<a href="WaysMoreNow.dc.html" style="{LINK}; {SMALL}; padding-top: 2px; white-space: nowrap">Change…</a></div>'
+        f'<span style="display: block; {B}">Another kind of model checks the work, and never whoever built it.</span>'
+        f'<span style="display: block; {SMALL}; {MUT}; margin-top: 1px">Set under Proof, Who checks an agent’s work.</span></span>'
+        f'<a href="WhoChecks.dc.html" style="{LINK}; {SMALL}; padding-top: 2px; white-space: nowrap">Change…</a></div>'
     )
-    # Job's own instructions link (Task 41)
+    # Job's own rules link
     rev_words = word_count(TOLD[2][2])
     job_instr = (
         f'<div style="display: flex; align-items: center; gap: 10px; padding: 9px 13px; '
         f'border: 1px solid var(--line); border-radius: 9px; background: var(--card); --ko: var(--card)">'
         f'{p.ic("write", 16, MUT)}'
-        f'<span style="flex: 1; min-width: 0"><span style="{B}">Instructions for {name}</span> '
+        f'<span style="flex: 1; min-width: 0"><span style="{B}">Rules for {name}</span> '
         f'<span style="{SMALL}; {MUT}">· {rev_words} words</span></span>'
-        f'<a href="InstructionsEdit.dc.html" style="{LINK}; {SMALL}; white-space: nowrap">Edit…</a></div>'
+        f'<a href="RulePage.dc.html" style="{LINK}; {SMALL}; white-space: nowrap">Edit…</a></div>'
     )
     folded = (
         f'<div style="margin: 0 -20px; border-top: 1px solid var(--line)">'
@@ -280,13 +280,13 @@ def InstructionsSeenNow(small=False, mode="Light"):
         )
 
     change = lambda t: f'<button aria-label="Change: {t}" style="{LINK}; {SMALL}">Change</button>'
+    every_words = word_count(TOLD[0][2]) + word_count(ALWAYS)
     pieces = [
         piece(p.ic("cloud", 18, MUT), "Codex’s own text", "Comes first",
               "How to use its tools, and to be careful. OpenAI writes it.",
               f'<a href="RevisePane.dc.html" style="{SMALL}; {B}; color: var(--acc)">Revise it</a>', True, True),
-        piece(sign_(p, *TOLD[0][:2]), TOLD[0][1], f"{fits[TOLD[0][0]]}, {word_count(TOLD[0][2])} words", TOLD[0][2], change(TOLD[0][1])),
-        piece(p.ic("brain", 18, MUT), "Rules, always in mind", f"1 for everybody, {word_count(ALWAYS)} words",
-              ALWAYS, f'<a href="WaysMoreNow.dc.html" style="{SMALL}; {B}; color: var(--acc)">Change</a>'),
+        piece(sign_(p, *TOLD[0][:2]), "For every agent", f"2 rules, {every_words} words",
+              f'{TOLD[0][2]} {ALWAYS}', f'<a href="RulePage.dc.html" style="{SMALL}; {B}; color: var(--acc)">Change</a>'),
         *[piece(sign_(p, g_, who), who, f"{fits[g_]}, {word_count(text)} words", text, change(who)) for g_, who, text in TOLD[1:]],
     ]
 
@@ -334,8 +334,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
         f'<button style="{SEC}; height: {28 if small else 31}px; padding: 0 10px; {SMALL if small else ""}">'
         f'{p.ic("search", 15)}Look for contradictions</button>{info("Look for contradictions")}'
     )
-    top_switch = rad(p, "Rules or instructions", "Instructions", "Rules", "Instructions", pad=9)
-    crumb_ = _crumb(p, "Instructions", "Instructions.dc.html", "What Madder really gets", small=small)
+    crumb_ = _crumb(p, "Rules · Madder", "RulePage.dc.html", "What Madder really gets", small=small)
     toolbar = (
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: {7 if small else 9}px 0 {7 if small else 8}px">'
         f'{pick_("Who", "Madder", p.av("Madder", 18))}'
@@ -346,7 +345,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
     summary = (
         f'<p style="margin: 0 0 {8 if small else 9}px; max-width: 78ch; {SMALL if small else "font-size: 14px"}; line-height: 1.4">'
         f'<strong>About {in_words} words, sent with every message.</strong> '
-        f'<span style="{MUT}">Nonlinear’s own part is left out for Madder. From 2,000 on, Nonlinear warns you: long texts are followed worse.</span></p>'
+        f'<span style="{MUT}">Nonlinear’s own part is left out for Madder. From 2,000 words on, Nonlinear warns you: long texts are followed worse.</span></p>'
     )
     repo_note = (
         f'<p style="margin: 8px 2px 0; display: flex; align-items: center; gap: 7px; {SMALL}; {MUT}">'
@@ -361,7 +360,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
         )
         scrolled = (
             f'<div style="flex: 1; min-height: 0; overflow: hidden; padding: 0 16px 0">'
-            f'<div style="margin-top: -238px">{card(pieces, "The pieces, in their order")}{repo_note}</div></div>'
+            f'<div style="margin-top: -176px">{card(pieces, "The pieces, in their order")}{repo_note}</div></div>'
         )
         inner = pinned + scrolled
     else:
@@ -370,7 +369,7 @@ def InstructionsSeenNow(small=False, mode="Light"):
     body = settings_frame(
         p, "crew", "rules", "Rules",
         inner,
-        right=top_switch,
+        right=saved(p),
         small=small,
         main_thumb=(198, 220) if small else None,
     )
@@ -392,8 +391,8 @@ def RevisePane():
     )
     bg = settings_frame(
         p, "crew", "rules", "Rules",
-        column(_crumb(p, "Instructions", "Instructions.dc.html", "What Codex says by itself") + '<div style="height: 12px"></div>' + bg_doc, wide=880, pad=16),
-        right=rad(p, "Rules or instructions", "Instructions", "Rules", "Instructions", pad=9),
+        column(_crumb(p, "Rules · Codex", "RulePageModel.dc.html", "What Codex says by itself") + '<div style="height: 12px"></div>' + bg_doc, wide=880, pad=16),
+        right=saved(p),
     )
 
     warn = (
@@ -602,7 +601,6 @@ def WaysMoreNow(small=False, mode="Light"):
     """Updated Rules page: Your rules above, What protects you ALWAYS in sight under the rules
     (with 'Also for agents that I open myself' off at first), and More options OPEN with all protection numbers."""
     p = Page()
-    top_switch = rad(p, "Rules or instructions", "Rules", "Rules", "Instructions", pad=9)
 
     # Top: Your rules (scrolled slightly so bottom two rules stand cleanly above What protects you)
     dots = lambda t: (
@@ -663,7 +661,7 @@ def WaysMoreNow(small=False, mode="Light"):
     NUM_ROWS = [
         ("Agents at once", "Each one uses your plan, and this Mac’s memory.", ("4", "Other…", "No limit"), "4"),
         ("Tries before you are asked", "Each try uses your plan again.", ("3", "Other…", "No limit"), "3"),
-        ("Goal share of a plan", "20% left; waits when it can’t be read. Then less is left for you.", ("80%", "Other…", "100%"), "80%"),
+        ("Share of a plan for work that starts by itself", "20% left; waits when it can’t be read. An automation may have a smaller one.", ("80%", "Other…", "100%"), "80%"),
         ("Turns, handed on, small tasks, opinions", "10 an hour, 3, 10, 1. Circles stop later with more.", ("10 · 3 · 10 · 1", "Other…", "No limit"), "10 · 3 · 10 · 1"),
         ("How long a yes counts", "An older yes may cover what you’d decide otherwise.", ("7 days", "Other…", "Until the goal is done"), "7 days"),
         ("Plan pieces, split parts, from notes", "20, 3, 50. A longer list is harder to read first.", ("20 · 3 · 50", "Other…", "No limit"), "20 · 3 · 50"),
@@ -712,7 +710,7 @@ def WaysMoreNow(small=False, mode="Light"):
     body = settings_frame(
         p, "crew", "rules", "Rules",
         inner,
-        right=top_switch,
+        right=saved(p),
         small=small,
         main_thumb=(120, 260) if small else (142, 420),
     )
@@ -1159,13 +1157,13 @@ def WayFile():
             f'<span style="display: block; {SMALL}; {MUT}">{sub}</span></span>{right}</li>'
         )
 
-    # Left card: Export
+    # Left card: Send as a .nonlinear-setup file
     export_ticks = card([
         tick_row("Names of people and crew", "Leaves out Madder, Shetland, and GitHub reviewer names.", True),
         tick_row("Accounts and models", "Leaves out Claude, account 2, Codex, and model picks."),
         tick_row("Your commands", "Without this tick, writes “one of your own commands goes here”."),
-        tick_row("Instructions", "Shows all text in full before saving."),
-    ], "Include in file")
+        tick_row("Rules", "Shows all text in full before saving."),
+    ], "Include in setup file")
     export_warn = (
         f'<div style="display: flex; gap: 10px; padding: 10px 13px; border: 1px solid var(--line); border-radius: 9px; '
         f'background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.46">'
@@ -1174,21 +1172,21 @@ def WayFile():
         f'Lines of a company’s unpublished text never go along, even if ticked.</span></div>'
     )
     left_card = (
-        f'<section aria-label="Save Careful as a file" style="flex: 1; min-width: 0; display: flex; flex-direction: column; '
+        f'<section aria-label="Send Careful as a setup file" style="flex: 1; min-width: 0; display: flex; flex-direction: column; '
         f'border: 1px solid var(--line); border-radius: 12px; background: var(--card); --ko: var(--card); overflow: hidden; '
         f'box-shadow: 0 10px 28px rgba(10, 14, 20, .09)">'
         f'<div style="padding: 16px 20px 12px; border-bottom: 1px solid var(--line)">'
-        f'<span style="display: block; {SMALL}; {MUT}">Saving a way</span>'
-        f'<h2 style="margin: 2px 0 0; font-size: 19px; font-weight: 700">Save “Careful” as a file</h2>'
-        f'<p style="margin: 4px 0 0; {SMALL}; {MUT}">Saves steps, rounds and settings as a plain file. Nothing below goes along unless you tick it.</p></div>'
+        f'<span style="display: block; {SMALL}; {MUT}">Sending a way</span>'
+        f'<h2 style="margin: 2px 0 0; font-size: 19px; font-weight: 700">Send “Careful”…</h2>'
+        f'<p style="margin: 4px 0 0; {SMALL}; {MUT}">Writes steps, rounds and settings into a setup file. Nothing below goes along unless you tick it.</p></div>'
         f'<div style="flex: 1; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px">'
         f'{export_ticks}{export_warn}'
         f'<p style="margin: 0; {SMALL}; {MUT}; line-height: 1.45">Saved with a version number of its form so newer versions are noticed if opened elsewhere.</p>'
         f'</div>'
         f'<div style="display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
-        f'<span style="flex: 1; {SMALL}; {MUT}">File: <code style="{MONO}">careful-way.json</code></span>'
+        f'<span style="flex: 1; {SMALL}; {MUT}">File: <code style="{MONO}">careful.nonlinear-setup</code></span>'
         f'<button style="{SEC}">Cancel</button>'
-        f'<button style="{PRIM}">Save file…</button></div></section>'
+        f'<button style="{PRIM}">Send…</button></div></section>'
     )
 
     # Right card: Import from repository
@@ -1207,7 +1205,7 @@ def WayFile():
     )
     import_ticks = card([
         tick_row("Bring in 2 commands", "cargo fmt --check · scripts/check-names.sh · Confirms in the pane.", True),
-        tick_row("Bring in 1 instruction (42 words)", "“Say what was tested, what was only written, and what could break…”",
+        tick_row("Bring in 1 rule (42 words)", "“Say what was tested, what was only written, and what could break…”",
                  right=f'<button style="{LINK}; {SMALL}; white-space: nowrap">Read all</button>'),
     ], "Optional parts from file")
     auto_repo = (
@@ -1610,9 +1608,9 @@ def LiveFirstLetter():
         f'{pop_sw("Work live in this", "Off: changes go every 15 seconds, as usual.", True, True)}'
         f'{pop_sw("Hold back what looks like a key", "Off: a key is at the others before you finish it.", True)}'
         f'<div style="padding: 9px 12px 11px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px">'
-        f'<span style="font-size: 14px; {B}">Show where I am</span>'
-        f'{rad(p, "Show where I am", "Yes", "Yes", "Only that I am here", "No", pad=7)}'
-        f'<span style="{SMALL}; {MUT}">With “No”, others don’t see your cursor.</span></div>'
+        f'<span style="font-size: 14px; {B}">Who is where</span>'
+        f'{rad(p, "Who is where", "Yes", "Yes", "Only that I am here", "No", pad=7)}'
+        f'<span style="{SMALL}; {MUT}">Where I am in a page or a canvas. With “No”, others don’t see your cursor.</span></div>'
         f'<div style="padding: 9px 12px 10px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.44; {MUT}">'
         f'Live pace (20 bundles a second for all) and each person’s live day (5% or No end) are under '
         f'<a href="People.dc.html" style="color: var(--acc); font-weight: 600">People</a>.</div></div>'

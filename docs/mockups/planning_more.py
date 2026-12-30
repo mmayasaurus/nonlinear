@@ -89,7 +89,7 @@ def TriageRuleNew():
     return page("A rule being made, and another one that wants the same", p, rulelist(p, False) + veil(d, 84))
 
 # ------------------------------------------------ Templates and forms
-KINDS = [("Issues", [("Found on the way", "mine", "Your agents"), ("Bug", "mine", ""), ("Feature", "mine", ""), ("Chore", "mine", "")]), ("Forms", [("Report a bug", "todo", "5 questions")]), ("Projects", [("A new screen", "folder", "3 steps, 8 issues")])]
+KINDS = [("Issues", [("Found on the way", "mine", "Your agents"), ("Bug", "mine", ""), ("Feature", "mine", ""), ("Chore", "mine", "")]), ("Forms", [("Report a bug", "todo", "5 questions")]), ("Projects", [("A new screen", "folder", "3 milestones, 8 issues")])]
 def hole(t): return f'<span style="padding: 0 7px 1px; border: 1px dashed var(--mut); border-radius: 5px; font-weight: 500; {MUT}">{t}</span>'
 def Templates():
     p = Page()
@@ -138,7 +138,7 @@ def UpdateWrite(tiny=False, mode="Light"):
     """`tiny`: in the smallest window."""
     p = Page()
     pickone = "".join(f'<button role="radio" aria-checked="{"true" if k == "on" else "false"}" style="flex: 1; display: flex; align-items: center; justify-content: center; height: {38 if tiny else 42}px; border: {"2px solid var(--acc)" if k == "on" else "1px solid var(--line)"}; border-radius: 9px; background: {"var(--soft)" if k == "on" else "var(--card)"}">{health(k, 15)}</button>' for k in HEALTH)
-    late = f'<div role="status" style="margin-top: 10px; display: flex; gap: 10px; padding: 11px 15px 12px; border-radius: 9px; background: var(--well); --ko: var(--well); line-height: 1.5"><span style="display: flex; padding-top: 2px; color: var(--prog)">{p.ic("calendar", 17)}</span><span>The step {STRONG("Everything out of Linear")} was due on Friday, and 4 of its 16 issues are still open. Both will stand in the update.</span></div>'
+    late = f'<div role="status" style="margin-top: 10px; display: flex; gap: 10px; padding: 11px 15px 12px; border-radius: 9px; background: var(--well); --ko: var(--well); line-height: 1.5"><span style="display: flex; padding-top: 2px; color: var(--prog)">{p.ic("calendar", 17)}</span><span>The milestone {STRONG("Everything out of Linear")} was due on Friday, and 4 of its 16 issues are still open. Both will stand in the update.</span></div>'
     words = "The old issues are here, and both sides have the same number. Weld got the import past the first page on Thursday.<br><br>What is left are the pictures in old issues and one last review. Distaff expects both by Wednesday. After that the undo is next, and it can begin without waiting for anything."
     said = f'<p style="margin: 3px 0 0; display: flex; align-items: center; gap: 8px; {MUT}">{p.av("Distaff", 20)}Distaff wrote this draft 2 hours ago. 2 more issues were finished since.</p>'
     left = (f'<section><h2 style="margin: 0; font-size: 19px; line-height: 1.3; font-weight: 700">Update of {day(MONDAY)}</h2>{said}</section>'
@@ -241,7 +241,7 @@ def ProjectWaits():
     both = f'<span style="position: absolute; z-index: 1; left: {x(STARTS)}%; width: {x(FIRST_ENDS) - x(STARTS)}%; top: 0; bottom: 0; background: color-mix(in srgb, var(--prog) 14%, transparent); border-left: 1.5px dashed var(--prog); border-right: 1.5px dashed var(--prog)"></span>'
     said = f'<span style="position: absolute; left: calc({x(FIRST_ENDS)}% + 10px); top: 11px; {SMALL}; line-height: 20px; {B}; color: var(--prog); white-space: nowrap">{early} days at the same time</span>'
     time = f'<section>{head("On the timeline", "", f"<a href=\"PlanTimeline.dc.html\" style=\"{LINK}; {SMALL}\">Open the timeline</a>")}<div style="position: relative; height: 20px; margin-top: 8px">{months}</div><div style="position: relative; border-bottom: 1px solid var(--line)">{both}<div style="position: relative; z-index: 2">{bar_("Claims and status", a, FIRST_ENDS, NOW[2] / NOW[0], f"left: {x(a) + 1}%")}{bar_("Phone app", STARTS, ENDS, 0, f"right: {100 - x(STARTS) + 1.2}%")}<span style="position: absolute; left: 0; right: 0; top: 0">{said}</span></div></div></section>'
-    steps = f'<section>{head("Steps", f"0 of {len(PHONE)} finished", add(p, "Add a step"))}<ul style="{UL}; margin-top: 4px; border-bottom: 1px solid var(--line)">{"".join(steprow(p, i, PHONE, None) for i in range(len(PHONE)))}</ul></section>'
+    steps = f'<section>{head("Milestones", f"0 of {len(PHONE)} finished", add(p, "Add a milestone"))}<ul style="{UL}; margin-top: 4px; border-bottom: 1px solid var(--line)">{"".join(steprow(p, i, PHONE, None) for i in range(len(PHONE)))}</ul></section>'
     for_agents = f'<p style="margin: 0; max-width: 72ch; {SMALL}; line-height: 1.55; {MUT}">Until Claims and status is finished, your agents get these issues last, and each of them says: “Waits for the project Claims and status.” Whoever wants to can begin on one all the same.</p>'
     none = f'<section style="padding: 15px 16px 16px; border-radius: 10px; background: var(--well); --ko: var(--well)">{H2("No update yet")}<p style="margin: 4px 0 0; line-height: 1.5; {MUT}">Updates are asked for once the project runs.</p></section>'
     f_ = lambda t, v: prop(t, value(v), wide=96)
@@ -264,7 +264,7 @@ def VoteRuns(tiny=False, mode="Light"):
             f'<div style="margin-top: 9px; display: flex; gap: 7px"><button style="{PRIM}">Vote 3</button><button style="{BTN}; border: 0; background: none; {MUT}">End it now</button></div></div>{small("Nobody sees a number before it is over.", 11)}</section>')
     face = f'<span style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--panel); --ko: var(--panel)">{p.ic("nobody", 26, MUT)}</span>'
     none = lambda t: value(t, empty=True)
-    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Estimate", none("Being voted on")), prop("Step", value("Undo and checks that hold")), prop("Cycle", value("Cycle 7")), prop("Type", value("Feature")), prop("Project", value(wave("--prog", 17) + "Claims and status"))]
+    rows = [prop("Status", value(p.st("todo") + "To do")), prop("Priority", value(p.pri("high") + "High")), prop("Owner", none("Nobody")), prop("Estimate", none("Being voted on")), prop("Milestone", value("Undo and checks that hold")), prop("Cycle", value("Cycle 7")), prop("Type", value("Feature")), prop("Project", value(wave("--prog", 17) + "Claims and status"))]
     if tiny: rows = rows[:4]  # the rest is further down
     beside = side(p, "board", small=tiny)
     body = whole(p, crumb(p, 17), left, [vote, f'<dl style="margin: 0">{"".join(rows)}</dl>'], tiny)

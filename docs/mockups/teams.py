@@ -173,7 +173,7 @@ def LabelJoin():
     return page("Joining two labels", p, labelpage(p) + veil(d, 130))
 def ProjectMenu():
     p = Page()
-    menu = f'<div role="menu" aria-label="Claims and status" style="{POP}; position: absolute; z-index: 4; top: 36px; left: -7px; width: 250px; font-size: 14px; line-height: 1.4">{menuline(p.ic("display", 17), "Settings of this project", on=True)}{menuline(p.ic("brain", 17), "How to work here")}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 17), "Put it in the trash…")}</div>'
+    menu = f'<div role="menu" aria-label="Claims and status" style="{POP}; position: absolute; z-index: 4; top: 36px; left: -7px; width: 250px; font-size: 14px; line-height: 1.4">{menuline(p.ic("display", 17), "Settings of this project", on=True)}{menuline(p.ic("seal", 17), "Rules")}<div style="margin: 6px 3px; border-top: 1px solid var(--line)"></div>{menuline(p.ic("trash", 17), "Put it in the trash…")}</div>'
     return page("The menu at a project’s name", p, sidebar(p, "board") + main(projhead(p, "issues", menu=menu) + viewbar(p, "board") + boardbody(p)))
 
 # name: (title on the canvas, how it is drawn, small)

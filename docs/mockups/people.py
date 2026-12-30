@@ -1092,12 +1092,12 @@ def ProjectShareWith():
     rights_card = card([
         opt_li(True, "Questions and checks go to", "What they answer, your agent does. “Done” then says who looked.",
                f'<button aria-haspopup="listbox" style="{SEC}; height: 30px; padding: 0 9px 0 10px; {SMALL}">Me, and Nora{DOWN(p, 11)}</button>'),
-        opt_li(False, "Who is at it", "They can see when you and your agents work.",
-               rad(p, "Who is at it", "Somebody is at it", "Somebody is at it", "People’s names", "Also visible agents", "Nothing", pad=7)),
+        opt_li(False, "Who is where", "Who works on an issue. Also under Preferences, People.",
+               rad(p, "Who is where", "Somebody is at it", "Somebody is at it", "People’s names", "Also visible agents", "Nothing", pad=7)),
         opt_li(False, "Facts of this project go along", "What agents learned here helps theirs (checked by look-through).",
                f'<span style="margin-right: -6px">{flip(True, "Facts of this project go along")}</span>'),
-        opt_li(False, "Rules and “How to work here” go along", "They can read how you work here; their agents only follow after their own yes.",
-               rad(p, "Rules go along", "Ask me", "Ask me", "Yes", "No", pad=9)),
+        opt_li(False, "Its rules go along", "They can read how you work here; their agents only follow after their own yes.",
+               rad(p, "Its rules go along", "Ask me", "Ask me", "Yes", "No", pad=9)),
     ], "Project sharing choices")
 
     foot = (
@@ -1197,37 +1197,46 @@ def ProfileStatus():
     beside 'Take it from GitHub' tick list (Once vs Each day)."""
     p = Page()
 
-    # Left card: Set a status
-    away_preview = (
-        f'<div style="margin-top: 8px; padding: 9px 12px; border-radius: 8px; background: var(--well); --ko: var(--well); '
-        f'display: flex; align-items: center; gap: 9px; {SMALL}">'
-        f'{p.av("Fred", 22)}<span style="flex: 1; line-height: 1.38"><strong>Shown when handing over an issue:</strong> '
-        f'Fred · <span style="color: var(--prog); font-weight: 600">Away until January 2</span></span></div>'
+    # Left card: Set a status + the one "I'm away" with one end and two choices (both off at first)
+    away_box = (
+        f'<div style="padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px">'
+        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">'
+        f'<strong style="font-size: 14px">I’m away</strong>'
+        f'{rad(p, "I’m away", "Until a time", "Off", "Until a time", "Until I’m back", pad=8)}</div>'
+        f'<div style="display: flex; align-items: center; gap: 8px; {SMALL}">'
+        f'<span style="padding: 3px 9px; border-radius: 7px; background: var(--soft); --ko: var(--soft); {B}">Until January 2, 2027 at 9:00 AM</span>'
+        f'<span style="{MUT}">Same in menu bar and Crew.</span></div>'
+        f'<div style="padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--well); --ko: var(--well); display: flex; flex-direction: column; gap: 8px">'
+        f'<div style="display: flex; align-items: center; gap: 10px">'
+        f'<span style="flex: 1; line-height: 1.35"><strong style="font-size: 13.5px">Tell other people</strong>'
+        f'<span style="display: block; {SMALL}; {MUT}">Off at first. Shows “Away until January 2” beside your name when someone hands over work.</span></span>'
+        f'<span style="margin-right: -6px">{flip(False, "Tell other people")}</span></div>'
+        f'<div style="display: flex; align-items: center; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line)">'
+        f'<span style="flex: 1; line-height: 1.35"><strong style="font-size: 13.5px">Let agents go on with small questions</strong>'
+        f'<span style="display: block; {SMALL}; {MUT}">Off at first. After 30 minutes (Other… or Never); risky things still wait for you.</span></span>'
+        f'<span style="margin-right: -6px">{flip(False, "Let agents go on with small questions")}</span></div>'
+        f'</div></div>'
     )
     status_card = (
-        f'<section aria-label="Set your status" style="flex: 1.1; min-width: 0; border: 1.5px solid var(--acc); border-radius: 10px; '
+        f'<section aria-label="Set your status" style="flex: 1.12; min-width: 0; border: 1.5px solid var(--acc); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card); overflow: hidden; display: flex; flex-direction: column">'
-        f'<div style="padding: 13px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
-        f'<h2 style="margin: 0; font-size: 16px; font-weight: 700">Your status</h2>'
-        f'<span style="{SMALL}; {MUT}">Everybody who can see your picture sees this (8 people).</span></div>'
-        f'<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 13px; flex: 1">'
-        f'<div><span style="display: block; margin-bottom: 5px; {B}">What it says</span>'
-        f'<div role="textbox" aria-label="Status text" style="padding: 8px 11px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--card); font-size: 14px">Offline for the winter break{CARET}</div></div>'
-        f'<div><span style="display: block; margin-bottom: 6px; {B}">Until when</span>'
+        f'<div style="padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
+        f'<h2 style="margin: 0; font-size: 16px; font-weight: 700">Your status and I’m away</h2>'
+        f'<span style="{SMALL}; {MUT}">Everybody who can see your picture sees your status (8 people).</span></div>'
+        f'<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 11px; flex: 1">'
+        f'<div><span style="display: block; margin-bottom: 4px; {B}">What it says</span>'
+        f'<div role="textbox" aria-label="Status text" style="padding: 7px 11px; border: 1.5px solid var(--acc); border-radius: 8px; background: var(--card); font-size: 14px">Offline for the winter break{CARET}</div></div>'
+        f'<div><span style="display: block; margin-bottom: 5px; {B}">Status ends</span>'
         f'{rad(p, "Status ends", "Pick a day…", "1 hour", "Today", "This week", "Pick a day…", "No end", pad=8)}'
-        f'<div style="margin-top: 8px; display: flex; align-items: center; gap: 9px; {SMALL}">'
-        f'<span style="padding: 4px 10px; border-radius: 7px; background: var(--soft); --ko: var(--soft); {B}">Ends January 2, 2027 at 9:00 AM</span>'
+        f'<div style="margin-top: 6px; display: flex; align-items: center; gap: 9px; {SMALL}">'
+        f'<span style="padding: 3px 9px; border-radius: 7px; background: var(--soft); --ko: var(--soft); {B}">Ends January 2, 2027 at 9:00 AM</span>'
         f'<span style="{MUT}">Clears by itself, even if this Mac slept.</span></div></div>'
-        f'<div style="padding-top: 10px; border-top: 1px solid var(--line)">'
-        f'<div style="display: flex; align-items: center; gap: 10px">'
-        f'<span style="flex: 1; line-height: 1.35"><strong style="font-size: 14px">Mark me as away</strong>'
-        f'<span style="display: block; {SMALL}; {MUT}">Shows “Away until January 2” beside your name when someone hands over work.</span></span>'
-        f'<span style="margin-right: -6px">{flip(True, "Mark me as away")}</span></div>{away_preview}</div>'
+        f'{away_box}'
         f'</div>'
-        f'<div style="display: flex; align-items: center; gap: 8px; padding: 11px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
+        f'<div style="display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well)">'
         f'<button style="{QUIET}; height: 30px; padding: 0 8px; {SMALL}">Clear status</button>'
         f'<span style="flex: 1"></span>'
-        f'<button style="{PRIM}; height: 32px; padding: 0 14px">Save status</button></div></section>'
+        f'<button style="{PRIM}; height: 32px; padding: 0 14px">Save</button></div></section>'
     )
 
     # Right card: Take it from GitHub tick list

@@ -874,7 +874,7 @@ def ShareChat():
 
     never = (
         f'<p style="margin: 0; padding: 9px 13px; border-radius: 9px; background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.44">'
-        f'<strong>Never goes along:</strong> Merino’s instructions, model settings, your AI account and your folder on this Mac. '
+        f'<strong>Never goes along:</strong> Merino’s rules, model settings, your AI account and your folder on this Mac. '
         f'What Yuki reads or copies can’t be called back.</p>'
     )
 

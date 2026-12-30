@@ -172,86 +172,6 @@ def _job_stepper(p, step_idx, small=False):
         f'{sep.join(parts)}</nav>'
     )
 
-# ------------------------------------------------ 1. SetupNews: what is new after an update
-def SetupNews():
-    """Offered once and quietly after an update: shows only the 3 newly added settings in their chapters,
-    with real controls, why each starts as it does, and flags a changed first setting."""
-    p = Page()
-    left = (
-        f'<div style="display: flex; align-items: center; gap: 8px">{MARK}'
-        f'<span style="font-size: 16px; font-weight: 700">New in Nonlinear 0.3.0</span>'
-        f'{pill("3 new settings", "acc")}</div>'
-    )
-    right = f'<span style="{SMALL}; {MUT}">Updated December 17 · Offered once</span>'
-
-    hero = (
-        f'<div style="margin-bottom: 18px">'
-        f'<h1 style="margin: 0; font-size: 25px; line-height: 1.2; font-weight: 700">What is new since your last setup</h1>'
-        f'<p style="margin: 6px 0 0; font-size: 15px; line-height: 1.5; max-width: 72ch; {MUT}; text-wrap: pretty">'
-        f'Nonlinear compares your settings with what 0.3.0 added and shows only what is new. Everything already works as it is.</p>'
-        f'</div>'
-    )
-
-    def grp(name, first=False):
-        return (
-            f'<li style="padding: 6px 16px; {"" if first else "border-top: 1px solid var(--line); "}'
-            f'background: var(--well); --ko: var(--well); {SMALL}; font-weight: 600; {MUT}">{name}</li>'
-        )
-
-    def setting_row(title_html, sub, ctrl, extra=""):
-        ex = f'<span style="display: block; margin-top: 3px; {SMALL}; color: var(--ink); font-weight: 500">{extra}</span>' if extra else ""
-        return (
-            f'<li style="display: flex; align-items: center; gap: 16px; padding: 13px 16px 14px; border-top: 1px solid var(--line)">'
-            f'<div style="flex: 1; min-width: 0; line-height: 1.44">'
-            f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 15px; font-weight: 700">{title_html}</div>'
-            f'<span style="display: block; margin-top: 2px; {SMALL}; {MUT}; max-width: 62ch; text-wrap: pretty">{sub}</span>'
-            f'{ex}</div>'
-            f'<span style="flex: none">{ctrl}</span></li>'
-        )
-
-    rows = [
-        grp("Projects and GitHub", True),
-        setting_row(
-            f'<span>Finished worktrees</span>{info("Worktree")}{pill("At first: I tick them", "well")}',
-            "Move clean, merged worktrees to the Mac’s Trash after 24 hours, or keep ticking them yourself.",
-            rad(p, "Finished worktrees", "I tick them", "I tick them", "Clear by themselves", pad=10),
-        ),
-        grp("What it tells you"),
-        setting_row(
-            f'<span>Notices at night (phone)</span>{pill("At first: Off", "well")}',
-            "Quiets phone notices while you sleep, following your phone’s clock.",
-            rad(p, "Notices at night", "Off", "Off", "10 PM to 7 AM", "Other…", pad=9),
-        ),
-        grp("How work is done"),
-        setting_row(
-            f'<span>Show how long an issue has waited</span>{pill("First setting changed", "acc")}',
-            "Shows a quiet clock beside each issue in the list and on cards. Off before 0.3.0; now on at first for new projects.",
-            f'<span style="margin-right: -6px">{flip(True, "Show how long an issue has waited")}</span>',
-            "Your existing projects keep what you already set. This change counts for new projects only.",
-        ),
-    ]
-    news_card = card(rows, "New settings in Nonlinear 0.3.0")
-
-    note = (
-        f'<div style="margin-top: 14px; display: flex; align-items: center; gap: 10px; padding: 11px 15px; '
-        f'border: 1px solid var(--line); border-radius: 10px; background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
-        f'{p.ic("check", 16, "color: var(--done)")}'
-        f'<span style="flex: 1; min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px">'
-        f'<span>All 39 settings from before stay as you set them. Press</span>{kbd("⌘", "Z")}<span>to undo any single change.</span></span>'
-        f'<a href="VersionNew.dc.html" style="{LINK}; {SMALL}">Full 0.3.0 notes</a></div>'
-    )
-
-    foot = walk_footer(
-        f'<a href="SetupChapters.dc.html" style="{SEC}; height: 34px">Open all chapters</a>',
-        "Offered once quietly after an update.",
-        f'<div style="display: flex; align-items: center; gap: 8px">'
-        f'<a href="FlagsBoard.dc.html" style="{SEC}; height: 34px">Leave as at first</a>'
-        f'<a href="FlagsBoard.dc.html" style="{PRIM}; height: 34px; padding: 0 18px">Done</a></div>',
-        wide=860,
-    )
-    body = setup_sheet(p, left, right, hero + news_card + note, foot, wide=860, pad="34px 36px 0")
-    return page("Setup: what is new after an update", p, body)
-
 # ------------------------------------------------ 2 & 3. PracticeBoard (+ Small, + Dark) & PracticePutAway
 # Twelve made-up issues in Practice (TRY-1..TRY-12): every status, a question, a check with proof,
 # a stuck one, two that block each other, comments, and only Agent one / Agent two (Made up).
@@ -1020,10 +940,10 @@ def SetupLeaves():
     top_row = (
         f'<div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px">'
         f'<div style="min-width: 0">'
-        f'<p style="margin: 0 0 3px; {SMALL}; font-weight: 600; {MUT}">Chapter 12 of 12 · Useful</p>'
+        f'<p style="margin: 0 0 3px; {SMALL}; font-weight: 600; {MUT}">Chapter 12 of 12 · Useful · Part of Who can see what</p>'
         f'<h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700">What leaves this Mac</h1>'
         f'<p style="margin: 5px 0 0; font-size: 15px; line-height: 1.48; max-width: 68ch; {MUT}; text-wrap: pretty">'
-        f'What goes to which company right now, what stays here, and where to switch each one off.</p>'
+        f'The same list as under Preferences, Who can see what: what goes to which company right now, what stays here, and where to switch each one off.</p>'
         f'</div>'
         f'{depth_switch(p, "Useful")}'
         f'</div>'
@@ -1086,8 +1006,10 @@ def SetupLeaves():
     )
 
     see_link = (
-        f'<p style="margin: 11px 2px 0; {SMALL}; line-height: 1.48; {MUT}">'
-        f'See this again any time under <a href="SettingsSeeWhat.dc.html" style="{LINK}; {SMALL}">Preferences, Who can see what</a>.</p>'
+        f'<div style="margin-top: 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 14px; '
+        f'border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
+        f'<span>This is the “What leaves this Mac” part of <strong>Preferences, Who can see what</strong>.</span>'
+        f'<a href="SettingsSeeWhat.dc.html" style="{LINK}; {SMALL}; white-space: nowrap">Open all of Who can see what</a></div>'
     )
 
     foot = walk_footer(
@@ -1410,7 +1332,7 @@ def SetupAnotherMac():
         f'On your other Mac, open <strong>Preferences, General, Save my setup as an example</strong> and tick '
         f'<strong>“It is for another Mac of mine”</strong>. Bring the <code style="{MONO}">.nonlinear-setup</code> file here by AirDrop or a folder.</p>'
         f'<p style="margin: 5px 0 0 31px; {SMALL}; line-height: 1.46; {MUT}; max-width: 70ch">'
-        f'Brings settings, ways of working and instructions. Keys and sign-ins never go into a file; Nonlinear will list which accounts to sign in to here.</p>'
+        f'Brings settings, ways of working and rules. Keys and sign-ins never go into a file; Nonlinear will list which accounts to sign in to here.</p>'
         f'</section>'
     )
 
@@ -1549,7 +1471,7 @@ def SetupWordInfo():
 
     more_card = (
         f'<div style="margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 3, "Rules for everybody, agent instructions, and What should be different?", pad=16)}</div>'
+        f'{_fold_row(p, "More options", 3, "Rules for every agent, rules for some agents, and What should be different?", pad=16)}</div>'
     )
 
     foot = walk_footer(
@@ -1563,10 +1485,9 @@ def SetupWordInfo():
     body = chapter_shell(rail, top_row + card1 + ways_sec + more_card, foot, wide=820, pad="24px 36px 0")
     return page("Setup: a word with its little i open", p, body)
 
-# ------------------------------------------------ Canvas rows (21 artboards)
+# ------------------------------------------------ Canvas rows (20 artboards)
 SR = [
     [
-        ("SetupNews", "Setup: what is new after an update", SetupNews, False),
         ("PracticeBoard", "Practice on the board", PracticeBoard, False),
         ("PracticePutAway", "Throwing Practice away", PracticePutAway, False),
         ("PracticeBoardSmall", "Practice on the board, small window", lambda: PracticeBoard(True), True),

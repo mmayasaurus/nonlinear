@@ -26,11 +26,11 @@ from accounts_more import LINK, swap, thumb
 from board import ISS, col, issue_link
 from chats import SMALL, UL
 from daily import CARET, SAYS, boardbody, fcard, page, strip
-from gets_there import extlink, pill
+from gets_there import extlink, pill, rad
 from needs_you import KEYLIST
 from phone import PAD, ROUND, back as phone_back, flip as phone_flip, goes_on, h2 as phone_h2, screen as phone_screen, small as phone_small, to as phone_to
 from release import CUR_VER, NEW_DATE, NEW_VER, nl_icon, now_bar
-from routing import B, card, column, far, fold, modelbutton, told
+from routing import B, card, column, far, flip, fold, modelbutton, told
 from screens import MUT
 from settings_list import general_body, page_bar, settings_side
 from rest import saved
@@ -339,7 +339,8 @@ def board_panel_body(p, small=False):
     show = show_me_card(
         p,
         "Move a card and undo it",
-        "Try it in the Practice team. Touches no real work.",
+        "Try it in Practice. Opens its own window and touches no real work.",
+        href="PracticeBoard.dc.html",
         tight=small,
     )
     rel = "" if small else sec_label("Related", 11) + related_list(p, BOARD_RELATED)
@@ -607,11 +608,18 @@ def GuideAsk():
     safe_note = (
         f'<p style="margin: 0; display: flex; align-items: flex-start; gap: 7px; {SMALL}; line-height: 1.45; {MUT}">'
         f'{p.ic("seal", 15, "margin-top: 1px; color: var(--done)")}'
-        f'<span>Answered from the guide only. Can’t change issues or press buttons.</span></p>'
+        f'<span>Written by a model. The article counts. Can’t change issues or press buttons.</span></p>'
+    )
+    try_practice = (
+        f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; '
+        f'padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
+        f'<span style="{SMALL}; line-height: 1.38"><strong>Want to try snoozing safely?</strong><br>'
+        f'<span style="{MUT}">Try it in Practice without touching real work.</span></span>'
+        f'<a href="PracticeBoard.dc.html" style="{SEC}; flex: none; height: 28px; padding: 0 10px; {SMALL}">Open Practice</a></div>'
     )
     thread = (
-        f'<div style="padding: 15px 16px 14px; display: flex; flex-direction: column; gap: 14px">'
-        f'{q_bubble}{answer_txt}{sources}{safe_note}</div>'
+        f'<div style="padding: 15px 16px 14px; display: flex; flex-direction: column; gap: 12px">'
+        f'{q_bubble}{answer_txt}{sources}{try_practice}{safe_note}</div>'
     )
     ask_composer = (
         f'<div style="flex: none; padding: 10px 14px 12px; border-top: 1px solid var(--line); '
@@ -638,7 +646,7 @@ def GuideAsk():
 SETTINGS_DO = [
  ("Keep pages short, or show everything", ""),
  ("Set the Quick-Add shortcut", ""),
- ("Try a practice copy from Linear", ""),
+ ("Open or fill Practice", "PracticeBoard.dc.html"),
  ("Keep words off GitHub and outside services", ""),
 ]
 SETTINGS_KEYS = [
@@ -959,16 +967,11 @@ UPDATE_ITEMS = [
  ("Clearer handoffs when an agent pauses",
   "The strip beside a chat shows how far an agent got before pausing.",
   "Claims: one agent at a time", "GuideBook.dc.html"),
- ("Backups wait for the disk to wake",
-  "Sleeping your Mac during a backup leaves no warning behind.",
-  "Backups on this Mac", ""),
- ("Changed first setting",
-  "New projects show how long each issue has waited. Existing projects stay as set.",
-  "Display options", ""),
 ]
 
 def GuideNew():
-    """After an update: What is new in Preferences, New versions, with direct ways to guide articles."""
+    """After an update: What moved, What is new with guide links, and new or changed settings right here
+    under Preferences, New versions (nothing opens by itself)."""
     p = Page()
     side = settings_side(p, "prefs", "versions")
     right_top = f'<button style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">Look now</button>{help_btn(p, pressed=False)}'
@@ -982,68 +985,103 @@ def GuideNew():
         f'<a href="VersionOlder.dc.html" style="{LINK}; {SMALL}">Go back to {CUR_VER}…</a>',
     )
     hero_head = (
-        f'<div style="display: flex; align-items: center; gap: 12px; padding: 14px 18px; '
+        f'<div style="display: flex; align-items: center; gap: 12px; padding: 12px 18px; '
         f'border-bottom: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">'
-        f'{nl_icon(36)}'
-        f'<div style="flex: 1; min-width: 0; line-height: 1.38">'
-        f'<h2 style="margin: 0; font-size: 17px; font-weight: 700">What is new in Nonlinear {NEW_VER}</h2>'
-        f'<span style="display: block; {SMALL}; {MUT}; {NUM}">{NEW_DATE} · 5 changes · Built-in guide updated</span>'
+        f'{nl_icon(34)}'
+        f'<div style="flex: 1; min-width: 0; line-height: 1.35">'
+        f'<h2 style="margin: 0; font-size: 16px; font-weight: 700">What is new in Nonlinear {NEW_VER}</h2>'
+        f'<span style="display: block; {SMALL}; {MUT}; {NUM}">{NEW_DATE} · 2 moved · 3 new · 3 settings · Built-in guide updated</span>'
         f'</div>'
-        f'<a href="GuideBook.dc.html" style="{SEC}; height: 30px; padding: 0 11px; {SMALL}">{p.ic("help", 15, "color: var(--acc)")}Open guide in Docs</a>'
+        f'<a href="GuideBook.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">{p.ic("help", 15, "color: var(--acc)")}Open guide in Docs</a>'
         f'</div>'
+    )
+    sec_bar = lambda t, right="": (
+        f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 6px 18px; '
+        f'border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; font-weight: 600; {MUT}">'
+        f'<span>{t}</span><span>{right}</span></div>'
+    )
+    moved_row = lambda text_h, link_t, href, first=False: (
+        f'<li style="display: flex; align-items: center; gap: 12px; padding: 7px 18px'
+        f'{"" if first else "; border-top: 1px solid var(--line)"}; font-size: 14px">'
+        f'<span style="flex: 1; min-width: 0">{text_h}</span>'
+        f'<a href="{href}" style="{LINK}; {SMALL}; white-space: nowrap">{link_t}</a></li>'
+    )
+    moved_sec = (
+        sec_bar("What moved", "Your settings came along").replace("border-top: 1px solid var(--line); ", "")
+        + f'<ul aria-label="What moved" style="{UL}">'
+        + moved_row('<strong>Your name</strong> moved from General to <strong>Your profile</strong>.', "Open Your profile", "ProfileMine.dc.html", True)
+        + moved_row('<strong>Quiet hours</strong> for phones is now <strong>Notices at night</strong> under Phones (off at first).', "Open Phones", "PhonesNow.dc.html")
+        + '</ul>'
     )
     def item_row(i, title_t, desc_t, art_label, href):
         attr = f'href="{href}"' if href else 'role="link" tabindex="0"'
         return (
-            f'<li style="display: flex; align-items: center; gap: 16px; padding: 11px 16px 12px 18px'
+            f'<li style="display: flex; align-items: center; gap: 14px; padding: 8px 16px 8px 18px'
             f'{"" if i == 0 else "; border-top: 1px solid var(--line)"}">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.44">'
-            f'<strong style="display: block; font-size: 14.5px">{title_t}</strong>'
-            f'<span style="display: block; margin-top: 1px; {SMALL}; {MUT}; max-width: 60ch; text-wrap: pretty">{desc_t}</span>'
+            f'<span style="flex: 1; min-width: 0; line-height: 1.38">'
+            f'<strong style="display: block; font-size: 14px">{title_t}</strong>'
+            f'<span style="display: block; {SMALL}; {MUT}; max-width: 60ch">{desc_t}</span>'
             f'</span>'
             f'<a {attr} style="flex: none; display: inline-flex; align-items: center; gap: 5px; {SMALL}; '
             f'font-weight: 600; color: var(--acc); white-space: nowrap">'
             f'{p.ic("docs", 14, "color: var(--acc)")}{art_label}{far(p)}</a>'
             f'</li>'
         )
-    hero_list = f'<ul aria-label="What is new in {NEW_VER}" style="{UL}">{"".join(item_row(i, *x) for i, x in enumerate(UPDATE_ITEMS))}</ul>'
+    new_sec = (
+        sec_bar("What is new", "Read in the guide")
+        + f'<ul aria-label="What is new in {NEW_VER}" style="{UL}">{"".join(item_row(i, *x) for i, x in enumerate(UPDATE_ITEMS))}</ul>'
+    )
+    def set_ctrl_row(title_html, sub, ctrl, first=False):
+        return (
+            f'<li style="display: flex; align-items: center; gap: 14px; padding: 9px 16px 9px 18px'
+            f'{"" if first else "; border-top: 1px solid var(--line)"}">'
+            f'<div style="flex: 1; min-width: 0; line-height: 1.36">'
+            f'<div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 700">{title_html}</div>'
+            f'<span style="display: block; margin-top: 1px; {SMALL}; {MUT}; max-width: 58ch">{sub}</span>'
+            f'</div><span style="flex: none">{ctrl}</span></li>'
+        )
+    new_settings_sec = (
+        sec_bar("New and changed settings", "Set them here, or leave as at first")
+        + f'<ul aria-label="New and changed settings" style="{UL}">'
+        + set_ctrl_row(
+            f'<span>Finished worktrees</span>{pill("At first: I tick them", "well")}',
+            "Move clean, merged worktrees to the Mac’s Trash after 24 hours, or keep ticking them yourself.",
+            rad(p, "Finished worktrees", "I tick them", "I tick them", "Clear by themselves", pad=9),
+            True,
+        )
+        + set_ctrl_row(
+            f'<span>Notices at night (phone)</span>{pill("At first: Off", "well")}',
+            "Quiets phone notices while you sleep, following your phone’s clock.",
+            rad(p, "Notices at night", "Off", "Off", "10 PM to 7 AM", "Other…", pad=8),
+        )
+        + set_ctrl_row(
+            f'<span>Show how long an issue has waited</span>{pill("First setting changed", "acc")}',
+            "Now on at first for new projects only. Existing projects keep what you set.",
+            f'<span style="margin-right: -6px">{flip(True, "Show how long an issue has waited")}</span>',
+        )
+        + '</ul>'
+    )
     hero_foot = (
-        f'<div style="display: flex; align-items: center; gap: 12px; padding: 10px 18px; '
+        f'<div style="display: flex; align-items: center; gap: 12px; padding: 9px 18px; '
         f'border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}">'
-        f'<span style="flex: 1; min-width: 0; {MUT}">Nothing opens by itself after an update. Read this any time under New versions.</span>'
+        f'<span style="flex: 1; min-width: 0; {MUT}">Nothing opens by itself after an update. All 39 earlier settings stay as you set them.</span>'
         f'{extlink(p, "Full notes on GitHub")}'
         f'</div>'
     )
     hero_card = (
         f'<section aria-label="What is new" style="border: 1.5px solid var(--acc); border-radius: 10px; '
-        f'background: var(--card); --ko: var(--card); overflow: hidden">{hero_head}{hero_list}{hero_foot}</section>'
+        f'background: var(--card); --ko: var(--card); overflow: hidden">{hero_head}{moved_sec}{new_sec}{new_settings_sec}{hero_foot}</section>'
     )
 
-    def set_row(title_t, val_t, sub_t, first=False):
-        return (
-            f'<li style="display: flex; align-items: center; gap: 14px; padding: 10px 14px 11px 16px'
-            f'{"" if first else "; border-top: 1px solid var(--line)"}">'
-            f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
-            f'<span style="display: block"><span style="{B}">{title_t}</span> '
-            f'<span style="{MUT}">· {val_t}</span></span>'
-            f'<span style="display: block; {SMALL}; {MUT}">{sub_t}</span>'
-            f'</span>'
-            f'<a href="VersionSettings.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Change…</a>'
-            f'</li>'
-        )
     settings_summary = (
-        f'<div style="margin-top: 14px">'
-        + card([
-            set_row("Look for new versions", "Never by itself",
-                    "Off at first so Nonlinear talks to nobody on the internet until you ask.", True),
-            set_row("Where new versions come from", "This project’s page on GitHub",
-                    "Checked with Nonlinear’s update key before anything is replaced."),
-            f'<li style="border-top: 1px solid var(--line)">{fold(p, "More options", 2, "Putting a new version in, and backup before an update.")}</li>',
-        ], "Version settings")
-        + '</div>'
+        f'<div style="margin-top: 10px; display: flex; align-items: center; gap: 14px; padding: 9px 14px 9px 16px; '
+        f'border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
+        f'<span style="flex: 1; min-width: 0; {SMALL}"><strong style="font-size: 14px">Look for new versions:</strong> '
+        f'Never by itself <span style="{MUT}">· Checked with Nonlinear’s update key from GitHub.</span></span>'
+        f'<a href="VersionSettings.dc.html" style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Version settings…</a></div>'
     )
-    body = column(status + hero_card + settings_summary, wide=840, pad=20)
-    return page("After an update: What is new with ways to articles", p, side + main(bar + body))
+    body = column(status + hero_card + settings_summary, wide=860, pad=14)
+    return page("After an update: What moved, what is new, and new settings", p, side + main(bar + body))
 
 # ------------------------------------------------ 12. GuidePhone & GuidePhoneArticle (390 x 844)
 PHONE_SIZE = (390, 844)
@@ -1086,7 +1124,7 @@ def GuidePhone():
         + fl(True, "Nonlinear itself has trouble")
         + more_row("Everything else", "5, all off")
     )
-    quiet = fl(True, "Quiet from 10 PM to 7 AM", "In the morning, one line says how many wait.", True)
+    quiet = fl(False, "Notices at night", "Off at first. Quiet from 10 PM to 7 AM when on.", True)
     this_phone = more_row("Looks", "Like on my Mac", True) + more_row("Kept on this phone", "3.1 MB") + guide_row
     body = (
         phone_back(p, "Back")

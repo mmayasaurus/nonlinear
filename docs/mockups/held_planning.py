@@ -1239,17 +1239,17 @@ def ProjectStepAdd(mode="Light"):
         f'<li style="padding: 11px 13px 12px; border-top: 1px solid var(--line); background: var(--soft); --ko: var(--soft)">'
         f'<div style="border: 1.5px solid var(--acc); border-radius: 9px; background: var(--card); --ko: var(--card); padding: 11px 13px; display: flex; flex-direction: column; gap: 9px">'
         f'<div style="display: flex; gap: 10px">'
-        f'<span role="textbox" aria-label="Step name" style="flex: 1; height: 34px; box-sizing: border-box; padding: 0 11px; border: 1px solid var(--acc); border-radius: 7px; line-height: 32px; font-weight: 600">Bring old comments across{CARET}</span>'
+        f'<span role="textbox" aria-label="Milestone name" style="flex: 1; height: 34px; box-sizing: border-box; padding: 0 11px; border: 1px solid var(--acc); border-radius: 7px; line-height: 32px; font-weight: 600">Bring old comments across{CARET}</span>'
         f'<span role="textbox" aria-label="Short note" style="flex: 1; height: 34px; box-sizing: border-box; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; line-height: 32px; {MUT}">Short note, if it helps</span></div>'
         f'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">'
         f'{pick(p.ic("calendar", 14), "February 2027")}'
         f'{rad(p, "How sure", "Month", "Day", "Month", "Quarter", "Year", pad=8)}'
         f'<span style="flex: 1"></span>'
         f'<button style="{SEC}; height: 30px; padding: 0 10px; {SMALL}">Cancel</button>'
-        f'<button style="{PRIM}; height: 30px; padding: 0 11px; {SMALL}">Add step</button></div></div></li>'
+        f'<button style="{PRIM}; height: 30px; padding: 0 11px; {SMALL}">Add milestone</button></div></div></li>'
     )
     steps_sec = (
-        f'<section>{head("Steps", f"{sum(s[2] == "done" for s in STEPS)} of {len(STEPS)} finished", add(p, "Add a step"))}'
+        f'<section>{head("Milestones", f"{sum(s[2] == "done" for s in STEPS)} of {len(STEPS)} finished", add(p, "Add a milestone"))}'
         f'<ul style="{UL}; margin-top: 4px; border-bottom: 1px solid var(--line)">'
         f'{"".join(step_with_grip(i) for i in range(len(STEPS)))}{add_card}</ul></section>'
     )
@@ -1277,7 +1277,7 @@ def ProjectStepAdd(mode="Light"):
         f'<section aria-label="Draft update" style="padding: 14px 16px 15px; border: 1.5px solid var(--acc); border-radius: 10px; background: var(--card); --ko: var(--card)">'
         f'<div style="display: flex; align-items: center; gap: 8px">{pill("Draft", "acc")}<span style="{B}; font-size: 14px">Waiting to publish</span><span style="margin-left: auto; {SMALL}; {MUT}">2 hr ago</span></div>'
         f'<p style="margin: 10px 0 0">{health("risk", 16)}</p>'
-        f'<p style="margin: 6px 0 0; line-height: 1.5; text-wrap: pretty">The import stops after the first page, so the second step will take until next week. Everything that is finished holds.</p>'
+        f'<p style="margin: 6px 0 0; line-height: 1.5; text-wrap: pretty">The import stops after the first page, so the second milestone will take until next week. Everything that is finished holds.</p>'
         f'<p style="margin: 9px 0 0; display: flex; align-items: center; gap: 7px; {SMALL}; {MUT}">{p.av("Distaff", 20)}Drafted by Distaff · 2 more finished since</p>'
         f'<div style="margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line)">'
         f'<h3 style="margin: 0 0 4px; {SMALL}; font-weight: 500; {MUT}">Counted by Nonlinear, since December 14</h3>'
@@ -1298,7 +1298,7 @@ def ProjectStepAdd(mode="Light"):
     views_ = switcher(p, "Plan", "overview", ("overview", "stats", "Overview", "ProjectPlan"), ("goal", "goal", "Goal", "GoalRun"), ("updates", "text", "Updates", "UpdateWrite"))
     left = f'<div style="flex: 1; min-width: 0; box-sizing: border-box; padding: 12px 28px 0 18px; overflow: hidden; display: flex; flex-direction: column; gap: 16px">{goal}{steps_sec}{course}</div>'
     aside = f'<aside aria-label="About the project" style="flex: 0 0 372px; box-sizing: border-box; padding: 12px 18px 0 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px">{draft_card}<dl style="margin: 0; padding: 0 14px">{facts_}</dl></aside>'
-    return page("Project Overview: adding a step and draft update", p, side(p, "plan") + main(phead(p, "plan") + views_ + f'<div style="flex: 1; min-height: 0; display: flex">{left}{aside}</div>'), mode=mode)
+    return page("Project Overview: adding a milestone and draft update", p, side(p, "plan") + main(phead(p, "plan") + views_ + f'<div style="flex: 1; min-height: 0; display: flex">{left}{aside}</div>'), mode=mode)
 
 
 def GoalNew():
@@ -1381,9 +1381,9 @@ def GoalPage():
     )
     items = [
         (0, p.ic("goal", 17, "color: var(--acc)"), "Nothing is left behind", "Sub-initiative · 2 projects", going(("risk", "You, Monday")), progress(48, 65), "48 of 65", "End of Jan"),
-        (1, wave("--prog", 16), "Claims and status", "Step 2 of 4: Everything out of Linear", going(("risk", "You, Monday")), progress(27, 44), "27 of 44", "Jan 29"),
-        (1, wave("--done", 16), "GitHub", "All 3 steps finished", f'<span style="display: inline-flex; align-items: center; gap: 6px; {B}">{p.st("done", 15)}Finished</span>', progress(21, 21), "21 of 21", "Dec 11"),
-        (0, wave("--merg", 16), "Look and feel", "Step 2 of 3: Dark, as good as light", old_health, progress(14, 22), "14 of 22", "Jan 25"),
+        (1, wave("--prog", 16), "Claims and status", "Milestone 2 of 4: Everything out of Linear", going(("risk", "You, Monday")), progress(27, 44), "27 of 44", "Jan 29"),
+        (1, wave("--done", 16), "GitHub", "All 3 milestones finished", f'<span style="display: inline-flex; align-items: center; gap: 6px; {B}">{p.st("done", 15)}Finished</span>', progress(21, 21), "21 of 21", "Dec 11"),
+        (0, wave("--merg", 16), "Look and feel", "Milestone 2 of 3: Dark, as good as light", old_health, progress(14, 22), "14 of 22", "Jan 25"),
         (0, wave("--rev", 16), "Phone app", "Waits for Claims and status", f'<span style="{SMALL}; {MUT}">Paused</span>', progress(2, 16), "2 of 16", "In March"),
         (0, wave("--mut", 16), "Old importer", "Not counted in numbers", f'<span style="{SMALL}; {MUT}">Canceled</span>', f'<span style="{SMALL}; {MUT}">Left out</span>', "", "Canceled"),
         (0, p.ic("goal", 17, MUT), "It works offline", "Sub-initiative", pill("Planned", "well"), f'<span style="{SMALL}; {MUT}">No projects yet</span>', "", "March 2027"),
@@ -1444,7 +1444,7 @@ def GoalPage():
         f'<section aria-label="Latest update" style="padding: 15px 16px 14px; border-radius: 10px; background: var(--well); --ko: var(--well)">'
         f'<div style="display: flex; align-items: baseline; justify-content: space-between">{H2("Latest update")}<span style="{SMALL}; {MUT}">Monday</span></div>'
         f'<p style="margin: 9px 0 0">{health("risk", 17)}</p>'
-        f'<p style="margin: 6px 0 0; line-height: 1.5; text-wrap: pretty">Claims and status is almost through the import step. Look and feel needs a fresh check this week.</p>'
+        f'<p style="margin: 6px 0 0; line-height: 1.5; text-wrap: pretty">Claims and status is almost through the import milestone. Look and feel needs a fresh check this week.</p>'
         f'<p style="margin: 9px 0 0; display: flex; align-items: center; gap: 7px; {SMALL}; {MUT}">{p.av("Fred", 20)}Written by you</p>'
         f'<div style="margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); {SMALL}; line-height: 1.45">'
         f'<span style="display: block; {MUT}">Its active projects right now</span>'
@@ -1534,7 +1534,7 @@ def PlanStates():
         f'<div style="display: flex; align-items: center; gap: 8px">{p.st("todo", 16)}<span style="flex: 1; {B}">Undo and checks that hold</span><span style="{SMALL}; {MUT}">9 issues</span></div>'
         f'<div style="margin-top: 7px; display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border: 1px solid var(--acc); border-radius: 7px; background: var(--card); --ko: var(--card); box-shadow: 0 8px 20px rgba(10, 14, 20, .18); {SMALL}; font-weight: 600">'
         f'{p.st("todo", 14)}NON-19 Look for duplicates…</div>'
-        f'<span style="margin-left: 8px; {SMALL}; font-weight: 600; color: var(--acc)">Drop to add to step</span></div>'
+        f'<span style="margin-left: 8px; {SMALL}; font-weight: 600; color: var(--acc)">Drop to add to milestone</span></div>'
     )
     p1 = draft_proj + step_drop
 
@@ -1578,10 +1578,10 @@ def PlanStates():
     # Panel 4: Quick pickers ⇧M (Step), ⇧C (Cycle), and "Make it come back" in issue menu
     step_pick = (
         f'<div style="{POP}; box-shadow: none; flex: 1; min-width: 0; padding: 6px">'
-        f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 7px 5px"><span style="{SMALL}; {B}">Step</span>{kbd("⇧", "M")}</div>'
+        f'<div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 7px 5px"><span style="{SMALL}; {B}">Milestone</span>{kbd("⇧", "M")}</div>'
         f'{menuline(p.st("progress", 14), "Everything out of Linear", pill("Now", "acc", "height: 18px; padding: 0 5px"), on=True, extra="min-height: 28px; font-size: 13px")}'
         f'{menuline(p.st("todo", 14), "Undo and checks", extra="min-height: 28px; font-size: 13px")}'
-        f'{menuline(p.ic("close", 13, MUT), "No step", extra="min-height: 26px; font-size: 13px")}'
+        f'{menuline(p.ic("close", 13, MUT), "No milestone", extra="min-height: 26px; font-size: 13px")}'
         f'</div>'
     )
     cyc_pick = (
@@ -1646,10 +1646,10 @@ def PlanStates():
     p6 = scale_opts + cyc_opts
 
     panels = [
-        ("Draft project, drag to step", "hidden until Begin", p1),
+        ("Draft project, drag to milestone", "hidden until Begin", p1),
         ("Earlier update, live draft", "old updates and schedule", p2),
         ("Begin cycle now, break work", "cycle transitions", p3),
-        ("Quick pickers and recurring", "⇧M, ⇧C and issue menu", p4),
+        ("Quick pickers and Automations", "⇧M, ⇧C and issue menu", p4),
         ("Bulk vote, and Points graph", "unestimated issues named", p5),
         ("Team settings: More options", "scale and cycle options", p6),
     ]
@@ -1853,7 +1853,7 @@ def TriageStates():
         pad="9px 11px",
     )
     proj_tpl = subbox(
-        f'<div style="display: flex; align-items: center; gap: 7px; margin-bottom: 5px">{p.ic("folder", 15, "color: var(--acc)")}<strong style="font-size: 14px">Project: A new screen</strong><span style="margin-left: auto; {SMALL}; {MUT}">3 steps, 8 issues</span></div>'
+        f'<div style="display: flex; align-items: center; gap: 7px; margin-bottom: 5px">{p.ic("folder", 15, "color: var(--acc)")}<strong style="font-size: 14px">Project: A new screen</strong><span style="margin-left: auto; {SMALL}; {MUT}">3 milestones, 8 issues</span></div>'
         f'<ul style="{UL}; {SMALL}; line-height: 1.45">'
         f'<li style="display: flex; justify-content: space-between; padding: 3px 0; border-top: 1px solid var(--line)"><span>1. Draw and get a yes</span><span style="{MUT}">5 days after start</span></li>'
         f'<li style="display: flex; justify-content: space-between; padding: 3px 0; border-top: 1px solid var(--line)"><span>2. Build and try it out</span><span style="{MUT}">14 days after start</span></li>'
@@ -2088,7 +2088,7 @@ HP = [
         ("SnoozedBoardSmall", "Board: snoozed cards at 960 × 640", lambda: SnoozedBoard(True), True),
     ],
     [
-        ("ProjectStepAdd", "Project Overview: adding a step, draft update with Publish, due mark and paused weeks", ProjectStepAdd, False),
+        ("ProjectStepAdd", "Project Overview: adding a milestone, draft update with Publish, due mark and paused weeks", ProjectStepAdd, False),
         ("GoalNew", "Roadmap: making a new initiative", GoalNew, False),
         ("GoalPage", "An initiative’s own page: projects, Paused, Canceled, old health and multi-project graph", GoalPage, False),
         ("CycleDays", "Cycles: moving the days of the next cycle", CycleDays, False),
@@ -2102,7 +2102,7 @@ HP = [
     [
         ("SnoozedBoardDark", "Board: snoozed cards and the Snoozed filter, dark", lambda: SnoozedBoard(mode="Dark"), False),
         ("TimelineEdgesDark", "Timeline: past both edges and open-ended bars, dark", lambda: TimelineEdges("Dark"), False),
-        ("ProjectStepAddDark", "Project Overview: adding a step and draft update, dark", lambda: ProjectStepAdd("Dark"), False),
+        ("ProjectStepAddDark", "Project Overview: adding a milestone and draft update, dark", lambda: ProjectStepAdd("Dark"), False),
         ("TriageTeamsDark", "Triage: several teams and an outside issue, dark", lambda: TriageTeams("Dark"), False),
     ],
 ]

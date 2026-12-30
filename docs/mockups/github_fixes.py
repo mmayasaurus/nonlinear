@@ -672,59 +672,72 @@ def RepoSyncFull(small=False, mode="Light"):
     )
     sight_card = card([row_issues, row_trust, row_whose, row_public], "Repository rights and visibility")
 
-    # 4 folded settings under More options (open on desktop so all 4 are inspectable; closed on Small so in-sight fits cleanly)
-    branch_pick = (
-        f'<span style="display: inline-flex; align-items: center; gap: 7px">'
-        f'<button aria-haspopup="listbox" aria-label="Which branch counts: main. Change" '
-        f'style="{SEC}; height: 28px; padding: 0 9px 0 11px; {SMALL}; font-weight: 600">{mono("main")}{DOWN(p, 11)}</button>'
-        f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">{p.ic("plus", 13)}Add branch…</button></span>'
+    # Secret files: one section with three sentences below one another
+    def secret_row(title_t, sub_html, ctrl_html, first=False):
+        pad_x = 13 if small else 16
+        pad_y = "4px" if small else "7px"
+        border = "" if first else "; border-top: 1px solid var(--line)"
+        if small:
+            return (
+                f'<li style="padding: {pad_y} {pad_x}px{border}; display: flex; flex-direction: column; gap: 3px">'
+                f'<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px">'
+                f'<span style="font-size: 13.5px; font-weight: 700">{title_t}</span>'
+                f'<span style="flex: none">{ctrl_html}</span></div>'
+                f'<span style="{SMALL}; line-height: 1.35; {MUT}">{sub_html}</span></li>'
+            )
+        return (
+            f'<li style="padding: {pad_y} {pad_x}px{border}">'
+            f'<div style="display: flex; align-items: flex-start; gap: 14px">'
+            f'<div style="flex: 1; min-width: 0; line-height: 1.38">'
+            f'<span style="display: block; font-size: 14px; font-weight: 700">{title_t}</span>'
+            f'<span style="display: block; margin-top: 1px; {SMALL}; {MUT}; text-wrap: pretty">{sub_html}</span></div>'
+            f'<span style="flex: none; padding-top: 1px">{ctrl_html}</span></div></li>'
+        )
+    spad = 7 if small else 8
+    r_sec_models = secret_row(
+        "May models get such a file?",
+        "Its words go to that model’s company. Hides <code style=\"" + MONO + "\">.env</code> and our list, with yours beside it.",
+        rad(p, "May models get such a file", "No", "No", "This one, once", "Those I took out", pad=spad),
+        first=True,
     )
-    folded_rows = [
-        opt_row(
-            "The branch after a merge",
-            "One answer for this repository, also across teams. If it goes, somebody still on that branch has to start a new one.",
-            rad(p, "The branch after a merge", "Stays", "Stays", "Goes", pad=9),
-            indent=True,
-        ),
-        opt_row(
-            "Which branch counts",
-            "Only a merge into one of these finishes an issue. The main branch at first.",
-            branch_pick,
-            indent=True,
-        ),
-        opt_row(
-            "Limit Nonlinear’s hourly share",
-            f'GitHub’s hourly allowance is 5,000 points an hour {word("GraphQL points")}. With more, or “Never”, less is left for your agents.',
-            rad(p, "Limit Nonlinear’s hourly share", "1,500 of 5,000", "1,500 of 5,000", "3,000", "Other…", "Never", pad=8),
-            indent=True,
-        ),
-        opt_row(
-            "Stop waiting for a late check after",
-            "Keeps watching checks still running after a merge. With “Never”, it waits until they are there.",
-            rad(p, "Stop waiting for a late check after", "24 hours", "24 hours", "7 days", "Other…", "Never", pad=8),
-            indent=True,
-        ),
-    ]
+    r_sec_tests = secret_row(
+        "What the tests need",
+        "Copied files can be read by every agent there and go to its company.",
+        rad(p, "What the tests need", "Tell me what is missing", "Tell me what is missing", "Copy these files", "Keep them in the Keychain", pad=spad),
+    )
+    r_sec_turns = secret_row(
+        "Keep the files as they were before each turn",
+        "Kept in your Mac’s Nonlinear data folder; only you on this Mac can read them.",
+        rad(p, "Keep files before each turn", "Yes, also secret and ignored", "Yes, also secret and ignored", "No password files", "No ignored files", "No", pad=7),
+    )
+    secret_head = (
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: {7 if small else 11}px 0 {4 if small else 6}px">'
+        f'<h3 style="margin: 0; font-size: {14 if small else 15}px; font-weight: 700; display: inline-flex; align-items: center; gap: 7px">'
+        f'{p.ic("key", 16, "color: var(--acc)")}Secret files</h3>'
+        f'<button style="{LINK}; {SMALL}">Files that Nonlinear hides…</button></div>'
+    )
+    secret_sec = secret_head + card([r_sec_models, r_sec_tests, r_sec_turns], "Secret files")
+
+    # 4 folded settings under More options (folded so rights and Secret files stay in sight cleanly)
     fold_bar = fold(
         p, "More options", 4,
-        "Branches, GitHub’s hourly allowance and late checks",
-        open_=not small,
+        "Branches after a merge, which branch counts, GitHub’s hourly allowance and late checks",
+        open_=False,
         pad=13 if small else 16,
-    ).replace("min-height: 43px", "min-height: 32px" if small else "min-height: 34px")
-    more_items = [f'<li>{fold_bar}</li>'] + ([] if small else folded_rows)
-    more_card = f'<div style="margin-top: {6 if small else 8}px">{card(more_items, "More options for fred/nonlinear")}</div>'
+    ).replace("min-height: 43px", "min-height: 32px" if small else "min-height: 36px")
+    more_card = f'<div style="margin-top: {6 if small else 10}px">{card([f"<li>{fold_bar}</li>"], "More options for fred/nonlinear")}</div>'
 
     foot = (
-        f'<p style="margin: {6 if small else 7}px 2px 0; {SMALL}; line-height: 1.4; {MUT}">'
+        f'<p style="margin: {5 if small else 8}px 2px 0; {SMALL}; line-height: 1.4; {MUT}">'
         f'Synced when marked: title, description, open or closed, matching labels and comments. Who has it, “Done means” and files stay here.</p>'
     )
-    body = column(repo_head + sight_card + more_card + foot, small, wide=692 if small else 880, pad=10)
+    body = column(repo_head + sight_card + secret_sec + more_card + foot, small, wide=692 if small else 880, pad=10)
     if small:
         body = body.replace("padding: 16px 24px 0", "padding: 7px 16px 0")
     return page(
-        "A repository: trust, public titles, sync and more options",
+        "A repository: trust, public titles, secret files and sync",
         p,
-        team_small(p, "github", body, small),
+        team_small(p, "github", body, small) + (thumb(18, 220) if small else ""),
         small,
         extra_css=TICKS,
         mode=mode,
@@ -1005,7 +1018,7 @@ def MoveStoppedAnyway():
         f'<button style="{SEC}; height: 28px; padding: 0 10px; {SMALL}">Move anyway</button></span>'
     )
     ready_rows = [
-        item(ok, "You rehearsed it", "In the practice copy on December 15. Counts for 7 days.", "", True, 46),
+        item(ok, "You rehearsed it", "In Practice on December 15. Counts for 7 days.", "", True, 46),
         item(ok, "Nothing was missing in the rehearsal", "Same number of everything in Linear and in the copy.", "", False, 46),
         item(warn, "Compare 20 wasn’t finished", "14 of 20 issues checked by eye.", pair_btns("Compare 20"), False, 50),
         item(warn, "No second backup folder yet", "Only this Mac holds backups right now.", pair_btns("Add folder…"), False, 50),

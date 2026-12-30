@@ -226,7 +226,7 @@ def protects_section(p, small=False):
     nums = (
         f'<div style="margin-top: {8 if small else 10}px; border: 1px solid var(--line); border-radius: 10px; '
         f'background: var(--card); --ko: var(--card)">'
-        f'{_fold_row(p, "More options", 6, "Agents at once (4), review rounds (3), daily cap (10), goal share (80%), rest at 95%, hanging (10 min).", pad=13 if small else 16, small=True)}</div>'
+        f'{_fold_row(p, "More options", 6, "Agents at once (4), review rounds (3), daily cap (10), plan share (80%), rest at 95%, hanging (10 min).", pad=13 if small else 16, small=True)}</div>'
     )
     return f'<section>{head}{card([row1, row2, foot], "What protects you")}{nums}</section>'
 
@@ -237,7 +237,7 @@ def RulePage(small=False, mode="Light"):
     some = some_section(
         p, p.av("Madder", 20), "Madder", "3 rules", MADDER_RULES,
         f"Also hears {EVERY_ON} rules for every agent, 2 for GPT-6.3-Astra, and 1 for Codex.",
-        ("What Madder really gets", "InstructionsSeen.dc.html"),
+        ("What Madder really gets", "InstructionsSeenNow.dc.html"),
         small=small,
     )
     inner = top_wish(p, small=small) + every_section(p, small) + some + protects_section(p, small)
@@ -325,7 +325,7 @@ def RulePagePick(mode="Light"):
     some = some_section(
         p, p.av("Madder", 20), "Madder", "3 rules", MADDER_RULES,
         f"Also hears {EVERY_ON} rules for every agent, 2 for GPT-6.3-Astra, and 1 for Codex.",
-        ("What Madder really gets", "InstructionsSeen.dc.html"),
+        ("What Madder really gets", "InstructionsSeenNow.dc.html"),
         open_menu=_scope_dropdown(p),
     )
     inner = top_wish(p) + every_section(p) + some + protects_section(p)
@@ -423,7 +423,7 @@ def RulePageNew():
     some = some_section(
         p, p.av("Madder", 20), "Madder", "3 rules", MADDER_RULES,
         f"Also hears {EVERY_ON} rules for every agent, 2 for GPT-6.3-Astra, and 1 for Codex.",
-        ("What Madder really gets", "InstructionsSeen.dc.html"),
+        ("What Madder really gets", "InstructionsSeenNow.dc.html"),
     )
     inner = composer + every_section(p) + some + protects_section(p)
     body = settings_frame(

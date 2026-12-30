@@ -26,7 +26,7 @@ SETUP_INFO = {
  "Practice": "A window and database of its own, filled with twelve made-up issues or a copy from Linear. Nothing in it touches your real work or AI plans.",
  "Way of working": "The steps each issue goes through, such as building, running checks, reviewing and merging.",
  "Hook": "A small command an AI program runs while an agent works, so Nonlinear knows it is busy.",
- "Setup file": "A plain file ending in .nonlinear-setup that saves settings, ways of working and chosen instructions. Never holds keys or passwords.",
+ "Setup file": "A plain file ending in .nonlinear-setup that saves settings, ways of working and chosen rules. Never holds keys or passwords.",
  "Unseen characters": "Hidden formatting marks or control characters inside text from outside. Nonlinear marks them so nothing slips past unseen.",
  "gh": "GitHub’s own free command-line tool. Nonlinear uses it to read repositories and pull requests without holding your password.",
 }
@@ -318,7 +318,7 @@ def SetupHowMuch():
         + depth_card(
             False,
             "The basics",
-            "Your name, one AI account or none, what your agents may do, and one job from start to finish on a practice project.",
+            "Your name, one AI account or none, what your agents may do, and one job from start to finish in Practice.",
             "4 pages",
             "Everything else waits under Later. Without an AI account, this is three pages and skips what agents may do.",
         )
@@ -881,7 +881,7 @@ EXAMPLES = [
   ""),
  ("Explain as you go", "comment",
   "You want your agents to say in plain words what they do, and why.",
-  "Adds an instruction for all agents · Shows each piece before a pull request · Suggests Practice",
+  "Adds a rule for every agent · Shows each piece before a pull request · Suggests Practice",
   ""),
  ("Only issues, no AI", "mine",
   "You want a list of work for yourself.",
@@ -941,7 +941,7 @@ def SetupExamples():
         f'<div style="flex: 1; min-width: 0; line-height: 1.42">'
         f'<span style="display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 700">'
         f'Have a setup file from somebody else?{info("Setup file")}</span>'
-        f'<span style="display: block; {SMALL}; {MUT}">Every rule or instruction inside a file is shown whole and unticked until you review it.</span>'
+        f'<span style="display: block; {SMALL}; {MUT}">Every rule inside a file is shown whole and unticked until you review it.</span>'
         f'</div>'
         f'<a href="SetupFile.dc.html" style="{SEC}; height: 32px">Open a setup file…</a>'
         f'</div>'
@@ -1092,10 +1092,10 @@ def SetupFile(small=False):
 
     row_inst = (
         f'<li style="display: flex; align-items: flex-start; gap: 11px; padding: {pad_r}; border-top: 1px solid var(--line)">'
-        f'<span style="padding-top: 2px">{realtick(p, False, "Tick instruction for all agents", 16)}</span>'
+        f'<span style="padding-top: 2px">{realtick(p, False, "Tick rule for every agent", 16)}</span>'
         f'<div style="flex: 1; min-width: 0">'
         f'<div style="display: flex; align-items: center; gap: 8px">'
-        f'<strong style="font-size: 14px">Instruction for all agents</strong></div>'
+        f'<strong style="font-size: 14px">Rule for every agent</strong></div>'
         f'{quote_box("Before opening a pull request, write two plain sentences saying what changed and how you checked it.")}'
         f'</div></li>'
     )
@@ -1353,7 +1353,7 @@ def SetupForMeAll(small=False, mode="Light"):
     sets_card = card([
         grp("How work is done", True),
         prop_row(
-            "Instruction for all agents",
+            "Rule for every agent",
             'Added: <strong style="color: var(--ink)">Explain what changed before a pull request</strong>',
             "All agents",
             "Why: you asked agents to explain what changed before opening a pull request.",
