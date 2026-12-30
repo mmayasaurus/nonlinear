@@ -36,6 +36,9 @@ const DOUBLE = 500
 const LOOKED = 400
 /** In milliseconds. For so long after the wheel, what scrolls by was moved by the hand. */
 export const WHEELED = 300
+/** In milliseconds. Longer than a list lets the pointer through (0.3 s) and WebKit takes to say
+    what lies there (0.2 s) together. After that, the note about a list is over by itself. */
+const NOTED = 1000
 
 /** Whatever does something when it is pressed. A line of a list does: it opens. */
 const TAKES =
@@ -52,6 +55,8 @@ const MAP = '.react-flow'
 const VEIL = '.veil, .veil-of-phone'
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
+/** Attributes that can make the same element another thing. */
+const WATCHED = ['aria-label', 'data-key', 'href']
 
 /** In milliseconds. For so long, what was pressed shows that the press was held back. */
 const SHOWN = 400
@@ -113,6 +118,8 @@ interface Note {
   lay: ReadonlyMap<Element, Lay>
   /** The next picture after it rolled, until the page has been drawn twice. Then it stands still. */
   drawing: number | undefined
+  /** Ends the note by itself if the list goes away or the pointer stays on the same thing. */
+  until: number | undefined
 }
 interface Lay {
   what: Under
@@ -269,6 +276,7 @@ function hearBefore(path: readonly EventTarget[]) {
 function forget() {
   changes?.disconnect()
   if (note?.drawing !== undefined) cancelAnimationFrame(note.drawing)
+  if (note?.until !== undefined) window.clearTimeout(note.until)
   note = undefined
   isRolling = false
   rolls++
@@ -282,8 +290,8 @@ function onListChange() {
 function start(list: Element | Document): Note {
   forget()
   changes ??= new MutationObserver(onListChange)
-  changes.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style'] })
-  return (note = { list, lay: new Map(), drawing: undefined })
+  changes.observe(list, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', ...WATCHED] })
+  return (note = { list, lay: new Map(), drawing: undefined, until: undefined })
 }
 
 /** A long list of React Aria lets the pointer through to its ground while it rolls, and for 0.3
@@ -294,6 +302,8 @@ function start(list: Element | Document): Note {
 function roll(list: Element | Document) {
   const its = note?.list === list ? note : start(list)
   if (its.drawing !== undefined) cancelAnimationFrame(its.drawing)
+  if (its.until !== undefined) window.clearTimeout(its.until)
+  its.until = window.setTimeout(forget, NOTED)
   its.drawing = requestAnimationFrame(() => {
     its.drawing = requestAnimationFrame(() => {
       its.drawing = undefined
@@ -365,7 +375,7 @@ function see(now: Under) {
     if (isRolling && again.line !== under.line) see(again)
     else comeUp(again)
   })
-  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-label', 'data-key', 'href'] })
+  watching.observe(one, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: WATCHED })
   const line = one.closest('[data-key]')
   if (line && line !== one) watching.observe(line, { attributes: true, attributeFilter: ['data-key'] })
 }
@@ -399,6 +409,21 @@ function comeUp(now: Under, place = last) {
   else if (now.one) holdFor({ at: performance.now(), during: SEEN, place, what: now })
 }
 
+/** Whoever turns the wheel moves the page under the pointer by hand, and looks at it. But where it
+    is written what the wheel brought, that counts. */
+function isBroughtByWheel(now: Under): boolean {
+  return !layOf(now) && (isRolledUnheard() || (isByWheel() && note?.drawing !== undefined))
+}
+
+/** Whoever has moved further than `MOVED` from where something came up has aimed anew. */
+function movedPast(at: Place) {
+  if (came?.place && apart(came.place, at) > MOVED) came = undefined
+  if (!note) return
+  for (const lay of note.lay.values()) {
+    if (lay.brought && apart(lay.brought.place, at) > MOVED) lay.brought = undefined
+  }
+}
+
 /** The pointer says where it is, and over what. */
 function onPointer(event: PointerEvent) {
   if (event.pointerType === 'touch') return
@@ -407,17 +432,18 @@ function onPointer(event: PointerEvent) {
   const before = last
   const hasMoved = before !== undefined && (before.x !== at.x || before.y !== at.y)
   last = at
-  if (came?.place && apart(came.place, at) > MOVED) came = undefined
+  movedPast(at)
   // Something lies over the list now.
   if (note && event.target instanceof Node && !note.list.contains(event.target)) forget()
-  if (isSame(now, under)) return
+  if (isSame(now, under)) {
+    if (now.one && note?.drawing === undefined) forget()
+    return
+  }
   if (before === undefined) {
     see(now)
     return
   }
-  // Whoever turns the wheel moves the page under the pointer by hand, and looks at it. But where it
-  // is written what the wheel brought, that counts.
-  if (isRolledUnheard() || (isByWheel() && note?.drawing !== undefined && !layOf(now))) seeByWheel(now)
+  if (isBroughtByWheel(now)) seeByWheel(now)
   // WebKit says by itself that something else lies there now.
   else if (!hasMoved) comeUp(now)
   // A hand is never quite still. Either the pointer went over an edge by a little, or what
@@ -476,12 +502,18 @@ function onDown(event: PointerEvent) {
     else if (now.one) began = now
     return
   }
+  const before = last
+  last = at
+  movedPast(at)
+  // Something lies over the list now.
+  if (note && event.target instanceof Node && !note.list.contains(event.target)) forget()
   // Nothing has said so yet: it is found out only now.
   if (!isSame(now, under)) {
-    if (last && apart(last, at) <= MOVED) comeUp(now, at)
-    else see(now)
+    if (before && apart(before, at) <= MOVED) {
+      if (isBroughtByWheel(now)) seeByWheel(now)
+      else comeUp(now, at)
+    } else see(now)
   }
-  last = at
   // Its second half does nothing wherever it lands: the first one may have opened a menu,
   // and a press beside a menu closes it.
   const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))

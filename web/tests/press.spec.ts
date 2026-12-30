@@ -858,17 +858,20 @@ test.describe('the wheel, and an agent in the same list', () => {
   })
 
   // Once in a hundred turns on a busy Mac the press comes in that very moment.
-  test('what the wheel brought takes the press before the page has heard of the scroll, also after a line that came up by itself', async ({ page }) => {
-    const { list } = await lines(page)
-    await agentAdds(page)
-    await lies(page, 'line 5')
-    await page.clock.runFor(50)
-    await unheard(page, 'scroll scrollend')
-    await turn(page, list, 80)
-    await lies(page, 'line 7')
-    await press(page)
-    expect(await pressedLines(page)).toEqual(['line 7'])
-  })
+  for (const isQuiet of [false, true]) {
+    test(`what the wheel brought takes the press before the page has heard of the scroll${isQuiet ? ' or the pointer' : ''}, also after a line that came up by itself`, async ({ page }) => {
+      const { list } = await lines(page)
+      await agentAdds(page)
+      await lies(page, 'line 5')
+      await page.clock.runFor(50)
+      if (isQuiet) await quiet(page)
+      await unheard(page, 'scroll scrollend')
+      await turn(page, list, 80)
+      if (!isQuiet) await lies(page, 'line 7')
+      await press(page)
+      expect(await pressedLines(page)).toEqual(['line 7'])
+    })
+  }
 
   // A row that is hovered is enough for a change in the list. On a slow Mac that comes in between.
   test('what the wheel brought takes the press, also if the list changes before the page hears of the scroll', async ({ page }) => {
@@ -1160,6 +1163,31 @@ test.describe('the wheel, and an agent in the same list', () => {
       await lies(page, 'line 8')
       await list.getByRole('button', { name: 'line 8', exact: true }).evaluate((one) => {
         if (one.firstChild) one.firstChild.nodeValue = 'something else'
+      })
+      await page.clock.runFor(wait)
+      await press(page)
+      expect(await pressedLines(page), `${String(wait)} ms`).toEqual(presses)
+    }
+  })
+
+  test('a link whose address changes while the list rolls has to lie there for 0.4 seconds', async ({ page }) => {
+    for (const [wait, presses] of [[300, []], [410, ['#other']]] as const) {
+      const { list } = await lines(page)
+      await list.evaluate((list) => {
+        const one = document.createElement('a')
+        one.href = '#line-8'
+        one.textContent = 'line 8'
+        one.style.cssText = 'display: block; width: 100%; height: 40px; box-sizing: border-box'
+        one.addEventListener('click', (event) => {
+          event.preventDefault()
+          ;(window as unknown as Its).lines.pressed.push(one.getAttribute('href') ?? '')
+        })
+        list.children[7]?.replaceWith(one)
+      })
+      await quiet(page)
+      await turn(page, list, 80)
+      await list.getByRole('link', { name: 'line 8', exact: true }).evaluate((one) => {
+        one.setAttribute('href', '#other')
       })
       await page.clock.runFor(wait)
       await press(page)
