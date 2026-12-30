@@ -155,7 +155,7 @@ finished app (`app`), the page tries (`page`), and how long the Mac's own letter
 (`texts`). `scripts/what-changed.sh` says which. A file that it doesn't know runs all of them, so a new
 kind of file belongs in it.
 
-`scripts/browser-part.sh` runs a part of the browser tests: three at a time, and one at a time those that look
+`scripts/browser-part.sh` runs a part of the browser tests: two at a time, and one at a time those that look
 at the clock (a file that measures time belongs in its list; a test with a time in ms or "5,000" in its
 name is there by itself). Where no color changes, two themes stand for
 all twelve; `main` tries all of them. The tests of very long texts run on Linux only if something changes

@@ -3,7 +3,7 @@
 #
 #     scripts/browser-part.sh 3/8          the third of eight parts, after `npm run e2e:build` in web/
 #
-#     WORKERS=3        so many at once, where a test doesn't look at the clock. One without it
+#     WORKERS=2        so many at once, where a test doesn't look at the clock. One without it
 #     NO_TEXTS=true    without the tests of long texts, for a change that can't slow any down
 #
 # Playwright cuts its list of tests once for each run, so each of these three is cut by itself:

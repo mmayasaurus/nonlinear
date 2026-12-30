@@ -227,8 +227,8 @@ jobs:
     env:
       SHARD: "${{ matrix.shard }}"
       SHARDS: "8"
-      # These computers have four processors.
-      WORKERS: "3"
+      # These computers have four processors, and a page needs about two.
+      WORKERS: "2"
       NO_TEXTS: ${{ needs.guards.outputs.no_texts }}
       FEW_THEMES: ${{ needs.guards.outputs.no_themes }}
     defaults: *web_directory
