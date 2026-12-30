@@ -141,7 +141,7 @@ pub enum WindowOp {
     /// the answer is no more. 1,000 at most.
     DraftsNamed { keys: Vec<String> },
     /// Who is in the crew, on what each is, and when it was last heard. Answers a list of
-    /// `CrewMember`, by name, with a few lines of work for each: see `AgentWork::all`.
+    /// `CrewMember`, by name, each with what it has and checks now.
     Crew,
     /// The same of one of them, by its number, with all of its work. Answers a `CrewMember`.
     WorkOf { crew: i64 },

@@ -56,7 +56,6 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
   const since = ({ claim }: IssueRow) => claim && <>for <Lasting since={claim.since} /></>
   // As the list says it: what it only owns, it doesn't have now.
   const isIdle = work.has.length + work.checks.length === 0
-  const shown = work.has.length + work.checks.length + work.owns.length + work.lately.length
   return (
     <aside className="work-strip" aria-label={`What ${crew.name} is working on`}>
       <Scroller className="work-all" place={place} label={`What ${crew.name} is working on`}>
@@ -101,7 +100,6 @@ function Strip({ member, links, saidOf, statusName, isAskedToStop, onClose, plac
             <Fragment key={`${row.id} ${what} ${String(at)}`}>{line(row, <Became what={what} at={at} />, { isOver: true })}</Fragment>
           ))}
         </Part>
-        {work.all > shown && <p className="work-rest">Only {shown} of {work.all} issues are shown here.</p>}
       </Scroller>
     </aside>
   )
