@@ -550,26 +550,50 @@ test.describe('⌘Z', () => {
     await expect(ask).toHaveCount(0)
   })
 
+  test('right after coming back to a window it is about the last change, also one from another window', async ({ nonlinear, openWindow }) => {
+    const [one, two] = [await file(nonlinear.call, 'Dye the wool'), await file(nonlinear.call, 'Card the wool')]
+    const rename = (id: string, from: string, to: string) => nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from, to }] }] })
+    const page = await openWindow({ path: '/team/TST/issues?view=list' })
+    await rename(one, 'Dye the wool', 'Dye it twice')
+    await expect(page.getByText('Dye it twice')).toBeVisible()
+    // A window behind another one asks for nothing of this.
+    await page.evaluate(() => {
+      document.hasFocus = () => false
+      window.dispatchEvent(new Event('blur'))
+    })
+    await rename(two, 'Card the wool', 'Card it twice')
+    await expect(page.getByText('Card it twice')).toBeVisible()
+    await page.evaluate(() => {
+      document.hasFocus = () => true
+      window.dispatchEvent(new Event('focus'))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', metaKey: true, bubbles: true, cancelable: true }))
+    })
+    await expect(page.getByText('Card the wool')).toBeVisible()
+    await expect(page.getByText('Dye it twice')).toBeVisible()
+  })
+
   test('⌘Z waits when the issue came back from a backup but its owner history got a 500', async ({ nonlinear, openWindow }) => {
     const id = await file(nonlinear.call, 'Dye the wool')
     const before = await nonlinear.copyData()
     const page = await openWindow({ path: `/issue/${id}`, mayComplain: true })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
-    const owner = '"by":"owner"'
+    const owner = '"can_go_back"'
     const read = page.waitForResponse((one) => (one.request().postData() ?? '').includes(owner))
     await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'title', from: 'Dye the wool', to: 'Dye it twice' }] }] })
     await (await read).finished()
     await expect(heading(page, 'Dye it twice')).toBeVisible()
     await nonlinear.stop()
-    // The first read breaks, the next waits. Everything else comes as usual.
-    const retry = await hold(page, owner)
+    // The first read breaks, the next ones wait, also that of the key. Everything else comes as usual.
+    const retry = await hold(page, owner, { times: Infinity })
     await breaks(page, owner)
     await nonlinear.startAgain({ folder: before })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     await retry.isHeld()
     await undo(page)
-    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('There is no answer to this yet.')
+    await expect(page.locator('.toast').filter({ hasText: 'It wasn’t taken back.' })).toContainText('Nonlinear didn’t say in time which change was the last one.')
+    // An answer after that comes too late to take anything back.
     retry.go('on')
+    await expect(heading(page, 'Dye the wool')).toBeVisible()
   })
 
   test('after going back to a backup no old number counts: what this window changed there goes first, and what isn’t on the page is asked about', async ({ nonlinear, openWindow }) => {

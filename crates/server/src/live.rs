@@ -17,7 +17,7 @@ use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 use nonlinear_core::{Changes, CoreError, Part, Store, random_bytes};
 use nonlinear_wire::{Reply, hex};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
 use tokio::time::{Instant, sleep_until};
 
 use crate::door::{App, blocking, without_folder};
@@ -40,6 +40,8 @@ pub(crate) struct Live {
     links: Arc<Mutex<BTreeMap<u64, Link>>>,
     /// A random word, another one at each start.
     pub(crate) life: String,
+    /// Told when the regular jobs have something to do that shouldn't wait for their next round.
+    pub(crate) jobs_wanted: Notify,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,6 +61,7 @@ impl Live {
             room: Arc::new(Semaphore::new(STREAMS)),
             links: Arc::default(),
             life: hex(&random_bytes()?[..8]),
+            jobs_wanted: Notify::new(),
         })
     }
 

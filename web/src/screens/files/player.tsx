@@ -68,8 +68,9 @@ function Playing({ name, kind, version }: PlayerProps) {
   const content = useContent(name, version)
   const [odd, setOdd] = useState(false)
   if (content.state === 'fetching') return <span role="status">Fetching it…</span>
-  if (content.state === 'refused') return <span>{content.why}</span>
-  if (content.state !== 'here' || odd) return <span>This {kind} {odd ? 'can’t be played here' : 'is too big to play here'}. Choose the file name for other ways to open it.</span>
+  // The same place says how it ended, so VoiceOver reads that too.
+  if (content.state === 'refused') return <span role="status">{content.why}</span>
+  if (content.state !== 'here' || odd) return <span role="status">This {kind} {odd ? 'can’t be played here' : 'is too big to play here'}. Choose the file name for other ways to open it.</span>
   return (
     <Suspense fallback={<span role="status">Opening it…</span>}>
       <PlayView name={name} kind={kind} blob={content.blob} onKnown={() => undefined} onOdd={() => { setOdd(true) }} />

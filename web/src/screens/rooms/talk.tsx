@@ -252,7 +252,7 @@ function LeftHere({ entry: { handoff }, here, others }: OneProps & { entry: Extr
     <>
       <Portrait name={called(handoff.by)} face={agent?.portrait} size={36} silent />
       <div className="room-said-all">
-        <SaidHead name={`${called(handoff.by)} let it go, and left a handoff`} at={handoff.at} />
+        <SaidHead name={`${called(handoff.by)} left a handoff`} at={handoff.at} />
         <Left handoff={handoff} />
       </div>
     </>

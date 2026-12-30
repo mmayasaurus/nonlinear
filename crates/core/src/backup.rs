@@ -6,7 +6,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
 use std::time::Instant;
 
@@ -85,6 +85,8 @@ pub(crate) struct Running {
     mended: Mutex<Mended>,
     /// Held while saving the notice for `mended`, always taken before the store's writer.
     telling_mended: Mutex<()>,
+    /// A second folder was chosen, and no backup has begun since that will copy there.
+    pub(crate) wants_second: AtomicBool,
 }
 
 /// Keeps backups from being taken away for as long as this is there.
@@ -417,6 +419,9 @@ impl Store {
         let Some(_only_one) = hold(&self.running.first) else {
             return Err(CoreError::Invalid(ALREADY_RUNNING.into()));
         };
+        // If this one fails, the next hour's is soon enough. One that was refused above hasn't
+        // begun, so the folder still waits.
+        self.running.wants_second.store(false, Ordering::SeqCst);
         let first = self.first_step(now, written);
         *lock(&self.running.failed) = first.as_ref().err().map(ToString::to_string);
         let (made, number) = first?;
@@ -628,6 +633,8 @@ impl Store {
         written: &dyn Fn(&Path),
         meddle: &Meddle,
     ) -> Result<(), CoreError> {
+        // Before the choice is read: one that comes after that asks for another backup.
+        self.running.wants_second.store(false, Ordering::SeqCst);
         let choice = match self.second_choice() {
             Ok(choice) => choice,
             Err(error) => return self.tell(first, Some(number), now, None, Second::Failed(error)),

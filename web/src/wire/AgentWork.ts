@@ -5,6 +5,8 @@ import type { PullMark } from "./PullMark.ts";
 
 /**
  * What an agent has, checks and owns, and what it did lately. For the owner only.
+ * `WindowOp::Crew` says of each only what it has and checks, and how many of its questions wait.
+ * The rest is empty there, and comes with `WindowOp::WorkOf`.
  */
 export type AgentWork = { 
 /**
@@ -17,7 +19,7 @@ has: Array<IssueRow>,
 checks: Array<IssueRow>, 
 /**
  * The other open issues that it owns, the newest first. None that is in `lately` is in
- * here too, whichever of that comes along.
+ * here too.
  */
 owns: Array<IssueRow>, 
 /**
@@ -41,10 +43,4 @@ waiting_on_you: number,
 /**
  * Each issue in `has` and `checks`, by its ID, and the session that has it.
  */
-held_by: Array<[string, string]>, 
-/**
- * How many lines the four lists have together. `WindowOp::WorkOf` brings all of them,
- * `WindowOp::Crew` 20 for each agent at most: first everything that it has or checks now,
- * also if that is more, then up to five of `lately`, and then what it owns.
- */
-all: number, };
+held_by: Array<[string, string]>, };

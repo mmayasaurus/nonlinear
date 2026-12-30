@@ -7,7 +7,7 @@ const now = new Date(2026, 11, 29, 14, 55).getTime()
 const HOUR = 60 * 60_000
 const member = (id: number, more: Partial<CrewMember> = {}, account = 'Codex'): CrewMember => ({
   crew: { id, name: `agent-${String(id)}`, family: 'Claude', portrait: null, strengths: '', account, teams: [], teams_in_trash: [], on_shift: true },
-  working: false, last_heard: now, work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 }, ...more,
+  working: false, last_heard: now, work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] }, ...more,
 })
 const offShift = (id: number): CrewMember => {
   const one = member(id)

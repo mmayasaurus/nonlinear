@@ -113,7 +113,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
         </Empty>
       ) : (
         <Scroller label="What is in the trash" className="thrown-scroll" place="trash">
-          <ul ref={list}>
+          <ul ref={list} data-plain-list>
             {items.map((item) => (
               <li key={keyOf(item)} data-key={keyOf(item)} className="thrown-line">
                 <Mark kind={item.kind} />

@@ -27,7 +27,7 @@ const member = (one: AgentNow, account: string, heard: number, has: IssueRow[] =
   },
   working: has.length > 0,
   last_heard: Math.round(now - heard * MIN),
-  work: { has, checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: one.waiting_on_you ? 1 : 0, held_by: [], all: has.length },
+  work: { has, checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: one.waiting_on_you ? 1 : 0, held_by: [] },
 })
 export const members: readonly CrewMember[] = [
   member(there.i, 'Claude, account 2', 1), member(there.a, 'Claude, account 1', 0.3, [row('TST-14', [2, 3])]), member(there.b, 'Claude, account 2', 1, [row('TST-12', [0, 2])]),

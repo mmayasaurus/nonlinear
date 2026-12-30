@@ -93,7 +93,7 @@ test('the per-agent menu button is not clipped with .unseen', () => {
     crew: { id: 1, name: 'agent-a', family: 'Claude', portrait: null, strengths: '', account: 'Codex', teams: [], teams_in_trash: [], on_shift: true },
     working: true,
     last_heard: 1_700_000_000_000,
-    work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 },
+    work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] },
   }
   const html = renderToStaticMarkup(
     <WhoIsThere

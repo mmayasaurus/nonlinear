@@ -107,7 +107,6 @@ function One({ around, member, saidOf, projects, pullHref, useDrafts, sending, o
             </Rows>
           </Part>
         )}
-        {work.all > work.has.length + work.checks.length + work.owns.length + work.lately.length && <Small>The rest is on your Mac.</Small>}
       </div>
     </Screen>
   )

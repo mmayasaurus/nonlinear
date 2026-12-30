@@ -4,14 +4,14 @@ chapter: Issues and the board
 words: [undo, revert, redo, history, take back, mistake]
 files: [web/src/screens/shell/undoing.tsx, web/src/screens/shell/way-back.ts, crates/core/src/undo_rules.rs, web/src/screens/history/undo-changed.tsx]
 gallery: [prefs?show=History, prefs?show=HistoryChanged]
-checked: 2026-12-30 c4bf7a38b9
+checked: 2026-12-30 53a373a180
 tried: not yet
 ---
 Most changes you or an agent make can be taken back without erasing the record. Every undo writes a new entry in `screen:/history` and offers `button:Do it again` if you change your mind.
 
 ## Ways to undo
 
-- Press `key:undo` when not typing in a text field. It takes back the newest eligible change made in this window first, then walks back through your own earlier changes.
+- Press `key:undo` when not typing in a text field. It takes back the newest eligible change made in this window first, then walks back through your own earlier changes. If Nonlinear can’t say in time which change was the last one, nothing is taken back, and a message tells you to try again.
 - Press `button:Undo` on the message at the bottom that appears after moving, trashing, or filing an issue.
 - Open the [command menu](guide:command-menu) (`key:command`) and choose `button:Undo the last change`, which names the exact change it will revert.
 - Open `screen:/issue/:issue/history` or `screen:/history` to undo any eligible change by you or an agent—see [See who changed what and take it back](guide:see-who-changed-what).

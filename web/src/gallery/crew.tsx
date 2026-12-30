@@ -123,7 +123,7 @@ function useMadeUpDrafts(): Drafting {
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
     `&lost=1` (the account of agent-g isn't known), `&many=1` (two agents own 80 issues each),
     `&trashed=1` (teams of two agents are in the trash), `&retired=1`, `&stopping=1` (two were asked to stop), `&off=1`, `&empty=1`, `&long=1`, `&asking=1`, `&trouble=1`, `&looking=1`,
-    `&oldsign=1`, `&old=1` (hooks of another Nonlinear), `&first=1` (the list has only the first 20 issues of an agent), `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
+    `&oldsign=1`, `&old=1` (hooks of another Nonlinear), `&first=1` (as the list has it: only what each agent does now), `&moves=1`, `&wait=1` for a server that takes its time, and `&careless=1` for a
     page that doesn't drop the last answer when its window closes or sends again. `gallery-off` is the moment in which
     Nonlinear stops answering. What the page was asked to do is in `window.did`. And `&theme=sheep&mode=dark`, as in the gallery. */
 export function CrewScreens() {
@@ -178,7 +178,7 @@ type Open =
 /** Somebody who hasn't done anything yet. */
 const fresh = (crew: CrewView): CrewMember => ({
   crew: { ...crew, on_shift: false }, working: false, last_heard: null,
-  work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [], all: 0 },
+  work: { has: [], checks: [], owns: [], lately: [], pulls: [], pulls_in_all: 0, waiting_on_you: 0, held_by: [] },
 })
 /** Everybody who ever was in the crew, by number, because of a retired one the server says less. */
 const known = new Map(wereThere.map((one) => [one.id, one]))
@@ -252,8 +252,8 @@ function Window({ place }: { place: string }) {
         const has = gives ? [{ ...gives, status_kind: 'review', flags: ['stuck' as const] }, ...two.work.has] : two.work.has
         return {
           members: [
-            { ...one, work: { ...one.work, has: keeps, all: one.work.all - (gives ? 1 : 0) } },
-            { ...two, work: { ...two.work, has, all: two.work.all + (gives ? 1 : 0) } }, ...others,
+            { ...one, work: { ...one.work, has: keeps } },
+            { ...two, work: { ...two.work, has } }, ...others,
           ],
           retired,
         }

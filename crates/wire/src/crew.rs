@@ -23,6 +23,8 @@ pub struct CrewMember {
 }
 
 /// What an agent has, checks and owns, and what it did lately. For the owner only.
+/// `WindowOp::Crew` says of each only what it has and checks, and how many of its questions wait.
+/// The rest is empty there, and comes with `WindowOp::WorkOf`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct AgentWork {
@@ -31,7 +33,7 @@ pub struct AgentWork {
     /// Claimed to check it.
     pub checks: Vec<IssueRow>,
     /// The other open issues that it owns, the newest first. None that is in `lately` is in
-    /// here too, whichever of that comes along.
+    /// here too.
     pub owns: Vec<IssueRow>,
     /// The newest first. An issue that it has or checks now isn't in here.
     pub lately: Vec<Lately>,
@@ -45,10 +47,6 @@ pub struct AgentWork {
     pub waiting_on_you: u32,
     /// Each issue in `has` and `checks`, by its ID, and the session that has it.
     pub held_by: Vec<(String, String)>,
-    /// How many lines the four lists have together. `WindowOp::WorkOf` brings all of them,
-    /// `WindowOp::Crew` 20 for each agent at most: first everything that it has or checks now,
-    /// also if that is more, then up to five of `lately`, and then what it owns.
-    pub all: u32,
 }
 
 /// What became of an issue in the last 24 hours, as far as this agent goes. Only the last

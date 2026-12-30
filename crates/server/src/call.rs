@@ -171,6 +171,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::NamedIn { .. }) => ("named in", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
+        Op::Window(WindowOp::CanGoBack { .. }) => ("can go back", Shows),
         Op::Window(WindowOp::HistoryTexts { .. }) => ("both texts in history", Shows),
         Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
         Op::Window(WindowOp::ChangesSince { .. }) => ("changes since", Shows),
@@ -1154,7 +1155,13 @@ impl Asked<'_> {
                 value(store.call_owner(ctx, name.as_deref(), from))
             }
             OwnerOp::SetSecondBackupFolder { folder, from } => {
-                value(store.set_second_backup_folder(ctx, folder.as_deref(), from.as_deref()))
+                let set = store.set_second_backup_folder(ctx, folder.as_deref(), from.as_deref());
+                // Whoever chose it thinks that the work is in there now, and the next backup
+                // can be an hour away.
+                if store.wants_second_copy() {
+                    self.app.live.jobs_wanted.notify_one();
+                }
+                value(set)
             }
             OwnerOp::BackUpNow => {
                 jobs::none_just_made(store)?;

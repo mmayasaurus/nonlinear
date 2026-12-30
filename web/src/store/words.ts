@@ -35,6 +35,8 @@ export const words = {
   away: 'Nonlinear doesn’t answer, so nothing was done. Try again when it is back.',
   /** Of one question of a screen. All else goes on. */
   noAnswerToThis: 'There is no answer to this yet. Nonlinear is asked again by itself.',
+  /** For ⌘Z. */
+  lastUnknown: 'Nonlinear didn’t say in time which change was the last one. Try again in a moment.',
   /** For the first screen, where nobody did anything, and the window goes on asking. */
   notThereYet: 'Nonlinear doesn’t answer yet. This window keeps asking, so there is nothing to do but wait.',
   /** What is left of a change after somebody chose anew what the no was about. */

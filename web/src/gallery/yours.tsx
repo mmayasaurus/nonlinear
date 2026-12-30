@@ -296,6 +296,7 @@ function WithFavorites() {
   const [isStarred, setStarred] = useState(true)
   const [agents, setAgents] = useState(onShift)
   const [hasSide, setHasSide] = useState(true)
+  const projectFold = useState(false)
   const isSmall = useSmallWindow()
   const { off, away } = useAway()
   const folderNumber = useNumbers(12)
@@ -318,6 +319,7 @@ function WithFavorites() {
       team={known.teams[0]?.prefix}
       onTeam={() => undefined}
       projects={[...known.projects.slice(0, 2), ...later]}
+      projectFold={projectFold}
       rows={madeUp}
       here={undefined}
       width={isSmall ? 224 : 236}

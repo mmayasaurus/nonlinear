@@ -363,6 +363,37 @@ class Reading(unittest.TestCase):
         self.assertIn("2 issues were added, 0 changed, 0 questions asked.", said.getvalue())
 
 
+    def test_in_turn_a_question_waits_for_what_its_issue_waits_for(self):
+        read = self.read()
+        asked = []
+
+        class There(bring.Board):
+            """The issue with the question is there. What it waits for is new, open or done, and no link says so."""
+
+            def ask(self, *words):
+                there = {"TST-2": "1b/2b"} | ({"TST-1": "1b/2"} if before else {})
+                if words[0] == "projects":
+                    return [{"id": 1, "team": "TST", "name": "Cups"}]
+                if words[0] == "search":
+                    return [{"kind": "issue", "id": one, "snippet": bring.with_mark(key, "", "", "0" * 8)}
+                            for one, key in there.items()]
+                if words[0] == "view":
+                    return {"title": "", "description": "", "status_kind": before if words[1] == "TST-1" else "todo",
+                            "asks": [], "links": [], "blocked_by": [], "seen": 7, "project": 1, "done_means": []}
+                if words[0] == "ask":
+                    asked.append(words[-1])
+                return "TST-1"
+
+        for asks, before, times in (("in turn", None, 0), ("in turn", "todo", 0), ("in turn", "done", 1),
+                                    ("all", "todo", 1), ("none", "done", 0)):
+            for really in (True, False):
+                said = io.StringIO()
+                with self.subTest(asks=asks, before=before, really=really), contextlib.redirect_stdout(said):
+                    asked.clear()
+                    bring.Bringing(read, There("non"), ["Cups"], None, really, asks).run()
+                    self.assertIn(f" {times} questions", said.getvalue())
+                    self.assertEqual(len(asked), times if really else 0)
+
     def test_a_text_that_changed_a_moment_ago_is_no_failure(self):
         read = self.read()
         issue = read.issues["2/1"]
