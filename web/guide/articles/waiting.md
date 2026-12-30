@@ -5,9 +5,9 @@ screens: [/waiting]
 does: [answer-what-needs-you, check-passed-on-answer, limit-new-work]
 related: [proof, start-here, when-it-doesnt-answer]
 words: [questions, checks, approvals, notices, pause]
-files: [web/src/screens/waiting/, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs]
+files: [web/src/screens/files/player.tsx, web/src/screens/waiting/, web/src/parts/question.tsx, web/src/parts/verdict.tsx, crates/core/src/asks.rs]
 gallery: [WaitingAsk, WaitingCheck, WaitingSaid, WaitingNotice, WaitingEmpty]
-checked: 2026-12-30 c4bf7a38b9
+checked: 2026-12-30 ed86b6ddee
 tried: not yet
 ---
 This screen gathers everything across all your teams that needs a word from you: open questions from agents, finished work that only you can accept, and notices from Nonlinear itself. The number beside it in the sidebar counts how many items wait right now.
@@ -15,6 +15,7 @@ This screen gathers everything across all your teams that needs a word from you:
 ## Good to know
 
 - Items stand in five groups: **From Nonlinear**, **To answer**, **To check**, **Passed on for you**, and **Over**.
+- In **To check**, press Play on a film or sound to check the version that was shown as proof. Press its name to see the other versions.
 - **Passed on for you** shows answers an agent brought over from a chat outside Nonlinear. They do not count toward the number in the sidebar—see [Check an answer an agent passed on](guide:check-passed-on-answer).
 - When an agent starts in a new folder, Nonlinear itself asks under **To answer** whether it is one of yours. You can change that answer at any time in `screen:/crew/folders`.
 - Answered questions and closed notices stay under **Over** for a day before clearing away.

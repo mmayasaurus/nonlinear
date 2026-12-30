@@ -55,7 +55,7 @@ pub struct Placed {
     pub name: String,
     /// It is there, and it is a real folder.
     pub is_there: bool,
-    /// It is on the disk that the data folder is on.
+    /// It is on the data disk and nothing copies it to the internet.
     pub is_same_disk: bool,
     /// When the newest backup in it was made, if it has any.
     pub newest: Option<Ms>,
@@ -132,11 +132,19 @@ pub fn look_at_place(
     let there = own.unwrap_or(chosen);
     let is_there = is_there(there);
     let (kind, name) = name_of_place(chosen, cloud);
+    // A link in iCloud Drive that leads out of it is copied nowhere.
+    let is_copied = kind == PlaceKind::Cloud
+        && fs::canonicalize(there).is_ok_and(|real| {
+            let cloud = cloud.and_then(|cloud| fs::canonicalize(cloud).ok());
+            real == there || name_of_place(&real, cloud.as_deref()).0 == PlaceKind::Cloud
+        });
     Placed {
         kind,
         name,
         is_there,
-        is_same_disk: is_there && disk(there).is_some() && disk(there) == disk(data),
+        is_same_disk: is_there
+            && !is_copied
+            && disk(there).is_some_and(|its| Some(its) == disk(data)),
         newest: own
             .filter(|_| is_there)
             .and_then(|own| snapshots_in(own).ok()?.first().map(|newest| newest.at)),

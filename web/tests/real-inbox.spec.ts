@@ -45,9 +45,15 @@ test('what agents did stands there, is read by looking at it, and an issue leads
 
   await line(page, 'agent-a got stuck').click()
   await expect(opened(page)).toContainText('There is no indigo left.')
+  const work = { name: 'What agent-a is working on' }
+  await expect(opened(page).getByRole('link', work)).toHaveAttribute('href', /^\/crew\?agent=\d+$/)
   // Whoever goes on has read the one that opened by itself, too.
   await expect(entry(page)).toHaveAccessibleName('Inbox 1')
   await opened(page).getByRole('link', { name: `Open ${stuck}` }).click()
+  await expect.poll(() => pathOf(page)).toBe(`/issue/${stuck}`)
+  await page.locator('main').getByRole('link', work).first().click()
+  await expect(page.getByRole('complementary', work)).toContainText(stuck)
+  await page.goBack()
   await expect.poll(() => pathOf(page)).toBe(`/issue/${stuck}`)
   await page.goBack()
   await expect(opened(page)).toContainText('There is no indigo left.')

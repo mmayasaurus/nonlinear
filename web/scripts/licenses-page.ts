@@ -2,7 +2,7 @@
 // the lists that cargo-about, cargo and Vite wrote. Whatever is inside and has no text is a
 // problem, and then there is no page. scripts/build-app.sh starts it, by make-licenses-page.ts.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 
 export interface Lists {
   /** What cargo-about says, as JSON, for each program in the app. */
@@ -148,8 +148,10 @@ export function make(lists: Lists): { page: string; problems: string[] } {
   }
   for (const part of parts) {
     const path = /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(part)?.[0]
-    if (path !== undefined) packages.add(path)
-    else if (FONT.test(part)) fonts.set(dirname(part), part)
+    if (path !== undefined) {
+      packages.add(path)
+      if (/^LICENSE(?:_|$)/.test(basename(part))) add(read(join(lists.web, part)), part.slice('node_modules/'.length))
+    } else if (FONT.test(part)) fonts.set(dirname(part), part)
     else addCopied(part)
   }
   for (const path of packages) {

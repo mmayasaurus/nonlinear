@@ -15,6 +15,7 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { undoneBy } from './undone-by.ts'
 import { saysNoWayBack, wayBack } from './way-back.ts'
 import { anything } from '../history/anything.ts'
+import { useKeptHistory } from '../history/reader.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
 import { withoutAccount } from '../trash/thrown.ts'
@@ -190,14 +191,7 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
   const read = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: anything })
-  // While more lines come, keep only those from this data. A number in a backup can mean another change.
-  const answer = read.data === data ? read.answer : undefined
-  const [kept, setKept] = useState<History>()
-  let lines = kept?.data === data ? kept : undefined
-  if (answer && answer !== lines?.lines) {
-    lines = { lines: answer, isAll: answer.length < limit, data }
-    setKept(lines)
-  }
+  const { answer, page: lines } = useKeptHistory(read, limit, data)
   const { last, needsMore } = useMemo(() => lines
     ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
     : { last: null, needsMore: false }, [store, its, over, unsaved, lines])

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import { Segments } from '../../parts/segments.tsx'
 import type { Place } from '../../store/store.ts'
@@ -71,6 +72,11 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   /** Opens the big search, with what was typed in the one inside this view. Without it nothing
       offers that. */
   onSearchEverything?: ((typed: string) => void) | undefined
+}
+
+/** When the strip closes, give the focus back to the row or card it came from. */
+export function IssuesStrip({ children, returnTo }: { children: ReactNode; returnTo: ReturnTo }) {
+  return <div className="issues-strip" ref={useGoesAway<HTMLDivElement>(returnTo)}>{children}</div>
 }
 
 interface Sent {
@@ -446,7 +452,7 @@ export function Issues(props: IssuesProps) {
               }}
             />
           </div>
-          {beside && <aside className="issues-strip">{beside}</aside>}
+          {beside && <IssuesStrip returnTo={returnTo}>{beside}</IssuesStrip>}
         </div>
         {looks && <LookSaid>{looking.said}</LookSaid>}
         {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} row={looking.row} around={place} isCard={isBoard} />}

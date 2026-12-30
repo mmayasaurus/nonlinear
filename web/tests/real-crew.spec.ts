@@ -122,6 +122,31 @@ for (const what of ['agent', 'account'] as const) {
 }
 
 test.describe('the crew', () => {
+  test('a portrait opens the work beside the issues, and the sidebar opens it in Crew', async ({ nonlinear, openWindow }) => {
+    const id = await file(nonlinear.call, 'Dye the wool')
+    await claim(await nonlinear.asAgent('agent-a'), id)
+    const page = await openWindow({ path: '/team/TST/issues' })
+    const face = button(page, 'What agent-a is working on')
+    const work = strip(page, 'agent-a')
+    await face.click()
+    expect(await work.textContent()).not.toContain('has nothing now')
+    await expect(face).toHaveAttribute('aria-pressed', 'true')
+    await expect(work).toContainText('Dye the wool')
+    await work.getByRole('button', { name: 'Close' }).click()
+    await expect(work).toHaveCount(0)
+    await page.getByRole('radio', { name: 'Board' }).click({ force: true })
+    await face.click()
+    await expect(work).toHaveCSS('width', '320px')
+    await face.press('Enter')
+    await expect(work).toHaveCount(0)
+    await page.getByRole('link', { name: 'My issues', exact: true }).click()
+    await face.press('Enter')
+    await expect(work).toContainText('Dye the wool')
+    await page.getByRole('list', { name: 'Agents on shift' }).getByRole('link', { name: /agent-a/ }).click()
+    await expect(page.getByRole('heading', { name: 'Crew', level: 1 })).toBeVisible()
+    await expect(work).toContainText('Dye the wool')
+  })
+
   test('who is there and what each is at follows the agents by itself', async ({ nonlinear, openWindow }) => {
     const first = await file(nonlinear.call, 'Dye the wool')
     const second = await file(nonlinear.call, 'Card the fleece', { owners: ['agent-a'] })
@@ -1516,10 +1541,12 @@ test.describe('in the list of the settings', () => {
 
   test('while a page waits for its answer, the search doesn’t say that something is missing there', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    // From a page outside of the settings: nobody has asked for the crew by then.
     const open = async (name: string, look: string) => {
-      const page = await openWindow({ path: '/history' })
+      const page = await openWindow({ path: '/history', mayComplain: name === 'crew' })
+      if (name === 'crew') await expect(page.getByRole('list', { name: 'Agents on shift' })).toBeVisible()
       const waits = await hold(page, name)
+      // The sidebar already asked for the crew. Start again with that first answer held.
+      if (name === 'crew') await page.reload()
       await page.getByRole('link', { name: 'Preferences', exact: true }).click()
       await find(page).fill(look)
       await find(page).press('Enter')

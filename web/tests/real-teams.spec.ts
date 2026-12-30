@@ -1,7 +1,10 @@
 import type { Locator, Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { tone } from '../src/gallery/samples.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
+import { attach } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -751,10 +754,14 @@ test.describe('Waiting on you', () => {
     for (const { id } of await nonlinear.call('ask_list')) await nonlinear.call({ owner: { answer: { ask: id, answer: 'You closed it.' } } })
   })
   /** Work that only the owner can accept. */
-  async function toCheck(nonlinear: Nonlinear, agent: Asks, title: string) {
+  async function toCheck(nonlinear: Nonlinear, agent: Asks, title: string, name: string, bytes: Buffer) {
     const id = await file(nonlinear.call, title, { labels: ['I want to see it'], done_means: ['It is blue'] })
     await agent.call({ claim: { id, anyway: false, with: [] } })
-    await agent.call({ prove: { id, line: 1, text: 'I held it to the light.', attachment: null } })
+    const proof = await attach(nonlinear, id, name, bytes, agent)
+    const attachment = { id: proof.id, version: 1 }
+    await agent.call({ prove: { id, line: 1, text: 'I held it to the light.', attachment } })
+    await agent.call({ prove: { id, line: null, text: 'See the first try.', attachment } })
+    await attach(nonlinear, id, name, 'A newer version that cannot play.', agent)
     await agent.call({ done: { id, text: 'It is dyed.' } })
     return id
   }
@@ -878,6 +885,7 @@ test.describe('Waiting on you', () => {
     const first = await ask(agent, issue, 'Blue or green?', ['Blue', 'Green'])
     await expect(number(page)).toHaveText('1')
     await expect(opened(page)).toContainText('Blue or green?')
+    await expect(opened(page).getByRole('link', { name: 'What agent-a is working on' })).toHaveAttribute('href', /^\/crew\?agent=\d+$/)
     const other = await openWindow({ path: '/waiting' })
     await expect(opened(other)).toContainText('Blue or green?')
     await away(page)
@@ -948,22 +956,48 @@ test.describe('Waiting on you', () => {
 
   test('work is accepted without words and sent back with them', async ({ nonlinear, openWindow }) => {
     const agent = await nonlinear.asAgent('agent-a')
-    const [good, bad] = [await toCheck(nonlinear, agent, 'Dye the wool'), await toCheck(nonlinear, agent, 'Card the fleece')]
+    const good = await toCheck(nonlinear, agent, 'Dye the wool', 'dye.mp4', readFileSync(new URL('../src/gallery/film.mp4', import.meta.url)))
+    const bad = await toCheck(nonlinear, agent, 'Card the fleece', 'card.wav', Buffer.from(await (await tone()).arrayBuffer()))
+    const player = async (where: Page, kind: 'video' | 'audio') => {
+      await where.locator('.file-player').scrollIntoViewIfNeeded()
+      const media = where.locator(`.file-player ${kind}`)
+      await expect.poll(() => media.evaluate((one: HTMLMediaElement) => one.duration)).toBeGreaterThan(0)
+      expect(await media.evaluate((one: HTMLMediaElement) => one.paused && one.controls && !one.autoplay)).toBe(true)
+      return media.elementHandle()
+    }
+    const issue = await openWindow({ path: `/issue/${good}` })
+    const before = await player(issue, 'video')
+    await before.evaluate((one) => { (one as HTMLVideoElement).currentTime = 2 })
+    await issue.locator('.issue-top').evaluate((top: HTMLElement) => {
+      top.style.minHeight = '200vh'
+      top.closest('.issue-page')?.scrollTo(0, 0)
+    })
+    await expect.poll(() => before.getAttribute('src')).toBeNull()
+    const back = await player(issue, 'video')
+    await expect.poll(() => back.evaluate((one) => (one as HTMLVideoElement).currentTime)).toBeCloseTo(2, 1)
+    await back.focus()
+    await back.dispatchEvent('error')
+    await expect(issue.getByRole('main')).toBeFocused()
+    await player(await openWindow({ path: `/issue/${bad}` }), 'audio')
     const page = await openWindow({ path: `/waiting?open=check-${good}` })
     await expect(number(page)).toHaveText('2')
     await expect(opened(page)).toContainText('agent-a finished this')
     await expect(opened(page)).toContainText('I held it to the light.')
+    const film = await player(page, 'video')
     await button(page, 'Accept').click()
     await expect.poll(async () => (await nonlinear.call({ view: { id: good } })).status_kind).toBe('done')
     await expect(number(page)).toHaveText('1')
     await list(page).getByRole('option', { name: /Card the fleece/ }).click()
     await expect(opened(page)).toContainText('Card the fleece')
+    expect(await film.getAttribute('src')).toBeNull()
+    const sound = await player(page, 'audio')
     await opened(page).getByRole('button', { name: /Send (it )?back/ }).click()
     await page.keyboard.type('It is green.')
     await opened(page).getByRole('button', { name: 'Send it back' }).click()
     await expect.poll(async () => (await nonlinear.call({ view: { id: bad } })).status_kind).not.toBe('needs_check')
     expect(JSON.stringify((await nonlinear.call({ view: { id: bad } })).comments)).toContain('It is green.')
     await expect(number(page)).toHaveCount(0)
+    expect(await sound.getAttribute('src')).toBeNull()
   })
 
   test('the server is gone while an answer is written, and has it after it is back', async ({ nonlinear, openWindow }) => {

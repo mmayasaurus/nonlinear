@@ -153,6 +153,9 @@ pub(crate) async fn answer(
             *newest = Some(at);
             value(Ok(lines))
         }
+        WindowOp::HistoryTexts { event } => {
+            at_the_store(app, move |app| value(app.store.history_texts(&ctx, event))).await
+        }
         WindowOp::HasEvent(seen) => {
             at_the_store(app, move |app| value(app.store.has_event(&seen))).await
         }

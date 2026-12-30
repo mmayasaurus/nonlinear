@@ -72,9 +72,9 @@ test.describe('a letter while a page is opening', () => {
   test('your name, in Preferences', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/history' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await holdForLetter(page, 'crew', 'at_login', 'mac_shows')
+    await holdForLetter(page, 'at_login', 'mac_shows')
     await lead(page, '/preferences')
-    await ready(page, 3)
+    await ready(page, 2)
     await type(page, field(page, 'Your name'), 'agent-c')
     await drafts(nonlinear).toEqual([['draft.owner.name', 'agent-c']])
     await page.keyboard.press('Enter')
@@ -84,9 +84,9 @@ test.describe('a letter while a page is opening', () => {
   test('the search for a setting', async ({ openWindow }) => {
     const page = await openWindow({ path: '/history' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await holdForLetter(page, 'crew')
+    await holdForLetter(page, 'at_login', 'mac_shows')
     await lead(page, '/preferences')
-    await ready(page, 1)
+    await ready(page, 2)
     await type(page, page.getByRole('searchbox', { name: 'Find a setting' }), 'name')
   })
 

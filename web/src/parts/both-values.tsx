@@ -1,8 +1,8 @@
 import { diffSentences } from 'diff'
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { AnyWords } from './any-words.tsx'
-import { Button } from './button.tsx'
+import { Button, IconButton } from './button.tsx'
 import { Answer } from './choices.tsx'
 import { Dialog } from './dialog.tsx'
 import type { ReturnTo } from './hanging.ts'
@@ -28,7 +28,7 @@ interface LongValue extends Value {
   /** Such as "There now" and "Yours". */
   title: string
   /** Whose it is: a `Portrait`, 32 pixels. */
-  face: ReactElement
+  face: ReactElement | null
   /** The whole text, as it was written. */
   text: string
 }
@@ -89,30 +89,8 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
   return (
     <Dialog {...window} sub={sub ?? (about === undefined ? usual : <>{about} {usual}</>)} width={860}>
       <div className="both-texts">
-        {texts.map(({ title: name, face, note, text, press, onPress, off, isPending, isDisabled }, side) => (
-          <section key={press} className="both-text" aria-label={name}>
-            <header>
-              {face}
-              <h3>
-                <AnyWords>{name}</AnyWords>
-                <small><AnyWords>{note}</AnyWords></small>
-              </h3>
-            </header>
-            {text === '' ? (
-              // An empty box would look as if something were missing on the screen.
-              <p className="both-words both-nothing">Nothing</p>
-            ) : (
-              <InParts
-                key={text}
-                label={`${name}, the text`}
-                text={text}
-                pieces={pieces?.[side as 0 | 1]}
-              />
-            )}
-            <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
-              {press}
-            </Button>
-          </section>
+        {texts.map((value, side) => (
+          <BothText key={value.press} {...value} pieces={pieces?.[side as 0 | 1]} />
         ))}
       </div>
       {onBoth && (
@@ -126,6 +104,37 @@ export function BothValues({ title, sub, isOpen, onClose, returnTo, ...values }:
   )
 }
 
+/** One side of a choice between two texts or a comparison in the history. */
+export function BothText({ title, face, note, text, press, onPress, off, isPending, isDisabled, pieces, icon }: LongValue & {
+  /** A small action in the heading, such as copying one side of a comparison. */
+  icon?: IconName
+  pieces: readonly Piece[] | undefined
+}) {
+  return (
+    <section className="both-text" aria-label={title}>
+      <header>
+        {face}
+        <h3>
+          <Words>{title}</Words>
+          {note && <small><AnyWords>{note}</AnyWords></small>}
+        </h3>
+        {icon && <IconButton icon={icon} label={press} size={26} onPress={onPress} />}
+      </header>
+      {text === '' ? (
+        // An empty box would look as if something were missing on the screen.
+        <p className="both-words both-nothing">Nothing</p>
+      ) : (
+        <InParts key={text} label={`${title}, the text`} text={text} pieces={pieces} />
+      )}
+      {!icon && (
+        <Button onPress={onPress} off={off} isPending={isPending} isDisabled={isDisabled}>
+          {press}
+        </Button>
+      )}
+    </section>
+  )
+}
+
 /** So much of each text is shown at first, and so much more each time. The window has to come up
     at once for every text, and nobody writes a description that is longer. */
 const FIRST = { characters: 50_000, milliseconds: 50 }
@@ -133,7 +142,7 @@ const MORE = { characters: 1_000_000, milliseconds: 500 }
 
 /** A long text is scrolled, and the keys have to get there too. All of it can be reached,
     because somebody picks between the two, or decides whether it may go. */
-export function InParts({
+export const InParts = memo(function InParts({
   label,
   text,
   pieces = [{ text, differs: false }],
@@ -180,7 +189,7 @@ export function InParts({
       )}
     </div>
   )
-}
+})
 
 /** What of these pieces stands between two places in the text. */
 function between(pieces: readonly Piece[], from: number, to: number): Piece[] {

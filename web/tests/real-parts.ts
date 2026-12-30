@@ -9,6 +9,13 @@ export const asks = (title: string, more: Partial<NewIssue> = {}): NewIssue => (
   done_means: [], touches: [], outside: false, status: null, owners: [], due_on: null, files: [], ...more,
 })
 export const file = (call: Asks['call'], title: string, more?: Partial<NewIssue>) => call({ create: { issue: asks(title, more), anyway: true } })
+/** Saves a file as an agent's program does, and puts it on an issue. */
+export async function attach(nonlinear: Nonlinear, to: string, name: string, content: string | Buffer, by: Asks = nonlinear) {
+  const key = new URL(nonlinear.withKey()).hash.slice('#key='.length)
+  const response = await fetch(`${nonlinear.address}/v1/blobs`, { method: 'PUT', headers: { Authorization: `Bearer ${key}` }, body: new Uint8Array(Buffer.from(content)) })
+  const { ok: { sha } } = (await response.json()) as { ok: { sha: string } }
+  return by.call({ attach: { issue: to, name, sha } })
+}
 export const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
 export const column = (page: Page, name: string) => page.locator('.issue-column').filter({ has: page.getByRole('heading', { level: 2, name }) })
 /** What the server has. */

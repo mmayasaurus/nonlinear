@@ -6,7 +6,7 @@ import type { CrewMember } from '../../wire/CrewMember.ts'
 import { crewSearch } from '../crew/settings-search.ts'
 import { doingNow } from '../crew/words.ts'
 import { preferencesSearch } from '../preferences/settings-search.ts'
-import { addressOf, type Built } from './screen.ts'
+import { addressOf, agentPage, type Built } from './screen.ts'
 
 // Data and search logic for the settings left list. Kept separate from the React view so every
 // search, return-path, and live-agent rule can be tested cleanly without a browser.
@@ -251,7 +251,7 @@ export function settingsTarget(
   return home === undefined ? undefined : { kind: 'to', address: home }
 }
 
-/** Converts live crew members to the quiet awareness strip items for the foot of SettingsSide. */
+/** Who is on shift, for the sidebar and the list of settings. */
 export function onShiftFrom(members: readonly CrewMember[], crewHref: string): OnShiftAgent[] {
   return members
     .filter(({ crew }) => crew.on_shift)
@@ -265,7 +265,7 @@ export function onShiftFrom(members: readonly CrewMember[], crewHref: string): O
         state: word,
         color: loud ? color : 'mut',
         loud,
-        href: `${crewHref}${crewHref.includes('?') ? '&' : '?'}agent=${String(crew.id)}`,
+        href: agentPage(crew.id, crewHref),
       }
     })
 }

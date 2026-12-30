@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useBasics, useIssue, useNotNow, usePref, useRow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
-import type { Store } from '../../store/store.ts'
 import type { HistoryBy } from '../../wire/HistoryBy.ts'
 import { useIsBuilt, useKept } from '../shell/around.ts'
 import { useChoice } from '../shell/router.tsx'
@@ -12,6 +11,7 @@ import { anything } from './anything.ts'
 import { History, type Above } from './history.tsx'
 import { goesWithOthers, goingBack, type PastLine, type Whose } from './past.ts'
 import { reader, STEP, type Part, type Read } from './reader.ts'
+import { useHistoryTexts } from './texts.tsx'
 import { useOlderRows } from './titles.ts'
 
 // The history of everything, and of one issue, with what the store has.
@@ -58,26 +58,39 @@ function useLines(issue: string | null, by: HistoryBy, count: number, data: numb
   return now
 }
 
-const isGoing = (store: Store, event: number) => store.unsaved().some((one) => undoneBy(one) === event)
+/** Keep Undo pending through both the request and the reload that shows what it did. */
+export function useTakingBack(lines: readonly PastLine[], at: number | undefined, data: number, isEverything: boolean) {
+  const store = useStore()
+  const undoing = useUndoing()
+  const unsaved = useUnsaved()
+  const takenBack = useUntilShown<number>(at, data)
+  const onUndo = (line: PastLine) => {
+    if (store.unsaved().some((one) => undoneBy(one) === line.event) || takenBack.has((event) => event === line.event)) return
+    // The page has asked already if it knows that others go along. The window asks else.
+    const goes = goingBack(lines, isEverything)(line)
+    undoing.undo(line.event, goesWithOthers(goes) ? 0 : line.together, (by) => {
+      takenBack.note(line.event, by)
+    }, data)
+  }
+  return { onUndo, undoing: [...unsaved.flatMap((one) => undoneBy(one) ?? []), ...takenBack.done] }
+}
 
 function Live({ issue, above }: { issue: string | null; above: readonly Above[] }) {
   const store = useStore()
   const { crew, retired, teams, owner_name: owner } = useBasics()
   const off = useNotNow()
   const data = useWhichData()
-  const undoing = useUndoing()
   const isBuilt = useIsBuilt()
   const [whose, setWhose] = useChoice<Whose>('by', 'everyone', kinds)
   // Whoever comes back finds as many as there were, and so the same line.
   const [count, setCount] = useKept('lines', STEP)
   const { parts, lines, hasMore, isLoading, at, problem } = useLines(issue, byOf[whose], count, data)
-  const takenBack = useUntilShown<number>(at, data)
+  const texts = useHistoryTexts(lines, data)
   const [isMore, setIsMore] = useState(false)
   if (isMore && !isLoading) setIsMore(false)
   const isEverything = issue === null
   const issueOf = useTitles(isEverything ? lines : [], isBuilt('/issue/:issue'))
-  const unsaved = useUnsaved()
-  const goesWith = goingBack(lines, isEverything)
+  const takingBack = useTakingBack(lines, at, data, isEverything)
   // One of each for all lines: there can be thousands of them.
   const faces = useMemo(() => new Map([...retired, ...crew].map(({ name, portrait }) => [name, portrait])), [crew, retired])
   const kindOf = useMemo(() => {
@@ -91,19 +104,13 @@ function Live({ issue, above }: { issue: string | null; above: readonly Above[] 
     <History
       above={above}
       lines={lines}
+      texts={texts}
       data={data}
       {...(isEverything && { issueOf })}
       ownerName={owner ?? 'You'}
       faceOf={(name) => faces.get(name) ?? null}
       statusKind={(name) => kindOf.get(name)}
-      onUndo={(line) => {
-        if (isGoing(store, line.event) || takenBack.has((event) => event === line.event)) return
-        // The page has asked already if it knows that others go along. The window asks else.
-        undoing.undo(line.event, goesWithOthers(goesWith(line)) ? 0 : line.together, (by) => {
-          takenBack.note(line.event, by)
-        }, data)
-      }}
-      undoing={[...unsaved.flatMap((one) => undoneBy(one) ?? []), ...takenBack.done]}
+      {...takingBack}
       whose={whose}
       onWhose={(to) => {
         setWhose(to)
