@@ -8,8 +8,7 @@ import type { AccountView } from '../../wire/AccountView.ts'
 import type { Op } from '../../wire/Op.ts'
 import { BACKUPS } from '../backups/second-folder.ts'
 import { isWritingAnAccount } from '../crew/account-add.tsx'
-import { stateOf } from '../crew/account-state.tsx'
-import { toSend } from '../crew/agent-draft.ts'
+import { firstAccount, toSend } from '../crew/agent-draft.ts'
 import { Adding, useLiveAccounts } from '../crew/live-accounts.tsx'
 import { useAskedOnReturn } from '../crew/live-asks.ts'
 import { useLook } from '../find/look.ts'
@@ -17,7 +16,7 @@ import { useNonLink } from '../preferences/non-link.ts'
 import { useOwnersName } from '../preferences/owners-name.ts'
 import { useGo } from '../shell/router.tsx'
 import { goOn, leaveForLater, useHowFar, useLeft, type HowFar } from './how-far.ts'
-import { StartAccounts, StartAgent, StartBackup, StartTeam, StartYou } from './welcome.tsx'
+import { firstToTry, StartAccounts, StartAgent, StartBackup, StartTeam, StartYou } from './welcome.tsx'
 
 // The first start, with what the store has. What is written in a step is a draft, and which step
 // is open is kept too. So whoever closes the window in the middle goes on right there.
@@ -286,42 +285,6 @@ function Backup({ onNext, ...shared }: Shared) {
   )
 }
 
-/** Keep following the same sign-in if somebody goes on while Terminal is open. */
-function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'agent' }) {
-  const store = useStore()
-  const { answer, problem, off, addOff, signingIn, signIn, neverMind } = useLiveAccounts()
-  const writing = useDrafts('crew')
-  const [adding, setAdding] = useState(false)
-  const accounts = answer?.accounts
-  if (step === 'agent') {
-    const left = accounts?.some((one) => stateOf(one).is === 'plan') ? shared.left.filter((id) => id !== 'accounts') : shared.left
-    return <Agent {...shared} left={left} onNext={onNext} accounts={accounts} problem={problem} />
-  }
-  return (
-    <>
-      <StartAccounts
-        {...shared}
-        accounts={accounts}
-        isGoing={false}
-        error={problem ?? null}
-        off={off}
-        addOff={addOff}
-        isWriting={isWritingAnAccount(writing.drafts)}
-        signingIn={signingIn}
-        onSignIn={signIn}
-        onNeverMind={neverMind}
-        onAdd={() => { setAdding(true) }}
-        onGo={() => { onNext('accounts', 'agent') }}
-        onLater={() => {
-          leaveForLater(store, 'accounts')
-          onNext('accounts', 'agent')
-        }}
-      />
-      {adding && <Adding accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
-    </>
-  )
-}
-
 function Agent({ accounts, problem, onNext, ...shared }: Shared & { accounts: readonly AccountView[] | undefined; problem: string | undefined }) {
   const go = useGo()
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
@@ -363,5 +326,47 @@ function Agent({ accounts, problem, onNext, ...shared }: Shared & { accounts: re
         onNext('agent', 'over')
       }}
     />
+  )
+}
+
+/** Keep following the same sign-in if somebody goes on while Terminal is open. */
+function Accounts({ step, onNext, ...shared }: Shared & { step: 'accounts' | 'agent' }) {
+  const store = useStore()
+  const { answer, problem, off, addOff, signingIn, signIn, neverMind, askNow, isAsking } = useLiveAccounts()
+  const writing = useDrafts('crew')
+  const [adding, setAdding] = useState(false)
+  const accounts = answer?.accounts
+  if (step === 'agent') {
+    let left = shared.left
+    if (accounts) {
+      if (firstAccount(accounts)) left = left.filter((id) => id !== 'accounts')
+      else if (!firstToTry(accounts) && !left.includes('accounts')) left = [...left, 'accounts']
+    }
+    return <Agent {...shared} left={left} onNext={onNext} accounts={accounts} problem={problem} />
+  }
+  return (
+    <>
+      <StartAccounts
+        {...shared}
+        accounts={accounts}
+        isGoing={false}
+        error={problem ?? null}
+        off={off}
+        addOff={addOff}
+        isWriting={isWritingAnAccount(writing.drafts)}
+        signingIn={signingIn}
+        onAskAgain={askNow}
+        isAsking={isAsking}
+        onSignIn={signIn}
+        onNeverMind={neverMind}
+        onAdd={() => { setAdding(true) }}
+        onGo={() => { onNext('accounts', 'agent') }}
+        onLater={() => {
+          leaveForLater(store, 'accounts')
+          onNext('accounts', 'agent')
+        }}
+      />
+      {adding && <Adding accounts={accounts ?? []} usual={answer?.usual ?? []} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
+    </>
   )
 }

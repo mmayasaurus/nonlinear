@@ -3,6 +3,7 @@ import { Logo, StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys } from '../../parts/hanging.ts'
 import { Scroller } from '../../parts/scroller.tsx'
+import { Goes } from '../goes.tsx'
 import { Refused } from '../said/refused.tsx'
 import './welcome.css'
 
@@ -129,9 +130,11 @@ export function Step({ at, title: head, text, about, children, go, isWaiting = f
             {error !== null && <Refused>{error}</Refused>}
             <div className="start-go">
               {go !== undefined && (
-                <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing || isChecking} off={off ?? goOff}>
-                  {go}
-                </Button>
+                <Goes to={page}>
+                  <Button type="submit" look="primary" size="large" isDisabled={isWaiting} isPending={isGoing || isChecking} off={off ?? goOff}>
+                    {go}
+                  </Button>
+                </Goes>
               )}
               {onLater && (
                 <Button look="quiet" onPress={onLater} off={isGoing ? SAVING : off}>

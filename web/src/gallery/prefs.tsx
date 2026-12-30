@@ -643,6 +643,7 @@ function FirstAccounts({ found = accounts, signingIn, looking = false, onChange,
         signingIn={open ? [open] : []}
         onSignIn={({ label }) => { setOpen(label) }}
         onNeverMind={() => { setOpen(undefined) }}
+        onAskAgain={() => { note('ask again') }}
         addOff={looking ? 'Not before your AI programs have answered' : undefined}
         isWriting={isWritingAnAccount(writing.drafts)}
         onAdd={() => { setAdding(true) }}

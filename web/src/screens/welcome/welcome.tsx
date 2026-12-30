@@ -216,7 +216,7 @@ export function StartBackup({ cloud, folder, onChange, onChooseFolder, onGo, ...
   )
 }
 
-interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signingIn' | 'onSignIn' | 'onNeverMind' | 'onAdd'> {
+interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signingIn' | 'onSignIn' | 'onNeverMind' | 'onAdd' | 'onAskAgain' | 'isAsking'> {
   accounts: readonly AccountView[] | undefined
   addOff?: string | undefined
   isWriting?: boolean
@@ -226,26 +226,37 @@ interface StartAccountsProps extends StepProps, Pick<AccountsPageProps, 'signing
 
 const looking = 'Looking for the programs…'
 
-function canRun(accounts: readonly AccountView[]) {
-  return firstAccount(accounts) !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
+/** Some programs never confirm a plan. Try those only after a known plan. */
+export function firstToTry(accounts: readonly AccountView[]) {
+  return firstAccount(accounts) ?? accounts.find((one) => stateOf(one).is === 'unknown')
 }
 
-export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
+export function StartAccounts({ accounts, signingIn = [], onSignIn, onNeverMind, onAskAgain, isAsking = false, onAdd, addOff, isWriting, ...rest }: StartAccountsProps) {
   const list = useNextLine()
-  const none = accounts !== undefined && !accounts.some((one) => one.installed)
+  const text = accounts === undefined ? 'Your agents run on these.'
+    : accounts.some((one) => one.installed) ? 'Your agents run on these. This is what Nonlinear found on this Mac.'
+    : 'Your agents run on these. Nonlinear found none on this Mac yet.'
   return (
     <Step
       {...rest}
       at={3}
       title="Your AI accounts"
-      text={none ? 'Your agents run on these. Nonlinear found none on this Mac yet.' : 'Your agents run on these. This is what Nonlinear found on this Mac.'}
-      go={accounts && canRun(accounts) ? 'Continue' : undefined}
+      text={text}
+      go={accounts && firstToTry(accounts) ? 'Continue' : undefined}
     >
       {accounts === undefined && !rest.error && <p role="status">{looking}</p>}
       {accounts && accounts.length > 0 && (
         <Scroller className="start-accounts" label="AI accounts">
           <ul className="settings-list" aria-label="AI accounts" ref={list}>
-            <AccountLines accounts={accounts} signingIn={signingIn} onSignIn={onSignIn} onNeverMind={onNeverMind} off={rest.off} />
+            <AccountLines
+              accounts={accounts}
+              signingIn={signingIn}
+              onSignIn={onSignIn}
+              onNeverMind={onNeverMind}
+              isAsking={isAsking}
+              onAskAgain={onAskAgain}
+              off={rest.off}
+            />
           </ul>
         </Scroller>
       )}
@@ -286,9 +297,10 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
   const [face, setFace] = useState<FaceName>('sheep-white')
   const accounts = known ?? []
   const [picked, setPicked] = useState<string | null>(null)
-  const works = canRun(accounts)
+  const first = firstToTry(accounts)
+  const works = first !== undefined || accounts.some((one) => stateOf(one).is === 'paid')
   // A choice can go away. Never pick a key that costs money on somebody's behalf.
-  const found = accounts.find((one) => one.label === picked) ?? firstAccount(accounts)
+  const found = accounts.find((one) => one.label === picked) ?? first
     ?? (works ? undefined : accounts[0])
   const account = found?.label ?? null
   const hint = found && stateOf(found).is === 'unknown' && typeof found.signed_in === 'object'
@@ -343,6 +355,7 @@ export function StartAgent({ name, onName, accounts: known, problem, nonAt, nonP
             choices={accounts.map(accountChoice)}
             hint={known === undefined ? (problem ? <Words>{problem}</Words> : looking)
               : !works ? 'None of your accounts can run an agent yet. You can do this later.'
+              : !found ? 'None of your accounts is signed in with a plan. Choose one, or do this later.'
               : hint && <Words>{hint}</Words>}
           />
         </div>

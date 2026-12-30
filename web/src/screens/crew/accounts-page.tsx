@@ -94,7 +94,9 @@ export function AccountsPage({
             off={off}
             onSignIn={onSignIn}
             onNeverMind={onNeverMind}
-            manage={{ crew, writing, isAsking, onAskAgain, onRename, onRemove }}
+            isAsking={isAsking}
+            onAskAgain={onAskAgain}
+            manage={{ crew, writing, onRename, onRemove }}
           />
         </Settings>
       )}
@@ -102,9 +104,9 @@ export function AccountsPage({
   )
 }
 
-type LinesProps = Pick<AccountsPageProps, 'accounts' | 'signingIn' | 'off' | 'onSignIn' | 'onNeverMind'> & {
-  /** The first start only offers sign-in. */
-  manage?: Pick<AccountsPageProps, 'crew' | 'writing' | 'isAsking' | 'onAskAgain' | 'onRename' | 'onRemove'>
+type LinesProps = Pick<AccountsPageProps, 'accounts' | 'signingIn' | 'off' | 'onSignIn' | 'onNeverMind' | 'isAsking' | 'onAskAgain'> & {
+  /** Only the accounts page shows who uses an account and lets the owner change it. */
+  manage?: Pick<AccountsPageProps, 'crew' | 'writing' | 'onRename' | 'onRemove'>
 }
 
 export function AccountLines({ accounts, signingIn = [], ...rest }: LinesProps) {
@@ -123,9 +125,9 @@ interface AccountLineProps extends Omit<LinesProps, 'accounts' | 'signingIn'> {
   isSigningIn: boolean
 }
 
-function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage }: AccountLineProps) {
+function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAsking = false, onAskAgain, manage }: AccountLineProps) {
   const users = manage?.crew.filter((one) => one.account === account.label) ?? []
-  const { isAsking = false, onAskAgain, onRename, onRemove } = manage ?? {}
+  const { onRename, onRemove } = manage ?? {}
   const isRenaming = manage?.writing.drafts[accountDraft(account)] !== undefined
   const { label, program, signed_in, guide } = account
   const { name, maker } = programs[program]
@@ -177,7 +179,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage 
     </Menu>
   )
   // The words before the name of the account are those of the button.
-  const again = onAskAgain && act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>, manageMenu)
+  const again = act(<Button key="again" onPress={onAskAgain} isPending={isAsking} off={off} label={`Ask again ${label}`}>Ask again</Button>, manageMenu)
   const signIn = (look: 'primary' | 'secondary', said: string) => (
     <Button key="sign-in" look={look} onPress={() => { onSignIn(account) }} off={off} label={`${said} ${label}`}>{said}</Button>
   )
@@ -211,7 +213,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage 
           {...line}
           mark={<StatusMark kind="done" silent />}
           state={words}
-          action={onAskAgain && act(
+          action={manage && act(
             // Not the menu of the other states: one that is open closes when the line changes, and
             // nobody presses something else than what stood there.
             <Menu
@@ -238,23 +240,19 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage 
           {...line}
           mark={<KeyMark />}
           state={words}
-          action={manage && act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
+          action={act(guide !== null && <Button key="guide" href={guide} icon="link" label={`Its maker’s guide for ${label}`}>Its maker’s guide</Button>, manageMenu)}
         >
-          {manage && (
-            <>
-              <p>
-                The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
-                check it.{guide !== null && ' The guide shows where it goes.'}
-              </p>
-              <AccountAllowances known={account.allowances} />
-            </>
-          )}
+          <p>
+            The key goes into its own settings, and you put it there yourself. Nonlinear never sees it, so it can’t
+            check it.{guide !== null && ' The guide shows where it goes.'}
+          </p>
+          {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )
     case 'paid':
       return (
         <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'), manageMenu)}>
-          {manage && <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>}
+          <p>Each request costs money, and your plan isn’t used. Sign in with your plan instead.</p>
         </SettingsLine>
       )
     case 'out':
@@ -272,7 +270,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, manage 
     case 'unknown':
       return (
         <SettingsLine {...line} mark={<Icon name="away" size={18} color="prog" />} state={words} tone="prog" action={again}>
-          {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
+          <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>
           {manage && <AccountAllowances known={account.allowances} />}
         </SettingsLine>
       )

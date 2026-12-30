@@ -2223,6 +2223,24 @@ test.describe('the first start', () => {
     await expect(heading(page, 'A second backup folder')).toBeVisible()
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your AI accounts')).toBeVisible()
+    // A program installed meanwhile can be tried even if it can't confirm a plan.
+    const again = page.getByRole('button', { name: 'Ask again Antigravity' })
+    await expect(again).toBeVisible()
+    nonlinear.program('agy', 'echo 1.6.2')
+    await again.press('Enter')
+    await expect(page.getByText(/Antigravity is signed in at Google/)).toBeVisible()
+    await expect(go(page)).toBeEnabled()
+    // It signs out while the owner is on Continue.
+    await aMoment(page)
+    nonlinear.program('agy', 'if [ "$1" = --version ]; then echo 1.6.2; else exit 1; fi')
+    const checked = await holdFirst(page, 'accounts')
+    await again.press('Enter')
+    await expect.poll(checked.asked).toBe(1)
+    await go(page).focus()
+    checked.go('answer')
+    await expect(go(page)).toHaveCount(0)
+    await expect(page.locator('.start-page')).toBeFocused()
+    await aMoment(page)
     await page.getByRole('button', { name: 'Do this later' }).press('Enter')
     await expect(heading(page, 'Your first agent')).toBeVisible()
     await expect(step('Your AI accounts')).toContainText('Later')
@@ -2370,12 +2388,14 @@ test.describe('the first start', () => {
     await expect(heading(page, 'General')).toBeVisible()
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail: '/welcome' })))
     await expect(page.locator('.start-program')).toContainText('None of your accounts can run an agent yet.')
+    await expect(page.getByRole('listitem').filter({ hasText: 'Your AI accounts' })).toContainText('Later')
     await expect(page.locator('.start-program')).not.toContainText('Looking for')
   })
 
   test('both accounts can be chosen when the usual sign-in was taken out of the list', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
+    await nonlinear.call({ window: { set_pref: { key: 'welcome.later.accounts', value: true } } })
     const page = await openWindow({ path: '/preferences', mayComplain: true })
     let count = 0
     const why = 'Nonlinear can’t check the key of your plan.'
@@ -2396,6 +2416,7 @@ test.describe('the first start', () => {
     await expect(program).toBeVisible()
     await expect(program).not.toContainText('Looking for')
     await expect(program).not.toContainText('No AI program')
+    await expect(page.getByRole('listitem').filter({ hasText: 'Your AI accounts' }).getByRole('img', { name: 'Done' })).toHaveCount(1)
     await program.locator('.picker-button').press('Enter')
     await expect(page.getByRole('option')).toHaveCount(count)
     await expect(page.getByRole('option', { name: 'home' })).toBeVisible()

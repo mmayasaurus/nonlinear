@@ -32,3 +32,19 @@ for (const left of [1, 0]) {
     expect(onGo.mock.calls.map(([agent]) => agent.account)).toEqual(left ? [accounts[0]?.label] : [])
   })
 }
+
+test('the first agent can try an unknown sign-in, but a paid key has to be chosen', () => {
+  const [one, other] = accounts
+  if (!one || !other) throw new Error('This needs two accounts.')
+  const why = 'The program didn’t say how it is signed in.'
+  const unknown = { ...one, signed_in: { unknown: why } }
+  const paid = { ...one, signed_in: 'paid_key' as const }
+  const show = (choices: typeof accounts) => renderToStaticMarkup(
+    <StartAgent name="agent-a" accounts={choices} nonAt={null} isGoing={false} error={null} onName={vi.fn()} onLater={vi.fn()} onGo={vi.fn()} />,
+  )
+  expect(show([unknown])).toContain(why)
+  expect(show([unknown, other])).toContain('Signed in with a plan')
+  const onlyPaid = show([paid])
+  expect(onlyPaid).toContain('Choose an account')
+  expect(onlyPaid).toContain('Choose one, or do this later.')
+})
