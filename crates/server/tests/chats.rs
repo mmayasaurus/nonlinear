@@ -2693,25 +2693,25 @@ fn a_busy_writer_leaves_the_list_of_chats_free() {
     let s = Open::with(|given| given.talk_with = Some(fake.clone()));
     let chat = start_one(&s);
     let (hold, held) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel();
     let store = s.store.clone();
     let writer = std::thread::spawn(move || {
         store
             .with_writer(|_| {
                 hold.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(1400));
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
                 Ok(())
             })
             .unwrap()
     });
     held.recv().unwrap();
     let _pending = send_without_waiting(&s, &say(chat, "begin"));
+    // Give the write time to reach the server. The list must return while it still waits.
     std::thread::sleep(Duration::from_millis(100));
-    let start = Instant::now();
     s.asks(&json!({"chats":{"list":{"words":"","limit":0}}}))
         .ok();
-    let took = start.elapsed();
+    release.send(()).unwrap();
     writer.join().unwrap();
-    assert!(took < Duration::from_millis(500), "{took:?}");
 }
 
 #[tokio::test]

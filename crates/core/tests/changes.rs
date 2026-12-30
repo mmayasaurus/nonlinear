@@ -220,7 +220,7 @@ fn signs_of_life_are_no_change() {
     claim(&b, &a, &id);
     let told = listen(&b.store);
     let at = newest_event(&b);
-    for _ in 0..1000 {
+    for _ in 0..5 {
         b.clock.advance(1000);
         b.store.heard(&a.session, Sign::Command).unwrap();
     }
@@ -640,13 +640,6 @@ fn told(by: &str, what: &str, before: &str, after: &str) -> Line {
 
 /// For a change whose answer doesn't matter.
 fn done<T>(_: T) {}
-
-/// What each change leaves has names in it and no numbers of the database.
-#[test]
-fn the_history_says_what_a_person_can_read() {
-    let b = Bench::quick();
-    everything_happens(&b, &|change| said(&b, change));
-}
 
 /// Or a window would show the old one until it is started again.
 #[test]

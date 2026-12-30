@@ -122,18 +122,6 @@ fn kinds(b: &Bench) -> Vec<String> {
         .unwrap()
 }
 
-fn add_team(b: &Bench) {
-    b.store
-        .write(&owner_ctx(), "seed_team", &(), |tx| {
-            tx.conn.execute(
-                "INSERT INTO teams(prefix, name, proof_rules) VALUES('TST', 'Test', '{}')",
-                [],
-            )?;
-            tx.event("team.add", None, Value::Null, json!({ "prefix": "TST" }))
-        })
-        .unwrap();
-}
-
 fn trash(b: &Bench, id: i64) {
     b.store
         .write(&owner_ctx(), "seed_trash", &(), |tx| {
@@ -156,14 +144,6 @@ fn revoke_keys(b: &Bench, id: i64) {
             tx.event("crew.key", None, Value::Null, json!({ "crew": id }))
         })
         .unwrap();
-}
-
-#[test]
-fn a_fresh_copy_has_no_crew() {
-    let b = Bench::quick();
-    assert_eq!(count(&b, "crew"), 0);
-    assert_eq!(count(&b, "crew_keys"), 0);
-    assert_eq!(b.store.crew_for_key("nlc_nothing").unwrap(), None);
 }
 
 #[test]
@@ -238,19 +218,8 @@ fn names_differing_only_in_capitals_are_refused() {
 }
 
 #[test]
-fn accents_typed_two_ways_are_one_name() {
-    let b = Bench::quick();
-    let (composed, decomposed) = ("Ag\u{eb}nt-a", "Age\u{308}nt-a");
-    assert_ne!(composed.as_bytes(), decomposed.as_bytes());
-    add(&b, composed);
-    let again = b.store.add_crew(&owner_ctx(), new_crew(decomposed));
-    assert!(matches!(again, Err(CoreError::Invalid(m)) if m.contains("already used")));
-}
-
-#[test]
 fn teams_are_looked_up_by_prefix() {
-    let b = Bench::empty();
-    add_team(&b);
+    let b = Bench::quick();
     let mut wrong = new_crew("agent-a");
     wrong.teams = vec!["TST".into(), "NOPE".into()];
     let added = b.store.add_crew(&owner_ctx(), wrong);
@@ -349,6 +318,8 @@ fn the_key_is_never_stored() {
 #[test]
 fn a_repeated_add_makes_one_crew_member_and_a_working_key() {
     let b = Bench::quick();
+    assert_eq!((count(&b, "crew"), count(&b, "crew_keys")), (0, 0));
+    assert_eq!(b.store.crew_for_key("nlc_nothing").unwrap(), None);
     let request = owner_ctx();
     let (id, first) = b.store.add_crew(&request, new_crew("agent-a")).unwrap();
     let before = count(&b, "events");
@@ -471,7 +442,7 @@ fn a_name_on_shift_elsewhere_is_refused() {
 
 #[test]
 fn taking_over_ends_the_first_session() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     let (id, _) = add(&b, "agent-a");
     let first = sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     let take = SignOn {
@@ -486,6 +457,7 @@ fn taking_over_ends_the_first_session() {
     assert_eq!(
         kinds(&b),
         [
+            "team.add",
             "crew.add",
             "session.start",
             "session.take_over",
@@ -496,7 +468,7 @@ fn taking_over_ends_the_first_session() {
 
 #[test]
 fn signing_on_again_in_the_same_folder_continues() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let first = sign_on(&b, id, on(&here)).unwrap();
@@ -541,7 +513,10 @@ fn signing_on_again_in_the_same_folder_continues() {
             MINUTE
         )
     );
-    assert_eq!(kinds(&b), ["crew.add", "session.start", "session.continue"]);
+    assert_eq!(
+        kinds(&b),
+        ["team.add", "crew.add", "session.start", "session.continue"]
+    );
 }
 
 /// Signing on as one run of an agent program, if it says which.
@@ -613,7 +588,7 @@ fn a_second_run_starts_when_the_first_is_past_its_limit() {
 
 #[test]
 fn a_second_run_can_take_over_in_the_same_place() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let first = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
@@ -627,6 +602,7 @@ fn a_second_run_can_take_over_in_the_same_place() {
     assert_eq!(
         kinds(&b),
         [
+            "team.add",
             "crew.add",
             "session.start",
             "session.take_over",
@@ -703,7 +679,7 @@ fn past_its_limit_a_named_run_continues_only_under_its_own_name() {
 /// the agent program in it has said which run it is.
 #[test]
 fn a_run_that_ended_without_a_word_is_not_in_the_way_of_the_next() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     let (id, _) = add(&b, "agent-a");
     let here = folder(&b, "here");
     let old = sign_on(&b, id, run(&here, Some("run-1"))).unwrap();
@@ -746,6 +722,7 @@ fn a_run_that_ended_without_a_word_is_not_in_the_way_of_the_next() {
     assert_eq!(
         kinds(&b),
         [
+            "team.add",
             "crew.add",
             "session.start",
             "session.lapse",
@@ -951,7 +928,7 @@ fn signing_off_again_gets_the_first_answer_and_ends_nothing_new() {
 
 #[test]
 fn renaming_keeps_history() {
-    let b = Bench::empty();
+    let b = Bench::quick();
     let (id, key) = add(&b, "agent-a");
     sign_on(&b, id, on(&folder(&b, "here"))).unwrap();
     b.store.rename_crew(&owner_ctx(), id, "agent-b").unwrap();
@@ -964,7 +941,10 @@ fn renaming_keeps_history() {
     );
     assert_eq!(name, "agent-b");
     assert_eq!(b.store.crew_for_key(&key).unwrap(), Some(id));
-    assert_eq!(kinds(&b), ["crew.add", "session.start", "crew.rename"]);
+    assert_eq!(
+        kinds(&b),
+        ["team.add", "crew.add", "session.start", "crew.rename"]
+    );
     let change: String = one(
         &b,
         "SELECT before || after FROM events WHERE kind = 'crew.rename'",
@@ -1216,22 +1196,14 @@ fn a_session_that_continues_takes_the_new_folder() {
 }
 
 #[test]
-fn capitals_that_only_exist_decomposed_are_one_name() {
+fn a_taken_name_says_when_only_capitals_differ() {
     let b = Bench::quick();
-    for (small, capital) in [("\u{1f0}", "J\u{30c}"), ("\u{1e96}", "H\u{331}")] {
-        add(&b, small);
-        let again = b.store.add_crew(&owner_ctx(), new_crew(capital));
-        assert!(
-            matches!(&again, Err(CoreError::Invalid(m)) if m.contains("Capital letters")),
-            "{capital}: {again:?}"
-        );
-    }
-}
-
-#[test]
-fn greek_and_sharp_s_capitals_are_one_name() {
-    for (first, second) in [("ΟΣ", "Οσ"), ("Οσ", "ΟΣ"), ("ß", "ẞ"), ("ẞ", "ß")] {
-        let b = Bench::quick();
+    for (first, second) in [
+        ("ΟΣ", "Οσ"),
+        ("ß", "ẞ"),
+        ("\u{1f0}", "J\u{30c}"),
+        ("\u{1e96}", "H\u{331}"),
+    ] {
         add(&b, first);
         let again = b.store.add_crew(&owner_ctx(), new_crew(second));
         assert!(

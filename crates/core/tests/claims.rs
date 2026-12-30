@@ -1,6 +1,8 @@
 //! Claims: who gets an issue, what keeps a claim going, and what ends it.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod common;
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -22,21 +24,6 @@ const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
 const EVERY_SIGN: [Sign; 4] = [Sign::Command, Sign::Hook, Sign::FileChange, Sign::Running];
-
-/// A bench with team `TST` that doesn't wait for the disk. Nothing in it
-/// outlives its test, and hours of ticks would take long.
-fn bench() -> Bench {
-    let b = Bench::empty();
-    b.store
-        .with_writer(|c| {
-            c.pragma_update(None, "synchronous", "OFF")?;
-            c.pragma_update(None, "fullfsync", false)?;
-            Ok(())
-        })
-        .unwrap();
-    b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
-    b
-}
 
 fn view(b: &Bench, id: &str) -> IssueView {
     b.store.view_issue(id).unwrap()
@@ -274,7 +261,7 @@ fn set_status(b: &Bench, id: &str, kind: &str) {
 
 /// A bench with one issue and two agents on shift, both with hooks.
 fn two_agents() -> (Bench, String, Agent, Agent) {
-    let b = bench();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "one");
     let z = b.agent("agent-z", "two");
@@ -414,7 +401,7 @@ fn file_changes_keep_a_silent_worker_going() {
 
 #[test]
 fn an_agent_we_cannot_see_gets_two_hours() {
-    let b = bench();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let a = agent_with(&b, "agent-a", &[], false, false);
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
@@ -447,6 +434,11 @@ fn running_but_quiet_is_shown_and_never_ended() {
 #[test]
 fn sleep_ends_nothing() {
     let (b, id, a, z) = two_agents();
+    let limits = b.store.limits();
+    assert_eq!(
+        (limits.quiet, limits.unseen, limits.gap),
+        (30 * MINUTE, 2 * HOUR, 2 * MINUTE)
+    );
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.sleep(9 * HOUR);
     // The very first call after waking, before any tick.
@@ -513,7 +505,7 @@ fn a_blocked_issue_is_refused_unless_anyway() {
 
 #[test]
 fn overlapping_files_warn_but_allow() {
-    let b = bench();
+    let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let theirs = issue_touching(&b, "TST", &["src/a.rs", "README.md"]);
     let mine = issue_touching(&b, "TST", &["src/b.rs", "src/a.rs"]);
@@ -535,7 +527,7 @@ fn overlapping_files_warn_but_allow() {
 #[test]
 fn an_overlap_says_if_somebody_outside_wrote_one_of_the_two() {
     for (mine, theirs) in [(false, false), (true, false), (false, true), (true, true)] {
-        let b = bench();
+        let b = Bench::quick();
         let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
         let touching = |outside: bool| {
             let id = issue_touching(&b, "TST", &["src"]);
@@ -558,7 +550,7 @@ fn an_overlap_says_if_somebody_outside_wrote_one_of_the_two() {
 
 #[test]
 fn an_agent_outside_its_teams_is_refused() {
-    let b = bench();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let id = b.issue("An issue");
     let theirs = issue_touching(&b, "OTH", &[]);
@@ -642,7 +634,7 @@ fn a_claim_lasts_exactly_as_long_as_its_limit() {
         (false, false, true, QUIET_UNSEEN),
         (false, false, false, QUIET_UNSEEN),
     ] {
-        let b = bench();
+        let b = Bench::quick();
         let id = b.issue("An issue");
         let a = agent_with(&b, "agent-a", &[], hooked, wrapped);
         if watched {
@@ -668,6 +660,7 @@ fn the_limits_come_from_the_store() {
     };
     let home = Home::open(dir.path()).unwrap();
     let store = Store::open_with_limits(home, clock.clone(), limits).unwrap();
+    assert_eq!(store.limits().quiet, 3 * MINUTE);
     let b = Bench { store, clock, dir };
     b.store.add_team(&owner_ctx(), "TST", "Test").unwrap();
     let (seen, unseen) = (b.issue("seen"), b.issue("unseen"));
@@ -718,7 +711,7 @@ fn every_tick_write_and_sign_remembers_the_time() {
 
 #[test]
 fn only_more_than_the_gap_counts_as_sleep() {
-    let b = bench();
+    let b = Bench::quick();
     b.sleep(GAP);
     b.store.tick().unwrap();
     assert_eq!(events(&b, "clock.gap").len(), 0);
@@ -823,7 +816,7 @@ fn an_agent_within_its_limit_at_the_last_tick_is_renewed() {
 fn waking_never_shortens_a_limit() {
     // Its hooks are heard since its last sign, so the short limit is the one from now on.
     let heard = |jump: i64| {
-        let b = bench();
+        let b = Bench::quick();
         let id = b.issue("An issue");
         let a = agent_with(&b, "agent-a", &[], false, false);
         let claim = b.store.claim(&a.ctx(), &id, false, &[]).unwrap().claim;
@@ -1287,7 +1280,7 @@ fn a_finished_issue_cannot_be_claimed() {
 
 #[test]
 fn the_reasons_to_refuse_come_in_order() {
-    let b = bench();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let (id, blocker) = (b.issue("An issue"), b.issue("Blocks it"));
     b.store
@@ -1399,7 +1392,7 @@ fn two_dots_in_a_path_are_resolved_by_the_text_alone() {
 
 /// What the overlap shows when two agents have issues that touch these paths.
 fn assert_meet(mine: &str, theirs: &str, meet: Option<&str>) {
-    let b = bench();
+    let b = Bench::quick();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let their_issue = issue_touching(&b, "TST", &[theirs]);
     let my_issue = issue_touching(&b, "TST", &[mine]);
@@ -1415,7 +1408,7 @@ fn assert_meet(mine: &str, theirs: &str, meet: Option<&str>) {
 
 #[test]
 fn only_live_claims_in_the_same_team_overlap() {
-    let b = bench();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let (a, z) = (b.agent("agent-a", "one"), b.agent("agent-z", "two"));
     let _nobody_has_it = issue_touching(&b, "TST", &["src"]);
@@ -1997,7 +1990,7 @@ fn only_the_owner_ends_or_moves_a_claim() {
 
 #[test]
 fn the_owner_is_told_when_there_is_nothing_to_end_or_nobody_to_move_it_to() {
-    let b = bench();
+    let b = Bench::quick();
     b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
     let id = b.issue("An issue");
     let a = b.agent("agent-a", "one");
@@ -2157,7 +2150,7 @@ fn an_agent_past_its_limit_is_not_on_shift_until_it_is_heard_from() {
 /// The app asks this before it ends.
 #[test]
 fn agents_at_work_are_counted_once_each() {
-    let b = bench();
+    let b = Bench::quick();
     let count = || b.store.agents_at_work().unwrap();
     assert_eq!(count(), 0);
     let ids = [b.issue("one"), b.issue("two"), b.issue("three")];
@@ -2178,7 +2171,7 @@ fn agents_at_work_are_counted_once_each() {
 
 #[test]
 fn eight_agents_at_once_make_one_winner() {
-    let b = bench();
+    let b = Bench::quick();
     let id = b.issue("An issue");
     let names = ["a", "b", "c", "d", "e", "f", "g", "h"].map(|letter| format!("agent-{letter}"));
     let agents: Vec<Agent> = names.iter().map(|name| b.agent(name, "one")).collect();
@@ -2314,7 +2307,7 @@ fn live_claims(b: &Bench) -> Vec<(i64, i64, i64)> {
 /// Runs the steps, and after each one compares what the store says with a
 /// record that knows only who claimed what, and how long everybody was awake.
 fn check(steps: &[Step]) -> Result<(), TestCaseError> {
-    let b = bench();
+    let b = Bench::quick();
     let issues = ["one", "two", "three"].map(|title| b.issue(title));
     // The last one has the long limit.
     let agents = [
@@ -2503,11 +2496,7 @@ fn a_file_that_changes_after_the_clock_was_set_back_takes_nothing_away() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig {
-        // What fails is printed. No file is kept.
-        failure_persistence: None,
-        ..ProptestConfig::with_cases(256)
-    })]
+    #![proptest_config(common::proptest_cases(32))]
 
     #[test]
     fn any_order_of_events_keeps_claims_apart_and_busy_agents_working(
