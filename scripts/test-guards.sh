@@ -2069,6 +2069,7 @@ leaves_out() {
 leaves_out 'linux rust browser mac app page texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
 leaves_out 'rust browser mac app page texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts
 leaves_out 'browser mac app page texts ' AGENTS.md
+leaves_out 'rust mac app texts ' web/guide/articles/claims.md web/guide/WRITING.md
 leaves_out 'rust mac app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
 leaves_out 'rust mac app ' web/src/parts/markdown.tsx
 leaves_out 'mac app ' web/src/theme/fonts.css
