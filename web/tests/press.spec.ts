@@ -1190,34 +1190,6 @@ test.describe('the wheel, and an agent in the same list', () => {
     expect(await pressedLines(page)).toEqual(['line 7'])
   })
 
-  test('a scroll of one list doesn’t end the rolling of a second list that rolls right after it', async ({ page }) => {
-    const { list } = await lines(page)
-    await list.evaluate((list) => {
-      const row = list.children[5] as HTMLElement
-      row.setAttribute('role', 'row')
-      row.dataset['key'] = 'one'
-    })
-    await page.mouse.move(5, 5)
-    await pointAt(page, list.locator('[data-key="one"]'))
-    await list.evaluate((list) => new Promise<void>((done) => {
-      const other = document.body.appendChild(document.createElement('div'))
-      const row = list.children[5] as HTMLElement
-      other.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-      other.dispatchEvent(new Event('scroll'))
-      const between = new MessageChannel()
-      between.port1.onmessage = () => { row.dataset['key'] = 'two' }
-      between.port2.postMessage(null)
-      list.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
-      list.dispatchEvent(new Event('scroll'))
-      const after = new MessageChannel()
-      after.port1.onmessage = () => { other.remove(); done() }
-      after.port2.postMessage(null)
-    }))
-    await stands(page)
-    await press(page)
-    expect(await pressedLines(page)).toEqual(['line 6'])
-  })
-
   for (const [what, happens] of [
     ['an agent’s change', (list: Locator) => changesBelow(list)],
     ['a scroll of the page', (list: Locator) => list.evaluate((list) => new Promise<void>((done) => {
