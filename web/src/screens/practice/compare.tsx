@@ -22,12 +22,13 @@ interface CompareProps {
   marks: Record<string, Mark>
   mark: (one: Mark) => void
   issue: IssueView | undefined
+  url?: string | null | undefined
   links?: WebLink[] | undefined
   problem?: string | undefined
   off?: string | undefined
 }
 
-export function Compare({ ids, index, go, marks, mark, issue, links = [], problem, off }: CompareProps) {
+export function Compare({ ids, index, go, marks, mark, issue, url, links = [], problem, off }: CompareProps) {
   const id = ids[index] ?? ''
   const one = marks[id] ?? { answer: null, note: '' }
   const right = ids.filter((key) => marks[key]?.answer === 'Right').length
@@ -50,8 +51,11 @@ export function Compare({ ids, index, go, marks, mark, issue, links = [], proble
           {issue ? <Details issue={issue} links={links} /> : !problem && <p role="status">Looking up the issue…</p>}
         </article>
         <section className="practice-stack">
-          <h2>Does it match Linear?</h2>
-          <p>Find this issue in Linear and compare it beside this window.</p>
+          <h2>Does <Words>{id}</Words> match Linear?</h2>
+          {url ? <>
+            <p>Open it in Linear beside this window and compare by eye.</p>
+            <Button href={url} icon="link">Open in Linear</Button>
+          </> : <p>Find this issue in Linear and compare it beside this window.</p>}
           <div className="practice-line">
             {(['Right', 'Wrong'] as const).map((answer) => (
               <Button key={answer} aria-pressed={one.answer === answer} look={one.answer === answer ? 'primary' : 'secondary'}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FromOutside } from '../../icons/marks.tsx'
+import { FromOutside, statusName } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
@@ -12,7 +12,7 @@ import type { StatusKind } from '../../wire/StatusKind.ts'
 import { AsNamed } from '../said/folder-name.tsx'
 import { asOneLine } from '../said/folders.ts'
 import { counted } from '../said/said.ts'
-import { Foot, security, type PracticeProps } from './parts.tsx'
+import { Foot, security, TeamNames, type PracticeProps } from './parts.tsx'
 
 // Keep only a few pickers on the page, even when the workspace has hundreds of people.
 function useMatches<T>(items: T[], label: string, words: (one: T) => string) {
@@ -84,40 +84,45 @@ const meanings = [
   { id: 'needs_check', name: 'Needs a check' },
 ] as const
 
-function Name({ one, all }: { one: PracticeName; all: PracticeName[] }) {
+function Name({ one, detail }: { one: PracticeName; detail?: string | undefined }) {
   return <div>
     <strong><AsNamed>{one.name}</AsNamed></strong> {one.outside && <FromOutside />}
-    {one.team && <p><AsNamed>{one.team}</AsNamed></p>}
-    {all.some((other) => other.name === one.name && other.id !== one.id) && <p><AsNamed>{one.id}</AsNamed></p>}
+    {detail && <p><AsNamed>{detail}</AsNamed></p>}
+    {one.issue_count !== null && <p>{counted(one.issue_count, 'issue')}</p>}
   </div>
 }
 
 export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'crew' | 'send'> & Step & { choose: PracticeChoices }) {
-  const { people, started, groups, suggested } = choose
+  const { people, started, statuses, teams, groups, suggested } = choose
+  const teamKeys = new Map(teams.map((team) => [team.id, team.key]))
+  const teamOf = (one: PracticeName) => one.team ? teamKeys.get(one.team) ?? one.team : undefined
   const [value, set] = useState(suggested)
-  const { search, shown, more } = useMatches(people, 'Find a person', (one) => one.name + ' ' + one.id)
+  const { search, shown, more } = useMatches(people, 'Find a person', (one) => one.name + ' ' + (one.email ?? one.id))
+  const states = useMatches(statuses, 'Find a status', (one) => one.name + ' ' + (teamOf(one) ?? ''))
   const [options, show] = useState(false)
   const missing = started.filter(({ id }) => !Object.hasOwn(value.started, id)).length
   const choices = [
     { id: 'name', name: 'Stay a name only' }, { id: 'me', name: 'You' },
     ...crew.map((name) => ({ id: 'crew-' + name, name })),
   ]
-  const groupChoices = [{ id: '', name: 'No group' }, ...groups.map(({ id, name, team }) => ({
-    id, name: asOneLine(name), note: asOneLine(team ?? id),
+  const groupChoices = [{ id: '', name: 'No group' }, ...groups.map((group) => ({
+    id: group.id, name: asOneLine(group.name), note: asOneLine(teamOf(group) ?? group.id),
   }))]
   return <>
     <h2>Who is who, and what statuses mean</h2>
+    <p><TeamNames teams={teams} /></p>
     <p>Check the suggestions. Everyone else stays a name on what they wrote.</p>
     <section className="practice-list">
       <h3>People · {people.length} found</h3>
       {search}
       {shown.map((one) => {
         const id = one.id
+        const detail = one.email ?? (people.some((other) => other.id !== id && other.name === one.name) ? id : undefined)
         const assigned = Object.hasOwn(value.crew, id) ? value.crew[id] : undefined
         return <div key={id} data-key={id} className="practice-line">
-          <Name one={one} all={people} />
+          <Name one={one} detail={detail} />
           {suggested.me === id && value.me === id && <span>Suggested</span>}
-          <Picker label={'Who is ' + asOneLine(one.name)} choices={choices} none="Stay a name only" caret
+          <Picker label={'Who is ' + asOneLine(one.name + (detail ? ' · ' + detail : ''))} choices={choices} none="Stay a name only" caret
             value={value.me === id ? 'me' : assigned === undefined ? 'name' : 'crew-' + assigned}
             onChange={(to) => {
               const next = Object.fromEntries(Object.entries(value.crew).filter(([person]) => person !== id))
@@ -130,15 +135,23 @@ export function Who({ choose, crew, send, off, pending }: Pick<PracticeProps, 'c
     </section>
     <section className="practice-list">
       <h3>Statuses · {started.length} of Linear’s “Started” kind</h3>
-      {started.map((one) => (
+      {statuses.length > 12 && states.search}
+      {states.shown.filter((one) => one.kind === 'started').map((one) => (
         <div key={one.id} data-key={one.id} className="practice-line">
-          <Name one={one} all={started} />
+          <Name one={one} detail={teamOf(one)} />
           {Object.hasOwn(suggested.started, one.id) && suggested.started[one.id] === value.started[one.id] && <span>Suggested</span>}
           <Picker<StatusKind> label={asOneLine(one.name)} choices={meanings} none="Choose what it means" caret
             value={Object.hasOwn(value.started, one.id) ? value.started[one.id] ?? null : null}
             onChange={(to) => { set({ ...value, started: { ...value.started, [one.id]: to } }) }} />
         </div>
       ))}
+      {states.shown.filter((one) => one.kind !== 'started').map((one) => (
+        <div key={one.id} className="practice-line">
+          <Name one={one} detail={teamOf(one)} />
+          <span><AsNamed>{statusName(one.kind === 'completed' ? 'done' : one.kind === 'unstarted' ? 'todo' : one.kind ?? 'todo')}</AsNamed></span>
+        </div>
+      ))}
+      {statuses.length > 12 && states.more}
     </section>
     {groups.length > 0 && <>
       <Button look="text" aria-expanded={options} onPress={() => { show(!options) }}>More options · Label groups for Type and Area</Button>

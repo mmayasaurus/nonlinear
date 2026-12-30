@@ -6,12 +6,14 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { useBelowToasts } from '../../parts/toast.tsx'
-import type { Choices } from '../../wire/Choices.ts'
+import type { AnswerTo } from '../../store/calls.ts'
 import type { LinearKey } from '../../wire/LinearKey.ts'
 import type { PracticeLook } from '../../wire/PracticeLook.ts'
 import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
 import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
+import type { WindowOp } from '../../wire/WindowOp.ts'
 import { copyLater } from '../copying.ts'
+import { AsNamed } from '../said/folder-name.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
 import './practice.css'
@@ -27,15 +29,16 @@ export interface Snapshot {
 }
 
 export type Action = 'ask_linear_key' | 'forget_linear_key' | 'practice_open' | 'practice_stop'
-  | { practice_start: { teams: string[] } } | { practice_choose: Choices } | { practice_agents: boolean }
-  | { away: boolean }
+  | 'practice_discard'
+  | Extract<WindowOp, { practice_start: unknown } | { practice_choose: unknown } | { practice_agents: unknown } | { practice_save_report: unknown }>
+  | { away: boolean; since: number }
 
 export interface PracticeProps extends Snapshot {
   crew: string[]
   off: string | undefined
   pending: boolean
   error?: { message: string; theirs?: string } | undefined
-  report?: string | undefined
+  report?: AnswerTo<{ window: 'practice_report' }> | undefined
   send: (action: Action, then?: (cancelled: boolean) => void) => void
   teams: (then: (teams: PracticeTeam[]) => void) => void
 }
@@ -62,6 +65,12 @@ export function Foot({ children, note }: { children: ReactNode; note?: ReactNode
   return <footer className="practice-foot" ref={bar}><div role="status">{note}</div>{children}</footer>
 }
 
+export function TeamNames({ teams }: { teams: PracticeTeam[] }) {
+  return <>{teams.map((team, i) => <span key={team.id}>
+    {i > 0 && ' · '}<AsNamed>{team.name}</AsNamed> (<AsNamed>{team.key}</AsNamed>) {team.outside && <FromOutside />} · {counted(team.issue_count, 'issue')}
+  </span>)}</>
+}
+
 export function Loss({ look, again, close, act, off, pending, saved, error }: Pick<PracticeProps, 'off' | 'pending' | 'saved' | 'error'> & {
   look: PracticeLook
   again: boolean
@@ -78,6 +87,7 @@ export function Loss({ look, again, close, act, off, pending, saved, error }: Pi
         </Button>
       </>}>
       <div className="practice-stack">
+        {look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
         <p>Filled <When at={look.since} form="at" />{look.bytes !== null && <> · {sizeInWords(look.bytes)} on this Mac</>}</p>
         <div className="practice-box">
           <strong>What you’ll lose in Practice</strong>

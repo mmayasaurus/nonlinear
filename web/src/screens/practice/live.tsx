@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
@@ -38,7 +39,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   const off = useNotNow()
   const here = useStanding().is === 'here'
   const [view, setView] = useState<Snapshot>()
-  const [report, setReport] = useState<{ since: number; text: string }>()
+  const [report, setReport] = useState<{ since: number; answer: PracticeProps['report'] }>()
   const [problem, setProblem] = useState<PracticeProps['error']>()
   const [error, setError] = useState<PracticeProps['error']>()
   const [pending, setPending] = useState(false)
@@ -69,7 +70,7 @@ function Everyday({ general = false }: { general?: boolean }) {
       setProblem(keyProblem)
       if (!general && look && report?.since !== look.since && (!progress || progress.phase === 'done')) {
         const answer = await store.call({ window: 'practice_report' })
-        if (mine === turn.current && answer) setReport({ since: look.since, text: answer.theirs })
+        if (mine === turn.current) setReport({ since: look.since, answer })
       }
     } catch (why) {
       if (mine === turn.current) throw why
@@ -110,7 +111,7 @@ function Everyday({ general = false }: { general?: boolean }) {
   }
   const props: PracticeProps = {
     ...view, crew: crew.map(({ name }) => name), off, pending, error: error ?? problem,
-    report: report && report.since === view.look?.since ? report.text : undefined,
+    report: report && report.since === view.look?.since ? report.answer : undefined,
     teams: (then) => { run(async () => { then(await store.call({ window: 'practice_teams' })) }) },
     send: (action, then) => {
       run(async () => {
@@ -119,18 +120,21 @@ function Everyday({ general = false }: { general?: boolean }) {
           if (typeof action === 'object' && ('away' in action || 'practice_start' in action)) {
             const now = await store.call({ window: 'practice_look' })
             const was = view.look
-            if (now?.since !== was?.since || now?.issues !== was?.issues || now?.changes !== was?.changes || now?.comments !== was?.comments) {
+            if (now && was && now.since === was.since && (now.issues !== was.issues || now.changes !== was.changes || now.comments !== was.comments)) {
               setError({ message: 'Practice changed. Check the numbers and try again.' })
               return
             }
           }
           if (typeof action === 'object' && 'away' in action) {
-            await store.call({ window: 'practice_throw_away' })
+            await store.call({ window: { practice_throw_away: { since: action.since } } })
             if (action.away) {
               await store.call({ window: 'forget_linear_key' }).catch((why: unknown) => {
                 setError({ message: 'Practice went to the Trash. ' + failure(why).message })
               })
             }
+          } else if (typeof action === 'object' && 'practice_save_report' in action) {
+            cancelled = !await store.call({ window: action })
+            if (!cancelled) toast({ text: 'The report is saved.' })
           } else {
             const answer = await store.call({ window: action })
             cancelled = action === 'ask_linear_key' && answer === null
@@ -142,7 +146,8 @@ function Everyday({ general = false }: { general?: boolean }) {
       })
     },
   }
-  return general ? <PracticeSetting {...props} /> : <Practice {...props} />
+  // A question about the old copy must never turn into consent to replace the new one.
+  return general ? <PracticeSetting key={view.look?.since} {...props} /> : <Practice key={view.look?.since} {...props} />
 }
 
 const isSample = (ids: JsonValue): ids is string[] =>
@@ -171,11 +176,12 @@ function Pick({ keep }: { keep: (ids: string[]) => void }) {
 
 function Marked({ ids, index, id, go }: { ids: string[]; index: number; id: string; go: (to: number) => void }) {
   const { issue, problem, isGone } = useIssue(id)
+  const url = useAnswer({ window: { practice_issue_url: { id } } }, { issues: [id] })
   const links = useAnswer({ links: { id } }, { issues: [id] })
   const [marks, set] = usePref<Record<string, Mark>>('practice.marks', {}, (value): value is Record<string, Mark> =>
     !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((one) =>
       !!one && typeof one === 'object' && 'note' in one && typeof one.note === 'string' && 'answer' in one &&
       (one.answer === 'Right' || one.answer === 'Wrong' || one.answer === null)))
   return <Compare ids={ids} index={index} go={go} marks={marks} mark={(one) => { set({ ...marks, [id]: one }) }}
-    issue={issue} links={links.answer} problem={isGone ? 'This issue is no longer in Practice.' : problem ?? links.problem} off={useNotNow()} />
+    issue={issue} url={url.answer} links={links.answer} problem={isGone ? 'This issue is no longer in Practice.' : problem ?? links.problem ?? url.problem} off={useNotNow()} />
 }

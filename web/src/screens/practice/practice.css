@@ -173,6 +173,12 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
 
+    p {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+
     th,
     td {
       padding: 8px 4px;

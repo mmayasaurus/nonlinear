@@ -2,18 +2,19 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { PracticeProgress } from '../../wire/PracticeProgress.ts'
 import type { PracticeTeam } from '../../wire/PracticeTeam.ts'
-import { copyLater } from '../copying.ts'
 import { Setting } from '../preferences/head.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
 import { sizeInWords } from '../said/said.ts'
 import { Teams, Who } from './choose.tsx'
-import { Foot, general, Loss, practice, Problem, security, type PracticeProps } from './parts.tsx'
+import { Foot, general, Loss, practice, Problem, security, TeamNames, type PracticeProps } from './parts.tsx'
+import { Report } from './report.tsx'
 
 export function PracticeSetting(props: PracticeProps) {
   const { look, progress, pending, off, send } = props
@@ -23,6 +24,7 @@ export function PracticeSetting(props: PracticeProps) {
     <div className="practice-find" data-setting="practice">
       <strong>A window and database of its own</strong>
       <p>A copy from Linear. Nothing touches your real board or Linear.</p>
+      {look && look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
       <div className="practice-line">
         {look && <Open {...props} />}
         <Button href={practice}>{running ? 'See progress' : look ? 'See the report' : 'Fill it from Linear…'}</Button>
@@ -31,12 +33,12 @@ export function PracticeSetting(props: PracticeProps) {
       </div>
       {look && <>
         <Switch label="Agents may work in it, too" isSelected={look.agents} off={off ?? (pending ? 'Wait for the answer.' : undefined)}
-          onChange={(on) => { send({ practice_agents: on }) }} />
+          onChange={(on) => { send({ practice_agents: { since: look.since, on } }) }} />
         <p className="prefs-hint">Off at first. Agents can only look. Their changes are lost when you fill Practice anew.</p>
       </>}
       {!away && <Problem error={props.error} />}
       {away && look && <Loss {...props} look={look} again={false} close={() => { ask(false) }}
-        act={(forget) => { send({ away: forget }, () => { ask(false) }) }} />}
+        act={(forget) => { send({ away: forget, since: look.since }, () => { ask(false) }) }} />}
     </div>
   </Setting>
 }
@@ -54,6 +56,7 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
   const [keyPage, showKey] = useState(false)
   const [question, ask] = useState(props.question)
   const [replacement, replace] = useState<string[]>([])
+  const previousTeams = look?.teams.length ? look.teams.map(({ id }) => id) : progress?.teams ?? []
   const active = progress && progress.phase !== 'done' && progress.phase !== 'stopped'
   const choose = progress?.phase === 'choosing' ? progress.choose : null
   const stopped = progress?.phase === 'stopped'
@@ -84,15 +87,15 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
     if (look) {
       replace(ids)
       ask('again')
-    } else send({ practice_start: { teams: ids } }, started)
+    } else send({ practice_start: { teams: ids, since: null } }, started)
   }
   const resume = () => {
-    if (progress) send({ practice_start: { teams: progress.teams } }, started)
+    if (progress) send({ practice_start: { teams: progress.teams, since: look?.since ?? null } }, started)
   }
   const wrong = !saved && error?.theirs !== undefined
   const key = <>
     <h2 tabIndex={-1}>Connect to Linear, only to read</h2>
-    <p>Make a personal key with Read permission only. Nonlinear only ever reads with it.</p>
+    <p>Make a personal key with Read permission only. Nonlinear only ever reads with it. Nobody checks what else the key may do.</p>
     <section className="practice-box">
       <div className="practice-line">
         <h3>How to make a read-only key</h3>
@@ -154,21 +157,21 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
             {step === 3 && progress && <Running {...props} progress={progress} resume={resume} keyPage={() => { showKey(true) }} />}
             {step === 4 && look && <>
               <h2 tabIndex={-1}>Practice is filled from Linear</h2>
+              {look.teams.length > 0 && <p><TeamNames teams={look.teams} /></p>}
               <div className="practice-line">
                 <Button off={off} onPress={() => {
-                  if (saved && progress?.teams.length) start(progress.teams)
+                  if (saved && previousTeams.length) start(previousTeams)
                   else showKey(true)
                 }}>Run again…</Button>
                 <Button off={off} onPress={() => { ask('away') }}>Throw it away…</Button>
                 <Button look="text" onPress={() => { showKey(true) }}>Linear key</Button>
               </div>
-              <p>Copied <When at={look.since} form="at" />. Agents in Practice can {look.agents ? 'work' : 'only look'}.</p>
-              {report !== undefined && <section className="practice-box">
-                <FromOutside />
-                <Report text={report} />
-              </section>}
-              <Foot note="For Compare 20, open Practice and choose Practice in Preferences, General.">
-                {report && <Button onPress={() => { copyLater('The report', Promise.resolve(report)) }}>Copy the report</Button>}
+              <p>Copied <When at={look.since} form="at" />. Linear and your real board weren’t changed. Agents in Practice can {look.agents ? 'work' : 'only look'}.</p>
+              {report && <Report report={report} />}
+              <Foot note="Open Practice, then choose Compare 20 in Preferences, General.">
+                {report && <Button off={off} isPending={pending} onPress={() => {
+                  send({ practice_save_report: { since: look.since } })
+                }}>Save the report…</Button>}
                 <Open {...props} />
               </Foot>
             </>}
@@ -177,8 +180,8 @@ export function Practice(props: PracticeProps & { firstTeams?: PracticeTeam[]; q
       </div>
       {question && look && <Loss {...props} look={look} again={question === 'again'} close={() => { ask(undefined) }}
         act={(forget) => {
-          if (question === 'away') send({ away: forget }, started)
-          else send({ practice_start: { teams: replacement.length ? replacement : progress?.teams ?? [] } }, started)
+          if (question === 'away') send({ away: forget, since: look.since }, started)
+          else send({ practice_start: { teams: replacement.length ? replacement : previousTeams, since: look.since } }, started)
         }} />}
     </div>
   )
@@ -190,6 +193,7 @@ const stages = ['Teams, projects, labels and people', 'Issues and ties between t
 function Running({ progress: run, saved, pending, off, send, resume, keyPage }: PracticeProps & {
   progress: PracticeProgress; resume: () => void; keyPage: () => void
 }) {
+  const [discard, ask] = useState(false)
   const stopped = run.phase === 'stopped'
   const until = stopped ? null : run.waits_until
   return <>
@@ -219,29 +223,17 @@ function Running({ progress: run, saved, pending, off, send, resume, keyPage }: 
     <Foot note="Each page is saved as it arrives.">
       {stopped ? <>
         <Button onPress={keyPage}>Linear key</Button>
+        <Button off={off} isPending={pending} onPress={() => { ask(true) }}>Throw it away…</Button>
         <Button look="primary" off={off ?? (!saved ? 'Paste a Linear key first.' : undefined)} isPending={pending} onPress={resume}>Go on</Button>
       </> : <Button off={off} isPending={pending} onPress={() => { send('practice_stop') }}>Stop</Button>}
       <Button href={general}>Back to General</Button>
     </Foot>
-  </>
-}
-
-// The server sends one document. Only its fixed count table is a table here.
-// Names in the notes below it stay text, even if they look like links or headings.
-function Report({ text }: { text: string }) {
-  const blocks = text.split('\n\n')
-  const head = '| Records | Linear | Fetched | Here | Kept only |'
-  const table = blocks[2]?.split('\n')
-  if (blocks[0] !== '# Practice copy' || table?.[0] !== head) return <div className="practice-text"><Words>{text}</Words></div>
-  const cells = (row: string) => row.slice(1, -1).split('|').map((cell) => cell.trim())
-  return <>
-    <strong><Words>{blocks[1] ?? ''}</Words></strong>
-    <table className="practice-report">
-      <thead><tr>{cells(head).map((word) => <th scope="col" key={word}>{word}</th>)}</tr></thead>
-      <tbody>{table.slice(2).map((row, i) => (
-        <tr key={i}>{cells(row).map((word, j) => <td key={j}><Words>{word}</Words></td>)}</tr>
-      ))}</tbody>
-    </table>
-    <div className="practice-text"><Words>{blocks.slice(3).join('\n\n')}</Words></div>
+    {stopped && discard && <Dialog isOpen title="Throw the unfinished copy away?" onClose={() => { ask(false) }}
+      actions={<>
+        <Button autoFocus onPress={() => { ask(false) }}>Cancel</Button>
+        <Button look="danger" off={off} onPress={() => { ask(false); send('practice_discard') }}>Throw it away</Button>
+      </>}>
+      <p>The unfinished copy goes to your Mac’s Trash. You’ll need to start it again. Any finished copy stays in place.</p>
+    </Dialog>}
   </>
 }
