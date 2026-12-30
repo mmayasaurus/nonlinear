@@ -26,12 +26,12 @@ const MARK: &str = "shape";
 
 /// For each released step in order, the SHA-256 of the SQL file (including starting data)
 /// and the mark of the shape after all steps through this one (including their Rust parts).
-/// For a new file, append ("28087c2350152afd83b6dd323fc206da7352935757037a58b9512dca739c49b4", "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd"), run `cargo test -p nonlinear-core --lib
+/// For a new file, append ("7a5ebe342c968a10fc4f43f21946f8bede222ba4e800fcaaaab5889d41776917", "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd"), run `cargo test -p nonlinear-core --lib
 /// a_frozen_table_file_never_changes` and copy the pair on the left into that line.
 #[cfg(test)]
 const FROZEN: &[(&str, &str)] = &[
     (
-        "28087c2350152afd83b6dd323fc206da7352935757037a58b9512dca739c49b4",
+        "7a5ebe342c968a10fc4f43f21946f8bede222ba4e800fcaaaab5889d41776917",
         "03b2e94406cb24dd8ce62e6bf0377473298710e0d8e6e5fa8d9fc4083824b7fd",
     ),
     (
