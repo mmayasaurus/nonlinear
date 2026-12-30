@@ -31,6 +31,7 @@ const asInAList: Record<Exclude<SortBy, 'hand' | 'in_status'>, Sort> = {
   title: { by: 'title', isDown: false },
   updated: { by: 'updated', isDown: true },
   created: { by: 'created', isDown: true },
+  oldest: { by: 'created', isDown: false },
 }
 
 /** Which heading says that the rows go by it. */
