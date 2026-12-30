@@ -21,6 +21,8 @@ interface FirstChatProps {
   off?: string | undefined
   /** Where the focus goes if this disappears by itself while it has it. */
   returnTo?: ReturnTo | undefined
+  /** Whether this disappears because of something done here, such as pressing a tab. */
+  isOwn?: (() => boolean) | undefined
 }
 
 /** So many models are offered at once. */
@@ -28,10 +30,11 @@ const FEW = 3
 
 /** Nothing is open yet: one press starts a chat. The model that was used last stands first, and
     then the first one of each company and of this Mac. */
-export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off, returnTo }: FirstChatProps) {
+export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery, isPending = false, off, returnTo, isOwn }: FirstChatProps) {
   const every = useRef<HTMLButtonElement>(null)
   const sent = useSentIt(isPending)
-  const box = useGoesAway<HTMLDivElement>(returnTo, sent.isOwn)
+  const own = () => sent.isOwn() || (isOwn?.() ?? false)
+  const box = useGoesAway<HTMLDivElement>(returnTo, own)
   const { groups } = inPicker(models, accounts, more, '')
   const firsts = groups.flatMap((group) => group.models.slice(0, 1))
   // Nobody can talk with one whose account isn't signed in any more.
@@ -48,7 +51,7 @@ export function FirstChat({ models, accounts, more = {}, last, onStart, onEvery,
             key={model.id}
             {...{ model, accounts, more, off, isPending }}
             returnTo={() => (every.current?.isConnected ? every.current : returnTo?.())}
-            isOwn={sent.isOwn}
+            isOwn={own}
             onPress={() => {
               sent.sent()
               onStart(model, sent.taken)

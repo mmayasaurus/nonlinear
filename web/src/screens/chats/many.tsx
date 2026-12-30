@@ -35,7 +35,7 @@ export interface ManyChatsRef {
   commands: () => CommandGroup | undefined
 }
 
-export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'onNew' | 'tabs' | 'arrange' | 'children'> {
+export interface ManyChatsProps extends Omit<ChatsProps, 'open' | 'onOpen' | 'onNew' | 'tabs' | 'arrange' | 'isOwn' | 'children'> {
   /** How the chats stand: the preference `chats.page`. */
   kept: KeptPage
   /** Begins a chat. `then` with its number, once the server has it and it is in `list`. */
@@ -120,6 +120,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
     after: (chat, by) => viewOf(by(page), known, least, staying(still, [chat])),
   })
   const startCarry = (chat: number, event: { clientX: number; clientY: number; button: number }, by: Parameters<typeof begin>[2]) => {
+    if (event.button !== 0 || !still.page.tabs.includes(chat)) return
     heldName.current = { chat, name: nameOf(chat) }
     begin(chat, event, by)
   }
@@ -141,8 +142,8 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
   const open: ReadonlySet<number> = room ? new Set(view.rects.keys()) : new Set(leaves(still.page.places))
   const { now } = view
   const press = (chat: number) => {
-    act(chat, bringUp(chat, now), now)
     leadTo(chat)
+    act(chat, bringUp(chat, now), now)
   }
   const ownWindow = (chat: number) => {
     onOwnWindow(chat, () => { goesAway(chat, intoWindow(chat), false) })
@@ -256,6 +257,7 @@ export function ManyChats({ kept, onNew, onOwnWindow, opening, asks, children, r
           />
         }
         arrange={now !== null && <Arrange chat={now} around={around} returnTo={newChat} isOwn={isLeading} />}
+        isOwn={isLeading}
         onOpen={({ id }, isTab) => {
           if (isTab) onlyTab(id)
           else press(id)

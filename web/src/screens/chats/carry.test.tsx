@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PAUSE } from '../../parts/hanging.ts'
 import { placeAt, useCarry, type Carried, type Lands } from './carry.ts'
-import { asTab, beside, bringUp, empty, floatAt, putAt, staying, viewOf, type Change, type Page, type Room, type View } from './layout.ts'
+import { asTab, beside, bringUp, closeTab, dockAgain, empty, fillPage, floatAt, intoWindow, putAt, putAway, staying, viewOf, type Change, type Page, type Room, type View } from './layout.ts'
 import placesCss from './places.css?raw'
 import tabsCss from './tabs.css?raw'
 
@@ -162,7 +162,13 @@ function mountCarry(initial: Page) {
     }
   }
   let renderCount = 0
+  let hold = false
+  let pendingRender = false
   const render = () => {
+    if (hold) {
+      pendingRender = true
+      return
+    }
     renderCount += 1
     if (renderCount > 1) return
     while (renderCount > 0) {
@@ -192,6 +198,13 @@ function mountCarry(initial: Page) {
     setPage: (next: Page) => {
       page = next
       view = viewOf(page, known, ROOM, [])
+      render()
+    },
+    holdUpdates: () => { hold = true },
+    flushUpdates: () => {
+      hold = false
+      if (!pendingRender) return
+      pendingRender = false
       render()
     },
     dispatch: win.dispatch,
@@ -369,17 +382,124 @@ test('a chat trashed before the pointer moves far enough cancels quietly, and tr
 
 test('a floating chat resized by its corner or a tab dragged ends at once if that chat disappears', async () => {
   vi.useFakeTimers()
-  const { begin, carried, dispatch, dropped, gone, setKnown, unmount } = mountCarry(withFloat)
-  begin(2, { clientX: 600, clientY: 500, button: 0 }, 'corner')
-  dispatch('pointermove', { clientX: 650, clientY: 540, shiftKey: false })
-  expect(carried()?.chat).toBe(2)
-  setKnown(new Set([1, 3]))
+  const corner = mountCarry(withFloat)
+  corner.begin(2, { clientX: 600, clientY: 500, button: 0 }, 'corner')
+  corner.dispatch('pointermove', { clientX: 650, clientY: 540, shiftKey: false })
+  expect(corner.carried()?.chat).toBe(2)
+  corner.setKnown(new Set([1, 3]))
   await settled()
-  expect(carried()).toBeNull()
-  expect(gone).toEqual([2])
-  dispatch('pointerup', { clientX: 650, clientY: 540, shiftKey: false })
-  expect(dropped).toEqual([])
-  unmount()
+  expect(corner.carried()).toBeNull()
+  expect(corner.gone).toEqual([2])
+  corner.dispatch('pointerup', { clientX: 650, clientY: 540, shiftKey: false })
+  expect(corner.dropped).toEqual([])
+  corner.unmount()
+
+  vi.advanceTimersByTime(PAUSE)
+  const tab = mountCarry(docked)
+  tab.begin(3, { clientX: 100, clientY: 16, button: 0 }, 'tab')
+  tab.dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  expect(tab.carried()?.chat).toBe(3)
+  tab.setPage(closeTab(3)(docked))
+  await settled()
+  expect(tab.carried()).toBeNull()
+  expect(tab.gone).toEqual([3])
+  const key = () => tab.dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
+  expect(key().defaultPrevented).toBe(true)
+  vi.advanceTimersByTime(PAUSE)
+  expect(key().defaultPrevented).toBe(false)
+  tab.dispatch('pointerup', { clientX: 500, clientY: 440, shiftKey: false })
+  expect(tab.dropped).toEqual([])
+  let clicks = 0
+  expect(tab.dispatch('click', {}, () => { clicks += 1 }).defaultPrevented).toBe(true)
+  expect(clicks).toBe(0)
+  tab.unmount()
+})
+
+test('when a dragged chat disappears and the drag ends in the same moment, only the first of end and lost counts in either order', async () => {
+  vi.useFakeTimers()
+  const three = [bringUp(1, null), beside(2, { side: 'right', of: [1] }), beside(3, { side: 'right', of: [2] })].reduce((p, fn) => fn(p), empty)
+
+  // Order 1: pointerup (`end`) runs before the `lost()` microtask flushes.
+  const upFirst = mountCarry(three)
+  upFirst.begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  upFirst.dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  upFirst.setKnown(new Set([2, 3]))
+  upFirst.holdUpdates()
+  upFirst.dispatch('pointerup', { clientX: 500, clientY: 440, shiftKey: false })
+  await settled()
+  upFirst.flushUpdates()
+  expect(upFirst.dropped).toEqual([])
+  expect(upFirst.gone).toEqual([1])
+  // `stopClick(false)` clears on its timer and must not have been overwritten by `stopClick(true)`.
+  vi.advanceTimersByTime(10)
+  let upClicks = 0
+  expect(upFirst.dispatch('click', {}, () => { upClicks += 1 }).defaultPrevented).toBe(false)
+  expect(upClicks).toBe(1)
+  upFirst.unmount()
+
+  // Order 1b: Escape cancels before the `lost()` microtask flushes (no toast, no rested keys).
+  vi.advanceTimersByTime(PAUSE)
+  const escFirst = mountCarry(three)
+  escFirst.begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  escFirst.dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  escFirst.setKnown(new Set([2, 3]))
+  escFirst.holdUpdates()
+  escFirst.dispatch('keydown', { key: 'Escape' })
+  await settled()
+  escFirst.flushUpdates()
+  expect(escFirst.gone).toEqual([])
+  const escKey = escFirst.dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
+  expect(escKey.defaultPrevented).toBe(false)
+  escFirst.unmount()
+
+  // Order 2: `lost()` microtask runs first, then pointerup arrives before the drag listeners clean up.
+  vi.advanceTimersByTime(PAUSE)
+  const lostFirst = mountCarry(three)
+  lostFirst.begin(1, { clientX: 100, clientY: 60, button: 0 }, 'head')
+  lostFirst.dispatch('pointermove', { clientX: 500, clientY: 440, shiftKey: false })
+  lostFirst.setKnown(new Set([2, 3]))
+  lostFirst.holdUpdates()
+  await settled()
+  lostFirst.dispatch('pointerup', { clientX: 500, clientY: 440, shiftKey: false })
+  lostFirst.flushUpdates()
+  expect(lostFirst.dropped).toEqual([])
+  expect(lostFirst.gone).toEqual([1])
+  let lostClicks = 0
+  expect(lostFirst.dispatch('click', {}, () => { lostClicks += 1 }).defaultPrevented).toBe(true)
+  expect(lostClicks).toBe(0)
+  vi.advanceTimersByTime(10)
+  expect(lostFirst.dispatch('click', {}, () => { lostClicks += 1 }).defaultPrevented).toBe(false)
+  expect(lostClicks).toBe(1)
+  lostFirst.unmount()
+})
+
+test('a corner resize ends without dropping or toasting if another window stops the chat from floating', async () => {
+  vi.useFakeTimers()
+  for (const by of [dockAgain(2), putAway(2), intoWindow(2), fillPage(1)] as const) {
+    const ui = mountCarry(withFloat)
+    ui.begin(2, { clientX: 600, clientY: 500, button: 0 }, 'corner')
+    ui.dispatch('pointermove', { clientX: 650, clientY: 540, shiftKey: false })
+    expect(ui.carried()?.isFloat).toBe(true)
+
+    ui.setPage(by(withFloat))
+    await settled()
+    expect(ui.carried()).toBeNull()
+    expect(ui.gone).toEqual([])
+
+    const key = () => ui.dispatch('keydown', { key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
+    expect(key().defaultPrevented).toBe(true)
+    vi.advanceTimersByTime(PAUSE)
+    expect(key().defaultPrevented).toBe(false)
+
+    ui.dispatch('pointermove', { clientX: 680, clientY: 560, shiftKey: false })
+    expect(ui.carried()).toBeNull()
+    ui.dispatch('pointerup', { clientX: 680, clientY: 560, shiftKey: false })
+    expect(ui.dropped).toEqual([])
+    let clicks = 0
+    expect(ui.dispatch('click', {}, () => { clicks += 1 }).defaultPrevented).toBe(true)
+    expect(clicks).toBe(0)
+    ui.unmount()
+  }
 })
 
 test('a tab drag cancelled with Esc suppresses the click when the button is let go later', () => {

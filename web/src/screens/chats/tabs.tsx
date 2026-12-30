@@ -48,7 +48,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   /** The tab that the person just asked to close here. */
   const closing = useRef<number | null>(null)
   /** The focused tab (or overflow button, with `chat: null`) that just left the row. */
-  const lost = useRef<{ chat: number | null; el: HTMLElement; isOwn: boolean } | null>(null)
+  const lost = useRef<{ chat: number | null; el: HTMLElement } | null>(null)
   /** What stood in the row at the previous draw, so a gone tab knows its neighbor. */
   const prev = useRef<{ tabs: readonly TabHere[]; here: readonly TabHere[] }>({ tabs: [], here: [] })
   const fallback = () =>
@@ -71,13 +71,14 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   useLayoutEffect(() => {
     const was = prev.current
     prev.current = { tabs, here }
-    if (closing.current !== null && !here.some(({ chat }) => chat.id === closing.current)) closing.current = null
+    const closedHere = closing.current !== null && !tabs.some(({ chat }) => chat.id === closing.current)
+    if (closedHere) closing.current = null
     const gone = lost.current
     lost.current = null
     if (!gone || gone.el.isConnected) return
     const has = document.activeElement
     if (has && has !== document.body) return
-    if (!gone.isOwn) restKeys()
+    if (!(gone.chat === null && closedHere)) restKeys()
     const wasAt = gone.chat === null ? -1 : was.here.findIndex(({ chat }) => chat.id === gone.chat)
     const next = gone.chat === null ? here.at(-1)?.chat.id : nextTab(was.tabs, gone.chat, here, wasAt < 0 ? 0 : wasAt)
     const to = next !== undefined
@@ -99,6 +100,9 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
   const close = (chat: number) => {
     closing.current = chat
     onClose(chat)
+    setTimeout(() => {
+      if (closing.current === chat) closing.current = null
+    }, 0)
   }
   const onKeyDown = (event: KeyboardEvent, chat: number) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -135,7 +139,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
                 onPress={() => { onPress(one.chat.id) }}
                 onClose={() => { close(one.chat.id) }}
                 onGone={(el) => {
-                  if (closing.current !== one.chat.id) lost.current = { chat: one.chat.id, el, isOwn: false }
+                  if (closing.current !== one.chat.id) lost.current = { chat: one.chat.id, el }
                 }}
               />
             ))}
@@ -150,7 +154,7 @@ export function Tabs({ tabs, now, carried, onPress, onClose, onHold, ref }: Tabs
               return (last !== undefined ? row.current?.querySelector<HTMLElement>(`[data-tab="${String(last)}"]`) : null) ?? fallback()
             }}
             onGone={(el) => {
-              lost.current = { chat: null, el, isOwn: closing.current !== null }
+              lost.current = { chat: null, el }
             }}
           />
         )}

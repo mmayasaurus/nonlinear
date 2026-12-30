@@ -461,6 +461,7 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
 
   let tabs = [...initial]
   let now: number | null = initialNow
+  let refuseClose = false
   const pressed: number[] = []
   const closed: number[] = []
   let rootFiber: Fiber | undefined
@@ -481,6 +482,7 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
           onPress={(id) => { pressed.push(id) }}
           onClose={(id) => {
             closed.push(id)
+            if (refuseClose) return
             tabs = tabs.filter(({ chat }) => chat.id !== id)
             if (now === id) now = tabs[0]?.chat.id ?? null
             render()
@@ -529,6 +531,7 @@ function mountTabs(initial: readonly TabHere[], { width = 900, now: initialNow =
       now = nextNow
       render()
     },
+    setRefuseClose: (next: boolean) => { refuseClose = next },
     /** Simulates losing OS window focus: blur fires on the tab, yet activeElement stays on it. */
     blurWindow: () => {
       fireFocusEvents = false
@@ -862,4 +865,37 @@ test('unmounting Tabs while +N has focus (navigating away) does not rest keys', 
   await flushMicrotasks()
 
   expect(ui.pressKey('Enter', ui.outside).defaultPrevented).toBe(false)
+})
+
+test('when a local tab close is refused, widening away +N or later external removal still recovers focus and rests keys', async () => {
+  vi.useFakeTimers()
+  const ui = mountTabs([tab(1, { isShown: true }), tab(2), tab(3)], { width: 340, now: 1 })
+  ui.setRefuseClose(true)
+
+  // Clicking × on tab 1 is refused (tab 1 stays in the row), then widening removes focused +1 in the same turn.
+  ui.moreButton()?.focus()
+  expect(ui.active()).toBe(ui.moreButton())
+  ui.clickClose(1)
+  ui.setWidth(500)
+  await flushMicrotasks()
+
+  expect(ui.moreButton()).toBeNull()
+  expect(ui.active()).toBe(ui.tabOf(3))
+  expect(ui.pressKey('Enter').defaultPrevented).toBe(true)
+  expect(ui.pressed).toEqual([])
+  vi.advanceTimersByTime(PAUSE)
+
+  // Clicking × on focused tab 1 is refused; after this turn, another window closing tab 1 still recovers focus and rests keys.
+  ui.tabOf(1)?.focus()
+  expect(ui.active()).toBe(ui.tabOf(1))
+  ui.clickClose(1)
+  vi.advanceTimersByTime(10)
+  ui.setTabs([tab(2), tab(3)], 2)
+  await flushMicrotasks()
+
+  expect(ui.active()).toBe(ui.tabOf(2))
+  expect(ui.tabOf(2)?.tabIndex).toBe(0)
+  expect(ui.pressKey('Delete').defaultPrevented).toBe(true)
+  expect(ui.closed).toEqual([1, 1])
+  ui.unmount()
 })

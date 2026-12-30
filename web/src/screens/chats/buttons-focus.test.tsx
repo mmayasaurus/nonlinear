@@ -22,6 +22,7 @@ class FakeNode {
   children: FakeNode[] = []
   isConnected = false
   onPress: (() => void) | undefined
+  onPointerDown: ((event: Record<string, unknown>) => void) | undefined
 
   constructor(tag: string) {
     this.tag = tag
@@ -83,6 +84,11 @@ class FakeNode {
 
   getClientRects() {
     return this.isConnected ? [{ width: 28, height: 28 }] : []
+  }
+
+  getBoundingClientRect() {
+    if (this.matches('.chat-tabs')) return { left: 0, top: 0, width: currentRoom.width, height: 40, right: currentRoom.width, bottom: 40, x: 0, y: 0, toJSON: () => ({}) }
+    return { left: 0, top: 40, width: currentRoom.width, height: currentRoom.height, right: currentRoom.width, bottom: 40 + currentRoom.height, x: 0, y: 40, toJSON: () => ({}) }
   }
 
   focus() {
@@ -206,6 +212,14 @@ vi.mock('react', async (original) => ({
 let currentRoom: Room = { width: 1_200, height: 800 }
 let roomBox: HTMLElement | null = null
 const menuReturnTos = new Map<string, (() => HTMLElement | null | undefined) | undefined>()
+const toasts: { text: string; wrong?: boolean | undefined }[] = []
+
+vi.mock('../../parts/toast.tsx', () => ({
+  toast: (words: { text: string; wrong?: boolean | undefined }) => {
+    toasts.push(words)
+    return () => undefined
+  },
+}))
 
 vi.mock('./places.tsx', () => ({
   useRoom: () => [(box: HTMLElement | null) => { roomBox = box }, { box: roomBox, room: currentRoom }] as const,
@@ -337,6 +351,7 @@ function mountOrUpdate(el: ReactElement, prev: Fiber | undefined, parentDom: Fak
     if (name.startsWith('data-') && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) dom.attrs[name] = String(value)
   }
   dom.onPress = typeof props['onClick'] === 'function' ? (props['onClick'] as () => void) : undefined
+  dom.onPointerDown = typeof props['onPointerDown'] === 'function' ? (props['onPointerDown'] as (event: Record<string, unknown>) => void) : undefined
   if (dom.parent !== parentDom) parentDom.append(dom)
   fiber.ref = props['ref'] as Ref<unknown> | undefined
   if (fiber.ref) assignRef(fiber.ref, dom)
@@ -404,16 +419,37 @@ function reconcileChildren(children: ReactNode, prev: Fiber[], parentDom: FakeNo
 }
 
 function fakeWindow() {
-  let listeners: { type: string; fn: EventListener; capture: boolean }[] = []
+  let listeners: { type: string; fn: EventListener; capture: boolean; once: boolean }[] = []
   const isCapture = (opt?: boolean | AddEventListenerOptions) => (typeof opt === 'boolean' ? opt : Boolean(opt?.capture))
+  const remove = (type: string, fn: EventListener, capture: boolean) => {
+    listeners = listeners.filter((one) => !(one.type === type && one.fn === fn && one.capture === capture))
+  }
+  const dispatch = (type: string, props: Record<string, unknown> = {}) => {
+    const event = new Event(type, { cancelable: true })
+    Object.assign(event, props)
+    for (const phase of [true, false]) {
+      for (const entry of [...listeners]) {
+        if (entry.type === type && entry.capture === phase) {
+          if (entry.once) remove(entry.type, entry.fn, entry.capture)
+          entry.fn(event)
+        }
+      }
+    }
+    return event
+  }
   return {
     addEventListener(type: string, fn: EventListener, opt?: boolean | AddEventListenerOptions) {
-      listeners.push({ type, fn, capture: isCapture(opt) })
+      const capture = isCapture(opt)
+      const once = typeof opt === 'object' && Boolean(opt.once)
+      const signal = typeof opt === 'object' ? opt.signal : undefined
+      if (signal?.aborted) return
+      listeners.push({ type, fn, capture, once })
+      signal?.addEventListener('abort', () => { remove(type, fn, capture) }, { once: true })
     },
     removeEventListener(type: string, fn: EventListener, opt?: boolean | AddEventListenerOptions) {
-      const capture = isCapture(opt)
-      listeners = listeners.filter((one) => !(one.type === type && one.fn === fn && one.capture === capture))
+      remove(type, fn, isCapture(opt))
     },
+    dispatch,
     pressKey(key: string, target: FakeNode) {
       const event = new Event('keydown', { cancelable: true })
       Object.assign(event, { key, metaKey: false, ctrlKey: false, altKey: false, isComposing: false, keyCode: 0 })
@@ -425,6 +461,8 @@ function fakeWindow() {
       }
       return event
     },
+    setTimeout: (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms),
+    clearTimeout: (id?: number) => { globalThis.clearTimeout(id) },
   }
 }
 
@@ -446,6 +484,7 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
   currentRoom = room
   roomBox = null
   menuReturnTos.clear()
+  toasts.length = 0
   bodyNode = new FakeNode('body')
   bodyNode.isConnected = true
 
@@ -526,6 +565,7 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
               const id = 99
               chats = [...chats, row(id)]
               isSavingNew = false
+              render()
               then(id)
               render()
             }
@@ -570,10 +610,13 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
   return {
     main,
     otherNewChat,
+    toasts,
     findButton,
     chatNode: (id: number) => main.querySelector(`[data-stand="${String(id)}"]`),
+    tabNode: (id: number) => main.querySelector(`[data-tab="${String(id)}"]`),
     menuReturnTo: (label: string) => menuReturnTos.get(label),
     active: () => activeNode,
+    dispatch: win.dispatch,
     pressKey: (key: string, target: FakeNode = activeNode ?? bodyNode) => win.pressKey(key, target),
     remoteChange: (by: Change) => {
       const next = by(readPage(page).page)
@@ -582,6 +625,10 @@ function mountMany(initialPage: JsonValue, { room = { width: 1_200, height: 800 
     },
     setRoom: (next: Room) => {
       currentRoom = next
+      render()
+    },
+    setChats: (next: ChatRow[]) => {
+      chats = next
       render()
     },
     setModels: (next: ModelView[]) => {
@@ -720,5 +767,55 @@ test('when FirstChat or one of its model buttons disappears externally, focus re
   ui.finishNew()
   await flushMicrotasks()
   expect(ui.pressKey('Enter', ui.findButton('New chat')).defaultPrevented).toBe(false)
+  ui.unmount()
+})
+
+test('clicking a tab while FirstChat has focus does not rest keys when FirstChat unmounts', async () => {
+  vi.useFakeTimers()
+  const ui = mountMany(saves(putAway(1)(bringUp(1, null)(empty))))
+
+  // Focus on “Every model…”, then click tab 1 (Tab’s mousedown prevents default so focus stays inside FirstChat).
+  const every = ui.findButton('Every model…')
+  expect(every).toBeDefined()
+  every?.focus()
+  ui.tabNode(1)?.onPress?.()
+  await flushMicrotasks()
+  expect(ui.findButton('Every model…')).toBeUndefined()
+  expect(ui.pressKey('Enter', ui.findButton('New chat')).defaultPrevented).toBe(false)
+
+  // Same when focus is on a model Offer button inside FirstChat.
+  ui.remoteChange(putAway(1))
+  await flushMicrotasks()
+  vi.advanceTimersByTime(PAUSE)
+  const modelA = ui.findButton('Model A')
+  expect(modelA).toBeDefined()
+  modelA?.focus()
+  ui.tabNode(1)?.onPress?.()
+  await flushMicrotasks()
+  expect(ui.findButton('Model A')).toBeUndefined()
+  expect(ui.pressKey('Enter', ui.findButton('New chat')).defaultPrevented).toBe(false)
+  ui.unmount()
+})
+
+test('a secondary pointerdown on another chat while dragging keeps the carried chat’s name if it goes to the trash', async () => {
+  vi.useFakeTimers()
+  const two = saves(beside(2, { side: 'right', of: [1] })(bringUp(1, null)(empty)))
+  const ui = mountMany(two)
+
+  const tab1 = ui.tabNode(1)
+  const tab2 = ui.tabNode(2)
+  expect(tab1).not.toBeNull()
+  expect(tab2).not.toBeNull()
+  tab1?.onPointerDown?.({ clientX: 50, clientY: 20, button: 0 })
+  ui.dispatch('pointermove', { clientX: 400, clientY: 300, shiftKey: false })
+
+  // A secondary button press on chat 2’s tab while dragging chat 1 must not overwrite `heldName`.
+  tab2?.onPointerDown?.({ clientX: 200, clientY: 20, button: 2 })
+
+  // Chat 1 goes to the trash before any further pointermove.
+  ui.setChats([row(2), row(3)])
+  await flushMicrotasks()
+
+  expect(ui.toasts).toEqual([{ text: '“Chat 1” isn’t here any more, so nothing was moved.', wrong: true }])
   ui.unmount()
 })

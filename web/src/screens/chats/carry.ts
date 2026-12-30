@@ -60,8 +60,13 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
   const [begun, setBegun] = useState<Begun | null>(null)
   const [carried, setCarried] = useState<Carried | null>(null)
   const stops = useRef<(() => void) | undefined>(undefined)
+  /** The drag that is still going, set and cleared at once so only the first of `end` and `lost` runs. */
+  const active = useRef<Begun | null>(null)
 
   useEffect(() => () => { stops.current?.() }, [])
+
+  const isHeld = (one: Begun) =>
+    view.page.tabs.includes(one.chat) && (one.by !== 'corner' || view.page.floats.some((float) => float.chat === one.chat))
 
   const landsAt = (one: Begun, x: number, y: number, isShift: boolean): Lands | undefined => {
     const { from } = one
@@ -91,18 +96,20 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     }
   }
   const go = useEffectEvent((event: PointerEvent) => {
-    if (!begun || !view.page.tabs.includes(begun.chat)) return
+    if (!begun || active.current !== begun || !isHeld(begun)) return
     const { clientX: x, clientY: y } = event
     if (!carried && Math.hypot(x - begun.x, y - begun.y) < FAR) return
     setCarried(carryAt(begun, x, y, event.shiftKey))
   })
   const shift = useEffectEvent((isShift: boolean) => {
-    if (!begun || !carried || !view.page.tabs.includes(begun.chat)) return
+    if (!begun || !carried || active.current !== begun || !isHeld(begun)) return
     setCarried(carryAt(begun, carried.x, carried.y, isShift))
   })
   const end = useEffectEvent((isDone: boolean, up?: PointerEvent, waitsForUp = false) => {
-    const missing = isDone && begun !== null && carried !== null && !view.page.tabs.includes(begun.chat)
-    if (isDone && begun && carried && !missing) {
+    if (!begun || active.current !== begun) return
+    active.current = null
+    const cannotDrop = isDone && carried !== null && !isHeld(begun)
+    if (isDone && carried && !cannotDrop) {
       const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : carried.lands
       if (lands) onDrop(carried.chat, lands)
     }
@@ -112,24 +119,26 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
       stops.current?.()
       stops.current = stopClick(waitsForUp, () => { stops.current = undefined })
     }
-    const goneChat = missing ? begun.chat : undefined
+    const { chat } = begun
+    const isMissing = cannotDrop && !view.page.tabs.includes(chat)
     setBegun(null)
     setCarried(null)
-    if (goneChat !== undefined) {
+    if (cannotDrop) {
       restKeys()
-      onGone?.(goneChat)
+      if (isMissing) onGone?.(chat)
     }
   })
-  // The chat that is held went away: to the trash, or another window closed its tab.
-  const isGone = begun !== null && !view.page.tabs.includes(begun.chat)
+  // The chat that is held went away, or one resized by its corner stopped floating.
+  const isGone = begun !== null && !isHeld(begun)
   const lost = useEffectEvent(() => {
-    if (!begun || view.page.tabs.includes(begun.chat)) return
+    if (!begun || active.current !== begun || isHeld(begun)) return
     const { chat } = begun
     const wasCarried = carried !== null
+    const isMissing = !view.page.tabs.includes(chat)
     end(false, undefined, wasCarried)
     if (!wasCarried) return
     restKeys()
-    onGone?.(chat)
+    if (isMissing) onGone?.(chat)
   })
   useEffect(() => {
     if (!isGone) return
@@ -144,7 +153,7 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
   }, [isGone])
   // The window gets smaller, or another one changes the page, while the pointer stands still.
   const again = useEffectEvent(() => {
-    if (begun && carried && view.page.tabs.includes(begun.chat)) setCarried(carryAt(begun, carried.x, carried.y, carried.isShift))
+    if (begun && carried && active.current === begun && isHeld(begun)) setCarried(carryAt(begun, carried.x, carried.y, carried.isShift))
   })
   const isCarried = carried !== null
   useEffect(() => {
@@ -162,6 +171,7 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     window.addEventListener('pointercancel', () => { end(false) }, { signal })
     window.addEventListener('blur', () => { end(false) }, { signal })
     window.addEventListener('keydown', (event) => {
+      if (!active.current) return
       if (event.key === 'Shift') {
         if (!event.repeat) shift(true)
         return
@@ -182,7 +192,10 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
     begin: (chat: number, event: { clientX: number; clientY: number; button: number }, by: Grip) => {
       if (event.button !== 0 || !view.page.tabs.includes(chat)) return
       const isFloat = view.page.floats.some((one) => one.chat === chat)
-      setBegun({ chat, x: event.clientX, y: event.clientY, from: isFloat && by !== 'tab' ? view.rects.get(chat) : undefined, by })
+      if (by === 'corner' && !isFloat) return
+      const next: Begun = { chat, x: event.clientX, y: event.clientY, from: isFloat && by !== 'tab' ? view.rects.get(chat) : undefined, by }
+      active.current = next
+      setBegun(next)
     },
   }
 }
