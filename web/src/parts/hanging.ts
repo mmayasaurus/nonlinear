@@ -87,7 +87,7 @@ export const MOVES = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home',
 function isMove({ key, altKey, target }: KeyboardEvent): boolean {
   if (altKey || !(target instanceof Element)) return false
   // A link can leave with its sheet while the reader is still scrolling.
-  if (target.matches('.pdf-pages')) return MOVES.includes(key) || key === ' '
+  if (target.closest('.pdf-pages')) return MOVES.includes(key) || (key === ' ' && target.matches('.pdf-pages'))
   return MOVES.includes(key) && target.closest('[role=grid], [role=treegrid], a[data-agent-id], a[data-setting-nav], button[data-more], .map-box, .map-box-lines, .map-more, .map-onward') !== null
 }
 

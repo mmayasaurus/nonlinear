@@ -8,6 +8,7 @@ import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Leads, webAddress } from '../../parts/link.tsx'
+import { Words } from '../../parts/long-words.tsx'
 import { MOST } from './kinds.ts'
 import { CANVAS_AREA, CANVAS_SIDE, GAP, pagePlaces, pageRatio, pagesNear } from './pdf-pages.ts'
 import './pdf.css'
@@ -241,7 +242,7 @@ function Sheet({ pdf, number, top, height, box, width, measured, onFailure }: Sh
         <div className="pdf-link" key={i} style={style}>
           <TooltipTrigger delay={250} closeDelay={0}>
             <Leads href={href} label={href} className="pdf-target">{null}</Leads>
-            <Tooltip className="off-why pdf-address" placement="top" offset={7}>{href}</Tooltip>
+            <Tooltip className="off-why pdf-address" placement="top" offset={7}><Words>{href}</Words></Tooltip>
           </TooltipTrigger>
         </div>
       ))}
