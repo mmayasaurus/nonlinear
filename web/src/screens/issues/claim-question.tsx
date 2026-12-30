@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Ago, Lasting } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { restKeys, type ReturnTo } from '../../parts/hanging.ts'
@@ -14,9 +14,11 @@ import { Face, statusOf, whoName } from './words.tsx'
 
 export { few }
 
-/** Changes issues, and asks before that ends somebody's claim. The question hangs on `on`. `then`
-    comes once it is over, whatever the answer was: the table keeps the row in place until then. */
-export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>, then?: () => void) => void
+/** Changes issues, and asks before that ends somebody's claim. The question hangs on `on`.
+    `send`: what is done with them after the yes, if that isn't an edit, such as a card that was
+    dragged. It gets them with whom the question named. `then` comes once the question is over,
+    whatever the answer was: the table keeps the row in place until then. */
+export type ChangeAsked = (edits: Edit[], on: RefObject<Element | null>, also?: { send?: (edits: Edit[]) => void; then?: () => void }) => void
 
 const Asked = createContext<ChangeAsked | null>(null)
 
@@ -47,7 +49,7 @@ interface QuestionProps {
     them by now, or one of them can't be seen any more, it asks anew about what is left. If
     nobody has any of those, it goes and says so. */
 export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, children }: QuestionProps & { children: ReactNode }) {
-  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; who: string; then: (() => void) | undefined } | null>(null)
+  const [asked, setAsked] = useState<{ edits: Edit[]; on: RefObject<Element | null>; send: ((edits: Edit[]) => void) | undefined; who: string; then: (() => void) | undefined } | null>(null)
   const seen = useMemo(() => new Set(shown.map(({ id }) => id)), [shown])
   const edits = asked ? asked.edits.filter(({ what }) => !('issue' in what) || seen.has(what.issue)) : []
   const ends = asked ? endings(rows, edits, known) : []
@@ -65,13 +67,17 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
     if (news.says !== null) toast({ text: news.says })
   }, [news])
 
+  const latest = useRef(asked)
+  useLayoutEffect(() => {
+    latest.current = asked
+  }, [asked])
   const then = asked?.then
   useEffect(() => then, [then])
 
-  const change: ChangeAsked = (edits, on, then) => {
+  const change: ChangeAsked = (edits, on, { send, then } = {}) => {
     const now = endings(rows, edits, known)
-    if (now.length > 0) setAsked({ edits, on, who: whoHas(now, edits), then })
-    else if (edits.length > 0) onEdit(edits)
+    if (now.length > 0) setAsked({ edits, on, send, who: whoHas(now, edits), then })
+    else if (edits.length > 0) (send ?? onEdit)(edits)
   }
   return (
     <Asked value={change}>
@@ -83,8 +89,11 @@ export function ClaimQuestion({ rows, shown, known, onEdit, returnTo, off, child
           count={asked.edits.length}
           on={asked.on}
           onAnswer={(isYes) => {
+            // An old popup can close after its row went and the question was asked anew. Its answer
+            // is about nothing any more.
+            if (latest.current !== asked) return
             setAsked(null)
-            if (isYes) onEdit(confirmed(edits, ends))
+            if (isYes) (asked.send ?? onEdit)(confirmed(edits, ends))
           }}
         />
       )}

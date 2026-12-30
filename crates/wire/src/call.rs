@@ -158,7 +158,8 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repo_unknown: bool,
     },
-    /// Answers a list of `NextItem`. A limit of 0 is none, here and below.
+    /// Answers a list of `NextItem`. A hold goes beside it in `Reply.held`.
+    /// A limit of 0 is none, here and below.
     Next {
         area: Option<String>,
         limit: usize,
@@ -222,11 +223,15 @@ pub enum Op {
         handoff: NewHandoff,
     },
     /// Puts a file that was sent before on an issue. `from` is the path that it had, if that
-    /// wasn't in the folder where the agent works. Answers `Attached`.
+    /// wasn't in the folder where the agent works. With `file` it becomes the newest version of
+    /// the one on that issue with this number, whatever `name` says, and is refused if that one
+    /// is in the trash or gone. Without it, the first one of this name gets it. Answers `Attached`.
     Attach {
         issue: String,
         name: String,
         sha: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        file: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
@@ -546,6 +551,12 @@ pub enum OwnerOp {
         #[cfg_attr(feature = "types", ts(optional, type = "string | null"))]
         from: Option<Option<String>>,
     },
+    /// Hold new work at this many things waiting for the owner. Zero always
+    /// holds it, null turns it off. Answers the events that can be taken back.
+    SetWaitsForMe {
+        #[serde(deserialize_with = "Option::deserialize")]
+        limit: Option<u32>,
+    },
     /// If `folder` is `null`, there is none any more.
     SetSecondBackupFolder {
         #[serde(deserialize_with = "Option::deserialize")]
@@ -603,6 +614,9 @@ pub struct Reply {
     /// anew, it checks with `HasEvent` that the same event is still there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Newest>,
+    // Only on next during a hold. Older clients still get the usual list in ok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<crate::HeldForOwner>,
 }
 
 /// The newest event, including draft saves. In other data the same number can have

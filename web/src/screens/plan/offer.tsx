@@ -5,7 +5,7 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Answer } from '../../parts/choices.tsx'
-import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
+import { letGoOfNo, textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -282,6 +282,7 @@ function Asked({ ask, lead, returnTo, off, writing, sending, onAnswer }: AsksPro
         value={text}
         onChange={(now) => {
           sent.typed()
+          if (sending) letGoOfNo(sending)
           writing.write(name, now)
         }}
         onSend={own}

@@ -56,8 +56,15 @@ export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick
 }
 
 const HAND_ON = 'hand on'
-/** What another window wrote at the same time. */
+/** A second change of the same rule: another window wrote it at the same time, or it came back
+    while there was one already. */
 const OTHER = 'other '
+/** A free name for one. */
+function another(name: string, isTaken: (its: string) => boolean): string {
+  let next = 1
+  while (isTaken(`${OTHER}${name} ${String(next)}`)) next++
+  return `${OTHER}${name} ${String(next)}`
+}
 const emptyRule: RuleDraft = { id: null, name: '', only_if: [], then: [], before: null, from: null }
 const GONE = 'a change of a rule that isn’t there any more'
 
@@ -85,11 +92,11 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
     const its = joined === undefined ? undefined : drafts[joined]
     if (joined === undefined || !its) return
     const { words, others } = read(its.text)
-    let next = 1
+    const taken = new Set(Object.keys(drafts))
     for (const text of others) {
-      while (Object.hasOwn(drafts, `${OTHER}${joined} ${String(next)}`)) next++
-      writeOver(`${OTHER}${joined} ${String(next)}`, text, its.from)
-      next++
+      const name = another(joined, (one) => taken.has(one))
+      taken.add(name)
+      writeOver(name, text, its.from)
     }
     if (words) writeOver(joined, textOf(words), its.from)
   })
@@ -176,7 +183,7 @@ export function Rules(props: RulesProps) {
       if (writing.drafts[name]) {
         toast({
           text: 'Your earlier words didn’t come back.',
-          note: name === HAND_ON ? 'You began to change this number again since, and that stays.' : 'You began to change this rule again since, and that stays.',
+          note: 'You began to change this number again since, and that stays.',
           wrong: true,
         })
       } else {
@@ -185,8 +192,13 @@ export function Rules(props: RulesProps) {
       }
     },
     throwAway: writing.throwAway,
+    // Each change of a rule comes back whole, so two of them can't stand in one place.
+    placeAgain: (name, taken) => {
+      const isTaken = (one: string) => taken.includes(one) || writing.drafts[one] !== undefined
+      return name === HAND_ON || !isTaken(name) ? name : another(name, isTaken)
+    },
     // The dialog says it by itself.
-    gone: (name) => (name.startsWith(OTHER) ? 'a change of a rule in another window' : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : GONE),
+    gone: (name) => (name.startsWith(OTHER) ? 'a change of a rule, set aside' : name === NEW || name === HAND_ON || ruleOf(name) || (isOpen && name === key) ? null : GONE),
   })
 
   const begin = (its: string) => {

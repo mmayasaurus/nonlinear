@@ -27,6 +27,8 @@
     }
     .past-above {
       min-width: 0;
+      /* A link is pressed: 24 pixels, as for everything that is. */
+      line-height: 24px;
       overflow: hidden;
       border-radius: 4px;
       color: var(--mut);
@@ -111,6 +113,14 @@
     .title {
       min-width: 0;
       white-space: normal;
+    }
+    /* What leads to its page is as high as everything that is pressed. */
+    &[href] {
+      /* The letters of the line below reach half a pixel into it. */
+      position: relative;
+      align-items: center;
+      min-height: 24px;
+      margin-top: -3px;
     }
     &[data-hovered] {
       color: var(--ink);

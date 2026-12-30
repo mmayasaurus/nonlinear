@@ -12,17 +12,18 @@ import './project.css'
 
 export interface ProjectScreenProps {
   project: ProjectView
-  tab: 'issues' | 'brain' | 'pages'
+  tab: 'issues' | 'plan' | 'brain' | 'pages'
   issuesHref: string
-  brainHref: string
-  /** Without it there is no tab for the pages. */
+  /** Without one of these, nothing on the page leads there. */
+  planHref?: string | undefined
+  brainHref?: string | undefined
   pagesHref?: string | undefined
-  settingsHref: string
+  settingsHref?: string | undefined
   /** Asks first. */
-  onTrash: () => void
+  onTrash?: (() => void) | undefined
   /** Who works in it now. Who leads it comes first. */
   crew: readonly CrewView[]
-  onNew: () => void
+  onNew?: (() => void) | undefined
   /** Something else on the screen is what to press first. */
   isQuiet?: boolean
   off?: string | undefined
@@ -31,12 +32,14 @@ export interface ProjectScreenProps {
 
 /** A project's page with its head: the name with its menu, the tabs, and who works in it. */
 export function ProjectScreen(props: ProjectScreenProps) {
-  const { project, tab, issuesHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
+  const { project, tab, issuesHref, planHref, brainHref, pagesHref, settingsHref, onTrash, crew, onNew, isQuiet = false, off, children } = props
   const tabs = [
     { id: 'issues', name: 'Issues', href: issuesHref },
-    { id: 'brain', name: 'Shared brain', href: brainHref },
+    ...(planHref === undefined ? [] : [{ id: 'plan', name: 'Plan', href: planHref } as const]),
+    ...(brainHref === undefined ? [] : [{ id: 'brain', name: 'Shared brain', href: brainHref } as const]),
     ...(pagesHref === undefined ? [] : [{ id: 'pages', name: 'Pages', href: pagesHref } as const]),
   ] as const
+  const hasMenu = brainHref !== undefined || settingsHref !== undefined || onTrash !== undefined
   return (
     <div className="screen project-screen">
       <div className="screen-inside">
@@ -44,7 +47,7 @@ export function ProjectScreen(props: ProjectScreenProps) {
           label="Pages of this project"
           tabs={tabs}
           page={tab}
-          title={
+          title={!hasMenu ? project.name : (
             <Menu
               label={project.name}
               side="bottom start"
@@ -56,17 +59,17 @@ export function ProjectScreen(props: ProjectScreenProps) {
                 </Button>
               }
             >
-              <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>
-              <MenuItem icon="brain" href={brainHref}>How to work here</MenuItem>
-              <MenuRule />
-              <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>
+              {settingsHref !== undefined && <MenuItem icon="display" href={settingsHref}>Settings of this project</MenuItem>}
+              {brainHref !== undefined && <MenuItem icon="brain" href={brainHref}>How to work here</MenuItem>}
+              {onTrash && <MenuRule />}
+              {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>Put it in the trash…</MenuItem>}
             </Menu>
-          }
+          )}
         >
           <span className="project-faces">
             {crew.slice(0, 5).map(({ id, name, portrait }) => <Portrait key={id} name={name} face={portrait} size={24} />)}
           </span>
-          <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>
+          {onNew && <Button look={isQuiet ? 'secondary' : 'primary'} icon="plus" off={off} onPress={onNew}>New issue</Button>}
         </PageHead>
         {children}
       </div>

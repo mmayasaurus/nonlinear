@@ -584,7 +584,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "emptying.rs",
             "clear_chat_folders finish_before_pause forget_folders note",
         ),
-        ("files.rs", "attach_from"),
+        ("files.rs", "attach_as"),
         ("go_back.rs", "end_claims_in"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.

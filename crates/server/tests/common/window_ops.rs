@@ -1,5 +1,6 @@
 //! One of each call that only the window makes.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
@@ -8,7 +9,8 @@ use nonlinear_wire::{
     AiProgram, ChatFind, ChatOp, HistoryBy, HookDoes, NewAccount, Newest, Rows, SignInTo, TrashId,
     TrashKind, Tuning, WhichAccount, WindowOp,
 };
-use serde_json::json;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 
 /// The account that `AddAccount` adds.
 const SECOND: WhichAccount = WhichAccount {
@@ -106,6 +108,31 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             value: json!({ "from": word, "text": word }),
         },
         WindowOp::BeforeJoin { from: 1, into: 2 },
+        // ---- What the screens read beside the rows ----
+        WindowOp::Alike {
+            team: "TST".into(),
+            title: word.into(),
+            parent: Some("TST-1".into()),
+        },
+        WindowOp::TimeSpent { id: "TST-1".into() },
+        WindowOp::AsText { id: "TST-1".into() },
+        WindowOp::Brain {
+            project: None,
+            before: None,
+            limit: 10,
+        },
+        WindowOp::HasEvent(Newest {
+            event: 1,
+            at: 2,
+            what: word.into(),
+        }),
+        // ---- Usage and stats ----
+        WindowOp::Limits,
+        WindowOp::Tokens { days: Some(7) },
+        WindowOp::SessionFolders,
+        WindowOp::CountTokens { on: true },
+        WindowOp::WorkStats { days: Some(7) },
+        WindowOp::InSettings { team: "TST".into() },
         // ---- The backups ----
         WindowOp::LookInside {
             backup: format!("/{word}").into(),
@@ -141,24 +168,6 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             account: SECOND,
             moves: Vec::new(),
         },
-        // ---- What the screens read beside the rows ----
-        WindowOp::Alike {
-            team: "TST".into(),
-            title: word.into(),
-            parent: Some("TST-1".into()),
-        },
-        WindowOp::TimeSpent { id: "TST-1".into() },
-        WindowOp::AsText { id: "TST-1".into() },
-        WindowOp::Brain {
-            project: None,
-            before: None,
-            limit: 10,
-        },
-        WindowOp::HasEvent(Newest {
-            event: 1,
-            at: 2,
-            what: word.into(),
-        }),
         WindowOp::NameFolders,
         // Nobody was asked about a folder yet.
         WindowOp::AnswerNameFolder {
@@ -199,6 +208,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::WaitingOnYou,
         WindowOp::ReadList {
             team: "TST".into(),
             text: word.into(),
@@ -206,85 +216,27 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     ]
 }
 
-/// The place of each call in the list above. A new one doesn't compile here until it has
-/// one.
-pub fn window_place(op: &WindowOp) -> usize {
-    match op {
-        WindowOp::ReadList { .. } => 68,
-        WindowOp::Rows(_) => 0,
-        WindowOp::Basics => 1,
-        WindowOp::History { .. } => 2,
-        WindowOp::ChangesSince { .. } => 3,
-        WindowOp::SetPref { .. } => 4,
-        WindowOp::PickFolder { .. } => 5,
-        WindowOp::SaveAs { .. } => 6,
-        WindowOp::OpenLink { .. } => 7,
-        WindowOp::OpenFile { .. } => 8,
-        WindowOp::ShowInFinder { .. } => 9,
-        WindowOp::NewWindow { .. } => 10,
-        WindowOp::Crew => 11,
-        WindowOp::WorkOf { .. } => 12,
-        WindowOp::Accounts => 13,
-        WindowOp::AddAccount(_) => 14,
-        WindowOp::Hooks => 15,
-        WindowOp::HookChange { .. } => 16,
-        WindowOp::ChangeHooks { .. } => 17,
-        WindowOp::SignIn {
-            to: SignInTo::Ai { .. },
-        } => 18,
-        WindowOp::AtLogin { on: Some(_) } => 19,
-        WindowOp::AtLogin { on: None } => 20,
-        WindowOp::SignIn {
-            to: SignInTo::GitHub,
-        } => 21,
-        WindowOp::Trash => 22,
-        WindowOp::BeforeTrash(_) => 23,
-        WindowOp::GitHub => 24,
-        WindowOp::ReposToChoose => 25,
-        WindowOp::MacShows => 26,
-        WindowOp::AskForNotices => 27,
-        WindowOp::OpenNoticeSettings => 28,
-        WindowOp::Drafts => 29,
-        WindowOp::DraftsNamed { .. } => 30,
-        WindowOp::SetDraft { .. } => 31,
-        WindowOp::BeforeJoin { .. } => 32,
-        WindowOp::LookInside { .. } => 33,
-        WindowOp::KeptInCopies => 34,
-        WindowOp::CloseCopy => 35,
-        WindowOp::AskToGoBack => 36,
-        WindowOp::Backups => 37,
-        WindowOp::LookAtFolder { .. } => 38,
-        WindowOp::ShowBackups => 39,
-        WindowOp::ShowFromBefore { .. } => 40,
-        WindowOp::TakeAwayLeftover => 41,
-        WindowOp::BeforeGoingBack { .. } => 42,
-        WindowOp::GoBack { .. } => 43,
-        WindowOp::RenameAccount { .. } => 44,
-        WindowOp::MoveCrew { .. } => 45,
-        WindowOp::RemoveAccount { .. } => 46,
-        WindowOp::Alike { .. } => 47,
-        WindowOp::TimeSpent { .. } => 48,
-        WindowOp::AsText { .. } => 49,
-        WindowOp::Brain { .. } => 50,
-        WindowOp::HasEvent(_) => 51,
-        WindowOp::NameFolders => 52,
-        WindowOp::AnswerNameFolder { .. } => 53,
-        WindowOp::AskAboutFolders { .. } => 54,
-        WindowOp::Chats(op) => match op {
-            ChatOp::Models => 55,
-            ChatOp::List(_) => 56,
-            ChatOp::Open { .. } => 57,
-            ChatOp::New { .. } => 58,
-            ChatOp::Say { .. } => 59,
-            ChatOp::GoOn { .. } => 60,
-            ChatOp::AskAgain { .. } => 61,
-            ChatOp::Stop { .. } => 62,
-            ChatOp::Tune { .. } => 63,
-            ChatOp::Model { .. } => 64,
-            ChatOp::Rename { .. } => 65,
-            ChatOp::Usual { .. } => 66,
-            ChatOp::WhoWorks => 67,
-        },
+/// The names of all calls of a kind, as they are sent. serde lists them when it gets one that
+/// isn't there, so a new one is in it by itself.
+pub fn all_calls<T: DeserializeOwned>() -> BTreeSet<String> {
+    let why = serde_json::from_value::<T>(json!("no such call"));
+    let why = why.err().unwrap().to_string();
+    let all: BTreeSet<_> = why.split('`').skip(3).step_by(2).map(Into::into).collect();
+    assert!(all.len() > 1, "serde says it in other words now: {why}");
+    all
+}
+
+/// The name of a call, as it is sent.
+pub fn call_name(op: &impl Serialize) -> String {
+    match serde_json::to_value(op).unwrap() {
+        Value::String(name) => name,
+        with_fields => with_fields
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap()
+            .clone(),
     }
 }
 

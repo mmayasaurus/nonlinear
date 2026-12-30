@@ -47,6 +47,9 @@ export function took(ms: Ms): string {
   return `${of(days, days === 1 ? 'day' : 'days')} ${of(hours % 24, 'hr')}`.trimEnd()
 }
 
+/** After "within": nobody says "within under 1 min". */
+export const within = (ms: Ms) => (Math.round(ms / MINUTE) < 1 ? 'a minute' : took(ms))
+
 /** For a column: whole hours, "26 hr". */
 export function hours(ms: Ms): string {
   return ms > 0 && ms < HOUR ? 'under 1 hr' : `${String(Math.round(ms / HOUR))} hr`

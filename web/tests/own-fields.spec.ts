@@ -146,12 +146,17 @@ test('when it starts, beside the others', async ({ page }) => {
   await expect(page.locator('[data-fact=starts_on]')).toContainText('December 21')
 })
 
-test('nothing can be changed while the server is away', async ({ page }) => {
+test('nothing can be changed while the server is away, and what is written meanwhile waits', async ({ page }) => {
   await openYours(page, 'issue', { off: '1' })
-  for (const id of [1, 2, 5]) await value(page, id).click({ force: true })
+  await value(page, 1).click({ force: true })
   await page.getByRole('checkbox', { name: 'Show me first' }).focus()
   await page.keyboard.press('Space')
   await expect(page.locator('.pop')).toHaveCount(0)
+  await value(page, 5).click()
+  await text(page).fill('The front desk')
+  await expect(page.getByText('Kept only in this window until Nonlinear answers.')).toBeVisible()
+  await text(page).press('Enter')
+  await expect(text(page)).toHaveValue('The front desk')
   await expectSent(page)
 })
 
@@ -292,9 +297,9 @@ test('"Try again" with what is no number opens the field, and says so', async ({
 test('nothing is sent from a field that is open when the server goes away, and its words stay', async ({ page }) => {
   await openYours(page, 'issue')
   await value(page, 5).click()
-  await text(page).fill('The front desk')
+  await text(page).fill('The front')
   await serverIsAway(page, true)
-  await expect(text(page)).toHaveAttribute('readonly', '')
+  await text(page).pressSequentially(' desk')
   await text(page).press('Enter')
   await expect(text(page)).toHaveValue('The front desk')
   await expectSent(page)

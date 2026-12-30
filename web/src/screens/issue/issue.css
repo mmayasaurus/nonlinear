@@ -11,6 +11,12 @@
     --ko: var(--panel);
   }
 
+  /* The page in the window: it fills what is there, and scrolls inside. */
+  .issue-screen {
+    flex: 1;
+    min-height: 0;
+  }
+
   .issue-head {
     flex: none;
     display: flex;
@@ -61,6 +67,9 @@
     gap: 8px;
     margin-left: auto;
   }
+  .issue-head-menu {
+    display: flex;
+  }
 
   .issue-both,
   .issue-main {
@@ -91,6 +100,8 @@
     border-top: 1px solid var(--line);
   }
   .issue-aside {
+    /* What only VoiceOver reads hangs on this column, and doesn't make the page around it higher. */
+    position: relative;
     flex: 0 0 300px;
     display: flex;
     flex-direction: column;
@@ -485,12 +496,6 @@
   }
 
   /* ---- Files ---- */
-  .issue-files {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 9px;
-    margin-top: 5px;
-  }
   .issue-file {
     display: inline-flex;
     max-width: 100%;
@@ -743,8 +748,9 @@
     font-size: inherit;
     font-weight: 500;
   }
-  /* Who checks it can be a whole sentence, and goes over two lines then. */
-  .issue-about[data-fact='proof_level'] .picker-button {
+  /* Who checks it can be a whole sentence, a step has a name as long as somebody likes. Both go
+     over two lines then. */
+  .issue-about:is([data-fact='proof_level'], [data-fact='step']) .picker-button {
     height: auto;
     min-height: 28px;
     padding-block: 4px;
@@ -756,6 +762,7 @@
     }
   }
   .issue-facts .picker-button[data-none],
+  .issue-value-none .picker-button,
   .issue-value-none .button {
     color: var(--mut);
     font-weight: 400;

@@ -123,6 +123,11 @@
     display: flex;
     padding-top: 2px;
   }
+  /* Beside a single line it stands in the middle, as the line does. */
+  .search-hit:not(:has(.search-where)) .search-lead {
+    align-self: center;
+    padding-top: 0;
+  }
   .search-lead > .mark:not([role='img']) {
     color: var(--mut);
   }

@@ -1,4 +1,5 @@
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Button } from '../parts/button.tsx'
 import { dayAt } from '../parts/days.ts'
 import { LinksProvider, TextLink } from '../parts/link.tsx'
@@ -16,6 +17,7 @@ import { isMakingProject, ProjectNew } from '../screens/project/new.tsx'
 import { ProjectSettings } from '../screens/project/settings.tsx'
 import { ProjectScreen } from '../screens/project/top.tsx'
 import { TeamSwitch } from '../screens/team/switch.tsx'
+import { countWaiting } from '../screens/waiting/sort.ts'
 import { Waiting } from '../screens/waiting/waiting.tsx'
 import { usualLook, useLook } from '../theme/look.ts'
 import type { AskView } from '../wire/AskView.ts'
@@ -152,14 +154,17 @@ export function useMade(takes: Takes) {
 export function useAgent(does: Record<string, () => void>) {
   const made = use(Made)
   useEffect(() => {
+    // It is drawn at once, or whatever a test does next can come before it.
     const hear = (event: Event) => {
       const what = (event as CustomEvent<string>).detail
-      if (what === 'away') made?.lose()
-      else if (what === 'fails') made?.store.fail(true)
-      else if (what === 'works') made?.store.fail(false)
-      else if (what === 'holds') made?.store.hold(true)
-      else if (what === 'answers') made?.store.hold(false)
-      else does[what]?.()
+      flushSync(() => {
+        if (what === 'away') made?.lose()
+        else if (what === 'fails') made?.store.fail(true)
+        else if (what === 'works') made?.store.fail(false)
+        else if (what === 'holds') made?.store.hold(true)
+        else if (what === 'answers') made?.store.hold(false)
+        else does[what]?.()
+      })
     }
     window.addEventListener('gallery-do', hear)
     return () => {
@@ -248,8 +253,10 @@ function WaitingNow({ from, checks: first = [], open: opened }: { from: AskView[
     <Waiting
       {...store}
       off={off}
+      summary={{ waiting: countWaiting(all, checks), waits_for_me: null, held_agents: 0 }}
       asks={all}
       checks={checks}
+      count={countWaiting(all, checks)}
       knowsAll={knowsAll}
       crew={crew}
       teams={teams}
@@ -345,6 +352,9 @@ function InboxNow({ from }: { from: InboxLine[] }) {
     'second-gone': () => {
       setLines((all) => all.filter(({ id }) => id !== 11))
     },
+    'lines-above': () => {
+      setLines((all) => [...Array.from({ length: 15 }, (_, i) => news(500 + i, 'stuck', 21, 0, { by: 'agent-a', text: 'It stops again.' })), ...all])
+    },
     'claim-ends': () => {
       setClaimed(false)
     },
@@ -400,6 +410,10 @@ function MineNow() {
     'mine-gone': () => {
       setAll((before) => before.filter(({ id }) => id !== 'TST-18'))
     },
+    // Copies of the first one that the owner has, so they come above all others but that one.
+    'mine-above': () => {
+      setAll((before) => before.flatMap((row) => (row.id === 'TST-18' ? [...Array.from({ length: 15 }, (_, i) => ({ ...row, id: `NEW-${String(i)}` })), row] : [row])))
+    },
   })
   return (
     <MyIssues
@@ -424,7 +438,7 @@ const soon = (what: string) => () => {
 // ---------- The shared brain ----------
 
 const fact = (id: number, kind: BrainLine['kind'], text: string, more: Partial<BrainLine> = {}): BrainLine => ({
-  id, kind, text, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
+  id, kind, text, project: claims.id, author: null, at: now - 12 * DAY, source: null, asked: null, checked_at: null, checked_by: null, check_again_on: null,
   last_used_at: null, last_used_by: null, ...more,
 })
 const used = (by: string, ago: number) => ({ last_used_by: by, last_used_at: now - ago * MIN })
@@ -446,7 +460,7 @@ function BrainNow() {
   const [one, setOne] = useState(claims)
   const { store, isElsewhere, off } = useMade((op) => {
     const learn = inner(op, 'learn') as { kind: BrainLine['kind']; text: string } | undefined
-    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { at: Date.now() })])
+    if (learn) setLines((all) => [...all, fact(100 + all.length, learn.kind, learn.text, { project: one.id, at: Date.now() })])
     if (typeof op !== 'object' || !('edit' in op)) return undefined
     for (const { what, changes } of op.edit) {
       if ('project' in what) {
@@ -467,7 +481,7 @@ function BrainNow() {
   useAgent({
     'other-project': () => {
       setOne(other)
-      setLines([fact(50, 'rule', 'A rule of the other project.')])
+      setLines([fact(50, 'rule', 'A rule of the other project.', { project: other.id })])
     },
     'agent-changes': () => {
       setOne((before) => ({ ...before, agreement: 'New words of agent-a, all of them.' }))

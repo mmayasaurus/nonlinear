@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Group } from './arrange.ts'
 import { IssueBoard, isColumnOpen, onlyOpen } from './board.tsx'
+import { ClaimQuestion } from './claim-question.tsx'
 import { nothingKnown } from './view.ts'
 
 const card = (id: string): IssueRow => ({
@@ -82,24 +83,23 @@ test('in the least room, IssueBoard determines the default open column once per 
     },
   })
   const nothing = () => undefined
-  renderToStaticMarkup(
-    createElement(IssueBoard, {
-      groups,
-      lit: [],
-      room: 'least',
-      open: {},
-      onOpenColumns: nothing,
-      focusOn: nothing,
-      hidden: [],
-      chosen: new Set<string>(),
-      onChoose: nothing,
-      onOpen: nothing,
-      known: nothingKnown,
-      today: '2026-12-29',
-      show: [],
-      onEdit: nothing,
-    }),
-  )
+  const board = createElement(IssueBoard, {
+    groups,
+    lit: [],
+    room: 'least',
+    open: {},
+    onOpenColumns: nothing,
+    focusOn: nothing,
+    hidden: [],
+    chosen: new Set<string>(),
+    onChoose: nothing,
+    onOpen: nothing,
+    known: nothingKnown,
+    today: '2026-12-29',
+    show: [],
+    onEdit: nothing,
+  })
+  renderToStaticMarkup(createElement(ClaimQuestion, { rows: [], shown: [], known: nothingKnown, onEdit: nothing, returnTo: nothing, children: board }))
   // Linear scans (once for the sole open column + filter + map) stay well below count * 10;
   // quadratic per-column scans read thousands of entries.
   expect(reads).toBeLessThan(count * 10)

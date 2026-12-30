@@ -9,6 +9,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
+import { typeName } from '../said/said.ts'
 import type { Change } from '../../wire/Change.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
@@ -35,6 +36,8 @@ interface FactsProps {
   /** Until when it is put away, if it is. */
   snoozed?: ReactNode
   yours?: IssueYours | undefined
+  /** Its size, its step and its cycle, behind the owner. */
+  planned?: ReactNode
 }
 
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
@@ -48,7 +51,7 @@ const BESIDE = 'left top'
 
 /** What the issue is set to. A press on a value opens the choices. Something that isn't one
     of them can't be typed. */
-export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours }: FactsProps) {
+export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoozed, yours, planned }: FactsProps) {
   const { statuses, labels, projects } = choices
   const status = statuses.find(({ name }) => name === issue.status)
   const shown = statuses.filter((one) => !one.hidden || one === status)
@@ -81,7 +84,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           none="None"
           side={BESIDE}
           {...(known.length > 8 && { search: 'Find one' })}
-          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name }))]}
+          choices={[{ id: NONE, name: 'None' }, ...known.map((name) => ({ id: name, name: field === 'type' ? typeName(name) : name }))]}
           value={value}
           onOpenChange={seen[field].onOpenChange}
           onChange={(now) => {
@@ -143,6 +146,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
           }}
         />
       </Fact>
+      {planned}
       <Fact name="Labels" place="labels" writing={writing}>
         <Picker
           several
@@ -164,9 +168,11 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
             onEdit({ field: 'labels', from: { add: own, remove: [] }, to: onAndOff(own, pickedLabels(labels, now, own)) }, nothing)
           }}
           foot={
-            <>
-              New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
-            </>
+            to.labels !== null && (
+              <>
+                New labels are made in the <TextLink href={to.labels}>settings of the team</TextLink>.
+              </>
+            )
           }
         />
       </Fact>

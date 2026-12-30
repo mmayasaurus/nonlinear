@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { AnyWords } from './any-words.tsx'
+import { offToWrite } from './away.ts'
 import './off.css'
 
 /** For every part that can be off. */
@@ -23,6 +24,12 @@ export interface CanBeOff {
 /** Why everything in here is off: a small window stays open with what somebody has written in
     it, although its button is off. */
 export const AllOff = createContext<string | undefined>(undefined)
+
+/** Around what only leads to a field, such as a title that is pressed to change it, or "Add a
+    line": while Nonlinear is away it isn't off, as the field takes letters then. */
+export function StillWrites({ children }: { children: ReactNode }) {
+  return <AllOff value={offToWrite(use(AllOff))}>{children}</AllOff>
+}
 
 interface Shown {
   /** What it stands at. */
@@ -47,15 +54,20 @@ interface Off {
 
 /** What a part needs to be off: `whileOff` for its outermost element, `describedBy` for what
     has the focus, and `why` to put right behind it. The part itself sees to it that nothing
-    happens. It has to stay the same element, or the focus would be lost each time. */
-export function useOff(own: string | undefined): Off {
+    happens. It has to stay the same element, or the focus would be lost each time. `isOn`: it can
+    be used all the same. */
+export function useOff(own: string | undefined, isOn = false): Off {
   const around = use(AllOff)
-  const off = own ?? around
+  const off = isOn ? undefined : (own ?? around)
   const id = useId()
   const [shown, setShown] = useState<Shown | null>(null)
   if (off === undefined && shown) setShown(null)
   const hide = () => {
     setShown(null)
+  }
+  /** What the keyboard shows stays until the focus goes, also if the pointer has been on it. */
+  const leave = () => {
+    setShown((now) => (now?.by === 'pointer' ? null : now))
   }
 
   useEffect(() => {
@@ -96,10 +108,12 @@ export function useOff(own: string | undefined): Off {
           placement="bottom start"
           offset={7}
           triggerRef={{ current: shown?.at ?? null }}
+          // Where these words stand beside what is off and not in it, as at an icon, going onto them
+          // has just taken them away.
           onPointerEnter={() => {
             setShown(shown)
           }}
-          onPointerLeave={hide}
+          onPointerLeave={leave}
         >
           <AnyWords>{off}</AnyWords>
         </Tooltip>
@@ -113,9 +127,7 @@ export function useOff(own: string | undefined): Off {
       onPointerEnter: ({ currentTarget }: PointerEvent) => {
         setShown((now) => now ?? { at: currentTarget, by: 'pointer' })
       },
-      onPointerLeave: () => {
-        setShown((now) => (now?.by === 'pointer' ? null : now))
-      },
+      onPointerLeave: leave,
       onFocus: ({ target }: FocusEvent) => {
         const at = target.closest('[data-off]')
         // A press shows it already. Without one, the focus came back from something that has

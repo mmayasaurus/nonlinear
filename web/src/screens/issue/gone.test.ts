@@ -34,8 +34,16 @@ test('words about one check never stand at the next, and not when nothing is che
 })
 
 test('the place of a field that somebody added is gone once the issue has no such field', () => {
-  expect(goneFrom(issue, 900, 'own 5', [{ id: 4 }, { id: 5 }])).toBeNull()
-  expect(goneFrom(issue, 900, 'own 5', [{ id: 4 }])).toBe('in a field that this issue doesn’t have any more')
+  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }, { id: 5 }] })).toBeNull()
+  expect(goneFrom(issue, 900, 'own 5', { fields: [{ id: 4 }] })).toBe('in a field that this issue doesn’t have any more')
   // Nobody knows yet which fields there are.
   expect(goneFrom(issue, 900, 'own 5')).toBeNull()
+})
+
+test('both the size and the reason of a vote that is over are found', () => {
+  expect(goneFrom(issue, null, 'vote 3 why', { vote: 3 })).toBeNull()
+  expect(goneFrom(issue, null, 'vote 3 size', { vote: 3 })).toBeNull()
+  expect(goneFrom(issue, null, 'vote 3 why', { vote: null })).toBe('a reason for your size, in a vote that is over')
+  expect(goneFrom(issue, null, 'vote 3 size', { vote: null })).toBe('your size, in a vote that is over')
+  expect(goneFrom(issue, null, 'vote 3 size', { vote: 4 })).toBe('your size, in a vote that is over')
 })

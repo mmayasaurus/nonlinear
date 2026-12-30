@@ -15,6 +15,9 @@ import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { SnoozedUntil, type Snoozing } from '../yours/snoozed-row.tsx'
 import { toFlagged } from './edits.ts'
+import { Size } from '../estimates/size-mark.tsx'
+import type { Estimates } from '../planning/made-of.ts'
+import { ordinal } from '../planning/words.ts'
 import { flagsOf } from './flags.ts'
 import { marksIn } from './search.ts'
 import { nothingKnown, type Known, type Show } from './view.ts'
@@ -29,6 +32,11 @@ export interface RowsLook {
   show: readonly Show[]
   /** Each row says its project: where the issues of several are together. */
   showsProject?: boolean | undefined
+  /** How often an issue has moved on from one cycle to the next, by its ID. From the third time on
+      its row says so. */
+  movedOn?: ReadonlyMap<string, number> | undefined
+  /** How big the issues are, by their IDs, and how the team writes it. Without it nothing says so. */
+  estimates?: { of: ReadonlyMap<string, number>; as: Estimates } | undefined
   /** What was searched for inside the view. It is marked in the titles. */
   words?: string | undefined
   /** Opens what an agent is working on. Without it a portrait is only a picture. */
@@ -61,7 +69,8 @@ interface InsideProps {
 
 /** One issue in a list. */
 export function RowInside({ row, isChosen }: InsideProps) {
-  const { show, isChoosing, known, showsProject, snoozing, off } = use(Look)
+  const { show, isChoosing, known, showsProject, snoozing, estimates, off } = use(Look)
+  const size = estimates?.of.get(row.id)
   const project = known.projects.find(({ id }) => id === row.project)
   const snoozed = snoozing?.of.get(row.id)
   return (
@@ -76,6 +85,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
       <span className="issue-row-facts">
         <Facts row={row} />
         <Flags row={row} isTinted={isChosen} isRow />
+        {estimates && size !== undefined && <Size value={size} estimates={estimates.as} />}
       </span>
       {snoozed && snoozing && <SnoozedUntil id={row.id} snoozed={snoozed} snoozing={snoozing} off={off} />}
       {!snoozed && showsProject && (
@@ -101,7 +111,7 @@ export function RowInside({ row, isChosen }: InsideProps) {
     at the same height in the column beside it. Everything that `CardInside` draws in a line
     of its own or in a line that can break, and only what the view shows. Labels and the project
     go by their names, because another window can change those. No times and no signs of life. */
-export function cardLook(row: IssueRow, { show, known, showsProject }: Pick<RowsLook, 'show' | 'known' | 'showsProject'>): string {
+export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: Pick<RowsLook, 'show' | 'known' | 'showsProject' | 'movedOn'>): string {
   const shown = (what: Show, its: unknown) => (show.includes(what) ? its : null)
   const { title, claim, due_on, done_means, files, comments, outside, flags } = row
   const project = showsProject ? known.projects.find(({ id }) => id === row.project)?.name : undefined
@@ -109,7 +119,13 @@ export function cardLook(row: IssueRow, { show, known, showsProject }: Pick<Rows
   return JSON.stringify([
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments), outside, flags,
+    movedWords(movedOn?.get(row.id)),
   ])
+}
+
+/** Once or twice is nothing to look at. */
+function movedWords(times = 0): string | null {
+  return times < 3 ? null : `Moved on for the ${ordinal(times)} time`
 }
 
 /** One issue on a board. */
@@ -201,7 +217,8 @@ const labelsOf = (row: IssueRow, known: Known) => row.labels.flatMap((id) => kno
 
 /** What the Display menu can add. */
 function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
-  const { show, known } = use(Look)
+  const { show, known, movedOn } = use(Look)
+  const moved = movedWords(movedOn?.get(row.id))
   const count = (icon: IconName, much: string, said: string) => (
     <span key={icon} className="issue-fact" title={said}>
       <Icon name={icon} size={15} label={said} />
@@ -227,6 +244,7 @@ function Facts({ row, isCard = false }: { row: IssueRow; isCard?: boolean }) {
     show.includes('done_means') && of > 0 && count('todo', `${String(met)}/${String(of)}`, `${String(met)} of ${String(of)} shown to work`),
     show.includes('files') && row.files > 0 && count('clip', String(row.files), row.files === 1 ? '1 file' : `${String(row.files)} files`),
     show.includes('comments') && row.comments > 0 && count('comment', String(row.comments), row.comments === 1 ? '1 comment' : `${String(row.comments)} comments`),
+    moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,
     row.outside && <FromOutside key="outside" />,
   ].filter(Boolean)
   if (facts.length === 0) return null

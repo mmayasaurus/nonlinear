@@ -1,10 +1,8 @@
-import { useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { colorName, LabelDot, pickedColors, priorities, PriorityMark, priorityName } from '../../icons/marks.tsx'
 import { Day } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayRange } from '../../parts/day-pick.tsx'
-import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
@@ -17,7 +15,8 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import { onAndOff, pickedLabels } from '../issues/edits.ts'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { Screen } from '../panes/panes.tsx'
-import type { FromStore, Writing } from '../panes/store.ts'
+import { SavedText } from '../panes/saved-text.tsx'
+import type { FromStore } from '../panes/store.ts'
 import { LeadPick, MarkPick } from './pieces.tsx'
 
 export interface ProjectSettingsProps extends Pick<FromStore, 'useField' | 'edit' | 'useUnsaved'> {
@@ -37,7 +36,7 @@ interface Range {
   to: string | null
 }
 
-const states = [
+export const states = [
   { id: 'planned', name: 'Planned' },
   { id: 'started', name: 'Started' },
   { id: 'paused', name: 'Paused' },
@@ -96,7 +95,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
     if (changes.length === 0 || off !== undefined) return
     send(changes, days.sent(to))
   }
-  const isSaving = unsaved.some((one) => one.state === 'saving')
+  const isSaving = unsaved.some(({ state: is }) => is === 'saving' || is === 'said')
   const says = isSaving ? 'Saving…' : unsaved.length > 0 || [name, goal, shownName].some(({ isWritten }) => isWritten) ? 'Not everything is saved' : 'Everything is saved'
   const mark = pickedColors.find((one) => one === color.now)
   const hasName = project.orchestrator !== null && lead.now === project.orchestrator
@@ -118,12 +117,12 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
           write={(_, text) => { shownName.onChange(text) }}
           throwAway={shownName.reset}
         />
-        <Settings label={`Settings of ${project.name}`}>
+        <Settings label={`Settings of ${project.name}`} place="project-settings">
           <SettingsLine name="Name">
-            <Text label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
+            <SavedText label="Name" writing={name} must="A project needs a name. Until it has one, the old one stays." width={300} off={off} isSaving={isSaving} />
           </SettingsLine>
           <SettingsLine name="What it is for">
-            <Text label="What it is for" lines={1} writing={goal} off={off} isSaving={isSaving} />
+            <SavedText label="What it is for" lines={1} writing={goal} off={off} isSaving={isSaving} />
           </SettingsLine>
           <SettingsLine name="Mark">
             <div className="project-set-row">
@@ -186,7 +185,7 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
               {hasName && (
                 <>
                   <span className="project-set-word">called here</span>
-                  <Text label="What it is called here" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
+                  <SavedText label="What it is called here" writing={shownName} placeholder={project.orchestrator ?? ''} width={190} off={off} isSaving={isSaving} />
                 </>
               )}
             </div>
@@ -200,63 +199,6 @@ function Inside({ project, crew, labels, today, onTrash, off, useField, edit, us
         </Settings>
       </div>
     </Screen>
-  )
-}
-
-interface TextProps {
-  label: string
-  /** It can have several lines: this many at first. Then Enter makes a new one, and ⌘Enter saves. */
-  lines?: number
-  writing: Writing
-  /** Why it can't be empty. Without it, it can. */
-  must?: string
-  placeholder?: string
-  width?: number
-  off: string | undefined
-  /** Something of this project is on its way. */
-  isSaving: boolean
-}
-
-/** A text that is saved when its field is left, or with Enter. Until the server has it, it is
-    a draft. One that was left half written says so, with the way to save it. */
-function Text({ label, lines, writing, must, placeholder, width, off, isSaving }: TextProps) {
-  const [isIn, setIn] = useState(false)
-  const isMissing = must !== undefined && writing.value.trim() === ''
-  return (
-    <div
-      className="project-set-text"
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' || (lines !== undefined && !event.metaKey)) return
-        event.preventDefault()
-        if (!isMissing && off === undefined) writing.saveShown()
-      }}
-    >
-      <Field
-        label={label}
-        hideLabel
-        look="medium"
-        {...(lines !== undefined && { lines })}
-        {...(placeholder !== undefined && { placeholder })}
-        {...(width !== undefined && { width })}
-        value={writing.value}
-        off={off}
-        error={isMissing ? must : undefined}
-        onChange={writing.onChange}
-        onFocus={() => {
-          setIn(true)
-        }}
-        onBlur={() => {
-          setIn(false)
-          if (!isMissing && off === undefined) writing.saveTyped()
-        }}
-      />
-      {writing.isWritten && !isIn && !isMissing && !isSaving && (
-        <p className="project-set-unsaved">
-          This isn’t saved yet.
-          <Button look="text" size="small" off={off} onPress={writing.saveShown}>Save it</Button>
-        </p>
-      )}
-    </div>
   )
 }
 

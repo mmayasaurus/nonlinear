@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { draftAfter, restAfter, type Draft } from '../parts/drafts.ts'
+import { draftAfter, restAfter, type Draft, type Drafting } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { answerDraft } from '../parts/question.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { checkedSince, IssuePage } from '../screens/issue/issue-page.tsx'
-import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving, type TwoTexts } from '../screens/issue/props.ts'
+import { checkPlace, placeOf, type IssuePageProps, type MeansChange, type Place, type Saving } from '../screens/issue/props.ts'
 import { HowFar } from '../screens/rooms/talk.tsx'
 import type { IssueYours } from '../screens/yours/of-issue.ts'
 import { usualLook, useLook, type Look } from '../theme/look.ts'
@@ -22,8 +22,8 @@ import './issue.css'
 // The page of an issue with made-up issues: `gallery.html?only=issue&show=stuck`,
 // or `of=stuck` where `show` says something else. What it is
 // told to do it does here, and notes it for the tests. `save` says how far a change comes:
-// `saving`, `only_here` or `refused`. `off=1`: the server is away. `two=1`: two people
-// changed the description. `crew=0`: there is no crew yet. `talk=1`: two agents talk about it.
+// `saving`, `only_here` or `refused`. `off=1`: the server is away. `crew=0`: there is no crew yet.
+// `talk=1`: two agents talk about it.
 //
 // What happens meanwhile, an agent that changes the issue or a server that goes away, comes
 // through `window.madeUp`, which is there for the tests.
@@ -66,8 +66,6 @@ export interface MadeUp {
   off: (why: string | null) => void
   /** Another one of the made-up issues shows, or with `null` nothing at all. */
   show: (sample: string | null) => void
-  /** Two people changed the same text. */
-  two: (two: TwoTexts | null) => void
   /** Another theme, light or dark. */
   look: (theme: string, mode: 'light' | 'dark') => void
   /** The drafts of the issue that shows. */
@@ -90,6 +88,10 @@ interface OneIssueProps {
   onCall?: (...call: unknown[]) => void
   /** What makes it one's own. `does` sends it from a place, as far as `save` lets it come. */
   yours?: (tools: YoursTools) => IssueYours
+  /** What planning adds to it. It writes into the same drafts. */
+  planning?: (writing: Pick<Drafting, 'drafts' | 'write' | 'putAway'>) => IssuePageProps['planning']
+  /** Which of the made-up issues it is. */
+  sample?: string
 }
 export interface YoursTools {
   issue: IssueView
@@ -102,8 +104,8 @@ const noLook = () => undefined
 type Drafts = Readonly<Record<string, Draft>>
 const without = <T,>(all: Readonly<Record<string, T>>, name: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== name))
 
-export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneIssueProps) {
-  const [show, setShow] = useState<string | null>(samples[first] ? first : 'page')
+export function OneIssue({ onLook = noLook, around, given, onCall, yours, planning, sample: begins = samples[first] ? first : 'page' }: OneIssueProps) {
+  const [show, setShow] = useState<string | null>(begins)
   const [issues, setIssues] = useState<Record<string, IssueView>>(() => Object.fromEntries(Object.entries(samples).map(([name, { issue }]) => [name, issue])))
   const [flagsOf, setFlagsOf] = useState<Record<string, Flag[]>>(() => Object.fromEntries(Object.entries(samples).map(([name, { flags }]) => [name, flags])))
   /** The agent heard the answer: the event `gallery-agent-hears`. Another one passed on an
@@ -122,9 +124,6 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
   const waiting = useRef(new Map<Place, () => void>())
   const sample = show === null ? undefined : samples[show]
   const issue = show === null ? undefined : issues[show]
-  const [two, setTwo] = useState<TwoTexts | null>(
-    from.get('two') === null || !issue ? null : { place: 'description', there: `${issue.description} The database decides.`, by: 'agent-a', at: began - 60_000, mine: `${issue.description} The first one wins.` },
-  )
   const about = issue?.id ?? ''
   const drafts = draftsOf[about] ?? {}
   const setIssue = (by: (now: IssueView) => Partial<IssueView>) => {
@@ -150,8 +149,13 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
     window.addEventListener('gallery-agent-hears', onHears)
     window.addEventListener('gallery-answer-passed-on', onPassedOn)
     const madeUp: MadeUp = {
+      // This one, `off` and `show` are on the page before the test goes on. Else a key that comes right
+      // after a change still finds the page as it was. A test can also write into the page that is just
+      // going, or press Enter while the page still thinks that Nonlinear answers.
       change: (by) => {
-        change(by)
+        flushSync(() => {
+          change(by)
+        })
       },
       answers: (now) => {
         how.current = now
@@ -167,8 +171,6 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
       quiet: () => {
         setSaving((now) => Object.fromEntries(Object.entries(now).filter(([, { state }]) => state !== 'saved')))
       },
-      // These two are on the page before the test goes on. Else it can write into the page that
-      // is just going, or press Enter while the page still thinks that Nonlinear answers.
       off: (why) => {
         flushSync(() => {
           setOff(why ?? undefined)
@@ -179,7 +181,6 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
           setShow(sample)
         })
       },
-      two: setTwo,
       look: (theme, mode) => {
         wear({ ...look, theme, mode })
       },
@@ -195,6 +196,9 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
   const note = (...call: unknown[]) => {
     onCall?.(...call)
     setCalls((now) => [...now, call.filter((one) => typeof one !== 'function')])
+  }
+  const noted = (name: string) => (key?: string) => {
+    note(name, key)
   }
   /** Does it, unless the page is to show how it looks when that takes long or fails. The
       draft goes as the rule has it: only if it still says what was sent. */
@@ -225,6 +229,18 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
     )
   }
   const flags = flagsOf[show ?? ''] ?? []
+  const drafting: Pick<Drafting, 'drafts' | 'write' | 'putAway'> = {
+    drafts,
+    write: (name, text) => {
+      setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? '', text } }))
+    },
+    putAway: (name, sent) => {
+      setDrafts((now) => {
+        const left = draftAfter(now[name], sent)
+        return left ? { ...now, [name]: left } : without(now, name)
+      })
+    },
+  }
   const props: IssuePageProps = {
     ...(from.has('talk') && talked),
     issue,
@@ -234,7 +250,6 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
     crew: from.get('crew') === '0' ? [] : crew,
     owner: 'Owner',
     spent: sample.spent,
-    two,
     to: {
       issue: (id) => `#${id}`,
       file: (id, version) => `#file-${String(id)}-${String(version ?? 'newest')}`,
@@ -245,23 +260,14 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
     off,
     found: found.filter(({ id, title }) => `${id} ${title}`.toLowerCase().includes(typed.toLowerCase())),
     writing: {
-      drafts,
+      ...drafting,
       saving,
       unsaved: Object.entries(ops).flatMap(([place, op]) => {
         const state = saving[place]?.state
         return state === undefined || state === 'saved' ? [] : [{ op, needsYou: state === 'refused' }]
       }),
-      write: (name, text) => {
-        setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? '', text } }))
-      },
       writeOver: (name, text, shown) => {
         setDrafts((now) => ({ ...now, [name]: { from: now[name]?.from ?? shown, text } }))
-      },
-      putAway: (name, sent) => {
-        setDrafts((now) => {
-          const left = draftAfter(now[name], sent)
-          return left ? { ...now, [name]: left } : without(now, name)
-        })
       },
       takeOut: (name, sent) => {
         setDrafts((now) => {
@@ -340,9 +346,16 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
       note('give', to, whose)
       does('claim', () => ({ claim: { crew: to, kind: 'work', since: Date.now(), last_heard: Date.now(), running_quiet: false, ends_at: Date.now() + 30 * 60_000 } }))
     },
-    onAttach: (files) => {
-      note('attach', files.map(({ name }) => name))
-      does('files')
+    uploads: {
+      going: [],
+      onAttach: (files) => {
+        note('attach', files.map(({ name }) => name))
+        does('files')
+      },
+      onStop: noted('stop'),
+      onStopAll: noted('stop all'),
+      onAgain: noted('send again'),
+      onTakeAway: noted('take the line away'),
     },
     onAddSubIssue: () => {
       note('add a sub-issue')
@@ -371,10 +384,6 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
     onTrash: () => {
       note('trash')
     },
-    onTwo: (stay) => {
-      note('two', stay)
-      setTwo(null)
-    },
   }
   const tools: YoursTools = {
     issue,
@@ -386,7 +395,8 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours }: OneI
       setIssue(() => ({ claim: null, status: 'To do', status_kind: 'todo' }))
     },
   }
-  const page = yours ? <WithYours props={{ ...props, ...given }} yours={yours} tools={tools} /> : <IssuePage {...props} {...given} />
+  const whole = { ...props, ...given, planning: planning?.(drafting) }
+  const page = yours ? <WithYours props={whole} yours={yours} tools={tools} /> : <IssuePage {...whole} />
   if (around) {
     return (
       <>

@@ -757,7 +757,7 @@ test('“Undo that” gives an orphaned answer back to the form it came from, al
   await meanwhile(page, 'holds')
   await create(page).press('Enter')
   await answered(page)
-  await button(page, 'Undo that').click()
+  await button(page, 'Undo that').press('Enter')
   await meanwhile(page, 'fails')
   await meanwhile(page, 'answers')
   await answered(page)

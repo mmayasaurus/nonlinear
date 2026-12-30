@@ -51,9 +51,17 @@ export function claimIn(value: JsonValue): Had | null {
     : null
 }
 
+/** What a change wants once something else stands there. The rules for proof go out as a whole
+    table, and somebody picked one line of it: only that one goes onto what is there. */
+export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue {
+  const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
+  if (field !== 'proof_rules' || !isTable(from) || !isTable(to) || !isTable(now)) return to
+  return { ...now, ...Object.fromEntries(Object.entries(to).filter(([kind, level]) => from[kind] !== level)) }
+}
+
 /** A later press can go on from another status. Only the claim seen at that press counts. */
 export function rebase(change: Change, from: JsonValue): Change {
-  if (change.field !== 'status') return { ...change, from }
+  if (change.field !== 'status') return { ...change, from, to: putOnto(change, from) }
   const status = statusNumber(from)
   return typeof status === 'number' ? { ...change, from: statusSeen(status, claimIn(change.from)) } : change
 }
@@ -170,6 +178,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('window' in op && typeof op.window === 'object') {
     if ('change_hooks' in op.window) return `hooks ${op.window.change_hooks.place}`
     if ('set_pref' in op.window) return prefThing(op.window.set_pref.key)
+    if ('count_tokens' in op.window) return 'count tokens'
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
@@ -178,6 +187,7 @@ export function choiceOf(op: Op): string | undefined {
   if ('end_claim' in owner) return `claim ${owner.end_claim.id}`
   if ('rename_crew' in owner) return `crew name ${String(owner.rename_crew.id)}`
   if ('call_owner' in owner) return 'owner.name'
+  if ('set_waits_for_me' in owner) return 'owner.waits_for_me'
   if ('set_second_backup_folder' in owner) return 'second backup folder'
   return undefined
 }
@@ -213,18 +223,21 @@ export function issuesOf(op: Op): string[] {
 }
 
 /** What else of the window looks different once this is done. */
-export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | undefined {
+export function moreOf(op: Op): 'basics' | 'drafts' | 'asks' | 'crew' | 'backups' | 'brain' | 'usage' | undefined {
   if (typeof op === 'string') return undefined
   if ('learn' in op) return 'brain'
   if ('window' in op && typeof op.window === 'object' && 'change_hooks' in op.window) return 'crew'
+  if ('window' in op && typeof op.window === 'object' && 'count_tokens' in op.window) return 'usage'
   const pref = prefOf(op)
   if ('owner' in op && typeof op.owner === 'object') {
-    if ('answer' in op.owner || 'reject_report' in op.owner) return 'asks'
+    if ('answer' in op.owner || 'reject_report' in op.owner || 'set_waits_for_me' in op.owner) return 'asks'
     if ('call_owner' in op.owner || 'rename_crew' in op.owner) return 'crew'
     if ('set_second_backup_folder' in op.owner) return 'backups'
   }
   if (pref) return isDraftKey(pref.key) ? 'drafts' : 'basics'
-  return changesOf(op).some(({ what }) => !('issue' in what)) ? 'basics' : undefined
+  const things = changesOf(op).map(({ what }) => what)
+  if (things.some((what) => 'fact' in what)) return 'brain'
+  return things.some((what) => !('issue' in what)) ? 'basics' : undefined
 }
 
 /** Each field that it changes, with what it expects to find there. A card that is dragged is a

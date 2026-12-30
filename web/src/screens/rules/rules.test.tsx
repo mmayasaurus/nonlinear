@@ -247,6 +247,8 @@ function splitDrafts(initial: Record<string, Draft>, rule: RuleView) {
       />,
     )
     vi.stubGlobal('window', win)
+    vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
+    vi.stubGlobal('requestAnimationFrame', () => 0)
     vi.stubGlobal('cancelAnimationFrame', () => undefined)
     const cleanups: (() => void)[] = []
     try {

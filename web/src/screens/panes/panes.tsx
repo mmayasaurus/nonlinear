@@ -1,7 +1,8 @@
 import { useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { ListBox, ListBoxItem } from 'react-aria-components/ListBox'
-import { ListLayout, Virtualizer } from 'react-aria-components/Virtualizer'
+import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { lettersAreShortcuts, useLines } from '../../parts/lines.ts'
+import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
@@ -127,6 +128,7 @@ export function PaneLines({ label, groups, open, onOpen, onPress, around }: Omit
           {...lettersAreShortcuts}
           aria-label={label}
           className="pane-list"
+          data-place="pane-list"
           items={lines}
           selectionMode="single"
           selectionBehavior="replace"
@@ -190,7 +192,7 @@ interface OpenedProps {
 export function Opened({ face, who, about, children, foot }: OpenedProps) {
   return (
     <section className="opened" aria-label="What is open">
-      <Scroller label="What is open" className="opened-scroll">
+      <Scroller label="What is open" className="opened-scroll" place="opened">
         <article className="opened-text">
           {who !== undefined && (
             <div className="opened-who">

@@ -48,18 +48,41 @@ pub fn counted(count: usize, what: &str) -> String {
     format!("{count} {what}{s}")
 }
 
-/// A size as a person reads it.
+/// A size as the Finder counts it, to one decimal at most.
 pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 3] = ["KB", "MB", "GB"];
-    if bytes < 1024 {
+    in_units(bytes, false)
+}
+
+/// Free space and limits must never promise more bytes than fit.
+pub fn size_down(bytes: u64) -> String {
+    in_units(bytes, true)
+}
+
+fn in_units(bytes: u64, round_down: bool) -> String {
+    if bytes < 1000 {
         return counted(usize::try_from(bytes).unwrap_or(usize::MAX), "byte");
     }
-    let (mut whole, mut unit) = (bytes / 1024, 0);
-    while whole >= 1024 && unit + 1 < UNITS.len() {
-        whole /= 1024;
-        unit += 1;
+    // Even the largest number of bytes fits when multiplied by ten here.
+    let tenths = |unit: u128| {
+        let extra = if round_down { 0 } else { unit / 2 };
+        (u128::from(bytes) * 10 + extra) / unit
+    };
+    let mut unit = 1000;
+    let mut name = "KB";
+    for larger in ["MB", "GB", "TB"] {
+        // What rounds to 1000 is one of the next unit up.
+        if tenths(unit) < 10_000 {
+            break;
+        }
+        unit *= 1000;
+        name = larger;
     }
-    format!("{whole} {}", UNITS[unit])
+    let (whole, tenth) = (tenths(unit) / 10, tenths(unit) % 10);
+    if tenth == 0 {
+        format!("{whole} {name}")
+    } else {
+        format!("{whole}.{tenth} {name}")
+    }
 }
 
 impl Show {
@@ -658,6 +681,7 @@ impl Show {
         let question = hit.kind == "decision" && hit.authors.iter().any(|author| author != &hit.by);
         if !hit.snippet.trim().is_empty() && (is_file || question || hit.snippet != hit.title) {
             let another = hit.authors.iter().find_map(|by| self.another(by));
+            // The name of a file has no author's mark anywhere.
             let by = another
                 .filter(|_| (is_title && !is_file) || hit.kind == "decision")
                 .unwrap_or("owner");

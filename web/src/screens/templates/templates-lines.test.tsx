@@ -83,6 +83,9 @@ class FakeElement extends FakeTarget {
     this.children.push(child)
     return child
   }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 0, height: 0 }
+  }
   contains(node: unknown): boolean {
     let cur = node as FakeElement | null
     while (cur) {
@@ -229,6 +232,7 @@ function setupDom() {
   vi.stubGlobal('HTMLElement', FakeElement)
   vi.stubGlobal('HTMLInputElement', class extends FakeElement {})
   vi.stubGlobal('HTMLTextAreaElement', class extends FakeElement {})
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0))
   vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => { clearTimeout(id) })
 

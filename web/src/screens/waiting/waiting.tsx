@@ -21,28 +21,35 @@ import type { DoneMeans } from '../../wire/DoneMeans.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { NoFile } from '../files/no-file.tsx'
 import { Opened, PaneList, Panes, Quiet, Quote, Screen, useStaysOpen, type PaneGroup, type PaneListRef } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { Lost } from './lost.tsx'
-import { countWaiting, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
+import { CLOSED, finished, nextWaiting, noticeOf, saidNothing, sortWaiting, waitingSince, whoWrote, type WaitingKind, type WaitingThing } from './sort.ts'
 import './waiting.css'
 
 /** What the page has to know about an issue that it only has the ID of. */
 export interface AboutIssue {
   title: string
-  href: string
+  /** Nothing: there is no page of an issue yet. */
+  href?: string | undefined
   /** Whether it is in a project. An answer is kept with the decisions of that, or else with
       those of its team. */
   hasProject: boolean
 }
 
 export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | 'useDrafts' | 'useAllDrafts' | 'write'> {
+  /** The same count the agents get, even while the list is still coming in. Nothing as long as
+      nobody asks the server for it: then the page goes by `count`, and says nothing of a hold. */
+  summary: WaitingOnYou | undefined
   /** Every question and notice that is open, that an agent answered for the owner, or that was
       over lately. The page sorts them itself. */
   asks: readonly AskView[]
   /** The issues that need the owner's check. */
   checks: readonly IssueView[]
+  /** How many things need the owner: the same number as beside the entry in the sidebar. */
+  count: number
   /** Whether `asks` and `checks` have everything there is, of all teams. Until then nothing says
       of a question or a check that it is over: it may only not be here yet. */
   knowsAll: boolean
@@ -54,13 +61,14 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   onOpen: (key: string) => void
   /** What can be done about a notice, as `Button`s, and when it goes away. */
   helpWith?: (notice: AskView) => { actions?: ReactNode; note?: string } | undefined
-  fileHref: (file: AttachmentView) => string
+  /** Nothing: there is no page of a file yet. */
+  fileHref: (file: AttachmentView) => string | undefined
   /** The address of a file that can be shown as a picture. Nothing for any other. */
   picture?: (file: AttachmentView) => string | undefined
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
-  /** Where "Go to the board" leads while nothing waits. */
-  boardHref: string
+  /** Where "Go to the board" leads while nothing waits. Without it there is no such button. */
+  boardHref?: string | undefined
   /** Why nothing can be changed now. What is being written can still be written. */
   off?: string | undefined
 }
@@ -72,14 +80,14 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
     same text on both pages. Words whose question or check is over stand at the top, under
     "You were writing". */
 export function Waiting(props: WaitingProps) {
-  const { asks, checks, crew, open, onOpen, useUnsaved } = props
+  const { asks, checks, count, crew, open, onOpen, useUnsaved } = props
   const sorted = sortWaiting(asks, checks)
   const all = order.flatMap((kind) => sorted[kind])
   // What was open and isn't there any more doesn't make room for another one by itself.
   const isOpen = useStaysOpen(open, all[0]?.key)
   const shown = all.find(({ key }) => key === isOpen)
-  const count = countWaiting(asks, checks)
-  const since = waitingSince(asks, checks)
+  const { summary } = props
+  const since = summary && !props.knowsAll ? undefined : waitingSince(asks, checks)
   /** The answered question that is open for another answer, by its `askKey`. */
   const [again, setAgain] = useState<string | null>(null)
   const unsaved = useUnsaved()
@@ -119,12 +127,30 @@ export function Waiting(props: WaitingProps) {
   /** For a check: finished anew it still waits, and else the next one comes. */
   const stayOrGoOn: ReturnTo = () => (now.current.some(({ key }) => key === shown?.key) ? stay() : goOn())
 
-  if (all.length === 0) {
+  /** Whether it is certain that nothing waits. */
+  const isNone = summary ? props.knowsAll && summary.waiting === 0 : props.knowsAll || count === 0
+  const empty = all.length === 0 && isNone
+  let sub: ReactNode
+  if (!summary) sub = !empty && (all.length > 0 || count > 0) ? <HowMany waiting={count} since={since} /> : undefined
+  else if (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty && since === undefined)) {
+    sub = <HowMany waiting={summary.waiting} hold={summary} since={since} />
+  }
+
+  if (all.length === 0 && !empty) {
     return (
-      <Screen title="Waiting on you">
+      <Screen title="Waiting on you" sub={sub}>
+        {lost}
+        <div aria-busy="true" />
+      </Screen>
+    )
+  }
+
+  if (empty) {
+    return (
+      <Screen title="Waiting on you" sub={sub}>
         {lost}
         <Quiet>
-          <Empty icon="check" color="done" title="Nothing waits for you" actions={<Button href={props.boardHref}>Go to the board</Button>}>
+          <Empty icon="check" color="done" title="Nothing waits for you" actions={props.boardHref !== undefined && <Button href={props.boardHref}>Go to the board</Button>}>
             When an agent has a question, or something needs your check, it stands here, and your Mac tells you.
           </Empty>
         </Quiet>
@@ -139,7 +165,7 @@ export function Waiting(props: WaitingProps) {
     return [{ key: kind, title: titles[kind], ...(waits && { note: things.length }), items: things.map((one) => lineOf(one, crew)) }]
   })
   return (
-    <Screen title="Waiting on you" sub={<HowMany count={count} since={since} />}>
+    <Screen title="Waiting on you" sub={sub}>
       {lost}
       <Panes>
         <PaneList ref={list} label="What waits for you" groups={groups} open={shown?.key ?? null} onOpen={(key) => {
@@ -161,9 +187,22 @@ const titles: Record<WaitingKind, string> = {
   over: 'Over',
 }
 
-function HowMany({ count, since }: { count: number; since: number | undefined }) {
+function HowMany({ waiting: count, hold, since }: { waiting: number; hold?: WaitingOnYou; since: number | undefined }) {
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
+  const limit = hold?.waits_for_me ?? null
+  if (hold && limit !== null && count >= limit) {
+    const agents = hold.held_agents
+    const held = agents === 0
+      ? 'No agent is working.'
+      : agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
+    const waits = count === 1 ? '1 thing waits' : `${String(count)} things wait`
+    const why = limit === 0
+      ? `${count === 0 ? '' : `${waits} for you. `}New work is paused.`
+      : `No new work while ${waits} for you.`
+    return `${why} Work that has begun goes on. ${held}`
+  }
   if (count === 0) return 'Nothing needs you now'
+  if (since === undefined) return count === 1 ? '1 thing' : `${String(count)} things`
   return count === 1 ? `1 thing, since ${day}` : `${String(count)} things, the oldest since ${day}`
 }
 
@@ -262,7 +301,7 @@ function IssueLink({ id, about, more }: { id: string | null; about: WaitingProps
   if (id === null) return null
   const issue = about(id)
   const words = [id, more ?? issue?.title].filter(Boolean).join(', ')
-  return issue ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
+  return issue?.href !== undefined ? <TextLink href={issue.href}><Words>{words}</Words></TextLink> : <span className="opened-note"><Words>{words}</Words></span>
 }
 
 interface AskingProps extends WaitingProps {
@@ -381,7 +420,7 @@ function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: 
           {at === null ? 'Nobody has shown this yet' : (
             <>
               Shown{by && <> by <Words>{by}</Words></>}, <When at={at} form="on" />
-              {attachment && <>, with <TextLink href={fileHref(attachment)}><Words>{attachment.name}</Words></TextLink></>}
+              {attachment && <>, with <Linked href={fileHref(attachment)}>{attachment.name}</Linked></>}
               {gone && <>, with <NoFile file={gone} /></>}
               {proof && <>: “<Words>{proof}</Words>”</>}
             </>
@@ -392,6 +431,11 @@ function MeansLine({ line, writtenBy, fileHref }: { line: DoneMeans; writtenBy: 
   )
 }
 
+/** A link, or only the words if there is nothing to lead to. */
+function Linked({ href, children }: { href: string | undefined; children: string }) {
+  return href === undefined ? <Words>{children}</Words> : <TextLink href={href}><Words>{children}</Words></TextLink>
+}
+
 /** What kind of file it is, by its name. */
 function iconOf(name: string) {
   if (/\.(?:mov|mp4|m4v|webm)$/i.test(name)) return 'film'
@@ -399,7 +443,7 @@ function iconOf(name: string) {
 }
 
 /** A file that shows that something works, with a small picture of it if it is one. */
-function Proof({ file, href, picture }: { file: AttachmentView; href: string; picture: string | undefined }) {
+function Proof({ file, href, picture }: { file: AttachmentView; href: string | undefined; picture: string | undefined }) {
   return (
     <div className="proof">
       <div className="proof-picture">
@@ -407,7 +451,7 @@ function Proof({ file, href, picture }: { file: AttachmentView; href: string; pi
       </div>
       <div className="proof-name">
         <Icon name={iconOf(file.name)} size={18} color="acc" />
-        <TextLink href={href}><Words>{file.name}</Words></TextLink>
+        <Linked href={href}>{file.name}</Linked>
       </div>
     </div>
   )
@@ -537,7 +581,7 @@ function Notice({ ask, helpWith, off, returnTo, useSend, useUnsaved }: WaitingPr
             sentIt.sent()
             // The owner's answer to a notice of Nonlinear's own closes it. The server keeps no
             // decision for it: a notice is about no issue.
-            sending.send({ owner: { answer: { ask: ask.id, answer: 'You closed it.' } } }, () => {
+            sending.send({ owner: { answer: { ask: ask.id, answer: CLOSED } } }, () => {
               sentIt.taken()
               setTaken(true)
             })

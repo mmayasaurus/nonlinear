@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -358,6 +359,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
         placeholder={`Write to ${has ?? 'whoever takes it'}`}
         lines={1}
         inputRef={field}
+        off={whileAway(off)}
         value={text}
         onChange={(now) => {
           sentIt.typed()

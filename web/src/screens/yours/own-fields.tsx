@@ -10,7 +10,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection } from '../../parts/menu.tsx'
 import { inNumbers } from '../../parts/number.ts'
-import { AllOff } from '../../parts/off.tsx'
+import { AllOff, StillWrites } from '../../parts/off.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { called } from '../issue/happened.ts'
@@ -336,6 +336,7 @@ const labels = { text: 'What stands there', number: 'A number', link: 'An addres
 /** A text, a number or a link, in a small window. What was typed stays a draft until the server
     has it. "Cancel" only closes the window. */
 function Typed({ field, value, isGoing, kind, shown, text, now, isOther, wrong, save, onType, isOpen, onOpenChange, nameOf }: TypedProps) {
+  const off = use(AllOff)
   const button =
     kind === 'link' && value !== null ? (
       <IconButton icon="write" label={`Change ${field.name}`} size={26} iconSize={15} isPending={isGoing} />
@@ -360,7 +361,8 @@ function Typed({ field, value, isGoing, kind, shown, text, now, isOther, wrong, 
         width={300}
         isOpen={isOpen}
         onOpenChange={onOpenChange}
-        button={button}
+        // While Nonlinear is away it can still be written. Only saving waits.
+        button={<StillWrites>{button}</StillWrites>}
         answers={(close) => (
           <>
             <Button look="primary" isDisabled={isSame(value, 'value' in now ? now.value : shown) && !('wrong' in now)} onPress={() => { if (save()) close() }}>
@@ -372,7 +374,7 @@ function Typed({ field, value, isGoing, kind, shown, text, now, isOther, wrong, 
           </>
         )}
       >
-        <EnterSaves onEnter={() => { if (save()) onOpenChange(false) }}>
+        <EnterSaves onEnter={() => { if (off === undefined && save()) onOpenChange(false) }}>
           <Field
             label={labels[kind]}
             look="medium"

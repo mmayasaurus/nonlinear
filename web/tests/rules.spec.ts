@@ -458,7 +458,7 @@ test('“Cancel” lets the change of a rule go, Esc keeps it, and the list says
   await expect(button(page, 'Go on with “Something new”')).toBeVisible()
 })
 
-test('the Undo of a change that was thrown away never writes over a newer one', async ({ page }) => {
+test('the Undo of changes that were thrown away loses none, and never writes over a newer one', async ({ page }) => {
   await openStill(page)
   const change = async (to: string, how: string) => {
     await button(page, database).press('Enter')
@@ -473,10 +473,16 @@ test('the Undo of a change that was thrown away never writes over a newer one', 
   await change('The second', 'Escape')
   await button(page, 'Undo that').press('Enter')
   await answered(page)
-  await expect(messages(page)).toContainText('Your earlier words didn’t come back.')
+  await expect(lost(page)).toContainText('The first')
+  await change('The third', 'Cancel')
+  await change('The fourth', 'Cancel')
+  await button(page, 'Undo that').press('Enter')
+  await answered(page)
+  await expect(lost(page)).toContainText('The first')
+  await expect(lost(page)).toContainText('The fourth')
   await button(page, 'Go on changing it').press('Enter')
   await answered(page)
-  await expect(nameOf(page)).toHaveValue('The second')
+  await expect(nameOf(page)).toHaveValue('The third')
 })
 
 test('0 teams, a half one or fewer than none can’t hand an issue on', async ({ page }) => {
@@ -721,7 +727,7 @@ test('if two windows change a rule at once, one of them goes on and the other on
   await openStill(page)
   await meanwhile(page, 'two-windows')
   await answered(page)
-  await expect(lost(page)).toContainText('a change of a rule in another window')
+  await expect(lost(page)).toContainText('a change of a rule, set aside')
   await expect(lost(page)).toContainText('Theirs')
   await button(page, 'Go on changing it').press('Enter')
   await answered(page)

@@ -382,7 +382,7 @@ async function trashMeanwhile(page: Page, nonlinear: Nonlinear, ids: readonly st
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   await nonlinear.call({ owner: { trash: ids.map((id) => ({ kind: 'issue' as const, id, held_by: hadBy(rows, id) })) } })
   const isOpen = ids.some((id) => path(page) === `/issue/${id}`)
-  if (isOpen) await expect(page.getByRole('heading', { name: /^There is no issue / })).toBeVisible()
+  if (isOpen) await expect(page.getByRole('heading', { name: /^TST-\d+ is in the trash$/ })).toBeVisible()
   else await expect(there).toHaveText(String(before - ids.length))
 }
 const issuesFrom = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, at) => `TST-${String(first + at)}`)
@@ -559,9 +559,9 @@ test('whoever comes back to a list that others made shorter has the focus on the
   await keys(page, 'Enter')
   await expect(heading(page, 'TST-36')).toBeVisible()
   await trash(['TST-36'])
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-36' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-36 is in the trash' })).toBeVisible()
   // From something in that screen, which goes with it.
-  await page.getByRole('main').getByRole('link').focus()
+  await page.getByRole('main').getByRole('link', { name: /^Go to / }).focus()
   await page.goBack()
   await expect(page.getByRole('row', { name: /^TST-40 / })).toBeVisible()
   await expect.poll(() => focused(page)).toBe('the screen')
@@ -682,8 +682,8 @@ test('an address that leads nowhere says so in plain words, with a way on', asyn
     ['/project/999999', 'There is no project with the number 999999', 'It may be in the trash'],
     ['/project/one', 'There is no project with the number one', 'It may be in the trash'],
     ['/crew/plan', 'Crew and accounts has no page “plan”', 'The address was written wrong'],
-    ['/issue/TST-99999', 'There is no issue TST-99999', 'there never was one with this ID'],
-    ['/issue/not-an-id', 'There is no issue not-an-id', 'there never was one with this ID'],
+    ['/issue/TST-99999', 'There is no issue TST-99999', 'There is no issue TST-99999'],
+    ['/issue/not-an-id', 'There is no issue not-an-id', 'an ID looks like ABC-12'],
   ] as const) {
     const page = await openWindow({ ...shell, path: address, mayComplain: true })
     await expect(page.getByRole('heading', { name: title }), address).toBeVisible()
@@ -749,13 +749,33 @@ test('the old ID of an issue that went to another team leads to the new one', as
   await expect(heading(page, 'Inbox')).toBeVisible()
 })
 
+test('an issue goes to another team while “New issue” stands over its page: that stays, and the page under it has the new address after', async ({ nonlinear, openWindow }) => {
+  await nonlinear.call({ owner: { add_team: { prefix: 'WEB', name: 'Website' } } })
+  const page = await openWindow({ ...shell, path: '/issue/TST-4' })
+  await expect(heading(page, 'TST-4')).toBeVisible()
+  await page.keyboard.press('c')
+  const title = page.getByRole('dialog', { name: 'New issue' }).getByLabel('Title')
+  await title.pressSequentially('Card the')
+  await nonlinear.call({ owner: { move_to_team: { ids: ['TST-4'], team: 'WEB', had: {} } } })
+  // The page under it knows by now.
+  await expect(page.locator('main .made-up a')).toHaveAttribute('href', '/team/WEB/issues')
+  await expect(title).toBeFocused()
+  await page.keyboard.type(' fleece')
+  await expect(title).toHaveValue('Card the fleece')
+  expect(path(page)).toBe('/new')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => path(page)).toBe('/issue/WEB-1')
+  await expect(heading(page, 'WEB-1')).toBeVisible()
+})
+
 test('an issue that comes back from the trash has its name again', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ ...shell, path: '/issue/TST-7', mayComplain: true })
   await expect(page).toHaveTitle(/^TST-7, /)
   const { rows } = await nonlinear.call({ window: { rows: { current: { team: 'TST' } } } })
   const held_by = hadBy(rows, 'TST-7')
   await nonlinear.call({ owner: { trash: [{ kind: 'issue', id: 'TST-7', held_by }] } })
-  await expect(page.getByRole('heading', { name: 'There is no issue TST-7' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'TST-7 is in the trash' })).toBeVisible()
   await expect(page).toHaveTitle('Nothing here')
   await nonlinear.call({ owner: { put_back: [{ kind: 'issue', id: 'TST-7' }] } })
   await expect(heading(page, 'TST-7')).toBeVisible()
@@ -1043,7 +1063,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   // Without it: every entry, one after the other, and the edge at the end.
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 13; at++) {
+  for (let at = 0; at < 14; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1053,6 +1073,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'Waiting on you',
     'Inbox',
     'All issues',
+    'Make a project',
     'project ',
     'project ',
     'project ',
@@ -1181,6 +1202,91 @@ test('the sidebar gets wider and narrower by the keyboard and by the pointer, an
   expect(await width()).toBe(380)
   await edge.dblclick()
   expect(await width()).toBe(236)
+})
+
+test('the edge of the sidebar stays in the hand, also where words are marked', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const side = page.getByRole('navigation', { name: 'Main' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  const words = heading(page, 'Waiting on you')
+  await expect(words).toBeVisible()
+  const width = () => side.evaluate((nav) => nav.getBoundingClientRect().width)
+  // What the browser begins to mark or to drag by itself meanwhile.
+  await page.evaluate(() => {
+    document.body.dataset['began'] = ''
+    for (const what of ['selectstart', 'dragstart']) window.addEventListener(what, () => { document.body.dataset['began'] = `${document.body.dataset['began'] ?? ''}${what} ` })
+  })
+  const line = await words.boundingBox()
+  if (!line) throw new Error('there are no words')
+  /** From the edge right over the words of the page, or back over those of the sidebar. */
+  const pull = async (by: number) => {
+    const box = await edge.boundingBox()
+    if (!box) throw new Error('the edge of the sidebar is not there')
+    const [x, y, was] = [box.x + box.width / 2, line.y + line.height / 2, await width()]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + by, y + 4, { steps: 6 })
+    expect(await width()).toBe(was + by)
+    await page.mouse.up()
+    expect(await width()).toBe(was + by)
+  }
+  // Twice in a row: what the first one marked, the second one would drag.
+  await pull(80)
+  await pull(-60)
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('')
+  await page.evaluate(() => { getSelection()?.selectAllChildren(document.body) })
+  expect(await page.evaluate(() => getSelection()?.toString().length)).toBeGreaterThan(20)
+  await pull(80)
+  await pull(-60)
+  await pull(40)
+  expect(await page.evaluate(() => document.body.dataset['began'])).toBe('')
+})
+
+// The window's own complaints are looked at when it closes, see `openWindow`.
+test('the sidebar is pulled beside a long list, and the browser has nothing to complain of', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/team/TST/issues' })
+  await expect(page.getByRole('row').first()).toBeVisible()
+  const box = await page.getByRole('separator', { name: 'Width of the sidebar' }).boundingBox()
+  if (!box) throw new Error('the edge of the sidebar is not there')
+  const x = box.x + box.width / 2
+  await page.mouse.move(x, 300)
+  await page.mouse.down()
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(x + 100, 320, { steps: 12 })
+    await page.mouse.move(x - 10, 320, { steps: 12 })
+  }
+  await page.mouse.up()
+  await pictures(page, 5)
+})
+
+test('the window is drawn while the browser tells sizes, and the place of the messages isn’t watched anew', async ({ openWindow }) => {
+  const page = await openWindow({ ...shell, path: '/waiting' })
+  const edge = page.getByRole('separator', { name: 'Width of the sidebar' })
+  await expect(edge).toHaveAttribute('aria-valuenow', '236')
+  // Something deep in the page gets another size, and whoever hears it makes the window draw at
+  // once, as React Aria's long lists do.
+  await edge.evaluate(async (line) => {
+    const deep = document.createElement('div')
+    deep.style.cssText = 'position: fixed; width: 10px; height: 10px'
+    line.parentElement?.querySelector('.side-entry')?.append(deep)
+    const picture = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)))
+    let isReady = false
+    const drawn = new Promise<void>((done) => {
+      new ResizeObserver(() => {
+        // The first time it only says how big it is.
+        if (!isReady) return
+        line.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+        done()
+      }).observe(deep)
+    })
+    await picture()
+    await picture()
+    isReady = true
+    deep.style.width = '20px'
+    await drawn
+  })
+  await expect(edge).toHaveAttribute('aria-valuenow', '252')
+  await pictures(page, 5)
 })
 
 test('in the smallest window nothing is cut off, however wide the sidebar is', async ({ openWindow }) => {

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement, type ReactNode, type RefObject } from 'react'
 import type { IconName } from '../icons/icons.ts'
 import { StatusMark } from '../icons/marks.tsx'
 import { AnyWords } from './any-words.tsx'
@@ -71,10 +71,11 @@ export function toast(words: ToastWords): () => void {
 }
 
 /** Does what the newest message offers to take back, and takes the message away: for ⌘Z.
-    Says whether there was one. */
-export function undoNewest(): boolean {
+    Says whether there was one. `since`: when something was changed last. A message from before that
+    is about something older, and isn't what ⌘Z is for now. */
+export function undoNewest(since = 0): boolean {
   const one = shown.findLast(({ action }) => action?.icon === 'undo')
-  if (!one?.action) return false
+  if (!one?.action || one.at < since) return false
   close(one.id)
   one.action.onPress()
   return true
@@ -126,6 +127,35 @@ function onChange(tell: () => void) {
   }
 }
 
+/** For a bar at the bottom of the window that has buttons, such as the one for several issues:
+    messages come above it and not on top of it, and lie behind what its buttons
+    open. Only one at a time. */
+export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const { current } = bar
+    if (!current) return
+    const { style, dataset } = document.documentElement
+    dataset['barBelow'] = ''
+    const watching = new ResizeObserver(() => {
+      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - 20)))}px`)
+    })
+    watching.observe(current)
+    return () => {
+      watching.disconnect()
+      style.removeProperty('--toasts-above')
+      delete dataset['barBelow']
+    }
+  }, [bar])
+}
+
+/** Tells the page how high what stays reaches, from the bottom of the window. */
+function tellHowHigh(place: HTMLElement) {
+  const first = place.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
+  const { bottom } = getComputedStyle(place)
+  const reach = first ? place.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
+  document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
+}
+
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
     is put into a place that it knows already. `children` stay above them, such as a
     `NotSavedBar`, and no toast ever pushes those out. */
@@ -138,23 +168,21 @@ export function Toasts({ children }: { children?: ReactNode }) {
   // told how high it reaches, from the bottom of the window. What only passes by is not
   // counted, unless it stands below something that stays.
   useLayoutEffect(() => {
+    if (place.current) tellHowHigh(place.current)
+  })
+  // Its words can break into more lines when the window gets narrower. It is watched once, and not
+  // anew with each drawing: React can draw while the browser is telling sizes, as React Aria's long
+  // lists make it do, and whoever begins to watch then is told too late. The browser complains of it.
+  useLayoutEffect(() => {
     const { current } = place
     if (!current) return
-    const measure = () => {
-      const first = current.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
-      const { bottom } = getComputedStyle(current)
-      const reach = first ? current.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
-      document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
-    }
-    measure()
-    // Its words can break into more lines when the window gets narrower.
-    const watching = new ResizeObserver(measure)
+    const watching = new ResizeObserver(() => { tellHowHigh(current) })
     watching.observe(current)
     return () => {
       watching.disconnect()
       document.documentElement.style.removeProperty('--stays-below')
     }
-  })
+  }, [])
   return (
     <section
       ref={place}

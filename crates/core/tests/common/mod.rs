@@ -161,7 +161,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
             Part::Drafts => format!("{:?}", b.store.drafts().unwrap()),
             Part::Asks => {
                 let folders = b.store.name_folders().unwrap().folders;
-                format!("{:?} {folders:?}", b.store.open_asks().unwrap())
+                let limit = b.store.waiting_on_you().unwrap().waits_for_me;
+                format!("{:?} {folders:?} {limit:?}", b.store.open_asks().unwrap())
             }
             // With the names that stand for its numbers.
             Part::Brain => {
@@ -184,6 +185,8 @@ pub fn parts(b: &Bench) -> BTreeMap<Part, String> {
                 let trash = b.store.trashed().unwrap();
                 format!("{:?} {}", trash.items, trash.unfinished)
             }
+            // What was counted and what the plans say are readings, and no event tells of them.
+            Part::Usage => format!("{}", b.store.counts_tokens().unwrap()),
             // Which there are and how they are set. The words of an answer come another way.
             Part::Chats => {
                 let list = b.store.chats(&ChatFind::default()).unwrap();

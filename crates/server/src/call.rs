@@ -10,8 +10,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use nonlinear_core::{CoreError, Ctx, ListFilter, Sign, SignOn, Spot, Store};
 use nonlinear_wire::{
-    BackedUp, Call, NameCounts, Newest, Op, OwnerOp, Place, Process, Report, SettingsOf, WindowOp,
-    is_readable_line,
+    BackedUp, Call, HeldForOwner, NameCounts, Newest, Op, OwnerOp, Place, Process, Report,
+    SettingsOf, WindowOp, is_readable_line,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,6 +133,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
         Op::Owner(OwnerOp::FileIssue { .. }) => ("file issue", Owner),
+        Op::Owner(OwnerOp::SetWaitsForMe { .. }) => ("set waits for me", Owner),
         Op::Owner(OwnerOp::CallOwner { .. }) => ("call owner", Owner),
         Op::Owner(OwnerOp::SetSecondBackupFolder { .. }) => ("set second backup folder", Owner),
         Op::Owner(OwnerOp::BackUpNow) => ("back up now", Owner),
@@ -152,6 +153,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Usual { .. } => ("usual tuning", Sets),
         },
         Op::Window(WindowOp::Rows(_)) => ("rows", Shows),
+        Op::Window(WindowOp::WaitingOnYou) => ("waiting on you", Shows),
         Op::Window(WindowOp::Basics) => ("basics", Shows),
         Op::Window(WindowOp::History { .. }) => ("history", Shows),
         Op::Window(WindowOp::HasEvent(_)) => ("has event", Shows),
@@ -162,6 +164,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ReadList { .. }) => ("read_list", Shows),
         Op::Window(WindowOp::TimeSpent { .. }) => ("time spent", Shows),
         Op::Window(WindowOp::AsText { .. }) => ("as text", Shows),
+        Op::Window(WindowOp::InSettings { .. }) => ("in settings", Shows),
         Op::Window(WindowOp::Trash) => ("list the trash", Shows),
         Op::Window(WindowOp::BeforeTrash(_)) => ("before trash", Shows),
         Op::Window(WindowOp::BeforeJoin { .. }) => ("before join", Shows),
@@ -194,6 +197,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
+        Op::Window(WindowOp::Limits) => ("limits", Shows),
+        Op::Window(WindowOp::Tokens { .. }) => ("tokens", Shows),
+        Op::Window(WindowOp::SessionFolders) => ("session folders", Shows),
+        Op::Window(WindowOp::CountTokens { .. }) => ("count tokens", Sets),
+        Op::Window(WindowOp::WorkStats { .. }) => ("work stats", Shows),
         // A copy beside the data folder is made for it, so not from inside such a copy.
         Op::Window(WindowOp::LookInside { .. }) => ("look inside", Sets),
         Op::Window(WindowOp::KeptInCopies) => ("kept in copies", Shows),
@@ -288,7 +296,7 @@ impl Arrived {
 }
 
 /// What a call gives back, and what else whoever asked has to hear with it.
-pub(crate) type Answered = (Value, Option<String>, Option<Newest>);
+pub(crate) type Answered = (Value, Option<String>, Option<Newest>, Option<HeldForOwner>);
 
 /// Answers a call.
 pub(crate) async fn answer(
@@ -341,7 +349,7 @@ pub(crate) async fn answer(
             };
             let mut newest = None;
             let answer = window::answer(app, window, op, ctx, link, &mut newest).await?;
-            return Ok((answer, None, newest));
+            return Ok((answer, None, newest, None));
         }
         (_, _, call) => call,
     };
@@ -408,7 +416,7 @@ fn work_on(
                 return Err(CoreError::UnknownKey.into());
             }
             let reported = app.store.report_after_retirement(key, run, report);
-            return Ok((value(reported)?, None, None));
+            return Ok((value(reported)?, None, None, None));
         }
         app.store.still_here(caller.actor())?;
         let mut asked = Asked {
@@ -464,9 +472,10 @@ fn work_on(
             _ => None,
         };
         let mut newest = None;
-        let ok = asked.carry_out(op, &mut newest)?;
+        let mut held = None;
+        let ok = asked.carry_out(op, &mut newest, &mut held)?;
         let lost = said_on.and_then(|id| app.store.lost_claim(&asked.ctx, &id).ok()?);
-        Ok((ok, lost, newest))
+        Ok((ok, lost, newest, held))
     };
     answer().map_err(|refusal| {
         // Only an agent's changes wait for one another. If the answer was lost,
@@ -789,7 +798,12 @@ impl Asked<'_> {
         Ok(self.is_there && store.runs_as(who.crew, run, &process)?)
     }
 
-    fn carry_out(&self, op: Op, newest: &mut Option<Newest>) -> Result<Value, Refusal> {
+    fn carry_out(
+        &self,
+        op: Op,
+        newest: &mut Option<Newest>,
+        held: &mut Option<HeldForOwner>,
+    ) -> Result<Value, Refusal> {
         let (store, ctx) = (&self.app.store, &self.ctx);
         match op {
             Op::Whoami => value(store.whoami(ctx)),
@@ -843,7 +857,11 @@ impl Asked<'_> {
                     _ => value(Ok(names)),
                 }
             }
-            Op::Next { area, limit } => value(store.next(ctx, area.as_deref(), limit)),
+            Op::Next { area, limit } => {
+                let next = store.next_with_hold(ctx, area.as_deref(), limit)?;
+                *held = next.held;
+                value(Ok(next.items))
+            }
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
@@ -874,12 +892,16 @@ impl Asked<'_> {
                 issue,
                 name,
                 sha,
+                file,
                 from,
             } => {
                 if self.caller != Caller::Window {
                     store.outside_chats(&sha, Some(ctx.actor))?;
                 }
-                value(store.attach_from(ctx, &issue, &name, &sha, from.as_deref()))
+                value(match file {
+                    Some(file) => store.attach_to(ctx, &issue, file, &sha, from.as_deref()),
+                    None => store.attach_from(ctx, &issue, &name, &sha, from.as_deref()),
+                })
             }
             Op::Prove {
                 id,
@@ -1082,6 +1104,7 @@ impl Asked<'_> {
                 }
                 value(store.file(ctx, issue, anyway, &blocked_by))
             }
+            OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::CallOwner { name, from } => {
                 let from = from.as_ref().map(Option::as_deref);
                 value(store.call_owner(ctx, name.as_deref(), from))

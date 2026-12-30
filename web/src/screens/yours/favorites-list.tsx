@@ -215,7 +215,8 @@ function NewFolder({ taken, onNewFolder, isSaving, refused, off }: NewFolderProp
   useNotSaved(() => (isSaving ? null : { words: name, why: off === undefined ? 'You went on before the folder was made.' : `${off}.` }))
   const add = () => {
     const now = name.trim()
-    if (now === '' || isTwice || isSaving) return
+    // A key sends as little as the button does.
+    if (now === '' || isTwice || isSaving || off !== undefined) return
     onNewFolder(now, () => {
       // What was typed since stays.
       setName((is) => (is.trim() === now ? '' : is))

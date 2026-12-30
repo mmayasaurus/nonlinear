@@ -47,3 +47,7 @@ export function readNumber(typed: string): { value: number } | { wrong: string }
   // There is no 0 below 0.
   return { value: digits.sign === '-' && much !== 0 ? -much : much }
 }
+
+/** A number of things, as the whole window writes it: "5,000". What somebody wrote goes through
+    `inNumbers`, which never rounds. */
+export const number = (n: number): string => n.toLocaleString('en-US')
