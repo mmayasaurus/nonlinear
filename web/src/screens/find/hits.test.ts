@@ -1,17 +1,20 @@
 import { expect, test } from 'vitest'
-import { countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
+import { aboutFile, countOf, inGroups, MOST, titleOf, whatShows, whoOf, type SearchHit } from './hits.ts'
 
 const hit = (kind: string, id: string, more: Partial<SearchHit> = {}): SearchHit => ({
   kind, id, title: `Title of ${id}`, snippet: 'the marker', outside: false, by: 'agent-a', authors: ['agent-a'], reported: false, at: 0, place: 'title',
   project: null, comment: null, file: null, versions: null, ...more,
 })
-const hits = [hit('learned', '4'), hit('comment', 'TST-21'), hit('issue', 'TST-35'), hit('comment', 'TST-21'), hit('issue', 'TST-21'), hit('file', '9'), hit('rule', '4'), hit('decision', '5')]
+const hits = [hit('learned', '4'), hit('comment', 'TST-21'), hit('issue', 'TST-35'), hit('comment', 'TST-21'), hit('issue', 'TST-21'), hit('file', 'TST-21', { snippet: 'marker.csv', file: 9, versions: 2 }), hit('rule', '4'), hit('decision', '5')]
+
+/** As the core sends a file: `id` and `title` are its issue's, and its own name is the `snippet`. */
+const aFile = hit('file', 'TST-21', { title: 'Bring them over', snippet: 'marker.csv', place: 'file', file: 9, versions: 1 })
 
 test('they stand in their groups, in the order of the server, and each is counted once', () => {
   expect(inGroups(hits, 'all').map(({ id, hits: some }) => [id, some.map(({ hit: one }) => `${one.kind} ${one.id}`)])).toEqual([
     ['issues', ['issue TST-35', 'issue TST-21']],
     ['comments', ['comment TST-21', 'comment TST-21']],
-    ['files', ['file 9']],
+    ['files', ['file TST-21']],
     ['brain', ['learned 4', 'rule 4', 'decision 5']],
   ])
   expect(inGroups(hits, 'brain').map(({ id }) => id)).toEqual(['brain'])
@@ -34,8 +37,15 @@ test('the first line says what it is', () => {
   expect(titleOf(hit('issue', 'TST-21', { title: 'Bring them over' }))).toBe('TST-21, Bring them over')
   expect(titleOf(hit('comment', 'TST-21', { by: 'agent-b' }))).toBe('agent-b on TST-21')
   expect(titleOf(hit('comment', 'TST-21', { by: 'owner' }))).toBe('You on TST-21')
-  expect(titleOf(hit('file', '9', { title: 'marker.csv' }))).toBe('marker.csv')
+  expect(titleOf(aFile)).toBe('marker.csv')
   expect(titleOf(hit('learned', '4', { title: 'Use the marker' }))).toBe('Use the marker')
+})
+
+test('below the name of a file stands its issue, and how many versions it has if there is more than one', () => {
+  expect(aboutFile(aFile)).toBe('On TST-21, Bring them over')
+  expect(aboutFile({ ...aFile, versions: 2 })).toBe('On TST-21, Bring them over, 2 versions')
+  // An older server doesn't say how many.
+  expect(aboutFile({ ...aFile, versions: null })).toBe('On TST-21, Bring them over')
 })
 
 test('while the answer for the typed words isn’t there, only what fits them stays, and nothing says that nothing was found', () => {

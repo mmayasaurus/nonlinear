@@ -596,7 +596,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
             "emptying.rs",
             "clear_chat_folders finish_with forget_folders note",
         ),
-        ("files.rs", "attach_from"),
+        ("files.rs", "attach_as"),
         ("go_back.rs", "end_claims_in"),
         ("mac_models.rs", "mac_model_started"),
         ("pulls.rs", "saw_pulls"),

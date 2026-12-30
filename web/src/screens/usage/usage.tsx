@@ -3,6 +3,7 @@ import { PageHead } from '../../parts/page-head.tsx'
 import { Plans, type PlansProps } from './plans.tsx'
 import { Tokens, type TokensProps } from './tokens.tsx'
 import { Narrow, useNarrow } from './narrow.ts'
+import { NotYet } from './numbers.tsx'
 import './usage.css'
 
 /** Where the two pages of this screen are. */
@@ -18,20 +19,24 @@ export function UsageFrame({ page, plansHref, workHref, children }: UsageLinks &
   return (
     <div className="usage" ref={watch}>
       <PageHead title="Usage and stats" tabs={tabs} page={page} />
-      <div className="usage-body" data-page={page}><Narrow value={isNarrow}>{children}</Narrow></div>
+      <div className="usage-body" data-page={page} data-place={`usage-${page}`}><Narrow value={isNarrow}>{children}</Narrow></div>
     </div>
   )
 }
 
-export interface UsageProps extends UsageLinks, PlansProps, Omit<TokensProps, 'shownAbove'> {}
+export interface UsageProps extends UsageLinks, Omit<PlansProps, 'accounts'>, Omit<TokensProps, 'shownAbove'> {
+  /** Nothing while they come. */
+  accounts: PlansProps['accounts'] | null
+}
 
 /** "Usage and stats: AI plans". What is left stands at the top, then what was read and written. */
 export function Usage(props: UsageProps) {
+  const { accounts, off } = props
   return (
     <UsageFrame page="plans" plansHref={props.plansHref} workHref={props.workHref}>
-      <Plans {...props} />
+      {accounts ? <Plans {...props} accounts={accounts} /> : <NotYet off={off} />}
       {/* Only of a program whose limits stand above does the part below say so. */}
-      <Tokens {...props} shownAbove={props.accounts.filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />
+      <Tokens {...props} shownAbove={(accounts ?? []).filter(({ answer }) => answer.kind === 'limits').map(({ program }) => program)} />
     </UsageFrame>
   )
 }

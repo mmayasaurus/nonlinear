@@ -94,3 +94,14 @@ test('Ask again is disabled only while every available account is being asked', 
   expect(renderToStaticMarkup(<Plans accounts={[one, other]} asking={['1']} onAsk={nothing} accountsHref="#" onShowIssues={nothing} />)).toContain('aria-disabled="true"')
   expect(renderToStaticMarkup(<Plans accounts={[one, { ...one, id: '3' }, other]} asking={['1']} onAsk={nothing} accountsHref="#" onShowIssues={nothing} />)).not.toContain('aria-disabled="true"')
 })
+
+test('nothing leads to the AI accounts as long as that page isn’t in the window', () => {
+  const seen = (accounts: PlanAccount[], accountsHref?: string) =>
+    renderToStaticMarkup(<Plans accounts={accounts} asking={[]} accountsHref={accountsHref} onShowIssues={nothing} />)
+  const [silent, paid] = [account({ kind: 'no_answer', at: now, last: null }), account({ kind: 'paid_key' })]
+  for (const accounts of [[], [silent], [paid]]) {
+    expect(seen(accounts, '/crew/accounts')).toContain('href="/crew/accounts"')
+    expect(seen(accounts)).not.toMatch(/<a\b|Look at AI accounts/)
+  }
+  expect(seen([paid])).toContain('each request costs money.')
+})

@@ -7,7 +7,7 @@ import type { What } from '../wire/What.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, dialogFor } from './calls.ts'
 import { Lost, Refused } from './carrier.ts'
-import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
+import { asFrom, bothTexts, changedIn, changesLinks, changesOf, choiceOf, claimIn, confirmed, conflictsWithProof, DRAFT, draftAbout, draftsOf, eachChange, isDraftKey, isKeptIn, isTyped, isWritten, keeps, nameAfter, ownerName, prefOf, prefThing, putOnto, rebase, statusNumber, textOf, thingsOf, withoutChange, writtenIn } from './ops.ts'
 import { same } from './shown.ts'
 import { words } from './words.ts'
 
@@ -26,6 +26,8 @@ export type Winner = 'mine' | 'theirs' | 'both'
     - `changed`: somebody else changed the field first. `both` has the two values. */
 export interface Unsaved {
   key: number
+  /** The number that `send` gave. It stays when this is saved again, and `key` is a new one then. */
+  first: number
   op: Op
   /** When this was written, if it belongs to earlier data. */
   before?: number
@@ -123,6 +125,9 @@ export interface Around {
   /** Whether the server is there, and is known to have the same data as before. */
   canSend: () => boolean
   isHere: () => boolean
+  /** Somebody sent this one once more, whichever way. Whoever sent it at first has heard a no long
+      ago, or that it was let go. `answer` is what becomes of this try. */
+  goesAgain: (op: Op, answer: Promise<JsonValue>) => void
   /** The same as `canSend`, or it was so until a moment ago. */
   wasJustSure: () => boolean
   /** Why nothing can ever be sent from this window again. */
@@ -214,7 +219,7 @@ export class Line {
 
   /** Puts a change in line. `answer` comes once the server has it, or with the first no.
       `then` happens once the server has it, also if that is after a no and "Save it again". */
-  add(op: Op, then: readonly Then[] = [], { first, repeat }: { first?: number; repeat?: string } = {}): { key: number; answer: Promise<JsonValue> } {
+  add(op: Op, then: readonly Then[] = [], { first, repeat, id = repeat }: { first?: number; repeat?: string; id?: string } = {}): { key: number; answer: Promise<JsonValue> } {
     const key = this.#around.nextKey()
     const at = Date.now()
     if (this.#before) {
@@ -233,7 +238,7 @@ export class Line {
         key, at,
         since: at,
         first: first ?? key,
-        id: repeat ?? crypto.randomUUID(),
+        id: id ?? crypto.randomUUID(),
         ...(repeat && { mayBeDone: true }),
         op,
         choice,
@@ -696,6 +701,7 @@ export class Line {
       // nothing twice.
       one.state = 'waiting'
       one.unsure = true
+      this.#goesAgain(one)
       this.#around.draw()
       this.send()
       return
@@ -703,8 +709,20 @@ export class Line {
     this.#take(one)
     // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
     // it has heard a no long ago.
-    this.add(op, one.then.splice(0), { first: one.first }).answer.catch(() => {
+    const { answer } = this.add(op, one.then.splice(0), { first: one.first })
+    this.#around.goesAgain(op, answer)
+    answer.catch(() => {
       // It is in the line again, with the new reason.
+    })
+  }
+
+  /** The same for one that is in the line still, or is put back into it. */
+  #goesAgain(one: Waiting) {
+    if (!isOnItsWay(one)) return
+    const answer = new Promise<JsonValue>((kept, broken) => { one.tell.push({ kept, broken }) })
+    this.#around.goesAgain(one.op, answer)
+    answer.catch(() => {
+      // The list of what isn't saved has it again.
     })
   }
 
@@ -750,6 +768,7 @@ export class Line {
       used = true
       // Where it was in the line.
       this.#all = [...this.#all, one].sort((some, other) => some.key - other.key)
+      this.#goesAgain(one)
       this.#around.draw()
       this.send()
       return undefined
@@ -800,7 +819,7 @@ export class Line {
       one,
       eachChange(one.op, (change, what) => {
         if (change.field !== field || !same(what, mine.what)) return change
-        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : change.to
+        const to = which === 'both' && texts ? bothTexts(texts.now, texts.mine, field) : putOnto(change, now)
         return { ...change, from: asFrom(field, now), to }
       }),
     )
@@ -945,6 +964,7 @@ export class Line {
       : beside && this.#around.valueNow(beside, clash.field)
     return {
       key,
+      first: one.first,
       op,
       ...this.#stateOf(one),
       ...(one.state === 'refused' && one.shown !== undefined && { shown: one.shown }),
