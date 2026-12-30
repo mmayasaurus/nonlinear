@@ -26,7 +26,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::json;
 
 use crate::days::day_of;
-use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Tx, limits};
+use crate::prices::{is_a_rate, joined};
+use crate::{Actor, AiProgram, CoreError, Ctx, Ms, Store, Thinks, Tx, limits};
 
 /// The setting that says whether tokens are counted. Off until the owner turns it on.
 const COUNTING: &str = "count_tokens";
@@ -54,10 +55,12 @@ pub struct Answer {
     pub at: Ms,
     /// As the program writes it, if it can be shown.
     pub model: Option<String>,
+    /// What its price goes by beside that, as `rate_of` writes it.
+    pub rate: String,
     pub used: Used,
 }
 
-/// How many tokens. None of them stands in two of these.
+/// How many tokens. None of them stands in two of these, but for `cache_write_long`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Used {
     /// What was new, apart from what is in `cache_write`.
@@ -67,6 +70,8 @@ pub struct Used {
     pub cache_read: i64,
     /// What was new and is kept for the next time.
     pub cache_write: i64,
+    /// How much of `cache_write` is kept for an hour. That has another price.
+    pub cache_write_long: i64,
 }
 
 /// How far a file was read.
@@ -79,7 +84,7 @@ pub struct Mark {
     /// When the file was changed the last time, as it was when all of it was read. In nanoseconds.
     pub changed_at: i64,
     /// What the lines after that go by. Whoever reads the files writes it, and only names of
-    /// runs and models, and numbers, may be in it.
+    /// runs and models, words that a price goes by, and numbers may be in it.
     pub state: String,
     /// It, or the rest of it, couldn't be read. What is missing is from before this moment, and
     /// after `changed_at`.
@@ -107,14 +112,22 @@ pub struct FilePart {
     /// How far that goes.
     pub mark: Mark,
     pub answers: Vec<Answer>,
+    /// How hard the run thought, each time that the file says it.
+    pub thinks: Vec<Thinks>,
     /// The lines that have a form that isn't known. A hash stands for each, so that it is said
     /// once, in whatever file it is found.
     pub odd: Vec<i64>,
 }
 
 impl Used {
-    fn all(self) -> [i64; 4] {
-        [self.input, self.output, self.cache_read, self.cache_write]
+    fn all(self) -> [i64; 5] {
+        [
+            self.input,
+            self.output,
+            self.cache_read,
+            self.cache_write,
+            self.cache_write_long,
+        ]
     }
 
     /// The larger one of each. Later lines of an answer have as much or more.
@@ -124,6 +137,7 @@ impl Used {
             output: self.output.max(other.output),
             cache_read: self.cache_read.max(other.cache_read),
             cache_write: self.cache_write.max(other.cache_write),
+            cache_write_long: self.cache_write_long.max(other.cache_write_long),
         }
     }
 
@@ -133,6 +147,7 @@ impl Used {
             output: self.output - other.output,
             cache_read: self.cache_read - other.cache_read,
             cache_write: self.cache_write - other.cache_write,
+            cache_write_long: self.cache_write_long - other.cache_write_long,
         }
     }
 }
@@ -220,6 +235,9 @@ impl Store {
                 {
                     too_old.insert(answer.id);
                 }
+            }
+            for thinks in parts.iter().flat_map(|part| &part.thinks) {
+                thinks.note(tx.conn)?;
             }
             let mut odd = tx.conn.prepare(
                 "INSERT INTO token_odd(id, folder_id) VALUES(?1, ?2) ON CONFLICT DO NOTHING",
@@ -355,9 +373,10 @@ fn wanted(conn: &Connection) -> Result<(), CoreError> {
 /// conversation in it.
 fn fits(answer: &Answer) -> Result<(), CoreError> {
     let used = answer.used.all();
-    let counts = used.iter().all(|one| (0..=MOST_IN_ONE).contains(one));
+    let counts = used.iter().all(|one| (0..=MOST_IN_ONE).contains(one))
+        && answer.used.cache_write_long <= answer.used.cache_write;
     let model = answer.model.as_deref().is_none_or(is_a_models_name);
-    if counts && model && is_a_runs_name(&answer.run) {
+    if counts && model && is_a_rate(&answer.rate) && is_a_runs_name(&answer.run) {
         return Ok(());
     }
     Err(CoreError::Invalid(
@@ -479,8 +498,8 @@ fn add(
 ) -> Result<bool, CoreError> {
     let known = conn
         .prepare_cached(
-            "SELECT counted_in, input, output, cache_read, cache_write FROM token_answers
-             WHERE id = ?1",
+            "SELECT counted_in, input, output, cache_read, cache_write, cache_write_long
+             FROM token_answers WHERE id = ?1",
         )?
         .query_row([answer.id], |r| {
             let used = Used {
@@ -488,26 +507,33 @@ fn add(
                 output: r.get(2)?,
                 cache_read: r.get(3)?,
                 cache_write: r.get(4)?,
+                cache_write_long: r.get(5)?,
             };
             Ok((r.get::<_, i64>(0)?, used))
         })
         .optional()?;
-    let (counted_in, had) = match known {
+    let (was_in, had) = match known {
         Some(known) => known,
         None if folder.leaves_out(conn, answer, day)? => return Ok(false),
         None => (row_for(conn, folder, answer, day)?, Used::default()),
     };
     let used = had.most(answer.used);
-    if known.is_some() && used == had {
+    let counted_in = match known {
+        Some(_) => with_its_rate(conn, was_in, had, answer, used)?,
+        None => was_in,
+    };
+    if known.is_some() && used == had && counted_in == was_in {
         return Ok(true);
     }
-    let [input, output, cache_read, cache_write] = used.all();
+    let [input, output, cache_read, cache_write, cache_write_long] = used.all();
     conn.prepare_cached(
         "INSERT INTO token_answers(id, folder_id, at, counted_in, input, output, cache_read,
-             cache_write)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT(id) DO UPDATE SET input = excluded.input, output = excluded.output,
-             cache_read = excluded.cache_read, cache_write = excluded.cache_write",
+             cache_write, cache_write_long)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(id) DO UPDATE SET counted_in = excluded.counted_in,
+             input = excluded.input, output = excluded.output,
+             cache_read = excluded.cache_read, cache_write = excluded.cache_write,
+             cache_write_long = excluded.cache_write_long",
     )?
     .execute(params![
         answer.id,
@@ -517,20 +543,76 @@ fn add(
         input,
         output,
         cache_read,
-        cache_write
+        cache_write,
+        cache_write_long
     ])?;
-    let [input, output, cache_read, cache_write] = used.without(had).all();
-    conn.prepare_cached(
-        "UPDATE token_days SET input = input + ?1, output = output + ?2,
-             cache_read = cache_read + ?3, cache_write = cache_write + ?4
-         WHERE id = ?5",
-    )?
-    .execute(params![input, output, cache_read, cache_write, counted_in])?;
+    if counted_in == was_in {
+        count(conn, was_in, used.without(had))?;
+    } else {
+        count(conn, was_in, Used::default().without(had))?;
+        count(conn, counted_in, used)?;
+    }
     Ok(true)
 }
 
+/// Adds this to what a row counts.
+fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
+    let [input, output, cache_read, cache_write, cache_write_long] = more.all();
+    conn.prepare_cached(
+        "UPDATE token_days SET input = input + ?1, output = output + ?2,
+             cache_read = cache_read + ?3, cache_write = cache_write + ?4,
+             cache_write_long = cache_write_long + ?5
+         WHERE id = ?6",
+    )?
+    .execute(params![
+        input,
+        output,
+        cache_read,
+        cache_write,
+        cache_write_long,
+        row
+    ])?;
+    Ok(())
+}
+
+/// The row that an answer belongs in which was counted in this one: the same with the rate that
+/// comes of what was known and what this line says, and with the model if only this line has it. `had` is what was counted, and `used` what
+/// it comes to now.
+fn with_its_rate(
+    conn: &Connection,
+    row: i64,
+    had: Used,
+    line: &Answer,
+    used: Used,
+) -> Result<i64, CoreError> {
+    let (was, named): (String, String) = conn
+        .prepare_cached("SELECT rate, model FROM token_days WHERE id = ?1")?
+        .query_row([row], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let rate = joined((&was, &had), (&line.rate, &line.used), &used);
+    let model = match &line.model {
+        Some(model) if named.is_empty() => model,
+        _ => &named,
+    };
+    if was == rate && named == *model {
+        return Ok(row);
+    }
+    conn.prepare_cached(
+        "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
+             rate, input, output, cache_read, cache_write, cache_write_long)
+         SELECT program, run, day, account, folder_id, ?3, crew_id, issue_id, ?2, 0, 0, 0, 0, 0
+         FROM token_days WHERE id = ?1 ON CONFLICT DO NOTHING",
+    )?
+    .execute(params![row, rate, model])?;
+    let sql = "SELECT its.id FROM token_days was JOIN token_days its
+                   USING(program, run, day, account, folder_id, crew_id, issue_id)
+               WHERE was.id = ?1 AND its.rate = ?2 AND its.model = ?3";
+    Ok(conn
+        .prepare_cached(sql)?
+        .query_row(params![row, rate, model], |r| r.get(0))?)
+}
+
 /// The row that an answer counts in: that of its run, its day, its account and folder, its
-/// model, and whoever had which issue at that moment.
+/// model, its rate, and whoever had which issue at that moment.
 fn row_for(
     conn: &Connection,
     folder: &KnownFolder,
@@ -546,17 +628,18 @@ fn row_for(
         folder.id,
         answer.model.as_deref().unwrap_or_default(),
         crew,
-        issue
+        issue,
+        answer.rate
     ];
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
-             input, output, cache_read, cache_write)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
+             rate, input, output, cache_read, cache_write, cache_write_long)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, 0, 0, 0, 0) ON CONFLICT DO NOTHING",
     )?
     .execute(row)?;
     let sql = "SELECT id FROM token_days WHERE program = ?1 AND run = ?2 AND day = ?3
                    AND account = ?4 AND folder_id = ?5 AND model = ?6 AND crew_id = ?7
-                   AND issue_id = ?8";
+                   AND issue_id = ?8 AND rate = ?9";
     Ok(conn.prepare_cached(sql)?.query_row(row, |r| r.get(0))?)
 }
 

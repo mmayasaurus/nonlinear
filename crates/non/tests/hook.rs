@@ -528,6 +528,42 @@ fn hears_hooks(home: &Path) -> Fake {
     })
 }
 
+/// `non` can be newer than the app that is still open. Such a server refuses the whole call for a
+/// word that it doesn't know, in the words of one from 2026-12-30. The agent signs on all the same.
+#[test]
+fn a_server_that_doesnt_know_about_models_still_hears_the_hook() {
+    let (dir, mut command) = stand_in();
+    command.env("NON_TEST_LONGEST", "60");
+    let home = dir.path().join("home");
+    fs::write(home.join("read.key"), "key").unwrap();
+    let fake = Fake::on(&home, |seen| {
+        if seen.json()["op"] == "whose_run" {
+            return Answer::ok(Value::Null);
+        }
+        if seen.json().get("with").is_some() {
+            let why = "unknown field `with`, expected one of `request_id`, `place`, `is_read`, \
+                       `op` at line 1 column 196";
+            return Answer::Json(
+                400,
+                json!({ "stand_down": null, "message": "Nonlinear can't read that call.",
+                        "detail": { "why": why }, "notice": null }),
+            );
+        }
+        Answer::ok(json!({ "known": true, "issues": [] }))
+    });
+    let mut start = claude("run-1").starts(&dir.path().join("work"), "startup");
+    start["model"] = json!("a-model");
+    let said = run(command, Some(start.to_string().as_bytes()));
+    assert_eq!((said.code, said.err.as_str()), (Some(0), ""));
+    let text = context(serde_json::from_str(&said.out).ok());
+    assert!(text.contains("on shift there"), "{text}");
+    // Once with it, and once without.
+    let asked: Vec<Value> = fake.asked().iter().map(|seen| seen.json()).collect();
+    let with: Vec<_> = asked[1..].iter().map(|call| &call["with"]).collect();
+    assert_eq!(with, [&json!({ "model": "a-model" }), &Value::Null]);
+    assert_eq!(asked[1]["op"], asked[2]["op"]);
+}
+
 /// Runs a hook where something is wrong, and holds that nobody notices.
 fn unnoticed(command: Command, input: Option<&[u8]>, what: &str) {
     in_time(LONGEST, what, || {
@@ -1209,6 +1245,67 @@ fn a_hook_says_which_settings_its_program_was_given() {
     let folder = Some(json!({ "folder": "/one" }));
     assert_eq!(says(claude("run-1"), &[scrub, both[0]]), folder);
     assert_eq!(says(codex("run-1"), &[scrub]), Some(json!("usual")));
+}
+
+/// Which model did the work and how hard it thought is said by the program's own hooks, and
+/// nowhere else once its files are gone. A row comes only when one of them changes.
+#[test]
+fn a_hook_says_with_which_model_its_program_works() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let noted = |session: Session| -> Vec<(Option<String>, Option<String>, String)> {
+        // The tests share a server, and each team has names of its own.
+        let sql = "SELECT model, effort, said_by FROM run_models
+                   JOIN session_runs USING(run) JOIN sessions ON sessions.id = session_id
+                   JOIN crew ON crew.id = crew_id
+                   WHERE run GLOB ?1 || '@*' AND crew.name = ?2 ORDER BY run_models.id";
+        let read = team.server.store.read(|c| {
+            let mut rows = c.prepare(sql)?;
+            let of = [session.name, &team.real("agent-a")];
+            let rows = rows.query_map(of, |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let row = |model: &str, effort: Option<&str>| {
+        let effort = effort.map(str::to_owned);
+        (Some(model.to_owned()), effort, "hook".to_owned())
+    };
+    // Its start says neither. Codex never says how hard it thinks.
+    for (session, effort) in [(claude("run-1"), Some("high")), (codex("run-2"), None)] {
+        starts(&a, session);
+        assert_eq!(noted(session), []);
+        uses_a_tool(&a, session);
+        uses_a_tool(&a, session);
+        assert_eq!(noted(session), [row("a-model", effort)]);
+        hook(&a, session, &session.ends(&a.folder, "other"));
+    }
+    // The owner chooses another one in the middle, and a helper of the agent has its own.
+    let session = claude("run-3");
+    starts(&a, session);
+    uses_a_tool(&a, session);
+    let mut event = session.stops(&a.folder, false);
+    event["agent_id"] = json!("helper-1");
+    event["model"] = json!("a-small-model");
+    hook(&a, session, &event);
+    event["agent_id"] = json!(null);
+    event["model"] = json!("another-model");
+    event["effort"] = json!(null);
+    hook(&a, session, &event);
+    // An effort can stand there as just the word.
+    event["effort"] = json!("low");
+    hook(&a, session, &event);
+    // What can be no name of a model isn't one, and no word of it is kept.
+    event["model"] = json!("What the owner has said");
+    hook(&a, session, &event);
+    assert_eq!(
+        noted(session),
+        [
+            row("a-model", Some("high")),
+            row("another-model", None),
+            row("another-model", Some("low"))
+        ]
+    );
 }
 
 #[test]

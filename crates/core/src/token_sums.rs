@@ -13,11 +13,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::accounts::{self, Account};
 use crate::days::beginning_of;
 use crate::limits::number_in;
+use crate::prices;
 use crate::stats::{Span, everybody};
 use crate::tokens::is_counting;
 use crate::{
     AccountTokens, Agent, AgentTokens, AiProgram, CoreError, Counts, IssueTokens, ModelTokens, Ms,
-    NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, Tokens,
+    NoIssueTokens, OtherTokens, ProgramTokens, Store, TokenDay, Tokens, Used, WouldCost,
 };
 
 /// The programs whose session files are read, and how people call them.
@@ -56,6 +57,7 @@ impl Store {
                 models: by_model(rows.iter()),
                 issues,
                 other_issues,
+                would_have_cost: would_have_cost(&rows),
                 no_issue: some(rows.iter().filter(|row| row.issue == 0)).map(|all| NoIssueTokens {
                     tokens: all.read + all.written,
                     sessions: all.sessions,
@@ -91,6 +93,8 @@ struct Row {
     read: i64,
     written: i64,
     read_again: i64,
+    /// What it would have cost, as `prices::cost` says it.
+    cost: Option<i64>,
 }
 
 impl Row {
@@ -100,7 +104,8 @@ impl Row {
 }
 
 /// The rows of these days. Who it was can have become known only after it was counted: whoever
-/// signs on by hand has read something before that.
+/// signs on by hand has read something before that. A row without anything is one that its
+/// answers have left for another one.
 fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT program, run, day, account, model,
@@ -108,22 +113,33 @@ fn rows(conn: &Connection, days: &[String]) -> Result<Vec<Row>, CoreError> {
                  SELECT sessions.crew_id FROM session_runs
                  JOIN sessions ON sessions.id = session_id
                  WHERE session_runs.run = token_days.run ORDER BY started_at LIMIT 1), 0)),
-             issue_id, input + cache_write, output, cache_read
-         FROM token_days WHERE day BETWEEN ?1 AND ?2",
+             issue_id, input, output, cache_read, cache_write, cache_write_long, rate
+         FROM token_days WHERE day BETWEEN ?1 AND ?2
+             AND input + output + cache_read + cache_write > 0",
     )?;
     let rows = statement
         .query_map(params![days.first(), days.last()], |r| {
+            let used = Used {
+                input: r.get(7)?,
+                output: r.get(8)?,
+                cache_read: r.get(9)?,
+                cache_write: r.get(10)?,
+                cache_write_long: r.get(11)?,
+            };
+            let model: String = r.get(4)?;
+            let day: String = r.get(2)?;
             Ok(Row {
+                cost: prices::cost(&model, &r.get::<_, String>(12)?, &used, &day),
                 program: r.get(0)?,
                 run: r.get(1)?,
-                day: r.get(2)?,
+                day,
                 account: number_in(&r.get::<_, String>(3)?),
-                model: r.get(4)?,
+                model,
                 crew: r.get(5)?,
                 issue: r.get(6)?,
-                read: r.get(7)?,
-                written: r.get(8)?,
-                read_again: r.get(9)?,
+                read: used.input + used.cache_write,
+                written: used.output,
+                read_again: used.cache_read,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -345,6 +361,21 @@ fn by_model<'a>(rows: impl Iterator<Item = &'a Row>) -> Vec<ModelTokens> {
     let mut models: Vec<ModelTokens> = models.into_iter().map(one).collect();
     models.sort_by_key(|one| Reverse(one.counts.read + one.counts.written));
     models
+}
+
+/// At the prices for paid keys. Nothing if there is no price for anything.
+fn would_have_cost(rows: &[Row]) -> Option<WouldCost> {
+    let costs = rows.iter().filter_map(|row| row.cost);
+    let sum = costs.reduce(i64::saturating_add)?;
+    let unknown = rows.iter().filter(|row| row.cost.is_none());
+    let without: BTreeSet<Option<String>> = unknown
+        .map(|row| (!row.model.is_empty()).then(|| row.model.clone()))
+        .collect();
+    Some(WouldCost {
+        // What is less than one is still something.
+        micros: sum.saturating_add(999) / 1_000,
+        without: without.into_iter().collect(),
+    })
 }
 
 /// The issues with the most, and all others together.

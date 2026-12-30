@@ -55,7 +55,8 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1b/17 | finished | #89, #107, #111, #192, #204, #209, #213 | |
 | 1b/18 | finished | #66, #86, #116, #131, #163 | |
 | 1b/18b | begun | #68, #86, #117, #191, #204 | Counting, per-allowance readings and the Usage and stats page work with real data and stand-ins. What the three real AI programs answer hasn't been tried with this code yet, including which usage flag the installed `agy` takes. |
-| 1b/20 | begun | #170, #188, #194 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built. `0001_init.sql` isn't frozen yet, and the owner hasn't run the release app, brought the plans over into it or compared a same-day restore. |
+| 1b/19 | begun | #216 | The long tryout ran, and what it found is mended. A day of eight real hours and VoiceOver by ear are missing. |
+| 1b/20 | begun | #170, #188, #194, #217, #220 | Safe upgrades, "Who checks an agent's work", `wire::SERVER_FILE` and `scripts/bring-plans.py` are built, and `0001_init.sql` and `0002_chats.sql` are closed. What is left is the owner's: running the release app, bringing the plans over into it, and comparing a restore on the same day. |
 
 ## Practice, the phone, GitHub, and make it yours
 

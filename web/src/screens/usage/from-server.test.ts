@@ -39,7 +39,7 @@ const said: Tokens = {
     { program: 'codex', counts: counts(0, 0), since: null, not_understood: 0, not_read: 0, accounts: [] },
   ],
   counted_programs: ['Claude', 'Codex'], models: [{ name: null, counts: counts(30) }], issues: [], other_issues: null, no_issue: { tokens: 30, sessions: 1 },
-  is_reading: false, files: null,
+  would_have_cost: null, is_reading: false, files: null,
 }
 const of = { span: '30', limits, folders: [{ program: 'Claude', folder: '~/.claude/projects' }] } as const
 
@@ -51,8 +51,10 @@ test('every number is the server’s own, also of what was removed and of what n
   expect(page.models).toEqual([{ name: 'Not known', counts: counts(30) }])
   expect(page.no_issue).toEqual({ tokens: 30, sessions: 1 })
   expect(page.missing).toEqual([{ program: 'Claude', not_read: 2, not_understood: 0 }])
-  // Nobody has worked out a price, so nothing is said about money.
+  // Without a price nothing is said about money.
   expect([page.would_have_cost, page.paid_in_span]).toEqual([null, null])
+  const priced = tokensOf({ ...said, would_have_cost: { micros: 2_500_000, without: ['model-b', null] } }, of)
+  expect(priced).toMatchObject({ would_have_cost: { dollars: 2.5, without: ['model-b', 'a model that isn’t named'] } })
 })
 
 test('while it is off, it says what would be read, and whether there is something from before', () => {
