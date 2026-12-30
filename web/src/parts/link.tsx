@@ -9,6 +9,7 @@ export interface LinksAround {
   /** Opens a page of the internet, outside of the window. It is only ever given `http:`
       and `https:`. */
   openLink: (address: string) => void
+  agent?: ((name: string) => string | undefined) | undefined
   /** What the window knows about an issue. Nothing if there is no such issue. A text asks this
       for its IDs each time that it is drawn, so it has to be a quick look at what is there. */
   issue: (id: string) => { title: string; href: string } | undefined
@@ -18,8 +19,8 @@ const Around = createContext<LinksAround | undefined>(undefined)
 
 /** Once around the whole window. React Aria's `RouterProvider` belongs there too, so that
     the pages of the window itself open without loading it anew. */
-export function LinksProvider({ children, openLink, issue }: LinksAround & { children: ReactNode }) {
-  return <Around value={useMemo(() => ({ openLink, issue }), [openLink, issue])}>{children}</Around>
+export function LinksProvider({ children, openLink, issue, agent }: LinksAround & { children: ReactNode }) {
+  return <Around value={useMemo(() => ({ openLink, issue, agent }), [openLink, issue, agent])}>{children}</Around>
 }
 
 export function useLinks(): LinksAround | undefined {

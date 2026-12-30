@@ -81,21 +81,25 @@
     flex: none;
     min-width: 0;
   }
-  .side-column {
+  .side {
     display: flex;
     flex: 1;
     flex-direction: column;
+    gap: 20px;
     min-width: 0;
+    padding: 14px 0;
     font-family: var(--font-side);
     --ko: var(--side);
   }
-  .side {
+  .side-scroll {
     display: flex;
-    flex: 1 1 0;
+    flex: 1;
     flex-direction: column;
-    gap: 20px;
+    gap: inherit;
     min-height: 0;
-    padding: 14px 10px 8px;
+    /* Room for the ring around what has the focus. */
+    margin: -4px 0;
+    padding: 4px 10px;
     overflow: hidden auto;
   }
 
@@ -104,7 +108,7 @@
     flex: none;
     align-items: center;
     gap: 8px;
-    padding: 0 4px 0 10px;
+    padding: 0 14px 0 20px;
   }
   .side-team {
     display: flex;
@@ -185,9 +189,8 @@
     flex-direction: column;
     gap: 2px;
   }
-  /* Below what scrolls: with many projects the way to the settings stays in sight. */
   .side-foot {
-    padding: 6px 10px 14px;
+    padding: 0 10px;
   }
   .side-label {
     padding: 0 10px 6px;
@@ -210,12 +213,15 @@
     }
   }
 
+  .side-entry,
+  .side .set-side-agent {
+    gap: 10px;
+    padding: 0 10px;
+  }
   .side-entry {
     display: flex;
     align-items: center;
-    gap: 10px;
     height: 32px;
-    padding: 0 10px;
     border-radius: 7px;
     font-weight: 500;
     cursor: default;

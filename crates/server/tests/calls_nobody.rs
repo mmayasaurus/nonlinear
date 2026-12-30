@@ -129,7 +129,7 @@ impl RunningAppServer {
         let store = Arc::new(Store::open(home, clock.clone()).unwrap());
         // Avoid late-second-backup reminders during long clock jumps.
         store
-            .set_second_backup_folder(&owner_ctx(), Some(&second))
+            .set_second_backup_folder(&owner_ctx(), Some(&second), None)
             .unwrap();
 
         // Mirror `crates/app/src/running.rs` (`begin` + `asks_github`) and `given.rs`.

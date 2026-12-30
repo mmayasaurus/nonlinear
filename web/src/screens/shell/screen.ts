@@ -239,6 +239,10 @@ export function addressOf(address: string, parts: Readonly<Record<string, string
   return `/${made.join('/')}`
 }
 
+export function agentPage(id: number, crew = addressOf('/crew/:page?')) {
+  return `${crew}${crew.includes('?') ? '&' : '?'}agent=${String(id)}`
+}
+
 /** Looks up what the parts of an address stand for. `parts` is what the address `asked` has for
     each part with a colon, as the router found them. If the same thing is written in another
     way there, such as in small letters, the right address comes back. */

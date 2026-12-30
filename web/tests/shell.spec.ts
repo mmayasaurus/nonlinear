@@ -115,7 +115,7 @@ for (const { name, ...look } of looks) {
       - region "Messages":
         - status
     `)
-    await expect(entry(page, /Waiting on you/)).toHaveAttribute('aria-current', 'page')
+    await expect(entry(page, /^Waiting on you\b/)).toHaveAttribute('aria-current', 'page')
   })
 }
 
@@ -197,7 +197,7 @@ test('each screen has an address and a title, and the focus is where it begins',
   expect(await focused(page)).toBe('the screen')
   await expect(page.getByRole('main')).toHaveAccessibleName('Inbox')
   await expect(entry(page, 'Inbox')).toHaveAttribute('aria-current', 'page')
-  await expect(entry(page, /Waiting on you/)).not.toHaveAttribute('aria-current')
+  await expect(entry(page, /^Waiting on you\b/)).not.toHaveAttribute('aria-current')
 
   // A page of a screen, a place of the team, a project, an issue.
   await entry(page, 'Crew and accounts').click()
@@ -949,7 +949,7 @@ test('a screen that stands over another one leaves it where it is, and closing l
 
 test('Backspace leaves no screen, and still takes a letter away in a field', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/inbox' })
-  await entry(page, /Waiting on you/).click()
+  await entry(page, /^Waiting on you\b/).click()
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   // Whether the key was let through to the web view, which would go back a page in the app.
   await page.evaluate(() => {
@@ -1031,9 +1031,10 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await expect(page.getByRole('button', { name: 'Change something' })).toBeFocused()
 
   // Without it: every entry, one after the other, and the edge at the end.
+  await page.getByRole('list', { name: 'Agents on shift' }).waitFor()
   await skip.focus()
   const reached: string[] = []
-  for (let at = 0; at < 14; at++) {
+  for (let at = 0; at < 15; at++) {
     await keys(page, 'Tab')
     reached.push((await focused(page)).replace(/\d+$/, ''))
   }
@@ -1047,6 +1048,8 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'project ',
     'project ',
     'project ',
+    // The letter of the picture comes first in the text. VoiceOver leaves it out.
+    expect.stringMatching(/^A?agent-/),
     'Crew and accounts',
     'Trash',
     'Preferences',
@@ -1289,7 +1292,7 @@ test('in the smallest window all of the sidebar is in sight without scrolling, a
     await expect(page.locator('.side-project')).toHaveCount(3)
     for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
     const { hidden, free } = await page.locator('.side').evaluate((side) => {
-      const [foot, last] = [side.parentElement?.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
+      const [foot, last] = [side.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
       if (!foot || !last) throw new Error('The sidebar has no projects or no foot.')
       return { hidden: side.scrollHeight - side.clientHeight, free: foot.getBoundingClientRect().top - last.getBoundingClientRect().bottom }
     })
@@ -1618,7 +1621,7 @@ test('what a screen gives the window can break too, and takes nothing else down'
   // What stays at the bottom of the window lies below the screen, and on nothing of it.
   const foot = await count.getByRole('main').evaluate((main) => main.getBoundingClientRect().bottom)
   expect(foot).toBeLessThanOrEqual(await count.locator('.toast').evaluate((one) => one.getBoundingClientRect().top))
-  await expect(entry(count, /Waiting on you/)).toHaveText(/Waiting on you\d+/)
+  await expect(entry(count, /^Waiting on you\b/)).toHaveText(/Waiting on you\d+/)
   await entry(count, 'Inbox').click()
   await expect(heading(count, 'Inbox')).toBeVisible()
 
@@ -1643,7 +1646,7 @@ test('what a screen gives the window can break too, and takes nothing else down'
   // A screen that stands over another: it goes, and the one below is there again.
   const over = await openWindow({ ...shell, path: '/inbox?breaks=over' })
   await expect(heading(over, 'Inbox')).toBeVisible()
-  await entry(over, /Waiting on you/).click()
+  await entry(over, /^Waiting on you\b/).click()
   await over.getByRole('main').focus()
   await keys(over, 'c')
   await expect(messages(over)).toContainText('New issue stopped working.')
@@ -1855,7 +1858,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.evaluate(() => Promise.all(document.getAnimations().map((one) => one.finished)))
       await picture(page, file('team-menu'))
       await keys(page, 'Escape')
-      await entry(page, /Waiting on you/).click()
+      await entry(page, /^Waiting on you\b/).click()
       await page.getByRole('button', { name: 'Break this screen' }).click()
       await expect(page.getByRole('alert')).toBeVisible()
       await picture(page, file('a-screen-that-broke'))

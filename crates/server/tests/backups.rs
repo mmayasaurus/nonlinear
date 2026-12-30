@@ -165,6 +165,7 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     let in_the_cloud = look_at(&cloud.join("Nonlinear"));
     assert_eq!(in_the_cloud["kind"], json!("cloud"));
     assert_eq!(in_the_cloud["name"], json!("iCloud Drive"));
+    assert_eq!(in_the_cloud["state"], json!("works"));
     assert_eq!(look_at(&top.join("nothing there"))["state"], json!("away"));
     // What can't be chosen says so, and why, before anybody chooses it: the data folder
     // itself, a folder in it or around it, and what isn't a folder.
@@ -190,7 +191,8 @@ fn the_second_folder_is_looked_at_before_it_is_chosen_and_after() {
     assert_eq!(disk["state"], json!("away"));
 
     // Chosen: the first copy goes there at once.
-    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": second } } });
+    let choose =
+        json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": second } } });
     assert_eq!(s.window(&choose).status, 200);
     until("the first copy there", || {
         !backups(&s)["second"]["last_copy"].is_null() && !s.store.is_backing_up()
@@ -683,7 +685,8 @@ fn no_agent_and_no_other_key_looks_into_a_backup_or_goes_back() {
         }
     }
     // Choosing the folder is the owner's too.
-    let choose = json!({ "owner": { "set_second_backup_folder": { "folder": "/tmp" } } });
+    let choose =
+        json!({ "owner": { "set_second_backup_folder": { "from": null, "folder": "/tmp" } } });
     for key in [s.crew_key(), s.reader_key()] {
         s.call(&key, &choose).refused(403);
     }
@@ -752,7 +755,7 @@ fn the_new_server_copies_the_backup_of_now_to_the_second_folder() {
     let mut s = open();
     let disk = tempfile::TempDir::new().unwrap();
     s.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let second = s.store.second_folder().unwrap().unwrap().own;
     let snapshot = worked(&s);

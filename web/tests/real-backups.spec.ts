@@ -178,7 +178,7 @@ test('from looking inside a backup to going back to it: the question counts what
 
 test('the real page has room in the smallest window', async ({ nonlinear, openWindow }, testInfo) => {
   mkdirSync(testInfo.outputDir, { recursive: true })
-  await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir } } })
+  await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir, from: null } } })
   const page = await openWindow({ path: '/preferences/backups', size: 'least', font: 'lexend' })
   await expect(places(page)).toContainText('It is on the same disk')
   await expectWellMade(page)

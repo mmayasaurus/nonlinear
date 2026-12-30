@@ -584,7 +584,7 @@ fn a_folder_from_before_that_cant_get_its_name_is_still_told_and_named_later() {
     let mut p = place();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let snapshot = worked(&p.store, p.top.path());
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
@@ -967,7 +967,7 @@ fn nor_does_it_take_away_the_second_copy_of_the_backup_that_was_chosen() {
     let elsewhere = p.top.path().join("second");
     fs::create_dir(&elsewhere).unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(&elsewhere))
+        .set_second_backup_folder(&owner_ctx(), Some(&elsewhere), None)
         .unwrap();
     let chosen = an_old_backup_whose_time_is_up(&p);
     let own = p.store.second_folder().unwrap().unwrap().own;
@@ -2050,7 +2050,7 @@ fn if_the_backups_cant_come_along_nonlinear_goes_back_without_them() {
     let mut p = place();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let first = worked(&p.store, p.top.path());
     p.clock.advance(3_600_000);
@@ -2723,7 +2723,9 @@ fn the_one_that_goes_back() {
             fs::rename(&folder, top.join("moved")).unwrap();
         }
         if stop == "second-refused" {
-            store.set_second_backup_folder(&owner_ctx(), None).unwrap();
+            store
+                .set_second_backup_folder(&owner_ctx(), None, folder.parent())
+                .unwrap();
         }
         if stop.starts_with("second-saving") || stop == "second-success" {
             // The database on the other disk has its name, or the failed
@@ -3090,7 +3092,7 @@ fn a_second_copy_blocks_every_press_before_anything_is_made() {
     let snapshot = p.store.back_up().unwrap();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let second = p.store.second_folder().unwrap().unwrap().own;
     p.store
@@ -3126,7 +3128,7 @@ fn going_back_leaves_the_second_copy_for_the_next_start() {
     let mut p = place();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let second = p.store.second_folder().unwrap().unwrap().own;
     let snapshot = p.store.back_up().unwrap();
@@ -3146,7 +3148,7 @@ fn with_second(p: &Place) -> PathBuf {
     let disk = p.top.path().join("disk");
     fs::create_dir(&disk).unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(&disk))
+        .set_second_backup_folder(&owner_ctx(), Some(&disk), None)
         .unwrap();
     disk
 }
@@ -3377,12 +3379,13 @@ fn missed_second_copy(changed: bool) {
     let mut p = place();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let snapshot = p.store.back_up().unwrap();
     if changed {
+        let from = p.store.second_folder().unwrap().unwrap().chosen;
         p.store
-            .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+            .set_second_backup_folder(&owner_ctx(), Some(disk.path()), Some(&from))
             .unwrap();
     }
     let ready = p.store.get_ready_to_go_back(&snapshot.dir).unwrap();
@@ -3418,7 +3421,7 @@ fn the_missing_folder_on_a_connected_disk_is_reported_at_once() {
     let p = place();
     let disk = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let second = p.store.second_folder().unwrap().unwrap().own;
     p.store.back_up().unwrap();
@@ -3514,7 +3517,7 @@ fn a_file_in_place_of_the_second_folder_is_reported_at_once() {
     let p = place();
     let top = TempDir::new().unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(top.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(top.path()), None)
         .unwrap();
     let own = p.store.own_folders().unwrap().pop().unwrap();
     p.store.back_up().unwrap();
@@ -3536,7 +3539,7 @@ fn going_back_keeps_the_latest_copy_time_for_the_same_folder() {
     let disk = top.path().join("disk");
     fs::create_dir(&disk).unwrap();
     p.store
-        .set_second_backup_folder(&owner_ctx(), Some(&disk))
+        .set_second_backup_folder(&owner_ctx(), Some(&disk), None)
         .unwrap();
     let first = p.store.back_up().unwrap();
     p.clock.advance(3 * 86400000);
@@ -3559,20 +3562,20 @@ fn a_late_copy_to_the_old_folder_cannot_set_the_new_folders_clock() {
     let old = TempDir::new().unwrap();
     let new = TempDir::new().unwrap();
     let store = &p.store;
-    let choose = |top: &Path| {
+    let choose = |top: &Path, from: Option<&Path>| {
         store
-            .set_second_backup_folder(&owner_ctx(), Some(top))
+            .set_second_backup_folder(&owner_ctx(), Some(top), from)
             .unwrap();
         store.second_folder().unwrap().unwrap().own
     };
-    let one = choose(old.path());
+    let one = choose(old.path(), None);
     store
         .back_up_with(|copy| {
             if copy.starts_with(&one) {
                 p.clock.advance(60000);
                 let disk = new.path().join("disk");
                 fs::create_dir(&disk).unwrap();
-                choose(&disk);
+                choose(&disk, one.parent());
                 p.clock.advance(4 * 3600000);
                 store.back_up().unwrap();
                 fs::rename(&disk, new.path().join("moved")).unwrap();

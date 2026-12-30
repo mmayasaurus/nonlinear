@@ -8,7 +8,7 @@ import { failed } from './says.ts'
 
 /** Lets the owner choose the folder for the second copy of every backup, in the Mac's own window.
     One way for each place that offers it. */
-export function useChooseSecond() {
+export function useChooseSecond(from: string | null) {
   const store = useStore()
   const [isChoosing, setChoosing] = useState(false)
   // Not the state: a second press can come before anything is drawn again.
@@ -22,7 +22,7 @@ export function useChooseSecond() {
       .then((folder) => {
         if (folder === null) return
         // Waited for, so that a folder chosen after this one is also saved after it.
-        return store.call({ owner: { set_second_backup_folder: { folder } } }).catch(() => {
+        return store.call({ owner: { set_second_backup_folder: { folder, from } } }).catch(() => {
           // The window says what was refused, and why.
         })
       })
@@ -35,7 +35,7 @@ export function useChooseSecond() {
   return { isChoosing, choose }
 }
 
-const BACKUPS = { window: 'backups' } as const
+export const BACKUPS = { window: 'backups' } as const
 
 /** Says that copying to this folder has stopped, with an "Undo". The message outlives the page, so
     it looks by itself whether there is a second folder again, chosen here or in another window. Then
@@ -65,14 +65,11 @@ export function sayStopped(store: Store, before: SecondPlace, place: string, onB
       onPress: () => {
         if (store.whichData() !== data) return
         store
-          // Another window can have chosen one a moment ago.
-          .call(BACKUPS)
-          .then(async ({ second }) => {
-            if (second !== null) return
-            await store.call({ owner: { set_second_backup_folder: { folder: before.folder } } })
-            onBack()
+          .call({ owner: { set_second_backup_folder: { folder: before.folder, from: null } } })
+          .then(onBack)
+          .catch(() => {
+            // The window says why the folder wasn't chosen, as when choosing by hand.
           })
-          .catch(failed('Backups aren’t copied there again.'))
       },
     },
   })

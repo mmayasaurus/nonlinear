@@ -2729,7 +2729,7 @@ fn an_unreadable_second_backup_folder_still_counts_as_having_backups() {
     let b = Bench::quick();
     let disk = TempDir::new().unwrap();
     b.store
-        .set_second_backup_folder(&owner_ctx(), Some(disk.path()))
+        .set_second_backup_folder(&owner_ctx(), Some(disk.path()), None)
         .unwrap();
     let second = b.store.second_folder().unwrap().unwrap().own;
     let id = b.issue("In second backup");

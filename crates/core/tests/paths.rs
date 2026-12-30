@@ -103,7 +103,8 @@ fn everything_works_in_a_backup_folder_with_the_longest_path() {
     let top = TempDir::new().unwrap();
     let choose = |path: &Path| {
         fs::create_dir(path).unwrap();
-        b.store.set_second_backup_folder(&owner_ctx(), Some(path))
+        b.store
+            .set_second_backup_folder(&owner_ctx(), Some(path), None)
     };
     let over = folder_of(top.path(), MOST + 1);
     too_long(&over, MOST, choose(&over));

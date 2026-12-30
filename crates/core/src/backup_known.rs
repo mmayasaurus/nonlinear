@@ -10,7 +10,7 @@ use rusqlite::OptionalExtension;
 
 use crate::backup_keep::snapshots_in;
 use crate::backup_notices::{DAMAGED, FAILED, UNREACHABLE};
-use crate::backup_second::is_there;
+use crate::backup_second::{chosen_folder, is_there};
 use crate::go_back::size_of;
 use crate::{CoreError, Ms, Store};
 
@@ -55,7 +55,7 @@ pub struct Placed {
     pub name: String,
     /// It is there, and it is a real folder.
     pub is_there: bool,
-    /// It is on the disk that the data folder is on.
+    /// It is on the data disk and nothing copies it to the internet.
     pub is_same_disk: bool,
     /// When the newest backup in it was made, if it has any.
     pub newest: Option<Ms>,
@@ -92,7 +92,7 @@ impl Store {
         let Some(own) = self.second_choice()?.folder else {
             return Ok(None);
         };
-        let chosen = own.parent().unwrap_or(&own).to_owned();
+        let chosen = chosen_folder(&own).to_owned();
         self.read(|conn| {
             let last_copy = last_second_copy(conn, self.now())?;
             Ok(Some(SecondFolder {
@@ -136,7 +136,10 @@ pub fn look_at_place(
         kind,
         name,
         is_there,
-        is_same_disk: is_there && disk(there).is_some() && disk(there) == disk(data),
+        is_same_disk: kind != PlaceKind::Cloud
+            && is_there
+            && disk(there).is_some()
+            && disk(there) == disk(data),
         newest: own
             .filter(|_| is_there)
             .and_then(|own| snapshots_in(own).ok()?.first().map(|newest| newest.at)),

@@ -78,23 +78,23 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
   const places = [...entries('news'), ...(team === undefined ? [] : entries('team'))]
   return (
     <nav id="sidebar" className="side-frame" aria-label="Main" style={{ width }}>
-      <div className="side-column">
-        <div className="side">
-          <div className="side-head">
-            <Logo />
-            <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} />
-            {entries('head').map((line) => (
-              <Link
-                key={line.address}
-                className={line.over ? 'icon-button icon-button-framed side-tool' : 'icon-button side-tool'}
-                href={entryOf(line, team) ?? '/'}
-                aria-label={typeof line.name === 'string' ? line.name : undefined}
-                aria-current={isHere(line) ? 'page' : undefined}
-              >
-                {line.icon && <Icon name={line.icon} />}
-              </Link>
-            ))}
-          </div>
+      <div className="side">
+        <div className="side-head">
+          <Logo />
+          <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} />
+          {entries('head').map((line) => (
+            <Link
+              key={line.address}
+              className={line.over ? 'icon-button icon-button-framed side-tool' : 'icon-button side-tool'}
+              href={entryOf(line, team) ?? '/'}
+              aria-label={typeof line.name === 'string' ? line.name : undefined}
+              aria-current={isHere(line) ? 'page' : undefined}
+            >
+              {line.icon && <Icon name={line.icon} />}
+            </Link>
+          ))}
+        </div>
+        <div className="side-scroll">
           {firstTeam && (
             <ul className="side-group">
               <li>

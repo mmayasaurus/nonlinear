@@ -777,7 +777,7 @@ fn the_path_of_a_folder_holds_this_much_and_no_more() {
     let b = Bench::quick();
     let choose = |path: String| {
         b.store
-            .set_second_backup_folder(&owner_ctx(), Some(&PathBuf::from(path)))
+            .set_second_backup_folder(&owner_ctx(), Some(&PathBuf::from(path)), None)
     };
     // No folder can have a path as long as either, but only one is too long to
     // be looked at.
@@ -814,7 +814,7 @@ fn a_refusal_gives_back_no_more_than_300_characters() {
     let second = |path: &str| {
         let folder = PathBuf::from(format!("/{path}"));
         b.store
-            .set_second_backup_folder(&owner_ctx(), Some(&folder))
+            .set_second_backup_folder(&owner_ctx(), Some(&folder), None)
             .map(drop)
     };
     let asks = |choices: Vec<String>, pick: &str| {
