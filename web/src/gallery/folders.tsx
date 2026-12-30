@@ -14,7 +14,7 @@ import { useLook } from '../theme/look.ts'
 import { asked, howMany } from './asked.ts'
 import { about, compared, crew, now, projects } from './docs-data.ts'
 import { Said, useAgents, useWriting } from './docs.tsx'
-import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyChanges, manyEntries, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, turned, unseen } from './folders-data.ts'
+import { changes as allChanges, code, costs, ideas, ideasOut, ideasWhole, keys, manyChanges, manyEntries, manyRows, notes, oldNotes, out, seen as firstSeen, seenOld, turned, unseen, unseenWithBreak, withBreak } from './folders-data.ts'
 import { madeUp } from './made-up-store.ts'
 import './screens-waiting.css'
 
@@ -26,6 +26,7 @@ import './screens-waiting.css'
 // - `tags`: the note "Colors" is nothing but its tags
 // - `agents`: agents may read it, also files that may hold passwords. `seeks`: a search has no answer until `finds`
 // - `later`: nobody has looked into any folder yet. `turned`: a file whose name turns its letters around
+// - `broken`: a folder whose name has a line break in it
 // - `windows`: the lines of the script end as on Windows
 // - `off`, `slow` and `fails`, as in the other pages
 // A test says what happens meanwhile with the event `gallery-do`.
@@ -62,7 +63,7 @@ export function FolderScreens() {
   const [idOf] = useState(fileIds)
   const isAway = from.has('away')
   const [folder, setFolder] = useState(() => ({ ...(isAway ? oldNotes : notes), ...(from.has('look') && { write: false }), ...(from.has('agents') && { agents: 'read' as const, agents_see_keys: true }) }))
-  const [seen, setSeen] = useState<Seen>(from.has('later') ? {} : from.has('turned') ? { ...firstSeen, Work: [turned] } : isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
+  const [seen, setSeen] = useState<Seen>(from.has('later') ? {} : from.has('turned') ? { ...firstSeen, Work: [turned] } : from.has('broken') ? { ...firstSeen, '': [...(firstSeen[''] ?? []), withBreak] } : isAway ? seenOld : howMany(from.get('entries')) > 0 ? { ...firstSeen, Work: manyEntries(howMany(from.get('entries'))) } : firstSeen)
   const [open, setOpen] = useState(from.get('open') ?? '')
   const [choice, setChoice] = useState({ name: 'Notes', path: '~/Documents/Notes', notes: 148 })
   const [isFinding, setFinding] = useState(from.has('seeks'))
@@ -243,7 +244,7 @@ export function FolderScreens() {
       seen={seen}
       onLook={(path) =>
         store.ask(JSON.stringify({ folder: { id: folder.id, path } }), () => {
-          setSeen((before) => ({ ...before, [path]: unseen[path] ?? firstSeen[path] ?? [] }))
+          setSeen((before) => ({ ...before, [path]: (from.has('broken') ? unseenWithBreak[path] : undefined) ?? unseen[path] ?? firstSeen[path] ?? [] }))
           return undefined
         })
       }

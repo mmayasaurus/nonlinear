@@ -122,12 +122,11 @@ export function Folders(props: FoldersProps) {
   }
   const notUnfolded = unfolded === null || unfolded === open ? undefined : refused[unfolded]
   // What is open, and all around it: the list is unfolded down to there.
-  const needed = ['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => all[path] === undefined).join('\n')
-  const isMissing = all[''] === undefined || needed !== ''
+  const needed = JSON.stringify(['', ...waysTo(open), ...(isFolder && open !== '' ? [open] : [])].filter((path) => all[path] === undefined))
   const lookInto = useEffectEvent(look)
   useEffect(() => {
-    if (isMissing && off === undefined) for (const path of needed.split('\n')) lookInto(path)
-  }, [needed, isMissing, off])
+    if (off === undefined) for (const path of JSON.parse(needed) as string[]) lookInto(path)
+  }, [needed, off])
   // With what was open, or with the list in a small window, whatever had the focus there is gone.
   const at = isAtChanges ? null : open
   const wasAt = useRef(at)

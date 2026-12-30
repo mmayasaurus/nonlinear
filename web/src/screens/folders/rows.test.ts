@@ -98,6 +98,32 @@ test('bringing back thrown-away changes never overwrites newer edits in the same
   // While the file is gone (no rows), bringing back an older change for the same cell keeps both without overwriting.
   const whileGone = bringBackChanges([change(2, 1, 1, '55')], [change(1, 1, 1, '99')], undefined)
   expect(whileGone.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['55', undefined], ['99', true]])
+  // While the table is open but that row is absent, bringing back an older change still marks it copy-only so newer words win when the row returns.
+  const withoutB: Rows = rows.filter(([name]) => name !== 'b')
+  const whileRowAbsent = bringBackChanges([newer], [older], withoutB)
+  expect(whileRowAbsent.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['55', undefined], ['99', true]])
+  expect(unsaved(rows, whileRowAbsent)).toEqual([{ row: 1, column: 1, to: '55' }])
+  expect(placed(rows, whileRowAbsent).lost.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['99', true]])
+})
+
+test('differently shaped rows never share a key, even when empty or containing null signs', () => {
+  const odd: Rows = [[], [''], ['a\u0000b'], ['a', 'b'], ['a","b']]
+  for (let i = 0; i < odd.length; i++) {
+    expect(rowAt(odd, i)).toEqual({ cells: odd[i], nth: 0, of: 1 })
+  }
+  // Removing [] does not make [''] ambiguous or lost.
+  expect(placeOf(odd.slice(1), rowAt(odd, 1))).toBe(0)
+  // Removing ['a\0b'] and adding a second ['a', 'b'] never attaches the change for ['a\0b'] onto ['a', 'b'].
+  const replaced: Rows = [[], [''], ['a', 'b'], ['a', 'b'], ['a","b']]
+  expect(placeOf(replaced, rowAt(odd, 2))).toBeNull()
+  // Lines keep distinct identities for [] vs [''] and ['a\0b'] vs ['a', 'b'].
+  const before = linesOf(odd)
+  expect(linesOf([['a', 'b'], ['a\u0000b'], [''], []], before).ids).toEqual([3, 2, 1, 0])
+  // Bringing back a change for ['a\0b'] never conflicts with a change for ['a', 'b'], nor [] with [''].
+  const backNull = bringBackChanges([change(1, 3, 0, 'X', odd)], [change(2, 2, 0, 'Y', odd)], [])
+  expect(backNull.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['X', undefined], ['Y', undefined]])
+  const backEmpty = bringBackChanges([change(1, 1, 0, 'X', odd)], [change(2, 0, 0, 'Y', odd)], [])
+  expect(backEmpty.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['X', undefined], ['Y', undefined]])
 })
 
 test('a line of the screen stays with its row, also with one that was changed where it stood', () => {

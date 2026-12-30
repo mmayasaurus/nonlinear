@@ -306,6 +306,57 @@ test('TableFile: throwing away two lost cells with the same reused id before Und
   expect(new Set(changes.map(({ id }) => id)).size).toBe(2)
 })
 
+test('TableFile: throwing away two lost edits to the same cell under different ids keeps the newer one in the cell after Undo', () => {
+  const initial: Rows = [['Internet', '45'], ['Phone', '20']]
+  const withoutPhone: Rows = [['Internet', '45']]
+  const older: CellChange = { id: 1, row: rowAt(initial, 1), column: 1, to: '99' }
+  const newer: CellChange = { id: 2, row: rowAt(initial, 1), column: 1, to: '55' }
+  let rows: Rows = withoutPhone
+  let changes: readonly CellChange[] = [older]
+  let writing: GoneWriting | undefined
+
+  const draw = () => {
+    const tree = runRender(() =>
+      TableFile({
+        name: 'costs.csv',
+        open: {
+          table: { heading: ['What', 'How much'], rows },
+          changes,
+          onChanges: (next) => { changes = next },
+          onSave: nothing,
+          isSaving: false,
+          problem: undefined,
+        },
+        onOpenIn: nothing,
+      }),
+    )
+    writing = findWriting(tree)
+  }
+  draw()
+
+  // Discard older lost edit under id '1'.
+  writing?.drop('1')
+  expect(changes).toEqual([])
+  draw()
+
+  // Row returns, receives a newer edit under id '2', then disappears again and is discarded before Undo.
+  rows = initial
+  changes = [newer]
+  draw()
+  rows = withoutPhone
+  draw()
+  writing?.drop('2')
+  expect(changes).toEqual([])
+  draw()
+
+  // Undo while row is still absent, then row returns: newer edit ('55') must win and older ('99') must be copy-only.
+  expect(undoNewest()).toBe(true)
+  rows = initial
+  draw()
+  expect(unsaved(initial, changes)).toEqual([{ row: 1, column: 1, to: '55' }])
+  expect(placed(initial, changes).lost.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['99', true]])
+})
+
 test('TextFile: throwing away twice before Undo that restores both texts in order', () => {
   let fileText: string | null = null
   let draft: string | undefined = 'First words'

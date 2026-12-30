@@ -29,6 +29,9 @@ export const unseen: Seen = {
 }
 /** A script whose name turns its last letters around, so that it looks like a picture. */
 export const turned: FolderEntry = entry('Work/photo\u202Egnp.js', 'text', 1)
+/** A folder whose name has a line break in it: valid on a Mac, and no separator. */
+export const withBreak: FolderEntry = entry('Work\nOld', 'folder', 2, 1)
+export const unseenWithBreak: Seen = { 'Work\nOld': [entry('Work\nOld/Inside.md', 'note', 2)] }
 export const seenOld: Seen = {
   '': [entry('Before 2024', 'folder', 300, 38), entry('How we chose the name.md', 'note', 255), entry('First sketches.md', 'note', 262), entry('What went wrong in spring.md', 'note', 213)],
 }

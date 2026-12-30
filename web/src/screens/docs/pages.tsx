@@ -75,6 +75,16 @@ export function Pages(props: PagesProps) {
   const shown = useStaysOpen(open === null ? (kept === null ? null : String(kept)) : String(open), pages.length === 0 ? undefined : String(listed[0]?.id))
   /** With little room: somebody looks at the list, and the page waits behind it. */
   const [isAtList, setAtList] = useState(false)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (isAtList) setAtList(false)
+  }
+  if (props.isVersionsOpen && isAtList) setAtList(false)
+  const openPage = (page: number) => {
+    setAtList(false)
+    onOpen(page)
+  }
   const list = useRef<PageTreeRef>(null)
   const left = useRef<HTMLElement>(null)
   /** The page that was made here last. */
@@ -91,20 +101,21 @@ export function Pages(props: PagesProps) {
       wantsLine.current = null
     }
   })
-  const now = useRef({ open, listed })
+  const at = isAtList ? null : open
+  const now = useRef({ open, at, listed })
   useLayoutEffect(() => {
-    now.current = { open, listed }
+    now.current = { open, at, listed }
   })
   const { send, stateOf } = useSending()
   const { isSending, problem } = stateOf('new')
   const make = () => {
-    const from = open
+    const from = at
     send('new', async () => {
       const made = await onNew(NEW)
       // Whoever went to another page meanwhile stays there.
-      if (now.current.open !== from) return
+      if (now.current.at !== from) return
       setFresh(made)
-      onOpen(made)
+      openPage(made)
     })
   }
   const refused = problem !== undefined && <Refused what="There is no new page.">{problem}</Refused>
@@ -170,10 +181,7 @@ export function Pages(props: PagesProps) {
           tree={shared}
           own={ownPages}
           open={id}
-          onOpen={(page) => {
-            setAtList(false)
-            onOpen(page)
-          }}
+          onOpen={openPage}
           isOwn={(page) => own.current.has(page)}
         />
         <div className="docs-list-foot">
@@ -223,7 +231,7 @@ export function Pages(props: PagesProps) {
               if (now.current.open !== open) return
               const here = new Set(now.current.listed.map((page) => page.id))
               const next = nextTo(listed, id, inside).find((page) => here.has(page.id))
-              if (next) onOpen(next.id)
+              if (next) openPage(next.id)
             }}
           />
         )}

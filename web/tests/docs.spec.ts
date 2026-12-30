@@ -1237,6 +1237,37 @@ test('in the smallest window a button beside the name shows the list, and the pa
   await expect(title(page, 'How claims work')).toBeVisible()
 })
 
+test('in the smallest window “New page” from the list opens the new page and focuses its name', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, { page: '4' })
+  await enter(page, 'Show the list of pages')
+  await expect(tree(page)).toBeVisible()
+  await enter(page, 'New page')
+  await expect(tree(page)).toBeHidden()
+  await expect(page.getByRole('textbox', { name: 'Name of this page' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Name of this page' })).toBeFocused()
+})
+
+test('in the smallest window opening a page by its address leaves the list', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await open(page, { page: '4' })
+  await enter(page, 'Show the list of pages')
+  await expect(tree(page)).toBeVisible()
+  await button(page, 'No page in the address').click()
+  await expect(tree(page)).toBeVisible()
+  // Going back to the page that was open before, by its address.
+  await page.evaluate(() => { window.location.hash = '#page-4' })
+  await expect(tree(page)).toBeHidden()
+  await expect(title(page, 'Writing a good brief')).toBeVisible()
+  // And opening another page by its address directly from the list.
+  await enter(page, 'Show the list of pages')
+  await expect(tree(page)).toBeVisible()
+  await page.evaluate(() => { window.location.hash = '#page-1' })
+  await expect(tree(page)).toBeHidden()
+  await expect(title(page, 'How claims work')).toBeVisible()
+  await expect(title(page, 'How claims work').getByRole('button')).toBeFocused()
+})
+
 test('a page that takes a moment has the focus once it is there, in the smallest window', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 640 })
   await open(page, { later: '' })

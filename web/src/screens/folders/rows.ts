@@ -13,7 +13,10 @@ interface Known {
   places: ReadonlyMap<string, readonly number[]>
 }
 
-const keyOf = (cells: readonly string[]) => cells.join('\u0000')
+const keyOf = (cells: readonly string[]) => JSON.stringify(cells)
+/** Names one cell of a row as a change sees it, also while the row isn't in the table. */
+export const cellKey = ({ row: { cells, nth, of }, column }: Pick<CellChange, 'row' | 'column'>) =>
+  `${String(nth)}/${String(of)}:${String(column)}:${keyOf(cells)}`
 /** A table is read once: it can have many thousand rows, and is asked with each letter. */
 const known = new WeakMap<Rows, Known>()
 function knownIn(rows: Rows): Known {
@@ -68,11 +71,8 @@ export const unsaved = (rows: Rows, changes: readonly CellChange[]): CellAt[] =>
 export function bringBackChanges(changes: readonly CellChange[], back: readonly CellChange[], rows: Rows | undefined): CellChange[] {
   const cellOf = (one: CellChange) => {
     if (one.onlyCopy) return null
-    if (rows) {
-      const row = placeOf(rows, one.row)
-      return row === null ? null : `${String(row)}:${String(one.column)}`
-    }
-    return `${keyOf(one.row.cells)} ${String(one.row.nth)}/${String(one.row.of)}:${String(one.column)}`
+    const row = rows ? placeOf(rows, one.row) : null
+    return row === null ? cellKey(one) : `at:${String(row)}:${String(one.column)}`
   }
   const taken = new Set(changes.flatMap((one) => {
     const cell = cellOf(one)

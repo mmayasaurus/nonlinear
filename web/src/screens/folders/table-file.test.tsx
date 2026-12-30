@@ -289,3 +289,72 @@ test('throwing away drafts twice while the table disappears keeps both batches f
   )
   expect(new Set(finalChanges.map(({ id }) => id)).size).toBe(2)
 })
+
+test('Undo while a row is absent keeps older restored words copy-only so newer words win when the row returns', () => {
+  const initial: Rows = [['Internet', '45'], ['Phone', '20']]
+  const withoutPhone: Rows = [['Internet', '45']]
+  const oldDraft: CellChange = { id: 1, row: rowAt(initial, 1), column: 1, to: '99' }
+  const newerDraft: CellChange = { id: 2, row: rowAt(initial, 1), column: 1, to: '55' }
+  let finalChanges: readonly CellChange[] = []
+  let finalWhere: string | null | undefined
+
+  function Host() {
+    const [step, setStep] = useState(0)
+    const [rows, setRows] = useState<Rows>(withoutPhone)
+    const [changes, setChanges] = useState<readonly CellChange[]>([oldDraft])
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: { table: { heading: ['What', 'How much'], rows }, changes, onChanges: setChanges, onSave: nothing, isSaving: false, problem: undefined },
+      onOpenIn: nothing,
+    })
+    const lost = findLost(tree)
+    if (step === 0) {
+      lost?.throwAway('1')
+      setRows(initial)
+      setStep(1)
+    } else if (step === 1) {
+      setChanges([newerDraft])
+      setRows(withoutPhone)
+      setStep(2)
+    } else if (step === 2) {
+      lost?.write('1', '99')
+      setRows(initial)
+      setStep(3)
+    } else {
+      finalChanges = changes
+      finalWhere = lost?.gone?.('1', { from: '', text: '99' })
+    }
+    return null
+  }
+
+  renderToStaticMarkup(<Host />)
+  expect(unsaved(initial, finalChanges)).toEqual([{ row: 1, column: 1, to: '55' }])
+  expect(placed(initial, finalChanges).lost.map(({ to, onlyCopy }) => [to, onlyCopy])).toEqual([['99', true]])
+  expect(finalWhere).toContain('newer')
+})
+
+test('when the table is gone, drafts on [] vs [""] and ["a\\0b"] vs ["a","b"] are both kept', () => {
+  const changes: CellChange[] = [
+    { id: 1, row: rowAt([[]], 0), column: 0, to: 'from-empty' },
+    { id: 2, row: rowAt([['']], 0), column: 0, to: 'from-single' },
+    { id: 3, row: rowAt([['a\u0000b']], 0), column: 0, to: 'from-null' },
+    { id: 4, row: rowAt([['a', 'b']], 0), column: 0, to: 'from-two' },
+  ]
+  let text: string | undefined
+
+  function Host() {
+    const tree = TableFile({
+      name: 'costs.csv',
+      open: { table: null, changes, onChanges: nothing, onSave: nothing, isSaving: false, problem: undefined },
+      onOpenIn: nothing,
+    })
+    text = findLost(tree)?.drafts['cells']?.text
+    return null
+  }
+
+  renderToStaticMarkup(<Host />)
+  expect(text).toContain('from-empty')
+  expect(text).toContain('from-single')
+  expect(text).toContain('from-null')
+  expect(text).toContain('from-two')
+})

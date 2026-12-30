@@ -7,7 +7,7 @@ import { FileFrame } from './file-frame.tsx'
 import { Gone } from './gone.tsx'
 import { Grid } from './grid.tsx'
 import type { CellChange, OpenTable } from './made-of.ts'
-import { bringBackChanges, placed, unsaved } from './rows.ts'
+import { bringBackChanges, cellKey, placed, unsaved } from './rows.ts'
 
 interface TableFileProps {
   name: string
@@ -18,17 +18,19 @@ interface TableFileProps {
 
 /** Each cell that was changed, in words, with what was written there last. */
 function allOf(changes: readonly CellChange[]): Drafting['drafts'] {
-  const words = [...new Map(changes.map((one) => [one.onlyCopy ? `copy ${String(one.id)}` : `${one.row.cells.join('\u0000')} ${String(one.row.nth)}/${String(one.row.of)}:${String(one.column)}`, one])).values()]
+  const words = [...new Map(changes.map((one) => [one.onlyCopy ? `copy ${String(one.id)}` : cellKey(one), one])).values()]
     .map(({ row, column, to }) => `${row.cells[0] || 'A row'}, column ${String(column + 1)}: ${to}`)
   return words.length > 0 ? { cells: { from: '', text: words.join('\n') } } : {}
 }
 
 /** A file with a table in it. Only the rows that somebody changes are written anew. */
 export function TableFile({ name, open: { table, changes, onChanges, onSave, isSaving, problem }, onOpenIn, off }: TableFileProps) {
-  /** What was thrown away for the active Undo: every batch per key, not only the last one. */
-  const thrown = useRef(new Map<string, (readonly CellChange[])[]>())
-  /** Keeps several calls to `bringBack` from one Undo from writing over each other. */
-  const batch = useRef<{ from: readonly CellChange[]; now: readonly CellChange[] } | null>(null)
+  /** What was thrown away for the active Undo: every batch per key, with when it went. */
+  const thrown = useRef(new Map<string, { order: number; its: readonly CellChange[] }[]>())
+  const order = useRef(0)
+  /** Keeps several calls to `bringBack` from one Undo from writing over each other, and replays
+      their batches newest first so older words never win over newer ones from another key. */
+  const batch = useRef<{ from: readonly CellChange[]; base: readonly CellChange[]; restored: { order: number; its: readonly CellChange[] }[]; now: readonly CellChange[] } | null>(null)
   /** The changes that are on their way to the file: they can't be undone while the save runs. */
   const [inFlight, setInFlight] = useState<ReadonlySet<number> | null>(null)
   const [wasSaving, setWasSaving] = useState(isSaving)
@@ -36,22 +38,24 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
     setWasSaving(isSaving)
     if (!isSaving) setInFlight(null)
   }
-  const current = () => (batch.current?.from === changes ? batch.current.now : changes)
-  const apply = (next: readonly CellChange[]) => {
-    batch.current = { from: changes, now: next }
-    onChanges(next)
-  }
+  const active = () => (batch.current?.from === changes ? batch.current : null)
   const throwAway = (which: string, its: readonly CellChange[]) => {
     const before = thrown.current.get(which) ?? []
-    thrown.current.set(which, [...before, its])
-    apply(current().filter((one) => !its.includes(one)))
+    thrown.current.set(which, [...before, { order: ++order.current, its }])
+    const next = (active()?.now ?? changes).filter((one) => !its.includes(one))
+    batch.current = { from: changes, base: next, restored: [], now: next }
+    onChanges(next)
   }
   const bringBack = (which: string) => {
     const batches = thrown.current.get(which) ?? []
     thrown.current.delete(which)
-    let next = current()
-    for (const its of [...batches].reverse()) next = bringBackChanges(next, its, table?.rows)
-    apply(next)
+    const prev = active()
+    const base = prev?.base ?? changes
+    const restored = [...(prev?.restored ?? []), ...batches]
+    let next = base
+    for (const { its } of [...restored].sort((a, b) => b.order - a.order)) next = bringBackChanges(next, its, table?.rows)
+    batch.current = { from: changes, base, restored, now: next }
+    onChanges(next)
   }
   /** What has no place in the table any more: each cell by itself, or all of them once the file is gone. */
   const lost = table ? placed(table.rows, changes).lost : []
