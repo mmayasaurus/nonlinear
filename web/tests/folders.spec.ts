@@ -162,6 +162,39 @@ test.describe('looking through a folder', () => {
     await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Work\\nOld"}}'])
   })
 
+  test('a folder that wasn’t looked into while its disk was away is looked into once the disk is back', async ({ page }) => {
+    await open(page, { fails: '' })
+    await meanwhile(page, 'disk-goes')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    const column = page.locator('.folder-column')
+    await expect(column.getByRole('alert')).toContainText('It wasn’t looked into.')
+    await meanwhile(page, 'works')
+    await expect(column.getByRole('alert')).toBeVisible()
+    await meanwhile(page, 'disk-back')
+    await expect(column.getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('so it is if the no of the disk that was away comes only once the disk is back', async ({ page }) => {
+    await open(page)
+    await meanwhile(page, 'disk-goes')
+    await meanwhile(page, 'holds')
+    await page.evaluate(() => { window.location.hash = '#Recipes' })
+    await expect(sent(page)).toHaveText(['{"folder":{"id":1,"path":"Recipes"}}'])
+    await meanwhile(page, 'disk-back')
+    // The answer is there, but nobody has given it yet.
+    await expect.poll(async () => {
+      await page.evaluate(() => {
+        for (const does of ['fails', 'answers', 'works', 'holds']) window.dispatchEvent(new CustomEvent('gallery-do', { detail: does }))
+      })
+      return sent(page).count()
+    }).toBe(2)
+    await meanwhile(page, 'answers')
+    await expect(page.locator('.folder-column').getByRole('link', { name: 'Bread' })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(sent(page)).toHaveCount(2)
+  })
+
   test('if it can’t be looked into, that is said with the way to try again, and the list folds it', async ({ page }) => {
     await open(page, { fails: '' })
     await line(page, 'Recipes').focus()

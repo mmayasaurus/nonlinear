@@ -59,6 +59,15 @@ test('a title is one line, whatever is pasted', () => {
   expect(oneLine('Two\nlines')).toBe('Two lines')
   expect(oneLine('Two \r\n lines\n')).toBe('Two lines ')
   expect(oneLine('one ')).toBe('one ')
+  expect(oneLine('two  spaces, \t\n\n  and a line\rmore')).toBe('two  spaces, and a line more')
+})
+
+test('a title with a hundred thousand spaces is read at once', () => {
+  const spaces = ' '.repeat(100_000)
+  const began = performance.now()
+  expect(oneLine(`a${spaces}b`)).toBe(`a${spaces}b`)
+  expect(oneLine(`a${spaces}\n${spaces}b`)).toBe('a b')
+  expect(performance.now() - began).toBeLessThan(200)
 })
 
 

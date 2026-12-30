@@ -125,11 +125,19 @@ test('the small window has the first number, and says how many more there are', 
   expect(others).toBe(2)
 })
 
+test('a very long line of digits is read without slowing down', () => {
+  const began = performance.now()
+  expect(asNumber(`${'1'.repeat(100_000)}a`)).toBeUndefined()
+  expect(asNumber(`0.${'0'.repeat(100_000)}`)).toBe(0)
+  expect(performance.now() - began).toBeLessThan(200)
+})
+
 test('a number outside of its limits says what they are', () => {
   expect(numberTrouble('3', { from: 0, to: 2 })).toBe('A number from 0 to 2.')
   expect(numberTrouble('', { from: 0, to: 48_000 })).toBe('A number from 0 to 48,000.')
   expect(numberTrouble('1.2', { from: 0, to: 2 })).toBeUndefined()
   expect([asNumber('48,000'), asNumber('-1.5'), asNumber('1e3'), asNumber('a')]).toEqual([48_000, -1.5, undefined, undefined])
+  expect([asNumber('12.'), asNumber('.5'), asNumber('.'), asNumber('1.2.3')]).toEqual([12, 0.5, undefined, undefined])
   expect(stepOf({ from: 0, to: 1, usual: 0.95 })).toBe(0.01)
   expect(stepOf({ from: 0, to: 2, usual: 1 })).toBe(0.02)
   expect(stepOf({ from: 0, to: 200, usual: 64 })).toBe(2)

@@ -348,7 +348,16 @@ function MadeUpPhone({ show }: { show: Show }) {
           window.setTimeout(over, 5000)
           setGoing((now) => [{
             id: mine, to: was?.crew ?? 'an agent', answer, seconds: 5,
-            onTakeBack: () => { did('takeBack', id); setAsks((now) => now.map((ask) => (ask.id === id && was ? was : ask))); if (was && !was.choices.some((one) => choiceOf(one).answer === answer)) comeBack(aboutOf(thing), answerDraft(id), answer); over(); if (step > 0) goTo(`through/${String(step)}`) },
+            onTakeBack: () => {
+              did('takeBack', id)
+              setAsks((now) => now.map((ask) => (ask.id === id && was ? was : ask)))
+              // Words of one's own come back into the field.
+              if (was && !was.choices.some((one) => choiceOf(one).answer === answer)) {
+                comeBack(aboutOf(thing), answerDraft(id), answer)
+              }
+              over()
+              if (step > 0) goTo(`through/${String(step)}`)
+            },
           }, ...now])
           goOn()
         })

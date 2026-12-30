@@ -96,6 +96,8 @@ export function useOff(own: string | undefined): Off {
           placement="bottom start"
           offset={7}
           triggerRef={{ current: shown?.at ?? null }}
+          // Where these words stand beside what is off and not in it, as at an icon, going onto them
+          // has just taken them away.
           onPointerEnter={() => {
             setShown(shown)
           }}

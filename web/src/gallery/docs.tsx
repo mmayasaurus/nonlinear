@@ -160,7 +160,9 @@ export function DocsScreens() {
   // The links are those of the app: they lead to a page by its address.
   const goTo = useEffectEvent(() => {
     const [, id] = /^#page-(\d+)$/.exec(window.location.hash) ?? []
-    if (id !== undefined) setOpen(Number(id))
+    if (id === undefined) return
+    setHome(false)
+    setOpen(Number(id))
   })
   useEffect(() => {
     window.addEventListener('hashchange', goTo)
