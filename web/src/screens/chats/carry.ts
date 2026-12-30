@@ -59,6 +59,13 @@ type Grip = 'tab' | 'head' | 'corner'
 export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Carrying) {
   const [begun, setBegun] = useState<Begun | null>(null)
   const [carried, setCarried] = useState<Carried | null>(null)
+  /** The same, and already what the page hasn't drawn yet. On a busy Mac Shift or letting go can come
+      before the last move is drawn, and goes by where the pointer is now. */
+  const latest = useRef<Carried | null>(null)
+  const carry = (now: Carried | null) => {
+    latest.current = now
+    setCarried(now)
+  }
   const stops = useRef<(() => void) | undefined>(undefined)
   /** The drag that is still going, set and cleared at once so only the first of `end` and `lost` runs. */
   const active = useRef<Begun | null>(null)
@@ -98,31 +105,33 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
   const go = useEffectEvent((event: PointerEvent) => {
     if (!begun || active.current !== begun || !isHeld(begun)) return
     const { clientX: x, clientY: y } = event
-    if (!carried && Math.hypot(x - begun.x, y - begun.y) < FAR) return
-    setCarried(carryAt(begun, x, y, event.shiftKey))
+    if (!latest.current && Math.hypot(x - begun.x, y - begun.y) < FAR) return
+    carry(carryAt(begun, x, y, event.shiftKey))
   })
   const shift = useEffectEvent((isShift: boolean) => {
-    if (!begun || !carried || active.current !== begun || !isHeld(begun)) return
-    setCarried(carryAt(begun, carried.x, carried.y, isShift))
+    const now = latest.current
+    if (!begun || !now || active.current !== begun || !isHeld(begun)) return
+    carry(carryAt(begun, now.x, now.y, isShift))
   })
   const end = useEffectEvent((isDone: boolean, up?: PointerEvent, waitsForUp = false) => {
     if (!begun || active.current !== begun) return
     active.current = null
-    const cannotDrop = isDone && carried !== null && !isHeld(begun)
-    if (isDone && carried && !cannotDrop) {
-      const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : carried.lands
-      if (lands) onDrop(carried.chat, lands)
+    const now = latest.current
+    const cannotDrop = isDone && now !== null && !isHeld(begun)
+    if (isDone && now && !cannotDrop) {
+      const lands = up ? landsAt(begun, up.clientX, up.clientY, up.shiftKey) : now.lands
+      if (lands) onDrop(now.chat, lands)
     }
     // The press that comes with letting go is the end of the move, and no press on a tab. Neither
     // is it after Esc, also if nothing had moved yet.
-    if (carried || waitsForUp) {
+    if (now || waitsForUp) {
       stops.current?.()
       stops.current = stopClick(waitsForUp, () => { stops.current = undefined })
     }
     const { chat } = begun
     const isMissing = cannotDrop && !view.page.tabs.includes(chat)
     setBegun(null)
-    setCarried(null)
+    carry(null)
     if (cannotDrop) {
       restKeys()
       if (isMissing) onGone?.(chat)
@@ -133,7 +142,7 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
   const lost = useEffectEvent(() => {
     if (!begun || active.current !== begun || isHeld(begun)) return
     const { chat } = begun
-    const wasCarried = carried !== null
+    const wasCarried = latest.current !== null
     const isMissing = !view.page.tabs.includes(chat)
     end(false, undefined, wasCarried)
     if (!wasCarried) return
@@ -153,7 +162,8 @@ export function useCarry({ view, room, places, tabs, onDrop, onGone, after }: Ca
   }, [isGone])
   // The window gets smaller, or another one changes the page, while the pointer stands still.
   const again = useEffectEvent(() => {
-    if (begun && carried && active.current === begun && isHeld(begun)) setCarried(carryAt(begun, carried.x, carried.y, carried.isShift))
+    const now = latest.current
+    if (begun && now && active.current === begun && isHeld(begun)) carry(carryAt(begun, now.x, now.y, now.isShift))
   })
   const isCarried = carried !== null
   useEffect(() => {

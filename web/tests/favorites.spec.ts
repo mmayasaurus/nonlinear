@@ -9,8 +9,8 @@ const line = (page: Page, key: string) => list(page).locator(`[data-key="${key}"
 const keys = (page: Page) => list(page).locator('[data-key]').evaluateAll((all) => all.map((one) => one.getAttribute('data-key')))
 const heard = (page: Page) => page.locator('.favorites > [role=status]')
 
-/** As a hand does it: in steps, and a moment over the place. */
-async function drag(page: Page, from: Locator, to: Locator, at = 0.5, letGo = true) {
+/** As a hand does it: in steps, and a moment over the place. It isn't let go yet. */
+async function drag(page: Page, from: Locator, to: Locator, at = 0.5) {
   const [a, b] = [await from.boundingBox(), await to.boundingBox()]
   if (!a || !b) throw new Error('It is not on the page.')
   await page.mouse.move(a.x + 90, a.y + a.height / 2)
@@ -18,14 +18,19 @@ async function drag(page: Page, from: Locator, to: Locator, at = 0.5, letGo = tr
   await page.mouse.move(a.x + 96, a.y + a.height / 2 + 6, { steps: 3 })
   await page.mouse.move(b.x + 90, b.y + b.height * at, { steps: 8 })
   await page.mouse.move(b.x + 92, b.y + b.height * at)
-  if (letGo) await page.mouse.up()
 }
+/** It lands where the page shows that it would. So a hand waits for that, and then lets go. */
+async function letGoAt(page: Page, shown: Locator) {
+  await expect(shown).toBeVisible()
+  await page.mouse.up()
+}
+const intoLater = (page: Page) => page.getByText('Into “Ideas for later”')
+const aboveAll = (page: Page) => list(page).locator('.favorite-between[data-drop-target]:has(+ [data-key="folder 1"])')
 
 test('a favorite is dragged into a folder, and a note says where it goes', async ({ page }) => {
   await openYours(page, 'favorites')
-  await drag(page, line(page, 'favorite 3'), line(page, 'folder 2'), 0.5, false)
-  await expect(page.getByText('Into “Ideas for later”')).toBeVisible()
-  await page.mouse.up()
+  await drag(page, line(page, 'favorite 3'), line(page, 'folder 2'))
+  await letGoAt(page, intoLater(page))
   await expectSent(page, ['move', { what: { favorite: 3 }, into: 2, before: null }])
   await expect.poll(() => keys(page)).toEqual(['folder 1', 'favorite 1', 'favorite 2', 'folder 2'])
   await expect(line(page, 'folder 2')).toContainText('5')
@@ -61,7 +66,8 @@ test('one that was moved with the keys has the focus', async ({ page }) => {
 
 test('a folder never goes into another one, and Esc lets go of what was taken', async ({ page }) => {
   await openYours(page, 'favorites')
-  await drag(page, line(page, 'folder 2'), line(page, 'folder 1'), 0.5, false)
+  await drag(page, line(page, 'folder 2'), line(page, 'folder 1'))
+  await expect(aboveAll(page)).toBeVisible()
   await expect(page.getByText('Into “Every morning”')).toHaveCount(0)
   await page.mouse.up()
   // It goes beside it.
@@ -161,6 +167,7 @@ test('while the server is away, everything can be opened and nothing can be move
   await openYours(page, 'favorites', { off: '1' })
   await expect(page.getByRole('button', { name: 'Move How claims work' })).toHaveCount(0)
   await drag(page, line(page, 'favorite 3'), line(page, 'folder 2'))
+  await page.mouse.up()
   await page.keyboard.press('Alt+KeyF')
   await page.mouse.move(5, 5)
   await line(page, 'favorite 3').click()
@@ -180,6 +187,7 @@ const place = (page: Page) => page.evaluate(() => document.activeElement?.closes
 test('a favorite is dragged out of its folder', async ({ page }) => {
   await openYours(page, 'favorites')
   await drag(page, line(page, 'favorite 2'), line(page, 'folder 1'), 0.08)
+  await letGoAt(page, aboveAll(page))
   await expectSent(page, ['move', { what: { favorite: 2 }, into: null, before: { folder: 1 } }])
   await expect.poll(() => keys(page)).toEqual(['favorite 2', 'folder 1', 'favorite 1', 'favorite 3', 'folder 2'])
 })
@@ -233,6 +241,7 @@ for (const [what, key, name] of [['a folder', 'folder 1', 'Every morning'], ['a 
 test('the first press after a drag counts', async ({ page }) => {
   await openYours(page, 'favorites')
   await drag(page, line(page, 'favorite 3'), line(page, 'folder 2'))
+  await letGoAt(page, intoLater(page))
   await expect.poll(() => keys(page)).toEqual(['folder 1', 'favorite 1', 'favorite 2', 'folder 2'])
   await page.getByRole('button', { name: 'New folder' }).click()
   await expect(page.getByRole('textbox', { name: 'Name of the folder' })).toBeFocused()
@@ -319,6 +328,7 @@ test('the list stays when the server goes away and comes back, and can be moved 
   await expect(line(page, 'favorite 3')).toBeFocused()
   await others(page, 'away', false)
   await drag(page, line(page, 'favorite 3'), line(page, 'folder 2'))
+  await letGoAt(page, intoLater(page))
   await expectSent(page, ['move', { what: { favorite: 3 }, into: 2, before: null }])
 })
 
