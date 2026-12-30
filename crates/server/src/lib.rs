@@ -64,7 +64,7 @@ use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-pub use desk::{Answers, AskedOfMac, Desk, MacNotice, Opened, StandIn, Told};
+pub use desk::{Answers, AskFor, AskedOfMac, Desk, MacNotice, NotTyped, Opened, StandIn, Told};
 pub use door::{App, Settings};
 pub use downloaded::mark_as_downloaded;
 pub use github::Asking;

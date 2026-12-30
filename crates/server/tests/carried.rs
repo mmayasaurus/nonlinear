@@ -143,7 +143,10 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SessionFolders
             | WindowOp::CountTokens { .. }
             | WindowOp::WorkStats { .. } => what_was_used_and_what_was_done,
-            WindowOp::PickFolder { .. }
+            WindowOp::AskLinearKey
+            | WindowOp::LinearKey
+            | WindowOp::ForgetLinearKey
+            | WindowOp::PickFolder { .. }
             | WindowOp::SaveAs { .. }
             | WindowOp::OpenLink { .. }
             | WindowOp::OpenFile { .. }
@@ -2465,6 +2468,14 @@ async fn what_the_owner_is_told() {
 #[tokio::test]
 async fn what_the_window_asks_of_the_mac() {
     let (s, window, desk) = with_a_window(CopyKind::Practice { since: 1234 });
+    for op in [
+        WindowOp::AskLinearKey,
+        WindowOp::LinearKey,
+        WindowOp::ForgetLinearKey,
+    ] {
+        s.call(&window, json!({"window":op})).await.refused(403);
+    }
+    assert!(desk.asked().is_empty());
     let chooses = |folder: &Path| {
         desk.prepare(Answers {
             folder: Some(folder.into()),
@@ -2570,6 +2581,14 @@ async fn what_the_window_asks_of_the_mac() {
     assert_eq!(asks(WindowOp::OpenNoticeSettings).await, expected);
 
     let (s, window, desk) = with_a_window(CopyKind::Everyday);
+    // Looking like the everyday window doesn't make a test folder the owner's.
+    desk.type_secret(nonlinear_server::Secret::new(b"invented".to_vec()));
+    let why = s
+        .call(&window, json!({"window":"ask_linear_key"}))
+        .await
+        .refused(400);
+    assert!(why.contains("test copy"));
+    assert_eq!(desk.asked(), [AskedOfMac::AskSecret]);
     desk.prepare(Answers {
         yes: true,
         ..Answers::default()

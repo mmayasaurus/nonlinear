@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use nonlinear_core::GoingBack;
-use nonlinear_server::{Desk, MacNotice, Opened, Told};
+use nonlinear_server::{AskFor, Desk, MacNotice, NotTyped, Opened, Secret, Told};
 use nonlinear_wire::{
     AiProgram, MacShows, NO_PROFILES, NonLink, SignInTo, before_the_folder, for_a_shell,
     is_readable_line,
@@ -126,6 +126,19 @@ exit 1
 }
 
 impl Desk for Mac {
+    fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {
+        let (send, receive) = std::sync::mpsc::channel();
+        let words = for_what.clone();
+        crate::mac::later(move || {
+            let _ = send.send(crate::mac::ask_secret(&words));
+        });
+        receive.recv().unwrap_or_else(|_| {
+            Err(NotTyped::NotShown(
+                "The window couldn't open. Try again.".into(),
+            ))
+        })
+    }
+
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.outside.choose_folder(why)
     }

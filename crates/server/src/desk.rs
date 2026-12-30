@@ -15,8 +15,25 @@ use nonlinear_wire::{InboxKind, MacShows, Ms, NonLink, SignInTo, WorthNotice};
 use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
+use crate::Secret;
 use crate::downloaded::mark_as_downloaded;
 use crate::refusal::Refusal;
+
+/// The server supplies the words. A page cannot choose what the owner is asked for.
+#[derive(Clone)]
+pub struct AskFor {
+    pub title: String,
+    pub why: String,
+    pub below: String,
+    pub button: &'static str,
+}
+
+pub enum NotTyped {
+    Cancelled,
+    NotShown(String),
+    Empty,
+    Broken,
+}
 
 /// The Mac, as far as Nonlinear uses it.
 ///
@@ -24,6 +41,9 @@ use crate::refusal::Refusal;
 /// for ever. An error is a sentence for the owner: what happened, and what to do next.
 /// Nothing in here may be given to a shell.
 pub trait Desk: Send + Sync {
+    /// Only the Mac's password field sees what the owner types.
+    fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped>;
+
     /// Lets the owner choose a folder, under this one line. None if they didn't.
     fn pick_folder(&self, why: &str) -> Option<PathBuf>;
 
@@ -292,6 +312,7 @@ pub struct StandIn {
     /// What the server tells by itself, whatever a page does.
     told: Mutex<Vec<AskedOfMac>>,
     answers: Mutex<Answers>,
+    typed: Mutex<Option<Secret>>,
     hear: Option<Box<Hear>>,
     /// The copies of backups that it was asked to open a window for, and whose window is
     /// still there.
@@ -347,6 +368,7 @@ impl Default for Answers {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedOfMac {
+    AskSecret,
     PickFolder {
         why: String,
     },
@@ -424,6 +446,11 @@ impl StandIn {
         }
     }
 
+    /// For just the next question. Never put it among the answers that can be printed.
+    pub fn type_secret(&self, secret: Secret) {
+        *self.typed.lock().unwrap_or_else(PoisonError::into_inner) = Some(secret);
+    }
+
     pub fn prepare(&self, answers: Answers) {
         *self.answers.lock().unwrap_or_else(PoisonError::into_inner) = answers;
     }
@@ -493,6 +520,18 @@ impl StandIn {
 }
 
 impl Desk for StandIn {
+    fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {
+        let typed = self
+            .typed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(why) = self.note(AskedOfMac::AskSecret).fails {
+            return Err(NotTyped::NotShown(why));
+        }
+        typed.ok_or(NotTyped::Cancelled)?.trimmed()
+    }
+
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         self.note(AskedOfMac::PickFolder { why: why.into() }).folder
     }

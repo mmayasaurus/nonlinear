@@ -3364,6 +3364,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskAboutFolders { .. }
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
+        | WindowOp::AskLinearKey
+        | WindowOp::ForgetLinearKey
         | WindowOp::SignIn { .. }
         | WindowOp::LinkNon
         | WindowOp::AtLogin { on: Some(_) }
@@ -3389,6 +3391,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
+        | WindowOp::LinearKey
         | WindowOp::PickFolder { .. }
         | WindowOp::SaveAs { .. }
         | WindowOp::OpenLink { .. }
@@ -3636,6 +3639,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
+            WindowOp::LinearKey => 403,
             WindowOp::NonLink => 400,
             WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }

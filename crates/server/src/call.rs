@@ -217,6 +217,9 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::ShowInFinder { .. }) => ("show in finder", Shows),
         Op::Window(WindowOp::NewWindow { .. }) => ("new window", Shows),
         // What belongs to the everyday app isn't changed from a backup that is looked into.
+        Op::Window(WindowOp::AskLinearKey) => ("ask linear key", Sets),
+        Op::Window(WindowOp::LinearKey) => ("linear key", Shows),
+        Op::Window(WindowOp::ForgetLinearKey) => ("forget linear key", Sets),
         Op::Window(WindowOp::SignIn { .. }) => ("sign in", Sets),
         Op::Window(WindowOp::AtLogin { on: Some(_) }) => ("at login", Sets),
         Op::Window(WindowOp::AtLogin { on: None }) => ("at login", Shows),
@@ -310,6 +313,17 @@ impl Arrived {
     pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
         let call: Call<Value> =
             serde_json::from_slice(bytes).map_err(|why| Refusal::unreadable(&why))?;
+        // These calls are just a word. If somebody sent a key with one, even
+        // the reason serde gives for refusing the argument could repeat it.
+        if let Some(fields) = call.op.get("window").and_then(Value::as_object)
+            && ["ask_linear_key", "linear_key", "forget_linear_key"]
+                .iter()
+                .any(|name| fields.contains_key(*name))
+        {
+            return Err(Refusal::invalid(
+                "These calls take no arguments. Paste the key only in the Mac's own window.",
+            ));
+        }
         let op = Op::deserialize(&call.op);
         let (name, needs) = op.as_ref().map_or((UNREADABLE, Needs::Looks), rule);
         Ok(Arrived {

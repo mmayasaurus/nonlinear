@@ -150,6 +150,46 @@ impl Linear {
         stop.check()
     }
 
+    /// One question before saving a key. No paging, retries or waits for the next hour.
+    /// Only the window gets the company's words, separately from our errors.
+    pub fn check_key(&self) -> Result<(String, String), (Error, Option<String>)> {
+        let (status, _, body) = self
+            .send(Query::KeyOwner, &json!({}), &Stop::default())
+            .map_err(|error| (error, None))?;
+        let outside = |text: &str| text.replace(self.key.open(), "…");
+        let errors = &body["errors"];
+        let list = errors.as_array().map_or(&[][..], Vec::as_slice);
+        if status == 200 && (errors.is_null() || errors.as_array().is_some_and(Vec::is_empty)) {
+            let name = |field: &str| {
+                body["data"][field]["name"]
+                    .as_str()
+                    .filter(|name| !name.trim().is_empty())
+                    .map(outside)
+                    .ok_or((Error::Answer, None))
+            };
+            return Ok((name("viewer")?, name("organization")?));
+        }
+        let messages = list
+            .iter()
+            .filter_map(|error| error["message"].as_str())
+            .map(outside)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = if status == 429
+            || status >= 500
+            || list
+                .iter()
+                .any(|error| error["extensions"]["code"] == "RATELIMITED")
+        {
+            Error::Server
+        } else if status == 401 || !list.is_empty() {
+            Error::Key
+        } else {
+            Error::Answer
+        };
+        Err((error, (!messages.is_empty()).then_some(messages)))
+    }
+
     pub(crate) fn ask(
         &self,
         query: Query,

@@ -64,6 +64,7 @@ The names of the plans, such as `1b`, stand at the head of the script.
 | 1c/1 | begun | #40 | The plan was read against the code. The trial with a real key isn't done. |
 | 1c/2 | finished | #73 | |
 | 1c/3 | finished | #193 | |
+| 1c/5 | begun | #0 | The Mac asks for the key and the window can check, show its details and forget it. The practice copy still needs its own place, the calls to fill and open it, and `non --practice`. |
 | 2/1 | begun | #39, #88, #98, #171 | The missing phone and threat-model screens are drawn now. Reading the plan against the code once 1b is finished and the owner's yes to the new drawings are missing. |
 | 2/2 | finished | #94 | |
 | 2/5 | finished | #104 | |

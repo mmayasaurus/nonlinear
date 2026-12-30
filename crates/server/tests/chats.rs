@@ -768,6 +768,9 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::Hooks
                 | WindowOp::HookChange { .. }
                 | WindowOp::ChangeHooks { .. }
+                | WindowOp::AskLinearKey
+                | WindowOp::LinearKey
+                | WindowOp::ForgetLinearKey
                 | WindowOp::PickFolder { .. }
                 | WindowOp::SaveAs { .. }
                 | WindowOp::OpenLink { .. }

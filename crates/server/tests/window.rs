@@ -22,7 +22,8 @@ use nonlinear_core::{
 };
 
 use nonlinear_server::{
-    Answers, App, AskedOfMac, Desk, MacNotice, Opened, Settings, StandIn, Told, Window,
+    Answers, App, AskFor, AskedOfMac, Desk, MacNotice, NotTyped, Opened, Secret, Settings, StandIn,
+    Told, Window,
 };
 use nonlinear_wire::{AiProgram, ChatOp, CopyKind, MacShows, SignInTo, WindowOp};
 use serde_json::{Value, json};
@@ -1304,6 +1305,9 @@ impl Waiting {
 }
 
 impl Desk for Waiting {
+    fn ask_secret(&self, words: &AskFor) -> Result<Secret, NotTyped> {
+        self.desk.ask_secret(words)
+    }
     fn pick_folder(&self, why: &str) -> Option<PathBuf> {
         let folder = self.desk.pick_folder(why);
         self.wait();
@@ -1483,6 +1487,10 @@ impl Held {
 }
 
 impl Desk for Held {
+    fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {
+        self.take();
+        Err(NotTyped::Cancelled)
+    }
     fn pick_folder(&self, _: &str) -> Option<PathBuf> {
         self.take();
         None
@@ -1583,6 +1591,7 @@ fn only_what_shows_a_dialog_speaks_of_one() {
         (json!({ "sign_in": { "to": "github" } }), false),
         (json!({ "at_login": { "on": true } }), false),
         (json!("ask_for_notices"), true),
+        (json!("ask_linear_key"), true),
         (json!("open_notice_settings"), false),
     ] {
         hold(true);

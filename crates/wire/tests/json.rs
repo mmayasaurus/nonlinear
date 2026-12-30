@@ -37,6 +37,9 @@ fn a_call_reads_as_it_is_written() {
         json!({ "name_in_folder": {
             "name": "agent-a", "folder": "/work/new", "repo": "/work/repo/.git",
         } }),
+        json!({ "window": "ask_linear_key" }),
+        json!({ "window": "linear_key" }),
+        json!({ "window": "forget_linear_key" }),
         json!({ "window": "name_folders" }),
         json!({ "window": "waiting_on_you" }),
         json!({ "owner": { "set_waits_for_me": { "limit": 0 } } }),

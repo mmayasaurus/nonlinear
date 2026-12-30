@@ -41,6 +41,7 @@ import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
 import type { NonLink } from '../wire/NonLink.ts'
+import type { LinearKey } from '../wire/LinearKey.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
 import type { MadeLike } from '../wire/MadeLike.ts'
@@ -230,6 +231,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   open_file: null
   show_in_finder: null
   new_window: null
+  ask_linear_key: LinearKey | null
+  linear_key: LinearKey | null
+  forget_linear_key: null
   sign_in: null
   limits: AccountLimits[]
   tokens: Tokens
@@ -426,6 +430,9 @@ const windowKinds = {
   open_file: 'once',
   show_in_finder: 'once',
   new_window: 'once',
+  ask_linear_key: 'once',
+  linear_key: 'looks',
+  forget_linear_key: 'once',
   sign_in: 'once',
   limits: 'looks',
   tokens: 'looks',
@@ -469,7 +476,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'pick_folder', 'save_as', 'mac_pick', 'link_non',
+  'ask_linear_key', 'pick_folder', 'save_as', 'mac_pick', 'link_non',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -478,6 +485,7 @@ const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'g
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
 const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
+  'ask_linear_key', 'linear_key', 'forget_linear_key',
   'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
 ])

@@ -38,6 +38,8 @@ pub struct Window {
     pub key: String,
     pub desk: Arc<dyn Desk>,
     pub copy: CopyKind,
+    #[cfg(test)]
+    pub(crate) linear_port: Option<u16>,
 }
 
 impl Window {
@@ -47,6 +49,8 @@ impl Window {
             key: new_key(STARTS)?,
             desk,
             copy,
+            #[cfg(test)]
+            linear_port: None,
         })
     }
 }
@@ -473,6 +477,10 @@ pub(crate) async fn answer(
                 desk.new_window(&address).map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::AskLinearKey | WindowOp::LinearKey | WindowOp::ForgetLinearKey => {
+            takes_its_time(link);
+            crate::linear_key::answer(app, window, op).await
         }
         WindowOp::SignIn { to } => {
             let turn = app.busy.with("sign in")?;

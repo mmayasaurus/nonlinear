@@ -26,6 +26,7 @@ github.com | nonlinear-server via local gh --hostname github.com; when a reposit
 http://127.0.0.1 | nonlinear-server, non, and nonlinear-app; on every local command, window load, and owner call; sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 http://127.0.0.1:* | nonlinear-server, non, and nonlinear-app; on every local command, window load, carrier example, and owner call (also in source format templates); sends the local bearer key and JSON or file body to this Mac only; port is set by NONLINEAR_PORT and the host stays on loopback
 https://api.github.com/* | nonlinear-server via local gh (crates/server/src/gh.rs); when following Link: rel="next" pagination while polling a linked repository (about once a minute) or listing repositories from the GitHub page; sends the owner's local gh sign-in, ETag, and read-only repo or pull queries; unlink repositories or leave gh unconfigured to stop (* covers adjacent binary bytes after the / literal)
+https://api.linear.app/graphql | nonlinear-server when the owner checks a Linear key for Practice. Sends the key and a query for the account and workspace names. Change the address in crates/linear/src/ask.rs if Linear moves its API.
 
 # Nonlinear: only text, never called
 

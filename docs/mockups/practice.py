@@ -182,7 +182,7 @@ def PracticeKey(small=False):
     mac_note = (
         f'<p style="margin: 10px 0 0; display: flex; align-items: flex-start; gap: 7px; {SMALL}; line-height: 1.45; {MUT}">'
         f'<span style="display: flex; padding-top: 2px; color: var(--acc)">{p.ic("seal", 15)}</span>'
-        f'<span>Goes straight to Keychain. No page or agent ever sees it.</span></p>'
+        f'<span>Goes straight to the Keychain. No page or agent ever sees it.</span></p>'
     )
     ask = (
         f'<section role="dialog" aria-label="Paste your Linear key" style="--ko: var(--card); box-sizing: border-box; '
@@ -192,7 +192,7 @@ def PracticeKey(small=False):
         f'{face(44 if small else 48)}'
         f'<div style="flex: 1; min-width: 0">'
         f'<h2 style="margin: 0; font-size: {17 if small else 18}px; line-height: 1.25; font-weight: 700">Paste your Linear key</h2>'
-        f'<p style="margin: 4px 0 11px; {SMALL}; line-height: 1.45; {MUT}">Only to fill Practice. Nonlinear checks that it can only read.</p>'
+        f'<p style="margin: 4px 0 11px; {SMALL}; line-height: 1.45; {MUT}">Only to fill Practice. Nonlinear only ever reads with it.</p>'
         f'{pw_box}{mac_note}'
         f'<div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 15px">'
         f'<button style="{SEC}">Cancel</button>'

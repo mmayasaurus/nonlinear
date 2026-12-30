@@ -21,19 +21,20 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use nonlinear_core::Ms;
-use nonlinear_server::Log;
+use nonlinear_server::{AskFor, Log, NotTyped, Secret};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObjectProtocol, ProtocolObject, Sel};
-use objc2::{ClassType, MainThreadMarker, msg_send, sel};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication,
-    NSEventModifierFlags, NSWindowDidExitFullScreenNotification,
+    NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSApplication, NSControl,
+    NSEventModifierFlags, NSSecureTextField, NSTextField, NSView,
+    NSWindowDidExitFullScreenNotification,
 };
 use objc2_core_foundation::{CFRunLoop, CFString, kCFRunLoopCommonModes};
 use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
 use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSError, NSFileManager, NSLocale,
-    NSNotificationCenter, NSObject, NSString, NSURL,
+    NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKPreferences, WKUserContentController, WKWebView,
@@ -504,6 +505,85 @@ pub fn ask(question: &Question) -> Option<Answer> {
         // The Mac closed it. Nobody has answered.
         None
     }
+}
+
+// Stop the loop ourselves so the field can be cleared before the window goes away.
+define_class!(
+    // SAFETY: NSObject asks nothing of subclasses. Only the main thread uses this one.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NonlinearSecretAnswer"]
+    struct SecretAnswer;
+
+    impl SecretAnswer {
+        #[unsafe(method(answer:))]
+        fn answer(&self, sender: &NSControl) {
+            NSApplication::sharedApplication(self.mtm()).stopModalWithCode(sender.tag());
+        }
+    }
+);
+
+pub fn ask_secret(words: &AskFor) -> Result<Secret, NotTyped> {
+    let main = MainThreadMarker::new()
+        .ok_or_else(|| NotTyped::NotShown("The window couldn't open. Try again.".into()))?;
+    let app = NSApplication::sharedApplication(main);
+    // Like the other questions this is over the app, not a sheet of a particular page.
+    if app.mainWindow().is_none() {
+        return Err(NotTyped::NotShown(
+            "Open a Nonlinear window and try again.".into(),
+        ));
+    }
+    if app.modalWindow().is_some() {
+        return Err(NotTyped::NotShown(
+            "Finish the open dialog and try again.".into(),
+        ));
+    }
+
+    let alert = NSAlert::new(main);
+    alert.setMessageText(&NSString::from_str(&words.title));
+    alert.setInformativeText(&NSString::from_str(&words.why));
+    let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(320., height));
+    let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 72.));
+    let field = NSSecureTextField::initWithFrame(NSSecureTextField::alloc(main), frame(48., 24.));
+    let note = NSTextField::wrappingLabelWithString(&NSString::from_str(&words.below), main);
+    note.setFrame(frame(0., 40.));
+    view.addSubview(&field);
+    view.addSubview(&note);
+    alert.setAccessoryView(Some(&view));
+    let save = alert.addButtonWithTitle(&NSString::from_str(words.button));
+    let cancel = alert.addButtonWithTitle(&NSString::from_str("Cancel"));
+    alert.layout();
+    let window = alert.window();
+    window.setInitialFirstResponder(Some(&field));
+    save.setKeyEquivalent(&NSString::from_str("\r"));
+    cancel.setKeyEquivalent(&NSString::from_str("\x1b"));
+    // Leaving the field isn't an answer: a press on Cancel or Tab leaves it too.
+    if let Some(cell) = field.cell() {
+        cell.setSendsActionOnEndEditing(false);
+    }
+    // SAFETY: Ordinary NSObject initialization. The target lives through the modal loop.
+    let target: Retained<SecretAnswer> = unsafe { msg_send![SecretAnswer::alloc(main), init] };
+    for (control, code) in [
+        (&**save as &NSControl, NSAlertFirstButtonReturn),
+        (&**cancel, NSAlertSecondButtonReturn),
+        (&**field, NSAlertFirstButtonReturn),
+    ] {
+        control.setTag(code);
+        // SAFETY: Only these controls send answer:, with themselves as the argument.
+        unsafe {
+            control.setTarget(Some(&target));
+            control.setAction(Some(sel!(answer:)));
+        }
+    }
+    if cfg!(not(feature = "trial")) {
+        app.activate();
+    }
+    let pressed = app.runModalForWindow(&window);
+    let typed = (pressed == NSAlertFirstButtonReturn)
+        .then(|| Secret::new(field.stringValue().to_string().into_bytes()));
+    field.setStringValue(&NSString::from_str(""));
+    window.orderOut(None);
+    typed.ok_or(NotTyped::Cancelled)?.trimmed()
 }
 
 #[cfg(test)]

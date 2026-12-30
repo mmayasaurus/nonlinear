@@ -49,6 +49,7 @@ objc2-foundation = { workspace = true, features = ["NSProcessInfo"] }
 security-framework = { workspace = true }
 
 [dev-dependencies]
+nonlinear-linear = { path = "../linear", features = ["testing"] }
 proptest = { workspace = true }
 rand = { workspace = true }
 # For the test bench.

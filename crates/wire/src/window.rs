@@ -244,6 +244,13 @@ pub enum WindowOp {
     /// Opens another window. `address` is one of our own page, from the first `/` on, such
     /// as `/issues/ABC-12`.
     NewWindow { address: String },
+    /// Asks in the Mac's own window. Answers `LinearKey`, or null on Cancel.
+    /// On refusal, `detail.theirs` is outside text from Linear.
+    AskLinearKey,
+    /// Answers `LinearKey`, or null if there is none.
+    LinearKey,
+    /// Takes the key out of the Keychain. Answers null.
+    ForgetLinearKey,
     /// Opens the program's own sign-in.
     SignIn { to: SignInTo },
     /// Answers `GitHubNow`. A page that shows how the link is doing asks this again every 5
@@ -331,6 +338,15 @@ pub enum WindowOp {
     /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
     /// refused, nothing was changed.
     GoBack { backup: PathBuf },
+}
+
+/// All the page may see of a saved key. Both names are outside text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct LinearKey {
+    pub whose: String,
+    pub workspace: String,
+    pub since: crate::Ms,
 }
 
 /// Signs of what an agent can use. Nothing in the project was run.

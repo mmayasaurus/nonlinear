@@ -1,0 +1,4 @@
+query KeyOwner {
+  viewer { name }
+  organization { name }
+}

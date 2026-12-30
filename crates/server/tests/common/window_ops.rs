@@ -25,6 +25,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::AskLinearKey,
+        WindowOp::LinearKey,
+        WindowOp::ForgetLinearKey,
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,
