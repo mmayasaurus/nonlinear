@@ -878,6 +878,7 @@ test.describe('Waiting on you', () => {
     const first = await ask(agent, issue, 'Blue or green?', ['Blue', 'Green'])
     await expect(number(page)).toHaveText('1')
     await expect(opened(page)).toContainText('Blue or green?')
+    await expect(opened(page).getByRole('link', { name: 'What agent-a is working on' })).toHaveAttribute('href', /^\/crew\?agent=\d+$/)
     const other = await openWindow({ path: '/waiting' })
     await expect(opened(other)).toContainText('Blue or green?')
     await away(page)

@@ -20,7 +20,7 @@ Nonlinear backs up your data automatically every hour, and you can also take a b
 ## Good to know
 
 - Nonlinear waits a minute after any backup (automatic or manual) before making another. Pressing `button:Back up now` sooner tells you to wait a moment.
-- Pick a folder on an external drive or inside a synced folder (such as iCloud Drive). If the second folder is on the same disk as your Mac’s backups, Nonlinear warns you because a broken disk would take both copies.
+- Pick a folder on an external drive or inside a synced folder (such as iCloud Drive). If both folders are on the same disk, Nonlinear warns you that a broken disk would take both copies. It skips this warning for folders it recognizes as synced.
 - Nonlinear creates its own subfolder inside the second folder and touches nothing else there. Backup copies are not locked, so whoever can open that folder can read them.
 - If an external disk is unplugged or hangs, Nonlinear never freezes waiting for it. While it stays disconnected and its newest copy is over a day old (or none has been made yet), the second line reminds you to reconnect it.
 - AI account sign-in folders are never included in backups. See [Copies, backups, and where data lives](guide:copies).

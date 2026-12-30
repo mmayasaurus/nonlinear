@@ -28,10 +28,10 @@ import { GoneIssue } from './gone-issue.tsx'
 import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, entryNow, find, keepInEntry, readEntry, Router, useAddress, useGo } from './router.tsx'
-import { addressOf, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { addressOf, agentPage, entryOf, homeOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
-import { NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
+import { AgentsOnShift, NARROWEST, Sidebar, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
 import './shell.css'
 
@@ -402,6 +402,10 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     }
   }, [])
   const isThere = useCallback((of: string, page?: string) => built.some((line) => line.address === of && (page === undefined || page in (line.pages ?? {}))), [built])
+  const agent = useCallback((name: string) => {
+    const one = basics.crew.find((member) => member.name === name)
+    return one && isThere('/crew/:page?') ? agentPage(one.id) : undefined
+  }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
     entry: below.entry, instead, takeKeys, isBuilt: isThere, team, guide: { isOpen, toggle },
@@ -424,7 +428,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
 
   return (
-    <LinksProvider openLink={openLink} issue={issue}>
+    <LinksProvider openLink={openLink} issue={issue} agent={agent}>
       <Around value={around}>
         <div className="window">
           <div className="unseen skip">
@@ -453,6 +457,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   onTeam={onTeam}
                   projects={basics.projects.filter((one) => one.team === team)}
                   rows={rows}
+                  onShift={<LiveOnShift offered={offered} team={team} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}
                   isUsual={chosen === undefined}
@@ -622,15 +627,29 @@ interface LiveSettingsSideProps {
   onWidth: (width: number | undefined, isDone: boolean) => void
 }
 
+function useOnShift(offered: readonly Built[], team: string | undefined) {
+  const { answer: crew } = useAnswer(CREW, byWork)
+  const crewLine = offered.find(({ address }) => address === '/crew/:page?')
+  const crewHref = crewLine && entryOf(crewLine, team)
+  return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
+}
+
+function LiveOnShift({ offered, team, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team'> & { isSmall: boolean; returnTo: () => HTMLElement | null }) {
+  const agents = useOnShift(offered, team)
+  return (
+    <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
+      <h2 className="side-label">On shift now</h2>
+      <AgentsOnShift agents={agents} isRow={isSmall} returnTo={returnTo} />
+    </section>
+  )
+}
+
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
-  const { answer: crew } = useAnswer(CREW, byWork)
+  const agents = useOnShift(offered, team)
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
-  const crewLine = offered.find(({ address }) => address === '/crew/:page?')
-  const crewHref = crewLine && entryOf(crewLine, team)
-  const agents = useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
   return (
     <SettingsSide
       groups={groups}

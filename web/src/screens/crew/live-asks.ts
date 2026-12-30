@@ -8,7 +8,7 @@ import { useStore, useWhichData } from '../../store/hooks.tsx'
 import type { GoesBy, Unsaved } from '../../store/store.ts'
 import type { Op } from '../../wire/Op.ts'
 import { useIsBuilt } from '../shell/around.ts'
-import { addressOf } from '../shell/screen.ts'
+import { addressOf, agentPage } from '../shell/screen.ts'
 import type { CrewLinks } from './types.ts'
 
 // What the three pages of "Crew and accounts" ask the server, and what they share.
@@ -31,7 +31,7 @@ export function useCrewLinks(): CrewLinks {
     return {
       issue: (id) => (isBuilt('/issue/:issue') ? addressOf('/issue/:issue', { issue: id }) : undefined),
       pull: pullPage,
-      agent: (id) => `${page()}?agent=${String(id)}`,
+      agent: agentPage,
       questions: () => (isBuilt('/waiting') ? addressOf('/waiting') : undefined),
       accounts: page('accounts'),
     }

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useChosen } from '../../parts/chosen.ts'
 import { Empty } from '../../parts/empty.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { useLines } from '../../parts/lines.ts'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -12,8 +13,9 @@ import { useSelected } from '../command/selected.ts'
 import { ChangeMenu } from '../issues/change-menu.tsx'
 import { ClaimQuestion } from '../issues/claim-question.tsx'
 import { isAllAsSent, isOnlyAsSent } from '../issues/edits.ts'
+import { IssuesStrip } from '../issues/issues.tsx'
 import { LookPanel, LookSaid, useLooking, type Looks } from '../issues/look.tsx'
-import { Look, RowInside } from '../issues/row.tsx'
+import { Look, RowInside, type RowsLook } from '../issues/row.tsx'
 import { useRows, type Changing } from '../issues/rows.ts'
 import { SeveralBar } from '../issues/several.tsx'
 import type { Known } from '../issues/view.ts'
@@ -22,7 +24,8 @@ import '../issues/issues.css'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import './mine.css'
 
-export interface MyIssuesProps {
+export interface MyIssuesProps extends Pick<RowsLook, 'onWho' | 'whoIsOpen'> {
+  beside?: ReactNode
   /** `groupMine` makes these. */
   own: readonly IssueRow[]
   flagged: readonly IssueRow[]
@@ -78,7 +81,7 @@ const nothing = () => undefined
 /** "My issues": what the owner owns, flagged or filed. The rows are those of every list of
     issues. The heads of the groups are lines of the same list, so an issue that goes to
     another group stays the same line, and keeps the focus. */
-export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off }: MyIssuesProps) {
+export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOpen, onNew, onEdit, onTrash, onMove, onCopy, looks, bar, filtered, off, onWho, whoIsOpen, beside }: MyIssuesProps) {
   const lines = useMemo(
     () =>
       [
@@ -90,29 +93,22 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
     [own, flagged, filed, done],
   )
   const make = onNew && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
-  if (filtered !== undefined) {
-    return (
-      <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
-        {bar}
-        <Quiet>{filtered}</Quiet>
-      </Screen>
-    )
-  }
-  if (lines.length === 0) {
-    return (
-      <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
-        <Quiet>
-          <Empty icon="person" title="Nothing here is yours yet">
-            Issues that you own, flagged or filed stand here, and what of them got done in the last 2 weeks.
-          </Empty>
-        </Quiet>
-      </Screen>
-    )
-  }
+  const back = useRef<ReturnTo>(null)
   return (
     <Screen title="My issues" sub="What you own, flagged or filed" right={make}>
-      {bar}
-      <Lines {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off }} />
+      {(filtered !== undefined || lines.length > 0) && bar}
+      <div className="issues-beside">
+        {filtered !== undefined ? <Quiet>{filtered}</Quiet> : lines.length === 0 ? (
+          <Quiet>
+            <Empty icon="person" title="Nothing here is yours yet">
+              Issues that you own, flagged or filed stand here, and what of them got done in the last 2 weeks.
+            </Empty>
+          </Quiet>
+        ) : (
+          <Lines ref={back} {...{ lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen }} />
+        )}
+        {beside && <IssuesStrip returnTo={() => back.current?.()}>{beside}</IssuesStrip>}
+      </div>
     </Screen>
   )
 }
@@ -120,8 +116,8 @@ export function MyIssues({ own, flagged, filed, done, known, today, hrefOf, onOp
 /** A part of its own, because `useLines` begins to listen when the list is there: not before
     the first issue is. */
 function Lines({
-  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off,
-}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off'> & { lines: readonly (Head | IssueRow)[] }) {
+  lines, known, today, hrefOf, onOpen, onEdit, onTrash, onMove, onCopy, looks, off, onWho, whoIsOpen, ref,
+}: Pick<MyIssuesProps, 'known' | 'today' | 'hrefOf' | 'onOpen' | 'onEdit' | 'onTrash' | 'onMove' | 'onCopy' | 'looks' | 'off' | 'onWho' | 'whoIsOpen'> & { lines: readonly (Head | IssueRow)[]; ref: Ref<ReturnTo> }) {
   const place = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const rows = useMemo(() => lines.filter((line): line is IssueRow => !('count' in line)), [lines])
@@ -141,6 +137,7 @@ function Lines({
     return its !== undefined && isOnlyAsSent(its.before, row, lately)
   }
   const { line, returnTo, focusBack, stayInSight } = useLines({ around: place, shown, isOwn })
+  useImperativeHandle(ref, () => returnTo)
   useEffect(() => {
     const { sent, trashed } = mine.current
     for (const [id, { edits }] of sent) {
@@ -216,7 +213,7 @@ function Lines({
   return (
     <ClaimQuestion rows={rows} shown={rows} known={known} onEdit={send} returnTo={returnTo} off={off}>
       <div className="issues-place" ref={place}>
-        <Look value={{ known, today, show, showsProject: true, onEdit: send, off, returnTo, isChoosing: chosen.size > 0 }}>
+        <Look value={{ known, today, show, showsProject: true, onWho, whoIsOpen, onEdit: send, off, returnTo, isChoosing: chosen.size > 0 }}>
           <div className="issue-list-around" {...around}>
             <GridList
               aria-label="My issues"

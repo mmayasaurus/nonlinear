@@ -94,59 +94,61 @@ export function Sidebar({ built, teams, team, onTeam, projects, rows, here, widt
             </Link>
           ))}
         </div>
-        {firstTeam && (
-          <ul className="side-group">
-            <li>
-              <Link className="side-entry" href={addressOf(firstTeam.address)}>
-                <Icon name="plus" />
-                <span className="side-name">Add a team</span>
-              </Link>
-            </li>
-          </ul>
-        )}
-        {places.length > 0 && (
-          <ul className="side-group">
-            {places.map((line) => (
-              <Entry key={line.address} line={line} team={team} isHere={isHere(line)} />
-            ))}
-          </ul>
-        )}
-        {favorites}
-        {((ofProject && projects.length > 0) || firstProject) && (
-          <section className="side-group" aria-labelledby="side-projects">
-            <div className="side-label-line">
-              <h2 id="side-projects" className="side-label">Projects</h2>
-              {makesProject && !firstProject && (
-                <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
-                  <Icon name="plus" size={15} />
-                </Link>
-              )}
-            </div>
+        <div className="side-scroll">
+          {firstTeam && (
             <ul className="side-group">
-              {firstProject && (
-                <li>
-                  <Link className="side-entry" href={addressOf(firstProject.address)}>
-                    <Icon name="plus" />
-                    <span className="side-name">Add a project</span>
-                  </Link>
-                </li>
-              )}
-              {ofProject && projects.map(({ id, name, color }) => (
-                <li key={id}>
-                  <Link
-                    className="side-entry side-project"
-                    href={addressOf(ofProject.address, { project: id })}
-                    aria-current={isHere(ofProject) && here?.project === id ? 'page' : undefined}
-                  >
-                    <ProjectMark color={color} size={18} />
-                    <span className="side-name"><Title lines={1}>{name}</Title></span>
-                  </Link>
-                </li>
+              <li>
+                <Link className="side-entry" href={addressOf(firstTeam.address)}>
+                  <Icon name="plus" />
+                  <span className="side-name">Add a team</span>
+                </Link>
+              </li>
+            </ul>
+          )}
+          {places.length > 0 && (
+            <ul className="side-group">
+              {places.map((line) => (
+                <Entry key={line.address} line={line} team={team} isHere={isHere(line)} />
               ))}
             </ul>
-          </section>
-        )}
-        {onShift}
+          )}
+          {favorites}
+          {((ofProject && projects.length > 0) || firstProject) && (
+            <section className="side-group" aria-labelledby="side-projects">
+              <div className="side-label-line">
+                <h2 id="side-projects" className="side-label">Projects</h2>
+                {makesProject && !firstProject && (
+                  <Link className="icon-button side-more" href={addressOf(makesProject.address)} aria-label="Add a project">
+                    <Icon name="plus" size={15} />
+                  </Link>
+                )}
+              </div>
+              <ul className="side-group">
+                {firstProject && (
+                  <li>
+                    <Link className="side-entry" href={addressOf(firstProject.address)}>
+                      <Icon name="plus" />
+                      <span className="side-name">Add a project</span>
+                    </Link>
+                  </li>
+                )}
+                {ofProject && projects.map(({ id, name, color }) => (
+                  <li key={id}>
+                    <Link
+                      className="side-entry side-project"
+                      href={addressOf(ofProject.address, { project: id })}
+                      aria-current={isHere(ofProject) && here?.project === id ? 'page' : undefined}
+                    >
+                      <ProjectMark color={color} size={18} />
+                      <span className="side-name"><Title lines={1}>{name}</Title></span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {onShift}
+        </div>
         {entries('foot').length > 0 && (
           <ul className="side-group side-foot">
             {entries('foot').map((line) => (
