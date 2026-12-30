@@ -167,20 +167,22 @@ test('when Nonlinear stops answering while "Split it above" is open, Enter does 
 
   await others(page, { off: 'Not while Nonlinear doesn’t answer' })
   await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('Not while Nonlinear doesn’t answer')
   // It goes on taking letters, and only sending waits.
-  await expect(field).toBeEditable()
-  await field.focus()
+  await field.press('End')
+  await page.keyboard.type('0')
+  await expect(field).toHaveValue('200')
   await page.keyboard.press('Enter')
   await expect(dialog).toBeVisible()
   expect(await saved(page)).toMatchObject([['estimates', { scale: 'any', split_above: 8 }]])
 
   await others(page, { off: null })
-  await expect(field).not.toHaveAttribute('readonly')
+  await expect(dialog.getByRole('button', { name: 'Take it' })).toHaveAccessibleDescription('')
   await field.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
   expect(await saved(page)).toMatchObject([
     ['estimates', { scale: 'any', split_above: 8 }],
-    ['estimates', { scale: 'any', split_above: 20 }],
+    ['estimates', { scale: 'any', split_above: 200 }],
   ])
 })
