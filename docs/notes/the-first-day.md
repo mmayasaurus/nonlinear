@@ -23,7 +23,7 @@ You are in **Crew** now. Press **Add an agent** and add a second one. It checks 
 
 Then a text comes up. Press **Copy the text**, open a new session of that AI in the folder of Nonlinear's code, and paste it. For the first agent, press the three dots beside its name, then **Show how to sign on**.
 
-You see **On shift** beside each name. If an agent says that it can't find `non`: **Preferences**, **General**, **The command non**.
+Beside each name, **Not on shift** turns into **Has nothing now**. Then it is ready. If an agent says that it can't find `non`: **Preferences**, **General**, **The command non**.
 
 ## 3. Add the projects (2 minutes)
 
@@ -42,7 +42,7 @@ You see about 600 issues under **All issues**. You never have to read them all. 
 
 ## 5. Answer what waits (5 minutes, or tomorrow)
 
-Press **Waiting on you**. There are about 4 questions. One answer is marked as the agent's pick. Choose one and press **Answer**. Whatever you don't answer today waits.
+Press **Waiting on you**. There are about 4 questions. One answer is marked as the agent's pick. Press the answer that you want, and it is sent. Or write your own words below and press **Answer**. Whatever you don't answer today waits.
 
 **This page is all you need each day.** What needs you comes here by itself.
 
