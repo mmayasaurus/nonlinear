@@ -9,7 +9,7 @@ use common::edits::{
     every_field_of_an_issue, invalid, kinds, left, new_project, nothing_changes, remove, row, set,
     status, take_back,
 };
-use common::{create, new_issue, newest_event, seed};
+use common::{create, new_issue, newest_event, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
     Actor, Change, CoreError, Ctx, Edit, Field, LabelView, NewLabel, StatusView, What,
@@ -130,7 +130,7 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
         ),
         (team(), Field::Name, json!("Test"), json!("Tests")),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
-        (team(), Field::AgentsCheck, json!(true), json!(false)),
+        (team(), Field::WhoChecks, who("other_kind"), who("owner")),
         (
             team(),
             Field::Repos,
@@ -226,14 +226,7 @@ fn each_field_has_one_event_with_both_values() {
         take_back(&b, &again).unwrap();
 
         // Somebody was quicker, with something else.
-        if ![
-            Field::Labels,
-            Field::AgentsCheck,
-            Field::Hidden,
-            Field::PickOne,
-        ]
-        .contains(&field)
-        {
+        if ![Field::Labels, Field::Hidden, Field::PickOne].contains(&field) {
             let stale = change_it(&b, what, field, to.clone(), other_than(field, &to));
             assert_eq!(changed(stale).1, field, "{which}");
         }
@@ -252,6 +245,7 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
+        (Field::WhoChecks, _) => who("any_other"),
         (Field::Teams, _) => json!(["OTH"]),
         (Field::Repos, _) => json!(["other/one"]),
         (Field::StartsOn | Field::DueOn | Field::CheckAgainOn, _) => json!("2030-01-01"),

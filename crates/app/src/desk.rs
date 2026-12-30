@@ -199,6 +199,10 @@ impl Desk for Mac {
         })
     }
 
+    fn when_shown_together(&self, shown: tokio::sync::mpsc::UnboundedSender<Vec<i64>>) {
+        self.notices.when_shown_together(shown);
+    }
+
     fn notices_there(&self) -> Vec<i64> {
         self.notices.there()
     }

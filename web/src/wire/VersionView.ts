@@ -3,7 +3,7 @@
 /**
  * One version of an attachment.
  */
-export type VersionView = { version: number, 
+export type VersionView = { author_is_person: boolean, version: number, 
 /**
  * What `blob_path` takes.
  */

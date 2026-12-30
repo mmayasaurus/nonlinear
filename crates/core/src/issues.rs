@@ -12,13 +12,14 @@ use serde_json::{Value, json};
 
 use crate::access::{find_to_change, may_change};
 use crate::board::{by_hand, top_of};
-use crate::duplicates::refuse_copy;
+use crate::duplicates::{alike, refuse_copy};
 use crate::edit::edit_new;
 use crate::files::Brought;
 use crate::label_names::{Label, parse_label, parse_labels};
 use crate::labels::{Labels, On};
 use crate::moved_issues::once_called;
 use crate::projects::in_this_team;
+use crate::proof::looser_choice;
 use crate::relations::set_relations;
 use crate::search;
 use crate::sizes::{
@@ -215,7 +216,15 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let to = first_status(tx.conn, issue.team, kind)?;
             shows(&to)?;
-            by_hand(tx, issue.id, &to, Way::default())
+            by_hand(
+                tx,
+                issue.id,
+                &to,
+                Way {
+                    by_hand: true,
+                    ..Way::default()
+                },
+            )
         })
     }
 }
@@ -249,14 +258,22 @@ pub(crate) fn find_issue(conn: &Connection, id: &str) -> Result<Found, CoreError
     if shows {
         return Ok(found);
     }
+    Err(CoreError::NotFound(why_hidden(
+        conn,
+        found.id,
+        &found.name,
+    )?))
+}
+
+pub(crate) fn why_hidden(conn: &Connection, issue: i64, name: &str) -> Result<String, CoreError> {
     let sql = "SELECT emptied_at IS NOT NULL FROM issues WHERE id = ?1";
-    let removed: bool = conn.query_row(sql, [found.id], |r| r.get(0))?;
+    let removed: bool = conn.query_row(sql, [issue], |r| r.get(0))?;
     let what = if removed {
         "was removed for good"
     } else {
         "is in the trash"
     };
-    Err(CoreError::NotFound(format!("{} {what}.", found.name)))
+    Ok(format!("{name} {what}."))
 }
 
 /// The same with those in the trash and those that were removed from there. Says whether it
@@ -329,25 +346,83 @@ pub(crate) fn issue_name(conn: &Connection, issue: i64) -> Result<String, CoreEr
     )?)
 }
 
-/// The level of proof that applies to an issue: its own if it has one,
-/// otherwise what its team's rules say for its type today.
+// Only a deciding check or a new submission ends the wait for good.
+// A move by hand can be reversed, and emptying can take the comment's words.
+pub(crate) const WAITING_PASS: &str = concat!(
+    "CASE WHEN s.kind = 'needs_check' THEN (
+         SELECT pass.id FROM events pass WHERE pass.issue_id = i.id AND pass.kind = 'check.pass'
+           AND pass.step IS NOT NULL AND NOT EXISTS(
+               SELECT 1 FROM events moved WHERE moved.issue_id = i.id AND moved.id > pass.id
+                 AND moved.kind = 'issue.status' AND (moved.op = 'check'
+                   OR (moved.op = 'done' AND moved.actor != 'owner')
+                   OR (moved.op = 'saw_pulls' AND moved.after ->> 'kind' IN ('needs_check','done'))))
+           AND (NOT EXISTS(SELECT 1 FROM events WHERE undoes = pass.step)
+                OR (", crate::undo_rules::about_it!("pass.step"),
+    "SELECT holds FROM about_it ORDER BY step DESC LIMIT 1))
+         ORDER BY pass.step DESC LIMIT 1) END"
+);
+
 pub(crate) fn proof_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
-    let (own, rules, kind): (Option<String>, String, Option<String>) = conn.query_row(
-        "SELECT issues.proof_level, teams.proof_rules, issues.type
-         FROM issues JOIN teams ON teams.id = issues.team_id
-         WHERE issues.id = ?1",
-        [issue],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    )?;
-    level_of(own, &rules, kind.as_deref())
+    Ok(level_and_checker(conn, issue)?.0)
 }
 
-/// The same, by the issue's own level, its team's rules and its type.
+pub(crate) fn level_and_checker(
+    conn: &Connection,
+    issue: i64,
+) -> Result<(String, Option<String>), CoreError> {
+    read_level(conn, issue, WAITING_PASS)
+}
+
+/// What was chosen for the issue or, failing that, for its type on the team.
+pub(crate) fn chosen_level(conn: &Connection, issue: i64) -> Result<String, CoreError> {
+    Ok(read_level(conn, issue, "NULL")?.0)
+}
+
+/// The edit, label or failed check records the change in its own event.
+pub(crate) fn write_level(tx: &Tx, issue: i64, level: Option<&str>) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "UPDATE issues SET proof_level = ?1 WHERE id = ?2",
+        params![level, issue],
+    )?;
+    crate::inbox::rules_changed(tx, None, Some(issue))
+}
+
+fn read_level(
+    conn: &Connection,
+    issue: i64,
+    pass: &str,
+) -> Result<(String, Option<String>), CoreError> {
+    let (own, rules, kind, checker) = conn.query_row(
+        &format!(
+            "SELECT i.proof_level, t.proof_rules, i.type,
+                    (SELECT actor FROM events WHERE id = {pass})
+             FROM issues i JOIN teams t ON t.id = i.team_id JOIN statuses s ON s.id = i.status_id
+             WHERE i.id = ?1"
+        ),
+        [issue],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        },
+    )?;
+    let level = level_of(own, &rules, kind.as_deref(), checker.is_some())?;
+    Ok((level, checker))
+}
+
+/// The same for a row in a list, which needs no name for the checker.
 pub(crate) fn level_of(
     own: Option<String>,
     rules: &str,
     kind: Option<&str>,
+    waits: bool,
 ) -> Result<String, CoreError> {
+    if waits {
+        return Ok("owner".into());
+    }
     if let Some(level) = own {
         return Ok(level);
     }
@@ -615,6 +690,7 @@ fn insert_issue(
     if !anyway {
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
+    not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
@@ -675,6 +751,66 @@ fn insert_issue(
         team_labels.put(tx, &issue, label)?;
     }
     Ok((issue, event))
+}
+
+/// Refuses an agent that files the same work anew where a looser choice of who checks counts:
+/// see `proof::looser_choice`. It goes by the titles, as `refuse_copy` does, but `anyway`
+/// doesn't let it pass. In another team only the agent's own issues count, those that it has,
+/// worked on or filed: the same work is often wanted in two teams.
+///
+/// A part is often called much like what it is a part of, and that never counts, however far
+/// up it is: what is above stays open, has to be done, and is checked by its own choice.
+pub(crate) fn not_filed_around(
+    tx: &Tx,
+    team: i64,
+    project: Option<i64>,
+    kind: Option<&str>,
+    title: &str,
+    parent: Option<i64>,
+) -> Result<(), CoreError> {
+    let Actor::Crew(crew) = tx.ctx.actor else {
+        return Ok(());
+    };
+    let mut above = tx.conn.prepare(
+        "WITH RECURSIVE above(id) AS (
+             VALUES(?1)
+             UNION SELECT issues.parent_id FROM above JOIN issues USING(id)
+             WHERE issues.parent_id IS NOT NULL)
+         SELECT id FROM above WHERE id IS NOT NULL",
+    )?;
+    let above: Vec<i64> = above
+        .query_map([parent], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut teams = tx
+        .conn
+        .prepare("SELECT id FROM teams WHERE trashed_at IS NULL ORDER BY id")?;
+    let teams: Vec<i64> = teams
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for its_team in teams {
+        for issue in alike(tx.conn, tx.now, its_team, title, parent)? {
+            if above.contains(&issue) {
+                continue;
+            }
+            // What is finished was checked, or didn't have to be.
+            let counts: bool = tx.conn.query_row(
+                "SELECT finished_at IS NULL AND (team_id = ?2 OR created_by = 'crew:' || ?3
+                     OR EXISTS(SELECT 1 FROM claims WHERE issue_id = issues.id AND crew_id = ?3))
+                 FROM issues WHERE id = ?1",
+                [issue, team, crew],
+                |r| r.get(0),
+            )?;
+            if counts && looser_choice(tx.conn, issue, team, project, kind)? {
+                return Err(CoreError::Forbidden(format!(
+                    "{} looks like the same work, and the owner chose somebody else there to \
+                     check it. So only the owner can do that, and nothing was saved. \
+                     Go on with that one, or leave a comment on it.",
+                    issue_name(tx.conn, issue)?
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Gives a new issue the status, the owners and the day that it was filed with, each as an
@@ -808,7 +944,11 @@ pub(crate) fn outside_area(
 
 /// How the team spells this area: as the oldest of its issues that is in it
 /// does, leaving out those from outside or in the trash. Nothing if none is.
-fn inside_spelling(conn: &Connection, team: i64, area: &str) -> Result<Option<String>, CoreError> {
+pub(crate) fn inside_spelling(
+    conn: &Connection,
+    team: i64,
+    area: &str,
+) -> Result<Option<String>, CoreError> {
     let wanted = name_key(area);
     let mut statement = conn.prepare(
         "SELECT area FROM issues

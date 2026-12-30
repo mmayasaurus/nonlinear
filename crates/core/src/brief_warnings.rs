@@ -44,7 +44,14 @@ pub(crate) fn warnings(about: &About, overlaps: &[Overlap]) -> Result<Vec<Entry>
     }
     let finished = finishes(&view.status_kind);
     if finished {
-        warnings.push(format!("It is finished: {}.", view.status));
+        warnings.push(format!(
+            "It is finished: {}.",
+            if view.status_outside {
+                nonlinear_wire::status_word(&view.status_kind)
+            } else {
+                &view.status
+            }
+        ));
     } else if view.owner_accepts {
         warnings.push("Only the owner can accept this work.".into());
     }

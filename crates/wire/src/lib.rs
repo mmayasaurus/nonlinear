@@ -9,6 +9,7 @@ mod crew;
 mod edit;
 mod folders;
 mod hooks;
+mod inbox;
 mod own_models;
 mod paid;
 pub mod pasted;
@@ -56,6 +57,9 @@ pub use crew::{
 pub use edit::{Change, Edit, Field, Moved, MovedToTeam, NewLabel, NewProject, What};
 pub use folders::{NameCounts, NameFolder, NameFolders};
 pub use hooks::{HOOK, hook_command, hook_groups, is_hook_command};
+pub use inbox::{
+    InboxFilter, InboxKind, InboxLine, InboxPage, Numbers, ReadLines, Waiting, WorthNotice,
+};
 pub use own_models::{
     CHATS_AT_ONCE, CHATS_KEEP, EngineKind, EngineView, MODELS_AT_ONCE, MORE, MacChange,
     MacModelView, MacModels, MacPick, MacPicked, MacState, MacWarning, OwnTokens, OwnUse,
@@ -66,12 +70,13 @@ pub use path::plain;
 pub use process::Process;
 pub use pulls::{GhState, GitHubNow, PullKind, PullMark, PullState, PullView, RepoChoice, RepoNow};
 pub use quote::{
-    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_from,
+    OUTSIDE, breaks_line, by_an_agent, lines_by_agents, quoted, quoted_by, quoted_choice,
+    quoted_from,
 };
 pub use reads::{BrainPage, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
     Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
-    ProjectView, Rows, RowsPage, StatusView, TeamView,
+    ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks, WhoChecksLine,
 };
 pub use seen::number_of;
 pub use server_file::{
@@ -88,7 +93,7 @@ pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,
-    RetiredView, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
+    RetiredView, SharedProject, ShownInTrash, ToTrash, Trash, TrashId, TrashItem, TrashKind,
 };
 pub use undone::{ChangedSince, HadIt, Undone};
 pub use usage::{
@@ -100,10 +105,10 @@ pub use usage::{
     may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
-    AskView, Attached, AttachedFile, AttachmentView, ClaimReply, ClaimView, CommentView, DoneMeans,
-    FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next, NextItem, NextKind,
-    Notice, NoticeAsk, NoticeMove, Outcome, Overlap, ProjectLine, Reported, Role, Shift, Snapshot,
-    VersionView,
+    AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,
+    DoneMeans, FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, Next,
+    NextItem, NextKind, Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine,
+    Reported, Role, STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,

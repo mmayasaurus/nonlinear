@@ -538,7 +538,7 @@ fn sign_on(
     // Keep what each call learned before waiting for the next one.
     let ask = |mut client: Client, here: Place, op, left| {
         within(left, move || {
-            let answer = client.call(&here, op, left);
+            let answer = client.call_with_notice(&here, op, left, false);
             (client, answer)
         })
         .ok_or_else(late)

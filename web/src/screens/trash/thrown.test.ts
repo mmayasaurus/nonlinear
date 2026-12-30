@@ -4,11 +4,11 @@ import type { TrashItem } from '../../wire/TrashItem.ts'
 import { calledInTrash, draftsFor, goesOnlyWith, heldInWords, keptElsewhere, keyOf, stillThere, withoutAccount } from './thrown.ts'
 
 const nothing: Holds = {
-  open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
+  open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0,
 }
 const item = (more: Partial<TrashItem>, holds: Partial<Holds> = {}): TrashItem => ({
   kind: 'issue', id: 'TST-16', title: 'A title', by: 'owner', at: 1, event: 7, on: null, author: null, fact: null, project: null,
-  outside: false, copy_with: [], ...more, holds: { ...nothing, ...holds },
+  outside: false, copy_with: [], shared_projects: [], ...more, holds: { ...nothing, ...holds },
 })
 
 test('each kind says what it is, and what goes with it', () => {
@@ -16,6 +16,7 @@ test('each kind says what it is, and what goes with it', () => {
   expect(heldInWords(item({}))).toBe('Issue')
   expect(heldInWords(item({ kind: 'file', on: 'TST-14' }, { versions: 3 }))).toBe('File on TST-14, 3 versions')
   expect(heldInWords(item({ kind: 'file', on: 'TST-14' }, { versions: 1 }))).toBe('File on TST-14')
+  expect(heldInWords(item({ kind: 'link', on: 'TST-14' }))).toBe('Link on TST-14')
   expect(heldInWords(item({ kind: 'comment', on: 'TST-21', author: 'owner' }))).toBe('Comment on TST-21, by you')
   expect(heldInWords(item({ kind: 'label' }, { open_issues: 4, finished_issues: 2 }))).toBe('Label on 6 issues')
   expect(heldInWords(item({ kind: 'label' }))).toBe('Label that nothing has')
@@ -39,6 +40,13 @@ test('an issue is called by its ID too, and a comment stands in quotes', () => {
   expect(calledInTrash(item({}))).toBe('TST-16, A title')
   expect(calledInTrash(item({ kind: 'comment', id: '7' }))).toBe('“A title”')
   expect(calledInTrash(item({ kind: 'label', id: '7' }))).toBe('A title')
+})
+
+test('a shared project is shown before all its teams can go together', () => {
+  const team = item({ kind: 'team', id: 'TST' })
+  const shared = item({ ...team, shared_projects: [{ id: 3, title: 'Together', teams: ['TST', 'TWO'] }] })
+  expect(heldInWords(shared)).toContain('“Together” goes only if you remove both TST and TWO')
+  expect(keyOf(shared)).not.toBe(keyOf(team))
 })
 
 test('what was put back and thrown away again is another thing', () => {

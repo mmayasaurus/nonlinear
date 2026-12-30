@@ -100,7 +100,7 @@ afterEach(() => {
 })
 
 const secondTeam: TeamView = {
-  id: 2, prefix: 'WEB', name: 'Website', statuses: fewBasics.teams[0]?.statuses ?? [], proof_rules: {}, agents_check: true, repos: [],
+  id: 2, prefix: 'WEB', name: 'Website', statuses: fewBasics.teams[0]?.statuses ?? [], proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [],
 }
 
 const allBuilt: AroundAScreen['isBuilt'] = (address, page) => {

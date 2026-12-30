@@ -566,11 +566,13 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 22] = [
+    const MAY: [(&str, &str); 26] = [
         // When somebody was last heard from.
         ("claims.rs", "asked_from heard looked_at note_change_in"),
         ("crew.rs", "asked_elsewhere session_for"),
         ("hooks.rs", "note_hook_sign"),
+        // When a brief last held a line of the shared brain.
+        ("brief.rs", "brief"),
         (
             "runs.rs",
             "is_there program_is_closed report report_after_retirement",
@@ -586,6 +588,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("backup.rs", "note_second_copy"),
         // What the program notes for itself.
         ("accounts.rs", "note_what_became"),
+        ("asks.rs", "ask"),
         (
             "backup.rs",
             "note_doubted note_what_was_read save_doubted tell",
@@ -598,7 +601,9 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ),
         ("files.rs", "attach_as"),
         ("go_back.rs", "end_claims_in"),
+        ("inbox.rs", "note_told_on_the_mac"),
         ("mac_models.rs", "mac_model_started"),
+        ("notices.rs", "notice_to_send"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as"),

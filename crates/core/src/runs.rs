@@ -12,7 +12,7 @@ use nonlinear_wire::{HeldIssue, Process, Report, Reported, Start};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-use crate::claims::{held_by, refresh};
+use crate::claims::{self, held_by, refresh};
 use crate::crew::{
     Session, come_on_shift, crew_member, end_with_last_claim, goes_on_with, live_sessions, resume,
     take_run,
@@ -336,17 +336,24 @@ impl Store {
                 }
                 None => come_on_shift(tx, crew, &on, at, false)?,
             };
-            // The event for it was written with the start.
-            tie(tx, &session, at)?;
             // Only this hook says that the run is this agent's, and it may have gone by the
             // name of a folder. If it began the shift, 0. If the shift was in this run
             // already, what is known of that stays.
             let by_hook = match sessions.iter().find(|before| before.id == session) {
                 None => Some(0),
-                Some(before) if before.external_id == at.run => before.run_by_hook,
-                Some(before) => Some(before.before_a_hook()),
+                Some(before) if before.external_id == at.run && !before.is_around(at) => {
+                    before.run_by_hook
+                }
+                Some(before) => {
+                    if before.run_by_hook.is_some() {
+                        claims::forget_run(tx, &session)?;
+                    }
+                    Some(before.before_a_hook())
+                }
             };
             only_a_hook_says(tx, &session, by_hook)?;
+            // The event for it was written with the start.
+            tie(tx, &session, at, Sign::Hook)?;
             Ok(Some(session))
         })?;
         let Some(session) = session else {
@@ -489,6 +496,10 @@ impl Store {
         self.on_known(ctx, "run_cleared", crew, at, |tx, session, reports| {
             if !reports {
                 return is_over(tx, session, at);
+            }
+            // The next start may never arrive. The old conversation is over now.
+            if session.run_by_hook.is_some() {
+                claims::forget_run(tx, &session.id)?;
             }
             tx.conn.execute(
                 "UPDATE sessions SET cleared_at = ?1, cleared_in = ?2 WHERE id = ?3",
@@ -655,6 +666,9 @@ fn waits_no_more(tx: &Tx, crew: i64, at: &Spot) -> Result<(), CoreError> {
 
 /// What `ended` notes about one shift.
 fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
+    if session.run_by_hook.is_some() {
+        claims::forget_run(tx, &session.id)?;
+    }
     // If only a program in it ended, `non run` says when all of it has. Until
     // then the next one can start in it. Without a companion nobody would say so.
     let only_the_program = at.program_run.is_some() && session.wrapped;
@@ -665,6 +679,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     // on a file that changes there is no sign of it either.
     tx.conn.execute(
         "UPDATE sessions SET cleared_at = NULL, cleared_in = NULL, hooked = 0,
+             run_by_hook = NULL,
              program_heard = iif(?2 AND program_run IS NOT NULL, program_heard, NULL)
          WHERE id = ?1",
         params![session.id, may_go_on],
@@ -833,13 +848,18 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
         // How it came into the run that it gets back isn't known any more. So it counts
         // as there by a command of its own, and nobody takes that run away from it.
         Shows::TakesBack => {
+            if session.run_by_hook.is_some() {
+                claims::forget_run(tx, &session.id)?;
+            }
             take_back(tx, &session, at)?;
             only_a_hook_says(tx, &session.id, None)?;
         }
     }
     // Whatever else it shows has its line in the history by now. Of a run that was known
     // this is all, and only the first time.
-    if tie(tx, &session.id, at)? && shows == Shows::Known {
+    let first_hook = shows == Shows::Known && shows_hooks(tx.conn, &session.id)?;
+    tie(tx, &session.id, at, Sign::Hook)?;
+    if first_hook {
         goes_on_with(tx, &session.id, "hooked", true)?;
     }
     refresh(tx, &session.id, Sign::Hook)?;
@@ -881,21 +901,30 @@ fn take_back(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
     tx.event("session.run", None, Value::Null, after)
 }
 
-/// Notes that this program is at work in a session, and that its hooks can be heard. So
-/// it is on shift until they say that it has ended, and not only for what it has now. It
-/// has a name of its own only in a session that `non run` named. If it is the run that
-/// waited for this place, it has it now: it can come back with a start as well as with a
-/// hook. Says whether this was the first that showed any of the two, which is a change
-/// that the history has to tell of. The times that it notes are not.
-fn tie(tx: &Tx, session: &str, at: &Spot) -> Result<bool, CoreError> {
-    let is_news = shows_hooks(tx.conn, session)?;
-    tx.conn.execute(
-        "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
-             run_before = iif(run_before IS ?4, NULL, run_before)
-         WHERE id = ?3",
-        params![at.program_run, tx.now, session, at.own_run()],
-    )?;
-    Ok(is_news)
+/// Both a hook and a command can say which program has the shift. Settle its losses
+/// only once we know that too, since two programs can have the same wrapper.
+pub(crate) fn tie(tx: &Tx, session: &str, at: &Spot, sign: Sign) -> Result<(), CoreError> {
+    if sign == Sign::Hook {
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2, hooked = 1, by_itself = 0,
+                 run_before = iif(run_before IS ?4, NULL, run_before)
+             WHERE id = ?3",
+            params![at.program_run, tx.now, session, at.own_run()],
+        )?;
+    } else if let Some(program) = &at.program_run {
+        // A command names the program but doesn't say whether its hooks work.
+        tx.conn.execute(
+            "UPDATE sessions SET program_run = ?1, program_heard = ?2,
+                 run_before = iif(run_before = ?1, NULL, run_before)
+             WHERE id = ?3 AND external_id = ?4
+               AND (program_run IS NOT ?1 OR program_heard IS NOT NULL)",
+            params![program, tx.now, session, at.run],
+        )?;
+    }
+    if at.run.is_some() {
+        crate::claims::settle_losses(tx, session, None)?;
+    }
+    claims::note_place(tx, session, None)
 }
 
 /// The claims of a session to work on something for which nobody was asked to leave a

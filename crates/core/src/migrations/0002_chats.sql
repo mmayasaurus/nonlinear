@@ -62,7 +62,7 @@ CREATE VIRTUAL TABLE search_chats USING fts5(chat UNINDEXED, words, tokenize = '
 -- every kind, because `trash_list.rs` asks with the same list.
 DROP INDEX trashings;
 CREATE INDEX trashings ON events(kind) WHERE kind IN ('attachment.trash', 'brain.trash', 'chat.trash',
-  'comment.trash', 'issue.trash', 'label.trash', 'project.trash', 'team.trash');
+  'comment.trash', 'issue.trash', 'label.trash', 'link.trash', 'project.trash', 'team.trash');
 
 -- An upload is proof for its sender even if somebody attaches the same bytes
 -- to a chat while the sender is still writing the issue.

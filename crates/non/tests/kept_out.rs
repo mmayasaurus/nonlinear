@@ -10,7 +10,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use common::events::{Session, claude, codex};
-use common::{Agent, Team, program};
+use common::{Agent, Team, program, until_read};
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Change, Edit, Field, PullState, RepoFacts, RepoSeen, SeenPull, What};
 use serde_json::{Value, json};
@@ -393,22 +393,11 @@ fn an_agent_whose_lost_issue_somebody_else_has_reads_who() {
          less than a minute ago. Pick something else.\n"
     );
     assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
-    // Each time, for as long as it is so. Whoever has it reads nothing about a claim.
-    assert_eq!(
-        a.does(&["comment", &id, "Again"]),
-        format!("{on_it}\n{who}")
-    );
+    // Once heard, the loss is no news even if the other agent lets go.
+    until_read(|| a.does(&["comment", &id, "Again"]) != on_it);
     assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
-    // Once the other one lets go of it, the first can have it again, and is told so.
     b.does(&["unclaim", &id]);
-    let free = format!(
-        "Your claim on {id} ended less than a minute ago: nothing was heard from you for too \
-         long. Nobody has it now. If you're still working on it, claim it again.\n"
-    );
-    assert_eq!(
-        a.does(&["comment", &id, "Still"]),
-        format!("{on_it}\n{free}")
-    );
+    assert_eq!(a.does(&["comment", &id, "Still"]), on_it);
 }
 
 /// A repository of the team's own, and GitHub's number for it. All teams are in one database.
@@ -535,15 +524,17 @@ fn an_agent_whose_pull_request_was_merged_reads_that_it_is_over() {
     );
     // What it adds to its work goes through.
     fs::write(a.folder.join("log.txt"), "All is well").unwrap();
+    let said = a.does(&["comment", &id, "One thing is missing"]);
+    assert!(said.ends_with(&format!("\n\n{over}")), "{said}");
+    // It heard the news. A refusal still says why the work is over.
     for more in [
-        &["comment", &id, "One thing is missing"][..],
-        &["attach", &id, "log.txt"],
+        &["attach", &id, "log.txt"][..],
         &prove,
         &["handoff", &id, "--tried", "All of it"],
         &["resolve", &id, "Like this"],
     ] {
         let said = a.does(more);
-        assert!(said.ends_with(&format!("\n\n{over}")), "{more:?}: {said}");
+        assert!(!said.contains("Your claim ended"), "{more:?}: {said}");
     }
     let refused = a.fails(2, &["done", &id, "It works"]);
     let kept = format!(
@@ -584,9 +575,142 @@ fn an_agent_whose_issue_the_owner_gave_to_somebody_else_reads_who() {
          than a minute ago. Pick something else.\n"
     );
     assert_eq!(a.does(&["comment", &id, "More"]), format!("{on_it}\n{who}"));
-    // It was saved all the same. Whoever has it reads nothing about a claim.
+    // It was saved all the same. Whoever has it reads nothing about a claim that ended. It
+    // hears once that the owner gave it the issue, and what to do first.
     assert_eq!(a.ok(&["view", &id])["comments"][0]["body"], "More");
-    assert_eq!(b.does(&["comment", &id, "Mine"]), on_it);
+    let given = format!(
+        "The owner gave you {id}. Run `non brief {id}`, then work on it. Its title:\n> One\n"
+    );
+    assert_eq!(
+        b.does(&["comment", &id, "Mine"]),
+        format!("{on_it}\n{given}")
+    );
+    assert_eq!(b.does(&["comment", &id, "Mine too"]), on_it);
+}
+
+#[test]
+fn a_command_without_the_hooks_run_name_hears_the_shifts_news_once() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let crew = a.ok(&["whoami"])["crew"].clone();
+    let id = team.issue("One");
+    let end = |to: Value| {
+        team.owner(json!({"owner":{"end_claim":{"id":id, "move_to":to, "had":team.shown(&id)}}}));
+    };
+    let once = |words: &str| {
+        let said = a.does(&["whoami"]);
+        assert_eq!(said.matches(words).count(), 1, "{said}");
+        assert!(!a.does(&["whoami"]).contains(words));
+        assert!(!hook(&a, run, &run.used_a_tool(&a.folder)).is_some_and(|s| s.contains(words)));
+    };
+    end(crew);
+    once("The owner gave you");
+    team.owner(json!({"comment":{"id":id, "body":"Look here."}}));
+    once("The owner commented");
+    let question = a.ok(&["ask", &id, "Which?"]);
+    team.owner(json!({"owner":{"answer":{"ask":question,"answer":"This."}}}));
+    once("Answered:");
+    end(Value::Null);
+    once("the owner ended it");
+}
+
+#[test]
+fn an_unnamed_commands_expiry_refusal_settles_the_loss_after_a_silent_hook() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    later(&a, &["expires_at"], 121);
+    assert_eq!(hook(&a, run, &run.is_told(&a.folder)), None);
+    let why = a.fails(2, &["done", &id, "It works."]);
+    assert_eq!(why.matches("nothing was heard").count(), 1, "{why}");
+    let again = hook(&a, run, &run.used_a_tool(&a.folder));
+    assert!(
+        !again
+            .as_deref()
+            .is_some_and(|line| line.contains("Your claim")),
+        "{again:?}"
+    );
+}
+
+#[test]
+fn a_hook_that_takes_on_an_unnamed_claim_settles_its_runs_loss() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    let other = team.issue("Two");
+    a.does(&["claim", &id, &other]);
+    later(&a, &["expires_at"], 121);
+    a.does(&["claim", &id]);
+    let said = hook(&a, run, &run.used_a_tool(&a.folder)).unwrap();
+    assert!(said.contains(&other), "{said}");
+    assert!(!said.contains(&id), "{said}");
+}
+
+#[test]
+fn a_loss_in_an_unnamed_commands_refusal_doesnt_come_back_by_hook() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let run = codex("run-1");
+    hook(&a, run, &run.starts(&a.folder, "startup"));
+    let id = team.issue("One");
+    a.does(&["claim", &id]);
+    team.owner(json!({"owner":{"end_claim":{"id":id, "move_to":null, "had":team.shown(&id)}}}));
+    let why = a.fails(2, &["done", &id, "It works."]);
+    assert_eq!(why.matches("the owner ended it").count(), 1, "{why}");
+    let again = hook(&a, run, &run.used_a_tool(&a.folder));
+    assert!(
+        !again
+            .as_deref()
+            .is_some_and(|s| s.contains("the owner ended it")),
+        "{again:?}"
+    );
+}
+
+/// The owner ended its claim, and nothing told it. Whatever tells it first is the telling:
+/// a refusal of what it asked for, or what it reads after a comment. What it does next
+/// says nothing more of it.
+#[test]
+fn an_agent_reads_once_that_it_lost_its_claim() {
+    let team = Team::new();
+    let a = agent(&team, "agent-a");
+    let (one, two, three) = (team.issue("One"), team.issue("Two"), team.issue("Three"));
+    let on = |id: &str| format!("Your comment is on {id}. Everything on it: non comments {id}\n");
+    let why = |id: &str| {
+        format!(
+            "Your claim on {id} ended less than a minute ago: the owner ended it. Nobody has it \
+             now. To go on, ask the owner first."
+        )
+    };
+    let ends = |id: &str| {
+        team.owner(json!({ "owner": { "end_claim": { "id": id, "move_to": null, "had": team.shown(id) } } }));
+    };
+    a.does(&["claim", &one]);
+    ends(&one);
+    let refused = a.fails(2, &["done", &one, "It works"]);
+    let whole = format!(
+        "{}\nYour report wasn't saved. To put it on the issue as a comment: non comment \
+         {one} TEXT\nWhat else there is: non next\n",
+        why(&one)
+    );
+    assert_eq!(refused, whole);
+    // That it was read is said once and briefly. On a busy computer that can be lost, and
+    // then it comes once more.
+    until_read(|| a.does(&["comment", &three, "Hello"]) != on(&three));
+
+    a.does(&["claim", &two]);
+    ends(&two);
+    assert_eq!(
+        a.does(&["comment", &two, "More"]),
+        format!("{}\n{}\n", on(&two), why(&two))
+    );
+    until_read(|| a.does(&["comment", &three, "Again"]) != on(&three));
 }
 
 /// A run has ended and said so. The next one is a program whose commands name no run, and

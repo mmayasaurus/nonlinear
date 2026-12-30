@@ -109,13 +109,13 @@ const thrown = ['An older layout', 'A second try', 'Written twice'].map((title, 
   by: 'owner',
   at: Date.now() - (at + 1) * 3_600_000,
   event: 900 + at,
-  holds: { open_issues: 0, finished_issues: 0, projects: 0, labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0 },
+  holds: { open_issues: 0, finished_issues: 0, projects: 0, project_leads: [], labels: 0, files: 0, versions: 0, comments: 0, facts: 0, messages: 0 },
   on: null,
   author: null,
   fact: null,
   project: null,
   outside: false,
-  copy_with: [],
+  copy_with: [], shared_projects: [],
 }))
 
 function RealTrash() {

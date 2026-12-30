@@ -241,6 +241,24 @@ fn nothing_is_counted_until_the_owner_turns_it_on() {
     );
 }
 
+#[test]
+fn a_notice_that_closes_itself_doesnt_change_usage() {
+    let b = counting();
+    save(&b, "f", &[answer(1, "run", b.clock.now())]);
+    assert_eq!(all(&b), 11);
+    let trouble = nonlinear_core::Trouble::Housekeeping;
+    assert_eq!(b.store.numbers().unwrap().waiting, 0);
+    b.store.tell_trouble(trouble, true).unwrap();
+    // Reading the same answer again neither adds a notice nor closes the one that waits.
+    let before = b.store.numbers().unwrap();
+    assert_eq!(before.waiting, 1);
+    save(&b, "f", &[answer(1, "run", b.clock.now())]);
+    assert_eq!(b.store.numbers().unwrap(), before);
+    b.store.tell_trouble(trouble, false).unwrap();
+    assert_eq!(b.store.numbers().unwrap().waiting, 0);
+    assert_eq!(all(&b), 11);
+}
+
 // ---- Once ----
 
 #[test]

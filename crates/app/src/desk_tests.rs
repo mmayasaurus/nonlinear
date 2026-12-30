@@ -5,7 +5,8 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use nonlinear_core::GoingBack;
-use nonlinear_server::{Desk, NoticeKind, Opened, Told};
+use nonlinear_server::{Desk, Opened, Told};
+use nonlinear_wire::InboxKind;
 use nonlinear_wire::{AiProgram, MacShows, SignInTo};
 use tempfile::TempDir;
 
@@ -419,7 +420,7 @@ fn what_belongs_to_the_app_goes_to_the_app() {
 #[test]
 fn what_is_about_notices_goes_to_the_mac() {
     let b = bench(false, None);
-    let one = notice(3, NoticeKind::Asked);
+    let one = notice(3, InboxKind::Asked);
     assert_eq!(b.mac.mac_shows(), Ok(MacShows::Allowed));
     assert_eq!(b.mac.tell(&one), Ok(Told::Shown));
     assert_eq!(b.mac.notices_there(), [3]);
