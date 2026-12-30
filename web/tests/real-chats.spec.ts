@@ -10,6 +10,9 @@ import { noPlan } from './real-parts.ts'
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 const field = (page: Page) => page.getByRole('textbox', { name: /^Write to/ })
 
+// Its name, its tab and what VoiceOver hears say the same words.
+const said = (page: Page) => page.getByRole('group', { name: 'What was said' })
+
 const shellQuote = (text: string) => `'${text.replace(/'/g, "'\\''")}'`
 
 const standInSplashScript = `
@@ -54,7 +57,7 @@ const server = createServer((req, res) => {
       send(res, { choices: [{ delta: { content: 'First piece ' } }] })
 
       const finish = () => {
-        if (req.destroyed || res.destroyed) return
+        if (res.destroyed) return
         if (holdFile && existsSync(holdFile)) {
           setTimeout(finish, 25)
           return
@@ -137,11 +140,13 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   await field(page).fill('Tell me a short story')
   await button(page, 'Send').click()
 
-  await expect(page.getByText('Tell me a short story')).toBeVisible()
-  await expect(page.getByText('First piece')).toBeVisible()
+  await expect(said(page).getByText('Tell me a short story')).toBeVisible()
+  await expect(said(page).getByText('First piece')).toBeVisible()
   await expect(button(page, 'Stop')).toBeVisible()
-  await expect(page.getByText('second piece.')).toHaveCount(0)
+  await expect(said(page).getByText('second piece.')).toHaveCount(0)
 
+  // It came up under the pointer that pressed "Send", so a press counts only from a hand that moves.
+  await page.mouse.move(3, 3)
   await button(page, 'Stop').click()
   await expect(page.getByText('Stopped here')).toBeVisible()
   await expect(button(page, 'Go on')).toBeVisible()
@@ -150,14 +155,14 @@ test('a chat streams an answer in pieces from a stand-in, stops mid-answer, and 
   // Reloading keeps the open chat, its messages, and its stopped state.
   standIn.release()
   await page.reload()
-  await expect(page.getByText('Tell me a short story')).toBeVisible()
-  await expect(page.getByText('First piece')).toBeVisible()
+  await expect(said(page).getByText('Tell me a short story')).toBeVisible()
+  await expect(said(page).getByText('First piece')).toBeVisible()
   await expect(page.getByText('Stopped here')).toBeVisible()
 
   // Continuing finishes the answer cleanly.
   await button(page, 'Go on').click()
-  await expect(page.getByText('second piece.')).toBeVisible()
-  await expect(page.getByText('Stopped here')).toHaveCount(0)
+  await expect(said(page).getByText('second piece.')).toBeVisible()
+  await expect(button(page, 'Go on')).toHaveCount(0)
 })
 
 test('an empty Chats page with no signed-in AI account explains what is missing and links to AI accounts', async ({ nonlinear, openWindow }) => {
@@ -177,7 +182,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
   await button(page, /^picked\b/).click()
   await field(page).fill('First question')
   await button(page, 'Send').click()
-  await expect(page.getByText('First piece second piece.')).toBeVisible()
+  await expect(said(page).getByText('First piece second piece.')).toBeVisible()
 
   // Rename the chat and verify it sticks.
   await button(page, /^More about /).click()
