@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
@@ -11,11 +12,12 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { caretAtEnd } from '../issue/facts.tsx'
 import { FoundLine, foundMark } from '../issue/found-line.tsx'
 import { readerOf } from './filed.tsx'
 import type { ShownProps } from './shown.tsx'
-import { awayDays, missing, QUESTION, WHY } from './sort.ts'
+import { awayDays, isGone, missing, QUESTION, WHY } from './sort.ts'
 import { AskWhatIsMissing } from './take.tsx'
 import { hasGiven, TAKE, takingIn, textOfTaking, type Taking } from './taking.ts'
 
@@ -98,6 +100,7 @@ export function Answers(props: ShownProps) {
   const putAway = (until: string | null) => {
     onAnswer({ put_away: { until } }, isOver(), [], seenAway)
   }
+  const isSaving = isGone(props.sent[id])
   const reader = readerOf(issue)
   const isWritten = (name: string) => textOf(writing, name).trim() !== ''
   const similar = (found ?? []).filter((one) => one.id !== id)
@@ -112,6 +115,7 @@ export function Answers(props: ShownProps) {
           name={WHY}
           writing={writing}
           off={off}
+          isSaving={isSaving}
           returnTo={() => declineButton.current ?? returnTo()}
           hint={`${reader === null ? 'It is kept on the issue.' : `${reader} reads this at its next step.`} If somebody finds the same again, they get this answer.`}
           act="Decline it"
@@ -199,6 +203,7 @@ export function Answers(props: ShownProps) {
           name={QUESTION}
           writing={writing}
           off={off}
+          isSaving={isSaving}
           returnTo={() => askButton.current ?? returnTo()}
           hint={`${reader === null ? 'It is kept on the issue as a comment.' : `${reader} hears it at its next step.`} Until you take it or decline it, it stays in Triage.`}
           act={reader === null ? 'Ask' : `Ask ${reader}`}
@@ -281,24 +286,29 @@ interface SayProps {
   name: string
   writing: Drafting
   off: string | undefined
+  isSaving: boolean
   returnTo: ReturnTo
   hint: string
   /** What the button that sends it says. */
   act: string
   button: ReactElement
-  onSay: (words: string, then: () => void) => void
+  onSay: (words: string, then: () => void) => unknown
 }
 
 /** An answer in words. They are a draft until the server has them: "Cancel" and Esc only close
     the window. */
-function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: SayProps) {
+function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, ...hung }: SayProps) {
+  const sendWith = useSendWith()
   const text = textOf(writing, name)
   const isNothing = text.trim() === ''
+  const guard = useSendGuard(isSaving)
   const say = () => {
-    if (off !== undefined || isNothing) return
-    onSay(text.trim(), () => {
-      writing.putAway(name, text)
-    })
+    if (off !== undefined || isSaving || isNothing) return
+    guard.run(() =>
+      onSay(text.trim(), () => {
+        writing.putAway(name, text)
+      }),
+    )
   }
   return (
     <FieldAsk
@@ -309,16 +319,16 @@ function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: Sa
       answers={(close) => (
         <>
           <Button onPress={close}>Cancel</Button>
-          <Button look="primary" isDisabled={isNothing} off={off} onPress={say}><Words>{act}</Words></Button>
+          <Button look="primary" isDisabled={isNothing} off={off} keys={sendKeyCaps(sendWith)} onPress={say}><Words>{act}</Words></Button>
         </>
       )}
     >
       <div
         className="triage-say"
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !event.metaKey) return
+          if (!sendsHere(event, sendWith)) return
           event.preventDefault()
-          say()
+          if (!event.repeat) say()
         }}
       >
         <Field
@@ -328,7 +338,7 @@ function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: Sa
           autoFocus
           inputRef={caretAtEnd}
           value={text}
-          hint={<Words>{hint}</Words>}
+          hint={<><Words>{hint}</Words> {sendKeyHint(sendWith)}</>}
           onChange={(now) => {
             writing.write(name, now)
           }}

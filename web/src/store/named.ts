@@ -95,6 +95,7 @@ const nameOfStatus = (status: number, teams: Named['teams']) =>
 const calls: Record<string, (id: string) => string> = {
   comment: (id) => `A comment on ${id}`,
   create: () => 'A new issue',
+  create_many: () => 'New issues',
   file_issue: () => 'A new issue',
   join_labels: () => 'Joining two labels',
   empty_trash: () => 'Emptying the trash',

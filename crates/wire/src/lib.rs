@@ -75,14 +75,15 @@ pub use quote::{
 };
 pub use reads::{BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent};
 pub use rows::{
-    Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView, Part,
-    ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks, WhoChecksLine,
+    Basics, Changes, CopyKind, CrewView, DraftView, Flag, HistoryLine, IssueRow, LabelView,
+    MadeIssue, MadeNow, Part, ProjectView, Rows, RowsPage, SetFor, StatusView, TeamView, WhoChecks,
+    WhoChecksLine,
 };
 pub use seen::number_of;
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
-    FolderId, Health, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile, everyday_folder,
-    hex,
+    FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, ServerFile,
+    everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, size, size_down};

@@ -192,6 +192,9 @@ pub(crate) async fn answer(
         WindowOp::ReadList { team, text } => {
             at_the_store(app, move |app| value(app.store.read_list(&team, &text))).await
         }
+        WindowOp::MadeBy { requests } => {
+            at_the_store(app, move |app| value(app.store.made_by(&requests))).await
+        }
         WindowOp::InStatuses { id } => {
             at_the_store(app, move |app| value(app.store.in_statuses(&id))).await
         }
@@ -632,6 +635,18 @@ pub(crate) async fn answer(
                 desk.open_notice_settings().map(|()| Value::Null)
             })
             .await
+        }
+        WindowOp::KeepLately { address } => {
+            at_the_store(app, move |app| {
+                app.lately.keep(&app.store, &address)?;
+                app.live.name(Part::Lately);
+                Ok(Value::Null)
+            })
+            .await
+        }
+        WindowOp::Lately => {
+            let copy = window.copy;
+            at_the_store(app, move |app| value(app.lately.list(&app.store, copy))).await
         }
     }
 }

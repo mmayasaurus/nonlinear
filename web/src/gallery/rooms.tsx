@@ -345,7 +345,7 @@ function Asking({ ask, store, off, onTaken }: { ask: AskView; store: MadeUp; off
       hideWho
       beside
       face={<Portrait name={ask.crew ?? ''} size={32} silent />}
-      onAnswer={(answer, then) => { sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => { then(); onTaken(answer) }) }}
+      onAnswer={(answer, then) => sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => { then(); onTaken(answer) })}
     />
   )
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { bothTexts } from '../../store/ops.ts'
 import { emptyDraft, type IssueDraft } from './draft.ts'
-import { aboutNew, draftIn, idOfNew, isNothing, linesIn, parts, textsIn, textsOf, type Texts } from './kept.ts'
+import { aboutNew, draftIn, idOfNew, isNothing, linesIn, listRequest, parts, textsIn, textsOf, type Texts } from './kept.ts'
 
 const begins = { team: 'TST', project: 7, priority: 2, parent: null } as const
 const sha = (letter: string) => letter.repeat(64)
@@ -71,4 +71,23 @@ test('the same contents under two names are two files, also after they were kept
   // The store puts two texts below each other, and the same file is in both.
   const both = `${textsOf({ ...full, files }).picks}\n\n${textsOf(full).picks}\nfile ${sha('a')} notes.txt`
   expect(draftIn('a', { ...textsOf(full), picks: both }, begins).files.map(({ name }) => name)).toEqual(['notes.txt', 'copy of notes.txt', 'two words.csv'])
+})
+
+test('saved list mode and word-keyed ticks round-trip through picks', () => {
+  const listDraft: IssueDraft = {
+    ...emptyDraft('l', begins),
+    description: '- Alpha\n- Beta',
+    list: 'title',
+    listTicks: { on: ['1 Done item'], off: ['1 Alpha'] },
+    round: 2,
+  }
+  expect(draftIn('l', textsOf(listDraft), begins)).toEqual(listDraft)
+  expect(draftIn('l', { ...textsOf(listDraft), description: '' }, begins).list).toBeUndefined()
+  // Put together with the picks of a window that hasn't heard of the second round.
+  const older = textsOf({ ...listDraft, round: undefined })
+  expect(draftIn('l', { ...older, picks: `${textsOf(listDraft).picks}\n\n${older.picks}` }, begins).round).toBe(2)
+  // Still a number that the server takes, and another one each time.
+  expect([0, 1, 2].map((round) => listRequest('0b6f4f3e-8a55-4c1e-9d0a-0fffffffffff', round))).toEqual([
+    '0b6f4f3e-8a55-4c1e-9d0a-0fffffffffff', '0b6f4f3e-8a55-4c1e-9d0a-100000000000', '0b6f4f3e-8a55-4c1e-9d0a-100000000001',
+  ])
 })

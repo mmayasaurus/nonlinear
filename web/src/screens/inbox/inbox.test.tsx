@@ -1,12 +1,72 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
+import { useSendGuard } from '../../parts/send-with.ts'
+import { Refused } from '../../store/carrier.ts'
+import { StoreProvider, useSend, type Sending } from '../../store/hooks.tsx'
+import { Listed, row } from '../../store/listed.ts'
+import { Store } from '../../store/store.ts'
+import { words } from '../../store/words.ts'
 import type { InboxLine } from '../../wire/InboxLine.ts'
 import { Inbox, type InboxProps } from './inbox.tsx'
+
+// Lightweight stateful hook harness so we can drive the real `useSend` + `useSendGuard` across renders.
+const harness = vi.hoisted(() => ({
+  active: false,
+  index: 0,
+  states: [] as unknown[],
+  refs: [] as { current: unknown }[],
+  effects: [] as (() => void)[],
+}))
+
+vi.mock('react', async (original) => {
+  const actual = await original<typeof import('react')>()
+  return {
+    ...actual,
+    useState<T>(initial: T | (() => T)) {
+      if (!harness.active) return actual.useState(initial)
+      const slot = harness.index++
+      if (!(slot in harness.states)) {
+        harness.states[slot] = typeof initial === 'function' ? (initial as () => T)() : initial
+      }
+      const set = (next: T | ((prev: T) => T)) => {
+        const prev = harness.states[slot] as T
+        harness.states[slot] = typeof next === 'function' ? (next as (was: T) => T)(prev) : next
+      }
+      return [harness.states[slot] as T, set] as const
+    },
+    useRef<T>(initial: T) {
+      if (!harness.active) return actual.useRef(initial)
+      const slot = harness.index++
+      harness.refs[slot] ??= { current: initial }
+      return harness.refs[slot] as { current: T }
+    },
+    useSyncExternalStore<T>(_subscribe: unknown, getSnapshot: () => T) {
+      if (!harness.active) return actual.useSyncExternalStore(_subscribe as never, getSnapshot)
+      return getSnapshot()
+    },
+    useLayoutEffect(effect: () => (() => void) | undefined) {
+      if (!harness.active) return
+      harness.effects.push(() => {
+        effect()
+      })
+    },
+  }
+})
 
 vi.mock('../panes/panes.tsx', async (original) => ({
   ...await original<typeof import('../panes/panes.tsx')>(),
   Panes: () => null,
 }))
+
+const stores: Store[] = []
+afterEach(() => {
+  harness.active = false
+  harness.index = 0
+  harness.states.length = 0
+  harness.refs.length = 0
+  harness.effects.length = 0
+  for (const store of stores.splice(0)) store.close()
+})
 
 const readLine: InboxLine = {
   id: 1, at: 10, kind: 'finished', issue: 'TST-1', ask: null, by: 'agent-a', text: null,
@@ -29,4 +89,72 @@ test('Mark all as read turns off when nothing is unread and stays on when unread
   expect(renderInbox({ unreadCount: 0 })).toContain('Nothing is unread')
   expect(renderInbox({ unreadCount: 2 })).not.toContain('Nothing is unread')
   expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('Nothing is unread')
+})
+
+test('after an uncertain error, warning on B then C leaves the guard open so confirming C sends once', async () => {
+  const server = new Listed([row('TST-1', { title: 'Test' })])
+  let failOnce = true
+  const posted: string[] = []
+  server.answers['comment'] = (op) => {
+    const body = (op as { comment: { body: string } }).comment.body
+    if (failOnce) {
+      failOnce = false
+      throw new Refused(500, { message: 'Server fault', detail: null, life: null })
+    }
+    posted.push(body)
+    return 1
+  }
+  const store = new Store(server, { first: 5, longest: 10, answer: 50, slow: 10 })
+  stores.push(store)
+  store.start()
+  await vi.waitFor(() => { expect(store.standing().is).toBe('here') })
+
+  let sending!: Sending
+  let guard!: ReturnType<typeof useSendGuard>
+  function Probe() {
+    sending = useSend()
+    guard = useSendGuard(sending.isSaving)
+    return null
+  }
+  const draw = () => {
+    harness.active = true
+    harness.index = 0
+    harness.effects.length = 0
+    try {
+      renderToStaticMarkup(<StoreProvider store={store} starting={() => null}><Probe /></StoreProvider>)
+      for (const run of harness.effects.splice(0)) run()
+    } finally {
+      harness.active = false
+    }
+  }
+  const press = (body: string) => guard.run(() => sending.send({ comment: { id: 'TST-1', body } }))
+
+  // Send A -> Lost leaves outcome uncertain (`mayBeDone`).
+  draw()
+  expect(press('A')).toBe(true)
+  expect(press('A')).toBe(false)
+  await vi.waitFor(() => {
+    draw()
+    expect(sending.isSaving).toBe(false)
+    expect(sending.refused).toBeDefined()
+  })
+
+  // Change to B and press -> warned (nothing started), guard opens immediately.
+  expect(press('B')).toBe(false)
+  draw()
+  expect(sending.refused).toBe(words.mayAlready)
+  expect(guard.isShut()).toBe(false)
+
+  // Change to C and press -> warned again with the exact same `refused` text, guard still opens.
+  expect(press('C')).toBe(false)
+  draw()
+  expect(sending.refused).toBe(words.mayAlready)
+  expect(guard.isShut()).toBe(false)
+
+  // Confirming C sends it once and shuts the guard against an immediate duplicate press.
+  expect(press('C')).toBe(true)
+  expect(press('C')).toBe(false)
+  await vi.waitFor(() => {
+    expect(posted).toEqual(['C'])
+  })
 })

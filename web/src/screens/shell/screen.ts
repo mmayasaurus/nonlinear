@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { LatelyState } from '../command/lately.ts'
 import type { IconName } from '../../icons/icons.ts'
 import { anId } from '../../parts/pieces.ts'
 import type { Does } from '../../keys.ts'
@@ -98,6 +99,10 @@ export interface AlwaysProps {
   reach: readonly Reach[]
   /** Opens the guide: this screen’s article without an ID, or the named article. */
   openGuide: (id?: string) => void
+  /** The screens that are built and offered in this window. */
+  offered?: readonly Built[] | undefined
+  /** The pages opened lately in this data folder, newest first. */
+  lately?: LatelyState | undefined
 }
 
 export interface Reach {

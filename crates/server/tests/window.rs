@@ -53,6 +53,7 @@ fn the_windows_key_is_in_no_file_no_log_and_no_answer() {
         json!({ "owner": "back_up_now" }),
         json!({ "window": { "open_link": { "url": s.key } } }),
         json!({ "window": { "new_window": { "address": s.key } } }),
+        json!({ "window": { "keep_lately": { "address": s.key } } }),
     ] {
         said.push(s.window(&op).all());
     }
@@ -1876,4 +1877,91 @@ fn the_mac_hears_of_each_line_once_and_when_it_is_over() {
     });
     assert_eq!(again.desk.notices_there(), [held, refused]);
     assert!(restart(again).desk.notices_there().is_empty());
+}
+
+#[test]
+fn lately_keeps_our_pages_filters_whats_gone_and_never_touches_a_backup() {
+    let s = open();
+    let keep = s.issue("Keep this");
+    let trashed = s.issue("Trash this");
+    let moved = s.issue("Move this");
+    s.window(&json!({ "owner": { "add_team": { "prefix": "OTH", "name": "Other" } } }))
+        .ok();
+    let project: i64 = s
+        .window(&json!({ "owner": { "add_project": { "team": "TST", "name": "Wool" } } }))
+        .ok()
+        .as_i64()
+        .unwrap();
+    let before = common::one::<i64>(&s.store, "SELECT count(*) FROM events");
+
+    for address in [
+        format!("/issue/{keep}"),
+        format!("/issue/{trashed}"),
+        format!("/issue/{moved}"),
+        format!("/project/{project}"),
+        "/team/OTH/issues?view=list".into(),
+        format!("/issue/{keep}"),
+    ] {
+        s.asks(&json!({ "keep_lately": { "address": address } }))
+            .ok();
+    }
+    // Opening pages isn't history, so no event was added.
+    assert_eq!(
+        common::one::<i64>(&s.store, "SELECT count(*) FROM events"),
+        before
+    );
+    // External or overly long addresses are refused.
+    s.asks(&json!({ "keep_lately": { "address": "https://example.com" } }))
+        .refused(400);
+    let long = format!("/{}", "a".repeat(2_000));
+    s.asks(&json!({ "keep_lately": { "address": long } }))
+        .refused(400);
+
+    // Move one issue to another team, trash an issue, a project and a team.
+    s.window(&json!({
+        "owner": { "move_to_team": { "ids": [moved], "team": "OTH", "had": {} } }
+    }))
+    .ok();
+    s.window(&json!({
+        "owner": { "trash": [
+            { "kind": "issue", "id": trashed },
+            { "kind": "project", "id": project.to_string() },
+        ] }
+    }))
+    .ok();
+    let after_move = s.asks(&json!("lately")).ok();
+    assert_eq!(
+        after_move,
+        json!([
+            format!("/issue/{keep}"),
+            "/team/OTH/issues?view=list",
+            "/issue/OTH-1",
+        ])
+    );
+
+    // Trashing the team hides both its list and the issue that moved there.
+    s.window(&json!({ "owner": { "trash": [{ "kind": "team", "id": "OTH" }] } }))
+        .ok();
+    assert_eq!(
+        s.asks(&json!("lately")).ok(),
+        json!([format!("/issue/{keep}")])
+    );
+
+    // A broken file reads empty and isn't overwritten until the next keep.
+    let path = s.store.dir().join("lately.json");
+    fs::write(&path, "broken {").unwrap();
+    assert_eq!(s.asks(&json!("lately")).ok(), json!([]));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "broken {");
+    s.asks(&json!({ "keep_lately": { "address": "/waiting" } }))
+        .ok();
+    assert_eq!(s.asks(&json!("lately")).ok(), json!(["/waiting"]));
+
+    // A backup that is only looked into writes none.
+    let (dir, back) = a_copy_to_look_into();
+    let copy = opened_for_a_while(dir, CopyKind::Backup { of: 1 });
+    assert_eq!(copy.asks(&json!("lately")).ok(), json!([]));
+    copy.asks(&json!({ "keep_lately": { "address": "/waiting" } }))
+        .refused(403);
+    assert!(!back.join("lately.json").exists());
+    copy.leave();
 }

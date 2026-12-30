@@ -147,7 +147,7 @@ export function madeUp(): MadeUp {
         setMine(undefined)
       },
       send: (op, then) => {
-        if (isOnItsWay.current) return
+        if (isOnItsWay.current) return false
         isOnItsWay.current = true
         // What was refused before is passed by this one.
         if (key !== undefined) setUnsaved(key, null)
@@ -164,6 +164,7 @@ export function madeUp(): MadeUp {
             setMine((one) => (one === now ? { ...now, refused: why instanceof Error ? why.message : String(why) } : one))
           },
         )
+        return true
       },
     }
   }

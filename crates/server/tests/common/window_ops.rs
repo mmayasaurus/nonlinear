@@ -120,6 +120,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             title: word.into(),
             parent: Some("TST-1".into()),
         },
+        WindowOp::MadeBy {
+            requests: vec![uuid::Uuid::nil()],
+        },
         WindowOp::InStatuses { id: "TST-1".into() },
         WindowOp::TimeSpent { id: "TST-1".into() },
         WindowOp::AsText { id: "TST-1".into() },
@@ -256,6 +259,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Numbers,
         WindowOp::MacNotices,
+        WindowOp::KeepLately {
+            address: format!("/{word}"),
+        },
+        WindowOp::Lately,
     ]
 }
 

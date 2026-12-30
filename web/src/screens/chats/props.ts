@@ -48,7 +48,7 @@ export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 export interface ChatDoes {
   /** The words as they were written, and all files that go along. Only these files are let go
       afterwards: another one can have come since. */
-  onSay: (words: string, then: () => void) => void
+  onSay: (words: string, then: () => void) => unknown
   onStop: () => void
   /** Goes on where it stopped, or sends what waits. */
   onGoOn: () => void

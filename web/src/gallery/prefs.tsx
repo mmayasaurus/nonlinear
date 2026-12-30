@@ -1059,6 +1059,7 @@ function General({ mac: first }: { mac: MacNotices }) {
   }
   // With `&login=unknown` the Mac hasn't said yet whether Nonlinear starts with it.
   const [atLogin, setAtLogin] = useState<boolean | null>(asked.get('login') === 'unknown' ? null : false)
+  const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   return (
     <Around>
@@ -1080,6 +1081,11 @@ function General({ mac: first }: { mac: MacNotices }) {
         onAtLogin={(on) => {
           note('at login', on)
           setAtLogin(on)
+        }}
+        sendWith={sendWith}
+        onSendWith={(to) => {
+          note('send with', to)
+          setSendWith(to)
         }}
         non={{ path: '~/.local/bin/non', linked: false, problem: null }}
         onLinkNon={() => {

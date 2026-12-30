@@ -41,6 +41,7 @@ import type { KeptCopies } from '../wire/KeptCopies.ts'
 import type { MacModels } from '../wire/MacModels.ts'
 import type { MacPicked } from '../wire/MacPicked.ts'
 import type { ListPreview } from '../wire/ListPreview.ts'
+import type { MadeIssue } from '../wire/MadeIssue.ts'
 import type { NonLink } from '../wire/NonLink.ts'
 import type { MacShows } from '../wire/MacShows.ts'
 import type { MacWarning } from '../wire/MacWarning.ts'
@@ -197,6 +198,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   brain: BrainPage
   alike: IssueRow[]
   read_list: ListPreview[]
+  made_by: MadeIssue[]
   in_statuses: [number, number][]
   time_spent: Spent
   as_text: string
@@ -259,6 +261,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   take_away_leftover: number
   before_going_back: BeforeGoingBack
   go_back: null
+  keep_lately: null
+  lately: string[]
 }
 
 /** What a call answers. */
@@ -393,6 +397,7 @@ const windowKinds = {
   brain: 'looks',
   alike: 'looks',
   read_list: 'looks',
+  made_by: 'looks',
   in_statuses: 'looks',
   time_spent: 'looks',
   as_text: 'looks',
@@ -457,6 +462,8 @@ const windowKinds = {
   take_away_leftover: 'once',
   before_going_back: 'looks',
   go_back: 'once',
+  keep_lately: 'once',
+  lately: 'looks',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }

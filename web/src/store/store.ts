@@ -1862,7 +1862,7 @@ export class Store {
         } else {
           // A backup can have the saved reply even if this window never heard it.
           const { saved, sent } = this.#told(op, 'taken along')
-          const { answer } = this.#line.add(op, saved, { repeat: entry.repeat })
+          const { answer } = this.#line.add(op, saved, { repeat: entry.repeat, id: entry.id })
           sent(answer)
           answer.catch(() => {
             // The new request has its own place in Not saved.

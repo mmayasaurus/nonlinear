@@ -1,4 +1,5 @@
 import { use, useRef, useState, type ReactNode, type Ref } from 'react'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../keys.ts'
 import { whileAway } from './away.ts'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
@@ -13,6 +14,7 @@ import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
 import type { AnswerOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
+import { useSendGuard, useSendWith } from './send-with.ts'
 import './question.css'
 
 /** The name of the draft of an answer, among the drafts of its issue. */
@@ -66,7 +68,7 @@ export interface QuestionProps {
       `(answer, then) => send({ owner: { answer: { ask: ask.id, answer } } }, then)`.
       `then` has to be called once the server has it, and not before. It puts away what was
       written, unless somebody has written on meanwhile. */
-  onAnswer: (answer: string, then: () => void) => void
+  onAnswer: (answer: string, then: () => void) => unknown
   /** Why nothing can be sent now. What is written can still be written. */
   off?: string | undefined
   /** Before the name of who asks: a `Portrait`. */
@@ -111,29 +113,31 @@ export interface OwnAnswerProps {
   inputRef?: Ref<HTMLTextAreaElement>
 }
 
-/** The field for typing one’s own answer to a question, with `⌘ Enter` and its "Answer" button. */
+/** The field for typing one’s own answer to a question, with the chosen send key and its "Answer" button. */
 export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDisabled = false, off, inputRef }: OwnAnswerProps) {
+  const sendWith = useSendWith()
   const label = hasChoices ? 'Or say it your way' : 'Your answer'
   return (
     <div
       className="question-own"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || !event.metaKey) return
+        if (!sendsHere(event, sendWith)) return
         event.preventDefault()
-        onSend()
+        if (!event.repeat) onSend()
       }}
     >
       <Field
         label={label}
         hideLabel
         placeholder={label}
+        hint={sendKeyHint(sendWith)}
         lines={1}
         {...(inputRef !== undefined && { inputRef })}
         off={whileAway(off)}
         value={value}
         onChange={onChange}
         end={
-          <Button icon="send" isDisabled={isDisabled || value.trim() === ''} isPending={isPending} off={off} keys="⌘ Enter" onPress={onSend}>
+          <Button icon="send" isDisabled={isDisabled || value.trim() === ''} isPending={isPending} off={off} keys={sendKeyCaps(sendWith)} onPress={onSend}>
             Answer
           </Button>
         }
@@ -160,6 +164,7 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
   // The server has it, and the page doesn't show so yet. Until then nothing is pressed twice.
   const [isTaken, setTaken] = useState(false)
   const isBusy = isGoing || isTaken
+  const guard = useSendGuard(isBusy)
 
   const { asked, more } = questionOf(ask.question)
   const picked = ask.pick === null ? null : choiceOf(ask.pick).answer
@@ -170,22 +175,27 @@ function Asked({ ask, writing, sending, onItsWay, onAnswer, off, face, about, hi
 
   const choose = (answer: string) => {
     if (mayNot || isBusy) return
-    sentIt.sent()
-    onAnswer(answer, () => {
-      sentIt.taken()
-      setTaken(true)
+    guard.run(() => {
+      sentIt.sent()
+      return onAnswer(answer, () => {
+        sentIt.taken()
+        setTaken(true)
+      })
     })
   }
   const own = () => {
     if (mayNot || isBusy || text.trim() === '') return
-    sentIt.sent()
-    onAnswer(text.trim(), () => {
-      sentIt.taken()
-      setTaken(true)
-      writing.putAway(name, text)
+    guard.run(() => {
+      sentIt.sent()
+      const started = onAnswer(text.trim(), () => {
+        sentIt.taken()
+        setTaken(true)
+        writing.putAway(name, text)
+      })
+      // The button turns itself off once the field is empty, and would lose the focus.
+      if (started !== false) field.current?.focus()
+      return started
     })
-    // The button turns itself off once the field is empty, and would lose the focus.
-    field.current?.focus()
   }
   const markOf = (answer: string) => {
     const marks = [answer === picked && `${who}’s pick`, answer === before && 'your answer so far'].filter((one) => one !== false)

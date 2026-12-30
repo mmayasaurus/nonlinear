@@ -22,13 +22,13 @@ use nonlinear_wire::{
     ChangedSince, Changes, ClaimReply, Cloud, CommentView, CopyKind, CrewMember, DraftView, Edit,
     Emptied, Field, Filed, GO_BACK_PAGE, GhState, GitHubNow, Had, HeldIssue, HistoryBy,
     HistoryLine, Hit, HookChange, HookDoes, HookPlace, HowMany, InSettings, InboxFilter, InboxKind,
-    InboxPage, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, Me, MovedToTeam,
-    NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff, NewIssue, NewLabel,
-    NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome, OwnerOp, Part, PlaceKind,
-    PlaceState, Process, ProjectLine, ProofFile, ReadLines, RepoChoice, Report, Reported, Role,
-    Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder, ShownInTrash, Sign, SignInTo, Since,
-    Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem, TrashKind, Undone, Waiting, What,
-    WhichAccount, WindowOp, WorkStats,
+    InboxPage, IssueRow, IssueView, Joining, KeptCopies, ListFilter, MacShows, MadeIssue, MadeNow,
+    Me, MovedToTeam, NameCounts, NameFolders, NewAccount, NewAsk, NewCrew, NewFile, NewHandoff,
+    NewIssue, NewLabel, NewProject, Newest, NextItem, NextKind, Notice, Numbers, Op, Outcome,
+    OwnerOp, Part, PlaceKind, PlaceState, Process, ProjectLine, ProofFile, ReadLines, RepoChoice,
+    Report, Reported, Role, Rows, RowsPage, RunsOn, Saved, SecondPlace, SessionFolder,
+    ShownInTrash, Sign, SignInTo, Since, Spent, Start, ToTrash, Tokens, Trash, TrashId, TrashItem,
+    TrashKind, Undone, Waiting, What, WhichAccount, WindowOp, WorkStats,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -110,7 +110,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SetPref { .. }
             | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
-            | WindowOp::DraftsNamed { .. } => what_the_window_shows,
+            | WindowOp::DraftsNamed { .. }
+            | WindowOp::KeepLately { .. }
+            | WindowOp::Lately => what_the_window_shows,
             WindowOp::Crew
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts
@@ -132,6 +134,7 @@ fn seen_by(op: &Op) -> fn() {
             WindowOp::Brain { .. }
             | WindowOp::Alike { .. }
             | WindowOp::ReadList { .. }
+            | WindowOp::MadeBy { .. }
             | WindowOp::InStatuses { .. }
             | WindowOp::TimeSpent { .. }
             | WindowOp::AsText { .. }
@@ -2595,8 +2598,22 @@ async fn a_pasted_list() {
         under: vec![None, Some(0)],
         anyway: false,
     };
-    let ids: Vec<String> = ask(&s, &window, make).await;
+    let request = Uuid::new_v4();
+    let answer = s
+        .repeat(&window, request, serde_json::to_value(&make).unwrap())
+        .await;
+    let ids: Vec<String> = serde_json::from_value(answer.ok()).unwrap();
     assert_eq!(ids, ["TST-1", "TST-2"]);
+    let made: Vec<MadeIssue> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::MadeBy {
+            requests: vec![request],
+        }),
+    )
+    .await;
+    assert!(made.iter().all(|one| one.now == MadeNow::There));
+    assert_eq!(made.into_iter().map(|one| one.id).collect::<Vec<_>>(), ids);
     assert_eq!(
         s.store.view_issue(&ids[1]).unwrap().parent.as_ref(),
         Some(&ids[0])
@@ -2760,6 +2777,9 @@ async fn what_the_screens_read() {
             team: "TST".into(),
             title: "Fix the login page".into(),
             parent: None,
+        },
+        WindowOp::MadeBy {
+            requests: vec![Uuid::new_v4()],
         },
         WindowOp::InStatuses { id: id() },
         WindowOp::TimeSpent { id: id() },

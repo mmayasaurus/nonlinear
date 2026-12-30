@@ -216,6 +216,8 @@ pub struct App {
     pub(crate) picks: crate::talk::own_calls::Picks,
     /// Where requests come from, while that is looked up.
     pub(crate) looking_up: LookingUp,
+    /// Which pages the owner opened lately, in `lately.json`.
+    pub(crate) lately: crate::lately::Lately,
 }
 
 /// What the log and the notice need to know about a request.
@@ -314,6 +316,7 @@ impl App {
             own: Arc::new(Own::new(engines)),
             picks: crate::talk::own_calls::Picks::default(),
             looking_up: LookingUp::default(),
+            lately: crate::lately::Lately::default(),
         })
     }
 

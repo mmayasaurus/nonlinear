@@ -1,13 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Heading } from 'react-aria-components/Dialog'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
+import { GridList, GridListItem, type Selection } from 'react-aria-components/GridList'
 import { InputContext } from 'react-aria-components/Input'
+import { Virtualizer } from 'react-aria-components/Virtualizer'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
+import { whileAway } from '../../parts/away.ts'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
@@ -15,21 +18,42 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
+import { ListLayout } from '../../parts/list-layout.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
-import { Switch } from '../../parts/tick.tsx'
+import { Switch, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
 import type { Basics } from '../../wire/Basics.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { ListPreview } from '../../wire/ListPreview.ts'
+import type { NewIssue as WireNewIssue } from '../../wire/NewIssue.ts'
 import { pickedLabels } from '../issues/edits.ts'
 import { Refused } from '../said/refused.tsx'
 import { labelChoices, NO_PROJECT, ownerChoices, priorityChoices, projectChoices } from './choices.tsx'
 import { intoTeam, isEmpty, oneLine, pastedLines, UNCLEAR, type DraftLine, type IssueDraft } from './draft.ts'
 import { Drafts } from './drafts.tsx'
+import type { Added, Landed } from './filing.ts'
+import { addedWords, countedIssues, depthOf, hasLineBreak, hasShownDuplicates, initialTicks, resolveTicks, ticksToSaved, toCreateMany, toggleTick } from './several.ts'
+import { useThrownDrafts } from './thrown-drafts.ts'
 import './new-issue.css'
+
+/** What `WindowOp::ReadList` gives back, together with titles of any likely duplicates. */
+export interface ReadListAnswer {
+  lines: readonly ListPreview[]
+  titles?: Readonly<Record<string, string>>
+}
+
+/** Static state for showing the pasted-list view without a live `ReadList` call (for the gallery). */
+export interface ListViewState {
+  lines?: readonly ListPreview[]
+  titles?: Readonly<Record<string, string>>
+  ticks?: readonly boolean[]
+  loading?: boolean
+  problem?: string
+}
 
 export interface NewIssueProps {
   isOpen: boolean
@@ -85,6 +109,21 @@ export interface NewIssueProps {
       is. The fields can be written in again, and everything that was typed still stands there.
       Whether it was filed after all is for the caller to find out before it is sent again. */
   onCreate: (draft: IssueDraft) => void
+  /** Reads a pasted multi-line text for a list of issues (`WindowOp::ReadList`). Without it,
+      pasting stays ordinary text. */
+  onReadList?: ((team: string, text: string) => Promise<ReadListAnswer>) | undefined
+  /** Makes a list of what was pasted, if the draft still says exactly that. Says whether it did.
+      Without it, it is changed via `onChange`. */
+  onConvertToList?: ((landed: Landed) => Promise<boolean>) | undefined
+  /** Makes one issue of the list again, with the words where they were pasted. */
+  onWriteOne?: (() => void) | undefined
+  /** Adds the chosen lines of a pasted list together (`Op::CreateMany`). `anew`: the owner has read
+      that the list was added already, and wants these as new issues all the same. */
+  onCreateMany?: ((draft: IssueDraft, list: { issues: WireNewIssue[]; under: (number | null)[]; anyway: boolean; anew: boolean }) => void) | undefined
+  /** The list was added before, so the last press added nothing. */
+  added?: Added | undefined
+  /** Pre-loaded list view state, for the gallery. */
+  listState?: ListViewState | undefined
   /** The `id` of the draft that is being filed, until the server answers. */
   creating?: string | undefined
   /** Why the open draft wasn't filed, in the server's words, until somebody writes on. */
@@ -103,6 +142,9 @@ export interface NewIssueProps {
 }
 
 const FILING = 'Not while this is being filed'
+const NO_LINES: readonly ListPreview[] = []
+const NO_TICKS: readonly boolean[] = []
+const NO_TITLES: Readonly<Record<string, string>> = {}
 
 /** To a field, to go on writing: behind what stands there, not in front of it. */
 function goTo(field: HTMLTextAreaElement | null | undefined) {
@@ -145,6 +187,12 @@ export function NewIssue(props: NewIssueProps) {
     now.current.hasSent = true
     props.onCreate(draft)
   }
+  const onCreateMany: NewIssueProps['onCreateMany'] = props.onCreateMany
+    ? (draft, list) => {
+        now.current.hasSent = true
+        props.onCreateMany?.(draft, list)
+      }
+    : undefined
   // If the answer comes at once, this still fades in, and stays on the page until that is over.
   // What stands in it is the next draft already, and the rest of a word isn't meant for that.
   const onChange = (draft: IssueDraft, had: IssueDraft) => {
@@ -155,9 +203,10 @@ export function NewIssue(props: NewIssueProps) {
   // button that has the focus again. So the keys rest from the moment in which it is gone,
   // unless somebody closed it here.
   const closedHere = () => now.current.wasClosedHere || !now.current.hasSent
+  const isList = props.listState !== undefined || (props.draft.list !== undefined && props.draft.description !== '' && props.draft.title.trim() === '')
   return (
     <Dialog
-      label="New issue"
+      label={isList ? 'New issues' : 'New issue'}
       width={720}
       isOpen={isOpen}
       onClose={onClose}
@@ -165,37 +214,191 @@ export function NewIssue(props: NewIssueProps) {
       stays
       close="Close, and keep the draft"
     >
-      <Writing {...props} onClose={onClose} onChange={onChange} onCreate={onCreate} closedHere={closedHere} />
+      <Writing {...props} onClose={onClose} onChange={onChange} onCreate={onCreate} onCreateMany={onCreateMany} closedHere={closedHere} />
     </Dialog>
   )
 }
 
+interface LoadedList {
+  draftId: string
+  team: string
+  text: string
+  lines: readonly ListPreview[]
+  titles: Readonly<Record<string, string>>
+  /** Announced once to VoiceOver when this list appears; never changed on tick toggles. */
+  announced: string
+}
+
 function Writing({
-  draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, creating, refused, unsure, onAttach, coming, more, off, closedHere,
+  isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
+  another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
   const title = useRef<HTMLTextAreaElement>(null)
   const text = useRef<HTMLTextAreaElement>(null)
   const attach = useRef<HTMLSpanElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const putAway = useRef<HTMLButtonElement>(null)
+  const listBox = useRef<HTMLDivElement>(null)
   const [isPreview, setIsPreview] = useState(false)
+  const [loaded, setLoaded] = useState<LoadedList | null>(null)
+  const [readError, setReadError] = useState<{ key: string; says: string } | null>(null)
+  const [readTry, setReadTry] = useState(0)
+  /** The field into which a paste is about to go, until its next `input` event. */
+  const comes = useRef<Landed['from']>(undefined)
+  /** What a paste of several lines has put into an empty draft, for as long as nothing else was
+      changed. */
+  const [landed, setLanded] = useState<Landed | null>(null)
+  // Static gallery state overrides live list state while allowing ticks to toggle interactively.
+  const [staticTicks, setStaticTicks] = useState<{ of: ListViewState | undefined; ticks: readonly boolean[] }>({
+    of: listState,
+    ticks: listState?.ticks ?? (listState?.lines ? initialTicks(listState.lines) : []),
+  })
+  if (staticTicks.of !== listState) {
+    setStaticTicks({ of: listState, ticks: listState?.ticks ?? (listState?.lines ? initialTicks(listState.lines) : []) })
+  }
   const isCreating = creating !== undefined
   // What is on its way to the server stays as it was sent. The fields keep the focus, and
   // say why they take nothing.
   const rests = creating === draft.id ? FILING : undefined
   const set = (change: Partial<IssueDraft>) => {
-    if (rests === undefined) onChange({ ...draft, ...change }, draft)
+    if (rests !== undefined) return
+    setLanded(null)
+    onChange({ ...draft, ...change }, draft)
   }
+  const throwAway = useThrownDrafts({ onThrowAway, onPutBack, onForget })
   const hasTitle = draft.title.trim() !== ''
   const isOnlyHere = kept.state === 'only_here' || kept.state === 'refused'
   const toTitle = () => title.current
-  // After the preview, the text is there again only at the next drawing.
-  const goesToText = useRef(false)
+  // If another window wrote a title into this draft, drop out of list mode so neither text is hidden.
+  const isList = listState !== undefined || (draft.list !== undefined && draft.description !== '' && !hasTitle)
+  const listKey = `${draft.id}\0${draft.team}\0${draft.description}`
+  const hasLoaded = loaded !== null && loaded.draftId === draft.id && loaded.team === draft.team && loaded.text === draft.description
+  const lines: readonly ListPreview[] = listState ? (listState.lines ?? NO_LINES) : (hasLoaded ? loaded.lines : NO_LINES)
+  const dupTitles: Readonly<Record<string, string>> = listState ? (listState.titles ?? NO_TITLES) : (hasLoaded ? loaded.titles : NO_TITLES)
+  const ticks: readonly boolean[] = listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS
+  const canReadList = onReadList !== undefined
+  const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
+  const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList)
+  const announced = listState
+    ? (lines.length > 0 ? `${String(lines.length)} lines in the list` : '')
+    : (hasLoaded ? loaded.announced : '')
+
+  // Another window can write in the same draft, or this one is closed or shows another. Then what
+  // was pasted stays ordinary text.
+  const isAsLanded =
+    isOpen &&
+    landed !== null &&
+    draft.list === undefined &&
+    draft.id === landed.id &&
+    draft.team === landed.team &&
+    draft.title === landed.title &&
+    draft.description === landed.description
+  if (landed !== null && !isAsLanded) setLanded(null)
+  const pasted = isAsLanded ? landed : null
+
+  const askList = useEffectEvent((team: string, body: string) => onReadList?.(team, body))
+  const finishPaste = useEffectEvent((paste: Landed, found: readonly ListPreview[], titles: Readonly<Record<string, string>>) => {
+    setLanded(null)
+    setReadError(null)
+    // Before it is a list, or that would be read once more.
+    setLoaded({
+      draftId: paste.id,
+      team: paste.team,
+      text: paste.text,
+      lines: found,
+      titles,
+      announced: `${String(found.length)} lines in the list`,
+    })
+    if (onConvertToList) onConvertToList(paste).catch(() => {
+      // The store says what isn't saved.
+    })
+    else onChange({ ...draft, title: '', description: paste.text, list: paste.from, listTicks: undefined }, draft)
+  })
+  const toOne = () => {
+    if (onWriteOne) onWriteOne()
+    else if (draft.list === 'title') set({ title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined })
+    else set({ list: undefined, listTicks: undefined })
+  }
+  const dropListMode = useEffectEvent((targetId: string) => {
+    if (draft.id === targetId && draft.list !== undefined) toOne()
+  })
+
+  // Asks whether what was pasted is a list. Whatever is changed meanwhile ends that.
   useEffect(() => {
-    if (!isPreview && goesToText.current) goTo(text.current)
-    goesToText.current = false
-  }, [isPreview])
+    if (!pasted || !canReadList) return
+    let active = true
+    const answer = askList(pasted.team, pasted.text)
+    if (!answer) return
+    answer.then(
+      ({ lines: found, titles = {} }) => {
+        if (!active) return
+        if (found.length < 2) setLanded(null)
+        else finishPaste(pasted, found, titles)
+      },
+      () => {
+        // Nonlinear doesn't answer: the words stay where they were pasted.
+        if (active) setLanded(null)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [pasted, canReadList])
+
+  // Reopening a saved list draft (or switching team while in list mode) asks ReadList again.
+  const { id: openDraftId, team: openTeam, description: openDescription } = draft
+  useEffect(() => {
+    if (!isOpen || listState !== undefined || !isList || hasLoaded || !canReadList) return
+    let active = true
+    const answer = askList(openTeam, openDescription)
+    if (!answer) return
+    answer.then(
+      ({ lines: found, titles = {} }) => {
+        if (!active) return
+        if (found.length < 2) {
+          // No longer parses as a list: drop back to ordinary text without losing a letter.
+          dropListMode(openDraftId)
+          return
+        }
+        setReadError(null)
+        setLoaded((prev) => ({
+          draftId: openDraftId,
+          team: openTeam,
+          text: openDescription,
+          lines: found,
+          titles,
+          announced: prev !== null && prev.draftId === openDraftId && prev.text === openDescription
+            ? prev.announced
+            : `${String(found.length)} lines in the list`,
+        }))
+      },
+      (why: unknown) => {
+        if (!active) return
+        setReadError({ key: listKey, says: why instanceof Error ? why.message : String(why) })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList])
+
+  // All of it is there, so nothing is left to do with the draft but this. If some of it is gone, the
+  // owner has to read which first.
+  const saysAdded = added?.made.every(({ now }) => now === 'there') === true ? added.times : 0
+  useEffect(() => {
+    if (saysAdded > 0) putAway.current?.focus()
+  }, [saysAdded])
+
+  // After the preview, or "Write one instead", focus goes back to the right field.
+  const goesTo = useRef<'title' | 'description' | null>(null)
+  useEffect(() => {
+    if (!isPreview && !isList && goesTo.current !== null) {
+      goTo(goesTo.current === 'title' ? title.current : text.current)
+      goesTo.current = null
+    }
+  }, [isPreview, isList])
   const files = useNextLine()
 
   // Every draft begins with its title: when this opens, the next one after "Create another",
@@ -203,9 +406,105 @@ function Writing({
   // in the middle of a sentence then.
   const draftId = draft.id
   useLayoutEffect(() => {
-    // While the list of drafts is open it keeps the keyboard, whatever is asked for here.
-    goTo(title.current)
-  }, [draftId])
+    if (!isList) goTo(title.current)
+  }, [draftId, isList])
+
+  // When a list first appears, move focus into it so arrow keys and Space work right away.
+  const focusedList = useRef<string | null>(null)
+  useEffect(() => {
+    if (!isList || lines.length === 0) {
+      focusedList.current = null
+      return
+    }
+    const token = `${draft.id}\0${draft.description}`
+    if (focusedList.current === token) return
+    focusedList.current = token
+    const frame = requestAnimationFrame(() => {
+      const target = listBox.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"], [role="row"], [role="grid"]')
+      target?.focus()
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+    }
+  }, [isList, lines.length, draft.id, draft.description])
+
+  /** The text of a paste is in the field with its next `input` event, in the way in which the
+      browser took it over. That comes before anything else can happen, so the note is dropped
+      right after: something else took the paste then. A microtask would be too soon. */
+  const pasteComes = (from: Landed['from']) => {
+    if (draft.title !== '' || draft.description !== '') return
+    comes.current = from
+    setTimeout(() => {
+      comes.current = undefined
+    })
+  }
+  const write = (from: Landed['from'], text: string) => {
+    const change = { [from]: from === 'title' ? oneLine(text) : text }
+    set(change)
+    if (comes.current === from && canReadList && rests === undefined && hasLineBreak(text)) {
+      const { id, team, title, description } = { ...draft, ...change }
+      setLanded({ id, team, from, text, title, description })
+    }
+    comes.current = undefined
+  }
+
+  const updateTicks = (next: readonly boolean[]) => {
+    if (listState) {
+      setStaticTicks({ of: listState, ticks: next })
+      return
+    }
+    set({ listTicks: ticksToSaved(lines, next) })
+  }
+
+  const selectedKeys = useMemo(
+    () => new Set(ticks.flatMap((on, i) => (on ? [String(i)] : []))),
+    [ticks],
+  )
+  const tickedCount = selectedKeys.size
+  const addLabel = tickedCount === 0 ? 'Add issues' : `Add ${countedIssues(tickedCount)}`
+  const addOff = off
+    ?? (isReading ? 'Reading the list…' : undefined)
+    ?? (readProblem !== undefined ? 'The list couldn’t be read' : undefined)
+    ?? (tickedCount === 0 ? 'Tick at least one line to add' : undefined)
+
+  const onListSelection = (next: Selection) => {
+    if (rests !== undefined || lines.length === 0) return
+    if (next === 'all') {
+      updateTicks(lines.map(() => true))
+      return
+    }
+    const added = [...next].map(String).filter((key) => !selectedKeys.has(key))
+    const removed = [...selectedKeys].filter((key) => !next.has(key))
+    if (added.length === 1 && removed.length === 0) {
+      updateTicks(toggleTick(lines, ticks, Number(added[0]), true))
+    } else if (removed.length === 1 && added.length === 0) {
+      updateTicks(toggleTick(lines, ticks, Number(removed[0]), false))
+    } else {
+      let result = lines.map((_, i) => next.has(String(i)))
+      for (let i = 0; i < lines.length; i += 1) {
+        if (result[i] === true) result = toggleTick(lines, result, i, true)
+      }
+      updateTicks(result)
+    }
+  }
+
+  const writeOneInstead = () => {
+    if (rests !== undefined) return
+    goesTo.current = draft.list === 'title' ? 'title' : 'description'
+    setReadError(null)
+    toOne()
+  }
+
+  const createMany = (anew = false) => {
+    if (isCreating) return
+    if (addOff !== undefined || lines.length === 0 || tickedCount === 0) {
+      addButton.current?.focus()
+      return
+    }
+    const { issues, under } = toCreateMany(lines, ticks, draft, basics.labels)
+    if (issues.length === 0) return
+    onCreateMany?.(draft, { issues, under, anyway: anew || hasShownDuplicates(lines, ticks), anew })
+  }
 
   const create = () => {
     if (off !== undefined || isCreating) return
@@ -218,13 +517,23 @@ function Writing({
     if (!event.currentTarget.contains(event.target as Node) || !isKeyFor('send', event.nativeEvent)) return
     event.preventDefault()
     event.stopPropagation()
-    create()
+    if (isList) createMany()
+    else create()
   }
+
+  const listItems = useMemo(
+    () => lines.map((preview, index) => ({ id: String(index), index, preview, depth: depthOf(lines, index) })),
+    [lines],
+  )
 
   return (
     <div ref={box} className="new-issue" onKeyDownCapture={onKey}>
       <header className="new-issue-head">
-        <Heading slot="title">{draft.parent === null ? 'New issue in' : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>}</Heading>
+        <Heading slot="title">
+          {isList
+            ? (draft.parent === null ? 'New issues in' : <><Words>{`Sub-issues of ${draft.parent}`}</Words> in</>)
+            : (draft.parent === null ? 'New issue in' : <><Words>{`Sub-issue of ${draft.parent}`}</Words> in</>)}
+        </Heading>
         <Picker
           label="Team"
           look="beside"
@@ -271,6 +580,178 @@ function Writing({
       </header>
 
       <AllOff value={rests}>
+      {isList ? (
+        <div className="new-issue-body new-issue-body-list">
+          <span className="unseen" role="status">{announced}</span>
+          {isReading ? (
+            <p role="status" className="new-issue-list-state">Reading the list…</p>
+          ) : readProblem !== undefined ? (
+            <div className="new-issue-list-error">
+              <Refused what="The list couldn’t be read.">{readProblem}</Refused>
+              {onReadList !== undefined && (
+                <Button look="quiet" size="small" onPress={() => { setReadError(null); setReadTry((n) => n + 1) }}>
+                  Try again
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div ref={listBox} className="new-issue-list-box" style={{ '--rows': lines.length } as CSSProperties}>
+              <Virtualizer layout={ListLayout} layoutOptions={{ estimatedRowSize: 44 }} shouldObserveItemSize>
+                <GridList
+                  aria-label="New issues"
+                  className="new-issue-list"
+                  selectionMode="multiple"
+                  selectionBehavior="toggle"
+                  // Esc closes the window. It doesn't take the ticks away.
+                  escapeKeyBehavior="none"
+                  selectedKeys={selectedKeys}
+                  onSelectionChange={onListSelection}
+                  items={listItems}
+                  dependencies={[ticks, dupTitles, rests]}
+                >
+                  {({ id, preview: { line, duplicates }, depth }) => {
+                    const parentTitle = line.under === null ? undefined : lines[line.under]?.line.title
+                    const dupWords = duplicates.map((dupId) => (dupTitles[dupId] ? `${dupId}: ${dupTitles[dupId]}` : dupId))
+                    const textValue = [
+                      line.title,
+                      parentTitle !== undefined ? `Part of ${parentTitle}` : undefined,
+                      line.ticked ? 'Done already' : undefined,
+                      line.text || undefined,
+                      dupWords.length > 0 ? `Looks like ${dupWords.join(', ')}` : undefined,
+                    ].filter(Boolean).join(', ')
+                    return (
+                      <GridListItem id={id} textValue={textValue} className="new-issue-list-row" data-depth={depth}>
+                        {({ isSelected }) => (
+                          <div className="new-issue-list-inside" style={{ paddingInlineStart: `${String(8 + Math.min(depth, 4) * 24)}px` }}>
+                            <span className="new-issue-list-tick">
+                              <TickBox on={isSelected} />
+                            </span>
+                            <div className="new-issue-list-words">
+                              <div className="new-issue-list-head">
+                                <span className="new-issue-list-title"><Words>{line.title}</Words></span>
+                                {line.ticked && <span className="new-issue-list-done">Done already</span>}
+                              </div>
+                              {line.text !== '' && (
+                                <p className="new-issue-list-text"><Words>{line.text}</Words></p>
+                              )}
+                              {duplicates.length > 0 && (
+                                <p className="new-issue-list-dup">
+                                  Looks like{' '}
+                                  {duplicates.map((dupId, idx) => {
+                                    const dupTitle = dupTitles[dupId]
+                                    const label = dupTitle ? `${dupId}: ${dupTitle}` : dupId
+                                    return (
+                                      <span key={dupId}>
+                                        {idx > 0 && ', '}
+                                        {onOpenIssue ? (
+                                          <Button
+                                            look="text"
+                                            size="small"
+                                            onPress={() => {
+                                              onOpenIssue(dupId)
+                                            }}
+                                          >
+                                            <Words>{label}</Words>
+                                          </Button>
+                                        ) : (
+                                          <Words>{label}</Words>
+                                        )}
+                                      </span>
+                                    )
+                                  })}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </GridListItem>
+                    )
+                  }}
+                </GridList>
+              </Virtualizer>
+            </div>
+          )}
+          <div className="new-issue-list-below">
+            {draft.doneMeans.length > 0 && (
+              <div className="new-issue-list-extra">
+                <DoneMeans
+                  rests={rests !== undefined}
+                  lines={draft.doneMeans}
+                  canClear
+                  onChange={(doneMeans) => {
+                    if (doneMeans.length === 0) listBox.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"], [role="row"]')?.focus()
+                    set({ doneMeans })
+                  }}
+                />
+                <p className="new-issue-list-shared">Added to every ticked issue.</p>
+              </div>
+            )}
+            {draft.files.length > 0 && (
+              <div className="new-issue-list-extra">
+                <ul ref={files} className="new-issue-files" aria-label="Files">
+                  {draft.files.map(({ sha, name }) => (
+                    <li key={`${sha} ${name}`} data-key={`${sha} ${name}`} tabIndex={-1} aria-label={name}>
+                      <Icon name="clip" size={16} />
+                      <span>
+                        <Words>{name}</Words>
+                      </span>
+                      <IconButton
+                        icon="close"
+                        label={`Take ${name} off`}
+                        size={26}
+                        iconSize={14}
+                        onPress={() => {
+                          if (draft.files.length === 1) listBox.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"], [role="row"]')?.focus()
+                          set({ files: draft.files.filter((one) => one.sha !== sha || one.name !== name) })
+                        }}
+                      />
+                    </li>
+                  ))}
+                </ul>
+                <p className="new-issue-list-shared">Attached to every ticked issue.</p>
+              </div>
+            )}
+            {coming}
+            <Picks draft={draft} set={set} basics={basics} more={more} />
+          </div>
+          {/* Beside what scrolls: nobody has to look for it. */}
+          <div className="new-issue-list-said">
+            {added && (
+              <div className="new-issue-list-added">
+                <p key={added.times} role="alert">
+                  <strong>This list was added already.</strong> <Words>{addedWords(added.made)}</Words>
+                </p>
+                <div>
+                  <Button
+                    ref={putAway}
+                    size="small"
+                    onPress={() => {
+                      throwAway({ id: draft.id, name: 'A list of new issues' })
+                      onClose()
+                    }}
+                  >
+                    Put the draft away
+                  </Button>
+                  <Button size="small" off={rests ?? addOff} onPress={() => { createMany(true) }}>
+                    Add the ticked ones as new issues
+                  </Button>
+                </div>
+              </div>
+            )}
+            {refused !== undefined && <Refused what="They weren’t added.">{refused}</Refused>}
+            <div role="status">
+              {unsure !== undefined && (
+                <p className="new-issue-filed">
+                  <Icon name="away" size={16} />
+                  <span>
+                    <strong>{UNCLEAR}</strong> <Words>{unsure}</Words>
+                  </span>
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="new-issue-body">
         <div role="status">
           {filed && (
@@ -305,7 +786,10 @@ function Writing({
             inputRef={title}
             value={draft.title}
             onChange={(now) => {
-              set({ title: oneLine(now) })
+              write('title', now)
+            }}
+            onPaste={() => {
+              pasteComes('title')
             }}
             onKeyDown={(event) => {
               // Any other key goes on, such as Esc to the dialog. By itself it would end here.
@@ -315,7 +799,7 @@ function Writing({
               }
               event.preventDefault()
               // While the text is only shown, there is nothing to go on writing in.
-              goesToText.current = isPreview
+              goesTo.current = isPreview ? 'description' : null
               if (isPreview) setIsPreview(false)
               else goTo(text.current)
             }}
@@ -335,8 +819,11 @@ function Writing({
               placeholder="Say more, if it helps"
               inputRef={text}
               value={draft.description}
-              onChange={(description) => {
-                set({ description })
+              onChange={(now) => {
+                write('description', now)
+              }}
+              onPaste={() => {
+                pasteComes('description')
               }}
             />
           )}
@@ -387,8 +874,27 @@ function Writing({
           )}
         </div>
       </div>
+      )}
       </AllOff>
 
+      {isList ? (
+        <footer className="new-issue-foot new-issue-list-foot">
+          <span className="new-issue-list-note">Nothing is added until you press the button.</span>
+          <Button look="quiet" isDisabled={isCreating} off={whileAway(off)} onPress={writeOneInstead}>
+            Write one instead
+          </Button>
+          <Button
+            ref={addButton}
+            look="primary"
+            keys="⌘ Enter"
+            isPending={isCreating}
+            off={addOff}
+            onPress={() => { createMany() }}
+          >
+            {addLabel}
+          </Button>
+        </footer>
+      ) : (
       <footer className="new-issue-foot">
         <span ref={attach}>
           {/* Its hidden input is one of React Aria's, and no field of what is around it. */}
@@ -423,6 +929,7 @@ function Writing({
           Create issue
         </Button>
       </footer>
+      )}
     </div>
   )
 }
@@ -488,10 +995,12 @@ function Same({ issue: { id, title, status_kind, claim, outside }, crew, onOpen,
 interface DoneMeansProps {
   rests: boolean
   lines: IssueDraft['doneMeans']
+  /** Lets Backspace clear the last empty line (used when Done means is shown under a pasted list). */
+  canClear?: boolean
   onChange: (lines: IssueDraft['doneMeans']) => void
 }
 
-function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
+function DoneMeans({ rests, lines, canClear = false, onChange }: DoneMeansProps) {
   const list = useRef<HTMLUListElement>(null)
   /** The line to go to once it is there. */
   const next = useRef<string>(undefined)
@@ -520,7 +1029,7 @@ function DoneMeans({ rests, lines, onChange }: DoneMeansProps) {
     if (key !== 'Backspace') return false
     // Held down, it empties a line and stops there. It doesn't go on into the line above.
     if (repeat) return tookLine.current || lines[at]?.text === ''
-    if (lines[at]?.text !== '' || lines.length === 1) return false
+    if (lines[at]?.text !== '' || (!canClear && lines.length === 1)) return false
     tookLine.current = true
     next.current = lines[at === 0 ? 1 : at - 1]?.id
     onChange(lines.filter((_, i) => i !== at))

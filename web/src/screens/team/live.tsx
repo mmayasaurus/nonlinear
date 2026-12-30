@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
+import { listed } from '../../parts/listed.ts'
 import { PageHead } from '../../parts/page-head.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -7,6 +8,7 @@ import { useAllDrafts, useAnswer, useBasics, useDrafts, useNotNow, useRows, useS
 import type { GitHubNow } from '../../wire/GitHubNow.ts'
 import type { Joining as BeforeJoin } from '../../wire/Joining.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
+import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { useNeighbor } from '../issue/pieces.tsx'
@@ -305,12 +307,20 @@ function GitHubPage({ team }: { team: TeamView }) {
   )
 }
 
+/** Sends with ⌘Z waiting for the answer (`add_team_like` can go back). */
+function useNotedSend() {
+  const undoing = useUndoing()
+  return useSend(undoing.sent)
+}
+
 /** Over whatever screen was there. Once it is made, the window goes to the new team. */
 export function NewTeam({ close }: ScreenProps) {
+  const store = useStore()
   const { teams } = useBasics()
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
+  const undoing = useUndoing()
   const [made, setMade] = useState<string>()
   const isHere = made !== undefined && teams.some(({ prefix }) => prefix === made)
   useEffect(() => {
@@ -318,5 +328,28 @@ export function NewTeam({ close }: ScreenProps) {
     if (!isHere) return
     go.to(isBuilt('/team/:team/issues') ? addressOf('/team/:team/issues', { team: made }) : addressOf('/team/:team/settings/:page?', { team: made }), { instead: true })
   }, [isHere, made, go, isBuilt])
-  return <TeamNew {...{ off, useSend, useUnsaved, useDrafts }} taken={teams.map(({ prefix }) => prefix)} isMade={made !== undefined} onMade={setMade} onClose={close} />
+  const onMade = (prefix: string, name: string, like?: MadeLike) => {
+    setMade(prefix)
+    if (!like) return
+    const text = `${name} added.`
+    const note = like.took.length > 0
+      ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} came along.`
+      : undefined
+    const expected = `${name} (${prefix})`
+    const found = store.call({ window: { can_go_back: { limit: 50 } } }).then(
+      ({ lines }) => {
+        // Match this team's own `team.add` event by its unique name + prefix so a concurrent team
+        // added in another window is never targeted by Undo.
+        const added = lines.find(({ what, after, can_undo, undone }) => what === 'team.add' && after === expected && can_undo && !undone)
+        const event = added?.step ?? added?.event
+        if (event !== undefined) undoing.changed(text, [event], [], note)
+        else toast({ text, ...(note !== undefined && { note }) })
+      },
+      () => {
+        toast({ text, ...(note !== undefined && { note }) })
+      },
+    )
+    undoing.sent(found)
+  }
+  return <TeamNew {...{ off, useUnsaved, useDrafts }} useSend={useNotedSend} teams={teams} isMade={made !== undefined} onMade={onMade} onClose={close} />
 }

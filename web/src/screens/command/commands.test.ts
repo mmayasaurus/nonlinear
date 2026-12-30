@@ -223,3 +223,26 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
   expect(fromTheGuide(many, openArticle)).toHaveLength(4)
 })
+
+test('an onlyEmpty group such as Lately stands first when nothing is typed, deduplicates Go to, and hides once typing begins', () => {
+  const base = anywhereAmong(
+    { makes: [], places: [{ name: 'Drafts', address: '/drafts', icon: 'text' }, { name: 'Waiting on you', address: '/waiting', icon: 'waiting' }] },
+    () => undefined,
+    null,
+  )
+  const lately = {
+    title: 'Lately',
+    onlyEmpty: true as const,
+    commands: [{ id: 'lately /drafts', words: 'Drafts', icon: 'text' as const, replaces: 'go to /drafts', onDo: () => undefined }],
+  }
+  const groups = [lately, ...base]
+  const empty = arrange(groups, [], '')
+  expect(empty.map(({ title }) => title)).toEqual(['Lately', 'Anywhere', 'Go to'])
+  expect(words(empty).filter((one) => one === 'Drafts')).toHaveLength(1)
+  expect(marksFirst(empty)).toBe(true)
+
+  // Typing hides Lately, while Go to still provides Drafts from `opened`.
+  const typed = arrange(stillTrue(groups, groups), [], 'draft')
+  expect(typed.map(({ title }) => title)).toEqual(['Begins with what you typed'])
+  expect(words(typed)).toEqual(['Drafts'])
+})

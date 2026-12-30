@@ -71,7 +71,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   question: (ask: AskView) => ReactNode
   /** `files` are the keys of what goes along (`GoingAlong`). `then` once the server has it, and not
       before. */
-  onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: () => void) => void
+  onSay: (say: Omit<Say, 'files'>, files: readonly string[], then: () => void) => unknown
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   /** `then` once the server has it, also if the page shows it only a moment later. */

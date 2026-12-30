@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::{ClaimView, Ms, PullMark, RetiredView};
 
@@ -121,6 +122,29 @@ pub struct RowsPage {
     pub at: i64,
 }
 
+/// One of the issues that a request of the owner's made, whatever became of it since.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct MadeIssue {
+    /// What it is called today.
+    pub id: String,
+    pub request: Uuid,
+    /// The number of the event that `OwnerOp::Undo` takes. All of one request go back together.
+    pub event: i64,
+    pub now: MadeNow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum MadeNow {
+    There,
+    /// By itself or with its team.
+    InTrash,
+    /// Removed from the trash for good.
+    Removed,
+}
+
 /// Something that isn't an issue and changes as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -149,10 +173,12 @@ pub enum Part {
     /// Which chats there are, how each is set, and that something was said in one. The words
     /// of an answer come another way while it is written.
     Chats,
+    /// Which pages were open lately, in `lately.json`.
+    Lately,
 }
 
 impl Part {
-    pub const ALL: [Part; 14] = [
+    pub const ALL: [Part; 15] = [
         Part::Teams,
         Part::Projects,
         Part::Labels,
@@ -167,6 +193,7 @@ impl Part {
         Part::Trash,
         Part::Usage,
         Part::Chats,
+        Part::Lately,
     ];
 }
 

@@ -86,6 +86,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [atLogin, setAtLogin] = useState(false)
+  const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   const [look, setLook] = useState<Look>(usualLook)
   const [rowHeight, setRowHeight] = useState<RowHeight>('roomy')
@@ -149,6 +150,8 @@ export function MadeUpPreferences({ page }: ScreenProps) {
       }}
       atLogin={atLogin}
       onAtLogin={setAtLogin}
+      sendWith={sendWith}
+      onSendWith={setSendWith}
       non={{ path: '~/.local/bin/non', linked: true, problem: null }}
       tells={tells}
       onTell={(what, on) => {

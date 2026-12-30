@@ -16,8 +16,9 @@ const hasLines: Readonly<Record<Part, boolean>> = {
   trash: true,
   usage: true,
   chats: true,
-  // The history leaves out what somebody only begins to write.
+  // The history leaves out what somebody only begins to write, and which pages were opened lately.
   drafts: false,
+  lately: false,
 }
 
 /** Whatever happens has a line there, so everything makes the answer an old one. */

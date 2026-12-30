@@ -646,6 +646,17 @@
     gap: 6px;
     margin-top: 15px;
   }
+  .issue-quote {
+    position: fixed;
+    top: -9999px;
+    left: -9999px;
+    z-index: 12;
+    visibility: hidden;
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: var(--shadow-menu);
+    --ko: var(--card);
+  }
 
   /* Only there to know when what is in it goes away. */
   .issue-goes,
@@ -804,6 +815,78 @@
   }
   .issue-about-only {
     font-weight: 500;
+  }
+
+  .issue-status-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .issue-status-since {
+    display: inline-flex;
+    align-items: center;
+    margin-left: -6px;
+    color: var(--mut);
+
+    .button-quiet {
+      min-width: 24px;
+      height: 24px;
+      padding: 0 5px;
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: 400;
+    }
+  }
+  .issue-status-comma {
+    margin-right: 1px;
+  }
+  .issue-status-since-plain {
+    padding: 0 4px;
+  }
+  .issue-status-pop {
+    padding: 10px 12px;
+  }
+  .issue-status-pop-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .issue-status-times {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .issue-status-times-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    line-height: 1.4;
+
+    > .mark {
+      flex: none;
+      align-self: center;
+    }
+  }
+  .issue-status-times-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .issue-status-times-time {
+    flex: none;
+    color: var(--mut);
+    font-variant-numeric: tabular-nums;
+  }
+  .issue-status-times-now {
+    flex: none;
+    color: var(--mut);
+    font-size: 12px;
   }
 
   @container issue (max-width: 900px) {

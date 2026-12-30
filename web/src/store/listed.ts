@@ -76,6 +76,7 @@ export class Listed implements Carrier {
   rows: Map<string, IssueRow>
   basics: Basics
   drafts = new Map<string, DraftView>()
+  lately: string[] = []
   /** Each call that came, also those that got no answer. */
   readonly sent: Call[] = []
   /** Names of calls that wait in `held` until the test answers them, such as `edit`. */
@@ -92,7 +93,8 @@ export class Listed implements Carrier {
       was. No two events that were ever made have the same time. */
   #events: { issues: string[]; parts: Part[]; draft?: string; when: number }[] = [{ issues: [], parts: [], when: 1_001 }]
   #made = 1
-  #first = new Map<string, JsonValue>()
+  /** By the number of the request: what was asked, and its first answer. */
+  #first = new Map<string, { op: string; ok: JsonValue }>()
   #streams = new Set<Stream>()
 
   constructor(rows: readonly IssueRow[], basics: Partial<Basics> = {}) {
@@ -145,6 +147,7 @@ export class Listed implements Carrier {
       this.#first.clear()
       this.basics = { ...this.basics, prefs: {} }
       this.drafts.clear()
+      this.lately = []
     }
     this.isGone = false
   }
@@ -273,27 +276,43 @@ export class Listed implements Carrier {
     }
   }
 
-  #remember({ request_id }: Call, ok: JsonValue): JsonValue {
-    this.#first.set(request_id, ok)
+  #remember({ request_id, op }: Call, ok: JsonValue): JsonValue {
+    this.#first.set(request_id, { op: JSON.stringify(op), ok })
     return ok
   }
 
-  /** The same request gets the first answer again. */
+  /** The same request gets the first answer again, and with something else in it a no. */
   #do(call: Call): JsonValue {
     const { op } = call
     const first = this.#first.get(call.request_id)
-    if (first !== undefined) return first
+    if (first !== undefined) {
+      if (first.op !== JSON.stringify(op)) throw this.#no(400, 'That request id was already used for a different request.')
+      return first.ok
+    }
     const own = this.answers[callName(op)]
     if (own) return this.#remember(call, own(op))
     if (typeof op === 'object' && 'edit' in op) return this.#remember(call, this.#edit(op.edit))
     if (typeof op === 'object' && 'window' in op && op.window === 'basics') return { ...this.basics, at: this.at }
     if (typeof op === 'object' && 'window' in op && op.window === 'drafts') return [...this.drafts.values()]
+    if (typeof op === 'object' && 'window' in op && op.window === 'lately') return [...this.lately]
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
+      if ('keep_lately' in op.window) {
+        const { address } = op.window.keep_lately
+        this.lately = [address, ...this.lately.filter((one) => one !== address)].slice(0, 50)
+        return this.#remember(call, null)
+      }
       if ('rows' in op.window) return this.#rowsOf(op.window.rows)
       if ('has_event' in op.window) {
         const { event, at, what } = op.window.has_event
         const found = this.#eventAt(event)
         return event > 0 && event <= this.at && found.at === at && found.what === what
+      }
+      if ('made_by' in op.window) {
+        return op.window.made_by.requests.flatMap((request) => {
+          const ok = this.#first.get(request)?.ok
+          const ids = Array.isArray(ok) ? ok as string[] : []
+          return ids.map((id) => ({ id, request, event: this.at, now: this.rows.has(id) ? 'there' : 'in_trash' }))
+        })
       }
       if ('history' in op.window) return this.#history(op.window.history.before)
       if ('can_go_back' in op.window) return { lines: this.#history(null), looked_to: null }

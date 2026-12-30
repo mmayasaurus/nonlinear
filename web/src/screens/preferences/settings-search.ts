@@ -19,6 +19,11 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         name: 'Start by itself',
         words: ['when you log in to this mac', 'start at login', 'autostart', 'auto start', 'login', 'log in', 'startup', 'launch', 'boot', 'mac starts'],
       },
+      {
+        id: 'send-with',
+        name: 'Send with',
+        words: ['enter', 'command enter', 'keyboard', 'comment', 'reply', 'message', 'chat', 'chats', 'send', 'everywhere'],
+      },
       { id: 'the-command-non', name: 'The command non', words: ['terminal', 'link', 'path', 'agents'] },
       {
         id: 'tell-me',

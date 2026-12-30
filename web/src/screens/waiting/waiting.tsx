@@ -374,12 +374,12 @@ function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, crew, abo
       about={<IssueLink id={ask.issue} about={about} />}
       kept={ask.issue !== null && about(ask.issue)?.hasProject === false ? 'team' : 'project'}
       {...(returnTo && { returnTo })}
-      onAnswer={(answer, then) => {
+      onAnswer={(answer, then) =>
         sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
           then()
           if (was === null) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
         })
-      }}
+      }
     />
   )
 }
@@ -400,18 +400,18 @@ function Checking({ issue, at, teams, off, returnTo, onTaken, useSend, useUnsave
       off={off}
       names={{ todo: nameOf('todo'), done: nameOf('done') }}
       returnTo={returnTo}
-      onAccept={(text, then) => {
+      onAccept={(text, then) =>
         sending.send({ check: { id: issue.id, pass: true, text } }, () => {
           then()
           onTaken(`check-${issue.id}`, 'You accepted it.')
         })
-      }}
-      onSendBack={(text, then) => {
+      }
+      onSendBack={(text, then) =>
         sending.send({ check: { id: issue.id, pass: false, text } }, () => {
           then()
           onTaken(`check-${issue.id}`, 'You sent it back.')
         })
-      }}
+      }
     />
   )
 }

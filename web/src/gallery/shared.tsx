@@ -76,7 +76,7 @@ function takesFocus(one: HTMLInputElement | null) {
     that long, and `?refuse=1` makes it say no. What was sent to takes it away with its yes:
     `?over=with` in the very same turn, before the part has drawn anything, and `?over=before`
     halfway there, before the yes has come. */
-function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { send: (what: string, then?: () => void) => void } {
+function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { send: (what: string, then?: () => void) => boolean } {
   const asked = new URLSearchParams(window.location.search)
   const [slow, refuses, over] = [Number(asked.get('slow') ?? 0), asked.has('refuse'), asked.get('over')]
   const [state, setState] = useState<Sending>({ isSaving: false, refused: undefined })
@@ -97,6 +97,7 @@ function useMadeUp(say: (what: string) => void, goes?: () => void): Sending & { 
       if (over === 'before') setTimeout(() => goes?.(), slow / 2)
       if (slow === 0) answer()
       else setTimeout(answer, slow)
+      return true
     },
   }
 }
@@ -149,9 +150,7 @@ function Asking({ ask, was, writing, off, say, onGone, ofThePage }: BoxProps & {
       off={off}
       face={<Portrait name={ask.crew ?? 'agent-a'} size={32} silent />}
       about={<TextLink href="#TST-14">TST-14, Two agents can’t claim the same issue</TextLink>}
-      onAnswer={(answer, then) => {
-        sending.send(`answer ${String(ask.id)}: ${answer}`, then)
-      }}
+      onAnswer={(answer, then) => sending.send(`answer ${String(ask.id)}: ${answer}`, then)}
     />
   )
 }
@@ -169,12 +168,8 @@ function Checking({ issue, finishedAt, writing, off, say, onGone, ofThePage }: B
       // As above. A screen gives `checkOnItsWay(useUnsaved(), issue.id)`.
       onItsWay={undefined}
       off={off}
-      onAccept={(text, then) => {
-        sending.send(`accept ${issue}: ${text}`, then)
-      }}
-      onSendBack={(text, then) => {
-        sending.send(`send back ${issue}: ${text}`, then)
-      }}
+      onAccept={(text, then) => sending.send(`accept ${issue}: ${text}`, then)}
+      onSendBack={(text, then) => sending.send(`send back ${issue}: ${text}`, then)}
     />
   )
 }

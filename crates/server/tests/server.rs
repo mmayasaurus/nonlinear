@@ -3371,7 +3371,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::CountTokens { .. }
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
-        | WindowOp::GoBack { .. } => true,
+        | WindowOp::GoBack { .. }
+        | WindowOp::KeepLately { .. } => true,
         WindowOp::Rows(_)
         | WindowOp::Waiting
         | WindowOp::Inbox { .. }
@@ -3387,6 +3388,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ChangesSince { .. }
         | WindowOp::Brain { .. }
         | WindowOp::Alike { .. }
+        | WindowOp::MadeBy { .. }
         | WindowOp::InStatuses { .. }
         | WindowOp::TimeSpent { .. }
         | WindowOp::AsText { .. }
@@ -3428,7 +3430,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeGoingBack { .. }
         | WindowOp::InSettings { .. }
         | WindowOp::AtLogin { on: None }
-        | WindowOp::ReadList { .. } => false,
+        | WindowOp::ReadList { .. }
+        | WindowOp::Lately => false,
     }
 }
 
