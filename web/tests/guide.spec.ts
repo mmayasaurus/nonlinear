@@ -124,6 +124,8 @@ test('the guide goes above a dialog without taking its focus or dismissing it', 
   await expect(guide).toHaveCount(0)
   await expect(title).toBeFocused()
   expect(await caret()).toEqual([3, 3])
+  // The hand comes from elsewhere: what comes up under a pointer that rests takes no press at once.
+  await page.mouse.move(5, 5)
   expect(await pressGuide(page)).toBe(true)
   await expect(guide).toBeVisible()
   await guide.getByRole('button', { name: 'Close guide' }).click()
@@ -237,6 +239,8 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   await expect(workGroup.getByRole('presentation').first()).toHaveText('From the guide')
   await expect(workGroup.getByRole('menuitem')).toHaveCount(1)
   await expect(workGroup.getByRole('menuitem')).toContainText('Claims: one agent at a time')
+  // The first one takes the words away.
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
   await page.keyboard.press('Meta+k')
