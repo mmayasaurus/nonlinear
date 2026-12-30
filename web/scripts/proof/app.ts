@@ -60,13 +60,18 @@ export class App extends Copy {
       waiting.set(id, (answer) => { clearTimeout(late); waiting.delete(id); resolve(answer) })
       child.stdin.write(`${JSON.stringify({ ...order, id })}\n`)
     })
-    const label = await until('the first window', async () =>
-      Object.entries((await send({ do: 'windows' })) as Record<string, Seen>).find(([name, { visible }]) => name.startsWith('page-') && visible)?.[0])
-    const key = await until('the page', async () => {
-      const found = await send({ do: 'js', window: label, code: 'window.keptKey ? location.origin + "/#key=" + window.keptKey : ""' })
-      return typeof found === 'string' && found.startsWith('http') ? found : undefined
-    })
-    return new App(child, key, place, send, label)
+    try {
+      const label = await until('the first window', async () =>
+        Object.entries((await send({ do: 'windows' })) as Record<string, Seen>).find(([name, { visible }]) => name.startsWith('page-') && visible)?.[0])
+      const key = await until('the page', async () => {
+        const found = await send({ do: 'js', window: label, code: 'window.keptKey ? location.origin + "/#key=" + window.keptKey : ""' })
+        return typeof found === 'string' && found.startsWith('http') ? found : undefined
+      })
+      return new App(child, key, place, send, label)
+    } catch (why) {
+      child.kill('SIGTERM')
+      throw why
+    }
   }
 
   js = (window: string, code: string): Promise<unknown> => this.#send({ do: 'js', window, code })

@@ -69,7 +69,11 @@ const inApp = async (): Promise<Windows> => {
 }
 const isBrowser = process.argv.includes('--browser')
 const there = isBrowser ? await Copy.start(200) : (undefined as unknown as Copy)
-const { opened, web } = await withProcesses(3, isBrowser, isBrowser ? inBrowser : inApp, async ({ copy, own }) => (own ? own.close() : copy.end()))
+const { opened, web } = await withProcesses(3, isBrowser, isBrowser ? inBrowser : inApp, async ({ copy, own }) => (own ? own.close() : copy.end())).catch(async (why: unknown) => {
+  // Nothing of this stays behind.
+  if (isBrowser) await there.end()
+  throw why
+})
 const { copy } = opened
 const pidsOf = (what: string) => web.filter(({ kind }) => kind === what).map(({ pid }) => pid)
 const [content, network, graphics] = [pidsOf('WebContent'), pidsOf('Networking'), pidsOf('GPU')]
