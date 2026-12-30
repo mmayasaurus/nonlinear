@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
@@ -11,6 +12,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendWith } from '../../parts/send-with.ts'
 import { caretAtEnd } from '../issue/facts.tsx'
 import { FoundLine, foundMark } from '../issue/found-line.tsx'
 import { readerOf } from './filed.tsx'
@@ -292,6 +294,7 @@ interface SayProps {
 /** An answer in words. They are a draft until the server has them: "Cancel" and Esc only close
     the window. */
 function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: SayProps) {
+  const sendWith = useSendWith()
   const text = textOf(writing, name)
   const isNothing = text.trim() === ''
   const say = () => {
@@ -309,14 +312,14 @@ function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: Sa
       answers={(close) => (
         <>
           <Button onPress={close}>Cancel</Button>
-          <Button look="primary" isDisabled={isNothing} off={off} onPress={say}><Words>{act}</Words></Button>
+          <Button look="primary" isDisabled={isNothing} off={off} keys={sendKeyCaps(sendWith)} onPress={say}><Words>{act}</Words></Button>
         </>
       )}
     >
       <div
         className="triage-say"
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !event.metaKey) return
+          if (!sendsHere(event, sendWith)) return
           event.preventDefault()
           say()
         }}
@@ -328,7 +331,7 @@ function Say({ title, field, name, writing, off, hint, act, onSay, ...hung }: Sa
           autoFocus
           inputRef={caretAtEnd}
           value={text}
-          hint={<Words>{hint}</Words>}
+          hint={<><Words>{hint}</Words> {sendKeyHint(sendWith)}</>}
           onChange={(now) => {
             writing.write(name, now)
           }}

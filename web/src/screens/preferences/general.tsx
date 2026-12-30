@@ -1,10 +1,12 @@
 import { StatusMark } from '../../icons/marks.tsx'
 import { useRef, type ReactNode } from 'react'
+import type { SendWith } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { Segments } from '../../parts/segments.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { NonLink } from '../../wire/NonLink.ts'
 import { About } from '../said/about.tsx'
@@ -51,6 +53,9 @@ export interface PreferencesProps {
   onAtLogin: (on: boolean) => void
   /** The keys that open the small window: a `QuickShortcut`. */
   quick?: ReactNode
+  /** Which key sends comments, replies, answers and messages. */
+  sendWith?: SendWith
+  onSendWith?: (to: SendWith) => void
   /** The fixed place for the link, or why it can't be checked. */
   non: NonLink | string
   nonFailure?: string | undefined
@@ -67,7 +72,7 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'command', onSendWith, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
@@ -95,6 +100,20 @@ export function Preferences({
           </div>
         </Setting>
         {quick}
+        <Setting name="Send with" hint="New issue and texts that you change in place always use ⌘Enter.">
+          <Segments
+            label="Send with"
+            value={sendWith}
+            onChange={(to) => {
+              onSendWith?.(to)
+            }}
+            choices={[
+              { id: 'command', name: '⌘Enter' },
+              { id: 'enter', name: 'Enter' },
+            ]}
+            off={off}
+          />
+        </Setting>
         <Setting
           name="The command non"
           about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}

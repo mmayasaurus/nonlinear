@@ -58,6 +58,9 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
     window
         .asks(&json!({ "show_in_finder": { "id": file } }))
         .ok();
+    window
+        .asks(&json!({ "keep_lately": { "address": "/waiting" } }))
+        .ok();
     let data = window.store.dir().to_owned();
     until("a backup", || has_a_backup(&data.join("backups")));
     // Copied once nothing in there changes any more. Only these two go when a server stops in
@@ -106,6 +109,7 @@ fn everything_that_a_real_one_makes_says_that_there_was_a_database() {
         "copies",
         "files",
         "keys.json",
+        "lately.json",
         "owner.key",
         "read.key",
         SERVER_FILE,

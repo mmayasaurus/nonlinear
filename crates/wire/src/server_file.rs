@@ -40,6 +40,9 @@ pub const READ_FILE: &str = "read.key";
 /// The file there with the owner's key.
 pub const OWNER_FILE: &str = "owner.key";
 
+/// The file there with the addresses that were open lately.
+pub const LATELY_FILE: &str = "lately.json";
+
 /// Where the everyday data folder is in a person's home.
 #[cfg(target_os = "macos")]
 pub const EVERYDAY_FOLDER: [&str; 3] = ["Library", "Application Support", "Nonlinear"];

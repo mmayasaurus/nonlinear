@@ -1,4 +1,5 @@
 import { use, useRef, useState } from 'react'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../keys.ts'
 import { whileAway } from './away.ts'
 import { Icon } from '../icons/icon.tsx'
 import type { DoneMeans } from '../wire/DoneMeans.ts'
@@ -11,6 +12,7 @@ import { Words } from './long-words.tsx'
 import { AllOff, StillWrites } from './off.tsx'
 import type { CheckOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
+import { useSendWith } from './send-with.ts'
 import './verdict.css'
 
 type Kind = 'check' | 'send back'
@@ -117,6 +119,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
   const sentIt = useSentIt(isGoing)
   const box = useGoesAway<HTMLDivElement>(returnTo, sentIt.isOwn)
   const allOff = use(AllOff)
+  const sendWith = useSendWith()
   const mayNot = off !== undefined || allOff !== undefined
   /** For the `then` of a call: the draft goes, unless somebody has written on meanwhile. */
   const sent = (name: string, text: string) => () => {
@@ -150,7 +153,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
         ref={box}
         className="verdict"
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && event.metaKey) sendBack()
+          if (sendsHere(event, sendWith)) sendBack()
           else if (event.key === 'Escape') cancel()
           else return
           event.preventDefault()
@@ -159,6 +162,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
       >
         <Field
           label="What is missing?"
+          hint={sendKeyHint(sendWith)}
           lines={2}
           autoFocus={back === 'opened'}
           off={whileAway(off)}
@@ -176,7 +180,7 @@ function Said({ issue, finishedAt, writing, sending, onItsWay, onAccept, onSendB
           <Button isDisabled={isBusy} onPress={cancel}>
             Cancel
           </Button>
-          <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys="⌘ Enter" onPress={sendBack}>
+          <Button look="primary" isDisabled={lacks.trim() === ''} isPending={isBusy} off={off} keys={sendKeyCaps(sendWith)} onPress={sendBack}>
             Send it back
           </Button>
         </div>

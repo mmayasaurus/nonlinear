@@ -259,6 +259,8 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   take_away_leftover: number
   before_going_back: BeforeGoingBack
   go_back: null
+  keep_lately: null
+  lately: string[]
 }
 
 /** What a call answers. */
@@ -457,6 +459,8 @@ const windowKinds = {
   take_away_leftover: 'once',
   before_going_back: 'looks',
   go_back: 'once',
+  keep_lately: 'once',
+  lately: 'looks',
 } as const satisfies {
   [K in Name<WindowOp>]: K extends 'chats' ? Record<Name<ChatOp>, Kind> : Kind
 }

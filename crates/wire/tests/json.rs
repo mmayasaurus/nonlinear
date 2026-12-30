@@ -45,6 +45,8 @@ fn a_call_reads_as_it_is_written() {
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": true } } }),
         json!({ "window": { "answer_name_folder": { "id": 3, "counts": false, "seen": 1_700_000_000_000_i64 } } }),
         json!({ "window": "drafts" }),
+        json!({ "window": "lately" }),
+        json!({ "window": { "keep_lately": { "address": "/issue/TST-1" } } }),
         json!({ "window": { "drafts_named": { "keys": ["draft.TST-1.comment"] } } }),
         json!({ "window": { "set_draft": {
             "key": "draft.TST-1.comment", "there": "Half", "value": { "from": "", "text": "Half a" },
@@ -209,6 +211,7 @@ fn what_the_server_does_not_know_is_never_ignored() {
         json!({ "owner": { "trash": [{ "kind": "issue", "id": "TST-1", "anyway": true }] } }),
         json!({ "owner": { "empty_trash": [{ "kind": "everything", "id": "", "event": 1 }] } }),
         json!({ "owner": { "empty_trash": { "these": [], "anyway": "yes", "force": true } } }),
+        json!({ "window": { "keep_lately": { "address": "/waiting", "extra": true } } }),
     ] {
         let error = from_value::<Call>(call(op.clone())).unwrap_err();
         // For that reason, and not because something is missing.
@@ -403,7 +406,7 @@ fn rows_and_what_they_come_with_look_like_this() {
         to_value(Part::ALL).unwrap(),
         json!([
             "teams", "projects", "labels", "crew", "names", "brain", "asks", "inbox", "backups",
-            "prefs", "drafts", "trash", "usage", "chats"
+            "prefs", "drafts", "trash", "usage", "chats", "lately"
         ])
     );
 }

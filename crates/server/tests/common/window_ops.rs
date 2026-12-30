@@ -256,6 +256,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Numbers,
         WindowOp::MacNotices,
+        WindowOp::KeepLately {
+            address: format!("/{word}"),
+        },
+        WindowOp::Lately,
     ]
 }
 

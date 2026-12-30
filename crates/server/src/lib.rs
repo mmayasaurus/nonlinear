@@ -22,6 +22,7 @@ mod inside;
 mod jobs;
 mod keyring;
 mod kinds;
+mod lately;
 mod listen;
 mod live;
 mod log;

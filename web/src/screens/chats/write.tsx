@@ -2,14 +2,15 @@ import { use, useRef, type ReactNode } from 'react'
 import { FileTrigger } from 'react-aria-components/FileTrigger'
 import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
+import { sendKeyHint, sendsHere } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { isComposing } from '../../parts/composing.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendWith } from '../../parts/send-with.ts'
 import { inSmallWindow, isTextPaste, mayAttach, pastedFiles, taken } from '../files/drop.tsx'
 import { plainSize } from '../files/kinds.ts'
 import { Goes, useKeepsFocus } from './keeps-focus.tsx'
@@ -46,6 +47,7 @@ export function whyHeld(files: readonly GoingAlong[]): string | undefined {
 export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, tune, foot, onAskOther, does }: WriteProps) {
   const field = useRef<HTMLTextAreaElement>(null)
   const around = use(AllOff)
+  const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
   const isSaving = saving.say?.isSaving ?? false
   const pictures = noPictures ? files.filter(({ isPicture }) => isPicture) : []
@@ -102,8 +104,8 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
       {files.length > 0 && <Goes returnTo={() => field.current}><Files files={files} noPictures={noPictures} onLeaveOut={does.onLeaveOut} /></Goes>}
       <div
         onKeyDown={(event) => {
-          // Shift and Enter make a new line, as everywhere where one talks.
-          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.target !== field.current || isComposing(event)) return
+          if (typeof Node !== 'undefined' && event.target instanceof Node && !event.currentTarget.contains(event.target)) return
+          if (!sendsHere(event, sendWith)) return
           event.preventDefault()
           send()
         }}
@@ -112,6 +114,7 @@ export function Write({ to, writing, files, saving, isBusy, notNow, noPictures, 
           label={`Write to ${to}`}
           hideLabel
           placeholder={`Write to ${to}`}
+          hint={sendKeyHint(sendWith)}
           lines={1}
           inputRef={field}
           value={text}

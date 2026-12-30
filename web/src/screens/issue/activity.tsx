@@ -1,7 +1,8 @@
-import { use, useRef, type ReactNode } from 'react'
+import { use, useRef, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
@@ -10,6 +11,7 @@ import { Leads, TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { AllOff } from '../../parts/off.tsx'
+import { useSendWith } from '../../parts/send-with.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { AttachmentView } from '../../wire/AttachmentView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
@@ -33,11 +35,12 @@ interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underComment'
   people: People
   to: To
   writing: Writing
+  commentField?: RefObject<HTMLTextAreaElement | null>
   reactions?: NonNullable<IssuePageProps['yours']>['reactions']
 }
 
 /** What happened, the newest at the end, and what you have to say about it. */
-export function Activity({ days, isMore, people, to, writing, ...does }: ActivityProps) {
+export function Activity({ days, isMore, people, to, writing, commentField, ...does }: ActivityProps) {
   // A comment can go while somebody changes it: the next entry gets the focus, and the keys rest.
   /** Whether a comment was put in the trash from here. */
   const { did, isMine } = useOwnDoing(writing)
@@ -78,7 +81,7 @@ export function Activity({ days, isMore, people, to, writing, ...does }: Activit
           </li>
         ))}
       </ol>
-      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} />
+      <Say writing={writing} commentIsGoing={does.commentIsGoing} onComment={does.onComment} onAttach={does.onAttach} {...(commentField && { commentField })} />
     </Part>
   )
 }
@@ -289,11 +292,13 @@ export function OneFile({ file: { name, outside }, note, href }: { file: Pick<At
 }
 
 /** The line to write a comment in. What is written stays until it is sent. */
-function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach'>) {
-  const field = useRef<HTMLTextAreaElement>(null)
+function Say({ writing, commentIsGoing, onComment, onAttach, commentField }: Pick<ActivityProps, 'writing' | 'commentIsGoing' | 'onComment' | 'onAttach' | 'commentField'>) {
+  const ownField = useRef<HTMLTextAreaElement>(null)
+  const field = commentField ?? ownField
   const draft = writing.drafts.comment?.text ?? ''
   const isSaving = commentIsGoing || isOnItsWay(writing, 'comment')
   const off = use(AllOff)
+  const sendWith = useSendWith()
   const send = () => {
     // A key sends as little as the button does while nothing can be changed. And the same
     // words are never a second comment: while one is on its way nothing is sent, and after a
@@ -312,7 +317,7 @@ function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProp
     <div
       className="issue-say"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || !event.metaKey) return
+        if (!sendsHere(event, sendWith)) return
         event.preventDefault()
         send()
       }}
@@ -321,6 +326,7 @@ function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProp
         label="Comment"
         hideLabel
         placeholder="Leave a comment"
+        hint={sendKeyHint(sendWith)}
         lines={1}
         inputRef={field}
         value={draft}
@@ -331,7 +337,7 @@ function Say({ writing, commentIsGoing, onComment, onAttach }: Pick<ActivityProp
         end={
           <>
             <Attach onAttach={onAttach} />
-            <Button icon="send" isDisabled={draft.trim() === ''} isPending={isSaving} onPress={send}>
+            <Button icon="send" isDisabled={draft.trim() === ''} isPending={isSaving} keys={sendKeyCaps(sendWith)} onPress={send}>
               Send
             </Button>
           </>

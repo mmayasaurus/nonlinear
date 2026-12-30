@@ -1,4 +1,5 @@
 import { use, useRef, useState, type ReactNode, type Ref } from 'react'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../keys.ts'
 import { whileAway } from './away.ts'
 import type { AskView } from '../wire/AskView.ts'
 import { Ago } from './ago.tsx'
@@ -13,6 +14,7 @@ import { Markdown } from './markdown.tsx'
 import { AllOff } from './off.tsx'
 import type { AnswerOnItsWay } from './on-its-way.ts'
 import { Refused } from './refused.tsx'
+import { useSendWith } from './send-with.ts'
 import './question.css'
 
 /** The name of the draft of an answer, among the drafts of its issue. */
@@ -111,14 +113,15 @@ export interface OwnAnswerProps {
   inputRef?: Ref<HTMLTextAreaElement>
 }
 
-/** The field for typing one’s own answer to a question, with `⌘ Enter` and its "Answer" button. */
+/** The field for typing one’s own answer to a question, with the chosen send key and its "Answer" button. */
 export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDisabled = false, off, inputRef }: OwnAnswerProps) {
+  const sendWith = useSendWith()
   const label = hasChoices ? 'Or say it your way' : 'Your answer'
   return (
     <div
       className="question-own"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || !event.metaKey) return
+        if (!sendsHere(event, sendWith)) return
         event.preventDefault()
         onSend()
       }}
@@ -127,13 +130,14 @@ export function OwnAnswer({ hasChoices, value, onChange, onSend, isPending, isDi
         label={label}
         hideLabel
         placeholder={label}
+        hint={sendKeyHint(sendWith)}
         lines={1}
         {...(inputRef !== undefined && { inputRef })}
         off={whileAway(off)}
         value={value}
         onChange={onChange}
         end={
-          <Button icon="send" isDisabled={isDisabled || value.trim() === ''} isPending={isPending} off={off} keys="⌘ Enter" onPress={onSend}>
+          <Button icon="send" isDisabled={isDisabled || value.trim() === ''} isPending={isPending} off={off} keys={sendKeyCaps(sendWith)} onPress={onSend}>
             Answer
           </Button>
         }

@@ -26,6 +26,7 @@ vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useBasics: () => ({ copy: 'everyday' }),
   useNotNow: () => undefined,
+  usePref: (_key: string, usual: unknown) => [usual, vi.fn()],
   useStanding: () => ({ is: 'here' }),
   useUnsaved: () => [],
 }))

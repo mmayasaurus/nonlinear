@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { isSendWith, SEND_WITH_PREF, type SendWith } from '../../keys.ts'
 import { useNotNow, usePref, useStanding, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { asKept, isDraftKey, prefOf } from '../../store/ops.ts'
 import { isMode, isRowHeight, lookPrefs, rowsPref, usualLook, usualRows, type Look } from '../../theme/look.ts'
@@ -93,6 +94,7 @@ function General() {
   useEffect(() => leave, [leave])
   const mac = useMac()
   const [notices, setNotice] = useNotices()
+  const [sendWith, setSendWith] = usePref<SendWith>(SEND_WITH_PREF, 'command', isSendWith)
   const [asks, setAsks] = useState(false)
   return (
     <>
@@ -103,6 +105,8 @@ function General() {
         isNameSaving={name.isSaving}
         atLogin={login.on}
         onAtLogin={login.set}
+        sendWith={sendWith}
+        onSendWith={setSendWith}
         non={link.non}
         nonFailure={link.failure}
         isLinking={link.isLinking}

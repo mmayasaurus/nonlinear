@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { Flag, flagKind, FlagMark, FromOutside, StatusMark } from '../../icons/marks.tsx'
@@ -13,6 +14,7 @@ import { flagWords } from '../../parts/flag-words.ts'
 import { restKeys, useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -441,6 +443,7 @@ interface WritesProps extends Pick<InboxProps, 'useSend' | 'useUnsaved' | 'off'>
     the field takes letters while one is on its way. */
 function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) {
   const sending = useSend()
+  const sendWith = useSendWith()
   const text = textOf(writing, COMMENT)
   const op: Op = { comment: { id: issue, body: text.trim() } }
   // Also if it was sent before somebody looked at another line and came back.
@@ -465,7 +468,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
       ref={box}
       className="news-write"
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || !event.metaKey) return
+        if (!sendsHere(event, sendWith)) return
         event.preventDefault()
         write()
       }}
@@ -474,6 +477,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
         label={`Write to ${has ?? 'whoever takes it'}`}
         hideLabel
         placeholder={`Write to ${has ?? 'whoever takes it'}`}
+        hint={sendKeyHint(sendWith)}
         lines={1}
         inputRef={field}
         off={whileAway(off)}
@@ -482,7 +486,7 @@ function Writes({ issue, has, writing, off, useSend, useUnsaved }: WritesProps) 
           sentIt.typed()
           writing.write(COMMENT, now)
         }}
-        end={<Button icon="send" isDisabled={text.trim() === ''} isPending={isGoing} off={off} keys="⌘ Enter" onPress={write}>Send</Button>}
+        end={<Button icon="send" isDisabled={text.trim() === ''} isPending={isGoing} off={off} keys={sendKeyCaps(sendWith)} onPress={write}>Send</Button>}
       />
       <Refused isKept>{sending.refused}</Refused>
       <p className="opened-note">

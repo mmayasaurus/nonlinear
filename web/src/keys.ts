@@ -1,5 +1,6 @@
 // Every shortcut of the window, in one list. What a key does, the list on the screen and the
 // keys in the command menu all come from here, so they can't say different things.
+import { isComposing } from './parts/composing.ts'
 
 /** A key counts in one of these. `go` is what comes after G. `board`: only where the issues of a team
     or a project stand, and not in "My issues". The guide lists the keys of a screen by these. */
@@ -273,3 +274,79 @@ export function capsFor(id: Does): string[] {
   if (first === undefined) return []
   return area === 'go' ? [GO, ...apart(first)] : apart(first)
 }
+
+/** Which key sends comments, replies, answers and messages. */
+export type SendWith = 'command' | 'enter'
+
+/** Preference key for "Send with" in Preferences, General. */
+export const SEND_WITH_PREF = 'send_with'
+
+export const isSendWith = (value: unknown): value is SendWith => value === 'command' || value === 'enter'
+
+/** As much of a DOM or React keyboard event as `sendsHere` looks at. */
+export interface SendKeyEvent {
+  key: string
+  metaKey?: boolean
+  ctrlKey?: boolean
+  altKey?: boolean
+  shiftKey?: boolean
+  defaultPrevented?: boolean
+  isDefaultPrevented?: () => boolean
+  isComposing?: boolean
+  keyCode?: number
+  nativeEvent?: { isComposing?: boolean; keyCode?: number }
+  target?: EventTarget | null
+}
+
+const NOT_TEXT_INPUT = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'])
+
+function isTextBox(target: unknown): boolean {
+  if (typeof target !== 'object' || target === null) return false
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true
+  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return !NOT_TEXT_INPUT.has(target.type)
+  if (typeof HTMLElement !== 'undefined' && target instanceof HTMLElement) return target.isContentEditable
+  const node = target as { tagName?: unknown; type?: unknown; isContentEditable?: unknown; contentEditable?: unknown }
+  const tag = typeof node.tagName === 'string' ? node.tagName.toUpperCase() : ''
+  if (tag === 'TEXTAREA') return true
+  if (tag === 'INPUT') return !NOT_TEXT_INPUT.has(typeof node.type === 'string' ? node.type.toLowerCase() : '')
+  return node.isContentEditable === true || node.contentEditable === 'true' || node.contentEditable === 'plaintext-only'
+}
+
+function attrOf(target: unknown, name: string): string | null {
+  if (typeof target !== 'object' || target === null) return null
+  if ('getAttribute' in target && typeof target.getAttribute === 'function') {
+    const value: unknown = (target as { getAttribute: (key: string) => unknown }).getAttribute(name)
+    return typeof value === 'string' ? value : null
+  }
+  return null
+}
+
+function hasOpenSuggestions(target: unknown): boolean {
+  if (attrOf(target, 'aria-expanded') === 'true') return true
+  const active = attrOf(target, 'aria-activedescendant')
+  if (active !== null && active !== '') return true
+  const autocomplete = attrOf(target, 'aria-autocomplete')
+  const controls = attrOf(target, 'aria-controls')
+  return (autocomplete === 'list' || autocomplete === 'both') && controls !== null && controls !== ''
+}
+
+/** Whether this key sends what is written here. ⌘Enter always sends. A bare Enter sends only
+    when "Send with" is "Enter", only in the text box itself (never on a button beside it), never
+    while an input method is putting a word together, and never while a list of suggestions hangs
+    open at the caret. ⇧Enter and ⌥Enter always begin a new line. */
+export function sendsHere(event: SendKeyEvent, sendWith: SendWith): boolean {
+  if (event.key !== 'Enter') return false
+  if (event.defaultPrevented === true || event.isDefaultPrevented?.() === true) return false
+  if (isComposing(event)) return false
+  if (event.shiftKey === true || event.altKey === true || event.ctrlKey === true) return false
+  if (event.metaKey === true) return true
+  if (sendWith !== 'enter') return false
+  return isTextBox(event.target) && !hasOpenSuggestions(event.target)
+}
+
+/** The key cap shown on a Send button for the chosen send key. */
+export const sendKeyCaps = (sendWith: SendWith): string => (sendWith === 'enter' ? 'Enter' : '⌘ Enter')
+
+/** The small line under each send field, from one place so every field says the same. */
+export const sendKeyHint = (sendWith: SendWith): string =>
+  sendWith === 'enter' ? 'Enter sends. ⇧Enter begins a new line.' : '⌘Enter sends.'

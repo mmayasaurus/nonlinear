@@ -633,6 +633,18 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::KeepLately { address } => {
+            at_the_store(app, move |app| {
+                app.lately.keep(&app.store, &address)?;
+                app.live.name(Part::Lately);
+                Ok(Value::Null)
+            })
+            .await
+        }
+        WindowOp::Lately => {
+            let copy = window.copy;
+            at_the_store(app, move |app| value(app.lately.list(&app.store, copy))).await
+        }
     }
 }
 

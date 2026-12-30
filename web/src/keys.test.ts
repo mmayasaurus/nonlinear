@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { areas, capsFor, capsOfLine, isKeyFor, keyGroups, LINGERS, readKey, taken, type KeyPress, type Situation } from './keys.ts'
+import { areas, capsFor, capsOfLine, isKeyFor, isSendWith, keyGroups, LINGERS, readKey, sendKeyCaps, sendKeyHint, sendsHere, taken, type KeyPress, type SendKeyEvent, type Situation } from './keys.ts'
 
 const plain = { code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false }
 /** What a Mac web view actually sends for ⇧⌘?. */
@@ -234,4 +234,62 @@ test('a dialog can ask for its own key', () => {
   for (const key of ['Enter', '⇧⌘Enter', '⌥⌘Enter', '⌘k']) expect(isKeyFor('send', press(key)), key).toBe(false)
   // Held down, it would create the same issue again and again.
   expect(isKeyFor('send', { ...press('⌘Enter'), repeat: true })).toBe(false)
+})
+
+const box = (attrs: Record<string, string> = {}): EventTarget =>
+  ({ tagName: 'TEXTAREA', getAttribute: (name: string) => attrs[name] ?? null }) as unknown as EventTarget
+const enterOn = (target: EventTarget | null, more: Partial<SendKeyEvent> = {}): SendKeyEvent => ({
+  key: 'Enter', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target, ...more,
+})
+
+test('sendsHere follows the chosen key, only in a text box, and never while composing or picking', () => {
+  expect(isSendWith('command')).toBe(true)
+  expect(isSendWith('enter')).toBe(true)
+  expect(isSendWith('other')).toBe(false)
+
+  const field = box()
+  const button = { tagName: 'BUTTON' } as unknown as EventTarget
+  const fileInput = { tagName: 'INPUT', type: 'file' } as unknown as EventTarget
+  const textInput = { tagName: 'INPUT', type: 'text' } as unknown as EventTarget
+  const editable = { tagName: 'DIV', isContentEditable: true } as unknown as EventTarget
+
+  // ⌘Enter always sends, whatever is chosen.
+  expect(sendsHere(enterOn(field, { metaKey: true }), 'command')).toBe(true)
+  expect(sendsHere(enterOn(field, { metaKey: true }), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(button, { metaKey: true }), 'command')).toBe(true)
+
+  // Bare Enter sends only when "Enter" is chosen, and only in a text box itself.
+  expect(sendsHere(enterOn(field), 'command')).toBe(false)
+  expect(sendsHere(enterOn(field), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(textInput), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(editable), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(button), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(fileInput), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(null), 'enter')).toBe(false)
+
+  // ⇧Enter, ⌥Enter and ⌃Enter never send; neither does another key or an already-handled Enter.
+  for (const mod of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true, shiftKey: true }, { metaKey: true, altKey: true }]) {
+    expect(sendsHere(enterOn(field, mod), 'command')).toBe(false)
+    expect(sendsHere(enterOn(field, mod), 'enter')).toBe(false)
+  }
+  expect(sendsHere(enterOn(field, { key: 'a' }), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(field, { defaultPrevented: true }), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(field, { isDefaultPrevented: () => true }), 'enter')).toBe(false)
+
+  // Never while an input method is putting a word together (both isComposing and Safari's keyCode 229).
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }, { nativeEvent: { isComposing: true, keyCode: 13 } }, { nativeEvent: { isComposing: false, keyCode: 229 } }]) {
+    expect(sendsHere(enterOn(field, ime), 'enter')).toBe(false)
+    expect(sendsHere(enterOn(field, { ...ime, metaKey: true }), 'command')).toBe(false)
+  }
+
+  // Never while a list of suggestions hangs open at the caret; fine once it closes.
+  expect(sendsHere(enterOn(box({ 'aria-autocomplete': 'list' })), 'enter')).toBe(true)
+  expect(sendsHere(enterOn(box({ 'aria-expanded': 'true' })), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(box({ 'aria-activedescendant': 'names-1' })), 'enter')).toBe(false)
+  expect(sendsHere(enterOn(box({ 'aria-autocomplete': 'list', 'aria-controls': 'names' })), 'enter')).toBe(false)
+
+  expect(sendKeyCaps('command')).toBe('⌘ Enter')
+  expect(sendKeyCaps('enter')).toBe('Enter')
+  expect(sendKeyHint('command')).toBe('⌘Enter sends.')
+  expect(sendKeyHint('enter')).toBe('Enter sends. ⇧Enter begins a new line.')
 })

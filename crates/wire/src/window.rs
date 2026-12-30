@@ -334,6 +334,12 @@ pub enum WindowOp {
     /// when all is ready: Nonlinear stops then, and starts again from the backup. If it is
     /// refused, nothing was changed.
     GoBack { backup: PathBuf },
+    /// Keeps an address of our own page at the front of `lately.json` (50 at most). Opening a
+    /// page isn't history, so this makes no event and can't be undone.
+    KeepLately { address: String },
+    /// The addresses that were open lately, newest first, without anything in the trash, gone,
+    /// or in a team that isn't there any more. Answers a list of strings.
+    Lately,
 }
 
 /// Signs of what an agent can use. Nothing in the project was run.

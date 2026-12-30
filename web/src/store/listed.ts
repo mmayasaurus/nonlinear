@@ -76,6 +76,7 @@ export class Listed implements Carrier {
   rows: Map<string, IssueRow>
   basics: Basics
   drafts = new Map<string, DraftView>()
+  lately: string[] = []
   /** Each call that came, also those that got no answer. */
   readonly sent: Call[] = []
   /** Names of calls that wait in `held` until the test answers them, such as `edit`. */
@@ -145,6 +146,7 @@ export class Listed implements Carrier {
       this.#first.clear()
       this.basics = { ...this.basics, prefs: {} }
       this.drafts.clear()
+      this.lately = []
     }
     this.isGone = false
   }
@@ -288,7 +290,13 @@ export class Listed implements Carrier {
     if (typeof op === 'object' && 'edit' in op) return this.#remember(call, this.#edit(op.edit))
     if (typeof op === 'object' && 'window' in op && op.window === 'basics') return { ...this.basics, at: this.at }
     if (typeof op === 'object' && 'window' in op && op.window === 'drafts') return [...this.drafts.values()]
+    if (typeof op === 'object' && 'window' in op && op.window === 'lately') return [...this.lately]
     if (typeof op === 'object' && 'window' in op && typeof op.window === 'object') {
+      if ('keep_lately' in op.window) {
+        const { address } = op.window.keep_lately
+        this.lately = [address, ...this.lately.filter((one) => one !== address)].slice(0, 50)
+        return this.#remember(call, null)
+      }
       if ('rows' in op.window) return this.#rowsOf(op.window.rows)
       if ('has_event' in op.window) {
         const { event, at, what } = op.window.has_event

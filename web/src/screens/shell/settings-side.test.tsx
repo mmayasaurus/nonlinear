@@ -177,6 +177,8 @@ test('findSettings finds pages and settings by name, way, and extra words, with 
     ['start at login', 'start-by-itself'],
     ['autostart', 'start-by-itself'],
     ['log-in', 'start-by-itself'],
+    ['send with', 'send-with'],
+    ['command enter', 'send-with'],
     ['external disk', 'where-backups-are'],
     ['money', 'add-account'],
     ['api key', 'add-account'],

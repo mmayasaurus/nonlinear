@@ -110,7 +110,9 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SetPref { .. }
             | WindowOp::SetDraft { .. }
             | WindowOp::Drafts
-            | WindowOp::DraftsNamed { .. } => what_the_window_shows,
+            | WindowOp::DraftsNamed { .. }
+            | WindowOp::KeepLately { .. }
+            | WindowOp::Lately => what_the_window_shows,
             WindowOp::Crew
             | WindowOp::WorkOf { .. }
             | WindowOp::Accounts

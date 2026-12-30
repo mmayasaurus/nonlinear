@@ -28,8 +28,13 @@ fn a_new_window_can_show_every_screen_that_the_window_has() {
     assert!(all.lines().count() > 10);
     for address in all.lines() {
         assert!(super::is_ours(address).is_ok(), "{address}");
+        assert!(crate::lately::valid(address).is_ok(), "{address}");
         // With what a view has chosen behind it.
         let with_choices = format!("{address}?view=board&group=status");
         assert!(super::is_ours(&with_choices).is_ok(), "{with_choices}");
+        assert!(
+            crate::lately::valid(&with_choices).is_ok(),
+            "{with_choices}"
+        );
     }
 }

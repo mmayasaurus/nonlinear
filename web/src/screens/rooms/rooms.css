@@ -573,6 +573,10 @@
     text-wrap: pretty;
   }
 
+  .room-write > .field-hint {
+    margin: 2px 2px 0;
+  }
+
   /* The same letters as in the field, in the same place, and not to be seen. */
   .room-marked {
     position: absolute;

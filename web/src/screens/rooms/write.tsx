@@ -4,6 +4,7 @@ import { InputContext } from 'react-aria-components/Input'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { sendKeyHint, sendsHere } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { textOf, type Drafting, type Sending } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -14,6 +15,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { Piece } from '../../parts/pieces.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { useSendWith } from '../../parts/send-with.ts'
 import { isUnseen, type Came, type Change } from '../../parts/seen.ts'
 import type { Name } from './made-of.ts'
 import { choicesFor, firstOf, givenAfter, placeOf, readGiven, resolveGiven, takenAfter, writeGiven, writtenOf, type CanBeNamed, type Closed, type Mention } from './naming.ts'
@@ -62,6 +64,7 @@ const shortFor = (room: RoomHere['room']) => (typeof room === 'object' && 'pair'
 /** The line to write in, the list of names behind an @, and who hears it. */
 export function Write({ here, can, writing, saying, files, off, field, small, onSay, onAddFiles, onLeaveOut }: WriteProps) {
   const around = use(AllOff)
+  const sendWith = useSendWith('enter')
   const text = textOf(writing, WORDS)
   const all = useMemo(() => [...can.special, ...can.here, ...can.others], [can])
   const keptNames = textOf(writing, NAMES)
@@ -119,9 +122,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       onBlur={names.leave}
       onFocus={names.look}
       onKeyDown={(event) => {
-        if (event.target !== field.current || names.onKeyDown(event)) return
-        // Shift and Enter make a new line, as everywhere where one talks.
-        if (event.key !== 'Enter' || event.shiftKey || event.altKey) return
+        if (names.onKeyDown(event) || !sendsHere(event, sendWith)) return
         event.preventDefault()
         send()
       }}
@@ -158,6 +159,7 @@ export function Write({ here, can, writing, saying, files, off, field, small, on
       {names.list && <NamesList {...names.list} can={can} here={here} />}
       <Refused isKept>{saying.refused}</Refused>
       <Foot id={footId} here={here} chosen={chosen} tooLong={tooLong} text={text} />
+      <p className="field-hint">{sendKeyHint(sendWith)}</p>
     </div>
   )
 }
