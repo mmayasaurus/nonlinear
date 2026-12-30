@@ -285,9 +285,12 @@ export interface GuideHit {
   summary?: string | undefined
 }
 
+/** At most so many articles stand in “From the guide” in the command menu. */
+const MOST_GUIDE = 4
+
 /** Articles from the guide, as lines for the last group of the command menu. */
 export function fromTheGuide(hits: readonly GuideHit[], open: (id: string) => void): Command[] {
-  return hits.map(({ article, why, summary }) => ({
+  return hits.slice(0, MOST_GUIDE).map(({ article, why, summary }) => ({
     id: `guide ${article.id}`,
     words: article.title,
     icon: <Icon name="help" size={17} color="acc" />,

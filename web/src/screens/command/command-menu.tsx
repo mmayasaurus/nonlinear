@@ -169,7 +169,7 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
   const guide =
     words === '' || !onGuide
       ? []
-      : fromTheGuide(findArticles(articles, words).map((hit) => ({ ...hit, summary: wordsOf(hit.article).first })), onGuide)
+      : fromTheGuide(findArticles(articles, words, { inBody: false }).map((hit) => ({ ...hit, summary: wordsOf(hit.article).first })), onGuide)
   const sections = arrange(stillTrue(opened ?? [], groups), issues, words, more, guide)
   const lineOf = (id: string) => sections.flatMap(({ lines }) => lines).find((line) => line.id === id)
   const marks = useVirtualLines(typed, sections.flatMap(({ lines }) => lines.map(({ id }) => id)), found.words.trim() === words)

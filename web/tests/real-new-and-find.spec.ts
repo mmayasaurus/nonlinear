@@ -1386,10 +1386,11 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await expect(list).toHaveCount(0)
     },
     'Open the guide for this screen': async () => {
-      await page.keyboard.press('Meta+?')
+      const pressGuide = () => page.evaluate(() => (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key: '/', code: 'Slash', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })))
+      await pressGuide()
       const guide = page.getByRole('complementary', { name: 'Guide' })
       await expect(guide).toBeVisible()
-      await page.keyboard.press('Meta+?')
+      await pressGuide()
       await expect(guide).toHaveCount(0)
     },
   }

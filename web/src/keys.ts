@@ -30,8 +30,6 @@ interface Binding<Id extends string> {
   typing?: true
   /** It goes on while the key is held down. */
   held?: true
-  /** In the app the Mac’s menu has this key; in a plain browser the page hears it. */
-  menu?: true
 }
 
 interface Line<Id extends string> {
@@ -60,7 +58,7 @@ const all = [
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo the last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
       { words: 'Show this list', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
-      { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true, menu: true }] },
+      { words: 'Open the guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
       { words: 'Close, or go back', does: [{ id: 'back', area: 'anywhere', also: 'moving', keys: ['Esc'], typing: true }] },
     ],
   },
@@ -184,10 +182,12 @@ function said({ key, code }: KeyPress): string {
 }
 
 /** A key as the list writes it: `⌘K`. With Shift, a letter is another key. A sign such as `?`
-    is what it is, because it needs Shift on some keyboards and not on others. */
+    is what it is, because it needs Shift on some keyboards and not on others. On a Mac, ⇧⌘ with
+    the key for `?` arrives as `/` in WebKit across layouts, so that reads as `⌘?` too. */
 function written(press: KeyPress): string {
   const { metaKey, ctrlKey, altKey, shiftKey } = press
-  const key = said(press)
+  const raw = said(press)
+  const key = raw === '/' && metaKey && shiftKey ? '?' : raw
   const isSign = key.length === 1 && key !== ' ' && key.toLowerCase() === key.toUpperCase()
   const cap = caps[key] ?? (key.length === 1 ? key.toUpperCase() : key)
   return [ctrlKey && '⌃', altKey && '⌥', shiftKey && !isSign && '⇧', metaKey && '⌘', cap].filter(Boolean).join('')
@@ -204,6 +204,8 @@ export function readKey(press: KeyPress, { where, isTyping, begun, now }: Situat
   if (onlyHeld.has(press.key)) return mayGo ? { begun } : {}
 
   const key = written(press)
+  // Held down, repeats of ⌘? must not fall through to the Mac’s Help menu and flicker the guide.
+  if (press.repeat && bindings.some((one) => one.id === 'guide' && one.keys.includes(key))) return { took: true }
   if (mayGo && key === GO) return { begun: now }
   if (mayGo && begun !== undefined && now - begun <= LINGERS && !press.metaKey) {
     const place = bindings.find(({ area, keys }) => area === 'go' && keys.includes(key))

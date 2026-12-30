@@ -27,13 +27,27 @@ interface PanelProps {
 export function Panel({ guide, at, canOpen }: PanelProps) {
   const { article, from, follows, dialog } = guide
   const sign = () => document.querySelector<HTMLElement>(dialog ? '.dialog [data-guide-sign]' : 'main [data-guide-sign]')
+  const restoreNow = () => guide.restore(sign)
+  const restore = useEffectEvent(restoreNow)
+  const wasClosed = useEffectEvent(guide.wasClosed)
   // A dialog below can also go by itself, while somebody types here.
-  const isClosed = useRef(false)
-  const panel = useGoesAway<HTMLElement>(sign, () => isClosed.current)
-  const close = () => {
-    isClosed.current = true
-    guide.close()
-  }
+  const panel = useGoesAway<HTMLElement>(restoreNow, guide.wasClosed)
+  // Clicking the shade or × in WebKit can blur the guide to body before unmount; restore once
+  // the panel is gone and ScreenFrame has taken inert off the screen behind it.
+  useLayoutEffect(() => {
+    const it = panel.current
+    return () => {
+      if (!wasClosed() || !it || it.contains(document.activeElement)) return
+      const has = document.activeElement
+      if (has && has !== document.body) return
+      queueMicrotask(() => {
+        if (it.isConnected) return
+        const now = document.activeElement
+        if (!now || now === document.body) (restore() ?? document.querySelector('main'))?.focus()
+      })
+    }
+  }, [panel])
+  const close = guide.close
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [browse, setBrowse] = useState(false)
@@ -56,8 +70,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
     focusTitle.current = true
     setTyped('')
     setBrowse(false)
-    if (id && id !== from?.id) guide.open(id)
-    else guide.back()
+    guide.open(id)
   }
   const all = () => {
     focusTitle.current = true
@@ -72,10 +85,7 @@ export function Panel({ guide, at, canOpen }: PanelProps) {
   const view = searching ? 'search' : browse ? 'all' : article?.id
   return (
     <>
-      {!dialog && <div className="guide-shade" aria-hidden="true" data-takes-press onClick={() => {
-        sign()?.focus()
-        close()
-      }} />}
+      {!dialog && <div className="guide-shade" aria-hidden="true" data-takes-press onClick={close} />}
       <aside
         ref={panel}
         className="guide"

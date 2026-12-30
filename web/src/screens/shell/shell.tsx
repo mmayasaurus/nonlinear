@@ -7,11 +7,12 @@ import { ScreenFrame } from '../../parts/screen-frame.tsx'
 import { toast, Toasts } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRow, useRows, useSameIssue, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
-import type { Does } from '../../keys.ts'
+import { isKeyFor, type Does } from '../../keys.ts'
+import { isComposing } from '../../parts/composing.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
-import { guidePress, useGuide } from '../guide/use-guide.ts'
+import { captureFocus, useGuide } from '../guide/use-guide.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useShortcuts, WRITING } from '../shortcuts/use-shortcuts.ts'
 import { NameChanged } from '../preferences/name-changed.tsx'
@@ -173,7 +174,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const titled = isOver ? here : shown
   const guide = useGuide(titled)
-  const { isOpen, toggle, open: openGuide, turn: guideTurn } = guide
+  const { isOpen, toggle, open: openGuide, close: closeGuide, turn: guideTurn } = guide
   const panel = isOpen && (
     <Panel guide={guide} at={titled.to === 'screen' ? titled.at : {}} canOpen={(path) => !!find(offered, path)} />
   )
@@ -287,19 +288,31 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const keys = useRef<ScreenKeys>(undefined)
   const undoing = useUndoing()
   const [open, setOpen] = useState<string>()
-  const [mayToggle] = useState(() => guidePress())
-  const toggleGuide = (from: 'key' | 'menu') => {
-    if (!mayToggle(from, performance.now())) return
-    if (from === 'menu' && open !== undefined) {
+  const isMenuOrList = open !== undefined && always.some(({ name, key }) => name === open && (key === 'command' || key === 'shortcuts'))
+  const canGuideHere = () => {
+    if (document.querySelector('.pop:not([data-exiting])') !== null) return false
+    if (document.querySelector('.veil:not([data-exiting]) [role=alertdialog]') !== null) return false
+    const veils = document.querySelectorAll('.veil:not([data-exiting])').length
+    return veils <= (isOver ? 1 : 0) + (isMenuOrList ? 1 : 0)
+  }
+  const actGuide = (openOnly: boolean) => {
+    if (!canGuideHere()) return
+    if (isMenuOrList) {
       setOpen(undefined)
-      openGuide()
+      openGuide(undefined, { takes: true })
       return
     }
-    toggle()
+    if (isOpen) {
+      if (!openOnly) closeGuide()
+    } else {
+      openGuide(undefined, { returnTo: captureFocus(isOver) })
+    }
   }
   const onMenuGuide = useEffectEvent((event: Event) => {
     event.preventDefault()
-    toggleGuide('menu')
+    const detail: unknown = event instanceof CustomEvent ? event.detail : undefined
+    const openOnly = typeof detail === 'object' && detail !== null && 'open' in detail && detail.open === true
+    actGuide(openOnly)
   })
   useEffect(() => {
     const onGuide = (event: Event) => {
@@ -315,7 +328,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const press = (does: Does) => {
     if (!isInGuide() && keys.current?.act(does) === true) return true
     if (does === 'guide') {
-      toggleGuide('key')
+      actGuide(false)
       return true
     }
     // The message may have gone, or the change may still be on its way.
@@ -344,6 +357,23 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     return true
   }
   useShortcuts(() => isInGuide() ? 'page' : keys.current?.where() ?? 'page', press)
+  // After useShortcuts: when a screen's own dialog, ⌘K or Shortcuts is open, useShortcuts sees a
+  // veil and leaves ⌘? alone. Handle it here (and swallow it behind menus/questions so the Mac
+  // Help menu doesn't fire needlessly either).
+  const onGuideKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || isComposing(event) || !isKeyFor('guide', event)) return
+    event.preventDefault()
+    actGuide(false)
+  })
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      onGuideKey(event)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
   const reach = useMemo(() => (isAlone ? [] : reachOf(offered, team)), [isAlone, offered, team])
 
   // ---- What every screen needs around it ----
@@ -463,7 +493,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           }
           return (
             <Broke key={piece} as="piece" name={piece} onBroke={onClose}>
-              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, true) }} />
+              <Piece isOpen={open === piece} onClose={onClose} press={press} reach={reach} openGuide={(id) => { openGuide(id, { takes: true }) }} />
             </Broke>
           )
         })}

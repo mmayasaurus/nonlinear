@@ -61,36 +61,21 @@ impl Entry {
     }
 }
 
-/// The Help menu's shape, kept as data so a test can read what `of_the_app` builds without
-/// starting an AppKit loop. Tauri 2.13 parses accelerators as physical key codes (`Code`), so
-/// `CmdOrCtrl+Shift+/` stands for `⌘?` while `"?"` would be dropped.
-struct HelpMenu {
-    id: &'static str,
-    title: &'static str,
-    entries: &'static [(Entry, &'static str, &'static str)],
-}
-
-const HELP: HelpMenu = HelpMenu {
-    id: HELP_SUBMENU_ID,
-    title: "Help",
-    entries: &[(Entry::Guide, "Open the guide", "CmdOrCtrl+Shift+/")],
-};
-
-/// Tells the window in front to open or close the guide. If no window is in front or its page
-/// doesn't listen yet, opens a window first and keeps asking until the page takes it, `wait` says
-/// stop, or `tries` runs out.
+/// Tells the window in front to open or close the guide (`false` = toggle). If no window is in
+/// front or its page doesn't listen yet, opens a window first and keeps asking it to open
+/// (`true`) until the page takes it, `wait` says stop, or `tries` runs out.
 pub fn open_guide(
-    mut tell: impl FnMut(&str) -> bool,
+    mut tell: impl FnMut(&str, bool) -> bool,
     open_window: impl FnOnce(),
     mut wait: impl FnMut() -> bool,
     tries: usize,
 ) -> bool {
-    if tell(GUIDE) {
+    if tell(GUIDE, false) {
         return true;
     }
     open_window();
     for attempt in 0..tries {
-        if tell(GUIDE) {
+        if tell(GUIDE, true) {
             return true;
         }
         if attempt + 1 < tries && !wait() {
@@ -146,12 +131,18 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .minimize_with_text("Minimize")
         .maximize_with_text("Zoom")
         .build()?;
-    let mut help = SubmenuBuilder::with_id(app, HELP.id, HELP.title);
-    for &(entry, text, key) in HELP.entries {
-        let item = MenuItem::with_id(app, entry.id(), text, true, Some(key))?;
-        help = help.item(&item);
-    }
-    let help = help.build()?;
+    // Tauri 2.13 parses accelerators as physical key codes (`Code`), so `CmdOrCtrl+Shift+/`
+    // stands for `⌘?` while `"?"` would be dropped.
+    let guide = MenuItem::with_id(
+        app,
+        Entry::Guide.id(),
+        "Open the guide",
+        true,
+        Some("CmdOrCtrl+Shift+/"),
+    )?;
+    let help = SubmenuBuilder::with_id(app, HELP_SUBMENU_ID, "Help")
+        .item(&guide)
+        .build()?;
     MenuBuilder::new(app)
         .items(&[&first, &file, &edit, &view, &window, &help])
         .build()

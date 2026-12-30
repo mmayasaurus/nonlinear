@@ -1,8 +1,7 @@
 use std::cell::{Cell, RefCell};
 
-use tauri::menu::HELP_SUBMENU_ID;
-
-use super::{Entry, GUIDE, HELP, beside_the_icon, open_guide, sign, waiting, working};
+use super::{Entry, GUIDE, beside_the_icon, open_guide, sign, waiting, working};
+use crate::pages;
 use crate::quit::AtWork;
 
 #[test]
@@ -15,20 +14,20 @@ fn an_entry_is_known_by_its_name() {
 
 #[test]
 fn help_menu_tells_the_window_in_front_or_opens_one_first() {
-    assert_eq!(HELP.id, HELP_SUBMENU_ID);
-    assert_eq!(HELP.title, "Help");
-    assert_eq!(
-        HELP.entries,
-        &[(Entry::Guide, "Open the guide", "CmdOrCtrl+Shift+/")]
-    );
+    // A window on a copy of a backup counts for the guide, while notices still look only at ours.
+    assert!(pages::has_our_page("page-1"));
+    assert!(pages::has_our_page("more-1"));
+    assert!(pages::has_our_page("copy-4242"));
+    assert!(!pages::is_ours("copy-4242"));
+    assert!(!pages::has_our_page("licenses"));
 
-    // A window is already in front and takes the event: nothing else opens.
+    // A window is already in front and takes the event: toggles it and opens nothing else.
     let mut told = Vec::new();
     let opened = Cell::new(0);
     let waited = Cell::new(0);
     assert!(open_guide(
-        |event| {
-            told.push(event.to_owned());
+        |event, open| {
+            told.push((event.to_owned(), open));
             true
         },
         || opened.set(opened.get() + 1),
@@ -38,17 +37,18 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
         },
         5,
     ));
-    assert_eq!(told, [GUIDE]);
+    assert_eq!(told, [(GUIDE.to_owned(), false)]);
     assert_eq!(opened.get(), 0);
     assert_eq!(waited.get(), 0);
 
-    // No window is in front yet: one opens once, and the event reaches its page when ready.
+    // No window is in front yet: opens one once, then asks it to open (not toggle) when ready.
     let steps = RefCell::new(Vec::new());
     let opened = Cell::new(0);
     let mut ready_at = 2;
     assert!(open_guide(
-        |event| {
-            steps.borrow_mut().push(format!("tell:{event}"));
+        |event, open| {
+            let mode = if open { "open" } else { "toggle" };
+            steps.borrow_mut().push(format!("tell:{event}:{mode}"));
             if opened.get() == 0 {
                 return false;
             }
@@ -71,20 +71,20 @@ fn help_menu_tells_the_window_in_front_or_opens_one_first() {
     assert_eq!(
         steps.into_inner(),
         [
-            "tell:nonlinear:guide",
+            "tell:nonlinear:guide:toggle",
             "open",
-            "tell:nonlinear:guide",
+            "tell:nonlinear:guide:open",
             "wait",
-            "tell:nonlinear:guide",
+            "tell:nonlinear:guide:open",
             "wait",
-            "tell:nonlinear:guide",
+            "tell:nonlinear:guide:open",
         ]
     );
 
     // Stops early when another press or a stopped server ends the wait.
     let mut attempts = 0;
     assert!(!open_guide(
-        |_| {
+        |_, _| {
             attempts += 1;
             false
         },

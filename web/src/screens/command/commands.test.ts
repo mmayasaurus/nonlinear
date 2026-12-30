@@ -190,7 +190,7 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   expect(did).toHaveBeenCalledWith({ what: 'guide' })
 
   const openArticle = vi.fn()
-  const hits = findArticles(articles, 'claim')
+  const hits = findArticles(articles, 'claim', { inBody: false })
   const guide = fromTheGuide(hits, openArticle)
   const more = [{ id: 'search-everything', words: 'Search everything for “claim”', icon: 'search' as const, onDo: () => undefined }]
   const sections = arrange(all(), [], 'claim', more, guide)
@@ -201,4 +201,7 @@ test('the guide is always in Anywhere, and “From the guide” stands last and 
   expect(openArticle).toHaveBeenCalledWith('claims')
   const [elsewhere] = fromTheGuide([{ article: { id: 'cycles', title: 'Cycles' }, why: 'Called “sprint” in other apps', summary: 'A short stretch.' }], openArticle)
   expect(elsewhere?.note).toBe('Called “sprint” in other apps')
+  // At most 4 articles stand in “From the guide”.
+  const many = Array.from({ length: 6 }, (_, i) => ({ article: { id: `art-${String(i)}`, title: `Article ${String(i)}` }, why: 'In the title' }))
+  expect(fromTheGuide(many, openArticle)).toHaveLength(4)
 })

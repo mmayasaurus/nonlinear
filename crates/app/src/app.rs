@@ -30,7 +30,7 @@ use crate::notices::{Center, Later, Notices};
 use crate::outside::Outside;
 #[cfg(not(feature = "trial"))]
 use crate::outside::TheMac;
-use crate::pages::{self, MORE, PAGE, Pages};
+use crate::pages::{self, COPY, MORE, PAGE, Pages};
 use crate::problem::{Problem, WayOut};
 use crate::quit::{self, Answer, AtWork, Question};
 use crate::reasons::{self, Place, When};
@@ -45,8 +45,6 @@ use crate::{notice_center::NoticeCenter, notices::NoCenter};
 /// What the labels of the other windows begin with.
 const PROBLEM: &str = "problem-";
 const LICENSES: &str = "licenses";
-/// The window on a copy of a backup that is looked into. The port of its server follows.
-const COPY: &str = "copy-";
 
 /// What the Mac says to the app when it starts it at login, and nobody else does. Then no window
 /// comes into sight by itself: whoever starts the Mac wants to do something else first.
@@ -1310,12 +1308,22 @@ impl Nonlinear {
     }
 
     /// Tells the window in front to open or close the guide. If none is in front yet, opens the
-    /// first window and waits until its page hears the event.
+    /// first window and waits until its page hears the event to open the guide.
     fn open_guide(self: &Arc<Self>) {
         let turn = self.guide.fetch_add(1, Ordering::SeqCst) + 1;
         let me = Arc::clone(self);
         thread::spawn(move || {
-            let tell = |event: &str| me.notices.page.tell_the_front(event, &Value::Null);
+            let pages = Pages {
+                app: me.app.clone(),
+            };
+            let tell = |event: &str, open: bool| {
+                let detail = if open {
+                    json!({ "open": true })
+                } else {
+                    Value::Null
+                };
+                pages.tell_any_in_front(event, &detail)
+            };
             let open = || {
                 let (done, waited) = mpsc::channel();
                 me.on_main(move |me| {

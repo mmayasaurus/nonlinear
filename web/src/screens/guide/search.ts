@@ -22,20 +22,25 @@ function read(node: RootContent): string {
   const form = formOf(node)
   if (form && !('article' in form)) return named(form, {})?.words ?? ''
   const text = node.children.map(read).join('')
-  return ['p', 'h2', 'li'].includes(node.tagName) ? text + ' ' : text
+  return ['p', 'li'].includes(node.tagName) || /^h[1-6]$/.test(node.tagName) ? text + ' ' : text
 }
 
-const readAlready = new WeakMap<Article, { first: string; rest: string }>()
+const readAlready = new WeakMap<Article, { first: string; headings: string[]; rest: string }>()
 export function wordsOf(article: Article) {
   const kept = readAlready.get(article)
   if (kept) return kept
-  const [first, ...rest] = markdown(article.text).map(read)
-  const words = { first: first?.trim() ?? '', rest: rest.join(' ') }
+  const pieces = markdown(article.text)
+  const [first, ...rest] = pieces.map(read)
+  const headings = pieces
+    .filter((node) => node.type === 'element' && /^h[1-6]$/.test(node.tagName))
+    .map((node) => read(node).trim())
+    .filter(Boolean)
+  const words = { first: first?.trim() ?? '', headings, rest: rest.join(' ') }
   readAlready.set(article, words)
   return words
 }
 
-export function findArticles(all: readonly Article[], typed: string): Hit[] {
+export function findArticles(all: readonly Article[], typed: string, { inBody = true }: { inBody?: boolean } = {}): Hit[] {
   const needle = normalize(typed)
   if (!needle) return []
   const words = needle.split(' ')
@@ -46,16 +51,20 @@ export function findArticles(all: readonly Article[], typed: string): Hit[] {
       hit(normalize(article.title).startsWith(needle) ? 0 : 1, 'In the title')
       continue
     }
-    const terms = [article.title, ...article.words].join(' ')
+    const theirs = elsewhere.find(({ opens }) => opens === article.id)?.theirs ?? []
+    const terms = [article.title, ...article.words, ...theirs].join(' ')
     const word = article.words.find((one) => matches(one, words))
-    const other = elsewhere.find(({ opens }) => opens === article.id)?.theirs.find((one) => matches(one, words))
+    const other = theirs.find((one) => matches(one, words))
+    const { first, headings, rest } = wordsOf(article)
+    const heading = headings.find((one) => matches(one, words))
     if (word) hit(2, `Matches “${word}”`)
     else if (other) hit(3, `Called “${other}” in other apps`)
     else if (matches(terms, words)) hit(4, 'In the title and search words')
-    else {
-      const { first, rest } = wordsOf(article)
-      if (matches(terms + ' ' + first, words)) hit(5, 'In the first paragraph')
-      else if (matches([terms, first, rest].join(' '), words)) hit(6, 'In the article')
+    else if (heading) hit(5, `In “${heading}”`)
+    else if (matches([terms, ...headings].join(' '), words)) hit(6, 'In the headings')
+    else if (inBody) {
+      if (matches(terms + ' ' + first, words)) hit(7, 'In the first paragraph')
+      else if (matches([terms, first, rest].join(' '), words)) hit(8, 'In the article')
     }
   }
   return ranked.sort((a, b) => a.rank - b.rank).map(({ article, why }) => ({ article, why }))
