@@ -209,11 +209,13 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
   /** React Aria gives the focus back with the next picture. If the button went too, a window around it
       could take the focus for itself before that, and would keep it. Without a `returnTo` React Aria
       would look for a button beside it, also on the page behind a dialog, where nothing can have it.
-      `around`: the dialog or the page that the button stood in. */
+      `around`: the dialog that the button stood in. On the page itself its lists know better. */
   const giveBack = useEffectEvent((around: HTMLElement | null | undefined) => {
     if (document.activeElement !== document.body) return
     const to = returnTo ? restoreFocus({ defaultTarget: null }) : ifShown(around)
-    if (to !== document.body) to?.focus({ preventScroll: true })
+    if (!to || to === document.body) return
+    handed = to
+    to.focus({ preventScroll: true })
   })
   const mayStay = useEffectEvent(() => stays?.() ?? false)
   const isBrought = useEffectEvent(() => {
@@ -228,7 +230,7 @@ export function useHanging({ on, isOpen: given, onOpenChange, isOff, returnTo, s
     listenForPresses()
     isClosed.current = false
     let its = what()
-    const around = its?.closest<HTMLElement>('main, [role=dialog], [role=alertdialog]')
+    const around = its?.closest<HTMLElement>('[role=dialog], [role=alertdialog]')
     const line = lineOf(its)
     const isThere = () => its?.isConnected === true && what() === its && lineOf(its) === line
     const first = place()
@@ -305,6 +307,9 @@ export function reasonOf(button: ReactElement | undefined): string | undefined {
 /** What got the focus last, and the small window that it was in. Both may be gone by now, and
     then they no longer say that they belong together. */
 let latest: { one: Element | null; pop: Element | null } = { one: null, pop: null }
+/** What got the focus from here, after something had gone together with its button. Nobody went there:
+    a press that is still being handled can take the focus away again, and then it has to come back. */
+let handed: Element | null = null
 if (typeof window !== 'undefined') {
   window.addEventListener('focusin', ({ target }) => {
     const one = target instanceof Element ? target : null
@@ -326,7 +331,7 @@ export function sinceItClosed(focused: () => typeof latest = () => latest) {
     },
     hasGoneOn: () => {
       const now = focused()
-      if (!atEnd || now.one === atEnd.one) return false
+      if (!atEnd || now.one === atEnd.one || now.one === handed) return false
       if (now.pop !== null && now.pop === atEnd.pop) return false
       if (now.one?.isConnected !== false) return true
       return now.one.getRootNode() !== atEnd.one?.getRootNode()
