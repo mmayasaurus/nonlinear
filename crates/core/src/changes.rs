@@ -129,9 +129,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "link.add" | "import.page" | "attachment.add" | "claim.override" | "comment.add"
         | "handoff.add" | "issue.area" | "issue.description" | "issue.done_means"
         | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.relate" | "issue.title" | "issue.unrelate" | "proof.add" => {
-            (&[], Others::None)
-        }
+        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
+        | "issue.unrelate" | "proof.add" => (&[], Others::None),
         "check.fail" | "check.pass" | "check.wait" | "pull.change" | "pull.new" => {
             (&[Part::Inbox], Others::None)
         }
@@ -151,8 +150,14 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "board.renumber" => (&[], Others::Column),
         // A question says which issue it is about.
         "issue.team" => (&[Part::Asks, Part::Inbox, Part::Trash], Others::Naming),
-        "status.add" | "status.hidden" | "status.position" | "status.rename" | "team.add"
-        | "team.name" | "team.repos" => (&[Part::Teams], Others::None),
+        "status.add"
+        | "status.hidden"
+        | "status.position"
+        | "status.rename"
+        | "team.add"
+        | "team.name"
+        | "team.related_by_name"
+        | "team.repos" => (&[Part::Teams], Others::None),
         // Whether the owner has to accept what is done goes by these.
         "team.proof_rules" | "team.who_checks" => (&[Part::Teams, Part::Inbox], Others::ToCheck),
         "label.color" | "label.create" | "label.group" | "label.name" | "label.pick_one" => {
@@ -389,6 +394,16 @@ impl Store {
                 for (which, by) in others {
                     issues.extend(which.go_by(conn, by)?);
                 }
+            }
+            // A first mention has no link yet for an open window to follow.
+            if !issues.is_empty() && issues.len() <= NAMED {
+                let sources: Vec<_> = issues.iter().copied().collect();
+                issues.extend(numbers(
+                    conn,
+                    "SELECT DISTINCT to_issue FROM json_each(?1) these
+                    CROSS JOIN named ON from_issue = these.value",
+                    &sources,
+                )?);
             }
             let too_many = issues.len() + old_ids.len() > NAMED;
             if too_many {

@@ -165,6 +165,7 @@ pub(crate) fn set_lines(tx: &Tx, issue: &Found, wanted: &[Line]) -> Result<(), C
     save(tx, issue.id, &before, &mut after)?;
     touch(tx, issue.id)?;
     search::refresh_issue(tx.conn, issue.id)?;
+    crate::named_in::issue(tx.conn, issue.id)?;
     let changed = |line: &Stored, others: &[Stored]| !others.contains(line);
     let told = |lines: &[Stored], others: &[Stored]| -> Value {
         let each = lines.iter().map(|line| {

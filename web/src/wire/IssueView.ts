@@ -7,6 +7,7 @@ import type { DoneMeans } from "./DoneMeans.ts";
 import type { FileView } from "./FileView.ts";
 import type { Handoff } from "./Handoff.ts";
 import type { Link } from "./Link.ts";
+import type { NamedIn } from "./NamedIn.ts";
 import type { PullView } from "./PullView.ts";
 
 /**
@@ -95,4 +96,4 @@ pulls: Array<PullView>, created_by: string,
 /**
  * Who wrote the description as it is now, if that isn't whoever filed it.
  */
-described_by?: string | null, created_at: number, updated_at: number, finished_at: number | null, status_since: number, };
+described_by?: string | null, created_at: number, updated_at: number, finished_at: number | null, status_since: number, named_in: Array<NamedIn>, named_in_total: number, related_by_name: number, };

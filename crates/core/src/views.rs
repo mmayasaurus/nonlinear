@@ -19,6 +19,10 @@ use crate::{
     Handoff, IssueView, Link, ListFilter, Ms, Store, VersionView,
 };
 
+/// As in may_work_in, for the other issues shown on an issue's page.
+pub(crate) const VISIBLE_TEAMS: &str = "(NOT EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2)
+    OR EXISTS(SELECT 1 FROM crew_teams WHERE crew_id = ?2 AND team_id = i.team_id))";
+
 const BRANCH_LIMIT: usize = 60;
 /// The latest handoff, and up to four before it that say something.
 const HANDOFFS_SHOWN: usize = 5;
@@ -49,7 +53,12 @@ impl Store {
             .flatten();
         let quiet_before = quiet_before(conn, self.now(), self.limits())?;
         let issue = find_issue(conn, id)?.id;
-        let view = issue_view(conn, issue, quiet_before)?;
+        let view = issue_view(
+            conn,
+            issue,
+            quiet_before,
+            ctx.map_or(Actor::Owner, |ctx| ctx.actor),
+        )?;
         crate::brief::Read::note(conn, read, issue, None)?;
         Ok(view)
     }
@@ -106,7 +115,7 @@ impl Store {
                 if area.is_some() && at.as_deref().map(name_key) != area {
                     continue;
                 }
-                issues.push(issue_view(conn, issue, quiet_before)?);
+                issues.push(issue_view(conn, issue, quiet_before, ctx.actor)?);
                 if issues.len() == limit {
                     break;
                 }
@@ -147,7 +156,12 @@ pub(crate) fn issue_view(
     conn: &Connection,
     issue: i64,
     quiet_before: Ms,
+    actor: Actor,
 ) -> Result<IssueView, CoreError> {
+    let crew = match actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
     let (mut view, touches, created_by) = conn.query_row(
         "SELECT t.prefix, i.number, i.title, i.description, i.type, i.area, s.name, s.kind,
              i.stuck_reason, i.stuck_at, i.priority, i.estimate, i.due_on, i.project_id,
@@ -215,6 +229,9 @@ pub(crate) fn issue_view(
                 waiting: false,
                 branch_name: String::new(),
                 links: Vec::new(),
+                named_in: Vec::new(),
+                named_in_total: 0,
+                related_by_name: 0,
                 pulls: Vec::new(),
                 created_by: String::new(),
                 described_by: None,
@@ -247,7 +264,19 @@ pub(crate) fn issue_view(
     view.handoffs = handoffs(conn, issue)?;
     view.owners = owners(conn, issue)?;
     view.blocked_by = blockers(conn, issue)?;
-    view.links = links(conn, issue)?;
+    view.links = links(conn, issue, crew)?;
+    if crew.is_some() {
+        // The same numbers are shown again in the header and the brief's warnings.
+        view.blocked_by
+            .retain(|id| view.links.iter().any(|link| link.issue == *id));
+        view.parent = view
+            .links
+            .iter()
+            .find(|link| link.kind == "parent")
+            .map(|link| link.issue.clone());
+    }
+    (view.named_in, view.named_in_total, view.related_by_name) =
+        crate::named_in::read(conn, issue, crew, None, 50)?;
     view.pulls = pulls_on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
@@ -473,8 +502,8 @@ pub(crate) fn blockers(conn: &Connection, issue: i64) -> Result<Vec<String>, Cor
 /// Every issue tied to this one that isn't in the trash: its parent and
 /// children, what blocks it and what it blocks, the related ones and the
 /// duplicates.
-fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
-    let mut statement = conn.prepare(
+fn links(conn: &Connection, issue: i64, crew: Option<i64>) -> Result<Vec<Link>, CoreError> {
+    let mut statement = conn.prepare(&format!(
         "WITH ties(place, kind, other) AS (
              SELECT 0, 'parent', parent_id FROM issues WHERE id = ?1
              UNION ALL SELECT 1, 'child', id FROM issues WHERE parent_id = ?1
@@ -497,10 +526,11 @@ fn links(conn: &Connection, issue: i64) -> Result<Vec<Link>, CoreError> {
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
+           AND {VISIBLE_TEAMS}
          ORDER BY ties.place, t.prefix, i.number",
-    )?;
+    ))?;
     let links = statement
-        .query_map([issue], |r| {
+        .query_map(params![issue, crew], |r| {
             Ok(Link {
                 kind: r.get(0)?,
                 issue: r.get(1)?,

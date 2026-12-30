@@ -25,6 +25,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
     vec![
         WindowOp::Rows(Rows::These(vec![word.into()])),
         WindowOp::Basics,
+        WindowOp::NamedIn {
+            id: "TST-1".into(),
+            after: None,
+            limit: 50,
+        },
         WindowOp::History {
             issue: None,
             before: None,

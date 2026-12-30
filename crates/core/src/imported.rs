@@ -753,10 +753,15 @@ impl Store {
                             copy.project(project)
                         })?);
                 }
+                let mut written = Vec::new();
                 for issue in batch.issues {
                     let id = copy.record("issue", &issue.theirs.clone(), || copy.issue(issue))?;
+                    written.extend(id);
                     copy.affected.borrow_mut().extend(id);
                     result.changed += usize::from(id.is_some());
+                }
+                for id in written {
+                    crate::named_in::issue(tx.conn, id)?;
                 }
                 for pair in &batch.parents {
                     result.changed +=
@@ -1861,6 +1866,7 @@ impl Copying<'_> {
                 params![old, issue, author, c.body, c.by.outside(c.outside), c.at],
                 |r| r.get(0),
             )?;
+            crate::named_in::comment(self.tx.conn, issue, id, &c.body)?;
             if old.is_some() {
                 search::refresh_comment(self.tx.conn, id, &c.body)?;
             } else {

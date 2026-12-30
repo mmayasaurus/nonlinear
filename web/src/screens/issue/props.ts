@@ -265,6 +265,8 @@ export interface IssuePageProps {
   onSearch: (typed: string) => void
   onTie: (kind: TieKind, other: string) => void
   onUntie: (link: Link) => void
+  onNotRelated: (from: string) => void
+  onAllMentions?: (() => void) | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
   onCopyMarkdown: () => void

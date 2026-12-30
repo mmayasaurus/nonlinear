@@ -460,15 +460,38 @@ impl About<'_> {
     }
 
     fn related(&self) -> Result<Vec<Entry>, CoreError> {
-        if self.view.links.is_empty() {
-            return Ok(Vec::new());
-        }
+        let named = self
+            .view
+            .named_in
+            .iter()
+            .filter(|line| line.related)
+            .map(|line| {
+                (
+                    "related",
+                    &line.id,
+                    &line.title,
+                    line.outside,
+                    &line.status,
+                    line.status_outside,
+                )
+            });
         Ok(self
             .view
             .links
             .iter()
             .map(|link| {
-                let tie = match link.kind.as_str() {
+                (
+                    link.kind.as_str(),
+                    &link.issue,
+                    &link.title,
+                    link.outside,
+                    &link.status,
+                    link.status_outside,
+                )
+            })
+            .chain(named)
+            .map(|(kind, id, title, outside, status, status_outside)| {
+                let tie = match kind {
                     "parent" => "Parent",
                     "child" => "Child",
                     "blocked_by" => "Blocked by",
@@ -477,15 +500,12 @@ impl About<'_> {
                     "duplicated_by" => "Duplicated by",
                     _ => "Related to",
                 };
-                let title = quoted_from(&link.title, link.outside);
-                let entry = if link.status_outside {
-                    let status = field("Status", &link.status, true);
-                    format!("- {tie} {}:\n{title}\n{status}", link.issue)
+                let title = quoted_from(title, outside);
+                let entry = if status_outside {
+                    let status = field("Status", status, true);
+                    format!("- {tie} {id}:\n{title}\n{status}")
                 } else {
-                    format!(
-                        "- {tie} {}, whose status is {}:\n{title}",
-                        link.issue, link.status
-                    )
+                    format!("- {tie} {id}, whose status is {status}:\n{title}")
                 };
                 Entry::shared(Share::Related, entry)
             })

@@ -229,7 +229,7 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         Field::Order => (value.is_number(), "a number"),
         Field::Position => (value.is_u64(), "a number from 0 up"),
         Field::Flagged => (flag(value).is_some(), "true or false"),
-        Field::Hidden => (value.is_boolean(), "true or false"),
+        Field::RelatedByName | Field::Hidden => (value.is_boolean(), "true or false"),
         Field::WhoChecks => (
             object::<WhoLine>(value).is_some(),
             "written as {\"project\": null, \"type\": null, \"issues\": \"owner\", \"pulls\": null}, \

@@ -77,6 +77,7 @@ const did = (at: number, by: string, what: string, before: string | null = null,
 })
 
 const plain: IssueView = {
+  named_in: [], named_in_total: 0, related_by_name: 0,
   status_outside: false, project_outside: false, labels_outside: [false], creator_is_person: false,
   id: 'TST-14', team: 'TST', title: 'Two agents can’t claim the same issue',
   description: 'Today an agent checks who owns an issue, then takes it. If two do that at the same moment, both think they won. Make it one step: the first agent gets the issue and the second is told who has it.',
@@ -213,4 +214,19 @@ const outside: Sample = {
   spent: null,
 }
 
-export const samples: Record<string, Sample> = { page, stuck, check, free, outside }
+const mentions = Array.from({ length: 12 }, (_, index) => ({
+  id: `TST-${String(51 + index)}`, number: 51 + index, title: `Check the claim after step ${String(index + 1)}`,
+  status: 'In progress', status_kind: 'progress', status_outside: false, times: index === 0 ? 3 : 1, related: false, outside: false,
+}))
+const named: Sample = {
+  ...page, name: 'Named in twelve issues',
+  issue: { ...plain, id: 'TST-48', named_in: mentions, named_in_total: mentions.length },
+}
+const related: Sample = {
+  ...page, name: 'Related by name, with a comment from outside',
+  issue: {
+    ...plain, id: 'TST-49', named_in_total: 2, related_by_name: 1,
+    named_in: mentions.slice(0, 2).map((line, i) => ({ ...line, outside: i === 1, related: i === 0 })),
+  },
+}
+export const samples: Record<string, Sample> = { page, stuck, check, free, outside, named, related }

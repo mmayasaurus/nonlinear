@@ -1041,6 +1041,7 @@ fn lookups_made_for_each_issue_use_an_index() {
         ("FROM comments", "comments_by_issue"),
         ("FROM done_means", "done_means_by_issue"),
         ("FROM relations r", "relations_by_to"),
+        ("FROM named n", "named_by_to"),
         ("FROM handoffs", "handoffs_by_issue"),
         ("FROM claims JOIN crew", "one_live_claim"),
         ("FROM asks a", "asks_by_issue"),

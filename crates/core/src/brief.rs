@@ -256,7 +256,7 @@ impl Store {
             let read = self.read.begin(conn, ctx)?;
             let issue = find_issue(conn, id)?;
             let quiet_before = quiet_before(conn, self.now(), self.limits())?;
-            let view = issue_view(conn, issue.id, quiet_before)?;
+            let view = issue_view(conn, issue.id, quiet_before, ctx.actor)?;
             let gap = self.limits().gap;
             let parts = brief_parts::parts(conn, ctx, self.now(), gap, &issue, &view)?;
             let (text, held) = if let Some(name) = part {

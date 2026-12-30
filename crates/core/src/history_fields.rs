@@ -93,6 +93,7 @@ pub(crate) fn field_words(
             let there = flag(value).is_some_and(|(there, _)| there);
             there.then(|| "Flagged".to_owned())
         }
+        Field::RelatedByName => either("Related", "Named in"),
         Field::Hidden => either("Hidden", "Shown"),
         Field::WhoChecks => who_checks_words(conn, value)?,
         Field::PickOne => either("One label at most", "Any number of labels"),

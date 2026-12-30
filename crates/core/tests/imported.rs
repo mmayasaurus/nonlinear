@@ -1406,10 +1406,16 @@ fn a_team_can_be_found_before_its_number_is_known() {
 #[test]
 fn the_old_prefix_still_finds_its_issues() {
     let b = loaded();
+    let other = b.issue("Another");
+    b.store.comment(&owner_ctx(), &other, ID).unwrap();
     let mut d = batch();
     d.teams[0].prefix = "TST2".into();
     b.store.import(&owner_ctx(), d).unwrap();
     assert_eq!(b.store.view_issue(ID).unwrap().id, "TST2-7");
+    b.store.comment(&owner_ctx(), &other, ID).unwrap();
+    let view = b.store.view_issue(ID).unwrap();
+    assert_eq!(view.named_in[0].times, 2);
+    assert!(view.named_in[0].id.starts_with("TST2-"));
 }
 
 #[test]

@@ -66,7 +66,7 @@ const crew: CrewView[] = (
 const statuses = [
   ['todo', 'To do'], ['progress', 'In progress'], ['review', 'In review'], ['merged', 'Needs a check'], ['done', 'Done'],
 ].map(([kind = '', name = ''], id) => ({ id, name, kind, hidden: false }))
-const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
+const teams: TeamView[] = [{ id: 1, prefix: 'TST', name: 'Test', statuses, related_by_name: false, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] }]
 
 const titles: Record<string, string> = {
   'TST-3': 'Copy the database off the Mac every night',
@@ -146,7 +146,7 @@ const check: IssueView = {
   parent: null, labels: [], claim: null, needs_owner: false, owners: [], blocked_by: [], attachments: [], touches: [],
   proof_level: 'owner', own_proof_level: 'owner', owner_accepts: true, waiting_check_by: null, outside: false, handoffs: [], asks: [], waiting: false,
   who_checks: { who: 'other_kind', from: 'team', set_for: 'the team TST' },
-  branch_name: '', links: [], pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, status_since: yesterday - DAY, updated_at: yesterday, finished_at: null,
+  branch_name: '', links: [], named_in: [], named_in_total: 0, related_by_name: 0, pulls: [], created_by: 'agent-a', created_at: yesterday - DAY, status_since: yesterday - DAY, updated_at: yesterday, finished_at: null,
   done_means: [
     { id: 1, text: 'Every change in the history has an Undo', met_at: yesterday, proof: null, by: 'agent-a', attachment: film, gone_file: null },
     { id: 2, text: 'An undo can be undone', met_at: yesterday, proof: '40 changes, each one back and forth.', by: 'agent-a', attachment: null, gone_file: null },
@@ -797,7 +797,7 @@ function SwitchNow() {
     `?lines=none` it has only its own. */
 const proofTeam: TeamView = {
   id: 1, prefix: 'TST', name: 'Test', statuses, repos: [],
-  proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
+  related_by_name: false, proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
   who_checks: [
     { project: null, type: null, issues: 'other_kind', pulls: null },
     ...(asked.get('lines') === 'none'

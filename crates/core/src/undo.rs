@@ -268,6 +268,23 @@ fn undo(tx: &Tx, event: i64, anyway: Option<&str>) -> Result<Undone, CoreError> 
                 said.also.push((None, so));
                 went_too.extend(more);
             }
+            Way::NotRelated => {
+                let to = event.issue.unwrap_or_default();
+                let side = if event.before.is_null() {
+                    &event.after
+                } else {
+                    &event.before
+                };
+                let from = side["from"].as_i64().unwrap_or_default();
+                crate::named_in::except(tx, from, to, !event.before.is_null())?;
+                said.also.push((
+                    Some(issue_name(tx.conn, to)?),
+                    format!(
+                        "Took back the choice about mentions in {}.",
+                        issue_name(tx.conn, from)?
+                    ),
+                ));
+            }
             Way::Untie | Way::Tie => {
                 let again = *way == Way::Tie;
                 let side = if again { &event.before } else { &event.after };

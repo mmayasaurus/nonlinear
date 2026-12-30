@@ -328,9 +328,16 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
             "everything else: owner", ""),
         (Field::WhoChecks, who("other_kind"), who("owner"), "team.who_checks", agents,
             "Only me"),
+        (Field::RelatedByName, no(), yes(), "team.related_by_name", "Named in", "Related"),
         (Field::Repos, json!([]), json!(["a/b", "c/d"]), "team.repos", "", "a/b, c/d"),
     ];
     change_each(b, &What::Team("TST".into()), team, says);
+    b.store.comment(&owner(), &waits, "TST-1").unwrap();
+    let words = format!("Mentions in {waits} do not count as related");
+    says(
+        &|| drop(b.store.not_related(&owner(), &waits, "TST-1").unwrap()),
+        &[("owner", "issue.not_related", "", &words)],
+    );
     #[rustfmt::skip]
     let status = vec![
         (Field::Name, json!("Soon"), json!("Next"), "status.rename", "Soon", "Next"),
