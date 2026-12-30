@@ -17,6 +17,15 @@ Screens:
 - GuideNew: after an update, "What is new" in Preferences, New versions, with ways to articles
 - GuidePhone (390 x 844): the guide under the phone's settings ("This phone")
 - GuidePhoneArticle (390 x 844): one article opened on the phone
+
+Second set (set guide2):
+- GuideFirstStart: the first start with the quiet "?" at the top right of its card
+- GuideDialog (+ Dark, + Small): New issue as a dialog with "?" beside close, and the panel above the veil
+- GuideIssue (+ Dark, + Small): NON-14 with its full-width head and right side beside the panel (and lying over at 960 x 640)
+- GuideAll: "All articles" in the panel, chapters in order and folded, current chapter open and article marked, unwritten chapters absent
+- GuidePartA: the panel as in Part A beside Trash, without "Show me" and without "Ask"
+- GuideAway: the panel working while the bar says Nonlinear doesn't answer, with one quiet line
+- GuideHelpMenu (+ Dark): the Mac's menu bar with Help open, Mac's search field on top, and "Open the guide" with its key
 """
 import re
 from kit import *
@@ -25,14 +34,17 @@ from accounts import QUIET
 from accounts_more import LINK, swap, thumb
 from board import ISS, col, issue_link
 from chats import SMALL, UL
-from daily import CARET, SAYS, boardbody, fcard, page, strip
+from daily import CARET, GREY, SAYS, boardbody, fcard, newdialog, page, strip
 from gets_there import extlink, pill, rad
-from needs_you import KEYLIST
+from issue import TEXT as ISSUE_TEXT, activity, crumb as issue_crumb, facts, files as issue_files, happened, means, merino, subs, ties, top_ as issue_top, whole as issue_whole
+from needs_you import KEYLIST, pull, thrown
 from phone import PAD, ROUND, back as phone_back, flip as phone_flip, goes_on, h2 as phone_h2, screen as phone_screen, small as phone_small, to as phone_to
 from release import CUR_VER, NEW_DATE, NEW_VER, nl_icon, now_bar
 from routing import B, card, column, far, flip, fold, modelbutton, told
 from screens import MUT
 from settings_list import general_body, page_bar, settings_side
+from setup import STEPS as START_STEPS, box as start_box
+from small_ones import gonebar, grey
 from rest import saved
 from together import find
 
@@ -1224,3 +1236,626 @@ GDP = [
 ]
 GD = [[(name, title_, told(newest(draw)), small) for name, title_, draw, small in row] for row in GD]
 GDP = [[(name, title_, told(newest(draw)), small) for name, title_, draw, small in row] for row in GDP]
+
+# ================================================ Second set (set guide2)
+# Matches the built implementation in web/src/screens/guide/panel.tsx,
+# web/src/screens/guide/guide.css, web/src/screens/shell/shell.css (.screen-frame),
+# web/src/parts/guide-button.tsx, and web/guide/articles/{trash,bring-back,claims}.md.
+
+def part_a_top(p, query="", close_href="GuideBoardClosed.dc.html", overlay=False, all_open=False):
+    """Top bar inside the Part A guide panel: search box, All articles button, and close button."""
+    border = "border: 1.5px solid var(--acc)" if query else "border: 1px solid var(--line)"
+    if query:
+        inside = f'<span style="flex: 1; min-width: 0; font-size: 14px; color: var(--ink); white-space: nowrap; overflow: hidden">{query}{CARET}</span>'
+        clear = (
+            f'<a href="GuidePartA.dc.html" aria-label="Clear search" '
+            f'style="flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 5px; {MUT}">'
+            f'{p.ic("close", 13)}</a>'
+        )
+    else:
+        inside = f'<span style="flex: 1; min-width: 0; font-size: 14px; {MUT}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Search the guide</span>'
+        clear = ""
+    search_box = (
+        f'<div role="searchbox" aria-label="Search the guide" '
+        f'style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: {32 if overlay else 34}px; '
+        f'box-sizing: border-box; padding: 0 7px 0 10px; {border}; border-radius: 8px; background: var(--card); --ko: var(--card)">'
+        f'{p.ic("search", 15, MUT)}{inside}{clear}</div>'
+    )
+    all_look = "background: var(--sel); --ko: var(--sel); color: var(--ink)" if all_open else MUT
+    all_btn = (
+        f'<a href="GuideAll.dc.html" aria-label="All articles" title="All articles" '
+        f'{"aria-current=\"page\" " if all_open else ""}'
+        f'style="flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; {all_look}">'
+        f'{p.ic("docs", 16)}</a>'
+    )
+    close_btn = (
+        f'<a href="{close_href}" aria-label="Close guide" title="Close guide" '
+        f'style="flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; {MUT}">'
+        f'{p.ic("close", 15)}</a>'
+    )
+    pad = "8px 8px 8px 12px" if overlay else "9px 10px 9px 14px"
+    return (
+        f'<div style="flex: none; display: flex; align-items: center; gap: 4px; padding: {pad}; '
+        f'border-bottom: 1px solid var(--line)">{search_box}{all_btn}{close_btn}</div>'
+    )
+
+def part_a_panel(p, body_html, query="", footer_html="", overlay=False, floating=False, top_px=173,
+                 close_href="GuideBoardClosed.dc.html", all_open=False, scroll_thumb=None):
+    """The real built Part A guide panel (beside at 384 px, overlay at 372 px, or floating above a dialog)."""
+    sb = (
+        f'<span aria-hidden="true" style="position: absolute; right: 3px; top: {scroll_thumb[0]}px; width: 4px; '
+        f'height: {scroll_thumb[1]}px; border-radius: 2px; background: color-mix(in srgb, var(--mut) 40%, transparent)"></span>'
+        if scroll_thumb else ""
+    )
+    mid = (
+        f'<div style="position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column">'
+        f'{body_html}{sb}</div>'
+    )
+    if floating:
+        wrap_style = (
+            f"position: absolute; top: {top_px}px; right: 8px; bottom: 8px; z-index: 6; width: {PANEL_SMALL_W}px; "
+            f"box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; "
+            f"background: var(--card); --ko: var(--card); box-shadow: 0 24px 64px rgba(10, 14, 20, .3); "
+            f"display: flex; flex-direction: column; overflow: hidden"
+        )
+    elif overlay:
+        wrap_style = (
+            f"position: absolute; top: 0; right: 0; bottom: 0; z-index: 4; width: {PANEL_SMALL_W}px; "
+            f"box-sizing: border-box; border-left: 1px solid var(--line); background: var(--card); --ko: var(--card); "
+            f"box-shadow: -12px 0 36px rgba(10, 14, 20, .20); display: flex; flex-direction: column"
+        )
+    else:
+        wrap_style = (
+            f"flex: 0 0 {PANEL_W}px; width: {PANEL_W}px; min-height: 0; box-sizing: border-box; "
+            f"border-left: 1px solid var(--line); background: var(--panel); --ko: var(--panel); "
+            f"display: flex; flex-direction: column"
+        )
+    return (
+        f'<aside aria-label="Guide" style="{wrap_style}">'
+        f'{part_a_top(p, query=query, close_href=close_href, overlay=overlay or floating, all_open=all_open)}'
+        f'{mid}{footer_html}</aside>'
+    )
+
+def good_box(items, tight=False):
+    """'Good to know' card matching guide.css (h3[data-good] + ul)."""
+    bullets = "".join(
+        f'<li style="padding: {1 if tight else 2}px 0; font-size: {13 if tight else 13.5}px; '
+        f'line-height: {1.38 if tight else 1.44}; text-wrap: pretty">{t}</li>'
+        for t in items
+    )
+    pad = "8px 11px 8px 12px" if tight else "10px 13px 10px 14px"
+    return (
+        f'<section aria-label="Good to know" style="margin-top: {8 if tight else 12}px; padding: {pad}; '
+        f'border: 1px solid var(--line); border-radius: 9px; background: var(--well); --ko: var(--well)">'
+        f'<h3 style="margin: 0 0 3px; {SMALL}; font-weight: 700; color: var(--ink)">Good to know</h3>'
+        f'<ul style="margin: 0; padding: 0 0 0 17px">{bullets}</ul></section>'
+    )
+
+def help_sign(p, pressed=False, href="", extra=""):
+    """The quiet '?' button matching web/src/parts/guide-button.tsx (32 x 32, 19 px icon)."""
+    to = href or ("GuideBoardClosed.dc.html" if pressed else "GuidePartA.dc.html")
+    look = "background: var(--sel); --ko: var(--sel); color: var(--ink)" if pressed else f"background: none; {MUT}"
+    label = "Close guide" if pressed else "Open guide for this screen"
+    return (
+        f'<a href="{to}" aria-label="{label}" aria-expanded="{"true" if pressed else "false"}" title="{label}" '
+        f'style="flex: none; width: 32px; height: 32px; display: grid; place-items: center; '
+        f'border: 0; border-radius: 7px; {look}{"; " + extra if extra else ""}">{p.ic("help", 19)}</a>'
+    )
+
+# ------------------------------------------------ 1. GuideFirstStart
+def GuideFirstStart():
+    """The first start with the quiet '?' at the top right of its card (18 px from both edges),
+    matching web/src/screens/shell/shell.css (:has(> .start)) because this page has no head."""
+    p = Page()
+    def step(i, label):
+        st = "progress" if i == 0 else "todo"
+        cur = ' aria-current="step"' if i == 0 else ""
+        look = "background: var(--sel); --ko: var(--sel); font-weight: 600" if i == 0 else MUT
+        return (
+            f'<li{cur} style="display: flex; align-items: center; gap: 11px; min-height: 36px; '
+            f'padding: 0 10px; border-radius: 7px; {look}">{p.st(st)}<span>{label}</span></li>'
+        )
+    left = (
+        f'<nav aria-label="Setting up" style="--ko: var(--side); flex: 0 0 236px; box-sizing: border-box; '
+        f'padding: 14px 10px; display: flex; flex-direction: column; gap: 24px">'
+        f'<div style="display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px">'
+        f'{MARK}<span style="font-size: 16px; font-weight: 700">Nonlinear</span></div>'
+        f'<ol style="{UL}; display: flex; flex-direction: column; gap: 2px">'
+        f'{"".join(step(i, t) for i, t in enumerate(START_STEPS))}</ol>'
+        f'<p style="margin: auto 10px 4px; {SMALL}; {MUT}">You can change all of this later.</p>'
+        f'</nav>'
+    )
+    sign = help_sign(p, pressed=False, href="GuidePartA.dc.html", extra="position: absolute; top: 18px; right: 18px; z-index: 2")
+    mid = (
+        f'<div style="flex: 1; display: flex; justify-content: center; padding: 118px 40px 0">'
+        f'<div style="width: 520px; max-width: 100%">'
+        f'<h1 style="margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700">Welcome to Nonlinear</h1>'
+        f'<p style="margin: 11px 0 26px; font-size: 16px; line-height: 1.55; text-wrap: pretty">'
+        f'It keeps track of what you and your agents are working on, so that no two of them do the same work. '
+        f'It costs nothing, and everything stays on this Mac unless you say otherwise.</p>'
+        f'{start_box("you", "What should your agents call you?", "Fred", wide="300px", typing=True)}'
+        f'<div style="margin-top: 28px; display: flex; align-items: center; gap: 8px">'
+        f'<button style="{PRIM}; height: 38px; padding: 0 18px; font-size: 15px">Continue</button>'
+        f'</div></div></div>'
+    )
+    card_main = main(sign + mid).replace("flex: 999 1 560px", "position: relative; flex: 1", 1)
+    return page("First start, with the quiet ? at its card", p, left + card_main)
+
+# ------------------------------------------------ 2. GuideDialog (+ Dark, + Small)
+NEW_ISSUE_DO = [
+ ("Write an issue so that an agent can take it", ""),
+ ("Add lines to “Done means”", ""),
+ ("Go back to a saved draft", "Drafts.dc.html"),
+]
+NEW_ISSUE_KEYS = [
+ ("Create issue", ["⌘", "Enter"], ""),
+ ("Close and keep draft", ["Esc"], ""),
+]
+NEW_ISSUE_GOOD = [
+ "Similar open issues show up as you type a title, so the same work isn’t filed twice.",
+ "Turn on <strong>Create another</strong> to file several issues in a row without closing this box.",
+ "While Nonlinear doesn’t answer, your draft stays in this window until it is back.",
+]
+NEW_ISSUE_RELATED = [
+ ("Drafts", "Drafts.dc.html"),
+ ("Claims: one agent at a time", "GuideBook.dc.html"),
+]
+
+def dialog_panel_body(p, small=False):
+    pad = "8px 13px 10px" if small else "10px 13px 12px"
+    head = (
+        f'<span style="display: block; {SMALL}; {MUT}">On this screen</span>'
+        f'<h2 style="margin: 2px 0 4px; font-size: 17.5px; line-height: 1.24; font-weight: 700">New issue</h2>'
+        f'<p style="margin: 0; font-size: 13.5px; line-height: 1.42; text-wrap: pretty">'
+        f'Write down one piece of work for yourself or an agent. Everything you type is saved as a draft '
+        f'until you press <strong>Create issue</strong>, even if you close this box.</p>'
+    )
+    do_sec = sec_label("What you can do here", 9 if small else 11).replace("margin: 9px 0 6px", "margin: 9px 0 4px") + action_list(p, NEW_ISSUE_DO, tight=True)
+    keys_sec = sec_label("Keys here", 9 if small else 11).replace("margin: 9px 0 6px", "margin: 9px 0 4px") + key_rows(p, NEW_ISSUE_KEYS, tight=True)
+    good = good_box(NEW_ISSUE_GOOD[:2] if small else NEW_ISSUE_GOOD, tight=True)
+    rel = "" if small else sec_label("Related", 11) + related_list(p, NEW_ISSUE_RELATED)
+    return f'<div style="padding: {pad}">{head}{do_sec}{keys_sec}{good}{rel}</div>'
+
+def GuideDialog(small=False, mode="Light"):
+    """New issue as a dialog with '?' in its own head beside the close button, and the guide panel
+    above the veil. When the window has room, the dialog moves left so 16 px of the shade stay
+    between it and the guide; in a small window with no room, the guide lies over the dialog
+    below its top buttons (top: calc(13vh + 56px))."""
+    p = Page()
+    bg = sidebar(p, "board", small) + main(
+        board_head(p, guide_open=False, small=small) + viewbar(p, "board") + board_columns(p, small=small)
+    )
+    d = newdialog(p, small, False)
+    # Focus is in the guide while it is open, so the dialog title has no blinking typing caret.
+    d = swap(d, CARET, "")
+    # Match dialog.css: 13vh from top (117 px at 900, 83 px at 640).
+    if small:
+        # Omit the duplicate-suggestion card in 960 x 640 so the whole dialog fits cleanly below 13vh (83 px).
+        d = re.sub(r'<div role="status" style="margin: 0 20px 13px.*?</div>', "", d, count=1, flags=re.S)
+        d = swap(d, "padding: 34px 24px 24px", "padding: 83px 24px 24px")
+    else:
+        # Move the 720 px dialog left so 16 px of shade stay between it and the 372 px guide at right: 8 px
+        # (8 + 372 + 16 = 396 px from the right edge; dialog sits at x = 324..1044, guide at x = 1060..1432).
+        d = swap(
+            d,
+            "padding: 116px 24px 24px; display: flex; justify-content: center",
+            "padding: 117px 396px 24px 24px; display: flex; justify-content: flex-end",
+        )
+    # Place '?' directly left of close (gap 4 px), matching dialog.tsx (.dialog-close) and shell.css.
+    close_mark = f'<button aria-label="Close, and keep the draft" style="width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; {MUT}">{p.ic("close",16)}</button>'
+    close_pair = (
+        f'<span style="display: inline-flex; align-items: center; gap: 4px; margin-left: 6px">'
+        f'{help_sign(p, pressed=True, href="NewIssue.dc.html")}'
+        f'{close_mark.replace("width: 30px; height: 30px", "width: 32px; height: 32px")}'
+        f'</span>'
+    )
+    d = swap(d, close_mark, close_pair)
+    # Align footer right padding with body padding (20 px) so Create issue lines up with the box above it.
+    d = d.replace("padding: 11px 14px 11px 11px", "padding: 11px 20px 11px 11px", 1)
+    # At 1440 x 900 the guide aligns with the dialog's top edge (117 px) across the 16 px shade gap;
+    # at 960 x 640 it lies over the dialog at 139 px (13vh + 56 px) so both ? and close stay uncovered.
+    top_px = 139 if small else 117
+    panel_h = part_a_panel(
+        p,
+        dialog_panel_body(p, small=small),
+        floating=True,
+        top_px=top_px,
+        close_href="NewIssue.dc.html",
+        scroll_thumb=(12, 240) if small else None,
+    )
+    return page("New issue dialog, with the guide panel above the veil", p, bg + d + panel_h, small, mode=mode)
+
+# ------------------------------------------------ 3. GuideIssue (+ Dark, + Small)
+ISSUE_DO = [
+ ("Change an issue where it stands", "IssueWrite.dc.html"),
+ ("Tick a line of “Done means”", "IssueTick.dc.html"),
+ ("Give an issue to an agent, or end its claim", "IssueGive.dc.html"),
+ ("Tie two issues together", "IssueTie.dc.html"),
+]
+ISSUE_KEYS = [
+ ("Status", ["S"], ""),
+ ("Priority", ["P"], ""),
+ ("Label", ["L"], ""),
+ ("Owner", ["A"], ""),
+ ("Send comment", ["⌘", "Enter"], ""),
+]
+ISSUE_GOOD = [
+ "Edits save when you leave a field. If an agent edits the same text while you write, Nonlinear keeps both and lets you pick.",
+]
+ISSUE_RELATED = [
+ ("Claims: one agent at a time", "GuideBook.dc.html"),
+ ("History of an issue", "History.dc.html"),
+ ("Files and proof", "FilePicture.dc.html"),
+]
+
+def issue_panel_body(p, small=False):
+    pad = "7px 13px 10px" if small else "13px 16px 14px"
+    intro_t = (
+        "Everything about one piece of work lives here: description, “Done means”, files, who has it, and activity."
+        if small else
+        "Everything about one piece of work lives here: its description, what “Done means”, files, who has it, "
+        "and its full activity. Press any field on the page or in the right column to change it where it stands."
+    )
+    head = (
+        f'<span style="display: block; {SMALL}; {MUT}">On this screen</span>'
+        f'<h2 style="margin: {1 if small else 2}px 0 {2 if small else 4}px; font-size: {17.5 if small else 19}px; line-height: 1.22; font-weight: 700">An issue</h2>'
+        f'<p style="margin: 0; font-size: {13.5 if small else 14}px; line-height: {1.38 if small else 1.45}; text-wrap: pretty">'
+        f'{intro_t}</p>'
+    )
+    acts = action_list(p, ISSUE_DO, tight=small)
+    if small:
+        acts = acts.replace("padding: 5px 10px 5px 12px", "padding: 4px 10px 4px 12px")
+    do_sec = sec_label("What you can do here", 6 if small else 12).replace("margin: 6px 0 6px", "margin: 6px 0 3px") + acts
+    if small:
+        cell = lambda lbl, ks: (
+            f'<div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; {SMALL}">'
+            f'<span>{lbl}</span>{kbd(*ks)}</div>'
+        )
+        keys_sec = (
+            sec_label("Keys here", 6).replace("margin: 6px 0 6px", "margin: 6px 0 3px")
+            + '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px">'
+            + cell("Status", ["S"]) + cell("Priority", ["P"])
+            + cell("Label", ["L"]) + cell("Owner", ["A"])
+            + cell("Send", ["⌘", "Enter"])
+            + '</div>'
+        )
+        good_items = ["Edits save when you leave a field. If an agent edits the same text, Nonlinear keeps both."]
+        good = good_box(good_items, tight=True).replace("margin-top: 8px; padding: 8px 11px 8px 12px", "margin-top: 6px; padding: 6px 10px 6px 11px")
+        rel_list = related_list(p, ISSUE_RELATED).replace("min-height: 25px", "min-height: 23px")
+        rel = sec_label("Related", 6).replace("margin: 6px 0 6px", "margin: 6px 0 3px") + rel_list
+    else:
+        keys_sec = sec_label("Keys here", 12) + key_rows(p, ISSUE_KEYS)
+        good = good_box(ISSUE_GOOD, tight=False)
+        rel = sec_label("Related", 12) + related_list(p, ISSUE_RELATED)
+    return f'<div style="padding: {pad}">{head}{do_sec}{keys_sec}{good}{rel}</div>'
+
+def GuideIssue(small=False, mode="Light"):
+    """NON-14 with its head spanning over the panel's column and its right side making room
+    (@container issue <= 900 px). At 960 x 640, the panel lies over the page instead."""
+    p = Page()
+    edge = 14 if small else 18
+    # Full-width issue head spanning across both the issue body and the guide column (shell.css).
+    head_h = issue_crumb(p, 14)
+    head_h = swap(head_h, "padding: 0 10px 0 18px", f"padding: 0 {edge}px 0 {edge}px")
+    head_h = swap(
+        head_h,
+        '<span style="position: relative; margin-left: auto">',
+        '<span style="position: relative; margin-left: auto; display: flex; align-items: center; gap: 10px">',
+    )
+    head_h = swap(
+        head_h,
+        "</span></header>",
+        f'{help_sign(p, pressed=True, href="IssuePage.dc.html")}</span></header>',
+    )
+    # Build the issue body using its <= 900 px container layout (small=True in issue.py),
+    # which leaves ~572 px for the article and 238 px for the right side at 1440 x 900.
+    left_parts = [issue_top(p, True, 14, text=ISSUE_TEXT), means(p, True), subs(p), ties(p), issue_files(p), activity(p, happened(p))]
+    right_parts = [merino(p, True), facts(p, True), f'<section>{pull(p, 33, "Draft", [])}</section>']
+    issue_col = swap(
+        issue_whole(p, "", left_parts, right_parts, True),
+        '<div style="flex: 1; min-height: 0; display: flex">',
+        '<div style="flex: 1; min-width: 0; min-height: 0; display: flex">',
+    )
+    panel_h = part_a_panel(
+        p,
+        issue_panel_body(p, small=small),
+        overlay=small,
+        close_href="IssuePage.dc.html",
+    )
+    if small:
+        scrim = '<div aria-hidden="true" style="position: absolute; inset: 0; z-index: 3; background: rgba(10, 14, 20, .18)"></div>'
+        below = f'<div style="flex: 1; min-height: 0; position: relative; display: flex">{issue_col}{scrim}{panel_h}</div>'
+    else:
+        below = f'<div style="flex: 1; min-height: 0; display: flex">{issue_col}{panel_h}</div>'
+    title_t = "An issue, with the guide drawer in the smallest window" if small else "An issue, with its head and right side beside the guide panel"
+    return page(title_t, p, sidebar(p, "board", small) + main(head_h + below), small, mode=mode)
+
+# ------------------------------------------------ 4. GuideAll
+# Chapters in exact order of web/src/guide/chapters.ts.
+# "Pages and Docs" is omitted because nobody has written articles for it yet in Part A.
+ALL_CHAPTERS = [
+ ("Getting started", 2, False, []),
+ ("Issues and the board", 10, True, [
+  ("The board", "GuideBoard.dc.html", True),
+  ("An issue", "GuideIssue.dc.html", False),
+  ("Waiting on you", "WaitingAsk.dc.html", False),
+  ("Inbox", "Inbox.dc.html", False),
+  ("My issues", "MyIssues.dc.html", False),
+  ("New issue", "GuideDialog.dc.html", False),
+  ("History", "History.dc.html", False),
+  ("Trash", "GuidePartA.dc.html", False),
+  ("Bring something back from the trash", "GuidePartA.dc.html", False),
+  ("Claims: one agent at a time", "GuideBook.dc.html", False),
+ ]),
+ ("Working with agents", 5, False, []),
+ ("Preferences and backups", 4, False, []),
+ ("Shortcuts and search", 3, False, []),
+]
+
+def GuideAll():
+    """'All articles' in the panel: chapters in order, folded, with the chapter of this screen
+    open and its article marked. Chapters nobody has written yet ('Pages and Docs') aren't listed."""
+    p = Page()
+    top_back = back_row(p, "The board", "GuideBoard.dc.html")
+    def chapter_card(name, count, opened, items):
+        turn = "; transform: rotate(90deg)" if opened else ""
+        head_btn = (
+            f'<button aria-expanded="{"true" if opened else "false"}" '
+            f'style="display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; '
+            f'padding: 6px 12px; border: 0; background: none; text-align: left; font-size: 14px; '
+            f'font-weight: {700 if opened else 600}">'
+            f'<span style="flex: none; display: flex; {MUT}{turn}">{p.ic("chevron", 12)}</span>'
+            f'<span style="flex: 1; min-width: 0">{name}</span>'
+            f'<span style="{SMALL}; font-weight: 400; {MUT}; {NUM}">{count}</span></button>'
+        )
+        rows_h = ""
+        if opened:
+            lis = []
+            for label, href, current in items:
+                attr = f'href="{href}"' if href else 'role="link" tabindex="0"'
+                cur_a = ' aria-current="page"' if current else ""
+                row_look = (
+                    "background: var(--soft); --ko: var(--soft); box-shadow: inset 3px 0 0 var(--acc); font-weight: 600"
+                    if current else "font-weight: 400"
+                )
+                right_tag = f'<span style="flex: none; {SMALL}; font-weight: 600; color: var(--acc); white-space: nowrap">This screen</span>' if current else far(p)
+                lis.append(
+                    f'<li style="border-top: 1px solid var(--line); {row_look}">'
+                    f'<a {attr}{cur_a} style="display: flex; align-items: center; gap: 8px; min-height: 31px; '
+                    f'padding: 4px 11px 4px 30px; font-size: 14px; line-height: 1.32">'
+                    f'<span style="flex: 1; min-width: 0">{label}</span>{right_tag}</a></li>'
+                )
+            rows_h = f'<ul style="{UL}">{"".join(lis)}</ul>'
+        return (
+            f'<section aria-label="{name}" style="border: 1px solid var(--line); border-radius: 9px; '
+            f'background: var(--card); --ko: var(--card); overflow: hidden">{head_btn}{rows_h}</section>'
+        )
+    chapters_html = "".join(chapter_card(*c) for c in ALL_CHAPTERS)
+    body = (
+        top_back
+        + f'<div style="padding: 13px 16px 14px">'
+        f'<h2 style="margin: 0 0 9px; font-size: 19px; line-height: 1.22; font-weight: 700">All articles</h2>'
+        f'<div style="display: flex; flex-direction: column; gap: 6px">{chapters_html}</div>'
+        f'</div>'
+    )
+    panel_h = part_a_panel(p, body, all_open=True, close_href="GuideBoardClosed.dc.html")
+    return page("Guide: all articles, by chapter", p, board_with_panel(p, panel_h))
+
+# ------------------------------------------------ 5. GuidePartA
+# Exact words from web/guide/articles/trash.md and keys from web/src/keys.ts + Task 5.
+TRASH_DO = [
+ ("Bring something back from the trash", "GuideArticle.dc.html"),
+]
+TRASH_KEYS = [
+ ("Do something, or find an issue", ["⌘", "K"], "GuidePalette.dc.html"),
+ ("Undo the last change", ["⌘", "Z"], ""),
+ ("Open the guide for this screen", ["⌘", "?"], ""),
+ ("All shortcuts", ["?"], "GuideKeys.dc.html"),
+]
+TRASH_GOOD = [
+ "<strong>Empty the trash</strong> opens a list. Nothing is ticked at first.",
+ "Tick only what you want to remove for good. Check what goes with it before you type <strong>remove</strong> and confirm.",
+ "<strong>You can’t undo this.</strong> A backup is a saved copy of your work. An earlier backup may still have what you removed.",
+]
+TRASH_RELATED = [
+ ("Claims: one agent at a time", "GuideBook.dc.html"),
+]
+
+def GuidePartA():
+    """The panel as it is in Part A beside Trash, without 'Show me' and without 'Ask':
+    search, the article from web/guide/articles/trash.md, What you can do here, Keys here,
+    Good to know, and Related."""
+    p = Page()
+    # Trash screen head spanning across the panel column (matching trash.css + shell.css).
+    head_h = (
+        f'<header style="flex: none; display: flex; align-items: center; gap: 14px; min-height: 56px; '
+        f'box-sizing: border-box; padding: 11px 18px; border-bottom: 1px solid var(--line)">'
+        f'<h1 style="margin: 0; font-size: 17px; font-weight: 700">Trash</h1>'
+        f'<p style="margin: 0; {MUT}">Nothing here is gone. It stays until you empty it.</p>'
+        f'<div style="margin-left: auto; display: flex; align-items: center; gap: 10px">'
+        f'<button style="{SEC}">{p.ic("trash", 16)}Empty the trash</button>'
+        f'{help_sign(p, pressed=True, href="Trash.dc.html")}'
+        f'</div></header>'
+    )
+    # Keep all dates cleanly before Friday, December 18, 2026.
+    date_fix = {"December 19": "December 12", "December 17": "December 10"}
+    rows = "".join(
+        f'<li style="display: flex; align-items: center; gap: 13px; min-height: 58px; box-sizing: border-box; '
+        f'padding: 8px 18px; border-bottom: 1px solid var(--line)">{ic}'
+        f'<span style="flex: 1; min-width: 0; line-height: 1.4">'
+        f'<span style="font-weight: 600">{t}</span><br>'
+        f'<span style="{SMALL}; {MUT}">{holds}</span></span>'
+        f'<span style="{SMALL}; {MUT}; white-space: nowrap">You, '
+        f'{when[0].lower() + when[1:] if when[:2] in ("To", "Ye") else date_fix.get(when, when)}</span>'
+        f'<button style="{SEC}; height: 30px">{p.ic("undo", 15)}Put back</button></li>'
+        for ic, t, holds, when in thrown(p)
+    )
+    trash_list = f'<ul aria-label="What is in the trash" style="flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; overflow: hidden">{rows}</ul>'
+    bring_link = '<a href="GuideArticle.dc.html" style="color: var(--acc); font-weight: 500; text-decoration: underline; text-underline-offset: 3px">bring something back</a>'
+    panel_body = (
+        f'<div style="padding: 13px 16px 14px">'
+        f'<span style="display: block; {SMALL}; {MUT}">On this screen</span>'
+        f'<h2 style="margin: 2px 0 4px; font-size: 19px; line-height: 1.22; font-weight: 700">Trash</h2>'
+        f'<p style="margin: 0; font-size: 14px; line-height: 1.45; text-wrap: pretty">'
+        f'The trash holds things you’ve taken out of your work. The newest ones come first. '
+        f'You can {bring_link} while it’s here.</p>'
+        f'{sec_label("What you can do here", 12)}{action_list(p, TRASH_DO)}'
+        f'{sec_label("Keys here", 12)}{key_rows(p, TRASH_KEYS)}'
+        f'{good_box(TRASH_GOOD)}'
+        f'{sec_label("Related", 12)}{related_list(p, TRASH_RELATED)}'
+        f'</div>'
+    )
+    panel_h = part_a_panel(p, panel_body, close_href="Trash.dc.html")
+    body = f'<div style="flex: 1; min-height: 0; display: flex">{trash_list}{panel_h}</div>'
+    return page("Guide panel in Part A, beside Trash", p, sidebar(p, "trash") + main(head_h + body))
+
+# ------------------------------------------------ 6. GuideAway
+AWAY_WORKS = [
+ "Read issues, comments, and files that are already on screen.",
+ "Start a new issue or keep writing one. Your draft stays in this window until Nonlinear answers.",
+ "Read and search this guide. Nothing here asks the server.",
+]
+AWAY_GOOD = [
+ "Nonlinear tries again by itself every few seconds. Press <strong>Try now</strong> in the bar to check at once.",
+ "If it stays away, check that the disk holding your data folder is still connected.",
+]
+AWAY_RELATED = [
+ ("Drafts", "Drafts.dc.html"),
+ ("Backups and going back", "Backups.dc.html"),
+]
+
+def GuideAway():
+    """The panel while the bar says Nonlinear doesn't answer: changing buttons on the board
+    turn gray, while '?' and the guide keep working because the guide is part of this window."""
+    p = Page()
+    side = sidebar(p, "board")
+    # Grey out New issue in the sidebar because nothing can be created right now.
+    side = side.replace(
+        '<button aria-label="New issue" style="',
+        '<button aria-label="New issue" aria-disabled="true" style="opacity: .42; ',
+        1,
+    )
+    # Grey out New issue in the board head while keeping the pressed '?' full contrast (AllOff).
+    head = grey(board_head(p, guide_open=True), "New issue")
+    vbar = viewbar(p, "board").replace("padding: 10px 18px", "padding: 10px 16px")
+    left_board = (
+        f'<div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column">'
+        f'{vbar}{board_columns(p, narrow=True)}</div>'
+    )
+    works_ul = (
+        f'<ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 6px">'
+        + "".join(f'<li style="font-size: 14px; line-height: 1.44; text-wrap: pretty">{t}</li>' for t in AWAY_WORKS)
+        + '</ul>'
+    )
+    panel_body = (
+        back_row(p, "The board", "GuideBoard.dc.html")
+        + f'<div style="padding: 13px 16px 14px">'
+        f'<h2 style="margin: 0 0 5px; font-size: 19px; line-height: 1.24; font-weight: 700">When Nonlinear doesn’t answer</h2>'
+        f'<p style="margin: 0; font-size: 14px; line-height: 1.45; text-wrap: pretty">'
+        f'Everything you were looking at stays on the screen, and nothing is lost. '
+        f'Buttons that would change your work turn gray until Nonlinear is back.</p>'
+        f'{sec_label("What still works", 12)}{works_ul}'
+        f'{good_box(AWAY_GOOD)}'
+        f'{sec_label("Related", 12)}{related_list(p, AWAY_RELATED)}'
+        f'</div>'
+    )
+    quiet_foot = (
+        f'<div role="note" style="flex: none; padding: 9px 16px; border-top: 1px solid var(--line); '
+        f'background: var(--well); --ko: var(--well); {SMALL}; line-height: 1.4; {MUT}">'
+        f'The guide is part of this window, so it still works.</div>'
+    )
+    panel_h = part_a_panel(p, panel_body, footer_html=quiet_foot, close_href="NoAnswer.dc.html")
+    area = f'<div style="flex: 1; min-height: 0; display: flex">{left_board}{panel_h}</div>'
+    inner = side + main(head + area)
+    whole_win = (
+        f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">'
+        f'{gonebar(p)}<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{inner}</div></div>'
+    )
+    return page("Guide working while Nonlinear doesn’t answer", p, whole_win)
+
+# ------------------------------------------------ 7. GuideHelpMenu (+ Dark)
+def GuideHelpMenu(mode="Light"):
+    """The Mac's own menu bar with Help open over Nonlinear's window:
+    the Mac's search field on top, and below it 'Open the guide' with its key."""
+    p = Page()
+    # Help menu dropdown matching rest.py MenuBar and crates/app/src/menu.rs + Task 5.
+    mac_search = (
+        f'<span role="searchbox" aria-label="Search" '
+        f'style="display: flex; align-items: center; gap: 7px; height: 28px; box-sizing: border-box; '
+        f'padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; '
+        f'background: var(--well); --ko: var(--well); font-size: 13px">'
+        f'{p.ic("search", 14, MUT)}<span style="{MUT}">Search</span></span>'
+    )
+    rule = '<span style="display: block; margin: 6px 4px; border-top: 1px solid var(--line)"></span>'
+    open_entry = (
+        f'<a href="GuideBoard.dc.html" role="menuitem" '
+        f'style="display: flex; align-items: center; justify-content: space-between; gap: 14px; '
+        f'height: 28px; padding: 0 10px; border-radius: 6px; '
+        f'background: var(--acc); color: var(--onacc); --ko: var(--acc); font-size: 14px; font-weight: 500; white-space: nowrap">'
+        f'<span>Open the guide</span><span style="{SMALL}; letter-spacing: .04em">⌘?</span></a>'
+    )
+    help_menu = (
+        f'<span role="menu" aria-label="Help" '
+        f'style="display: block; position: absolute; z-index: 8; top: 29px; left: 0; width: 268px; box-sizing: border-box; '
+        f'padding: 6px; border: 1px solid var(--line); border-radius: 10px; '
+        f'background: var(--card); --ko: var(--card); color: var(--ink); '
+        f'box-shadow: 0 12px 34px rgba(10, 14, 20, .24); font-weight: 400">'
+        f'{mac_search}{rule}{open_entry}</span>'
+    )
+    help_item = (
+        f'<span style="position: relative; align-self: stretch; display: flex; align-items: center; '
+        f'padding: 0 9px; margin: 0 -9px; background: var(--acc); color: var(--onacc); --ko: var(--acc); font-weight: 600">'
+        f'Help{help_menu}</span>'
+    )
+    tray_mark = MARK.replace('width="24" height="24"', 'width="18" height="18"').replace("--acc", "--ink")
+    menubar = (
+        f'<div style="position: absolute; inset: 0 0 auto; z-index: 6; height: 28px; box-sizing: border-box; '
+        f'padding: 0 14px; display: flex; align-items: center; gap: 18px; '
+        f'background: var(--panel); --ko: var(--panel); border-bottom: 1px solid var(--line); {SMALL}">'
+        f'<strong>Nonlinear</strong>'
+        f'<span style="{MUT}">File</span>'
+        f'<span style="{MUT}">Edit</span>'
+        f'<span style="{MUT}">View</span>'
+        f'<span style="{MUT}">Window</span>'
+        f'{help_item}'
+        f'<span style="margin-left: auto; display: flex; align-items: center; gap: 5px; font-weight: 600">{tray_mark}4</span>'
+        f'<span style="{NUM}">Fri Dec 18 &nbsp; 2:47 PM</span>'
+        f'</div>'
+    )
+    # Nonlinear's window in front on the Mac desktop, with its quiet '?' closed at the top right.
+    dots = "".join('<span style="width: 11px; height: 11px; border-radius: 6px; background: var(--line)"></span>' for _ in range(3))
+    traffic = f'<div aria-hidden="true" style="display: flex; gap: 7px; padding: 2px 10px 4px">{dots}</div>'
+    side = (
+        sidebar(p, "board", small=True)
+        .replace("flex: 1 1 224px;", "flex: 0 0 216px; width: 216px;", 1)
+        .replace("padding: 14px 10px; display: flex; flex-direction: column; gap: 7px",
+                 "padding: 10px 10px; display: flex; flex-direction: column; gap: 5px", 1)
+        .replace("height: 26px;", "height: 24px;")
+    )
+    side = swap(side, '<div style="display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px">',
+                traffic + '<div style="display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px">')
+    vbar = viewbar(p, "board").replace("padding: 10px 18px", "padding: 8px 14px")
+    win_inner = side + main(board_head(p, guide_open=False, small=True) + vbar + board_columns(p, small=True))
+    app_win = (
+        f'<div aria-label="Nonlinear window" style="position: absolute; inset: 38px 18px 14px; z-index: 1; '
+        f'display: flex; border: 1px solid var(--line); border-radius: 12px; background: var(--side); --ko: var(--side); '
+        f'box-shadow: 0 18px 50px rgba(10, 14, 20, .20); overflow: hidden">{win_inner}</div>'
+    )
+    return wrap("The Mac’s Help menu, with Open the guide", app_win + menubar, p, 960, 640, WINDOW + "; background: var(--sel)", mode=mode)
+
+# ------------------------------------------------ Export rows for build.py (set guide2)
+GD2 = [
+ [("GuideFirstStart", "First start, with the quiet ? at its card", GuideFirstStart, False),
+  ("GuideDialog", "New issue dialog, with ? and the guide panel above the veil", GuideDialog, False),
+  ("GuideIssue", "An issue, with its head and right side beside the guide panel", GuideIssue, False),
+  ("GuideAll", "Guide: all articles, by chapter", GuideAll, False),
+  ("GuidePartA", "Guide panel in Part A, beside Trash", GuidePartA, False),
+  ("GuideAway", "Guide working while Nonlinear doesn’t answer", GuideAway, False),
+  ("GuideHelpMenu", "The Mac’s Help menu, with Open the guide", GuideHelpMenu, True)],
+ [("GuideDialogSmall", "New issue dialog with guide panel, smallest window", lambda: GuideDialog(True), True),
+  ("GuideIssueSmall", "An issue with guide drawer, smallest window", lambda: GuideIssue(True), True),
+  ("GuideDialogDark", "New issue dialog, with the guide panel, dark", lambda: GuideDialog(mode="Dark"), False),
+  ("GuideIssueDark", "An issue beside the guide panel, dark", lambda: GuideIssue(mode="Dark"), False),
+  ("GuideHelpMenuDark", "The Mac’s Help menu, dark", lambda: GuideHelpMenu(mode="Dark"), True)],
+]
+GD2 = [[(name, title_, told(newest(draw)), small) for name, title_, draw, small in row] for row in GD2]
