@@ -185,6 +185,7 @@ export function Holder({ issue, people, statuses, writing, onEndClaim, onGive }:
   )
   if (isOver) return alone(empty, 'Nobody has it', 'It is over', 'To work on it again, give it another status first.')
   if (kind === 'needs_check') {
+    if (issue.owner_accepts) return alone(empty, 'Nobody has it', 'It waits for you', 'You can accept it or send it back.')
     return alone(empty, 'Nobody has it', 'It waits for a check', 'An agent that didn’t work on it finds it when it asks what it could do.', undefined, why)
   }
   return alone(empty, 'Nobody has it', 'An agent can claim it', 'Agents find it when they ask what they could do. Only one of them can have it.', give || undefined, why)

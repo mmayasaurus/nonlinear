@@ -1327,13 +1327,15 @@ pub(crate) fn forget_run(tx: &Tx, session: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
+pub(crate) const ACTIVE_RUN: &str =
+    "nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), '')";
+
 /// Remember the place of one issue, or of every live claim when a run becomes
 /// known. A resolution or a handoff can be the only record of the work. Going to
 /// another folder notes nothing by itself: the agent may be there for another issue.
 pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(), CoreError> {
     let (folder, run): (String, Option<String>) = tx.conn.query_row(
-        "SELECT folder, nullif(coalesce(iif(program_heard IS NOT NULL, program_run, NULL), external_id), '')
-         FROM sessions WHERE id = ?1",
+        &format!("SELECT folder, {ACTIVE_RUN} FROM sessions WHERE id = ?1"),
         [session],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;

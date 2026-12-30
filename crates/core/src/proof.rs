@@ -672,37 +672,52 @@ fn worked_on(conn: &Connection, issue: i64, crew: i64) -> Result<bool, CoreError
         .query_row([issue, crew], |r| r.get(0))?)
 }
 
-/// The other name under which the run that a crew member is on shift in had the work on an
-/// issue, if it did. A run that signs on anew under another name is still who did the work.
-/// Without a name for the run nobody can tell.
-fn under_another_name(
+#[derive(Clone, Copy)]
+enum Checker {
+    OnShift(i64),
+    Claim(i64),
+}
+
+/// Before a claim, compare the runs on shift. Afterwards compare every run of
+/// this check, but never a previous check. A wrapper alone can name a run,
+/// but two programs that name their own runs inside it are different workers.
+fn same_place(
     conn: &Connection,
-    work: &[i64],
-    crew: i64,
-) -> Result<Option<String>, CoreError> {
-    let mut runs = conn.prepare_cached(
-        "SELECT external_id FROM sessions
-         WHERE crew_id = ?1 AND ended_at IS NULL AND external_id IS NOT NULL",
-    )?;
-    // By the runs that a session ever was: one that has ended forgets its own.
-    let mut had = conn.prepare_cached(
-        "SELECT crew.name FROM claims JOIN crew ON crew.id = claims.crew_id
-         WHERE claims.issue_id = ?1 AND claims.kind = 'work' AND claims.crew_id <> ?2
-           AND claims.session_id IN (SELECT session_id FROM session_runs WHERE run = ?3)
-         ORDER BY claims.id DESC LIMIT 1",
-    )?;
-    for run in runs.query_map([crew], |r| r.get::<_, String>(0))? {
-        let run = run?;
-        for issue in work {
-            let name = had
-                .query_row(params![issue, crew, run], |r| r.get(0))
-                .optional()?;
-            if name.is_some() {
-                return Ok(name);
-            }
-        }
-    }
-    Ok(None)
+    issue: i64,
+    checker: Checker,
+) -> Result<(Option<String>, bool), CoreError> {
+    let (ours, id) = match checker {
+        Checker::OnShift(crew) => (
+            format!(
+                "SELECT run, nullif(external_id, run), NULL, NULL FROM (
+                 SELECT external_id, {} AS run FROM sessions
+                 WHERE crew_id = ?2 AND ended_at IS NULL
+                   AND (cleared_at IS NULL OR run_by_hook IS NULL))",
+                claims::ACTIVE_RUN
+            ),
+            crew,
+        ),
+        Checker::Claim(claim) => (
+            "SELECT p.run, p.wrapper, p.folder, s.folder FROM work_places p
+             JOIN sessions s ON s.id = p.session_id WHERE p.claim_id = ?2"
+                .to_owned(),
+            claim,
+        ),
+    };
+    let sql = format!(
+        "WITH ours(run, wrapper, folder, here) AS ({ours})
+         SELECT max(CASE WHEN work.run = ours.run OR (ours.wrapper IS NULL AND work.wrapper = ours.run)
+                         THEN crew.name END),
+                coalesce(max(work.folder IN (ours.folder, ours.here)), 0)
+         FROM ours JOIN work_places work ON work.issue_id = ?1
+         JOIN sessions worker ON worker.id = work.session_id
+         JOIN crew ON crew.id = worker.crew_id
+         LEFT JOIN claims c ON c.id = work.claim_id
+         WHERE c.kind IS NOT 'check' AND (c.end_reason IS NOT 'merged' OR {WORKED_ON_IT})"
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([issue, id], |r| Ok((r.get(0)?, r.get(1)?)))?)
 }
 
 /// Whether anybody began this issue, whatever its status has been since.
@@ -748,20 +763,25 @@ fn own_part(
     issue: &Found,
     crew: i64,
     work: &[i64],
+    checker: Checker,
 ) -> Result<Option<String>, CoreError> {
     for &part in work {
         // On the issue itself a pass from the same run waits for the owner. A check
         // of the whole must never pass the run's unchecked work on a part.
-        if worked_on(conn, part, crew)?
-            || part != issue.id && under_another_name(conn, &[part], crew)?.is_some()
+        let how = if worked_on(conn, part, crew)? {
+            how_it_worked(conn, part, crew)?
+        } else if part != issue.id
+            && let Some(name) = same_place(conn, part, checker)?.0
         {
-            let how = how_it_worked(conn, part, crew)?;
-            return Ok(Some(if part == issue.id {
-                how
-            } else {
-                format!("{how}. Nobody checked that part of {}", issue.name)
-            }));
-        }
+            format!("You worked on {} as \"{name}\"", issue_name(conn, part)?)
+        } else {
+            continue;
+        };
+        return Ok(Some(if part == issue.id {
+            how
+        } else {
+            format!("{how}. Nobody checked that part of {}", issue.name)
+        }));
     }
     Ok(None)
 }
@@ -773,18 +793,12 @@ fn how_it_worked(conn: &Connection, issue: i64, crew: i64) -> Result<String, Cor
     let sql = format!("SELECT {SURELY_WORKED_ON_IT}, ({sql}) FROM crew WHERE id = ?2");
     let (surely, pull): (bool, Option<i64>) =
         conn.query_row(&sql, [issue, crew], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    if surely {
-        return Ok(format!("You worked on {id}"));
-    }
-    if let Some(pull) = pull {
+    if !surely && let Some(pull) = pull {
         return Ok(format!(
             "Pull request {pull} got new commits while you had {id}"
         ));
     }
-    Ok(match under_another_name(conn, &[issue], crew)? {
-        Some(name) => format!("You worked on {id} as \"{name}\""),
-        None => format!("You worked on {id}"),
-    })
+    Ok(format!("You worked on {id}"))
 }
 
 /// Refuses a claim to check an issue to whoever may not check it. It only
@@ -804,7 +818,7 @@ pub(crate) fn may_take_check(
         return Err(CoreError::Invalid(the_owner_checks(issue, &checks, "")));
     }
     let work = work_to_check(conn, issue.id)?;
-    if let Some(how) = own_part(conn, issue, crew, &work)? {
+    if let Some(how) = own_part(conn, issue, crew, &work, Checker::OnShift(crew))? {
         return Err(own_work(format!(
             "{how}, so somebody else has to check it. Pick something else."
         )));
@@ -870,14 +884,16 @@ fn families_on_shift(
         })?
         .collect::<Result<_, _>>()?;
     let mut families = BTreeMap::new();
-    for (crew, family) in on_shift {
+    'candidate: for (crew, family) in on_shift {
         // One who worked on it has a family that did, so this leaves it out too. One whose run
         // did under another name can have a family that didn't, and isn't among these.
         let key = name_key(&family);
-        if !worked.contains_key(&key)
-            && may_work_in(conn, crew, issue.team)?
-            && under_another_name(conn, work, crew)?.is_none()
-        {
+        if !worked.contains_key(&key) && may_work_in(conn, crew, issue.team)? {
+            for &part in work {
+                if same_place(conn, part, Checker::OnShift(crew))?.0.is_some() {
+                    continue 'candidate;
+                }
+            }
             families.entry(key).or_insert(family);
         }
     }
@@ -994,7 +1010,15 @@ pub(crate) fn checks_issue(conn: &Connection, issue: i64) -> Result<ChecksIt, Co
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     let (who, from) = who_checks(conn, team, project, kind.as_deref(), What::Issue)?;
-    let (name, kind) = (name.unwrap_or_default(), kind.unwrap_or_default());
+    let name = if let Some(id) = project
+        && matches!(from, From::Project | From::TypeInProject)
+        && crate::imported::from_outside(conn, "project", id)?
+    {
+        format!("number {id}")
+    } else {
+        name.unwrap_or_default()
+    };
+    let kind = kind.unwrap_or_default();
     let set_for = match from {
         From::TypeInProject => format!("the type {kind} in the project {name}"),
         From::Project => format!("the project {name}"),
@@ -1173,7 +1197,7 @@ fn own_check(tx: &Tx, issue: &Found, crew: i64, level: &str) -> Result<Held, Cor
     };
     // Asked again now: it may have worked on the issue since it claimed it.
     let work = work_to_check(tx.conn, issue.id)?;
-    if let Some(how) = own_part(tx.conn, issue, crew, &work)? {
+    if let Some(how) = own_part(tx.conn, issue, crew, &work, Checker::Claim(claim.id))? {
         return Err(own_work(format!(
             "{how}, so you can't check it. Let it go, so that somebody else can check it."
         )));
@@ -1197,32 +1221,15 @@ fn note_work(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// Any work counts, even a claim long since given up. Compare every run of
-/// this check, but never a previous check of the same issue.
-/// Some commands name only the wrapper. When a program names its own run,
-/// it can check another program's work inside the same wrapper.
-fn same_place(conn: &Connection, issue: i64, claim: i64) -> Result<(bool, bool), CoreError> {
-    let sql = format!(
-        "SELECT coalesce(max(work.run = ours.run OR
-                (ours.wrapper IS NULL AND work.wrapper = ours.run)), 0),
-                coalesce(max(work.folder IN (ours.folder, s.folder)), 0)
-         FROM work_places ours JOIN sessions s ON s.id = ours.session_id
-         JOIN work_places work ON work.issue_id = ours.issue_id
-         LEFT JOIN claims c ON c.id = work.claim_id
-         LEFT JOIN crew ON crew.id = c.crew_id
-         WHERE ours.claim_id = ?2 AND work.issue_id = ?1 AND c.kind IS NOT 'check'
-           AND (c.end_reason IS NOT 'merged' OR {WORKED_ON_IT})"
-    );
-    Ok(conn.query_row(&sql, [issue, claim], |r| Ok((r.get(0)?, r.get(1)?)))?)
-}
-
 pub(crate) fn pass_waits(conn: &Connection, claim: i64, issue: &Found) -> Result<bool, CoreError> {
-    Ok(same_place(conn, issue.id, claim)?.0)
+    Ok(same_place(conn, issue.id, Checker::Claim(claim))?
+        .0
+        .is_some())
 }
 
 fn check_mark(conn: &Connection, claim: &Held) -> Result<Option<&'static str>, CoreError> {
-    let (run, folder) = same_place(conn, claim.issue, claim.id)?;
-    Ok(if run {
+    let (run, folder) = same_place(conn, claim.issue, Checker::Claim(claim.id))?;
+    Ok(if run.is_some() {
         Some(SAME_RUN)
     } else if folder {
         Some(SAME_FOLDER)

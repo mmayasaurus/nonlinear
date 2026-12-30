@@ -37,6 +37,12 @@ interface FactsProps {
 /** "Nobody", "None" and so on are choices too, with a name that no other one has. */
 const NONE = ' none'
 const levels = { checks: 'The checks', agent: 'Another agent', owner: 'You' } as const
+const agentNote = {
+  nobody: 'Nobody checks it. “Done” only means that an agent said so.',
+  owner: 'Only you can say that it is done',
+  any_other: 'One that didn’t work on it',
+  other_kind: 'One that didn’t work on it, with another kind of model if possible',
+}
 const levelName = (level: string) => (Object.hasOwn(levels, level) ? levels[level as keyof typeof levels] : level)
 
 
@@ -227,7 +233,7 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, plan
               note: 'The rules of its team decide',
             },
             { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },
-            { id: 'agent', name: levels.agent, note: 'One that didn’t work on it' },
+            { id: 'agent', name: levels.agent, note: agentNote[issue.who_checks.who] },
             { id: 'owner', name: levels.owner, note: 'Only you can say that it is done' },
           ]}
           value={issue.own_proof_level ?? NONE}

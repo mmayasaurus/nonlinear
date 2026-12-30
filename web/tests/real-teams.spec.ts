@@ -1294,6 +1294,20 @@ test.describe('teams', () => {
     const history = await nonlinear.call({ window: { history: { by: 'everyone', issue: null, before: null, limit: 20 } } })
     const said = history.filter(({ what }) => what === 'team.who_checks').map(({ before, after }) => [before, after])
     expect(said).toEqual([[`docs in Website: Nobody`, null], ['Website: Only me', null], [null, 'docs in Website: Nobody'], [null, 'Website: Only me']])
+
+    // An import took the team off the project. Its old line can still be found and removed.
+    const from = { project, type: null, issues: null, pulls: null }
+    await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from, to: { ...from, issues: 'owner' } }] }] })
+    const changed = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'))
+    try {
+      changed.prepare('DELETE FROM project_teams WHERE project_id = ? AND team_id = (SELECT id FROM teams WHERE prefix = ?)').run(project, 'TST')
+    } finally {
+      changed.close()
+    }
+    await page.reload()
+    await expect(button(page, /Who checks: Website$/)).toBeDisabled()
+    await button(page, 'Remove: Website').click()
+    await expect.poll(lines).toEqual([own])
   })
 
   test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {

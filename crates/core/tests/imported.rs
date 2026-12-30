@@ -372,7 +372,17 @@ fn a_project_of_two_teams_is_one_in_each() {
         )
     };
     change(None, Some("owner")).unwrap();
-    assert!(b.store.view_issue(&id).unwrap().owner_accepts);
+    let view = b.store.view_issue(&id).unwrap();
+    assert!(view.owner_accepts);
+    let history = b.store.history(None, None, 10).unwrap();
+    let rule = history
+        .iter()
+        .find(|line| line.what == "team.who_checks")
+        .unwrap();
+    assert_eq!(
+        (view.who_checks.set_for, rule.outside),
+        (format!("the project number {project}"), true)
+    );
     data.projects[0].teams.pop();
     assert!(
         !b.store
