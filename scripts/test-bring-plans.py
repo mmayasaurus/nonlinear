@@ -2,7 +2,10 @@
 """Tests how bring-plans.py reads the plans: made-up ones, and at the end those that are there.
 No server and no `non`. The run against a real server is crates/proof/tests/own_plans.rs."""
 
+import contextlib
 import importlib.util
+import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -66,7 +69,7 @@ ISSUES = """
 - For: Nobody burns their hand.
 - Done: A person drank from it.
 - Done: The owner has said yes to it.
-- Question: Which color has the cup?
+- Question 1: Which color has the cup?
 - Pick: Blue
 - Choice: Red
 - Because: It is there already.
@@ -207,7 +210,7 @@ class Reading(unittest.TestCase):
 
     def test_a_question_has_its_pick_first(self):
         self.assertEqual(self.read().issues["1b/2b"].questions,
-                         [{"question": "Which color has the cup?", "choices": ["Blue", "Red"], "pick": "Blue",
+                         [{"number": "1", "question": "Which color has the cup?", "choices": ["Blue", "Red"], "pick": "Blue",
                            "because": "It is there already."}])
 
     def test_the_text_names_the_plan_and_the_line_and_what_is_missing(self):
@@ -298,9 +301,66 @@ class Reading(unittest.TestCase):
                 self.read(**given)
             self.assertIn(says, str(wrong.exception))
 
-    def test_a_question_that_was_only_worded_better_is_the_same(self):
-        self.assertTrue(bring.alike("Which color has the cup?", "Which color does the cup have?"))
-        self.assertFalse(bring.alike("Which color has the cup?", "May the cup go into the machine?"))
+    def test_a_question_is_known_by_its_number_and_not_by_its_words(self):
+        asked = [{"question": "May agents read the folders?", "reason": f"It helps.\n\n(For the script: {bring.MARK} question 1)"},
+                 {"question": "Is it blue?", "reason": None}]
+        for number, words, was in (("1", "May agents read your folders?", True),
+                                   ("2", "May agents write the folders?", False), ("2", "May agents read the folders?", False),
+                                   ("11", "Is it red?", False), ("2", "Is it blue?", True)):
+            with self.subTest(words):
+                self.assertEqual(bring.was_asked({"number": number, "question": words}, asked), was)
+
+    def test_two_tasks_with_one_number_are_named_with_both_lines(self):
+        read = self.read(first=FIRST + "\n### Task 2: Core: milk\n- [ ] **Step 1:** There is enough milk for all.\n")
+        self.assertEqual(read.problems, ["first.md, line 32: there is a Task 2 already, in line 17. Give the newer one "
+                                         "a letter, such as 2b."])
+        self.assertEqual(read.tasks["1b/2"].heading, "Web: the page")
+
+    def test_a_line_under_a_task_that_cant_be_read_is_refused(self):
+        asks = "- Pick: Yes\n- Choice: No\n"
+        for more, says in ((f"- Qestion 2: May it be big?\n{asks}", "can't be read"), ("  and it goes on\n", "can't be read"),
+                           (f"- Question: May it be big?\n{asks}", "a number of its own"),
+                           (f"- Question 1: May it be big?\n{asks}", "a question 1 at this task already"),
+                           ("- Done 2: It is big.\n", "nothing else has one")):
+            with self.subTest(more), self.assertRaises(bring.Wrong) as wrong:
+                self.read(issues=ISSUES + more)
+            self.assertIn("issues.md, line 14: ", str(wrong.exception))
+            self.assertIn(says, str(wrong.exception))
+        self.assertEqual(len(self.read(issues=f"{ISSUES}- Question 2: May it be big?\n{asks}").issues["1b/2b"].questions), 2)
+
+
+    def test_every_word_arrives_as_it_is(self):
+        """No shell reads them, so nothing in a plan can start a program or become an option."""
+        program = self.folder / "non"
+        program.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps({{'ok': sys.argv[1:]}}))\n")
+        program.chmod(0o755)
+        proof = self.folder / "proof"
+        words = ["create", f"--desc=`touch {proof}`; touch {proof}", "--",
+                 f"A \"title\" with 'quotes', $(touch {proof}), * and\na second line"]
+        self.assertEqual(bring.Board(str(program)).ask(*words), ["--json", *words])
+        self.assertFalse(proof.exists())
+
+    def test_a_run_that_breaks_off_says_how_far_it_came(self):
+        made = []
+
+        class Breaks(bring.Board):
+            """Files two issues, and then nobody answers."""
+
+            def ask(self, *words):
+                if words[0] == "projects":
+                    return [{"id": 1, "team": "TST", "name": name} for name in ("Cups", "Tea", "Talk")]
+                if words[0] == "search":
+                    return []
+                if words[0] == "create" and len(made) < 2:
+                    made.append(words[-1])
+                    return f"TST-{len(made)}"
+                raise bring.No("`non create` said no: Nonlinear isn't running", {"stand_down": None})
+
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), self.assertRaises(bring.No):
+            bring.Bringing(self.read(), Breaks("non"), ["Cups", "Tea", "Talk"], None, True).run()
+        self.assertIn("It stopped before its end.", said.getvalue())
+        self.assertIn("2 issues were added, 0 changed, 0 questions asked.", said.getvalue())
 
 
 class ThePlans(unittest.TestCase):

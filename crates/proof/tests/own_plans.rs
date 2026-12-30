@@ -34,7 +34,7 @@ struct Board {
     agent: Agent,
     plans: PathBuf,
     /// Its folder goes when this goes.
-    _place: Place,
+    place: Place,
 }
 
 impl Board {
@@ -57,7 +57,7 @@ impl Board {
             server,
             agent,
             plans,
-            _place: place,
+            place,
         }
     }
 
@@ -68,7 +68,11 @@ impl Board {
     }
 
     fn adds_project(&self, name: &str, goal: &str) {
-        let project = json!({ "team": "TST", "name": name, "goal": goal });
+        self.adds_project_to("TST", name, goal);
+    }
+
+    fn adds_project_to(&self, team: &str, name: &str, goal: &str) {
+        let project = json!({ "team": team, "name": name, "goal": goal });
         self.owner(json!({ "owner": { "add_project": project } }));
     }
 
@@ -134,9 +138,9 @@ impl Board {
         let sections = sections.split("\n### ").filter(theirs);
         let ours = "15/1\n\n- For: Nobody has to guess what it does there.\n\
              - Done: Each question has an answer.\n- Done: What failed is mended.\n\
-             - Done: The owner has tried it on their own computer.\n- Question: Which kind of computer does it have to run on?\n\
+             - Done: The owner has tried it on their own computer.\n- Question 1: Which kind of computer does it have to run on?\n\
              - Pick: An ordinary one\n- Choice: Every one\n- Because: Most people have it.\n\
-             - Question: May it be tried for an hour?\n- Pick: Yes\n- Choice: No\n\n\
+             - Question 2: May it be tried for an hour?\n- Pick: Yes\n- Choice: No\n\n\
              ### 15/8\n\n- Done: Every test runs there.\n- Done: It takes no longer.\n\
              - Done: What can't run there is named.\n\n\
              ### 15/6\n\n- Done: A command works there as it does here.\n\
@@ -148,16 +152,22 @@ impl Board {
 
     /// Everything that the script brought, by the task, such as `15 1`.
     fn issues(&self) -> BTreeMap<String, Value> {
+        self.issues_of("TST")
+    }
+
+    fn issues_of(&self, team: &str) -> BTreeMap<String, Value> {
         let hits = self.agent.ok(&["search", "--limit", "0", "bringplans"]);
         let hits = hits.as_array().unwrap().iter();
-        hits.map(|hit| {
-            let view = self.agent.ok(&["view", hit["id"].as_str().unwrap()]);
-            let text = view["description"].as_str().unwrap();
-            let mark = text.rsplit("bringplans ").next().unwrap();
-            let task: Vec<&str> = mark.split(' ').take(2).collect();
-            (task.join(" "), view)
-        })
-        .collect()
+        let theirs = |hit: &&Value| hit["id"].as_str().unwrap().starts_with(&format!("{team}-"));
+        hits.filter(theirs)
+            .map(|hit| {
+                let view = self.agent.ok(&["view", hit["id"].as_str().unwrap()]);
+                let text = view["description"].as_str().unwrap();
+                let mark = text.rsplit("bringplans ").next().unwrap();
+                let task: Vec<&str> = mark.split(' ').take(2).collect();
+                (task.join(" "), view)
+            })
+            .collect()
     }
 }
 
@@ -238,8 +248,8 @@ fn the_plans_come_in_once_and_what_changes_in_them_later_is_told_apart() {
 
     // A question that is only worded better isn't asked again.
     let was = trials["asks"][0]["question"].as_str().unwrap();
-    let better = format!("- Question: Tell me: {was}");
-    board.changes("issues.md", &format!("- Question: {was}"), &better);
+    let better = format!("- Question 1: Tell me: {was}");
+    board.changes("issues.md", &format!("- Question 1: {was}"), &better);
     assert!(board.brings(&[WINDOWS]).contains(nothing));
 
     // One line more at the top of the plan moves every task in it, and changes no issue.
@@ -532,6 +542,186 @@ fn nothing_is_brought_as_long_as_a_line_says_too_little() {
     assert_eq!(said.code, Some(1), "{said:?}");
     assert!(said.err.contains("decision 5"), "{said:?}");
     assert!(board.issues().is_empty());
+}
+
+/// The owner writes this at the end of an issue's description.
+fn writes_below(board: &Board, issue: &Value, words: &str) {
+    let to = format!("{}\n\n{words}", issue["description"].as_str().unwrap());
+    let change = json!({ "field": "description", "from": issue["description"], "to": to });
+    let edit = json!([{ "what": { "issue": issue["id"] }, "changes": [change] }]);
+    board.owner(json!({ "edit": edit }));
+}
+
+#[test]
+fn a_team_never_gets_the_issues_of_another_one() {
+    let (board, issues) = brought();
+    assert_eq!(board.server.add_team("OTH").0, 200);
+    board.adds_project_to("OTH", WINDOWS, "");
+    // Nobody can tell which one is meant, also where only something that waits for it is brought.
+    for project in [WINDOWS, COPY] {
+        let said = board.runs(&["--do", "--only", project]);
+        assert_eq!(said.code, Some(1), "{said:?}");
+        assert!(said.err.contains("--team"), "{said:?}");
+    }
+    let brings = |team: &str| {
+        let said = board.runs(&["--do", "--only", WINDOWS, "--team", team]);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        said.out
+    };
+    let added = brings("OTH");
+    let all = format!("{} issues were added, 0 changed,", issues.len());
+    assert!(added.contains(&all), "{added}");
+    let theirs = board.issues_of("OTH");
+    assert_eq!(theirs["15 2"]["blocked_by"], json!([theirs["15 1"]["id"]]));
+    assert_eq!(board.issues(), issues);
+    assert!(brings("OTH").trim().starts_with(NOTHING));
+    assert!(brings("TST").trim().starts_with(NOTHING));
+
+    board.changes(WINDOWS_PLAN, "### Task 4:", "### Task 4: Programs");
+    assert!(brings("OTH").contains("0 issues were added, 1 changed,"));
+    assert_eq!(board.issues(), issues, "a change goes to that team alone");
+}
+
+#[test]
+fn what_waits_for_something_filed_by_hand_is_held_back_until_that_is_settled() {
+    let (board, issues) = brought();
+    let title = issues["15 2"]["title"].as_str().unwrap();
+    let thrown = json!([{ "kind": "issue", "id": issues["15 2"]["id"] }, { "kind": "issue", "id": issues["15 7"]["id"] }]);
+    board.owner(json!({ "owner": { "trash": thrown } }));
+    // Another agent files the same work, and Nonlinear refuses a second one.
+    let other = Agent::new(&board.server, &board.place, "agent-b");
+    other.ok(&["sign-on"]);
+    let by_hand = other.ok(&["create", "--team", "TST", "--desc", "By hand.", title]);
+    let by_hand = by_hand.as_str().unwrap();
+    // One that is there already waits for it, too.
+    board.changes("issues.md", "| 15/8 |", "| 15/8 | | 15/1, 15/2 |");
+    let mut mark = String::new();
+    for _ in 0..2 {
+        let said = board.brings(&[WINDOWS]);
+        assert!(said.contains("look     15/2 wasn't added. "), "{said}");
+        assert!(said.contains(by_hand), "{said}");
+        assert!(
+            said.contains("look     15/7 wasn't added, because it waits for 15/2, "),
+            "{said}"
+        );
+        let older = issues["15 8"]["id"].as_str().unwrap();
+        assert!(
+            said.contains(&format!("look     {older} waits for 15/2 too")),
+            "{said}"
+        );
+        assert!(
+            said.contains("couldn't be added yet: 15/2, 15/7."),
+            "{said}"
+        );
+        let now = board.issues();
+        assert!(!now.contains_key("15 7"), "nobody is offered it as free");
+        // Its mark doesn't say that all is as in the plans.
+        assert_eq!(now["15 8"]["description"], issues["15 8"]["description"]);
+        let line = said
+            .lines()
+            .find(|line| line.contains("of its description: "));
+        let line = line.unwrap().split("of its description: ").nth(1).unwrap();
+        line.clone_into(&mut mark);
+    }
+
+    // The owner says that it is the same work. From then on it stands for the task.
+    let view = board.agent.ok(&["view", by_hand]);
+    writes_below(&board, &view, &mark);
+    let said = board.runs(&["--do", "--only", WINDOWS]);
+    assert!(said.out.contains("1 issues were added, "), "{said:?}");
+    let now = board.issues();
+    assert_eq!(now["15 2"]["id"], by_hand);
+    assert_eq!(now["15 7"]["blocked_by"], json!([by_hand]));
+    let waits = now["15 8"]["blocked_by"].as_array().unwrap();
+    assert!(waits.contains(&json!(by_hand)), "{waits:?}");
+}
+
+#[test]
+fn an_edit_that_is_refused_ends_with_a_failure_and_the_rest_is_done() {
+    let (board, issues) = brought();
+    let id = |task: &str| issues[task]["id"].as_str().unwrap();
+    // On the board the third waits for the seventh. The plan says the opposite by now: a circle.
+    let linked = board
+        .agent
+        .says(&["edit", id("15 3"), "--blocked-by", id("15 7")]);
+    assert_eq!(linked.code, Some(0), "{linked:?}");
+    board.changes(
+        "issues.md",
+        "| 15/7 |",
+        "| 15/7 | The keys and words of Windows | 15/2, 15/3 |",
+    );
+    board.changes(WINDOWS_PLAN, "### Task 9:", "### Task 9: The app by itself");
+    let said = board.runs(&["--do", "--only", WINDOWS]);
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(
+        said.out.contains("0 issues were added, 1 changed, "),
+        "{said:?}"
+    );
+    let refused = format!("Nonlinear refused to change {}, ", id("15 7"));
+    assert!(said.err.contains(&refused), "{said:?}");
+    let ninth = board.issues()["15 9"]["description"].clone();
+    assert!(
+        ninth.as_str().unwrap().contains("(\"The app by itself\")"),
+        "{ninth}"
+    );
+}
+
+#[test]
+fn an_issue_that_somebody_has_or_checks_is_no_failure() {
+    let (board, issues) = brought();
+    let id = |task: &str| issues[task]["id"].as_str().unwrap();
+    let other = Agent::new(&board.server, &board.place, "agent-b");
+    other.ok(&["sign-on"]);
+    other.ok(&["claim", id("15 1")]);
+    board.changes(WINDOWS_PLAN, "### Task 1:", "### Task 1: The first trials");
+    let has = format!("look     {} stays as it is for now.", id("15 1"));
+    assert!(board.brings(&[WINDOWS]).contains(&has));
+    other.ok(&["done", id("15 1"), "Tried, and all was seen."]);
+    let view = board.agent.ok(&["view", id("15 1")]);
+    assert_eq!(view["status_kind"], "needs_check", "{view}");
+    assert!(board.brings(&[WINDOWS]).contains(&has));
+}
+
+#[test]
+fn two_questions_that_sound_alike_are_both_asked_and_odd_words_arrive_as_they_are() {
+    let board = Board::new();
+    let done = fs::read_to_string(board.plans.join("done.md")).unwrap();
+    let open: Vec<_> = done
+        .lines()
+        .filter(|line| !line.starts_with("| 15/"))
+        .collect();
+    fs::write(board.plans.join("done.md"), open.join("\n")).unwrap();
+    board.asks_and_says();
+    let odd = r#"Try "it" on $(touch proof) and `touch proof`; 'all' of it"#;
+    board.changes(
+        "issues.md",
+        "| 15/1 |",
+        &format!("| 15/1 | {odd} | nothing |"),
+    );
+    let first = "- Question 1: May agents read the folders that you add?";
+    board.changes("issues.md", "- Question 1: Which kind", first);
+    let second = "- Question 2: --pick=No is what the trial says. May it?";
+    board.changes("issues.md", "- Question 2: May it be tried", second);
+    board.adds_project(WINDOWS, "");
+    let said = board.brings(&[WINDOWS]);
+    assert!(said.contains(" 2 questions asked."), "{said}");
+    let issue = &board.issues()["15 1"];
+    assert_eq!(issue["title"], odd);
+    assert_eq!(issue["asks"][1]["question"], second[14..]);
+    assert_eq!(issue["asks"][1]["pick"], "Yes");
+
+    // Another one that differs in one word is another question. In better words it is the same.
+    let more = "- Question 3: May agents write in the folders that you add?\n- Pick: No\n- Choice: Yes\n\n### 15/8";
+    board.changes("issues.md", "### 15/8", more);
+    let better = "- Question 1: Is it fine with you that agents look into folders of yours?";
+    board.changes("issues.md", "- Question 1: May agents read", better);
+    let said = board.brings(&[WINDOWS]);
+    assert!(said.contains("0 changed, 1 questions asked."), "{said}");
+    let asks = board.issues()["15 1"]["asks"].clone();
+    assert_eq!(asks.as_array().unwrap().len(), 3);
+    let third = "May agents write in the folders that you add?";
+    assert_eq!(asks[2]["question"], third);
+    assert!(board.brings(&[WINDOWS]).contains(NOTHING));
 }
 
 /// What the owner sees before the real run. Prints ten issues, and how long it took.

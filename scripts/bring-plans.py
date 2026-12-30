@@ -45,6 +45,12 @@ and stays. When a plan has changed since:
     the trash    `non` doesn't show what is in it. So an issue that the owner threw away comes again,
                  unless `done.md` has a line for its task that says "left out"
     the line     where a task stands in its plan is no reason to change anything
+    a question   has a number in its task, which stands behind its reason. With other words it isn't
+                 asked again
+    one there    if somebody has filed the same work by hand, neither that task nor what waits for it
+    already      is added until a person has said which it is. The script says how
+
+It ends with 1 if it couldn't do all of it for another reason, and says how far it came.
 """
 
 import argparse
@@ -227,9 +233,14 @@ class Wrong(Exception):
 class No(Wrong):
     """`non` refused one thing. That needn't stop the others."""
 
-    def __init__(self, words, code):
+    def __init__(self, words, error):
         super().__init__(words)
-        self.code = code
+        self.stand_down = error.get("stand_down")  # Such as "likely_duplicate", or None.
+        self.detail = error.get("detail") or {}
+
+    def is_expected(self):
+        """Somebody else has the issue, or has changed what the script read a moment ago."""
+        return self.stand_down == "claimed" or "seen" in self.detail or "field" in self.detail
 
 
 # ---- Reading a plan ----
@@ -553,20 +564,30 @@ def read_issues(text):
         heading = re.fullmatch(r"### ([\w-]+/\d+[a-z]?)", words.strip())
         if heading:
             about = said.setdefault(heading[1], Said())
-        entry = re.match(r"- (For|Done|Question|Choice|Pick|Because): (.+)", words)
+        entry = re.match(r"- (For|Done|Question|Choice|Pick|Because)(?: (\d+))?: (.+)", words)
         if words.startswith("#") and not heading:
             about = None
         if not entry or about is None:
             if entry:
                 raise Wrong(f"issues.md, line {line}: this belongs under a heading such as ### 9e/7.")
+            # Else a slip of the pen would give the answers of one question to the one before it.
+            if about is not None and not heading and words.strip():
+                raise Wrong(f"issues.md, line {line}: this can't be read. A line under a task begins with \"- For: \", "
+                            "\"- Done: \", \"- Question 1: \", \"- Pick: \", \"- Choice: \" or \"- Because: \".")
             continue
-        kind, value = entry[1], entry[2].strip()
+        kind, number, value = entry[1], entry[2], entry[3].strip()
+        if (kind == "Question") != bool(number):
+            raise Wrong(f"issues.md, line {line}: each question has a number of its own in its task, such as "
+                        "\"- Question 2: \", and nothing else has one.")
         if kind == "For":
             about.purpose = value
         elif kind == "Done":
             about.lines.append(value)
         elif kind == "Question":
-            about.questions.append({"question": value, "choices": [], "pick": None, "because": None})
+            if any(one["number"] == number for one in about.questions):
+                raise Wrong(f"issues.md, line {line}: there is a question {number} at this task already. A new one "
+                            "gets a number that none had before.")
+            about.questions.append({"number": number, "question": value, "choices": [], "pick": None, "because": None})
         elif not about.questions:
             raise Wrong(f"issues.md, line {line}: a question has to come before its answers.")
         elif kind == "Choice":
@@ -647,7 +668,12 @@ class Everything:
                                      "scripts/bring-plans.py, or to NO_TASKS if it has no tasks.")
         self.done = read_done((folder / "done.md").read_text(encoding="utf-8"))
         self.said = read_issues((folder / "issues.md").read_text(encoding="utf-8"))
-        self.tasks = {task.key: task for _, tasks in self.plans.values() for task in tasks}
+        self.tasks = {}
+        for task in (task for _, tasks in self.plans.values() for task in tasks):
+            first = self.tasks.setdefault(task.key, task)
+            if first is not task:
+                self.problems.append(f"{FILES[task.plan][0]}, line {task.line}: there is a Task {task.number} already, "
+                                     f"in line {first.line}. Give the newer one a letter, such as {task.number}b.")
         self.goals = {}
         self.where = self.places()
         self.names_are_there()
@@ -789,6 +815,20 @@ def with_mark(key, title, text, rest):
 MARKED = re.compile(rf"{MARK} ([\w-]+) (\d+[a-z]?) ([0-9a-f]{{8}}) ([0-9a-f]{{8}})")
 
 
+# At the end of a question's reason. The issue says which task it is, so the number is enough.
+ASKED = re.compile(rf"{MARK} question (\d+)\b")
+
+
+def was_asked(question, asks):
+    """Whether a question is among those of its issue, however it is worded by now."""
+    for one in asks:
+        marked = ASKED.search(one["reason"] or "")
+        # Without a mark an agent asked it by itself, and only the very same words are the same.
+        if marked and marked[1] == question["number"] or not marked and one["question"] == question["question"]:
+            return True
+    return False
+
+
 def halves(description):
     """What stands above the script's line, and all that somebody wrote behind it."""
     marked = MARKED.search(description)
@@ -827,7 +867,7 @@ class Board:
             print(f"for {os.environ.get('NONLINEAR_AGENT')}: {document['notice']['line']}", flush=True)
         if answer.returncode != 0:
             error = document["error"]
-            raise No(f"`non {words[0]}` said no: {error['message']}", answer.returncode)
+            raise No(f"`non {words[0]}` said no: {error['message']}", error)
         return document["ok"]
 
     def projects(self, names, team):
@@ -840,17 +880,25 @@ class Board:
         if missing:
             raise Wrong("These projects aren't there, so nothing was added. Only the owner can make them, with "
                         "\"New project\" in the window. Their goals: --projects\n  " + "\n  ".join(missing))
+        # Also those that aren't brought now: what is brought can wait for an issue of theirs.
+        teams = {name: {one["team"] for one in there.get(name, [])} for name, *_ in PROJECTS}
+        several = [name for name in teams if len(teams[name]) > 1]
+        if several:
+            both = ", ".join(sorted(teams[several[0]]))
+            raise Wrong(f"There are projects called \"{several[0]}\" in several teams: {both}. Say which team with "
+                        "--team.")
         for name in names:
             if len(there[name]) > 1:
-                raise Wrong(f"There are {len(there[name])} projects called \"{name}\". Say which team with --team.")
+                raise Wrong(f"There are {len(there[name])} projects called \"{name}\" in one team. Give one of "
+                            "them another name.")
         return {name: there[name][0] for name in names}
 
-    def brought(self):
+    def brought(self, team):
         """What was brought before: the ID of each issue and its two numbers, by its task. Also
-        what is finished by now, but nothing that is in the trash."""
+        what is finished by now, but nothing that is in the trash. With a team, only from there."""
         found = {}
         for hit in self.ask("search", "--limit=0", MARK):
-            if hit["kind"] != "issue":
+            if hit["kind"] != "issue" or team is not None and hit["id"].rpartition("-")[0] != team:
                 continue
             marked = MARKED.search(hit["snippet"])
             if not marked:
@@ -875,7 +923,9 @@ class Bringing:
     def __init__(self, all_of_it, board, names, team, really):
         self.all, self.board, self.really = all_of_it, board, really
         self.projects = board.projects(names, team)
-        self.ids = board.brought()
+        self.ids = board.brought(team)
+        self.missing = set()  # Tasks that this run couldn't add, and what waits for them.
+        self.refused = []
         self.issues = [issue for issue in all_of_it.issues.values() if issue.project in names]
         self.did = {"new": 0, "changed": 0, "asked": 0}
 
@@ -886,6 +936,7 @@ class Bringing:
         """A number for "Done means" and for what it waits for, as far as that has an issue."""
         # By the issue and not by the task: one that comes again after the trash is another issue.
         waits = sorted(self.ids[key][0] for key in issue.waits if key in self.ids)
+        waits += sorted(f"without {key}" for key in issue.waits if key in self.missing)
         return short(*issue.lines, "waits for", *waits)
 
     def described(self, issue):
@@ -893,24 +944,48 @@ class Bringing:
 
     def run(self):
         before = [issue for issue in self.issues if issue.key in self.ids]
+        try:
+            self.bring(before)
+        except Wrong:
+            self.say("\nIt stopped before its end. What was done until then stays, and the next run goes on from "
+                     "there.")
+            self.count(before)
+            raise
+        self.count(before)
+        if self.refused:
+            raise Wrong(f"This isn't complete. Nonlinear refused to change {', '.join(self.refused)}, for the reasons "
+                        "above. All else was done. Mend that, then run this again.")
+
+    def count(self, before):
+        did = self.did
+        done = "" if self.really else " would be"
+        self.say(f"\n{did['new']} issues{done or ' were'} added, {did['changed']}{done} changed, "
+                 f"{did['asked']} questions{done} asked. {len(before)} were there before."
+                 + (f" {len(self.missing)} couldn't be added yet: {', '.join(sorted(self.missing))}." if self.missing
+                    else ""))
+
+    def bring(self, before):
         traded = {issue.key: self.traded(issue) for issue in before}
         traded = {key: shown for key, shown in traded.items() if shown}
         for issue in self.issues:
             if issue.key in self.ids:
                 continue
+            # Without the link, somebody would be offered work that can't begin yet.
+            waits = [key for key in issue.waits if key in self.missing]
             if (issue.task.plan, issue.task.shown) in [(key.split("/")[0], shown) for key, shown in traded.items()]:
+                self.missing.add(issue.key)
                 self.say(f"look     {issue.key} wasn't added, because an issue with its words is there already, "
                          "under another number.")
-                continue
-            self.make(issue)
+            elif waits:
+                self.missing.add(issue.key)
+                self.say(f"look     {issue.key} wasn't added, because it waits for {' and '.join(waits)}, which "
+                         "couldn't be added. Once that is settled, the next run adds both.")
+            else:
+                self.make(issue)
         # Only now, because what is new can be what an older one waits for.
         for issue in before:
             if issue.key not in traded:
                 self.compare(issue)
-        did = self.did
-        done = "" if self.really else " would be"
-        self.say(f"\n{did['new']} issues{done or ' were'} added, {did['changed']}{done} changed, "
-                 f"{did['asked']} questions{done} asked. {len(before)} were there before.")
 
     def traded(self, issue):
         """The heading that the issue was brought with, if that belongs to another task by now."""
@@ -937,10 +1012,12 @@ class Bringing:
     def make(self, issue):
         waits = [self.ids[key][0] for key in issue.waits if key in self.ids]
         project = self.projects[issue.project]
-        self.did["new"] += 1
+        # Of a project that isn't brought now. A later run with that project links it.
+        later = [key for key in issue.waits if key in self.all.issues and key not in self.ids]
+        later = f"  Not linked yet, because it isn't there: {', '.join(later)}" if later else ""
         if not self.really:
             self.ids[issue.key] = (issue.key, "", "")
-            self.say(f"new      {issue.key}  {issue.title}")
+            self.say(f"new      {issue.key}  {issue.title}{later}")
         else:
             words = ["create", f"--team={project['team']}", f"--project={project['id']}",
                      f"--desc={self.described(issue)}"]
@@ -949,25 +1026,31 @@ class Bringing:
             try:
                 identity = self.board.ask(*words, "--", issue.title)
             except No as no:
-                # 2 is "stand down": somebody has filed the same by hand. Anything else goes for all.
-                if no.code != 2:
+                # Somebody has filed the same by hand. Anything else goes for all.
+                if no.stand_down != "likely_duplicate":
                     raise
-                self.did["new"] -= 1
-                self.say(f"look     {issue.key} wasn't added. {no}")
+                self.missing.add(issue.key)
+                # The first number is that of today's text, so that only a later change is told.
+                text = number_of_text(issue.title, self.all.text(issue))
+                mark = f"{MARK} {issue.key.replace('/', ' ')} {text} {'0' * 8}"
+                self.say(f"look     {issue.key} wasn't added. {no}\n         If that one is the same work, whoever "
+                         f"filed it or the owner writes this at the end of its description: {mark}\n         If it "
+                         f"is other work, give {issue.key} another title in issues.md. Then run this again.")
                 return
             self.ids[issue.key] = (identity, "", "")
-            self.say(f"new      {identity}  {issue.title}  ({issue.key})")
+            self.say(f"new      {identity}  {issue.title}  ({issue.key}){later}")
+        self.did["new"] += 1
         for question in issue.questions:
             self.question(issue, question)
 
     def question(self, issue, question):
-        self.did["asked"] += 1
-        self.say(f"  asked  {question['question']}")
         if self.really:
+            because = f"{question['because'] or ''}\n\n(For the script: {MARK} question {question['number']})".strip()
             words = ["ask"] + [f"--choice={choice}" for choice in question["choices"]]
             words += [f"--pick={question['pick']}"] if question["pick"] else []
-            words += [f"--reason={question['because']}"] if question["because"] else []
-            self.board.ask(*words, self.ids[issue.key][0], question["question"])
+            self.board.ask(*words, f"--reason={because}", "--", self.ids[issue.key][0], question["question"])
+        self.did["asked"] += 1
+        self.say(f"  asked  {question['question']}")
 
     def compare(self, issue):
         identity, text_then, rest_then = self.ids[issue.key]
@@ -980,7 +1063,7 @@ class Bringing:
         if view["status_kind"] in OVER:
             return  # It is over, whatever the plan says since.
         for question in issue.questions:
-            if not any(alike(question["question"], one["question"]) for one in view["asks"]):
+            if not was_asked(question, view["asks"]):
                 self.question(issue, question)
         if same:
             return
@@ -989,7 +1072,11 @@ class Bringing:
         waits = {self.ids[key][0]: key for key in issue.waits if key in self.ids}
         words += [f"--blocked-by={one}" for one in waits if one not in linked]
         added = [one for one in waits if one not in linked]
-        differs = False
+        lacks = [key for key in issue.waits if key in self.missing]
+        differs = bool(lacks)
+        if lacks:
+            self.say(f"look     {identity} waits for {' and '.join(lacks)} too, which couldn't be added. So that isn't "
+                     "linked yet.")
         ours = {one[0]: key for key, one in self.ids.items()}
         for one in sorted(linked - set(waits)):
             if one in ours:
@@ -1025,6 +1112,9 @@ class Bringing:
                 self.board.ask("edit", *words, identity)
             except No as no:
                 self.say(f"look     {identity} stays as it is for now. {no}")
+                # While it waits for a check, nobody may change what was asked for.
+                if not no.is_expected() and view["status_kind"] != "needs_check":
+                    self.refused.append(identity)
                 return
         self.did["changed"] += 1
         what = [f"waits for {one} now" for one in added]
@@ -1033,8 +1123,8 @@ class Bringing:
         self.say(f"changed  {identity}  {' and '.join(what)}  ({issue.key})")
 
 
-def alike(one, other, share=0.8):
-    """A question that was only worded better is the same one, so that nobody is asked twice."""
+def alike(one, other, share):
+    """Whether one is only worded better than the other."""
     return difflib.SequenceMatcher(None, one.lower(), other.lower()).ratio() > share
 
 

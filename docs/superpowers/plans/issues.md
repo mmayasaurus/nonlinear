@@ -10,7 +10,7 @@
 
 A task is written `9e/10b`: the plan, then the number. The names of the plans stand at the head of the script. Whoever adds a task to a plan adds it here too. A number is never given to another task: a new one between two others gets a letter. `scripts/bring-plans.py --check` says what doesn't fit.
 
-A question that was asked already keeps its words here. A new wording would be a new question to the owner.
+**Each question has a number in its task,** such as `- Question 2:`, and the script writes it behind the reason that the owner reads. So a question can be worded better here without being asked twice, and two that sound alike are two. One that asks something else gets a number that none had before at that task.
 
 ## Titles, and what waits for what
 
@@ -793,11 +793,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The questions that can be tried on this Mac without internet are answered, and the answers are written down.
 - Done: The owner has said yes or no to an empty test page on the internet, and to test notices from the Mac to Apple.
 - Done: The owner has tried the rest on their iPhone from the Home Screen, and what happened is written down.
-- Question: May an empty test page go on the internet in the first week of the phone? It has no data and no way in.
+- Question 1: May an empty test page go on the internet in the first week of the phone? It has no data and no way in.
 - Pick: Yes, put it up
 - Choice: No, find out on the day it goes live
 - Because: An iPhone allows the camera, notices and keeping a key only on a secure address, and whether it keeps the key for weeks can only be seen after weeks.
-- Question: Which Cloudflare account does the phone use?
+- Question 2: Which Cloudflare account does the phone use?
 - Pick: One on the free plan, with nothing else in it and no card
 - Choice: An account that I have already
 - Because: Everything in one account shares the same limits, and without a card nothing can be billed by mistake. Only you can make it.
@@ -825,7 +825,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A message from the phone that was taken once is never taken again.
 - Done: A message from the phone and what it does are saved together or not at all.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: How much text goes along to the phone at first? You can change it any day.
+- Question 1: How much text goes along to the phone at first? You can change it any day.
 - Pick: All open work
 - Choice: Questions and titles only
 - Because: Without the text you can't judge a question on the phone. Titles alone leave less on a lost phone.
@@ -853,7 +853,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If phone and Mac have versions that don't fit, the phone asks for an update.
 - Done: No button is turned off because the Mac sleeps.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: You answer on the phone and leave the app within the five seconds in which it can be taken back. What happens to the answer?
+- Question 1: You answer on the phone and leave the app within the five seconds in which it can be taken back. What happens to the answer?
 - Pick: It is sent then
 - Choice: It waits until I open the app again
 - Because: Else an agent may wait for hours.
@@ -989,7 +989,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Half an answer from GitHub counts as no answer.
 - Done: When GitHub says to wait, Nonlinear waits as long as it says.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Which repositories can be chosen for a team?
+- Question 1: Which repositories can be chosen for a team?
 - Pick: All that I may open, also those of an organization
 - Choice: Only my own
 - Because: Nonlinear only sees what your own GitHub sign-in sees anyway.
@@ -1029,7 +1029,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Folders with odd names are shown with their whole name.
 - Done: Looking at the list changes nothing in any repository.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: What may vanish together with a finished worktree without asking you?
+- Question 1: What may vanish together with a finished worktree without asking you?
 - Pick: Only what tools can make again
 - Choice: Nothing, always ask
 - Choice: I will name more folders
@@ -1058,11 +1058,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What Nonlinear sent doesn't come back as something new.
 - Done: Each thing is sent once, also if the app stops while sending.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Which repositories keep their issues in step with GitHub at first?
+- Question 1: Which repositories keep their issues in step with GitHub at first?
 - Pick: None. I turn it on where strangers report things
 - Choice: All of them, from GitHub to here
 - Because: It makes sense for a public project. Both ways needs a yes of its own for each repository.
-- Question: GitHub has one name for you and all your agents. What stands at a comment there?
+- Question 2: GitHub has one name for you and all your agents. What stands at a comment there?
 - Pick: "From your account"
 - Choice: A line with the agent's name below each comment
 - Because: The second way makes the names of your agents public.
@@ -1120,7 +1120,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has said yes on that day, and the team has moved.
 - Done: In the first hour each live claim was heard from, and one issue was claimed, finished and merged.
 - Done: A week later the owner has said whether the team stays or goes back.
-- Question: Which team moves over from Linear first, and when?
+- Question 1: Which team moves over from Linear first, and when?
 - Pick: The smallest, once Nonlinear has carried its own work for two weeks
 - Choice: Another team, which I will name
 - Choice: None for now
@@ -1152,7 +1152,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An issue that somebody has can only be snoozed if their claim ends.
 - Done: An open question on a snoozed issue stays in "Waiting on you".
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Should an issue that you put away come back early when something happens on it?
+- Question 1: Should an issue that you put away come back early when something happens on it?
 - Pick: Yes, with a line in the inbox that says why
 - Choice: No, only on its day
 - Because: Else an answer could lie there until the day comes.
@@ -1168,7 +1168,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A field that is closed to agents can be read by them and not changed.
 - Done: If two agents add a choice at the same time, both stay.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May agents fill in the fields that you made yourself?
+- Question 1: May agents fill in the fields that you made yourself?
 - Pick: Yes, with a switch at each field, and never over a value of mine
 - Choice: No
 - Because: Agents often know the value. What you set stays.
@@ -1207,7 +1207,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A font file that breaks while loading leaves the text in the app's font.
 - Done: With "Increase contrast" on the Mac the lines are as strong as quiet text, also with own colors.
 - Done: A part of the page with a look of its own has its own text color and font, too.
-- Question: Is there one thing to save for how it looks, or two?
+- Question 1: Is there one thing to save for how it looks, or two?
 - Pick: Only looks: colors, fonts, icons and row height together
 - Choice: Looks, and themes with only the colors
 - Because: One thing to understand in place of two.
@@ -1223,11 +1223,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Back to the theme" is one step that can be undone.
 - Done: A look in which only the light or the dark side was colored has the other side, too, and it can be read.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: You color one side, light or dark. Is the other side made by itself?
+- Question 1: You color one side, light or dark. Is the other side made by itself?
 - Pick: Yes, in the same colors, and I can change it
 - Choice: No, I color both
 - Because: Else half of the day looks unfinished.
-- Question: May a color stay hard to read if you want it so?
+- Question 2: May a color stay hard to read if you want it so?
 - Pick: Yes, with a warning that can always be read
 - Choice: No
 - Because: Nonlinear offers to mend it and never forbids it.
@@ -1315,7 +1315,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If nothing waits, the menu says "Nothing is waiting for you.".
 - Done: 100 changes in a second make one new menu.
 - Done: "Practice" never shows in the menu.
-- Question: Do the titles of issues show in the list of the menu bar?
+- Question 1: Do the titles of issues show in the list of the menu bar?
 - Pick: Yes, with a switch to show only the number
 - Choice: No, only how many
 - Because: Somebody who looks over your shoulder can read them once the menu is open.
@@ -1331,7 +1331,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Enter with nothing chosen makes the issue, in the last team and project.
 - Done: The owner has chosen the shortcut and used it from three apps, one of them in full screen.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Which keys open the small window for a new issue from any app?
+- Question 1: Which keys open the small window for a new issue from any app?
 - Pick: Shift, Option, Command and N
 - Choice: Others, which I will name
 - Choice: None
@@ -1438,11 +1438,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A used-up allowance counts only for the models that it covers.
 - Done: A limit that the company didn't name counts only for that one run until it is known which it was.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: A plan is nearly used up. Does Nonlinear only warn, or stop new work by itself?
+- Question 1: A plan is nearly used up. Does Nonlinear only warn, or stop new work by itself?
 - Pick: Only warn
 - Choice: Stop new work by itself
 - Because: A small job may still fit, and the pause is one press.
-- Question: An agent rests for days because its week is used up, and it has an issue. Does it keep it?
+- Question 2: An agent rests for days because its week is used up, and it has an issue. Does it keep it?
 - Pick: Yes, but from 6 hours on I am asked once, with "Give it to…"
 - Choice: It lets go of it by itself
 - Choice: It keeps it, and I am not asked
@@ -1518,7 +1518,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page never proposes to pay money.
 - Done: A project, a team or one agent can be paused from here until a time or until "Go on", and a bar on the board says so.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Claude Code's own sessions can send each other messages, which Nonlinear doesn't see. How is that at first?
+- Question 1: Claude Code's own sessions can send each other messages, which Nonlinear doesn't see. How is that at first?
 - Pick: Off for sessions that Nonlinear starts, with a switch at each account
 - Choice: On everywhere
 - Because: They are on by themselves and start turns. None of your own settings are changed.
@@ -1546,7 +1546,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: While it waits, it uses next to nothing of the Mac.
 - Done: The owner has added the hook by its own press and has woken one real session in the Claude app.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May a message of yours wake an agent that has finished?
+- Question 1: May a message of yours wake an agent that has finished?
 - Pick: Yes, by a button "Wake it" beside the message
 - Choice: Yes, by itself
 - Choice: No
@@ -1702,7 +1702,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The crew's keys aren't in reach of its commands, and where that can't be kept, the page says so.
 - Done: If the command that makes a repository ready fails, the owner is told, and no try is counted.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: How free is an agent that works for a goal?
+- Question 1: How free is an agent that works for a goal?
 - Pick: In its own copy of the code it works without asking, and the internet is open only for addresses that I allowed
 - Choice: Every command asks me
 - Because: With the second one a goal needs you beside it the whole time.
@@ -1718,7 +1718,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: In 10,000 made-up plans no piece runs twice at once, none is forgotten, and every goal ends in "Finished", "Waits for you" or "Stopped".
 - Done: After 100 hard stops in a plan of 12 pieces, each piece was done once and nothing old still runs.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May Nonlinear keep the Mac awake while a goal runs?
+- Question 1: May Nonlinear keep the Mac awake while a goal runs?
 - Pick: Yes, only while it is plugged in
 - Choice: Yes, also on battery
 - Choice: No
@@ -1781,12 +1781,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Only one is merged at a time in each repository.
 - Done: If something is pushed between the check and the merge, nothing is merged.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May the orchestrator merge what is clean and proven by itself?
+- Question 1: May the orchestrator merge what is clean and proven by itself?
 - Pick: Yes, but for the first three goals I press each merge
 - Choice: Yes, from the start
 - Choice: No, I always press
 - Because: Three goals show whether "clean" holds.
-- Question: To be clean, review comments need an answer, and it is written in your name. Which may the agents answer?
+- Question 2: To be clean, review comments need an answer, and it is written in your name. Which may the agents answer?
 - Pick: Those by programs, marked "Written by an agent". Those by people wait for me
 - Choice: All of them
 - Choice: None
@@ -2248,7 +2248,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Saving without a change leaves the page as it was.
 - Done: If the answer to a write got lost, asking again says that it was done.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May agents change a page of yours at once, or does each change wait for your yes?
+- Question 1: May agents change a page of yours at once, or does each change wait for your yes?
 - Pick: At once, with "Take back" and a switch "Only I write here" at each page
 - Choice: Each change waits for my yes
 - Because: Waiting makes two steps of every change.
@@ -2376,11 +2376,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Only the changed part of a file changes.
 - Done: Giving a file a new name never writes over another file.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May agents see the folders that you add?
+- Question 1: May agents see the folders that you add?
 - Pick: No, until I turn it on for that folder, first to read and then to write
 - Choice: Yes, from the start
 - Because: Your notes can be private.
-- Question: May Nonlinear write in a folder that you add?
+- Question 2: May Nonlinear write in a folder that you add?
 - Pick: Yes, for my notes
 - Choice: No, only look at it
 - Because: It then keeps the files as they were, also in your backups. That is what makes the way back.
@@ -2444,7 +2444,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing leaves the Mac without the owner's yes in the Mac's own window.
 - Done: If GitHub refuses, the draft stays.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May there be a button that makes a pull request in your name from a changed file?
+- Question 1: May there be a button that makes a pull request in your name from a changed file?
 - Pick: Yes, and the Mac asks each time and names the repository and the file
 - Choice: No, the button makes an issue and an agent does the rest
 - Because: It is the shortest way from a wrong word to a mended one.
@@ -2511,7 +2511,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Undo takes back only one's own changes.
 - Done: Undoing something that was changed since shows both.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Agents change what you drew on a canvas. Does it show at once?
+- Question 1: Agents change what you drew on a canvas. Does it show at once?
 - Pick: At once, each with "Take back"
 - Choice: It waits for my yes
 - Because: Waiting makes two steps of every change.
@@ -2574,11 +2574,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A picture that is dropped in is kept in full.
 - Done: The page asks no address on the internet for anything.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Every page works with the keyboard and VoiceOver. May the drawing area be the one exception, with a list of all its things beside it?
+- Question 1: Every page works with the keyboard and VoiceOver. May the drawing area be the one exception, with a list of all its things beside it?
 - Pick: Yes
 - Choice: No, then no drawing area
 - Because: Excalidraw can't do it. Each new version of it is looked at again.
-- Question: The drawing area needs two more licenses on the list of what may ship: CC0-1.0 and 0BSD. Both ask for less than MIT.
+- Question 2: The drawing area needs two more licenses on the list of what may ship: CC0-1.0 and 0BSD. Both ask for less than MIT.
 - Pick: Yes, add both
 - Choice: No
 - Because: Without them Excalidraw can't be used.
@@ -2652,7 +2652,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: With two agents in the room only the one that is named answers.
 - Done: The owner has talked with an agent about one screen for 15 minutes, and each place where they stopped is written down.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: What does "talking" beside the canvas mean?
+- Question 1: What does "talking" beside the canvas mean?
 - Pick: I type, or speak with the Mac's own Dictation
 - Choice: A voice of Nonlinear's own
 - Because: Dictation works anywhere you can type, and costs nothing.
@@ -2677,7 +2677,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Claiming an issue in such a project is refused with the reason.
 - Done: Whoever works in a project when it is paused goes on.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Does a paused project stop its agents?
+- Question 1: Does a paused project stop its agents?
 - Pick: No new work begins there, and who is at it finishes
 - Choice: Everything stops at once
 - Choice: Nothing changes for agents, as today
@@ -2718,12 +2718,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A duplicate hands its files and comments over by a link.
 - Done: An issue that was put away comes back on its day, or when something happens on it.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Does what agents file on their own wait for your yes?
+- Question 1: Does what agents file on their own wait for your yes?
 - Pick: Yes, in each team that has more than one agent
 - Choice: No, as today
 - Choice: Yes, in every team
 - Because: Parts of an issue that an agent has don't wait.
-- Question: May one agent sort Triage for you? It never decides on what it filed itself or on what came from outside.
+- Question 2: May one agent sort Triage for you? It never decides on what it filed itself or on what came from outside.
 - Pick: Yes, once I have looked at its suggestions for two weeks
 - Choice: Yes, from the start
 - Choice: No
@@ -2788,7 +2788,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If somebody writes "On track" while a milestone is late, both stand there.
 - Done: Whoever leads the project hears when an update is due.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May an agent publish the update of a project?
+- Question 1: May an agent publish the update of a project?
 - Pick: Not at first. It drafts, and I press "Publish"
 - Choice: Yes
 - Because: You can give that right away later.
@@ -2852,7 +2852,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If the Mac slept over the end of two cycles, both are closed rightly.
 - Done: The numbers of a finished cycle never change.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: In a cycle, does `non next` offer only what is in the cycle?
+- Question 1: In a cycle, does `non next` offer only what is in the cycle?
 - Pick: No, that comes first and then the rest
 - Choice: Yes, only that
 - Because: Otherwise agents stand still on Thursday.
@@ -2931,7 +2931,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Three mornings that were missed are made up for by one run.
 - Done: The trial on the past says what would really have happened, and changes nothing.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Which of the ready automations are switched on at the start?
+- Question 1: Which of the ready automations are switched on at the start?
 - Pick: "Tell me when a check was sent back twice" and "A fact to check again makes an issue"
 - Choice: None
 - Choice: All of them
@@ -2996,7 +2996,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An issue can have a due date and a target, and the earlier one shows.
 - Done: Time in which the issue waited for the owner is shown beside it.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: How long may something wait before you hear of it?
+- Question 1: How long may something wait before you hear of it?
 - Pick: Urgent: taken within 1 hour and done within 24. High: done within a week. The rest: no target
 - Choice: No targets
 - Choice: Others, which I will name
@@ -3024,7 +3024,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Usage and stats" says the same as before.
 - Done: An update, a report and a chart say the same number.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May the numbers about the work compare agents?
+- Question 1: May the numbers about the work compare agents?
 - Pick: Yes, without a ranking
 - Choice: No
 - Because: It shows which model is good at what.
@@ -3076,7 +3076,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If the Mac was off, the report comes when it is on again.
 - Done: An agent writes only the words of a report and never a number.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Which reports come by themselves, and when?
+- Question 1: Which reports come by themselves, and when?
 - Pick: One for everything, each Monday at 8:00
 - Choice: None
 - Choice: One each day
@@ -3105,7 +3105,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The first release begins where the owner says.
 - Done: A release that was withdrawn no longer counts as out.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Does "Done" wait until something is out in a release?
+- Question 1: Does "Done" wait until something is out in a release?
 - Pick: No. The card says "Not out yet" or "Out in 1.4"
 - Choice: Yes
 - Because: "Done" goes on meaning that somebody checked it.
@@ -3216,7 +3216,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An agent of another family of models goes first, if one is on shift.
 - Done: As long as something is open that must be mended, the pull request isn't clean.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: A review says that something must be mended. Is the pull request still "Clean"?
+- Question 1: A review says that something must be mended. Is the pull request still "Clean"?
 - Pick: No, until it is mended or an agent without a part in it says why it isn't true
 - Choice: Yes, it is only a hint
 - Because: Agents merge what is clean. To accept a true finding is yours.
@@ -3244,11 +3244,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An account that never worked on this repository isn't offered.
 - Done: If more than 80 percent of the plan is used, it doesn't begin.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Who writes the guide to a change, if two families of models have room?
+- Question 1: Who writes the guide to a change, if two families of models have room?
 - Pick: The family that didn't write the code
 - Choice: The one with more room
 - Because: Whoever wrote it often misses the same thing twice.
-- Question: May code of a private repository go to a model for a quick read?
+- Question 2: May code of a private repository go to a model for a quick read?
 - Pick: Yes, only to accounts that already work on that repository
 - Choice: No
 - Because: Your agents send it there already, by the same accounts.
@@ -3310,7 +3310,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A pull request by a stranger never starts one.
 - Done: After the Mac slept through twenty pushes there is one review.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May a review start by itself?
+- Question 1: May a review start by itself?
 - Pick: Only where I switch it on, once for each pull request that is ready, at most 10 a day
 - Choice: No, I press or an agent takes one
 - Choice: Yes, everywhere
@@ -3335,7 +3335,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The last button needs a second press that says what goes where.
 - Done: The owner has said yes, in their own words, to merging from the phone, after this part was attacked once more.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May Nonlinear merge after your press?
+- Question 1: May Nonlinear merge after your press?
 - Pick: Yes, only when it is clean, and after the attack on this part
 - Choice: No, the button asks the agent to merge
 - Because: Linear has such a button too, also on the phone.
@@ -3370,7 +3370,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Five people can ask for the same thing, and it is counted as five.
 - Done: If its issue moves or goes into the trash, the request stays tied to it.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: What do we keep about people who ask for something?
+- Question 1: What do we keep about people who ask for something?
 - Pick: Name and address only if they give them, and "Forget this person" really removes them
 - Choice: Nothing about them, only the words
 - Because: Before a form is open to everybody, somebody who knows the law where your visitors live should read its sentence.
@@ -3419,7 +3419,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: It can keep a request that the owner told it in a chat, marked as reported by it.
 - Done: No command shows a name or an address, publishes, answers or forgets, as long as the owner hasn't changed that.
 - Done: A request with an order in it is quoted and marked.
-- Question: Do agents see who asked?
+- Question 1: Do agents see who asked?
 - Pick: Their words, yes. Names and addresses not at first
 - Choice: Everything
 - Choice: Nothing
@@ -3460,7 +3460,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An entry whose issue is in the trash leaves the page at the next yes, and the owner is told until then.
 - Done: Agents write drafts, and nothing of them is on the page before the owner's yes.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May the word on the page of a request change by itself, such as "Planned" or "Done"?
+- Question 1: May the word on the page of a request change by itself, such as "Planned" or "Done"?
 - Pick: Yes, those five words only
 - Choice: No, each waits for my press
 - Because: Every sentence stays yours.
@@ -3503,7 +3503,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Each danger says what somebody wants, what stops them, what stays possible, and which test shows it.
 - Done: An agent of another family of models, which didn't write the list, has named what is missing.
 - Done: The owner has read the first page.
-- Question: Is there a letterbox on the internet at all?
+- Question 1: Is there a letterbox on the internet at all?
 - Pick: Not yet. Once people without a GitHub account use one of my projects
 - Choice: Yes, now
 - Choice: No, never
@@ -3517,7 +3517,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If a second account isn't allowed, the owner has read what that means and has decided how to go on.
 - Done: The owner has put one empty page online, and it is written down whether it behaves there as on this Mac.
 - Done: All other steps of this task in the plan are done, too.
-- Question: In which account does the letterbox stand?
+- Question 1: In which account does the letterbox stand?
 - Pick: A second one on Cloudflare's free plan, only for this
 - Choice: The same as the phone
 - Because: Then strangers can never stop your phone. Whether one person may have two free accounts is looked up first.
@@ -3601,7 +3601,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Mails that programs wrote are left out and counted.
 - Done: An answer joins its request.
 - Done: The owner's own mail makes no customer.
-- Question: How does mail about a project come in by itself?
+- Question 1: How does mail about a project come in by itself?
 - Pick: By a rule in the Mac's Mail program
 - Choice: By a domain that I have already
 - Choice: Not at all, I drop it in
@@ -3636,7 +3636,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A guest sees no customer and no count.
 - Done: A file in a request is kept only after a tick.
 - Done: Answers by mail stay off as long as there is no free way to send them, and the page says so.
-- Question: Can visitors vote on the public page?
+- Question 1: Can visitors vote on the public page?
 - Pick: No
 - Choice: Yes
 - Because: Votes say little with few visitors, and are easy to fake.
@@ -3697,7 +3697,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A name that isn't known is told which page to open.
 - Done: Tools that only look are marked as such.
 - Done: Nothing but answers goes to the app.
-- Question: May AI apps that run only on the web read your board?
+- Question 1: May AI apps that run only on the web read your board?
 - Pick: No, at first. It is a setting
 - Choice: Yes
 - Because: It needs a door from the internet, which gets an attack of its own.
@@ -3725,11 +3725,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A long text is looked through for secrets before it is cut.
 - Done: A team, a project or a view tells only its own changes.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May services on the internet send something to Nonlinear?
+- Question 1: May services on the internet send something to Nonlinear?
 - Pick: No, at first. Nonlinear asks them
 - Choice: Yes
 - Because: News comes some minutes later that way, and nobody gets a way in.
-- Question: May a message to another service carry words?
+- Question 2: May a message to another service carry words?
 - Pick: Numbers and kinds only. Words for each service by itself, after I have seen an example
 - Choice: Yes, everything
 - Choice: Never words
@@ -3794,7 +3794,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Opening the same copy twice asks first.
 - Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May the package `age` lock the copies that you send? What we have can't do it with words that one says on the phone.
+- Question 1: May the package `age` lock the copies that you send? What we have can't do it with words that one says on the phone.
 - Pick: Yes, once it was tried against another program of the same format
 - Choice: No, only open copies
 - Because: Its makers call it a beta for testing as long as it is below 1.0, and as far as we found nobody from outside has examined it. The format itself has been in use for years.
@@ -3832,7 +3832,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The address of the page is shown whole.
 - Done: The window never presses anything itself, and takes no key that was meant for the page before.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: How do you get the browser button?
+- Question 1: How do you get the browser button?
 - Pick: A bookmark, and an extension that I load by hand
 - Choice: From the Chrome Web Store
 - Because: Both cost nothing. The store asks a fee once.
@@ -3847,7 +3847,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The path of `non` can't come from the settings of a folder.
 - Done: The panel shows title, state, "Done means", the last handoff and open questions, and marks text from outside.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Do the extensions go into a public store under the name Nonlinear?
+- Question 1: Do the extensions go into a public store under the name Nonlinear?
 - Pick: Not before somebody has checked the name
 - Choice: Yes
 - Because: Two companies already sell AI software under that name.
@@ -3887,7 +3887,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: An issue that is closed as a duplicate hands its links from outside to the one that stays, and a note back goes out when that one is done.
 - Done: Switched off, it is silent at once, and its key is gone from the Keychain.
 - Done: The owner has said yes to the page of each service before it was built.
-- Question: Which services are connected by name, and which one first?
+- Question 1: Which services are connected by name, and which one first?
 - Pick: Slack or Discord, if I use one of them
 - Choice: None for now
 - Choice: Others, which I will name
@@ -3975,7 +3975,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Each attack has a line: what somebody wants, what stops them, what stays possible, and the test that shows it.
 - Done: An agent of another model family has read it and named what is missing.
 - Done: Each point that it named is answered in the file.
-- Question: Is sharing with other people built now?
+- Question 1: Is sharing with other people built now?
 - Pick: First for people who each have a Nonlinear, once the phone, pages and chats are in use
 - Choice: Also for people without one
 - Choice: Not yet
@@ -3992,7 +3992,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A right that the owner takes away is gone at once.
 - Done: Somebody who is suspended can do nothing at all, and what they wrote keeps their name.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Outside of rooms, do your agents do what other people ask?
+- Question 1: Outside of rooms, do your agents do what other people ask?
 - Pick: No, at first. For agents it is information
 - Choice: Yes
 - Because: You can switch it on for one person, one share or everywhere.
@@ -4044,7 +4044,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: With "Wait for me" every later change waits, and one press lets all through.
 - Done: With the check switched off the page says so all the time.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: You read something once and shared it. Do later changes go out by themselves?
+- Question 1: You read something once and shared it. Do later changes go out by themselves?
 - Pick: Yes, if the look-through finds nothing. What it finds waits for me
 - Choice: No, each waits for my yes
 - Because: Else you would press for every word.
@@ -4155,7 +4155,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If both have a team with the same letters, the window says so and offers other ones.
 - Done: An invitation for 25 people works 25 times and not once more.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: An admin invites somebody. Does that need your yes, too?
+- Question 1: An admin invites somebody. Does that need your yes, too?
 - Pick: Yes
 - Choice: No
 - Because: Each person who gets in can read what you wrote.
@@ -4183,7 +4183,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What the owner wrote while the other Mac slept waits, and arrives once.
 - Done: A change that was refused says why and keeps the words.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May your agents read what others share with you?
+- Question 1: May your agents read what others share with you?
 - Pick: No, until I turn it on for one thing
 - Choice: Yes
 - Because: What they read goes to their company, as everything that they read.
@@ -4389,7 +4389,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner sees whose agent has what.
 - Done: If either side takes its yes back, all these claims end with a handoff.
 - Done: Nothing of the other person's own board comes along.
-- Question: May the agents of somebody else take issues of a project that you share?
+- Question 1: May the agents of somebody else take issues of a project that you share?
 - Pick: Later, if both of us want it
 - Choice: Yes
 - Choice: Never
@@ -4425,7 +4425,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner knows a group that can't do without it. Else this is closed.
 - Done: Its first step is a design of its own, with the attacks first.
 - Done: The owner has said yes to that design before any code.
-- Question: Are accounts that a company's system makes by itself (SCIM) built?
+- Question 1: Are accounts that a company's system makes by itself (SCIM) built?
 - Pick: No, unless a group can't do without it
 - Choice: Yes
 - Because: It needs a way in with readable text.
@@ -5270,7 +5270,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: What can be tried on this Mac without internet was tried there.
 - Done: The owner has said yes or no to two tries in the cloud with made-up words and no board.
 - Done: What happened is written down, also for the programs that nobody tried.
-- Question: Are agents in the cloud built at all?
+- Question 1: Are agents in the cloud built at all?
 - Pick: Only if one of my projects uses them
 - Choice: Yes
 - Choice: No
@@ -5295,7 +5295,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A ticket that has used up its day stops, and says until when.
 - Done: If a ticket is ended, its stays end and their issues are free again.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May an agent in the cloud write facts into the shared brain, or check others' work?
+- Question 1: May an agent in the cloud write facts into the shared brain, or check others' work?
 - Pick: Facts wait for my yes, and it checks nothing at first
 - Choice: Both
 - Choice: Neither
@@ -5371,7 +5371,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "No cloud agents" ends all of them.
 - Done: No agent and no other program can reach this page.
 - Done: The owner has said yes to the drawings.
-- Question: Which team may agents in the cloud see?
+- Question 1: Which team may agents in the cloud see?
 - Pick: A public project, which I will name
 - Choice: Another team, which I will name
 - Because: Choose one whose words wouldn't hurt if a stranger read them.
@@ -5419,7 +5419,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every question of the plan's table has an answer that was seen, or the other way is taken.
 - Done: It is known whether the terminal can be kept apart from our own page and from the running app.
 - Done: The owner has said yes to each drawing before it is built.
-- Question: Codex can use one of your usage resets by a button in Nonlinear. May there be one?
+- Question 1: Codex can use one of your usage resets by a button in Nonlinear. May there be one?
 - Pick: Yes, with a question each time
 - Choice: No, only show how many there are
 - Because: It saves the way to another app, and a reset is gone once it is used.
@@ -5443,7 +5443,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A file that starts programs by itself says so.
 - Done: A note stays on its lines when others are added above.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Drafts, notes on lines and versions of code that you saved go into the backups, also into the second folder. Is that fine?
+- Question 1: Drafts, notes on lines and versions of code that you saved go into the backups, also into the second folder. Is that fine?
 - Pick: Yes
 - Choice: No, keep code out of the backups
 - Because: It is what makes "nothing lost" true.
@@ -5505,7 +5505,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A note written while the Mac sleeps arrives.
 - Done: Writing notes is the only new thing that a phone may do.
 - Done: Long lines wrap, and a line can be marked with a finger.
-- Question: May code go to the phone?
+- Question 1: May code go to the phone?
 - Pick: Yes, sealed, only what I open there, and off for each repository until I turn it on
 - Choice: No, only names of files and my notes
 - Because: Nobody on the way can read it, but it is on the phone then.
@@ -5611,7 +5611,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If GitHub refuses something, the page says so and the words stay.
 - Done: What waits for a look is sorted by what holds up the most.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May Nonlinear answer review comments on GitHub in your name?
+- Question 1: May Nonlinear answer review comments on GitHub in your name?
 - Pick: Yes, collected and after one question
 - Choice: No, only show them with a link
 - Because: Everybody can read them in a public repository.
@@ -5624,7 +5624,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A model on another computer was tried, if there is one.
 - Done: It is written down how tabs that can be dragged work in the Mac's own web view, also with VoiceOver.
 - Done: The results are in `docs/notes/stage-12-trial.md`, and the plan is corrected.
-- Question: May a model on this Mac be started for a few minutes to try it, when nothing else is running?
+- Question 1: May a model on this Mac be started for a few minutes to try it, when nothing else is running?
 - Pick: Yes, I will say when
 - Choice: No, build it with a stand-in
 - Because: It takes much of the memory. Without it the page says "Not tried yet".
@@ -5640,7 +5640,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: No hook of the owner's or of a project runs in such a chat.
 - Done: An account without a plan isn't started, and the owner is told before the first message.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Claude Code and Codex keep a copy of each chat of their own. What does Nonlinear say when you empty the trash?
+- Question 1: Claude Code and Codex keep a copy of each chat of their own. What does Nonlinear say when you empty the trash?
 - Pick: That they are there and where, so that I can remove them
 - Choice: Nothing
 - Because: Nonlinear removes only what it made itself.
@@ -5912,12 +5912,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has the certificate, and a copy of it in a safe place.
 - Done: It is written down what the signed app may do: start other programs, show notices, use the Keychain.
 - Done: It is known whether a second signed version keeps what the Mac allowed the first.
-- Question: Whose name may stand in the signature of the app? Everybody who downloads it can read it.
+- Question 1: Whose name may stand in the signature of the app? Everybody who downloads it can read it.
 - Pick: I will look up whether the membership is mine or an organization's
 - Choice: My own name is fine
 - Choice: An organization's
 - Because: It has to be decided before the first download, because a later change makes Macs take it for another app.
-- Question: When does the signature come?
+- Question 2: When does the signature come?
 - Pick: Soon after I begin to use Nonlinear, and before the phone
 - Choice: With the first download
 - Because: Your Mac ties what you allowed to the signature, and asks again when that changes.
@@ -5952,7 +5952,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has said yes or no to releases on GitHub that nobody can change later.
 - Done: Nothing is published before the owner says so.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Does the name "Nonlinear" stay?
+- Question 1: Does the name "Nonlinear" stay?
 - Pick: Yes, while only people I know use it. Then somebody who knows the law looks
 - Choice: Yes, for good
 - Choice: No
@@ -5969,7 +5969,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner can go back to an older one.
 - Done: A backup is made first, and if that fails, it is asked.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: Does Nonlinear look for new versions by itself at first?
+- Question 1: Does Nonlinear look for new versions by itself at first?
 - Pick: No, and the setup asks once
 - Choice: Yes
 - Because: GitHub then sees the internet address of your Mac, as with every page that you open there.
@@ -6153,7 +6153,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Taking an add-on out puts it into the trash, and it can be put back.
 - Done: After two crashes in a row Nonlinear starts without add-ons and says so.
 - Done: The page "Add-ons" shows what is there, with switches, and can be read in every look.
-- Question: Where does "Add-ons" stand in the settings?
+- Question 1: Where does "Add-ons" stand in the settings?
 - Pick: Under "This Mac", between "Finding" and "New versions"
 - Choice: Somewhere else, which I will name
 - Because: There are quiet links to it from the pages where one would look for them.
@@ -6192,11 +6192,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A tool that it brings rests if its description changes.
 - Done: An add-on that brings a service or an AI program needs the owner's yes in the Mac's own window.
 - Done: It never sees its own key.
-- Question: May the license "Apache-2.0 WITH LLVM-exception" go on the list of what may ship?
+- Question 1: May the license "Apache-2.0 WITH LLVM-exception" go on the list of what may ship?
 - Pick: Yes
 - Choice: No
 - Because: It asks for less than Apache-2.0, which is on the list. Without it add-ons run in the Mac's older fence.
-- Question: An add-on that watches what agents do has 2 seconds to answer. Can that be changed?
+- Question 2: An add-on that watches what agents do has 2 seconds to answer. Can that be changed?
 - Pick: No
 - Choice: Yes
 - Because: An add-on that hangs would hold up every agent, also at night.
@@ -6227,7 +6227,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A key in the file, or a try to get out of its folder, fails the check.
 - Done: An add-on with full access never gets in by itself.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: When does the public list of add-ons open to everybody?
+- Question 1: When does the public list of add-ons open to everybody?
 - Pick: Not at first, only my own add-ons
 - Choice: As soon as it is there
 - Because: It stands in your name, and something bad has to come out of it quickly.
@@ -6241,7 +6241,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Other lists can be added, and the usual one can be taken away.
 - Done: A link from the web opens the add-on's page and never installs anything.
 - Done: Before an add-on is offered to everybody, it is looked through for keys, and its files are shown.
-- Question: Do new versions of an add-on with full access go in by themselves?
+- Question 1: Do new versions of an add-on with full access go in by themselves?
 - Pick: No, I look at each
 - Choice: Yes
 - Because: Such an add-on can do what you can do.
@@ -6264,11 +6264,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has tried the rest on their PC, about two hours in all.
 - Done: Each answer says whether it was seen, read or isn't known.
 - Done: What failed is corrected in the task that stands on it.
-- Question: Which Windows does it have to run on?
+- Question 1: Which Windows does it have to run on?
 - Pick: Windows 11, and the last version of Windows 10, on an ordinary PC
 - Choice: Windows 11 only
 - Because: Microsoft keeps what our window needs up to date on both until at least October 2028.
-- Question: "Smart App Control" on your PC may block every program without a signature. May it be off while you try?
+- Question 2: "Smart App Control" on your PC may block every program without a signature. May it be off while you try?
 - Pick: I will look first whether it is on, and turn it on again afterwards
 - Choice: No, leave it on
 - Because: While it is on, nothing can be tried on that PC. The virus scanner stays on.
@@ -6361,11 +6361,11 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Taking the app off the PC leaves the owner's data.
 - Done: An app without `non` in it can't be built.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May the first version for Windows be without a signature?
+- Question 1: May the first version for Windows be without a signature?
 - Pick: Yes, for me and people who know the warning
 - Choice: No, wait for a signature
 - Because: Windows warns at the first start. SignPath Foundation signs open projects for nothing, which can come before strangers get it.
-- Question: Do you try Nonlinear in the browser on Windows before the app is built?
+- Question 2: Do you try Nonlinear in the browser on Windows before the app is built?
 - Pick: Yes, about an hour
 - Choice: No
 - Because: What goes wrong with disks, keys and AI programs shows there first.
@@ -6842,7 +6842,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: If a limit is reached, the page says whether it is OpenRouter's or the owner's own.
 - Done: The choice of hosts holds for agents, too.
 - Done: All other tests that the plan names for this task pass, too.
-- Question: May agents pick up free models by themselves?
+- Question 1: May agents pick up free models by themselves?
 - Pick: Yes, for small chores and questions, and the issue says so
 - Choice: For everything
 - Choice: No
@@ -6914,7 +6914,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A settings file that can't be read is left alone, and the page says so.
 - Done: The hook hears a start, a tool, a stop and an end, and never holds the program up.
 - Done: The owner has tried it with a real account, or has said that they have none.
-- Question: Which AI program is tried first with a real account? Buy nothing for it.
+- Question 1: Which AI program is tried first with a real account? Buy nothing for it.
 - Pick: OpenRouter with a free model, then whichever I have already
 - Choice: Kimi
 - Choice: Grok
