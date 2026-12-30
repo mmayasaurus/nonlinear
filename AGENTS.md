@@ -125,6 +125,9 @@ scripts/check-private.sh
 scripts/check-addresses.sh PROGRAM…
 ```
 
+After a change to a plan in `docs/superpowers/plans/`, or to `scripts/bring-plans.py`, also run
+`scripts/test-bring-plans.py`. It says in a sentence what no longer fits, and where to mend it.
+
 `check-addresses.sh` checks built programs, `web/dist`, `crates/app/pages`, and (with
 `--source`) our source folders against `docs/addresses.txt`. Pass `--all` when giving it
 everything at once to print lines in `docs/addresses.txt` that no file uses any more. A host

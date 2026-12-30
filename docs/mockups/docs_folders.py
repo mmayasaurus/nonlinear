@@ -3,7 +3,7 @@ The folder is the one of `FolderFound` in finding.py, which has its settings."""
 from kit import *
 from accounts import MONO, QUIET
 from chats import SMALL, UL, purpose
-from daily import CARET, page
+from daily import CARET, DOWN, page
 from docs_pages import H3_, P_, answers, article, box, boxes, dark_, panel, small_, state
 from routing import card, column, fold, intro, radiogroup, told
 from screens import MUT
@@ -83,12 +83,51 @@ def DocsFolderNote(small=False, mode="Light"):
     foot = savebar(p, f'<span>This is the file <strong style="color: var(--ink)">{NOTE}.md</strong>. It is saved 2 seconds after you stop.</span>', "" if small else "Obsidian and other programs see each change, and Nonlinear sees theirs.")
     return frame("A note in a folder", p, crumbs(p, "Folders", NAME, IN, NOTE, right=acts(p, "Show in Finder")), parts(p, small, folders(p, NOTE, True), area(f'<div style="flex: 1; min-height: 0; display: flex; overflow: hidden">{art}</div>', foot)), small, mode)
 
+def open_in_button(p, has_issue=False):
+    """The one Open in… menu: file apps first, then the second group with AI apps (gray with reason when no issue)."""
+    btn = (
+        f'<button aria-haspopup="menu" aria-expanded="true" style="{SEC}; height: 30px; '
+        f'border-color: var(--acc); background: var(--sel); --ko: var(--sel)">Open in…{DOWN(p, 11)}</button>'
+    )
+    grp = lambda t, sub="": (
+        f'<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px; '
+        f'padding: 3px 9px 2px; {SMALL}; font-weight: 600; {MUT}">'
+        f'<span>{t}</span>{f"<span style=\"font-weight: 400\">{sub}</span>" if sub else ""}</div>'
+    )
+    row = lambda ic, label, right="", on=False, off=False: (
+        f'<div role="menuitem"{" aria-disabled=\"true\"" if off else ""} style="display: flex; align-items: center; gap: 8px; '
+        f'height: 25px; padding: 0 9px; border-radius: 6px; font-size: 13px; '
+        f'{"background: var(--sel); --ko: var(--sel); font-weight: 600" if on else MUT if off else "font-weight: 500"}">'
+        f'{p.ic(ic, 15, MUT if off else "")}<span style="flex: 1; white-space: nowrap">{label}</span>'
+        f'{f"<span style=\"{SMALL}; {MUT}; white-space: nowrap\">{right}</span>" if right else ""}</div>'
+    )
+    rule = '<div style="margin: 4px 7px; border-top: 1px solid var(--line)"></div>'
+    reason = "" if has_issue else "No issue here"
+    off = not has_issue
+    menu = (
+        f'<div role="menu" aria-label="Open in" style="{POP}; position: absolute; z-index: 4; right: 0; top: 34px; '
+        f'width: 266px; padding: 5px; text-align: left">'
+        f'{grp("Apps for files")}'
+        f'{row("text", "Visual Studio Code", kbd("⌥", "⌘", "."), on=True)}'
+        f'{row("file", "Terminal")}'
+        f'{row("folder", "Finder")}'
+        f'{rule}'
+        f'{grp("AI apps", reason)}'
+        f'{row("cloud", "Claude Code", "Needs an issue" if off else "", off=off)}'
+        f'{row("cloud", "Codex", "Needs an issue" if off else "", off=off)}'
+        f'{row("cloud", "Cursor", "Needs an issue" if off else "", off=off)}'
+        f'{rule}'
+        f'{row("same", "Copy for an agent", "Needs an issue" if off else "", off=off)}'
+        f'</div>'
+    )
+    return f'<span style="position: relative; display: inline-flex">{btn}{menu}</span>'
+
 # ------------------------------------------------ 4. A file as text
 CODE = [(1, " ", "// How many words does each note have?"), (2, " ", 'import { readdir, readFile } from "node:fs/promises"'), (3, " ", ""), (4, " ", 'const folder = "Daily"'), (5, "you", "const least = 200"), (6, " ", ""),
         (7, " ", "for (const name of await readdir(folder)) {"), (8, " ", '  const text = await readFile(folder + "/" + name, "utf8")'), (9, " ", '  const words = text.split(" ").length'), (10, "you", "  if (words >= least) {"), (11, "you", "    console.log(name, words)"), (12, "you", "  }"), (13, " ", "}")]
 def DocsFolderText(small=False, mode="Light"):
     p = Page()
-    right = f'<button style="{QUIET}; height: 30px; {SMALL}">{p.ic("undo", 15)}&nbsp; Undo</button><button style="{SEC}; height: 30px">Open in…</button><button style="{PRIM}; height: 30px">Save <span style="font-weight: 500">⌘S</span></button>'
+    right = f'<button style="{QUIET}; height: 30px; {SMALL}">{p.ic("undo", 15)}&nbsp; Undo</button>{open_in_button(p)}<button style="{PRIM}; height: 30px">Save <span style="font-weight: 500">⌘S</span></button>'
     unsaved = f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}Not saved yet</span>'
     body = area(filehead(p, TEXT, right=right, about=unsaved), sheet_(typed(CODE, {}, 11, CARET)), savebar(p, f'{p.ic("check", 15)}What you write is kept as a draft, even if the Mac loses power.', "Notes save by themselves. Other files wait for ⌘S."))
     return frame("A file as text", p, crumbs(p, "Folders", NAME, IN, TEXT, right=acts(p, "Show in Finder")), parts(p, small, folders(p, TEXT, True), body), small, mode)
@@ -135,7 +174,7 @@ def DocsFolderGrid(small=False, mode="Light"):
         return f'<td style="{td}; padding: 0"><span role="textbox" aria-label="How much, Coffee" style="display: flex; align-items: center; height: 33px; box-sizing: border-box; padding: 0 10px; border: 2px solid var(--acc); background: var(--card)">{t}{CARET}</span></td>'
     rows = "".join(f'<tr><th scope="row" style="{n}{"; box-shadow: inset 4px 0 0 var(--acc)" if i == at else ""}">{i + 1}</th>{"".join(one(i, j, t) for j, t in enumerate(r))}</tr>' for i, r in enumerate(COSTS))
     table = f'<div style="flex: 1; min-height: 0; overflow: hidden; background: var(--card); --ko: var(--card)"><table style="width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed"><colgroup><col style="width: 44px"><col style="width: 24%"><col style="width: 15%"><col style="width: 17%"><col style="width: 11%"><col></colgroup>{head_}{rows}</table></div>'
-    right = f'<button style="{QUIET}; height: 30px; {SMALL}">{p.ic("undo", 15)}&nbsp; Undo</button><button style="{SEC}; height: 30px">Open in…</button><button style="{PRIM}; height: 30px">Save <span style="font-weight: 500">⌘S</span></button>'
+    right = f'<button style="{QUIET}; height: 30px; {SMALL}">{p.ic("undo", 15)}&nbsp; Undo</button>{open_in_button(p)}<button style="{PRIM}; height: 30px">Save <span style="font-weight: 500">⌘S</span></button>'
     unsaved = f'<span style="display: inline-flex; align-items: center; gap: 7px">{UNSAVED}Not saved yet</span>'
     body = area(filehead(p, "costs.csv", right=right, about=unsaved), table, savebar(p, "A row that you don’t touch stays as it was, letter by letter.", "It holds text, and never works anything out."))
     return frame("A table", p, crumbs(p, "Folders", NAME, IN, "costs.csv", right=acts(p, "Show in Finder")), parts(p, small, folders(p, "costs.csv", True), body), small, mode)

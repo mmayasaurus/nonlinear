@@ -60,6 +60,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("join_labels", Ok(())),
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
+    ("create_many", Ok(())),
     ("edit", Ok(())),
     ("move_to_team", Ok(())),
     ("move_crew", Ok(())),
@@ -345,6 +346,8 @@ impl Verdict {
         let mut rows = statement.query((step, GONE))?;
         let mut ways = Vec::new();
         let mut issues = HashSet::new();
+        let mut list = false;
+        let mut put_back = false;
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -384,7 +387,9 @@ impl Verdict {
             let (id, issue): (i64, Option<i64>) = (row.get(0)?, row.get(6)?);
             issues.extend(issue);
             if kind == "issue.create" {
-                filed = true;
+                // A list answers only with IDs. Its one Undo lives in the history.
+                list = op.as_deref() == Some("create_many");
+                filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
                     refused = refused.or(Some(NEW));
@@ -403,6 +408,7 @@ impl Verdict {
                     refused = Some(why_it_stays(conn, row.get(9)?)?);
                 }
                 "issue.trash" | "issue.put_back" if !along => {
+                    put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
                     binned.insert(issue);
                 }
                 _ => {}
@@ -429,10 +435,35 @@ impl Verdict {
             None | Some(REMOVED) => undone_by(conn, step)?,
             Some(_) => (step, None),
         };
-        // A repeated join can affect different issues. Only its latest count describes Undo.
+        // A restored filing can be taken back again only while nothing else has happened to it.
+        let mut filing = list.then_some(step);
+        if put_back
+            && refused.is_none()
+            && undone_by.is_none()
+            && let Some(first) = original_step(conn, step)?
+            && conn.query_row(
+                "SELECT op IN ('create_issue', 'create_many') FROM events WHERE id = ?1",
+                [first],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            filing = Some(first);
+        }
+        let remove_one = "To remove this issue, put it in the trash.";
         let not_offered = if filed {
-            Some("To remove this issue, put it in the trash.")
+            Some(remove_one)
+        } else if refused.is_none()
+            && undone_by.is_none()
+            && let Some(first) = filing
+            && crate::trash::changed_since_filing(conn, &issues, Some(first))?
+        {
+            Some(if issues.len() == 1 {
+                remove_one
+            } else {
+                "To remove these issues, put them in the trash."
+            })
         } else if joined && latest != step {
+            // A repeated join can affect different issues. Only its latest count describes Undo.
             Some("Use the newest entry for this join.")
         } else {
             None

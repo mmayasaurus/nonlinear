@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { answerIn, focusOnceFree } from './hanging.ts'
+import { answerIn, sinceItClosed } from './hanging.ts'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -34,48 +34,34 @@ test('only a press on an answer or a choice belongs to its popup', () => {
   expect(press('[role=option]', new Event('click'))).toBe('this popup')
 })
 
-test('focusOnceFree falls back to main if the target is hidden or disconnected once inert clears', () => {
-  for (const state of ['shown', 'hidden', 'gone'] as const) {
-    let fire: (() => void) | undefined
-    let disconnected = false
-    vi.stubGlobal('MutationObserver', class {
-      constructor(cb: () => void) { fire = cb }
-      observe() { /* no-op */ }
-      disconnect() { disconnected = true }
-    })
-    let focusedMain = 0
-    let focusedTarget = 0
-    vi.stubGlobal('document', {
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      querySelector: (selector: string) => (selector === 'main' ? { focus: () => { focusedMain += 1 } } : null),
-    })
-    let inert = true
-    const target = {
-      isConnected: true,
-      closest: (selector: string) => (selector === '[inert]' && inert ? {} : null),
-      getClientRects: () => (state === 'shown' ? [{}] : []),
-      focus: () => { focusedTarget += 1 },
-    } as unknown as HTMLElement
-
-    focusOnceFree(target)
-    inert = false
-    if (state === 'gone') (target as unknown as { isConnected: boolean }).isConnected = false
-    fire?.()
-
-    expect(disconnected, state).toBe(true)
-    expect(focusedTarget, state).toBe(state === 'shown' ? 1 : 0)
-    expect(focusedMain, state).toBe(state === 'shown' ? 0 : 1)
+test('a line that goes before its menu doesn’t count as having gone on, also while the menu is still there', () => {
+  const node = (isConnected: boolean, root?: object) => {
+    const it = { isConnected, getRootNode: () => root ?? it }
+    return it as unknown as Element
   }
-})
+  const pop = node(true)
+  const otherPop = node(true)
+  const line = node(true, pop)
+  const menu = node(true, pop)
+  let focused: { one: Element | null; pop: Element | null } = { one: line, pop }
+  const since = sinceItClosed(() => focused)
+  since.opens()
+  since.closes()
 
-test('ifShown rejects hidden and disconnected elements', async () => {
-  const { ifShown } = await import('./stays-shown.ts')
-  const shown = { isConnected: true, getClientRects: () => [{}] } as unknown as HTMLElement
-  const hidden = { isConnected: true, getClientRects: () => [] } as unknown as HTMLElement
-  const gone = { isConnected: false, getClientRects: () => [{}] } as unknown as HTMLElement
-  expect(ifShown(shown)).toBe(shown)
-  expect(ifShown(hidden)).toBeNull()
-  expect(ifShown(gone)).toBeNull()
-  expect(ifShown(null)).toBeNull()
+  // The pressed line goes first and the still-connected menu itself takes the focus.
+  Object.assign(line, { isConnected: false, getRootNode: () => line })
+  focused = { one: menu, pop }
+  expect(since.hasGoneOn()).toBe(false)
+
+  // And after the menu itself has gone too.
+  Object.assign(menu, { isConnected: false })
+  expect(since.hasGoneOn()).toBe(false)
+
+  // Focus outside that menu — connected, in another popup, or gone by itself — has gone on.
+  focused = { one: node(true), pop: null }
+  expect(since.hasGoneOn()).toBe(true)
+  focused = { one: node(true, otherPop), pop: otherPop }
+  expect(since.hasGoneOn()).toBe(true)
+  focused = { one: node(false), pop: null }
+  expect(since.hasGoneOn()).toBe(true)
 })

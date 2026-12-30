@@ -635,7 +635,7 @@ pub(crate) fn let_go_first(tx: &Tx, event: &Event) -> Result<(), CoreError> {
             // This may take the filing back again. Check before ending even one claim.
             let first = original_step(tx.conn, event.id)?;
             let filed: bool = tx.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM events WHERE id = ?1 AND kind = 'issue.create' AND issue_id = ?2)",
+                "SELECT EXISTS(SELECT 1 FROM events WHERE step = ?1 AND kind = 'issue.create' AND issue_id = ?2)",
                 params![first, issue], |r| r.get(0))?;
             if filed {
                 as_it_was_filed(tx.conn, &thing_of(tx.conn, event)?, first)?;
@@ -699,21 +699,7 @@ pub(crate) fn turn_around(
 ///
 /// Taking this very filing back, and that back again, isn't something that has happened to it.
 fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Result<(), CoreError> {
-    // A tie has a line in the history of both issues, and so has everything else that is
-    // said on an issue. A part is only in its own, and what was removed for good or never had
-    // a line is still in its table.
-    let sql = "WITH RECURSIVE back_and_forth(step) AS (
-                   SELECT ?2 UNION
-                   SELECT events.step FROM events JOIN back_and_forth
-                       ON events.undoes = back_and_forth.step)
-               SELECT EXISTS(SELECT 1 FROM events WHERE issue_id = ?1 AND id > ?2
-                       AND (step IS NULL OR step NOT IN (SELECT step FROM back_and_forth)))
-                   OR EXISTS(SELECT 1 FROM issues WHERE parent_id = ?1)
-                   OR EXISTS(SELECT 1 FROM claims WHERE issue_id = ?1)
-                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = ?1)
-                   OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = ?1)
-                   OR EXISTS(SELECT 1 FROM asks WHERE issue_id = ?1)";
-    let happened: bool = conn.query_row(sql, params![one.id, first], |r| r.get(0))?;
+    let happened = changed_since_filing(conn, &[one.id], first)?;
     if !happened {
         return Ok(());
     }
@@ -722,4 +708,33 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
          what goes along.",
         one.name
     )))
+}
+
+/// History checks the whole step in one query, using the same rules as Undo.
+pub(crate) fn changed_since_filing(
+    conn: &Connection,
+    issues: &impl serde::Serialize,
+    first: Option<i64>,
+) -> Result<bool, CoreError> {
+    // A tie has a line in the history of both issues, and so has everything else that is
+    // said on an issue. A part is only in its own, and what was removed for good or never had
+    // a line is still in its table. A part filed in this step goes back with it.
+    let sql = "WITH RECURSIVE back_and_forth(step) AS (
+                   SELECT ?2 UNION
+                   SELECT events.step FROM events JOIN back_and_forth
+                       ON events.undoes = back_and_forth.step)
+               SELECT EXISTS(SELECT 1 FROM json_each(?1) ids JOIN issues i ON i.id = ids.value
+                 WHERE i.trashed_at IS NOT NULL
+                   OR EXISTS(SELECT 1 FROM events WHERE issue_id = i.id AND id > ?2
+                       AND (step IS NULL OR step NOT IN (SELECT step FROM back_and_forth)))
+                   OR EXISTS(SELECT 1 FROM issues part WHERE parent_id = i.id
+                       AND NOT EXISTS(SELECT 1 FROM events WHERE step = ?2
+                           AND kind = 'issue.create' AND issue_id = part.id))
+                   OR EXISTS(SELECT 1 FROM claims WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM comments WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM handoffs WHERE issue_id = i.id)
+                   OR EXISTS(SELECT 1 FROM asks WHERE issue_id = i.id))";
+    Ok(conn
+        .prepare_cached(sql)?
+        .query_row(params![serde_json::to_string(issues)?, first], |r| r.get(0))?)
 }
