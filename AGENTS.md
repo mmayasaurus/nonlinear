@@ -152,6 +152,28 @@ Read these before you change anything. The project owner is "the owner".
   `0002_chats.sql` itself. Nobody has a database yet that was made with an older
   one. From the first release on, each change is a new file.
 
+## Finding your work
+
+From the day that the owner opens the finished app for the first time, the work on Nonlinear is in
+Nonlinear. The commands are in [the guide for agents](docs/guide/for-agents.md). What is different here:
+
+- Sign on in the worktree that you work in, then `non next`. Somebody's work that needs a check
+  stands first there. Take that before anything new.
+- **The issue says how far a task is, and the plan that it names says how it is done.** Put the
+  ID of the issue into the name of the branch.
+- If the brief says "The owner decides first", don't begin without an answer. If nobody has asked
+  yet, `NONLINEAR_AGENT=NAME scripts/bring-plans.py --do --in-turn` does. Run that too when an issue is
+  done, or a plan changed: it asks what is next, and brings new tasks along.
+- Only the owner adds projects. `scripts/bring-plans.py --projects | pbcopy` puts the list of them on
+  the clipboard, and the owner pastes it into "Add a project".
+- **A line under "Done means" that begins with "The owner has" is for the owner alone.** Ask with
+  `non ask`, and prove the line with their answer. Never pass a check over it without one.
+- Prove each line before you say `non done`. That goes through without, and the next one has to guess.
+- Helpers that your session starts count as the same run as you. If one of them checks your work, it
+  waits for the owner. So the check comes from a session that somebody opened by itself.
+- **The everyday data folder is touched by the app and by `non` alone.** Never open, copy or read it
+  in another way, and point no server and no test at it.
+
 ## Checks to run
 
 ```sh
