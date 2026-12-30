@@ -220,6 +220,8 @@ pub(super) enum Origin {
 pub(super) struct Change {
     pub was: Vec<usize>,
     pub now: Vec<usize>,
+    /// The words helped match the pieces, even if they stayed in order.
+    pub by_words: bool,
     /// It stands at another place too.
     pub is_moved: bool,
 }
@@ -318,6 +320,10 @@ pub(super) fn compare(old: &Side, old_keys: &[u32], new: &Side, new_keys: &[u32]
     all
 }
 
+pub(super) fn title<'t>(part: &Part<'t>) -> &'t str {
+    part.words.trim_start_matches('#').trim()
+}
+
 /// Short headings in the same order still separate two lists. Otherwise
 /// a point that crossed a heading can look as if the heading moved.
 fn stretches(
@@ -338,6 +344,13 @@ fn stretches(
     let (a, b) = (headings(old, old_keys), headings(new, new_keys));
     let mut stretches = Vec::new();
     let (mut from, mut to) = (0, 0);
+    let mut separate = |i: usize, j: usize| {
+        stretch_between(&mut stretches, old_keys, new_keys, firm, from..i, to..j);
+        if old_keys[i] != new_keys[j] {
+            stretch_between(&mut stretches, old_keys, new_keys, firm, i..i + 1, j..j + 1);
+        }
+        (from, to) = (i + 1, j + 1);
+    };
     // A rewritten heading can still separate the lists. Don't pair it
     // by position if its words survived somewhere else.
     if a.len() == b.len()
@@ -356,12 +369,26 @@ fn stretches(
                     && firm.counts[y as usize][0] == 0
         })
     {
-        for ((i, x), (j, y)) in a.into_iter().zip(b) {
-            stretch_between(&mut stretches, old_keys, new_keys, firm, from..i, to..j);
-            if x != y {
-                stretch_between(&mut stretches, old_keys, new_keys, firm, i..i + 1, j..j + 1);
+        for ((i, _), (j, _)) in a.into_iter().zip(b) {
+            separate(i, j);
+        }
+    } else if a.iter().any(|&(_, x)| firm.counts[x as usize] == [1, 0]) {
+        // A change of level still separates the lists. Keep the page title
+        // apart from a subheading that happens to repeat it.
+        let left: Vec<_> = a.iter().map(|&(i, _)| title(&old.parts[i])).collect();
+        let right: Vec<_> = b.iter().map(|&(i, _)| title(&new.parts[i])).collect();
+        for op in capture_diff_slices(Algorithm::Patience, &left, &right) {
+            if matches!(op, DiffOp::Equal { .. }) {
+                for (u, v) in op.old_range().zip(op.new_range()) {
+                    let ((i, x), (j, y)) = (a[u], b[v]);
+                    if (i == 0) == (j == 0)
+                        && firm.counts[x as usize] == [1, 0]
+                        && firm.counts[y as usize] == [0, 1]
+                    {
+                        separate(i, j);
+                    }
+                }
             }
-            (from, to) = (i + 1, j + 1);
         }
     }
     stretch_between(
@@ -939,8 +966,10 @@ impl Compared {
         while row > 0 && col > 0 {
             if let Some(cost) = are_pairs[row][col] {
                 let (was, now) = (went[row - 1].part, came[col - 1].part);
-                if cost < 1.0 || rows == cols || firm.old[was] + firm.new[now] == 0.0 {
+                if cost < 1.0 {
                     self.matched(was, now, keys, false);
+                } else if rows == cols || firm.old[was] + firm.new[now] == 0.0 {
+                    self.link(vec![was], vec![now], false, false);
                 }
                 (row, col) = (row - 1, col - 1);
             } else if least[row - 1][col] <= least[row][col - 1] {
@@ -966,14 +995,25 @@ impl Compared {
         if went.is_empty() {
             return;
         }
-        let count = |keys: &[u32]| {
-            let mut counts: HashMap<u32, u32> = HashMap::new();
-            for key in keys {
-                *counts.entry(*key).or_default() += 1;
+        // A paragraph left in place already accounts for its copy. A repeat
+        // beside it cannot be the only copy that left another section.
+        let mut count = HashMap::new();
+        for (was, &key) in old_keys.iter().enumerate() {
+            if self.is_open(was) || old.parts[was].kind != PieceKind::Text {
+                count.entry(key).or_insert([0, 0])[0] += 1;
             }
-            counts
+        }
+        let candidate = |now: usize, origin| {
+            origin == Origin::New
+                && (new.parts[now].kind != PieceKind::Text
+                    || !(now > 0 && new_keys[now - 1] == new_keys[now]
+                        || new_keys.get(now + 1) == Some(&new_keys[now])))
         };
-        let (in_old, in_new) = (count(old_keys), count(new_keys));
+        for (now, &key) in new_keys.iter().enumerate() {
+            if candidate(now, self.origins[now]) || new.parts[now].kind != PieceKind::Text {
+                count.entry(key).or_insert([0, 0])[1] += 1;
+            }
+        }
         // "no" that is ticked and "no" that isn't are the same short word twice.
         let mut boxes: HashMap<Cow<str>, [usize; 2]> = HashMap::new();
         for (text, side) in [old, new].into_iter().enumerate() {
@@ -986,10 +1026,9 @@ impl Compared {
             is_box && !says_enough(part) && boxes[&says(part)].iter().any(|&count| count > 1)
         };
         for (now, key) in new_keys.iter().enumerate() {
-            if self.origins[now] == Origin::New
+            if candidate(now, self.origins[now])
                 && let Some(&was) = went.get(key)
-                && in_old[key] == 1
-                && in_new[key] == 1
+                && count[key] == [1, 1]
                 && old.parts[was].words.contains(char::is_alphanumeric)
                 && !is_other_box(&old.parts[was])
             {
@@ -1103,17 +1142,22 @@ impl Compared {
     }
 
     fn pair(&mut self, was: usize, now: usize, is_moved: bool) {
-        self.link(vec![was], vec![now], is_moved);
+        self.link(vec![was], vec![now], true, is_moved);
     }
 
-    fn link(&mut self, was: Vec<usize>, now: Vec<usize>, is_moved: bool) {
+    fn link(&mut self, was: Vec<usize>, now: Vec<usize>, by_words: bool, is_moved: bool) {
         for &at in &was {
             self.fates[at] = Fate::Changed(self.changes.len());
         }
         for &at in &now {
             self.origins[at] = Origin::Changed(self.changes.len());
         }
-        self.changes.push(Change { was, now, is_moved });
+        self.changes.push(Change {
+            was,
+            now,
+            by_words,
+            is_moved,
+        });
     }
 
     /// What is left between two that belong together went and came together.
@@ -1188,6 +1232,7 @@ impl Compared {
                 self.changes.push(Change {
                     was: vec![was],
                     now: Vec::new(),
+                    by_words: false,
                     is_moved: false,
                 });
                 self.steps.push(Step::Gone(was));
@@ -1198,7 +1243,7 @@ impl Compared {
         let is_top = |&was: &usize| self.is_property[was];
         if went.len() == came.len() && !went.iter().any(is_top) {
             for (was, now) in went.into_iter().zip(came) {
-                self.pair(was, now, false);
+                self.link(vec![was], vec![now], false, false);
                 self.steps.push(Step::Now(now));
             }
             return;
@@ -1213,7 +1258,7 @@ impl Compared {
                 gone += 1;
             }
         }
-        self.link(went, came, false);
+        self.link(went, came, false, false);
     }
 }
 
