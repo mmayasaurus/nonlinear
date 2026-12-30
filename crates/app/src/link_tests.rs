@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::{Link, SHOWN, exchange, look, make};
+use super::{Link, SHOWN, exchange, look, make, status};
 
 /// Somebody's home, and an app somewhere else with `non` in it.
 struct Mac {
@@ -61,6 +61,8 @@ fn a_link_is_made_where_it_is_said_and_nothing_else_changes() {
     assert_eq!(leads_to(&mac.at()), mac.non());
     assert_eq!(fs::read_to_string(mac.at()).unwrap(), "program");
     assert_eq!(look(&mac.home(), &mac.non()), Link::There);
+    let linked = status(&mac.home(), &mac.non());
+    assert!(linked.linked && linked.problem.is_none());
     let all = |dir: PathBuf| fs::read_dir(dir).unwrap().count();
     assert_eq!(all(mac.home()), 1);
     assert_eq!(all(mac.home().join(".local")), 1);
@@ -153,10 +155,19 @@ fn a_folder_that_cant_be_written_to_is_told() {
     let bin = mac.home().join(".local/bin");
     fs::create_dir_all(&bin).unwrap();
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o500)).unwrap();
+    let before = status(&mac.home(), &mac.non());
     let refused = make(&mac.home(), &mac.non()).unwrap_err();
     fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(refused.contains(SHOWN), "{refused}");
+    assert!(before.problem.is_some());
     assert!(!mac.at().is_symlink());
+
+    // A broken link in the way isn't a folder that we can make.
+    let mac = Mac::new();
+    symlink(mac.home().join("gone"), mac.home().join(".local")).unwrap();
+    let problem = status(&mac.home(), &mac.non()).problem.unwrap();
+    assert_eq!(make(&mac.home(), &mac.non()).unwrap_err(), problem);
+    assert!(mac.home().join(".local").is_symlink());
 }
 
 /// The Mac runs an app that was just downloaded from a place that it makes for this one run.

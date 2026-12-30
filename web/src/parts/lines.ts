@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefCallback, type RefObject } from 'react'
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
+import { hasLeftPage, isWrittenIn, keepBack, lineOf, MOVES, PAUSE, restKeys, type Anchor } from './hanging.ts'
 import { afterPress, isPressing as isHoldingDown, wasPressedOn } from './press.ts'
 import { scrollerOf, watchScrolling } from './scrolled.ts'
 import { changedByOthers, isUnseen, type Came, type Change, type ShownLines } from './seen.ts'
@@ -692,6 +692,12 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
         if (target instanceof Element && target.isConnected && target !== document.activeElement) at = null
       })
     }
+    // React Aria keeps some `focusout` to itself during a press, such as one on a button whose menu is
+    // still fading. Without this the line would be remembered long after the focus has left it.
+    // `<main>` can have it only for a moment, until the next line gets it here.
+    const onElsewhere = ({ target }: FocusEvent) => {
+      if (target instanceof Node && !box.contains(target) && !isNowhere()) at = null
+    }
     const goOn = () => {
       if (!at) return
       scrolling.look()
@@ -702,13 +708,14 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       const { key, next } = at
       at = null
       if (!isNowhere()) return
-      if (!isMine(key)) restKeys()
+      if (!isMine(key) && !hasLeftPage()) restKeys()
       give(next.map(find).find((one) => one !== undefined) ?? (box.isConnected ? box : page))
     }
     const changes = new MutationObserver(goOn)
     changes.observe(box, { childList: true, subtree: true })
     box.addEventListener('focusin', look)
     box.addEventListener('focusout', onFocusOut)
+    window.addEventListener('focusin', onElsewhere, true)
     window.addEventListener('scroll', onScroll, { capture: true, passive: true })
     return () => {
       changes.disconnect()
@@ -717,6 +724,7 @@ export function useNextLine(isOwn?: (key: string) => boolean): RefCallback<HTMLE
       scrolling.end()
       box.removeEventListener('focusin', look)
       box.removeEventListener('focusout', onFocusOut)
+      window.removeEventListener('focusin', onElsewhere, true)
       // The whole list goes, with its last line. It is still on the page at this moment.
       queueMicrotask(() => {
         if (!box.isConnected) goOn()

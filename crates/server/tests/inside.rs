@@ -143,6 +143,7 @@ fn nothing_in_a_backup_that_is_looked_into_can_be_changed() {
         json!({ "owner": "back_up_now" }),
         json!({ "owner": { "set_second_backup_folder": { "folder": null } } }),
         json!({ "window": { "set_pref": { "key": "theme", "value": "dark" } } }),
+        json!({ "window": "link_non" }),
         json!({ "window": { "at_login": { "on": true } } }),
         json!({ "window": { "sign_in": { "to": "github" } } }),
         // Not a backup of a backup either.
@@ -151,6 +152,7 @@ fn nothing_in_a_backup_that_is_looked_into_can_be_changed() {
         let why = page.call(&op).refused(403);
         assert!(why.starts_with(ONLY_LOOKED_AT), "{op}: {why}");
     }
+    page.asks(&json!("non_link")).refused(400);
     // Another window would show the same address in the Nonlinear of every day.
     let why = page.asks(&json!({ "new_window": { "address": "/issues/TST-1" } }));
     let why = why.refused(400);
@@ -264,6 +266,13 @@ fn what_the_owner_changed_in_copies_stays_and_the_window_says_where_it_is() {
     fs::write(copies.join("unpacked/b.txt"), "theirs").unwrap();
     let kept = json!({ "folder": copies, "files": 2, "others": 0 });
     assert_eq!(page.asks(&json!("kept_in_copies")).ok(), kept);
+    assert_eq!(page.asks(&json!("show_kept_copies")).ok(), Value::Null);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder {
+            path: copies.clone()
+        })
+    );
 
     s.desk.close_window_of(copy.port);
     until("the copy of the database to go", || {
@@ -304,8 +313,17 @@ fn what_the_owner_put_beside_copies_keeps_the_folder_and_the_window_is_told() {
     fs::write(folder.join("more/a.txt"), "mine too").unwrap();
     fs::write(folder.join("files/owner.txt"), "mine").unwrap();
     fs::write(folder.join("files/tmp/mine"), "mine").unwrap();
+    // The last answer named no folder to keep. The page cannot show one on its own.
+    page.asks(&json!("show_kept_copies")).refused(400);
     let kept = json!({ "folder": copies, "files": 0, "others": 4 });
     assert_eq!(page.asks(&json!("kept_in_copies")).ok(), kept);
+    assert_eq!(page.asks(&json!("show_kept_copies")).ok(), Value::Null);
+    assert_eq!(
+        s.desk.asked().pop(),
+        Some(AskedOfMac::ShowInFinder {
+            path: folder.clone()
+        })
+    );
 
     s.desk.close_window_of(copy.port);
     until("the copy of the database to go", || {
@@ -506,7 +524,7 @@ fn a_copy_that_a_hard_stop_left_goes_at_the_next_start() {
 #[test]
 fn only_the_window_of_a_backup_can_close_itself() {
     let s = open();
-    for op in ["kept_in_copies", "close_copy"] {
+    for op in ["kept_in_copies", "show_kept_copies", "close_copy"] {
         let why = s.asks(&json!(op)).refused(400);
         assert!(why.starts_with("Only the window of a backup"), "{why}");
     }

@@ -3292,7 +3292,12 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::BeforeGoingBack { .. }
             | WindowOp::ShowFromBefore { .. }
             | WindowOp::GoBack { .. } => 404,
-            WindowOp::KeptInCopies | WindowOp::CloseCopy | WindowOp::AskToGoBack => 400,
+            WindowOp::ShowKeptCopies
+            | WindowOp::NonLink
+            | WindowOp::LinkNon
+            | WindowOp::KeptInCopies
+            | WindowOp::CloseCopy
+            | WindowOp::AskToGoBack => 400,
             // There are no two labels to join, and the window hears that as the owner would.
             WindowOp::BeforeJoin { .. }
             | WindowOp::Chats(ChatOp::Open { .. })
@@ -3356,6 +3361,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AnswerNameFolder { .. }
         | WindowOp::ChangeHooks { .. }
         | WindowOp::SignIn { .. }
+        | WindowOp::LinkNon
         | WindowOp::AtLogin { on: Some(_) }
         | WindowOp::AskForNotices
         | WindowOp::CountTokens { .. }
@@ -3405,6 +3411,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::SessionFolders
         | WindowOp::WorkStats { .. }
         | WindowOp::KeptInCopies
+        | WindowOp::ShowKeptCopies
+        | WindowOp::NonLink
         | WindowOp::CloseCopy
         | WindowOp::AskToGoBack
         | WindowOp::Backups
@@ -3623,6 +3631,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
         let changes = sets_something(&op);
         // Looking at what a join would do is looking, also where there are no labels.
         let expected = match op {
+            WindowOp::NonLink => 400,
             WindowOp::BeforeJoin { .. }
             | WindowOp::Chats(
                 ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. },

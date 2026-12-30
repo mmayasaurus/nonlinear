@@ -1360,6 +1360,9 @@ impl Desk for Waiting {
     fn sign_in(&self, to: SignInTo, folder: Option<&Path>) -> Result<(), String> {
         self.desk.sign_in(to, folder)
     }
+    fn non_link(&self, make: bool) -> Result<nonlinear_wire::NonLink, String> {
+        self.desk.non_link(make)
+    }
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {
         self.desk.at_login(on)
     }
@@ -1539,6 +1542,10 @@ impl Desk for Held {
     fn sign_in(&self, _: SignInTo, _: Option<&Path>) -> Result<(), String> {
         self.take();
         Ok(())
+    }
+    fn non_link(&self, _: bool) -> Result<nonlinear_wire::NonLink, String> {
+        self.take();
+        Err("No link here.".into())
     }
     fn at_login(&self, _: Option<bool>) -> Result<bool, String> {
         self.take();

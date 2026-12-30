@@ -2066,18 +2066,19 @@ leaves_out() {
   said="$(printf '%s\0' "$@" | "$scripts/what-changed.sh" | sed 's/^no_//; s/=true$//' | tr '\n' ' ')"
   [ "$said" = "$want" ] || fail "what-changed.sh for $*: leaves out \"$said\" instead of \"$want\""
 }
-leaves_out 'linux rust browser mac_rust app windows texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
-leaves_out 'rust browser mac_rust app windows texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts
-leaves_out 'browser mac_rust app windows texts ' AGENTS.md
-leaves_out 'rust mac_rust app texts ' web/guide/articles/claims.md web/guide/WRITING.md
-leaves_out 'rust mac_rust app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
-leaves_out 'rust mac_rust app ' web/src/parts/markdown.tsx
-leaves_out 'mac_rust app ' web/src/theme/fonts.css
-leaves_out 'app texts ' crates/core/src/claims.rs
-leaves_out 'browser app windows texts ' crates/server/tests/watch.rs
-leaves_out 'app windows texts ' crates/server/tests/pages.rs
-leaves_out 'rust browser texts ' crates/app/src/app.rs
-leaves_out 'texts ' crates/core/src/home.rs
+leaves_out 'linux rust browser mac_rust app_style app windows texts ' docs/superpowers/plans/a.md docs/notes/b.md docs/linear-parity.md
+leaves_out 'rust browser mac_rust app_style app windows texts ' docs/mockups/kit.py docs/superpowers/plans/a.md web/src/parts/press.test.ts web/scripts/random/world.ts scripts/bring-plans.py
+leaves_out 'browser mac_rust app_style app windows texts ' AGENTS.md
+leaves_out 'rust mac_rust app_style app texts ' web/guide/articles/claims.md web/guide/WRITING.md
+leaves_out 'rust mac_rust app_style app texts ' web/src/parts/press.ts web/tests/press.spec.ts docs/notes/b.md
+leaves_out 'rust mac_rust app_style app ' web/src/parts/markdown.tsx
+leaves_out 'mac_rust app_style app ' web/src/theme/fonts.css
+leaves_out 'app_style app texts ' crates/core/src/claims.rs
+leaves_out 'browser app_style app windows texts ' crates/server/tests/watch.rs
+leaves_out 'app_style app windows texts ' crates/server/tests/pages.rs
+leaves_out 'rust browser app texts ' crates/app/src/app.rs
+leaves_out 'rust browser texts ' crates/app/src/app.rs crates/app/tauri.conf.json
+leaves_out 'app_style texts ' crates/core/src/home.rs
 for file in Cargo.lock Cargo.toml rust-toolchain.toml web/package-lock.json web/index.html web/scripts/licenses.ts scripts/build-app.sh .github/workflows/ci.yml docs/addresses.txt new-thing docs/notes; do
   leaves_out '' "$file"
   leaves_out '' docs/notes/b.md "$file" web/src/a.ts
