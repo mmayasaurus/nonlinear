@@ -1154,7 +1154,13 @@ impl Asked<'_> {
                 value(store.call_owner(ctx, name.as_deref(), from))
             }
             OwnerOp::SetSecondBackupFolder { folder } => {
-                value(store.set_second_backup_folder(ctx, folder.as_deref()))
+                let set = store.set_second_backup_folder(ctx, folder.as_deref());
+                // Whoever chose it thinks that the work is in there now, and the next backup
+                // can be an hour away. It is made beside this, however slow that disk is.
+                if set.is_ok() && folder.is_some() && !store.is_backing_up() {
+                    jobs::back_up(store, &self.app.settings.log, &self.app.live);
+                }
+                value(set)
             }
             OwnerOp::BackUpNow => {
                 jobs::none_just_made(store)?;
