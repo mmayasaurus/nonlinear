@@ -34,25 +34,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
-    name: rust (${{ matrix.part }})
-    if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'rust'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [core-1, core-2, server-1, server-2, non, proof, rest]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.branch || github.sha }}
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: scripts/rust-part.sh "${{ matrix.part }}"
-      - if: ${{ !cancelled() && matrix.part == 'proof' }}
-        run: cat target/tmp/proof-times.txt || echo "No proof has run."
-
   browser:
     name: browser (${{ matrix.shard }}/8)
     if: github.event_name == 'push' || inputs.what == 'all' || inputs.what == 'browser'
@@ -61,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [2]
     defaults:
       run:
         working-directory: web
@@ -95,12 +76,9 @@ jobs:
       - id: webkit
         run: ../scripts/install-webkit.sh
       # Cut look.spec by itself so its long tests spread across all eight computers.
-      - run: npm run e2e -- look.spec --shard="${{ matrix.shard }}/8"
-      # Each run empties its folder first, so this one has its own inside of the other.
-      - if: ${{ !cancelled() && steps.webkit.outcome == 'success' }}
-        run: npx playwright test --grep-invert look.spec --shard="${{ matrix.shard }}/8" --output test-results/rest
+      - run: npx playwright test chat-places.spec -g "in the hand" --repeat-each=2 --trace on
       # What a failed test left, with its trace: `npx playwright show-trace <the trace.zip>`.
-      - if: ${{ failure() }}
+      - if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-${{ matrix.shard }}-try-${{ github.run_attempt }}
