@@ -78,7 +78,7 @@ export interface Settle {
 /** An issue that waits in Triage. */
 export interface InTriage
   extends Pick<IssueRow, 'id' | 'title' | 'type' | 'project' | 'labels' | 'priority' | 'owners' | 'outside' | 'created_at'>,
-    Pick<IssueView, 'description' | 'estimate' | 'created_by' | 'done_means'> {
+    Pick<IssueView, 'description' | 'estimate' | 'created_by' | 'creator_is_person' | 'done_means'> {
   /** The issue that whoever filed it had at that moment. */
   found_at: string | null
   /** It was put away, until this day or without one. */

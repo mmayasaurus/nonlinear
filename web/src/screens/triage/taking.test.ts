@@ -4,7 +4,7 @@ import { cameBetween, givenChanges, takingIn, takingSaid, textOfTaking, type Tak
 
 const issue: InTriage = {
   id: 'TST-1', title: 'Something', type: null, project: null, labels: [], priority: 0, owners: [], outside: false,
-  created_at: 1, description: '', estimate: null, created_by: 'agent-a', done_means: [], found_at: null, away: null, suggestions: [], links: [],
+  created_at: 1, description: '', estimate: null, created_by: 'agent-a', creator_is_person: false, done_means: [], found_at: null, away: null, suggestions: [], links: [],
 }
 const projects = [{ id: 1, name: 'Claims and status' }]
 const taking: Taking = { to: null, given: { priority: 4, project: 1 }, from: { priority: 0, project: null } }

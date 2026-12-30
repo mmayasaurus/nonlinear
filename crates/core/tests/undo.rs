@@ -198,12 +198,12 @@ const GO_BACK: &str = "account.rename brain.check_again_on brain.checked_by brai
     label.pick_one label.unjoin owner.name owner.waits_for_me project.agreement project.color project.due_on project.goal project.health project.labels
     project.lead project.name project.orchestrator project.priority project.shown_name
     project.starts_on project.state status.hidden status.position status.rename
-    team.agents_check team.name team.proof_rules team.repos";
+    team.name team.proof_rules team.repos team.who_checks";
 
 /// Those of the trash go back too. `trash.rs` holds how.
 const OF_THE_TRASH: &str = "attachment.put_back attachment.trash brain.put_back brain.trash
     chat.put_back chat.trash comment.put_back comment.trash crew.bring_back crew.retire issue.put_back
-    issue.trash label.put_back label.trash project.put_back project.trash team.put_back
+    issue.trash link.put_back link.trash label.put_back label.trash project.put_back project.trash team.put_back
     team.trash";
 
 /// That an issue was filed has no way back in the history. Whoever has just filed it can
@@ -212,9 +212,9 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    backup.not_copied backup.second_folder board.renumber brain.add check.fail
-    check.pass claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
-    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away issue.create label.create pref.set project.add
+    import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
+    check.pass check.wait claim.ask_handoff claim.end claim.override claim.start claim.told clock.gap comment.add crew.add
+    crew.key draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
     proof.add pull.change pull.new repo.name
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count
@@ -238,6 +238,13 @@ fn every_kind_and_every_call_is_thought_of() {
         .map(Into::into)
         .collect();
     assert_eq!(all_kinds(), known);
+    assert_eq!(
+        known.len(),
+        [GO_BACK, OF_THE_TRASH, NOT_OFFERED, STAY]
+            .iter()
+            .flat_map(|kinds| kinds.split_whitespace())
+            .count()
+    );
 
     // By a call that can be taken back, and still there are kinds that can't.
     let b = Bench::quick();
@@ -1220,4 +1227,28 @@ fn a_proof_that_would_go_is_part_of_the_question() {
             .contains("Saw it work."),
         "{asked:?}"
     );
+}
+
+#[test]
+fn a_waiting_pass_did_not_change_the_lines() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    seed(&b, "seed", "UPDATE sessions SET external_id = 'one'");
+    let mut new = new_issue("An issue");
+    new.done_means = vec!["It works.".into()];
+    let id = create(&b, new);
+    let line = b.store.view_issue(&id).unwrap().done_means[0].id;
+    let edit_line = |text| {
+        let to = json!([{ "id": line, "text": text }]);
+        set(&b, &id, Field::DoneMeans, json!([{ "id": line }]), to).unwrap()
+    };
+    let changed = event_of(&b, || edit_line("It is quick."));
+    edit_line("It is fast.");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Did it.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Looked.").unwrap();
+    let asked = since(undo(&b, changed)).remove(0);
+    assert_eq!(asked.by.as_deref(), Some("owner"));
 }

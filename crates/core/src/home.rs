@@ -211,6 +211,34 @@ impl Home {
         Ok(())
     }
 
+    // Only under BEGIN IMMEDIATE. No other writer can extend or checkpoint
+    // the log. Zeroes beyond the last frame have no page number or checksum.
+    pub(crate) fn room_in_log(&self, bytes: u64) -> Result<(), CoreError> {
+        let failed = |e| CoreError::Internal(disk_words(&self.dir, &e));
+        if self.size(LOG)?.is_some_and(|len| len >= bytes) {
+            return Ok(());
+        }
+        let log = File::options()
+            .append(true)
+            .open(self.dir.join(LOG))
+            .map_err(failed)?;
+        let found = log.metadata().map_err(failed)?;
+        let is_ours = {
+            let mut noted = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+            is_the_log(&mut noted, number_of_log(&found))
+        };
+        if !is_ours || found.nlink() != 1 || !found.is_file() {
+            return Err(CoreError::Invalid(
+                "The database log moved. Close Nonlinear and check the data folder.".into(),
+            ));
+        }
+        if found.len() < bytes {
+            log.set_len(bytes).map_err(failed)?;
+            self.note_log();
+        }
+        Ok(())
+    }
+
     /// Notes which file the log is now, on a disk that gives it a number only with its first
     /// content and takes that away when it is emptied. For whoever has just written to it or
     /// emptied it, and still has the writer.

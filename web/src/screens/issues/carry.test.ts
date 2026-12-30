@@ -5,7 +5,7 @@ import { canCarry, pickUp, putDown, statusIn, step, withCarried, type Carried } 
 import { nothingKnown, usualView, type Known } from './view.ts'
 
 const status = (id: number, kind: string) => ({ id, name: kind, kind, hidden: false })
-const team = (id: number, prefix: string, statuses: Known['teams'][number]['statuses']) => ({ id, prefix, name: prefix, statuses, proof_rules: {}, agents_check: true, repos: [] })
+const team = (id: number, prefix: string, statuses: Known['teams'][number]['statuses']) => ({ id, prefix, name: prefix, statuses, proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind' as const, pulls: null }], repos: [] })
 const known: Known = { ...nothingKnown, teams: [
   team(1, 'TST', [status(1, 'todo'), status(2, 'progress'), status(3, 'review')]),
   // This one has no status in the last column.

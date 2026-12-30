@@ -23,7 +23,7 @@ use nonlinear_core::{
     Spot, Start, Store, SystemClock,
 };
 use nonlinear_server::{Log, Settings, StandIn, Watches, Watching, Window, listen, serve_until};
-use nonlinear_wire::CopyKind;
+use nonlinear_wire::{CopyKind, SERVER_FILE};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1869,12 +1869,12 @@ fn a_start_that_is_refused_watches_nothing() {
     fs::rename(&tree, place.top.join("work/moved")).unwrap();
     let noted = place.number(NOTED);
     // The last file that a start writes before it has worked.
-    let address = place.top.join("data/server.json");
-    fs::rename(&address, place.top.join("server.json")).unwrap();
+    let address = place.top.join("data").join(SERVER_FILE);
+    fs::rename(&address, place.top.join(SERVER_FILE)).unwrap();
     fs::create_dir(&address).unwrap();
     let mut s = Running::start(&place, &Counting::as_now(), |_| ());
     let refused = s.served.take().unwrap().join().unwrap().unwrap_err();
-    assert!(refused.to_string().contains("server.json"), "{refused}");
+    assert!(refused.to_string().contains(SERVER_FILE), "{refused}");
     assert_eq!(place.number(NOTED), noted);
     assert_eq!(place.number("SELECT sum(watched) FROM sessions"), 1);
 }

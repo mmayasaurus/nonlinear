@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{
-    DAY, MINUTE, World, any_step, create, keep, listen_to_reading, new_issue, newest_event, plan,
-    question, row_id, seed,
+    AGENTS_CHECK, DAY, MINUTE, OWNER_CHECKS, World, any_step, create, keep, listen_to_reading,
+    new_issue, newest_event, plan, question, row_id, seed, who,
 };
 use nonlinear_core::testing::{Agent, Bench, TestClock, owner_ctx};
 use nonlinear_core::{
@@ -156,7 +156,10 @@ fn five_thousand_rows_come_in_under_150_ms() {
 /// What may be read from one end to the other, as SQLite calls it: a list that came
 /// with the question, the claims that haven't ended, and the few rows that a team
 /// has of these.
-const SHORT: [&str; 12] = [
+const SHORT: [&str; 14] = [
+    // A verdict and the steps that took it back or put it back.
+    "SCAN CONSTANT ROW",
+    "SCAN about_it",
     "SCAN these VIRTUAL TABLE",
     "SCAN json_each VIRTUAL TABLE",
     "SCAN claims USING INDEX live_claims_by_expiry",
@@ -204,20 +207,43 @@ fn what_the_window_asks_reads_no_long_table_through() {
     let history = |issue| b.store.history(issue, None, 5).unwrap().len();
     assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
 
+    b.store.write(&owner_ctx(), "seed", &0, |tx| {
+        tx.conn.execute("INSERT INTO imported_history(source,issue_id,at,who,what,theirs) VALUES(?1,1,1,'system','x','y')", [nonlinear_core::LINEAR])?;
+        tx.event("import.batch", None, json!(null), json!({"count":1}))
+    }).unwrap();
+    assert_eq!((history(Some("TST-1")), history(None)), (5, 5));
     let heard = std::mem::take(&mut *heard.lock().unwrap());
     assert!(heard.len() > 30, "it was listened to");
     let mut counted = false;
+    let mut indexed_pass = false;
+    let mut history_lookups = 0;
     let with_values = |sql| [plan(&b, sql, None), plan(&b, sql, Some(1))].concat();
     for sql in &heard {
         for step in with_values(sql) {
+            indexed_pass |= step.contains("SEARCH pass USING COVERING INDEX passes_by_issue");
             let short = SHORT.iter().any(|short| step.starts_with(short));
             assert!(short || !step.starts_with("SCAN"), "{step}\n{sql}");
             // An index that is made for one look reads all of it too.
             assert!(!step.contains("AUTOMATIC"), "{step}\n{sql}");
-            // So does looking for one issue's events from the newest event on.
-            let of_one = sql.contains("FROM events") && sql.contains("WHERE issue_id =");
-            let by_issue = step.contains("events_by_issue (issue_id=? AND rowid<?)");
-            assert!(!of_one || by_issue || !step.contains("events"), "{step}");
+            // By event number for local history, by time when there are earlier lines.
+            if let Some(table) =
+                ["events", "import_issues", "imported_history"]
+                    .iter()
+                    .find(|table| {
+                        sql.contains(&format!("AND {table}.issue_id = ?4"))
+                            && step.starts_with(&format!("SEARCH {table} "))
+                    })
+            {
+                history_lookups += 1;
+                let range = if sql.contains(".at<=") {
+                    "(issue_id=? AND at<?)"
+                } else if *table == "import_issues" {
+                    "(issue_id=? AND event<?)"
+                } else {
+                    "events_by_issue (issue_id=? AND rowid<?)"
+                };
+                assert!(step.contains(range), "{step}\n{sql}");
+            }
             // An issue's comments are only counted, which takes none of their text.
             let of_issue = step.contains("SEARCH comments") && step.contains("(issue_id=?");
             assert!(!of_issue || step.contains("COVERING INDEX"), "{step}");
@@ -225,6 +251,9 @@ fn what_the_window_asks_reads_no_long_table_through() {
         }
     }
     assert!(counted, "nobody counted the comments");
+    assert!(indexed_pass, "the list must find passes by issue");
+    // Two local lookups, then the same two and the earlier history, each planned twice.
+    assert_eq!(history_lookups, 10);
 }
 
 /// Nor does whoever opens the trash, though it is looked for in everything.
@@ -462,13 +491,13 @@ fn each_flag_has_its_reason() {
     let id = b.issue("Is checked by somebody");
     set_status(&b, &id, "needs_check");
     claim(&b, &z, &id);
-    seed(&b, "seed", "UPDATE teams SET agents_check = 0");
+    seed(&b, "seed", OWNER_CHECKS);
     assert_eq!(flags(&b, &id), none);
     assert_eq!(waiting(), 1);
     b.store.unclaim(&z.ctx(), &id, None).unwrap();
     assert_eq!(flags(&b, &id), [Flag::NeedsYourCheck]);
     assert_eq!(waiting(), 2);
-    seed(&b, "seed", "UPDATE teams SET agents_check = 1");
+    seed(&b, "seed", AGENTS_CHECK);
 
     let id = b.issue("In review");
     claim(&b, &a, &id);
@@ -807,8 +836,9 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
              VALUES(5, 'orchestrator', {b}, 'The boss');
              UPDATE crew SET trashed_at = 1 WHERE id = {gone};
              UPDATE teams SET trashed_at = 1 WHERE prefix = 'BIN';
-             UPDATE teams SET agents_check = 0, repos = '[\"somebody/something\"]'
-             WHERE prefix = 'OTH';
+             UPDATE teams SET repos = '[\"somebody/something\"]' WHERE prefix = 'OTH';
+             INSERT INTO who_checks(team_id, project_id, type, issues)
+             SELECT id, 0, '*', 'owner' FROM teams WHERE prefix = 'OTH';
              UPDATE statuses SET position = 99, name = 'Later' WHERE team_id = 1 AND kind = 'backlog'",
             a = crew[1],
             b = crew[0],
@@ -831,10 +861,17 @@ fn the_basics_have_everything_that_rows_name_and_no_trash() {
         (other.prefix.as_str(), test.prefix.as_str()),
         ("OTH", "TST")
     );
-    assert_eq!((test.name.as_str(), test.agents_check), ("Test", true));
+    assert_eq!(test.name.as_str(), "Test");
+    assert_eq!(
+        serde_json::to_value(&test.who_checks).unwrap(),
+        json!([who("other_kind")])
+    );
     assert_eq!(test.proof_rules["*"], "agent");
     assert_eq!(test.repos, [""; 0]);
-    assert!(!other.agents_check);
+    assert_eq!(
+        serde_json::to_value(&other.who_checks).unwrap(),
+        json!([who("owner")])
+    );
     assert_eq!(other.repos, ["somebody/something"]);
     let statuses: Vec<(&str, &str, bool)> = test
         .statuses

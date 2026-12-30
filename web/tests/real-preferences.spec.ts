@@ -1611,7 +1611,7 @@ test.describe('the trash', () => {
     await askAboutOne(page)
     await expect(aboutDrafts(page)).toContainText(`write a comment on ${id}.`)
     await expect(aboutDrafts(page)).not.toContainText('change the title')
-    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, event: expect.any(Number) }] } }])
+    expect(sent.map(({ op }) => op)).toEqual([{ owner: { empty_trash: [{ kind: 'issue', id, event: expect.any(Number), shared_projects: [] }] } }])
     expect(await nonlinear.call({ window: 'drafts' })).toHaveLength(1)
   })
 
@@ -2246,6 +2246,10 @@ test.describe('the first start', () => {
     const page = await openWindow({ mayComplain: true })
     const other = page.getByRole('button', { name: 'Choose another folder…' })
     await expect(other).toBeVisible()
+    // Nothing about notices on the Mac comes in between. The app offers them again later.
+    const isTaken = (name: string) => page.evaluate((name) => !window.dispatchEvent(new CustomEvent(name, { cancelable: true, detail: { what: 'stuck', by: null, at: 1, title: '', text: '', address: '/inbox' } })), name)
+    expect(await isTaken('nonlinear:offer-notices')).toBe(false)
+    expect(await isTaken('nonlinear:told')).toBe(false)
     await nonlinear.stop()
     await expect(away(page)).toBeVisible()
     await other.focus()

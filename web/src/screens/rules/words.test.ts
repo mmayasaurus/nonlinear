@@ -5,7 +5,7 @@ import { circleSaid, clashOf, clashSaid, isForOutside, plainly, ruleSaid } from 
 
 const known: Known = {
   ...nothingKnown,
-  teams: [{ id: 2, prefix: 'WEB', name: 'Website', statuses: [], proof_rules: {}, agents_check: true, repos: [] }],
+  teams: [{ id: 2, prefix: 'WEB', name: 'Website', statuses: [], proof_rules: {}, who_checks: [], repos: [] }],
   projects: [{ id: 1, team: 'TST', name: 'Phone app', goal: '', color: null, state: 'started', priority: 0, labels: [], lead: null, starts_on: null, due_on: null, health: null, agreement: '', orchestrator: null, shown_name: null }],
   labels: [
     { id: 4, team: null, group: null, pick_one: false, name: 'Import', color: 'prog' },

@@ -8,7 +8,7 @@ import { find } from './router.tsx'
 import { addressOf, entryOf, faults, homeOf, isAlways, lookUp, nameOf, samples, teamOf, type Built, type Line } from './screen.ts'
 
 const Nothing = () => null
-const team = (prefix: string, name: string): TeamView => ({ id: 1, prefix, name, statuses: [], proof_rules: {}, agents_check: true, repos: [] })
+const team = (prefix: string, name: string): TeamView => ({ id: 1, prefix, name, statuses: [], proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] })
 const project = (id: number, of: string, name: string) => ({ id, team: of, name }) as ProjectView
 const known = { teams: [team('TST', 'Tests'), team('WEB', 'Website')], projects: [project(7, 'WEB', 'Phone app')] }
 

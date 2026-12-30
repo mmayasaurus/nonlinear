@@ -83,7 +83,8 @@ Read these before you change anything. The project owner is "the owner".
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
   an `events` row. Five exceptions, because they would bury the real history:
-  "last heard from" times, readings of usage (how much of an AI plan is used,
+  "last heard from" times, with when a brief last held a line of the shared brain
+  and whose brief it was, readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   what the program notes for itself (which second copy is under way after
   going back, which process it is that `non run` started, how long each of the
@@ -98,6 +99,9 @@ Read these before you change anything. The project owner is "the owner".
   goes on that a backup doesn't have, which table files built it, how far the
   emptying of the trash has come, that the name of a folder goes with that once
   its agent has left,
+  that an answer told an agent of an issue that it was given,
+  that another shift asked an already-open question,
+  up to which line of the inbox the Mac was told,
   what is left of a removed account’s folder, what it knows of a repository
   on GitHub that nobody is shown, such as the newest commit of a pull
   request, how far back a change on GitHub can move
@@ -108,6 +112,20 @@ Read these before you change anything. The project owner is "the owner".
   chats together, with a line of Nonlinear's own in a chat. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
+- **Who checks an agent's work** is decided in one place: `who_checks` in
+  `crates/core/src/proof.rs`, for a finished issue and for a pull request, by the nearest line
+  of the table `who_checks`. For many issues at once take `who_checks_each` from there, and
+  for whether work is done as soon as somebody says so, `nobody_has_to_look`. Read the table
+  nowhere else to decide something.
+- **What the owner is told** is a line in `inbox`, written by `inbox::tell` in the
+  same change as the event that it is about. A line keeps no words: who did it and
+  what was said are read from that event each time. What the owner does makes no
+  line. How many things wait is worked out in `crates/core/src/inbox.rs` and nowhere
+  else. A kind of event that can make a line, change what one says, or change how
+  many things wait, names `Part::Inbox` in `changes.rs`. Whatever gives, counts or
+  marks lines goes by `whose`, because later other people get lines too. The table
+  has no list of kinds: a new one goes into `InboxKind`, and a version that doesn't
+  know it shows the line plainly.
 - **No secrets** in the repository, logs or database. Keys are stored only as
   SHA-256 hashes.
 - **Test copies only.** The stage 1a server refuses to run on the real data
@@ -473,7 +491,9 @@ their names: if you add or rename one of them, do the same in the job `page` in
   Change the drawing, not the files.
 - `unsafe` is only in `src/mac.rs`, in `src/notice_center.rs`, and in `src/trial.rs`, which is in
   no finished app.
-- Notices on the Mac: `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
+- Notices on the Mac: `crates/server/src/mac_notices.rs` hands each line of the inbox to the app once,
+  by the kinds that the owner chose, and says which are over. It also sets the number on the icon.
+  `src/notices.rs` decides whether one comes, `src/words.rs` what it says. It
   stands on a locked screen, so it never says more than what happened and which agent did it, the
   issue and its title.
   Never call `src/notice_center.rs` from a test (what in it only counts or reads may be tested by
@@ -938,6 +958,8 @@ made-up data. `web/tests/real.spec.ts` tries the real ones, in the window, on a 
   by it.
 - **"Done means"** goes through `changeMeans` in `./issue/means-changes.ts`: one line after the
   other, made from the lines as they are then. Never send the list as the page shows it.
+- **A long list that is read in parts** goes through `inParts` from `web/src/store/in-parts.ts`, as the
+  history and the Inbox do.
 - **A bar with buttons at the bottom:** `useBelowToasts(ref)`, or messages lie on top of it.
 - **To copy a text that has to be asked for:** `copyLater` from `web/src/screens/copying.ts`. WebKit
   lets a page write to the clipboard only in the moment of the press.

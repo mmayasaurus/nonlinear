@@ -48,7 +48,7 @@ fn cut_off() -> (TempDir, PathBuf) {
     let bench = at_work();
     let (dir, folder) = place();
     copy(bench.dir.path(), &folder);
-    fs::write(folder.join("server.json"), "{}").unwrap();
+    fs::write(folder.join(nonlinear_wire::SERVER_FILE), "{}").unwrap();
     assert!(fs::metadata(folder.join(LOG)).unwrap().len() > 0);
     (dir, folder)
 }
@@ -396,6 +396,17 @@ fn the_database_is_damaged() {
         // It says so only where that is sure.
         assert_eq!(problem.words.contains("changed nothing"), with_a_log);
         holds(&problem);
+        if !with_a_log {
+            let remains = what_remains(&folder);
+            let warned = why(
+                &error.with_missing_log(),
+                &at(&folder, &remains),
+                When::AtTheStart,
+            );
+            assert_eq!(warned.title, problem.title);
+            assert!(warned.words.contains("Your newest work may be missing"));
+            assert_eq!(warned.steps, problem.steps);
+        }
     }
 }
 
@@ -720,6 +731,28 @@ fn an_empty_database_is_in_the_place_of_theirs() {
         holds(problem);
     }
     assert!(fs::read(folder.join(DATABASE)).unwrap() == before);
+}
+
+#[test]
+fn an_update_without_room_says_how_much_and_keeps_the_warning() {
+    let remains = Remains::default();
+    for missing_log in [true, false] {
+        let reason = CantUse::UpgradeSpace {
+            needed: "200 MB".into(),
+            missing_log,
+        };
+        let problem = why(
+            &reason.because(String::new()),
+            &at(Path::new("/data"), &remains),
+            When::AtTheStart,
+        );
+        says(&problem, &["200 MB", "Free up space", "Try again"]);
+        assert_eq!(
+            problem.all_words().contains("newest work may be missing"),
+            missing_log
+        );
+        holds(&problem);
+    }
 }
 
 /// The ones that a test can't cause, or that come from a server that runs. `tests/tries.rs` has the

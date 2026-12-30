@@ -36,23 +36,25 @@ fn what_came_along_leads_where_the_history_has_a_way() {
             issues: 1,
             undone_by: None,
             of_the_crew: false,
+            check_in_trash: None,
             not_offered,
             refused,
         };
         (
-            why_not_in_history(Some(&verdict), event),
-            verdict.why_not(event),
+            why_not_in_history(Some(&verdict), event).map(str::to_owned),
+            verdict.why_not(event).map(str::to_owned),
         )
     };
+    let some = |words: &str| Some(words.to_owned());
     assert_eq!(says(None, None, 1), (None, None));
-    assert_eq!(says(None, None, 2), (Some(CAME_ALONG), Some(CAME_ALONG)));
-    assert_eq!(says(Some(place), None, 1), (Some(place), None));
+    assert_eq!(says(None, None, 2), (some(CAME_ALONG), some(CAME_ALONG)));
+    assert_eq!(says(Some(place), None, 1), (some(place), None));
     // Whoever asks for it directly still hears that it only came along.
-    assert_eq!(says(Some(place), None, 2), (Some(place), Some(CAME_ALONG)));
+    assert_eq!(says(Some(place), None, 2), (some(place), some(CAME_ALONG)));
     // Nothing leads anywhere once it was taken back.
     assert_eq!(
         says(Some(place), Some(UNDONE), 2),
-        (Some(UNDONE), Some(UNDONE))
+        (some(UNDONE), some(UNDONE))
     );
 }
 

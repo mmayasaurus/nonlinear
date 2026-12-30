@@ -331,10 +331,15 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
     let due = || b.store.notice_for(both.id).unwrap();
     let notice = due().unwrap();
     assert_eq!(notice.line, "TST-1 is OTH-1 now.");
+    // The other one lost its issue, and hears that instead.
+    let lost = b.store.notice_for(one.id).unwrap().unwrap();
     assert_eq!(
-        b.store.notice_for(one.id).unwrap(),
-        None,
-        "it lost that one"
+        (lost.moves.len(), &*lost.line),
+        (
+            0,
+            "Your claim on OTH-2 ended less than a minute ago: the issue went to another team. \
+             You don't work in that team. Stop working on it."
+        )
     );
     // Somebody else's mark is none.
     b.store.told(one.id, &notice).unwrap();
@@ -400,6 +405,54 @@ fn a_claim_goes_along_if_its_agent_may_work_there() {
     assert_eq!(
         line.after.as_deref(),
         Some("The issue went to another team")
+    );
+}
+
+/// What an agent hears of an issue in a team where it can't work never says to claim it
+/// again, because that is refused. Not to a checker either, and not if the issue went
+/// there after the claim had ended.
+#[test]
+fn an_agent_isnt_told_to_claim_an_issue_where_it_doesnt_work() {
+    let b = two_teams();
+    let worker = b.agent("agent-a", "one");
+    let here = agent_in(&b, "agent-b", &["TST"]);
+    let ids = [b.issue("In a check"), b.issue("Left before")];
+    let heard = || b.store.notice_for(here.id).unwrap().unwrap();
+
+    b.store.claim(&worker.ctx(), &ids[0], false, &[]).unwrap();
+    b.store.done(&worker.ctx(), &ids[0], "Built.").unwrap();
+    b.store.claim(&here.ctx(), &ids[0], false, &[]).unwrap();
+    let there = moved(&b, &ids[0], "OTH");
+    let notice = heard();
+    assert_eq!(
+        notice.line,
+        format!(
+            "Your claim on {there} ended less than a minute ago: the issue went to another team. \
+             You don't work in that team. Stop working on it."
+        )
+    );
+    assert!(b.store.claim(&here.ctx(), &there, false, &[]).is_err());
+    b.store.told(here.id, &notice).unwrap();
+
+    b.store.claim(&here.ctx(), &ids[1], false, &[]).unwrap();
+    b.store
+        .end_claim(&owner_ctx(), &ids[1], None, b.shown(&ids[1]).as_ref())
+        .unwrap();
+    let there = moved(&b, &ids[1], "OTH");
+    assert_eq!(
+        heard().line,
+        format!(
+            "Your claim on {there} ended less than a minute ago: the owner ended it. You don't \
+             work in the team OTH, where the issue is now. Stop working on it."
+        )
+    );
+    // Back in its own team it can work there, but the owner still has to agree.
+    let back = moved(&b, &there, "TST");
+    let line = heard().line;
+    assert!(
+        line.starts_with(&format!("Your claim on {back} ended"))
+            && line.ends_with("To go on, ask the owner first."),
+        "{line}"
     );
 }
 
@@ -999,4 +1052,23 @@ fn a_label_in_the_trash_keeps_none_that_shows_from_coming_along() {
             assert_eq!(moved.left_labels, ["Red"]);
         }
     }
+}
+
+#[test]
+fn moving_back_out_of_a_check_returns_the_lent_level() {
+    let b = two_teams();
+    let id = moved(&b, &b.issue("One"), "OTH");
+    let event = newest_event(&b);
+    let a = b.agent("agent-a", "one");
+    let z = b.agent("agent-b", "two");
+    common::seed(&b, "seed", "UPDATE sessions SET external_id = 'shared'");
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Built.").unwrap();
+    b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
+    b.store.check(&z.ctx(), &id, true, "Seen.").unwrap();
+    assert!(view(&b, &id).owner_accepts);
+    common::asked::undo_anyway(&b, event).unwrap();
+    let v = view(&b, &id);
+    assert_ne!(v.status_kind, "needs_check");
+    assert_eq!(v.own_proof_level, None);
 }

@@ -117,7 +117,10 @@ pub(crate) fn ask(
         return vec![unknown(NotKnownWhy::UsedModel)];
     }
     if said.code != Some(0) {
-        return failed(format!("Check that you're signed in to {name}."));
+        // The sign-in can have ended, and an old version may not know the question.
+        return failed(format!(
+            "{name} didn't say how much is left. Check that it's up to date and that you're signed in."
+        ));
     }
     let answer = match program {
         AiProgram::Claude => claude(&said.out, now),
@@ -203,7 +206,9 @@ fn label(name: &str) -> Option<&str> {
             .all(|b| b.is_ascii_alphanumeric() || b" .,-_()+&".contains(&b))
         && !name
             .split(|c: char| !c.is_ascii_digit())
-            .any(|n| n.len() >= 7);
+            .any(|n| n.len() >= 7)
+        // No name has such a long word, but a key does.
+        && name.split(' ').all(|word| word.len() <= 32);
     safe.then_some(name)
 }
 

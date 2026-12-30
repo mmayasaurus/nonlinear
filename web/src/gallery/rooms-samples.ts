@@ -58,7 +58,7 @@ const everyone = lines(
 
 export const ask: AskView = {
   id: 7, issue: 'TST-15', crew: 'agent-d', question: 'You have 60 labels in the old tracker, and 14 of them are on an issue. Which ones shall come along?',
-  choices: ['Only the 14 in use', 'All 60', 'I’ll pick them'], pick: null, reason: null, meanwhile: null, asked_at: ago(62), answer: null, answered_at: null, reported_by: null, reopened_at: null,
+  choices: ['Only the 14 in use', 'All 60', 'I’ll pick them'], pick: null, reason: null, meanwhile: null, asked_at: ago(62), answer: null, answered_at: null, reported_by: null, reopened_at: null, closed_itself: false,
 }
 
 const project: Line[] = [

@@ -228,8 +228,10 @@ export function Facts({ issue, choices, people, spent, to, writing, onEdit, snoo
             {
               id: NONE,
               // Never the same name as the choice below it. What its team has is only known
-              // while nothing was chosen for this issue.
-              name: issue.own_proof_level === null ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})` : 'As its team has it',
+              // while nothing was chosen for this issue and no check waits.
+              name: issue.own_proof_level === null && issue.waiting_check_by === null
+                ? `As its team has it (${levelName(issue.owner_accepts ? 'owner' : issue.proof_level)})`
+                : 'As its team has it',
               note: 'The rules of its team decide',
             },
             { id: 'checks', name: levels.checks, note: 'Done as soon as each line is shown' },

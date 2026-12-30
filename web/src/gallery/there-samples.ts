@@ -58,7 +58,7 @@ export const talk: TalkView = {
 
 let event = 500
 const did = (issue: string, what: string, before: string | null, after: string | null, minutes: number): HistoryLine => ({
-  event: ++event, step: null, at: ago(minutes), by: 'agent-a', issue, what, before, after, together: 0, can_undo: true, undone: false, undone_by: null, why_not: null, outside: false,
+  event: ++event, step: null, at: ago(minutes), by: 'agent-a', issue, what, before, after, together: 0, can_undo: true, undone: false, undone_by: null, why_not: null, outside: false, imported: false, by_person: false,
 })
 const day = (number: number) => {
   const at = new Date(now)

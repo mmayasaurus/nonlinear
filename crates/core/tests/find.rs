@@ -5,11 +5,20 @@ use std::time::{Duration, Instant};
 
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, Change, CoreError, Ctx, Edit, Field, Hit, IssueView, NewAsk, NewHandoff, NewIssue,
-    NextItem, NextKind, ProofFile, StandDownCode, TrashKind, What,
+    Actor, Change, Clock, CoreError, Ctx, Edit, Field, Hit, IssueView, NewAsk, NewHandoff,
+    NewIssue, NextItem, NextKind, ProofFile, StandDownCode, TrashKind, What,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
+
+/// Only the owner checks an agent's work, in every team, written into the table by hand.
+const OWNER_CHECKS: &str = "INSERT INTO who_checks(team_id, project_id, type, issues)
+    SELECT id, 0, '*', 'owner' FROM teams WHERE true
+    ON CONFLICT(team_id, project_id, type) DO UPDATE SET issues = excluded.issues";
+/// And an agent of another kind of model again, as at first.
+const AGENTS_CHECK: &str = "INSERT INTO who_checks(team_id, project_id, type, issues)
+    SELECT id, 0, '*', 'other_kind' FROM teams WHERE true
+    ON CONFLICT(team_id, project_id, type) DO UPDATE SET issues = excluded.issues";
 
 const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
@@ -929,7 +938,7 @@ fn a_team_can_turn_checks_off() {
     let id = b.issue("Needs checking");
     waiting_for_check(&b, &id, &a);
     assert_eq!(offered(&b, &z), [(NextKind::Check, id)]);
-    seed(&b, "UPDATE teams SET agents_check = 0");
+    seed(&b, OWNER_CHECKS);
     assert_eq!(ids(&b, &z), [] as [String; 0]);
 }
 
@@ -1044,12 +1053,62 @@ fn looking_writes_nothing() {
     next(&b, &a);
     b.store.brief(&a.ctx(), &id, None).unwrap();
     assert_eq!(events(&b), before);
+}
+
+/// "Used by agent-a, 4 min ago": a brief notes on each line of the shared brain that it
+/// holds when that was and whose brief it was, both at once. That is no line of the
+/// history, as signs of life aren't.
+#[test]
+fn a_brief_notes_who_used_a_line_of_the_shared_brain_last() {
+    let b = Bench::new();
+    let (a, z) = crew(&b);
+    let id = b.issue("Work on the import");
+    let rule = learn(&b, "rule", "Work carefully.", None, None);
+    let fact = learn(&b, "learned", "The import is slow.", None, None);
+    let other = learn(&b, "learned", "Zebras have stripes.", None, None);
+    let used = |b: &Bench| -> Vec<(i64, Option<i64>, Option<String>)> {
+        let read = b.store.read(|c| {
+            let sql = "SELECT id, last_used_at, last_used_by FROM brain ORDER BY id";
+            let mut statement = c.prepare(sql)?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        });
+        read.unwrap()
+    };
+    let nobody = [(rule, None, None), (fact, None, None), (other, None, None)];
+    // The owner only reads it, and so does whoever looks into a backup.
+    b.store.brief(&owner_ctx(), &id, None).unwrap();
+    b.store.look_at_brief(&a.ctx(), &id, None).unwrap();
+    assert_eq!(used(&b), nobody);
+
+    let before = events(&b);
+    b.clock.advance(MINUTE);
+    let first = b.clock.now();
+    let brief = b.store.brief(&a.ctx(), &id, None).unwrap();
+    assert!(brief.contains("Work carefully."), "{brief}");
+    assert!(brief.contains("The import is slow."), "{brief}");
+    assert!(!brief.contains("Zebras"), "{brief}");
+    let by = |agent: &Agent| Some(format!("crew:{}", agent.id));
     assert_eq!(
-        one::<i64>(
-            &b,
-            "SELECT count(*) FROM brain WHERE last_used_at IS NOT NULL"
-        ),
-        0
+        used(&b),
+        [
+            (rule, Some(first), by(&a)),
+            (fact, Some(first), by(&a)),
+            (other, None, None)
+        ]
+    );
+    assert_eq!(events(&b), before);
+
+    // Whoever had it last counts, and one part alone holds only what is in it.
+    b.clock.advance(MINUTE);
+    b.store.brief(&z.ctx(), &id, Some("learned")).unwrap();
+    assert_eq!(
+        used(&b),
+        [
+            (rule, Some(first), by(&a)),
+            (fact, Some(first + MINUTE), by(&z)),
+            (other, None, None)
+        ]
     );
 }
 
@@ -1194,7 +1253,7 @@ fn a_brief_has_every_part() {
     let branch = "\nA git branch for it could be called:\n> tst-1-build-the-menu\n";
     assert!(issue.contains(branch), "{issue}");
     let done = part(&text, "Done means");
-    let who = "Another agent has to check the work before it is done.\n\n1. Met.";
+    let who = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n1. Met.";
     assert!(done.starts_with(who), "{done}");
     for wanted in [
         "It opens",
@@ -1258,7 +1317,7 @@ fn an_empty_brief_still_has_every_heading() {
     }
     assert_eq!(
         part(&text, "Done means"),
-        "No \"done means\" lines are written. Another agent has to check the work before it is done."
+        "No \"done means\" lines are written. An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST)."
     );
     assert_eq!(
         part(&text, "Nearby"),
@@ -1272,22 +1331,28 @@ fn a_brief_says_who_has_to_check_the_work() {
     let b = Bench::quick();
     let id = b.issue("Bare");
     let owner = "Only the owner can accept the work.";
-    let agent = "Another agent has to check the work before it is done.";
+    let kind = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).";
+    let any = "Any other agent checks this (set for the team TST).";
+    let only = "Only the owner checks this (set for the team TST).";
+    let nobody = "Nobody checks this: saying done finishes it (set for the team TST).";
     let checks = "Saying done finishes it, and nobody has to check it.";
-    // Whether agents check in this team decides too.
-    for (level, agents_check, who) in [
-        ("agent", 1, agent),
-        ("agent", 0, owner),
-        ("owner", 1, owner),
-        ("checks", 1, checks),
-        ("checks", 0, checks),
+    // Who checks an agent's work in this team decides too, and the brief says which line it is.
+    for (level, choice, who) in [
+        ("agent", "other_kind", kind),
+        ("agent", "any_other", any),
+        ("agent", "owner", only),
+        ("agent", "nobody", nobody),
+        ("owner", "other_kind", owner),
+        ("owner", "nobody", owner),
+        ("checks", "other_kind", checks),
+        ("checks", "owner", checks),
+        ("checks", "nobody", checks),
     ] {
-        let team = format!("UPDATE teams SET agents_check = {agents_check};");
-        let issue = format!("UPDATE issues SET proof_level = '{level}'");
-        seed(&b, &(team + &issue));
+        seed(&b, &AGENTS_CHECK.replace("other_kind", choice));
+        seed(&b, &format!("UPDATE issues SET proof_level = '{level}'"));
         let done = part(&brief(&b, &id), "Done means");
-        assert!(done.ends_with(who), "{level}, {agents_check}: {done}");
-        assert_eq!(view(&b, &id).who_checks(), Some(who));
+        assert!(done.ends_with(who), "{level}, {choice}: {done}");
+        assert_eq!(view(&b, &id).who_checks().as_deref(), Some(who));
     }
 }
 
@@ -1311,7 +1376,7 @@ fn a_brief_says_who_checks_as_the_issue_stands() {
     b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
     b.store.done(&a.ctx(), &id, "Written.").unwrap();
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
-    let agent = "Another agent has to check the work before it is done.\n\n1.";
+    let agent = "An agent of another kind of model checks this, or any other agent if none is on shift (set for the team TST).\n\n1.";
     for reader in [&a, &z] {
         assert!(said(reader).starts_with(agent), "{}", said(reader));
     }
@@ -1323,9 +1388,10 @@ fn a_brief_says_who_checks_as_the_issue_stands() {
         assert!(said(reader).starts_with(agent), "{}", said(reader));
     }
     // Where the owner does the checks, it waits for the owner.
-    seed(&b, "UPDATE teams SET agents_check = 0");
-    assert!(said(&a).starts_with("Only the owner can accept the work.\n\n1."));
-    seed(&b, "UPDATE teams SET agents_check = 1");
+    seed(&b, OWNER_CHECKS);
+    let only = "Only the owner checks this (set for the team TST).\n\n1.";
+    assert!(said(&a).starts_with(only), "{}", said(&a));
+    seed(&b, AGENTS_CHECK);
     // Once it is finished, nobody has to do anything.
     b.store.claim(&z.ctx(), &id, false, &[]).unwrap();
     b.store.check(&z.ctx(), &id, true, "Good.").unwrap();
@@ -1902,19 +1968,15 @@ fn a_brief_says_when_its_reader_cannot_take_or_accept_it() {
     assert_eq!(warnings(&z), "Nothing to warn about.");
 
     let owners = "Only the owner can accept this work.";
-    seed(&b, "UPDATE teams SET agents_check = 0 WHERE prefix = 'TST'");
+    seed(&b, OWNER_CHECKS);
     assert!(warnings(&z).contains(owners), "{}", warnings(&z));
-    seed(
-        &b,
-        "UPDATE teams SET agents_check = 1; UPDATE issues SET proof_level = 'owner'",
-    );
+    seed(&b, AGENTS_CHECK);
+    seed(&b, "UPDATE issues SET proof_level = 'owner'");
     assert!(warnings(&z).contains(owners), "{}", warnings(&z));
     // Work that checks alone can pass is only the owner's once it waits to be
     // looked at.
-    seed(
-        &b,
-        "UPDATE teams SET agents_check = 0; UPDATE issues SET proof_level = 'checks'",
-    );
+    seed(&b, OWNER_CHECKS);
+    seed(&b, "UPDATE issues SET proof_level = 'checks'");
     assert_eq!(warnings(&z), "Nothing to warn about.");
     b.store
         .set_status(&owner_ctx(), &id, "needs_check")
@@ -2292,7 +2354,7 @@ fn what_another_agent_wrote_is_marked_once_for_each_block() {
     let text = read_by(&z.ctx());
     for block in [
         "Description:\n{}\n> Open it.\n> Then close it.\n",
-        "done.\n\n{}\n\n1. Met. Proved by \"agent-a\". It says:\n> It opens\n",
+        "(set for the team TST).\n\n{}\n\n1. Met. Proved by \"agent-a\". It says:\n> It opens\n",
         "Proof:\n{}\n> Saw it.\n> Twice.\n",
         "Tried:\n> A list\nWorks:\n> A grid\nNext:\n> Close it",
         "Why it is stuck, as said by \"agent-a\":\n{}\n> No key.\n",
@@ -2415,7 +2477,7 @@ fn each_line_of_done_means_is_by_whoever_wrote_it() {
     let said = || {
         let brief = b.store.brief(&z.ctx(), &id, None).unwrap();
         let part = part(&brief, "Done means");
-        let (_, rest) = part.split_once("before it is done.\n\n").unwrap();
+        let (_, rest) = part.split_once("(set for the team TST).\n\n").unwrap();
         rest.split("1. ").next().unwrap().trim().to_owned()
     };
     let lines = || -> Vec<(i64, String)> {

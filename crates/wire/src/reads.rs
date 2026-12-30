@@ -111,6 +111,8 @@ pub enum HistoryBy {
     /// Also what Nonlinear did by itself.
     #[default]
     Everyone,
+    /// Only events recorded here, in event number order, even if a clock went backwards.
+    Local,
     /// What crew members did, also those who are retired by now.
     Agents,
     /// What the owner did.

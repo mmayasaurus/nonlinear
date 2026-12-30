@@ -24,8 +24,8 @@ const crew = (id: number, name: string, portrait: string) => ({ id, name, family
 
 export const basics: Pick<Basics, 'teams' | 'projects' | 'labels' | 'crew'> = {
   teams: [
-    { id: 1, prefix: 'TST', name: 'Workshop', statuses: statuses(10), proof_rules: {}, agents_check: true, repos: [] },
-    { id: 2, prefix: 'WEB', name: 'Website', statuses: statuses(20), proof_rules: {}, agents_check: true, repos: [] },
+    { id: 1, prefix: 'TST', name: 'Workshop', statuses: statuses(10), proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] },
+    { id: 2, prefix: 'WEB', name: 'Website', statuses: statuses(20), proof_rules: {}, who_checks: [{ project: null, type: null, issues: 'other_kind', pulls: null }], repos: [] },
   ],
   projects: [
     project(1, 'TST', 'Claims and status', 'prog'), project(2, 'TST', 'Look and feel', 'check'), project(3, 'WEB', 'First page', 'rev'),
@@ -85,7 +85,7 @@ export const made: readonly KeptDraft[] = [
 ]
 
 const hit = (kind: string, id: string, title: string, snippet: string, by: string, ago: number, more: Partial<SearchHit> = {}): SearchHit => ({
-  kind, id, title, snippet, by, authors: [by], at: opened - ago * MINUTE, outside: false, reported: false,
+  kind, id, title, snippet, by, by_person: false, authors: [by], at: opened - ago * MINUTE, outside: false, reported: false,
   place: 'title', project: null, comment: null, file: null, versions: null,
   row: kind === 'issue' ? rows.find((one) => one.id === id) : undefined, ...more,
 })

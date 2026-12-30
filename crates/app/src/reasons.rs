@@ -525,13 +525,20 @@ fn by_hand_or_elsewhere(remains: &Remains) -> String {
 
 /// Nonlinear couldn't start, or it stopped by itself.
 pub fn why(error: &CoreError, at: &Place, when: When) -> Problem {
-    if error.is_damage() {
-        return damaged(error, at);
+    let mut problem = if error.is_damage() {
+        damaged(error, at)
+    } else if let CoreError::CantUse { why, .. } = error {
+        cant_use(why, at, when)
+    } else {
+        return page(title(when), error.to_string(), Vec::new(), at);
+    };
+    if error.warns_of_missing_log() {
+        problem.words.push_str(
+            " Part or all of the log nonlinear.db-wal was missing. Your newest work may \
+             be missing too. Keep any copy of the log that turns up.",
+        );
     }
-    match error {
-        CoreError::CantUse { why, .. } => cant_use(why, at, when),
-        _ => page(title(when), error.to_string(), Vec::new(), at),
-    }
+    problem
 }
 
 /// The core has refused a start that the first look let through. What it saw may have gone away in
@@ -646,6 +653,18 @@ fn cant_use(why: &CantUse, at: &Place, when: When) -> Problem {
             steps([
                 "If you still have the Nonlinear that you used before, quit this one and open that.",
                 "If another program changed nonlinear.db, put back the one from before that.",
+                TRY_AGAIN,
+            ]),
+            at,
+        ),
+        CantUse::UpgradeSpace { needed, .. } => page(
+            title(when),
+            format!(
+                "To update your database, Nonlinear needs about {needed} free on the disk with \
+                 its data folder. The update hasn’t started."
+            ),
+            steps([
+                "Free up space on that disk. Keep everything in Nonlinear’s folder.",
                 TRY_AGAIN,
             ]),
             at,

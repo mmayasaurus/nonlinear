@@ -23,7 +23,7 @@ async function at(answer: RequestListener) {
   return toTheServer('nlw_key', `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`)
 }
 
-const call = { request_id: 'x', place: { program: 'window', folder: '/', worktree: null, session: null }, op: 'whoami' } as const
+const call = { request_id: 'x', is_read: false, place: { program: 'window', folder: '/', worktree: null, session: null }, op: 'whoami' } as const
 const never = new AbortController().signal
 const MB = 1024 * 1024
 

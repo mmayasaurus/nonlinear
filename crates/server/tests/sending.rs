@@ -19,7 +19,7 @@ use common::Lines;
 use nonlinear_core::testing::{TestClock, owner_ctx};
 use nonlinear_core::{Clock, CoreError, Home, Ms, NewCrew, Spot, Store};
 use nonlinear_server::{Settings, listen, serve_until};
-use nonlinear_wire::{FolderId, Health, Place, ServerFile};
+use nonlinear_wire::{FolderId, Health, Place, SERVER_FILE, ServerFile};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -125,7 +125,7 @@ fn start(clock: Arc<dyn Clock>, change: impl FnOnce(&mut Settings)) -> Running {
         let lines = lines.all();
         lines.iter().any(|line| line.contains(" is listening on "))
     });
-    let place = store.dir().join("server.json");
+    let place = store.dir().join(SERVER_FILE);
     let there: Value = serde_json::from_str(&fs::read_to_string(&place).unwrap()).unwrap();
     assert_eq!(there["pid"], std::process::id());
     let read = |name: &str| fs::read_to_string(store.dir().join(name)).unwrap();
@@ -879,10 +879,10 @@ fn held(change: impl FnOnce(&mut Settings)) -> (Arc<Slow>, Running, TcpStream) {
 #[test]
 fn a_running_call_is_finished_before_it_stops() {
     let (clock, mut s, stream) = held(|settings| settings.grace = LONG);
-    let place = s.store.dir().join("server.json");
+    let place = s.store.dir().join(SERVER_FILE);
     drop(s.stop.take());
     // Nobody new is sent here, and nobody new gets in.
-    until("server.json to go", || !place.exists());
+    until(&format!("{SERVER_FILE} to go"), || !place.exists());
     until("the door to close", || {
         TcpStream::connect(("127.0.0.1", s.port)).is_err()
     });
@@ -895,9 +895,9 @@ fn a_running_call_is_finished_before_it_stops() {
 fn a_call_goes_on_and_gets_its_line_when_nobody_waits_for_it() {
     let (clock, mut s, stream) = held(|settings| settings.grace = LONG);
     drop(stream);
-    let place = s.store.dir().join("server.json");
+    let place = s.store.dir().join(SERVER_FILE);
     drop(s.stop.take());
-    until("server.json to go", || !place.exists());
+    until(&format!("{SERVER_FILE} to go"), || !place.exists());
     // Stopping waits for it all the same.
     clock.hold.store(false, Ordering::SeqCst);
     s.stop().unwrap();
@@ -1343,7 +1343,7 @@ fn it_stops_at_the_first_call_after_its_folder_was_moved() {
 fn health_proves_that_this_server_wrote_server_json() {
     let s = running(|_| ());
     let read = |s: &Running| -> ServerFile {
-        let text = fs::read_to_string(s.store.dir().join("server.json")).unwrap();
+        let text = fs::read_to_string(s.store.dir().join(SERVER_FILE)).unwrap();
         serde_json::from_str(&text).unwrap()
     };
     let there = read(&s);
@@ -1450,7 +1450,7 @@ fn a_folder_is_known_only_by_a_lock_of_its_own() {
 #[test]
 fn it_leaves_the_place_of_another_server_alone() {
     let mut s = running(|_| ());
-    let place = s.store.dir().join("server.json");
+    let place = s.store.dir().join(SERVER_FILE);
     // Only its secret is another one. The rest could be the same by chance.
     let there = fs::read_to_string(&place).unwrap();
     let mut other: ServerFile = serde_json::from_str(&there).unwrap();
