@@ -30,7 +30,7 @@ vi.mock('../shortcuts/use-shortcuts.ts', () => ({
   useShortcuts: (_where: unknown, act: ScreenKeys['act']) => { press = act },
 }))
 
-const history = { window: { history: { issue: null, before: null, limit: 20, by: 'owner' } } } as const
+const history = { window: { history: { issue: null, before: null, limit: 20, by: 'can_go_back' } } } as const
 
 test('⌘Z waits for the history of the backup even when only that read failed', async () => {
   const server = new Listed([])

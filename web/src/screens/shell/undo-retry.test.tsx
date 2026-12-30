@@ -34,7 +34,7 @@ afterEach(() => {
   for (const store of stores.splice(0)) store.close()
   vi.unstubAllGlobals()
 })
-const history = { window: { history: { issue: null, before: null, limit: 20, by: 'owner' } } } as const
+const history = { window: { history: { issue: null, before: null, limit: 20, by: 'can_go_back' } } } as const
 
 /** A window in which one change was made and saved: `older`. No test may lose that one. */
 async function opened(older: number) {

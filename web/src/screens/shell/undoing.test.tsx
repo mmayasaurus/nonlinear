@@ -20,10 +20,10 @@ vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store,
   useNotNow: () => undefined,
   useWhichData: () => data,
-  useAnswer: () => past,
   useUnsaved: () => [],
   useBasics: () => ({ crew: [{ name: 'agent-a', portrait: 'sheep-white' }], retired: [{ name: 'agent-b', portrait: 'sheep-brown' }] }),
 }))
+vi.mock('../find/look.ts', () => ({ useLook: () => past }))
 interface Message { text: string; note?: string; action?: { name: string; onPress: () => void } }
 const said: Message[] = []
 vi.mock('../../parts/toast.tsx', () => ({ toast: (one: Message) => {

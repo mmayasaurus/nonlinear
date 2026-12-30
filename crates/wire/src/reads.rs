@@ -117,4 +117,6 @@ pub enum HistoryBy {
     Agents,
     /// What the owner did.
     Owner,
+    /// The owner's newest line, and of their last 1,000 those that can still go back.
+    CanGoBack,
 }

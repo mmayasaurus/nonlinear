@@ -17,7 +17,7 @@ use crate::issues::{OUTSIDE, find_issue};
 use crate::label_names::in_group;
 use crate::pulls::about_a_pull;
 use crate::sizes::at_once;
-use crate::undo_rules::{Verdict, why_not_in_history};
+use crate::undo_rules::{Verdict, goes_back, why_not_in_history};
 use crate::views::{Text, file_is_outside, shown};
 use crate::{CoreError, Field, HistoryBy, HistoryLine, Ms, Store};
 
@@ -121,6 +121,10 @@ impl Store {
             let issue = issue
                 .map(|id| find_issue(conn, id).map(|i| i.id))
                 .transpose()?;
+            if by == HistoryBy::CanGoBack {
+                let lines = can_go_back(conn, issue, before.unwrap_or(i64::MAX), limit as usize)?;
+                return Ok((lines, crate::changes::newest(conn)?));
+            }
             // Local event numbers stay in order even when the clock goes backwards.
             let timed = by != HistoryBy::Local
                 && conn.query_row(
@@ -158,7 +162,7 @@ impl Store {
                 // One issue has its own index. For all local events, use history_by.
                 // Earlier lines can also be by people outside the crew.
                 let theirs = match (past, issue, by) {
-                    (_, _, HistoryBy::Everyone | HistoryBy::Local) => "",
+                    (_, _, HistoryBy::Everyone | HistoryBy::Local | HistoryBy::CanGoBack) => "",
                     (true, _, HistoryBy::Agents) => "AND who LIKE 'crew:%'",
                     (true, _, HistoryBy::Owner) => "AND who = 'owner'",
                     (false, Some(_), HistoryBy::Agents) => "AND actor LIKE 'crew:%'",
@@ -166,8 +170,6 @@ impl Store {
                     (false, None, HistoryBy::Agents) => "AND actor <> 'system' AND (actor = 'owner') = 0",
                     (false, None, HistoryBy::Owner) => "AND actor <> 'system' AND (actor = 'owner') = 1",
                 };
-                // Even after undo clears the warning, later lines can quote the old words.
-                // The first text of the edit can precede its warning in the same step.
                 let (columns, step, undoes, visible) = if past {
                     (
                         "who,what,before,after,imported_history.outside",
@@ -177,13 +179,11 @@ impl Store {
                     )
                 } else {
                     (
-                        "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
-                            SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
-                            AND m.kind='issue.outside' AND m.step <= events.id)",
+                        LOCAL,
                         "step",
                         "undoes",
                         "AND events.kind <> 'draft.set'
-                            AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' = 'inbox.visited', 0)) AND NOT (kind='issue.outside' AND before=after
+                            AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0)) AND NOT (kind='issue.outside' AND before=after
                             AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))",
                     )
                 };
@@ -230,6 +230,67 @@ impl Store {
             Ok((history, crate::changes::newest(conn)?))
         })
     }
+}
+
+/// Who, what, from what and to what, and whether it can have words from outside, of a local event.
+/// Even after undo clears the warning, later lines can quote the old words. The first text of the
+/// edit can precede its warning in the same step.
+const LOCAL: &str = "actor,kind,before,after,coalesce(i.outside,0) OR EXISTS(
+    SELECT 1 FROM events m WHERE m.issue_id=events.issue_id
+    AND m.kind='issue.outside' AND m.step <= events.id)";
+
+/// What ⌘Z goes by. Whoever only answers and claims has many lines, and none of them goes back: they
+/// are left out by their call, before anything else is looked up. A window has to know how far the
+/// history is, so the newest line always comes along.
+fn can_go_back(
+    conn: &Connection,
+    issue: Option<i64>,
+    before: i64,
+    limit: usize,
+) -> Result<Vec<HistoryLine>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id, step, op FROM events
+         WHERE actor <> 'system' AND (actor = 'owner') = 1 AND kind <> 'draft.set'
+             AND id < ?1 AND (?2 IS NULL OR issue_id = ?2)
+         ORDER BY id DESC LIMIT 1000",
+    )?;
+    let mut rows = statement.query(params![before, issue])?;
+    // All of a call goes back together, so its lines stay together too.
+    let mut steps: HashMap<i64, bool> = HashMap::new();
+    let mut shown: Vec<i64> = Vec::new();
+    while let Some(row) = rows.next()? {
+        if shown.len() >= limit {
+            break;
+        }
+        let (event, step): (i64, Option<i64>) = (row.get(0)?, row.get(1)?);
+        let op = row.get::<_, Option<String>>(2)?.unwrap_or_default();
+        let goes = match step
+            .filter(|_| goes_back(&op))
+            .map(|step| (step, steps.entry(step)))
+        {
+            None => false,
+            Some((_, Entry::Occupied(known))) => *known.get(),
+            Some((step, Entry::Vacant(new))) => {
+                let verdict = Verdict::of(conn, step)?;
+                let is_offered =
+                    |(event, _): &(i64, _)| why_not_in_history(Some(&verdict), *event).is_none();
+                // The window that filed an issue can take that back, though no line offers it.
+                let is_filing = matches!(op.as_str(), "create_issue" | "create_many");
+                *new.insert(
+                    is_filing && verdict.undone_by.is_none() || verdict.ways.iter().any(is_offered),
+                )
+            }
+        };
+        if goes || shown.is_empty() {
+            shown.push(event);
+        }
+    }
+    let sql = format!(
+        "SELECT events.id,events.at,{LOCAL},t.prefix||'-'||i.number,step,events.issue_id,undoes
+         FROM events LEFT JOIN issues i ON i.id=events.issue_id LEFT JOIN teams t ON t.id=i.team_id
+         WHERE events.id IN (SELECT value FROM json_each(?1)) ORDER BY events.id DESC"
+    );
+    lines(conn, &sql, [json!(shown).to_string()])
 }
 
 fn lines(conn: &Connection, sql: &str, values: impl Params) -> Result<Vec<HistoryLine>, CoreError> {

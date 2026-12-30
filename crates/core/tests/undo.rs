@@ -18,8 +18,8 @@ use common::kinds::{all_calls, all_kinds};
 use common::{LABELS, World, create, led_by, new_issue, newest_event, question, seed, step};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{
-    Actor, AiProgram, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryLine, NewHandoff,
-    NewLabel, Undone, What, WhichAccount,
+    Actor, AiProgram, ChangedSince, CoreError, Ctx, Edit, Field, HadIt, HistoryBy, HistoryLine,
+    NewHandoff, NewLabel, Undone, What, WhichAccount,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -280,6 +280,14 @@ fn every_kind_and_every_call_is_thought_of() {
     }
     let unknown = event_by(&b, "something_new");
     assert_eq!(invalid(undo(&b, unknown)), "This can't be taken back.");
+
+    // Whoever asks only for what can go back gets the newest line and all of those.
+    let of = |by| b.store.history_by(None, None, 1000, by).unwrap();
+    let mut can = of(HistoryBy::Owner);
+    let newest = can[0].event;
+    can.retain(|line| line.can_undo || line.event == newest);
+    assert!(can.len() > 2 && !can[0].can_undo);
+    assert_eq!(of(HistoryBy::CanGoBack), can);
 }
 
 /// The history shows the sentence beside a line, so nobody has to try it to read it.

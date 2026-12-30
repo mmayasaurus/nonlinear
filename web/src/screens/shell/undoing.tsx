@@ -5,7 +5,7 @@ import { restKeys } from '../../parts/hanging.ts'
 import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { nameOfChange } from '../../store/named.ts'
 import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
@@ -14,6 +14,7 @@ import type { Op } from '../../wire/Op.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { undoneBy } from './undone-by.ts'
 import { saysNoWayBack, wayBack } from './way-back.ts'
+import { useLook } from '../find/look.ts'
 import { anything } from '../history/anything.ts'
 import { UndoChanged } from '../history/undo-changed.tsx'
 import { counted } from '../said/said.ts'
@@ -165,8 +166,8 @@ const waitFor = (answer: Promise<unknown>, data: number) => {
 }
 /** More than anybody takes back one by one. */
 const MOST = 50
-/** So many lines of the history are read to find what can go back, and more only while nothing in
-    them can. The server gives no more than the last at once. */
+/** So many lines of the history are read to find what goes back next. The server leaves out what
+    can't, so more are only read after many undos in a row. It gives no more than the last at once. */
 const LINES = [20, 200, 1_000] as const
 
 /** Those of this data, by what their issues are called now. An event of other data has a number
@@ -181,6 +182,17 @@ const takenIn = (store: Store, taken: typeof takenBack, unsaved = store.unsaved(
 
 type History = Here & { data: number }
 
+// Where there is no window, as in tests, nobody can look away.
+const hasFocus = () => typeof document === 'undefined' || document.hasFocus()
+const onFocus = (tell: () => void) => {
+  window.addEventListener('focus', tell)
+  window.addEventListener('blur', tell)
+  return () => {
+    window.removeEventListener('focus', tell)
+    window.removeEventListener('blur', tell)
+  }
+}
+
 function useLastOne(): LastOne & { lines: History | undefined } {
   const store = useStore()
   const data = useWhichData()
@@ -189,10 +201,14 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const unsaved = useUnsaved()
   const [step, setStep] = useState(0)
   const limit = LINES[step] ?? LINES[0]
-  const read = useAnswer({ window: { history: { issue: null, before: null, limit, by: 'owner' } } }, { anyIssue: true, parts: anything })
-  // While more lines come, keep only those from this data. A number in a backup can mean another change.
-  const answer = read.data === data ? read.answer : undefined
   const [kept, setKept] = useState<History>()
+  const hasKeys = useSyncExternalStore(onFocus, hasFocus, hasFocus)
+  const op = { window: { history: { issue: null, before: null, limit, by: 'can_go_back' } } } as const
+  // No key gets to a window behind another one, and nobody opens its command menu. It asks again
+  // when it comes to the front.
+  const read = useLook(hasKeys || kept?.data !== data ? op : undefined, { anyIssue: true, parts: anything })
+  // While more lines come, keep only those from this data. A number in a backup can mean another change.
+  const answer = read?.data === data ? read.answer : undefined
   let lines = kept?.data === data ? kept : undefined
   if (answer && answer !== lines?.lines) {
     lines = { lines: answer, isAll: answer.length < limit, data }
@@ -201,8 +217,7 @@ function useLastOne(): LastOne & { lines: History | undefined } {
   const { last, needsMore } = useMemo(() => lines
     ? decide(madeIn(store, its), lines, takenIn(store, over, unsaved))
     : { last: null, needsMore: false }, [store, its, over, unsaved, lines])
-  const isEnd = needsMore && limit === LINES.at(-1)
-  const none = !lines ? words.noAnswerToThis : isEnd ? `None of your last ${limit.toLocaleString('en')} changes can go back. Look in the history.` : 'There is nothing to undo'
+  const none = !lines ? words.noAnswerToThis : lines.lines.length > 0 ? 'None of your last changes can go back. Look in the history.' : 'There is nothing to undo'
   if (answer && needsMore && step < LINES.length - 1) setStep(step + 1)
   // The next change stands among the first ones again.
   else if (step > 0 && answer && last && !decide(madeIn(store, its), { lines: answer.slice(0, LINES[0]), isAll: false }, takenIn(store, over, unsaved)).needsMore) setStep(0)
