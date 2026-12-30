@@ -489,7 +489,8 @@ export function useLately({
     isStillRef.current = isStill
   })
 
-  useEffect(() => {
+  // Before anything else can run: what waits belongs to the data that was open until now.
+  useLayoutEffect(() => {
     pendingRef.current = []
     savedOnServer.current.clear()
   }, [data])
