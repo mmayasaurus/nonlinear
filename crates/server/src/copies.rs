@@ -19,8 +19,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use axum::http::StatusCode;
-use nonlinear_core::{Actor, CoreError, OF_THE_MAC, Store, kept_in_copies};
-use nonlinear_wire::hex;
+use nonlinear_core::{Actor, CoreError, OF_THE_MAC, Store, kept_in_copies, others_in_copy};
+use nonlinear_wire::{KeptCopies, hex};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
@@ -55,6 +55,8 @@ pub(crate) enum For {
 pub(crate) struct Copies {
     /// Held while one is made or taken away, and never while one is only read at the start.
     given: Mutex<Given>,
+    /// Only the folder named in this backup window's last question may be shown.
+    to_show: Mutex<Option<PathBuf>>,
     /// Nobody tidies up any more but the stop.
     stops: AtomicBool,
 }
@@ -204,10 +206,40 @@ impl Copies {
         }
     }
 
+    pub(crate) fn kept(&self, store: &Store) -> KeptCopies {
+        let folder = store.dir().join(FOLDER);
+        let files = self.changed_by_the_owner(store);
+        let others = others_in_copy(store.dir());
+        let kept = if others > 0 {
+            Some(store.dir().to_owned())
+        } else if files > 0 {
+            Some(folder.clone())
+        } else {
+            None
+        };
+        *self.to_show.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+        KeptCopies {
+            folder,
+            files: u32::try_from(files).unwrap_or(u32::MAX),
+            others: u32::try_from(others).unwrap_or(u32::MAX),
+        }
+    }
+
+    pub(crate) fn folder_to_show(&self) -> Result<PathBuf, Refusal> {
+        let folder = self
+            .to_show
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        folder.filter(|path| is_folder(path)).ok_or_else(|| {
+            Refusal::invalid("There’s no folder to show. Close the question and try again.")
+        })
+    }
+
     /// How many files in there aren't copies as Nonlinear made them: what the owner has
     /// unpacked, changed or put there. Nothing is taken away. This reads a copy that was
     /// touched to its end, so nobody should wait for it who has something else to do.
-    pub(crate) fn changed_by_the_owner(&self, store: &Store) -> usize {
+    fn changed_by_the_owner(&self, store: &Store) -> usize {
         let top = store.dir().join(FOLDER);
         if !is_folder(&top) {
             return 0;

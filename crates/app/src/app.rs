@@ -20,7 +20,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::address::Ours;
 use crate::desk::{Front, Mac};
 use crate::given::{Given, Wrong};
-use crate::leaving::{self, All, HeldUp, How, Said};
+use crate::leaving::{self, All, HeldUp, How, Left, Said};
 use crate::life::{Life, Now};
 use crate::link::{self, Link};
 use crate::mac;
@@ -106,21 +106,10 @@ pub struct Nonlinear {
     copies: Mutex<BTreeMap<String, Gone>>,
     /// The labels of windows whose pages are asked whether they may go.
     asked: Mutex<BTreeSet<String>>,
-    /// When each page last said nothing at all. If it stays silent on a second try within
-    /// a minute, its window closes.
+    /// When a page last said nothing, or a backup took too long to count its files.
     silent: Mutex<BTreeMap<String, HeldUp>>,
     /// When the windows last held up a Quit.
     held_up: Mutex<HeldUp>,
-}
-
-/// What became of asking a page whether its window may go.
-enum Left {
-    Done,
-    NeedsYou,
-    /// Something was on its way for too long.
-    TooLong,
-    /// The page said nothing.
-    Silent,
 }
 
 /// Told once, when the window on a copy is gone. The copy's server and folder go then.
@@ -649,7 +638,7 @@ impl Nonlinear {
     /// Every window with our page, also one that is hidden.
     fn pages(&self) -> Vec<(String, WebviewWindow)> {
         let all = self.app.webview_windows().into_iter();
-        all.filter(|(label, _)| is_page(label)).collect()
+        all.filter(|(label, _)| pages::is_ours(label)).collect()
     }
 
     /// The server can still answer a page while the main thread asks it to save.
@@ -1042,6 +1031,7 @@ impl Nonlinear {
 
     /// The window with this label is gone. If it was one on a copy, that copy goes too.
     fn copy_is_gone(&self, label: &str) {
+        lock(&self.silent).remove(label);
         let gone = self.copies().remove(label);
         if let Some(gone) = gone {
             gone();
@@ -1141,7 +1131,7 @@ impl Nonlinear {
                 Now::NotYet | Now::Starting { .. } => false,
             }
         };
-        if !hides && !is_page(label) {
+        if !hides && !pages::has_our_page(label) {
             return;
         }
         // Whatever comes of it, the app decides, and not at this moment.
@@ -1149,7 +1139,7 @@ impl Nonlinear {
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
-        if !is_page(label) {
+        if !pages::has_our_page(label) {
             self.let_go(window, hides);
         } else if lock(&self.asked).insert(label.to_owned()) {
             let (me, label) = (Arc::clone(self), label.to_owned());
@@ -1167,26 +1157,47 @@ impl Nonlinear {
         let until = tokio::time::Instant::now() + leaving::LONGEST;
         let mut how = How::Begin;
         let mut has_spoken = false;
+        let copy = label.starts_with(COPY);
         loop {
+            let now = tokio::time::Instant::now();
+            let last = copy && now >= until;
+            if last && !has_spoken {
+                return Left::Silent;
+            }
             let (say, of) = (say.clone(), label.to_owned());
             self.on_main(move |me| {
                 if let Some(window) = me.app.get_webview_window(&of) {
-                    let script = leaving::script(how, closing);
+                    let script = if copy {
+                        leaving::copy_script(how)
+                    } else {
+                        leaving::script(how, closing)
+                    };
                     let _ = window.eval_with_callback(script, move |answer| {
                         let _ = say.send(answer);
                     });
                 }
             });
-            how = How::Ask;
-            let answer = tokio::time::timeout_at(until, said.recv()).await;
-            match answer.ok().flatten().as_deref().map(leaving::said) {
+            // A backup's question may have opened during the last sleep, even on a second try.
+            let by = if last { now + leaving::AGAIN } else { until };
+            let answer = tokio::time::timeout_at(by, said.recv()).await;
+            let read = if copy {
+                leaving::from_store
+            } else {
+                leaving::said
+            };
+            match answer.ok().flatten().as_deref().map(read) {
                 Some(Some(Said::Done)) => return Left::Done,
                 Some(Some(Said::NeedsYou)) => return Left::NeedsYou,
+                _ if last => return Left::TooLong,
                 Some(Some(Said::Saving)) => has_spoken = true,
                 // Something that nobody can read is as good as nothing.
                 Some(None) => {}
                 None if has_spoken => return Left::TooLong,
                 None => return Left::Silent,
+            }
+            // A backup may still be loading. Begin once its bar can hear us.
+            if !copy || has_spoken {
+                how = How::Ask;
             }
             tokio::time::sleep(leaving::AGAIN).await;
         }
@@ -1201,6 +1212,14 @@ impl Nonlinear {
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
+        if label.starts_with(COPY) {
+            if left.close_copy(&mut lock(&self.silent), label, Instant::now()) {
+                self.let_go(window, false);
+            } else {
+                let _ = self.bring_into_sight(&window);
+            }
+            return;
+        }
         // A page that said nothing the last time is asked again all the same: it may have been
         // busy then, and have something unsaved by now. Only one that says nothing twice in a
         // row within a minute goes without an answer.
@@ -1455,7 +1474,7 @@ impl Nonlinear {
     /// Offers to put a link to `non` where agents find it. By itself only at the first start,
     /// and only if there is something to do.
     fn offer_the_link(self: &Arc<Self>, asked_for: bool) {
-        let told = match (self.is_everyday(), env::home_dir(), non()) {
+        let told = match (self.is_everyday(), env::home_dir(), link::program()) {
             (true, Some(user), Some(non)) => match link::look(&user, &non) {
                 Link::There if asked_for => Some(format!(
                     "The link at {} is there, and it leads to this Nonlinear. There is nothing to \
@@ -1571,17 +1590,6 @@ impl Front for Windows {
     }
 }
 
-/// Whether a window with this label shows our page.
-fn is_page(label: &str) -> bool {
-    label.starts_with(PAGE) || label.starts_with(MORE)
-}
-
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// `non` inside this app.
-fn non() -> Option<PathBuf> {
-    let me = env::current_exe().ok()?.canonicalize().ok()?;
-    Some(me.parent()?.join("non"))
 }

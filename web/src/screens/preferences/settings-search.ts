@@ -19,7 +19,7 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
         name: 'Start by itself',
         words: ['when you log in to this mac', 'start at login', 'autostart', 'auto start', 'login', 'log in', 'startup', 'launch', 'boot', 'mac starts'],
       },
-      // "The command non" comes in here once a call says where it is. Until then the page has no line for it.
+      { id: 'the-command-non', name: 'The command non', words: ['terminal', 'link', 'path', 'agents'] },
       {
         id: 'tell-me',
         name: 'Tell me on the Mac',
