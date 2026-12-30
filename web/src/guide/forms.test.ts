@@ -21,6 +21,7 @@ test('a missing name gives no answer and a screen only leads somewhere when its 
   expect(named({ screen: '/issue/:issue/history' }, {})).toEqual({ words: 'History of an issue' })
   expect(named({ screen: '/issue/:issue/history' }, { issue: 'TST-12' })?.href).toBe('/issue/TST-12/history')
   expect(named({ screen: '/preferences/look' }, {})?.href).toBe('/preferences/look')
+  expect(['/preferences', '/preferences/:page?'].map((screen) => named({ screen }, { page: 'look' })?.href)).toEqual(['/preferences', '/preferences/look'])
   expect(named({ word: 'claim' }, {})?.about).toBeTruthy()
   expect(named({ article: 'claims' }, {})?.words).toBeTruthy()
   for (const form of [

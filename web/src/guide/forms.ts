@@ -9,8 +9,8 @@ export type Form =
 export function formOf(node: Element | undefined): Form | undefined {
   if (!node) return undefined
   const { href, src } = node.properties
-  if (node.tagName === 'a' && href?.startsWith('guide:')) return { article: href.slice(6) }
-  if (node.tagName === 'img' && src?.startsWith('gallery:')) return { picture: src.slice(8) }
+  if (node.tagName === 'a' && href?.startsWith('guide:') && href.length > 6) return { article: href.slice(6) }
+  if (node.tagName === 'img' && src?.startsWith('gallery:') && src.length > 8) return { picture: src.slice(8) }
   const text = node.children[0]
   if (node.tagName !== 'code' || text?.type !== 'text') return undefined
   // A block ends in a newline even when it has only one line.

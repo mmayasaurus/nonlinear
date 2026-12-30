@@ -20,6 +20,8 @@ per line. Put lists in square brackets. Quote a title that has a colon in it.
 - Write `tried: not yet` until you have done every step by hand in the running
   app. Then put the day and app version there, as in `tried: 2026-12-30 0.1.0`.
   Reading the code or looking at the gallery doesn’t count.
+  Before a release, no article may still say `not yet` — `untried` in
+  `src/guide/articles.ts` lists those that do.
 - Only a screen has `screens`. Use the addresses from `src/screens/all.ts`.
   Give each page its own address, such as `/preferences/look`. List tasks
   under `does` and up to three related articles under `related`, by ID.
@@ -51,6 +53,7 @@ Use names from the code so they can change with the app.
 | `![The trash](gallery:prefs?show=Trash)` | A place for a picture. It shows nothing yet. |
 | `` `setting:notices.stuck` `` | Reserved for the settings table. Leave this out until the table exists. |
 
+Check each `button:` label and `non:` command yourself because no test checks them.
 Don’t type a shortcut by hand or link to the web. A block of code stays as
 written. HTML shows as text.
 

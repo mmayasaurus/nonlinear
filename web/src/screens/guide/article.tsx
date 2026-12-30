@@ -29,7 +29,12 @@ const components: Components = {
     const first = node?.position?.start.offset === reading?.article.text.indexOf(reading.article.first)
     return <><p>{children}</p>{first && reading?.afterFirst}</>
   },
-  table: ({ children }) => <div className="markdown-table"><table>{children}</table></div>,
+  h3: ({ children }) => <h4 className="markdown-title markdown-title-3">{children}</h4>,
+  table: ({ children }) => (
+    <div className="markdown-table" role="group" aria-label="Table" tabIndex={0}>
+      <table>{children}</table>
+    </div>
+  ),
   img: () => null,
   a: function Related({ node, children }) {
     const reading = use(Reading)
@@ -57,7 +62,7 @@ const components: Components = {
 export function Article(props: ArticleProps) {
   const { article } = props
   return (
-    <article className="markdown">
+    <article key={article.id} className="markdown">
       <h2 className="markdown-title markdown-title-1" tabIndex={-1}><Words>{article.title}</Words></h2>
       <Reading value={props}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={(url) => url.startsWith('guide:') ? url : undefined}>

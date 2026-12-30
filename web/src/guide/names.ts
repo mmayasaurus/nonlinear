@@ -22,8 +22,9 @@ const setting: (id: string, at: Here) => Named | undefined = () => undefined
 function screen(address: string, at: Here): Named | undefined {
   for (const line of screens) {
     if (!('address' in line)) continue
-    const page = Object.keys(line.pages ?? {}).find((id) => line.address.replace(/:page\??$/, id) === address)
-    if (line.address !== address && page === undefined) continue
+    const page = Object.keys(line.pages ?? {}).find((id) =>
+      line.address === address ? id === at.page : line.address.replace(/:page\??$/, id) === address)
+    if (line.address !== address && line.address.replace(/\/:page\?$/, '') !== address && page === undefined) continue
     const words = nameOf(line, { ...at, page, words: at.words ?? {} })
     if (!isBuilt(line)) return { words }
     const parts: Record<string, string | number> = { ...at.words }
@@ -61,7 +62,7 @@ export function named(form: Form, at: Here): Named | undefined {
     return article && { words: article.title, href: article.id }
   }
   // A button has the words on its face. Only the gallery and non can check their own names.
-  if ('button' in form) return form.button.trim() ? { words: form.button } : undefined
-  if ('non' in form) return form.non.trim() ? { words: 'non ' + form.non } : undefined
-  return form.picture.trim() ? { words: form.picture } : undefined
+  const words = ('button' in form ? form.button : 'non' in form ? form.non : form.picture).trim()
+  if (!words) return undefined
+  return { words: 'non' in form ? 'non ' + words : words }
 }

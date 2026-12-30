@@ -48,6 +48,7 @@ test('a long introduction, a lost step and a warning buried in too many words ar
   expect(faults('One. Two? Three.' + steps(7))).toEqual([])
   expect(faults('One. Two? Three. Four.' + steps(1))).not.toEqual([])
   expect(faults('Choose one.' + steps(8))).not.toEqual([])
+  expect(faults('Press **G**.\n\n## Steps\n1. Press `⌘K`.')).toHaveLength(2)
   expect(faults('Choose one.\n\n## Steps\nWhat now?')).not.toEqual([])
   expect(faults('word '.repeat(396) + '**last**.' + steps(1))).toEqual([])
   expect(faults('word '.repeat(398) + steps(1))).not.toEqual([])

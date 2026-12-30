@@ -28,7 +28,7 @@ export function readHead(file: string, source: string): Article | Fault[] {
     id: basename(file, '.md'), title: '', chapter: '', screens: [], does: [], related: [],
     words: [], files: [], gallery: [], keys: [], checked: { day: '', commit: '' }, tried: null,
   }
-  const seen = new Set<string>()
+  const seen = new Map<string, number>()
   for (let i = 1; i < end; i++) {
     const line = lines[i] ?? ''
     if (!line.trim()) continue
@@ -40,7 +40,7 @@ export function readHead(file: string, source: string): Article | Fault[] {
       continue
     }
     if (seen.has(key)) say(`Keep only one line for “${key}”.`)
-    seen.add(key)
+    seen.set(key, i + 1)
     let value: unknown
     try {
       value = load(line.slice(key.length + 1), { maxAliases: 0 })
@@ -65,16 +65,19 @@ export function readHead(file: string, source: string): Article | Fault[] {
         say(`Write “${key}” as a list of words in square brackets.`)
         continue
       }
-      if (new Set(value.map((one) => one.toLowerCase())).size !== value.length) say(`List each entry in “${key}” once.`)
+      const entries = value.map((one) => one.trim())
+      if (new Set(entries.map((one) => one.toLowerCase())).size !== entries.length) say(`List each entry in “${key}” once.`)
       if (key === 'words' && value.length < 3) say('Give at least three words to look for.')
       if ((key === 'files' || key === 'screens') && !value.length) say(`Give at least one entry for “${key}”.`)
       if (key === 'related' && value.length > 3) say('Choose up to three related articles.')
-      head[key] = value
+      head[key] = entries
     }
   }
   for (const key of required) {
     if (!seen.has(key)) faults.push({ file, line: end + 1, says: `Add a line for “${key}” before the end of the head.` })
   }
+  const does = seen.get('does')
+  if (does && !seen.has('screens')) faults.push({ file, line: does, says: 'Add “screens” or leave out “does”.' })
   if (faults.length) return faults
 
   const text = lines.slice(end + 1).join('\n')

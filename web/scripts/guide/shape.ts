@@ -4,9 +4,18 @@ import { formOf, markdown } from '../../src/guide/forms.ts'
 import type { Fault } from './head.ts'
 
 const sentences = new Intl.Segmenter('en', { granularity: 'sentence' })
+const blocks = new Set(['p', 'ol', 'ul', 'li', 'blockquote', 'pre', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'tr', 'th', 'td'])
 
-function words(node: RootContent): string {
-  if (node.type === 'element') return node.children.map(words).join('')
+function words(node: RootContent, prose = false): string {
+  if (node.type === 'raw' && node.value === '<br>') return ' '
+  if (node.type === 'element') {
+    if (node.tagName === 'br') return ' '
+    if (prose && (node.tagName === 'pre' || (node.tagName === 'code' && formOf(node)))) return ' '
+    return node.children.map((child) => {
+      const text = words(child, prose)
+      return child.type === 'element' && blocks.has(child.tagName) ? ` ${text} ` : text
+    }).join('')
+  }
   return 'value' in node ? node.value : ''
 }
 
@@ -23,11 +32,15 @@ export function bodyOf(text: string, screen: boolean): Pick<Article, 'kind' | 'f
   return { first, text, kind: screen ? 'screen' : steps ? 'to-do' : 'idea' }
 }
 
-export function shapeFaults(article: Article): Fault[] {
+export function shapeFaults(article: Article, source?: string): Fault[] {
   const faults: Fault[] = []
   const pieces = markdown(article.text)
-  const say = (node: RootContent | undefined, says: string) => {
-    faults.push({ file: article.id + '.md', line: node?.position?.start.line ?? 1, says })
+  const lines = source?.split('\n')
+  const start = lines ? lines.length - article.text.split('\n').length : 0
+  const say = (node: RootContent | 'title' | undefined, says: string) => {
+    const line = node === 'title' ? (lines?.findIndex((one) => one.startsWith('title:')) ?? 0) + 1
+      : start + (node?.position?.start.line ?? 1)
+    faults.push({ file: article.id + '.md', line, says })
   }
   const first = pieces[0]
   if (first?.type !== 'element' || first.tagName !== 'p' || [...sentences.segment(words(first))].length > 3) {
@@ -53,21 +66,25 @@ export function shapeFaults(article: Article): Fault[] {
   }
 
   function read(node: RootContent) {
-    if (node.type === 'element' && node.tagName !== 'code') {
-      if ((node.tagName === 'a' || node.tagName === 'img') && !formOf(node)) {
-        say(node, 'Link to another article with guide: or name a picture with gallery:.')
-      }
-      node.children.forEach(read)
+    if (node.type !== 'element' || node.tagName === 'pre') return
+    if (node.tagName === 'h1') say(node, 'Use ## for a heading. The article already has a title.')
+    if ((node.tagName === 'a' || node.tagName === 'img') && !formOf(node)) {
+      say(node, 'Give a link an article ID after guide: or a picture a name after gallery:.')
     }
-    if (node.type !== 'text') return
-    for (const [word] of node.value.matchAll(/\b(?:simply|just|easy|obviously)\b|!/gi)) {
+    node.children.forEach(read)
+  }
+  function check(node: RootContent | 'title') {
+    const text = node === 'title' ? article.title : words(node, true)
+    for (const [word] of text.matchAll(/\b(?:simply|just|easy|obviously)\b|!/gi)) {
       say(node, `Leave out “${word}”. Say what to do next.`)
     }
-    if (/[⌘⌥⇧⌃]|\b[Pp]ress [A-Z]\b/u.test(node.value)) say(node, 'Write the shortcut as `key:…` so it stays up to date.')
+    if (/[⌘⌥⇧⌃]|\b[Pp]ress\s+[A-Z]\b/u.test(text)) say(node, 'Write the shortcut as `key:…` so it stays up to date.')
   }
+  check('title')
   let count = 0
   for (const piece of pieces) {
     read(piece)
+    check(piece)
     // Count the period after a bold word together with the word.
     const before = count
     count += words(piece).match(/\S+/g)?.length ?? 0
