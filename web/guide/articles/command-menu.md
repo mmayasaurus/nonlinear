@@ -4,7 +4,7 @@ chapter: Shortcuts and search
 words: [palette, commands, quick switcher, jump, shortcuts, keyboard]
 files: [web/src/screens/command/live.tsx, web/src/screens/command/command-menu.tsx, web/src/screens/command/commands.tsx, web/src/screens/command/about.ts]
 gallery: [new]
-checked: 2026-12-30 c4bf7a38b9
+checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
 The command menu lets you run actions, switch screens, or jump straight to an issue from the keyboard anywhere in Nonlinear. Open it with `key:command` (even while typing in a field) and close it with `key:back`.
@@ -26,4 +26,4 @@ The command menu lets you run actions, switch screens, or jump straight to an is
 
 ## Seeing all shortcuts
 
-Press `button:All shortcuts` at the bottom of the command menu—or press `key:shortcuts` anywhere outside a text field—to view the full shortcut list.
+Press `button:All shortcuts` at the bottom of the command menu—or press `key:shortcuts` anywhere outside a text field—to view the full shortcut list. See [How keyboard shortcuts work](guide:shortcuts).

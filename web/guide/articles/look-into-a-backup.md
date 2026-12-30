@@ -1,0 +1,25 @@
+---
+title: Look inside a backup
+chapter: Preferences and backups
+words: [inspect backup, open backup, read-only, preview snapshot, copy from backup]
+files: [web/src/screens/backups/live.tsx, web/src/screens/backups/backups.tsx, web/src/screens/backups/live-copy.tsx, web/src/screens/backups/kept-copies.tsx, web/src/screens/shell/bars.tsx]
+gallery: [prefs?show=Backups, prefs?show=LookInside, prefs?show=KeptCopies]
+checked: 2026-12-30 2bca44ef07
+tried: not yet
+---
+Before restoring an older backup—or when you want to read or copy something that changed—you can open any backup in a separate read-only window without affecting your everyday board.
+
+## Steps
+
+1. Open `screen:/preferences/backups` (press **Preferences** in the sidebar, then **Backups**).
+2. Scroll to **Go back to an earlier time**, where backups are grouped under **Every hour**, **Every day**, and **Every month**.
+3. If the backup you want is folded away, press the **more** button below that group to reveal older times (press `button:Show fewer` to fold them again).
+4. Press `button:Look inside` on the backup you want to inspect.
+5. Browse boards, issues, history, and drafts—or copy text out—in the new window that opens. A bar at the top shows the backup’s timestamp and reminds you that nothing can be changed.
+6. When you are finished, press `button:Close` in the top bar (or close the window).
+
+## Good to know
+
+- Nothing in a read-only backup window can be created or edited, so buttons that make new things are hidden or turned off.
+- If you unpacked or edited files inside that opened backup’s `copies` folder, closing the window opens a dialog showing the path where Nonlinear keeps that folder untouched while discarding the rest of the temporary copy. Press `button:Close the window` once you have noted it.
+- To restore that backup as your live data, press `button:Go back to this backup…` in its top bar—see [Go back to a backup, and what is lost](guide:go-back-to-a-backup).
