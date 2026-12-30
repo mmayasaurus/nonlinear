@@ -2,6 +2,7 @@ import { useRef, type ReactElement, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -55,8 +56,8 @@ export function AccountsPage({
       page="accounts"
       isLoading={isLoading}
       action={isWritingAnAccount(writing.drafts)
-        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={off} label="Go on writing about a new account">Go on writing</Button>
-        : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={off}>Add an account</Button>}
+        ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Go on writing about a new account">Go on writing</Button>
+        : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={offToWrite(off)}>Add an account</Button>}
     >
       {accounts.length === 0 ? (
         <div className="crew-empty">
