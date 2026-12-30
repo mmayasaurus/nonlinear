@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::{ClaimView, Ms, PullMark, RetiredView};
 
@@ -127,6 +128,7 @@ pub struct RowsPage {
 pub struct MadeIssue {
     /// What it is called today.
     pub id: String,
+    pub request: Uuid,
     /// The number of the event that `OwnerOp::Undo` takes. All of one request go back together.
     pub event: i64,
     pub now: MadeNow,

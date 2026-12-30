@@ -10,6 +10,7 @@ import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Day } from '../../parts/ago.tsx'
+import { whileAway } from '../../parts/away.ts'
 import { Button, IconButton, MayBeOff } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
@@ -113,7 +114,9 @@ export interface NewIssueProps {
   onReadList?: ((team: string, text: string) => Promise<ReadListAnswer>) | undefined
   /** Makes a list of what was pasted, if the draft still says exactly that. Says whether it did.
       Without it, it is changed via `onChange`. */
-  onConvertToList?: ((landed: Landed) => boolean) | undefined
+  onConvertToList?: ((landed: Landed) => Promise<boolean>) | undefined
+  /** Makes one issue of the list again, with the words where they were pasted. */
+  onWriteOne?: (() => void) | undefined
   /** Adds the chosen lines of a pasted list together (`Op::CreateMany`). `anew`: the owner has read
       that the list was added already, and wants these as new issues all the same. */
   onCreateMany?: ((draft: IssueDraft, list: { issues: WireNewIssue[]; under: (number | null)[]; anyway: boolean; anew: boolean }) => void) | undefined
@@ -228,7 +231,7 @@ interface LoadedList {
 
 function Writing({
   isOpen, draft: given, onChange, basics, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, otherDrafts, alike, onOpenIssue, filed,
-  another, onAnother, onCreate, onReadList, onConvertToList, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
+  another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   const draft = { ...given, labels: pickedLabels(basics.labels, given.labels) }
   const box = useGoesAway<HTMLDivElement>(undefined, closedHere)
@@ -236,6 +239,7 @@ function Writing({
   const text = useRef<HTMLTextAreaElement>(null)
   const attach = useRef<HTMLSpanElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  const putAway = useRef<HTMLButtonElement>(null)
   const listBox = useRef<HTMLDivElement>(null)
   const [isPreview, setIsPreview] = useState(false)
   const [loaded, setLoaded] = useState<LoadedList | null>(null)
@@ -297,10 +301,8 @@ function Writing({
   const askList = useEffectEvent((team: string, body: string) => onReadList?.(team, body))
   const finishPaste = useEffectEvent((paste: Landed, found: readonly ListPreview[], titles: Readonly<Record<string, string>>) => {
     setLanded(null)
-    if (onConvertToList) {
-      if (!onConvertToList(paste)) return
-    } else onChange({ ...draft, title: '', description: paste.text, list: paste.from, listTicks: undefined }, draft)
     setReadError(null)
+    // Before it is a list, or that would be read once more.
     setLoaded({
       draftId: paste.id,
       team: paste.team,
@@ -309,16 +311,18 @@ function Writing({
       titles,
       announced: `${String(found.length)} lines in the list`,
     })
+    if (onConvertToList) onConvertToList(paste).catch(() => {
+      // The store says what isn't saved.
+    })
+    else onChange({ ...draft, title: '', description: paste.text, list: paste.from, listTicks: undefined }, draft)
   })
+  const toOne = () => {
+    if (onWriteOne) onWriteOne()
+    else if (draft.list === 'title') set({ title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined })
+    else set({ list: undefined, listTicks: undefined })
+  }
   const dropListMode = useEffectEvent((targetId: string) => {
-    if (draft.id === targetId && draft.list !== undefined) {
-      onChange(
-        draft.list === 'title'
-          ? { ...draft, title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined }
-          : { ...draft, list: undefined, listTicks: undefined },
-        draft,
-      )
-    }
+    if (draft.id === targetId && draft.list !== undefined) toOne()
   })
 
   // Asks whether what was pasted is a list. Whatever is changed meanwhile ends that.
@@ -379,6 +383,13 @@ function Writing({
       active = false
     }
   }, [isOpen, listState, isList, hasLoaded, listKey, openDraftId, openTeam, openDescription, readTry, canReadList])
+
+  // All of it is there, so nothing is left to do with the draft but this. If some of it is gone, the
+  // owner has to read which first.
+  const saysAdded = added?.made.every(({ now }) => now === 'there') === true ? added.times : 0
+  useEffect(() => {
+    if (saysAdded > 0) putAway.current?.focus()
+  }, [saysAdded])
 
   // After the preview, or "Write one instead", focus goes back to the right field.
   const goesTo = useRef<'title' | 'description' | null>(null)
@@ -479,11 +490,9 @@ function Writing({
 
   const writeOneInstead = () => {
     if (rests !== undefined) return
-    const target = draft.list === 'title' ? 'title' : 'description'
-    goesTo.current = target
+    goesTo.current = draft.list === 'title' ? 'title' : 'description'
     setReadError(null)
-    if (target === 'title') set({ title: oneLine(draft.description), description: '', list: undefined, listTicks: undefined })
-    else set({ list: undefined, listTicks: undefined })
+    toOne()
   }
 
   const createMany = (anew = false) => {
@@ -714,6 +723,7 @@ function Writing({
                 </p>
                 <div>
                   <Button
+                    ref={putAway}
                     size="small"
                     onPress={() => {
                       throwAway({ id: draft.id, name: 'A list of new issues' })
@@ -870,7 +880,7 @@ function Writing({
       {isList ? (
         <footer className="new-issue-foot new-issue-list-foot">
           <span className="new-issue-list-note">Nothing is added until you press the button.</span>
-          <Button look="quiet" isDisabled={isCreating} onPress={writeOneInstead}>
+          <Button look="quiet" isDisabled={isCreating} off={whileAway(off)} onPress={writeOneInstead}>
             Write one instead
           </Button>
           <Button

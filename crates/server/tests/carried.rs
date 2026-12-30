@@ -2602,7 +2602,14 @@ async fn a_pasted_list() {
         .await;
     let ids: Vec<String> = serde_json::from_value(answer.ok()).unwrap();
     assert_eq!(ids, ["TST-1", "TST-2"]);
-    let made: Vec<MadeIssue> = ask(&s, &window, Op::Window(WindowOp::MadeBy { request })).await;
+    let made: Vec<MadeIssue> = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::MadeBy {
+            requests: vec![request],
+        }),
+    )
+    .await;
     assert!(made.iter().all(|one| one.now == MadeNow::There));
     assert_eq!(made.into_iter().map(|one| one.id).collect::<Vec<_>>(), ids);
     assert_eq!(
@@ -2770,7 +2777,7 @@ async fn what_the_screens_read() {
             parent: None,
         },
         WindowOp::MadeBy {
-            request: Uuid::new_v4(),
+            requests: vec![Uuid::new_v4()],
         },
         WindowOp::InStatuses { id: id() },
         WindowOp::TimeSpent { id: id() },

@@ -82,6 +82,7 @@ test('saved list mode and word-keyed ticks round-trip through picks', () => {
     round: 2,
   }
   expect(draftIn('l', textsOf(listDraft), begins)).toEqual(listDraft)
+  expect(draftIn('l', { ...textsOf(listDraft), description: '' }, begins).list).toBeUndefined()
   // Put together with the picks of a window that hasn't heard of the second round.
   const older = textsOf({ ...listDraft, round: undefined })
   expect(draftIn('l', { ...older, picks: `${textsOf(listDraft).picks}\n\n${older.picks}` }, begins).round).toBe(2)

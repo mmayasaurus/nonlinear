@@ -8,7 +8,7 @@ export type MadeIssue = {
 /**
  * What it is called today.
  */
-id: string, 
+id: string, request: string, 
 /**
  * The number of the event that `OwnerOp::Undo` takes. All of one request go back together.
  */

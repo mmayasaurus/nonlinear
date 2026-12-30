@@ -1,6 +1,6 @@
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { bothTexts, draftPlace, isDraftKey, isKeptIn, prefOf } from '../../store/ops.ts'
+import { bothTexts, DRAFT, draftPlace, isDraftKey, isKeptIn, keeps, prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { DraftLine as Kept, Store, Unsaved } from '../../store/store.ts'
 import type { Filed } from '../../wire/Filed.ts'
@@ -9,10 +9,10 @@ import type { MadeIssue } from '../../wire/MadeIssue.ts'
 import type { NewIssue } from '../../wire/NewIssue.ts'
 import { staysWithNext } from '../files/files.tsx'
 import { onTheirWay, type Goes } from '../files/on-their-way.ts'
-import { emptyDraft, isEmpty, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
+import { emptyDraft, isEmpty, oneLine, toNewIssue, UNCLEAR, type IssueDraft } from './draft.ts'
 import type { Undoing } from '../shell/undoing.tsx'
 import { notesOfThisWindow, type Note, type Notes } from './notes.ts'
-import { aboutNew, draftIn, idOfNew, isNothing, isSameText, listRequest, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
+import { aboutNew, draftIn, FROM_TITLE, idOfNew, isNothing, isSameText, leftOver, listRequest, parts, textsIn, textsOf, type Begins, type Part, type Texts } from './kept.ts'
 import { addedWords, countedIssues } from './several.ts'
 
 // What the window knows about new issues, beside their drafts, which are the store's: which one
@@ -30,7 +30,7 @@ export interface ParentPlace {
 
 /** A pasted list that was added before, and what there is of it. */
 export interface Added {
-  /** Of the number that it was added under, see `listRequest`. */
+  /** The last one in which it was added, see `listRequest`. */
   round: number
   made: readonly MadeIssue[]
   /** How often it was said: each time somebody hears it anew. */
@@ -110,6 +110,8 @@ const KEEPS_NOTHING = 'This browser keeps nothing for this page. If you pressed 
 /** The server names the likely ones, and says how a program files it all the same. */
 const likelyIn = (why: unknown) => (why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: Sent['likely'] }).issues : undefined)
 const isThere = ({ now }: MadeIssue) => now === 'there'
+/** In which round of its list an issue was made. */
+const roundOf = ({ id, round = 0 }: Sent, { request }: MadeIssue) => Array.from({ length: round + 1 }, (_, i) => listRequest(id, i)).indexOf(request)
 
 export class NewIssues {
   readonly #store: Store
@@ -217,12 +219,17 @@ export class NewIssues {
     const { id } = draft
     const now = this.draft(id)
     const mine = Object.entries(draft).filter(([name, value]) => !same(value, had[name as keyof IssueDraft]))
+    const left = leftOver(this.#store.drafts(aboutNew(id)).drafts)
     const [before, shown, next] = [this.#textsOf(id), textsOf(now), textsOf({ ...now, ...Object.fromEntries(mine) })]
+    // Whoever clears the title doesn't want the words of the list back in the description. And what
+    // somebody writes there is no list any more: it begins anew.
+    if (left === 'description' && (next.title === '' || next.description !== '')) this.#store.write(aboutNew(id), 'description', null)
+    const isNoList = now.list === undefined && /^list /m.test(before.picks)
     for (const part of parts) {
       // The first word is kept together with what the draft began with, such as its team.
       // `picks` also notes what it began with in `from`, so `#isAsBegun` knows after a reload
       // whether somebody picked anything, even if its parent isn't among the store's rows.
-      if (next[part] !== before[part] && (next[part] !== shown[part] || before[part] === '')) {
+      if (next[part] !== before[part] && (next[part] !== shown[part] || before[part] === '' || (part === 'picks' && isNoList))) {
         this.#store.write(aboutNew(id), part, next[part] === '' ? null : next[part], part === 'picks' ? shown[part] : '')
       }
     }
@@ -230,13 +237,74 @@ export class NewIssues {
     if (!isNothing(next) && this.#store.pref(prefs.open) !== id && id === this.#now.open) this.#store.setPref(prefs.open, id)
   }
 
+  /** Drafts whose words are on their way from one field into the other. */
+  readonly #moving = new Set<string>()
+
   /** Makes a list of what was pasted, if the draft still says exactly that: nobody wrote on, here
-      or in another window. Says whether it did. */
-  readonly convertToList = ({ id, team, from, text, title, description }: Landed): boolean => {
+      or in another window. Says whether it did. What was pasted into the title goes into the
+      description first, and the picks follow once it is there: they say which of the two counts.
+      Only then the title is cleared, by `#tidy`. So whatever stops it in between, the words are
+      saved, and it opens as it was or as a list. */
+  readonly convertToList = async ({ id, team, from, text, title, description }: Landed): Promise<boolean> => {
+    const isAsLanded = () => {
+      const now = this.draft(id)
+      return now.list === undefined && now.team === team && now.title === title && now.description === description
+    }
+    if (!isAsLanded() || this.#moving.has(id)) return false
+    if (from === 'title' && !(await this.#move(id, 'description', { from: FROM_TITLE, text }))) return false
+    if (!isAsLanded()) return false
     const now = this.draft(id)
-    if (now.list !== undefined || now.team !== team || now.title !== title || now.description !== description) return false
-    this.change({ ...now, title: '', description: text, list: from, listTicks: undefined }, now)
+    this.change({ ...now, list: from, listTicks: undefined }, now)
+    this.#store.saveDrafts()
     return true
+  }
+
+  /** The pasted list is one issue after all, with the words where they were pasted. The same way
+      back, in the same order. */
+  readonly writeOne = async (id: string): Promise<void> => {
+    const { list, description } = this.draft(id)
+    if (list === undefined || this.#moving.has(id)) return
+    const title = oneLine(description)
+    if (list === 'title' && !(await this.#move(id, 'title', { from: '', text: title }))) return
+    const now = this.draft(id)
+    if (now.list !== list || now.description !== description) return
+    this.change({ ...now, list: undefined, listTicks: undefined }, now)
+    this.#store.saveDrafts()
+  }
+
+  /** Copies words into the other field. Says whether the server has them. */
+  async #move(id: string, to: 'title' | 'description', draft: { from: string; text: string }): Promise<boolean> {
+    this.#moving.add(id)
+    // What is there now may still wait for a pause in the typing.
+    this.#store.saveDrafts()
+    try {
+      await this.#store.call(keeps(`${DRAFT}${aboutNew(id)}.${to}`, draft, null))
+      return true
+    } catch {
+      // The store says what isn't saved. The words stay where they were.
+      return false
+    } finally {
+      this.#moving.delete(id)
+    }
+  }
+
+  /** Clears the field that the words have left, once all of the draft is saved. The server looks
+      whether the other field still has them. Also after it was stopped in the middle. */
+  #tidy(id: string) {
+    const { drafts, states } = this.#store.drafts(aboutNew(id))
+    const left = leftOver(drafts)
+    if (left === undefined || this.#moving.has(id) || parts.some((part) => states[part] && states[part].state !== 'saved')) return
+    const [key, other] = [`${DRAFT}${aboutNew(id)}.${left}`, left === 'title' ? 'description' : 'title']
+    const [there, saved] = [drafts[left]?.text ?? '', drafts[other]?.text ?? '']
+    this.#store.call({ window: { set_draft: { key, there, value: null, copied_to: [`${DRAFT}${aboutNew(id)}.${other}`, saved] } } }).catch(() => {
+      // Somebody wrote there in another window. The next look decides anew.
+    })
+  }
+
+  /** Takes a draft out as a whole, if it still says this. */
+  #putAll(id: string) {
+    const { drafts } = this.#store.drafts(aboutNew(id))
+    for (const part of parts) this.#store.putAway(aboutNew(id), part, drafts[part]?.text ?? '')
   }
 
   /** Another draft is open from now on. One in which nothing was written is let go: it only had
@@ -246,7 +314,7 @@ export class NewIssues {
     if (open === id) return
     const old = this.#textsOf(open)
     if (!isNothing(old) && isEmpty(this.draft(open)) && !this.#awaitsFiles(open) && !this.#sent.some(({ id: one }) => one === open)) {
-      for (const part of parts) this.#store.putAway(aboutNew(open), part, old[part])
+      this.#putAll(open)
     }
     this.#set({ open: id, begins })
   }
@@ -476,41 +544,47 @@ export class NewIssues {
     // Pressing Add again right after a likely-duplicate refusal adds them anyway.
     const op = { create_many: { issues, under, anyway: anyway || this.#no.get(id)?.likely !== undefined } }
     this.#no.delete(id)
-    const before = this.#now.added[id]
-    const round = Math.max(draft.round ?? 0, anew && before ? before.round + 1 : 0)
-    const sent: Sent = { id, texts: textsOf(draft), another: false, isMany: true, isLookedUp: true, request: listRequest(id, round), op }
+    // What the owner has read about already doesn't hold up the second button.
+    const known = anew ? (this.#now.added[id]?.round ?? -1) : -1
+    const round = Math.max(draft.round ?? 0, known + 1)
+    const sent: Sent = { id, texts: textsOf(draft), another: false, isMany: true, isLookedUp: true, request: listRequest(id, round), op, round }
     this.#sent = [sent]
     this.#set({ creating: id, filed: undefined, refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
-    const added = this.#addList(sent, draft, round)
+    const added = this.#addList(sent, draft, known)
     this.#undoing.sent(added)
     added.catch(() => {
       // It is said already.
     })
   }
 
-  /** Asks what there is of the list, and sends it if there is nothing. */
-  async #addList(sent: Sent, draft: IssueDraft, first: number) {
+  /** Asks what there is of the list, in every round until now, and sends it only if nothing of it
+      is there. So an answer to it is about this press, and never about an old one. If somebody takes
+      an earlier set out of the trash in the moment between the look and the adding, both are there:
+      that is left as it is. */
+  async #addList(sent: Sent, draft: IssueDraft, known: number) {
     const { id } = sent
-    let round = first
-    let made: readonly MadeIssue[]
-    try {
-      made = await this.#madeBy(sent.request)
-      // Whoever adds it again after all of it went into the trash wants it again.
-      while (made.length > 0 && !made.some(isThere)) {
-        round += 1
-        sent.request = listRequest(id, round)
-        made = await this.#madeBy(sent.request)
+    for (;;) {
+      let made: readonly MadeIssue[]
+      try {
+        made = await this.#madeIn(sent)
+      } catch (why) {
+        // Without the look nobody knows whether it is there. The words are in the draft.
+        this.#sent = this.#sent.filter((other) => other !== sent)
+        this.#isNo(sent, why instanceof Error ? why.message : String(why))
+        this.#look()
+        throw why
       }
-    } catch {
-      // It goes out all the same, and waits like everything else until Nonlinear answers.
-      made = []
+      if (made.some((one) => isThere(one) && roundOf(sent, one) > known)) {
+        this.#isAddedAlready(sent, made)
+        throw new Error('Nothing was added.')
+      }
+      if (!made.some(({ request }) => request === sent.request)) break
+      // Whoever adds it again after all of it went into the trash wants it again.
+      sent.round = (sent.round ?? 0) + 1
+      sent.request = listRequest(id, sent.round)
     }
     sent.isLookedUp = false
-    sent.round = round
-    if (!made.every(isThere)) {
-      this.#isAddedAlready(sent, made)
-      throw new Error('Nothing was added.')
-    }
+    const { round = 0 } = sent
     if (round > (draft.round ?? 0)) {
       sent.texts = textsOf({ ...draft, round })
       // Another window can have put it away meanwhile. This would bring half of it back.
@@ -519,16 +593,22 @@ export class NewIssues {
     await this.#send(sent, false).answer
   }
 
-  /** What a request made, whatever became of it since. */
-  #madeBy(request: string): Promise<readonly MadeIssue[]> {
-    return this.#store.call({ window: { made_by: { request } } })
+  /** What requests made, whatever became of it since. */
+  #madeBy(requests: string[]): Promise<readonly MadeIssue[]> {
+    return this.#store.call({ window: { made_by: { requests } } })
+  }
+
+  /** What was made of a list, from the first round to the one of this press. */
+  #madeIn({ id, round = 0 }: Sent) {
+    return this.#madeBy(Array.from({ length: round + 1 }, (_, i) => listRequest(id, i)))
   }
 
   /** It was added before, and not by this press. The draft stays, and says so. */
   #isAddedAlready(sent: Sent, made: readonly MadeIssue[]) {
-    const { id, round = 0 } = sent
+    const { id } = sent
     this.#sent = this.#sent.filter((other) => other !== sent)
     const isDraft = !isNothing(this.#textsOf(id))
+    const round = Math.max(...made.map((one) => roundOf(sent, one)))
     if (isDraft) this.#set({ added: { ...this.#now.added, [id]: { round, made, times: (this.#now.added[id]?.times ?? 0) + 1 } } })
     this.#look()
     if (isDraft && this.#screen !== undefined && this.#now.open === id) return
@@ -567,6 +647,8 @@ export class NewIssues {
   /** What has become of those that were sent, by what the store says of them. */
   readonly #look = () => {
     this.#lookAtDrafts()
+    // After whoever drew this is done with it.
+    if (leftOver(this.#store.drafts(aboutNew(this.#now.open)).drafts)) setTimeout(() => { this.#tidy(this.#now.open) })
     const unsaved = this.#store.unsaved()
     const unsure: Record<string, string> = {}
     let creating: string | undefined
@@ -618,7 +700,7 @@ export class NewIssues {
     this.#look()
     const heard = (made: readonly MadeIssue[]) => {
       sent.isLookedUp = false
-      if (made.length > 0) {
+      if (made.some(({ request }) => request === sent.request)) {
         this.#isAddedAlready(sent, made)
         return
       }
@@ -627,7 +709,7 @@ export class NewIssues {
       this.#look()
     }
     // Without an answer the server's own words are all there is to say.
-    this.#madeBy(sent.request).then(heard, () => { heard([]) })
+    this.#madeIn(sent).then(heard, () => { heard([]) })
   }
 
   #isNo(sent: Sent, says: string) {
@@ -760,7 +842,7 @@ export class NewIssues {
     const { team, project, owners } = draftIn(id, texts, this.#last())
     // All of it goes, or all of it stays: half a draft would say something that nobody wrote.
     const isAsSent = isSameText(this.#textsOf(id), texts)
-    if (isAsSent) for (const part of parts) this.#store.putAway(aboutNew(id), part, texts[part])
+    if (isAsSent) this.#putAll(id)
     if (!same(this.#store.pref(prefs.last), { team, project })) this.#store.setPref(prefs.last, { team, project })
     this.#set({ refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id) })
     this.#look()
@@ -788,7 +870,7 @@ export class NewIssues {
     // It can be added long after, from the list of what isn't saved.
     if (!this.#sent.includes(sent)) this.#sent = [sent, ...this.#sent]
     this.#look()
-    const asked = this.#madeBy(sent.request).then((made) => {
+    const asked = this.#madeBy([sent.request]).then((made) => {
       if (made.length === 0) throw new Error('Nonlinear names no issue of it.')
       return made
     })
@@ -826,7 +908,7 @@ export class NewIssues {
     const isAsSent = isSameText(current, texts)
     // Another window can have added the same list, and put the draft away.
     const isLeft = !isAsSent && !isNothing(current)
-    if (isAsSent) for (const part of parts) this.#store.putAway(aboutNew(id), part, texts[part])
+    if (isAsSent) this.#putAll(id)
     if (!same(this.#store.pref(prefs.last), { team, project })) this.#store.setPref(prefs.last, { team, project })
     this.#set({ refused: without(this.#now.refused, id), unclear: without(this.#now.unclear, id), added: without(this.#now.added, id) })
     this.#look()

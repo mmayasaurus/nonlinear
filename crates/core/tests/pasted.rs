@@ -360,8 +360,10 @@ fn the_number_of_a_list_is_used_once_and_still_names_its_issues() {
         let under = vec![None; issues.len()];
         b.store.create_many(&ctx, issues, under, false)
     };
+    // Among others, of which nothing was made.
+    let numbers = [ctx.request_id.unwrap(), uuid::Uuid::nil()];
     let made = || -> Vec<(String, MadeNow)> {
-        let made = b.store.made_by(ctx.request_id.unwrap()).unwrap();
+        let made = b.store.made_by(&numbers).unwrap();
         made.into_iter().map(|one| (one.id, one.now)).collect()
     };
     // A no uses nothing up.
@@ -377,7 +379,7 @@ fn the_number_of_a_list_is_used_once_and_still_names_its_issues() {
     // Another choice of lines under the same number is refused, before and after the answer
     // is forgotten.
     assert!(matches!(list(&["One"]), Err(CoreError::Invalid(_))));
-    let step = b.store.made_by(ctx.request_id.unwrap()).unwrap()[1].event;
+    let step = b.store.made_by(&numbers).unwrap()[1].event;
     undo(&b, step).unwrap();
     assert!(made().iter().all(|(_, now)| *now == MadeNow::InTrash));
     common::bin::put_back(&b, TrashKind::Issue, &ids[1]);

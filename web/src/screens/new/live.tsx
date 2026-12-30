@@ -181,6 +181,11 @@ export function LiveNewIssue({ close }: ScreenProps) {
       onCreate={() => { its.create(isFor && found.length > 0) }}
       onReadList={readList}
       onConvertToList={its.convertToList}
+      onWriteOne={() => {
+        its.writeOne(id).catch(() => {
+          // The store says what isn't saved.
+        })
+      }}
       onCreateMany={(_draft, { issues, under, anyway, anew }) => { its.createMany(issues, under, anyway, anew) }}
       added={now.added[id]}
       creating={creating}

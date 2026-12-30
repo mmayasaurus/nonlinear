@@ -70,6 +70,8 @@ export interface Before {
   mayBeDone: boolean
   /** Repeat this exact request if doing it twice could make a second copy. */
   repeat?: string
+  /** Its own number, if it keeps that whatever was said to it. */
+  id?: string
   /** Undo asked for these words back, even if a newer choice wins. */
   restored?: true
 }
@@ -181,6 +183,10 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
 // These must check the value, claim or losses the owner saw against the new data.
 const withExpectations = new Set(['edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash'])
 
+/** A pasted list has one number of its own, and goes under no other: by that the server knows it,
+    whoever sends it again. A call that was refused has used nothing up. */
+const keepsNumber = (op: Op) => callName(op) === 'create_many'
+
 /** It is sent by itself, now or as soon as Nonlinear answers. */
 const isOnItsWay = ({ state, held }: Waiting) => state === 'sending' || (state === 'waiting' && held === undefined)
 
@@ -227,7 +233,7 @@ export class Line {
     const at = Date.now()
     if (this.#before) {
       // The window still shows the old board while the new one loads.
-      this.#remember(this.#before, { key, data: this.data, before: at, op, mayBeDone: false })
+      this.#remember(this.#before, { key, data: this.data, before: at, op, mayBeDone: false, ...(id !== undefined && keepsNumber(op) && { id }) })
       this.#around.draw()
       return { key, answer: Promise.reject(new Lost(words.otherData)) }
     }
@@ -616,7 +622,7 @@ export class Line {
     const mayBeDone = one.unsure || one.state === 'sending' || !!one.mayBeDone
     // Choices and edits have to face what is there now, even if they once succeeded.
     const repeat = mayBeDone && one.choice === undefined && !withExpectations.has(callName(op))
-    return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }) }
+    return { key, data: this.data, before: at, op, mayBeDone, ...(repeat && { repeat: one.id }), ...(keepsNumber(op) && { id: one.id }) }
   }
 
   restore(before: Before[], entry: Before) {
@@ -714,7 +720,7 @@ export class Line {
     this.#take(one)
     // What was to happen once it is saved goes along: it hangs on the change, and whoever sent
     // it has heard a no long ago.
-    const { answer } = this.add(op, one.then.splice(0), { first: one.first })
+    const { answer } = this.add(op, one.then.splice(0), { first: one.first, ...(keepsNumber(op) && { id: one.id }) })
     this.#around.goesAgain(op, answer)
     answer.catch(() => {
       // It is in the line again, with the new reason.

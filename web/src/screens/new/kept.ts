@@ -1,6 +1,6 @@
 import { priorities, type Priority } from '../../icons/marks.tsx'
 import type { Draft } from '../../store/store.ts'
-import type { IssueDraft } from './draft.ts'
+import { oneLine, type IssueDraft } from './draft.ts'
 
 // How a new issue that isn't filed yet is kept: as four drafts of the store, all about the same
 // `new-<id>`. Two windows can write in the same one. Then the store puts the two texts of a part
@@ -55,8 +55,25 @@ export function textsOf(draft: IssueDraft): Texts {
   }
 }
 
+/** What a description has in `from` if it is a list that was pasted into the title. */
+export const FROM_TITLE = 'title'
+
+/** The last of the texts that the store has put below each other. */
+const lastOf = (picks: string) => picks.trim().split(/\n\s*\n/).at(-1) ?? ''
+
+/** While a pasted list goes from the title into the description, or back, its words stand in both:
+    neither is cleared before the other one is saved. What was picked says which one counts, and this
+    is the other. Nobody has to read it, and it goes as soon as all is saved. */
+export function leftOver(drafts: Readonly<Record<string, Draft>>): 'title' | 'description' | undefined {
+  const { title, description, picks } = drafts
+  if (!title || !description || title.text === '' || description.text === '') return undefined
+  if (/^list title$/m.test(lastOf(picks?.text ?? ''))) return title.text === oneLine(description.text) ? 'title' : undefined
+  return description.from === FROM_TITLE ? 'description' : undefined
+}
+
 export function textsIn(drafts: Readonly<Record<string, Draft>>): Texts {
-  const of = (part: Part) => drafts[part]?.text ?? ''
+  const left = leftOver(drafts)
+  const of = (part: Part) => (part === left ? '' : drafts[part]?.text ?? '')
   return { title: of('title'), description: of('description'), done_means: of('done_means'), picks: of('picks') }
 }
 
@@ -89,7 +106,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
       const [, name, value] = /^(\w+) (.+)$/.exec(line.trim()) ?? []
       return name !== undefined && value !== undefined ? [{ name, value }] : []
     })
-  const last = pairs(picks.trim().split(/\n\s*\n/).at(-1) ?? '')
+  const last = pairs(lastOf(picks))
   const one = (name: string) => last.findLast((pair) => pair.name === name)?.value
   const several = (name: string) => once(pairs(picks).filter((pair) => pair.name === name).map(({ value }) => value))
   const team = one('team')
@@ -119,7 +136,8 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     labels: several('label').flatMap((value) => number(value) ?? []),
     owners: several('owner'),
     files,
-    ...(list === 'title' || list === 'description' ? { list } : {}),
+    // Without its words it is no list: another window can have tidied up in the middle of a move.
+    ...(description !== '' && (list === 'title' || list === 'description') ? { list } : {}),
     ...(listTicks !== undefined ? { listTicks } : {}),
     ...(round > 0 ? { round } : {}),
   }

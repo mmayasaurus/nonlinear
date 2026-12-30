@@ -121,7 +121,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             parent: Some("TST-1".into()),
         },
         WindowOp::MadeBy {
-            request: uuid::Uuid::nil(),
+            requests: vec![uuid::Uuid::nil()],
         },
         WindowOp::InStatuses { id: "TST-1".into() },
         WindowOp::TimeSpent { id: "TST-1".into() },

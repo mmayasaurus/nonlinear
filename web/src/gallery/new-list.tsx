@@ -74,7 +74,7 @@ function stateFor(name: StateName): { listState: ListViewState; refused?: string
     case 'added':
       return {
         listState: { lines: sampleLines, titles: sampleTitles },
-        added: { round: 0, times: 1, made: [{ id: 'TST-14', event: 1, now: 'there' }, { id: 'TST-15', event: 1, now: 'in_trash' }, { id: 'TST-16', event: 1, now: 'removed' }] },
+        added: { round: 0, times: 1, made: [{ id: 'TST-14', request: '', event: 1, now: 'there' }, { id: 'TST-15', request: '', event: 1, now: 'in_trash' }, { id: 'TST-16', request: '', event: 1, now: 'removed' }] },
       }
     case 'away':
       return { listState: { lines: sampleLines, titles: sampleTitles }, off: AWAY }

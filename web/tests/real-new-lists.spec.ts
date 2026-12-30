@@ -172,12 +172,16 @@ test('what is written right after a paste stays, and a list that was added befor
   await expect(rows.nth(0)).toBeFocused()
   await page.keyboard.press('Space')
   const said = many.getByRole('alert').filter({ hasText: 'This list was added already.' })
+  let sent = 0
+  page.on('request', (request) => { if ((request.postData() ?? '').includes('"create_many"')) sent += 1 })
   for (let times = 0; times < 2; times += 1) {
-    const refused = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"create_many"'))
+    const looked = page.waitForResponse((response) => (response.request().postData() ?? '').includes('"made_by"'))
     await many.getByRole('button', { name: 'Add 1 issue' }).press('Enter')
-    expect((await refused).status()).toBe(400)
+    await looked
+    await expect(many.getByRole('button', { name: 'Put the draft away' })).toBeFocused()
     await expect(said).toContainText(`2 issues: ${names.join(' and ')}. Nothing was added now.`)
   }
+  expect(sent).toBe(0)
   expect((await currentRows(nonlinear)).rows).toHaveLength(2)
   await expectWellMade(page)
 

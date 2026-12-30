@@ -85,9 +85,10 @@ pub enum WindowOp {
     },
     /// Answers a list of `ListPreview`, including ticked lines. Nothing is filed.
     ReadList { team: String, text: String },
-    /// Answers a list of `MadeIssue`: what a request of the owner's with this number filed, in
-    /// that order, also after its answer was forgotten. Empty if it filed nothing.
-    MadeBy { request: Uuid },
+    /// Answers a list of `MadeIssue`: what the owner's requests with these numbers filed, in the
+    /// order in which it was filed, also after their answers were forgotten. Empty if they filed
+    /// nothing. 1,000 numbers at most.
+    MadeBy { requests: Vec<Uuid> },
     /// Answers `Spent`: how long agents have worked on an issue. It goes by that issue, and
     /// by the clock while somebody works on it.
     TimeSpent { id: String },

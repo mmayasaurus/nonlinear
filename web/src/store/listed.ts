@@ -300,9 +300,11 @@ export class Listed implements Carrier {
         return event > 0 && event <= this.at && found.at === at && found.what === what
       }
       if ('made_by' in op.window) {
-        const ok = this.#first.get(op.window.made_by.request)?.ok
-        const ids = Array.isArray(ok) ? ok as string[] : []
-        return ids.map((id) => ({ id, event: this.at, now: this.rows.has(id) ? 'there' : 'in_trash' }))
+        return op.window.made_by.requests.flatMap((request) => {
+          const ok = this.#first.get(request)?.ok
+          const ids = Array.isArray(ok) ? ok as string[] : []
+          return ids.map((id) => ({ id, request, event: this.at, now: this.rows.has(id) ? 'there' : 'in_trash' }))
+        })
       }
       if ('history' in op.window) return this.#history(op.window.history.before)
       if ('can_go_back' in op.window) return { lines: this.#history(null), looked_to: null }
