@@ -10,6 +10,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Title } from '../../parts/title.tsx'
+import { useGoesToItsLine } from '../../parts/to-its-line.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { Issues } from '../issues/issues.tsx'
 import { statusOf } from '../issues/words.tsx'
@@ -188,9 +189,9 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
   return (
     <section aria-label="Finished cycles" className="cycle-part">
       <h3>Finished cycles</h3>
-      <ul className="cycle-past">
+      <ul className="cycle-past" ref={useNextLine()}>
         {shown.map(({ cycle: one, all, done }) => (
-          <li key={one.id}>
+          <li key={one.id} data-key={one.id}>
             <Leads href={cycleHref(one.id)} className="cycle-past-one" current={one.id === cycle.id}>
               <strong>Cycle {one.number}</strong><span className="unseen">: </span>
               <Progress done={done} all={all} />
@@ -199,7 +200,11 @@ function Past({ cycle, past, cycleHref }: CycleOverProps & { cycle: Cycle }) {
           </li>
         ))}
       </ul>
-      {past.length > least && <Button look="text" again onPress={() => { setAll(!isAll) }}>{isAll ? 'Show fewer' : `Show ${number(rest)} more`}</Button>}
+      {past.length > least && <More onPress={() => { setAll(!isAll) }} word={isAll ? 'Show fewer' : `Show ${number(rest)} more`} />}
     </section>
   )
+}
+
+function More({ word, onPress }: { word: string; onPress: () => void }) {
+  return <Button ref={useGoesToItsLine<HTMLButtonElement>()} look="text" again onPress={onPress}>{word}</Button>
 }

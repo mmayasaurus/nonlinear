@@ -4,12 +4,14 @@ import { dayInWords } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { DayPick } from '../../parts/day-pick.tsx'
 import { later } from '../../parts/days.ts'
+import { useNextLine } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { number } from '../../parts/number.ts'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Tick } from '../../parts/tick.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { VoteAsked, VoteUntil } from '../planning/made-of.ts'
 import { MoreOptions } from '../team/step.tsx'
@@ -61,9 +63,9 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
   return (
     <div ref={box} tabIndex={-1} className="vote-ask">
       <h3>Who votes?</h3>
-      <ul>
+      <ul ref={useNextLine()}>
         {crew.filter(({ name }) => listed.includes(name)).map(({ name, portrait, family }) => (
-          <li key={name}>
+          <li key={name} data-key={name}>
             <Tick label={`${name} votes`} hideLabel isSelected={who.includes(name)} onChange={(on) => { setWho(on ? [...who, name] : who.filter((one) => one !== name)) }} />
             <Portrait name={name} face={portrait} size={22} silent />
             <strong><Words>{name}</Words></strong>
@@ -72,13 +74,15 @@ export function AskVote({ crew, suggested, today, issues, onAsk, onDone, off }: 
         ))}
       </ul>
       {rest.length > 0 && (
-        <Menu label="Somebody else" width={230} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
-          {rest.map(({ name, portrait, family }) => (
-            <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setWho([...who, name]) }}>
-              <Words>{name}</Words>
-            </MenuItem>
-          ))}
-        </Menu>
+        <WhileHere returnTo={() => box.current}>{(back) => (
+          <Menu label="Somebody else" returnTo={back} width={230} button={<Button look="quiet" size="small" icon="plus">Somebody else</Button>}>
+            {rest.map(({ name, portrait, family }) => (
+              <MenuItem key={name} text={name} icon={<Portrait name={name} face={portrait} size={20} silent />} right={family} onAction={() => { setListed([...listed, name]); setWho([...who, name]) }}>
+                <Words>{name}</Words>
+              </MenuItem>
+            ))}
+          </Menu>
+        )}</WhileHere>
       )}
       <h3>Until when?</h3>
       <div ref={times} className="vote-until">

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { selectAll } from './keys.ts'
+import { past as finished } from '../src/gallery/planning-samples.ts'
 import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
 
 // The cycle that comes next, and those that are finished.
@@ -155,6 +156,16 @@ test('a Take it out again that the owner sent lets the keys go on at once', asyn
   await expect.poll(() => called(page)).toEqual(['onTakeOut TST-15'])
   expect(await hearsAKeyAfterTakeOut(page, 'next')).toBe(true)
   await expect(moved(page).getByRole('listitem').filter({ hasText: 'TST-12' })).toBeFocused()
+})
+
+test('a finished cycle that leaves the short list hands on the focus, and so does Show more', async ({ page }) => {
+  await open(page, 'CycleOver')
+  await past(page).getByRole('link').nth(1).focus()
+  await others(page, { past: finished.filter(({ cycle }) => cycle.number !== 5) })
+  await expect(past(page).getByRole('listitem').nth(1)).toBeFocused()
+  await button(page, 'Show 2 more').focus()
+  await others(page, { past: finished.slice(0, 3) })
+  await expect(past(page)).toBeFocused()
 })
 
 test('the finished ones stand below each other, three at first, and lead to theirs', async ({ page }) => {

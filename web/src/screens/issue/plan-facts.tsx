@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useGoesAway } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
 
@@ -38,15 +39,17 @@ export function PlanFacts({ estimate, step, cycle, off }: PlanFactsProps) {
 
 /** No step and no cycle has this number. */
 const NONE = 0
+const status = () => document.querySelector<HTMLElement>('[data-fact=status] button')
 
 function Chosen({ name, value, choices, onChange, off }: OneOf & { name: string; off: string | undefined }) {
   const { now, sent } = useGoesOn(value)
   const [seen, setSeen] = useState<{ value: number | null } | null>(null)
   return (
-    <div className="issue-about" data-fact={name.toLowerCase()}>
+    <div ref={useGoesAway<HTMLDivElement>(status)} className="issue-about" data-fact={name.toLowerCase()}>
       <dt>{name}</dt>
       <dd className={now === null ? 'issue-value-none' : undefined}>
         <Picker
+          returnTo={status}
           label={name}
           look="plain"
           none="None"

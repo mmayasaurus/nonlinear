@@ -14,6 +14,7 @@ import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { Facts, Health, PlannedProject, ProjectUpdate, UpdateDraft, UpdateEvery } from '../planning/made-of.ts'
@@ -230,7 +231,7 @@ function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { dr
   }
   const who = capital(whoName(draft.drafted_by))
   return (
-    <div role="status" className="update-changed">
+    <WhileHere role="status" className="update-changed" returnTo={returnTo}>
       <p><Words>{`${who} changed the draft while you were writing. Yours is still here.`}</Words></p>
       <Button look="text" onPress={() => { setOpen(true) }}>Look at both</Button>
       <BothValues
@@ -243,7 +244,7 @@ function Changed({ draft, crew, writing, shown, onSeen, onDrop, returnTo }: { dr
           { title: 'Yours', face: <Who name={OWNER} crew={crew} size={32} />, note: 'Not saved yet', text: mine.text, press: 'Use mine', onPress: pick(() => { writing.throwAway(WORDS); writing.writeOver(WORDS, mine.text, shown) }) },
         ]}
       />
-    </div>
+    </WhileHere>
   )
 }
 

@@ -10,6 +10,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { useSending } from '../panes/sending.tsx'
 import type { RepeatDraft, Repeating } from '../planning/made-of.ts'
@@ -66,7 +67,7 @@ export function Repeats(props: RepeatsProps) {
   return (
     <TeamStep team={team} tabs={tabs} name="Recurring issues" width={820}>
       {repeats.length === 0 ? (
-        <Empty title="Nothing comes back yet" icon="undo" actions={<Button off={off} onPress={() => { begin(null) }}>Add one</Button>}>
+        <Empty title="Nothing comes back yet" icon="undo" actions={<WhileHere><Button off={off} onPress={() => { begin(null) }}>Add one</Button></WhileHere>}>
           Chores that nobody remembers can come by themselves. For example: try a backup out each month.
         </Empty>
       ) : (
@@ -77,7 +78,7 @@ export function Repeats(props: RepeatsProps) {
             <ul ref={list} aria-label="Recurring issues">
               {repeats.map((one) => <li key={one.id} data-key={one.id} className="repeat"><One {...props} onTrash={trash} one={one} onChange={() => { begin(one) }} /></li>)}
             </ul>
-            <MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add one</MayBeOff>
+            <WhileHere><MayBeOff className="repeats-add" off={off} onPress={() => { begin(null) }}><Icon name="plus" size={16} />Add one</MayBeOff></WhileHere>
           </div>
           <p className="repeats-foot">If this Mac was off on that day, the issue is made as soon as it is on again, and only once.</p>
         </>

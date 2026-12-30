@@ -105,6 +105,19 @@ test('while Nonlinear doesn’t answer a goal still folds, and nothing else happ
   expect(await called(page)).toEqual(['onFold 4 folded'])
 })
 
+test('the roadmap keeps the focus on the page when the last initiative goes or the first arrives', async ({ page }) => {
+  for (const name of ['New initiative', 'What an initiative is', 'Timeline']) {
+    await open(page, 'Roadmap')
+    const all = await page.evaluate(() => (window as unknown as { roadmap: Initiative[] }).roadmap)
+    await page.getByRole(name === 'Timeline' ? 'radio' : 'button', { name, exact: true }).focus()
+    await others(page, { initiatives: [] })
+    await expect(page.locator('main')).toBeFocused()
+    await button(page, 'New initiative').focus()
+    await others(page, { initiatives: all })
+    await expect(page.locator('main')).toBeFocused()
+  }
+})
+
 test('without an initiative it says what one is, and the way to look at it has no choice', async ({ page }) => {
   await open(page, 'RoadmapNone')
   await expect(page.getByRole('heading', { name: 'No initiatives yet' })).toBeVisible()

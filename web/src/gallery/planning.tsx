@@ -288,6 +288,9 @@ function OneOver(first: Partial<OverGiven>) {
 const fibonacci: Estimates = { scale: 'fibonacci', longer: false, zero: false, split_above: 8 }
 
 interface SizedGiven {
+  crew: typeof crew
+  step: number | null | undefined
+  cycle: number | null | undefined
   today: string
   estimates: Estimates
   size: number | null
@@ -300,10 +303,8 @@ interface SizedGiven {
 
 /** One issue, with its size and the vote on it. */
 function Sized(first: Partial<SizedGiven>) {
-  const [{ estimates, size, vote, result, isLeft, off: isOff, ...given }, change] = useOthers<SizedGiven>({ today, estimates: fibonacci, size: null, vote: null, result: null, isLeft: false, off, ...first })
+  const [{ estimates, size, vote, result, isLeft, off: isOff, step, cycle, ...given }, change] = useOthers<SizedGiven>({ today, crew, step: 3, cycle: 7, estimates: fibonacci, size: null, vote: null, result: null, isLeft: false, off, ...first })
   const away = isOff ?? undefined
-  const [step, setStep] = useState<number | null>(3)
-  const [inCycleOf, setInCycleOf] = useState<number | null>(7)
   const onAsk: Parameters<typeof EstimatePick>[0]['onAsk'] = (asked) => {
     called('onAsk', JSON.stringify(asked))
     return answer(() => { change({ vote: { id: 4, until: null, shows_at_once: asked.shows_at_once, asked: asked.who.map((name) => ({ crew: name, has_voted: false })), mine: null }, result: null }) })
@@ -338,7 +339,8 @@ function Sized(first: Partial<SizedGiven>) {
             off={away}
             estimate={estimates.scale === 'off' ? undefined : (
               <EstimatePick
-                {...{ estimates, crew, onAsk }}
+                {...{ estimates, onAsk }}
+                crew={given.crew}
                 off={away}
                 today={given.today}
                 value={size}
@@ -347,8 +349,8 @@ function Sized(first: Partial<SizedGiven>) {
                 onEstimate={(to, was) => { called('onEstimate', to ?? 'none', 'from', was ?? 'none'); return answer(() => { change({ size: to }) }) }}
               />
             )}
-            step={{ value: step, choices: claims.steps, onChange: (to, was) => { called('onStep', to ?? 'none', 'from', was ?? 'none'); return answer(() => { setStep(to) }) } }}
-            cycle={{ value: inCycleOf, choices: [7, 8].map((id) => ({ id, name: `Cycle ${String(id)}` })), onChange: (to, was) => { called('onCycle', to ?? 'none', 'from', was ?? 'none'); return answer(() => { setInCycleOf(to) }) } }}
+            step={step === undefined ? undefined : { value: step, choices: claims.steps, onChange: (to, was) => { called('onStep', to ?? 'none', 'from', was ?? 'none'); return answer(() => { change({ step: to }) }) } }}
+            cycle={cycle === undefined ? undefined : { value: cycle, choices: [7, 8].map((id) => ({ id, name: `Cycle ${String(id)}` })), onChange: (to, was) => { called('onCycle', to ?? 'none', 'from', was ?? 'none'); return answer(() => { change({ cycle: to }) }) } }}
           />
         ),
       })}
@@ -403,12 +405,12 @@ function OneTeam(first: Partial<TeamGiven>) {
 }
 
 function OneRepeats(first: Partial<Pick<RepeatsProps, 'repeats' | 'templates'>>) {
-  const [given, change] = useOthers<Pick<RepeatsProps, 'repeats' | 'templates'>>({ repeats, templates, ...first })
+  const [given, change] = useOthers<Pick<RepeatsProps, 'repeats' | 'templates' | 'crew'>>({ repeats, templates, crew, ...first })
   const with_ = (id: number, more: Partial<Repeating>) => { change((now) => ({ repeats: now.repeats.map((one) => (one.id === id ? { ...one, ...more } : one)) })) }
   return (
     <Repeats
       {...given}
-      {...{ crew, today, off }}
+      {...{ today, off }}
       team={{ name: 'Test' }}
       tabs={teamTabs}
       onLook={(repeat, day) => {

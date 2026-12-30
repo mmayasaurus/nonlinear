@@ -9,6 +9,7 @@ import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useGoesToItsLine } from '../../parts/to-its-line.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Screen } from '../panes/panes.tsx'
 import type { DueBy, HealthSaid, Initiative, PlannedProject, Scope } from '../planning/made-of.ts'
 import { HealthWord, Progress, SaidBy, SMALL, Ways, type OnShow, type Way } from '../planning/pieces.tsx'
@@ -52,20 +53,20 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
   const lines = roadmap(initiatives, projects, folded)
   const inOne = new Set(initiatives.flatMap((one) => one.projects))
   const count = projects.filter((one) => inOne.has(one.project.id) && !isCanceled(one)).length
-  const make = <Button icon="plus" off={off} onPress={onNew}>New initiative</Button>
+  const make = <WhileHere><Button icon="plus" off={off} onPress={onNew}>New initiative</Button></WhileHere>
   return (
     <Screen title="Roadmap" sub={initiatives.length > 0 && `${many(initiatives.length, 'initiative')}, ${many(count, 'project')}`} {...(initiatives.length > 0 && { right: make })}>
       {initiatives.length === 0 ? (
-        <div className="roadmap-empty">
+        <WhileHere className="roadmap-empty">
           <Empty title="No initiatives yet" icon="goal" actions={<Button off={off} onPress={onNew}>New initiative</Button>}>
             An initiative is a goal that is bigger than one project. It pays once you have more projects than fit on one screen.
           </Empty>
-        </div>
+        </WhileHere>
       ) : (
         <>
           <Ways label="Ways to look at the roadmap" ways={everyWay.filter(({ id }) => id === 'list' || ways.includes(id))} way="list" onWay={onWay} />
           <div ref={watch} className="roadmap">
-            <div className="road-heads road-columns">
+            <WhileHere className="road-heads road-columns">
               <span>
                 Initiative{' '}
                 <About what="What an initiative is">
@@ -75,7 +76,7 @@ export function Roadmap({ initiatives, projects, today, folded, onFold, ways, on
               <span>How it is going</span>
               <span>Done</span>
               <span>Until</span>
-            </div>
+            </WhileHere>
             <ul ref={list} aria-label="Roadmap">
               {lines.map((line) => line.project
                 ? <ProjectLine key={line.key} line={line} project={line.project} {...{ projects, today, isNarrow, projectHref, onShow, off }} />

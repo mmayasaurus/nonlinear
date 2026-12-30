@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
@@ -8,7 +8,9 @@ import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
 import { Title } from '../../parts/title.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { Goes } from '../goes.tsx'
 import { Course, TableButton, WhenFinished } from '../planning/course.tsx'
 import { SayAfter } from '../planning/say-after.tsx'
 import type { Flow, Milestone, NoPace, Pace, PlannedProject, ProjectUpdate } from '../planning/made-of.ts'
@@ -91,17 +93,17 @@ function Inside(props: OverviewProps) {
         <div className="overview-main">
           {early && <WaitsNote key={early.other.project.id} {...{ planned, today, onShift, onWaitsFor, off }} overlap={early} returnTo={() => list.current} />}
           {project.goal !== '' && <p className="overview-goal"><Words>{project.goal}</Words></p>}
-          {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} />}
+          {early && <OnTheTimeline {...{ planned, today, timelineHref }} overlap={early} returnTo={() => list.current} />}
           {isNarrow && update && <UpdateInShort update={update} whole={whole} />}
           <section ref={list} tabIndex={-1} aria-label="Steps">
             <div className="course-head">
               <h2>Steps</h2>
               {steps.length > 0 && <span className="plan-quiet">{number(steps.filter(isFinished).length)} of {number(steps.length)} finished</span>}
-              {steps.length > 0 && <Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button>}
+              {steps.length > 0 && <Goes to={list} className="step-add"><Button look="quiet" size="small" icon="plus" off={off} onPress={onAddStep}>Add a step</Button></Goes>}
             </div>
             {steps.length === 0
               ? (
-                <Empty title="No steps yet" icon="list" actions={<Button off={off} onPress={onAddStep}>Add a step</Button>}>
+                <Empty title="No steps yet" icon="list" actions={<Goes to={list}><Button off={off} onPress={onAddStep}>Add a step</Button></Goes>}>
                   Steps are the parts of a project that are finished one after the other. Your agents do the present one first.
                 </Empty>
               )
@@ -112,7 +114,7 @@ function Inside(props: OverviewProps) {
               </p>
             )}
           </section>
-          {!isPlanned && <WeekByWeek {...props} isNarrow={isNarrow} />}
+          {!isPlanned && <WeekByWeek {...props} isNarrow={isNarrow} steps={list} />}
         </div>
         <aside aria-label="About the project" className="overview-side">
           <Update ref={whole} today={today} update={update} isPlanned={isPlanned} crew={props.crew} onShowIssues={onShowIssues} onWrite={onWriteUpdate} off={off} />
@@ -124,7 +126,9 @@ function Inside(props: OverviewProps) {
 }
 
 /** The graph, when it is finished if it goes on like this, and what can be set or opened there. */
-function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, off }: OverviewProps & { isNarrow: boolean }) {
+function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter, onShow, onShowIssues, isNarrow, steps, off }: OverviewProps & { isNarrow: boolean; steps: RefObject<HTMLElement | null> }) {
+  const week = useRef<HTMLElement>(null)
+  const back = () => week.current ?? steps.current
   const [asTable, setAsTable] = useState(false)
   const points = course?.flow.points ?? []
   const all = points.at(-1)?.all.issues ?? 0
@@ -136,7 +140,7 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
   /** Those that came in the weeks in which more came than went. */
   const added = !isOld && typeof pace === 'object' && 'more_comes_than_goes' in pace && sayAfter !== null ? pace.more_comes_than_goes.added : []
   return (
-    <section aria-label="Issues, week by week">
+    <section ref={week} tabIndex={-1} aria-label="Issues, week by week">
       <div className="course-head">
         <h2>Issues, week by week</h2>
         {hasIssues && <TableButton asTable={asTable} onChange={setAsTable} />}
@@ -148,9 +152,12 @@ function WeekByWeek({ planned: { project }, today, course, sayAfter, onSayAfter,
           {sayAfter !== null && (isOld ? <Counting off={off} /> : <WhenFinished pace={course.pace} today={today} first={points[0]?.day ?? today} needs={sayAfter} all={all} />)}
           <Course label="Issues, week by week" today={today} flow={course.flow} asTable={asTable} height={isNarrow ? 104 : 288} onPick={(day, which) => { onShow({ project: project.id }, which, day) }} off={off} />
           {added.length > 0 && (
-            <div className="course-more"><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></div>
+            <WhileHere className="course-more" returnTo={back}><Button onPress={() => { onShowIssues(added, 'Added in these weeks') }}>{added.length === 1 ? 'Show the one that was added' : `Show the ${number(added.length)} that were added`}</Button></WhileHere>
           )}
-          <div className="course-more"><MoreOptions count={1} about="You don’t need this."><SayAfter value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions></div>
+          {/* Opening “More options” here didn't take it away. */}
+          <WhileHere className="course-more" returnTo={back} isOwn={() => false}>{(returnTo) => (
+            <MoreOptions count={1} about="You don’t need this."><SayAfter returnTo={returnTo} value={sayAfter} off={off} onChange={onSayAfter} /></MoreOptions>
+          )}</WhileHere>
         </>
       )}
     </section>

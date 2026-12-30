@@ -10,6 +10,7 @@ import { useGoesAway, useSentIt } from '../../parts/hanging.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { number } from '../../parts/number.ts'
 import { Refused } from '../../parts/refused.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName } from '../estimates/scale.ts'
 import { Size } from '../estimates/size-mark.tsx'
@@ -92,7 +93,9 @@ function Inside({ vote: { id, until, shows_at_once, asked, mine }, estimates, cr
       </ul>
       <div className="vote-mine">
         <h3>How big is it for you?</h3>
-        <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
+        <WhileHere key={String(estimates.scale === 'any')} returnTo={() => box.current}>
+          <Steps label="How big is it for you?" estimates={estimates} value={size} off={off} onChange={(to) => { sentIt.typed(); writing.write(sizeDraft(id), String(to)) }} />
+        </WhileHere>
         <Field label="Why?" hideLabel look="medium" placeholder="Why? If you like" off={off} value={why} onChange={(text) => { sentIt.typed(); writing.write(whyDraft(id), text) }} />
         <div className="vote-ways">
           <Button

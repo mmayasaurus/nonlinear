@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { dayInWords } from '../../parts/ago.tsx'
@@ -13,6 +13,7 @@ import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { weekdayOf } from '../../parts/typed-day.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import { useSending } from '../panes/sending.tsx'
@@ -319,6 +320,7 @@ interface WhoPickProps extends Pick<ComeBackProps, 'crew' | 'off'> {
 /** Whoever is free, always the same one, or some of them one after the other. */
 function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
   const face = (name: string, size = 20) => <Portrait name={whoName(name)} face={crew.find((one) => one.name === name)?.portrait} owner={name === OWNER} size={size} silent />
+  const list = useRef<HTMLOListElement>(null)
   const everybody = [...crew.map(({ name }) => name), OWNER]
   const rest = everybody.filter((name) => !turns.includes(name))
   const [same] = turns
@@ -346,7 +348,7 @@ function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
         />
       )}
       {who === 'turns' && (
-        <ol className="repeat-turns" aria-label="One after the other">
+        <ol ref={list} tabIndex={-1} className="repeat-turns" aria-label="One after the other">
           {turns.map((name, i) => (
             <li key={name}>
               <Menu
@@ -365,9 +367,11 @@ function WhoPick({ who, turns, crew, off, onWho, onTurns }: WhoPickProps) {
           ))}
           {rest.length > 0 && (
             <li>
-              <Menu label="Add" width={210} side="bottom start" button={<Button look="quiet" size="small" icon="plus" off={off} data-add-turn>Add</Button>}>
-                {rest.map((name) => <MenuItem key={name} text={whoName(name)} icon={face(name)} onAction={() => { onTurns([...turns, name]) }}><Words>{whoName(name)}</Words></MenuItem>)}
-              </Menu>
+              <WhileHere returnTo={() => list.current}>{(back) => (
+                <Menu label="Add" returnTo={back} width={210} side="bottom start" button={<Button look="quiet" size="small" icon="plus" off={off} data-add-turn>Add</Button>}>
+                  {rest.map((name) => <MenuItem key={name} text={whoName(name)} icon={face(name)} onAction={() => { onTurns([...turns, name]) }}><Words>{whoName(name)}</Words></MenuItem>)}
+                </Menu>
+              )}</WhileHere>
             </li>
           )}
         </ol>

@@ -60,6 +60,7 @@ export function WaitsNote({ planned: { project }, overlap: { other, starts, ends
 }
 
 interface OnTheTimelineProps {
+  returnTo: () => HTMLElement | null
   planned: PlannedProject
   overlap: Overlap
   today: string
@@ -70,7 +71,7 @@ interface OnTheTimelineProps {
 const percent = (part: number) => `${String(Math.round(part * 1e4) / 100)}%`
 
 /** The two projects as bars below each other, and the days on which both would run. */
-export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, together }, today, timelineHref }: OnTheTimelineProps) {
+export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, together }, today, timelineHref, returnTo }: OnTheTimelineProps) {
   const { project } = planned
   const first = starts < today ? starts : today
   const end = project.due_on !== null && project.due_on > starts ? project.due_on : later(starts, { days: 60 })
@@ -85,7 +86,7 @@ export function OnTheTimeline({ planned, overlap: { other, starts, ends, from, t
   const months = monthsIn(first, last)
   const about = `${other.project.name} ends on ${dayInWords(ends, today, 'plain')}, ${project.name} begins on ${dayInWords(starts, today, 'plain')}${together > 0 ? `: ${long}` : ''}.`
   return (
-    <section aria-label="On the timeline">
+    <section ref={useGoesAway<HTMLElement>(returnTo)} aria-label="On the timeline">
       <div className="course-head">
         <h2>On the timeline</h2>
         {timelineHref !== undefined && <TextLink href={timelineHref} look="words">Open the timeline</TextLink>}

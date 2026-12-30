@@ -213,7 +213,7 @@ export function Graph<K extends string>({ label, today, days, lines, table, asTa
                 return
               }
               // The second half of a double press. `data-again` lets it through.
-              if (detail > 1 || isSecondOne()) return
+              if (isSecondOne()) return
               const box = currentTarget.getBoundingClientRect()
               const i = nearest(clientX, box)
               const which = lines.find(({ id }) => id === bandAt(lines, i, (1 - (clientY - box.top) / box.height) * top))

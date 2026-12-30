@@ -409,6 +409,23 @@ test('it doesn’t have to wait, and one that ends earlier isn’t in its way', 
   await expect(page.getByRole('region', { name: 'Steps' })).toContainText('your agents get these issues last')
 })
 
+test('the timeline link gives the focus to Steps when the projects no longer overlap', async ({ page }) => {
+  await open(page, 'ProjectWaits')
+  await page.getByRole('link', { name: 'Open the timeline' }).focus()
+  await others(page, { others: [] })
+  await expect(page.getByRole('region', { name: 'Steps' })).toBeFocused()
+})
+
+test('Look at both gives the focus back to the words when the other draft goes', async ({ page }) => {
+  await open(page, 'UpdateWrite')
+  await words(page).fill('My own words.')
+  await others(page, { draft: { id: 2, health: 'on_track', drafted_by: 'agent-a', at: Date.UTC(2026, 11, 16, 12), done_since: [], text: 'Other words.' } })
+  await button(page, 'Look at both').focus()
+  await others(page, { draft: null })
+  await expect(words(page)).toBeFocused()
+  await expect(words(page)).toHaveValue('My own words.')
+})
+
 test('a project that runs already isn’t told that it begins too early', async ({ page }) => {
   await open(page, 'ProjectWaits')
   const planned = await shown(page)

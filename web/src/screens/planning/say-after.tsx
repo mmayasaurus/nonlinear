@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { FieldAsk } from '../../parts/field-ask.tsx'
 import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 
@@ -9,6 +10,7 @@ const USUAL = [1, 2, 3]
 const name = (weeks: number) => `${number(weeks)} ${weeks === 1 ? 'week' : 'weeks'}`
 
 interface SayAfterProps {
+  returnTo: ReturnTo
   /** So many whole weeks. `null`: no day is ever named. */
   value: number | null
   onChange: (weeks: number | null) => void
@@ -16,7 +18,7 @@ interface SayAfterProps {
 }
 
 /** After how many whole weeks a day is named on which it could be finished. */
-export function SayAfter({ value, onChange, off }: SayAfterProps) {
+export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
   const around = useRef<HTMLDivElement>(null)
   const [isAsking, setAsking] = useState(false)
   const [typed, setTyped] = useState('')
@@ -47,6 +49,7 @@ export function SayAfter({ value, onChange, off }: SayAfterProps) {
       <FieldAsk
         title="After how many whole weeks?"
         anchor={around}
+        returnTo={returnTo}
         side="bottom start"
         width={280}
         isOpen={isAsking}

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 import { button, called, enter, expectGood, looks, open, others, shown, take, test } from './planning.ts'
-import { pointAt } from './gallery.ts'
+import { pointAt, press } from './gallery.ts'
 
 // The overview of a project: its steps, its graph, its latest update and what is set.
 
@@ -139,6 +139,22 @@ test('a key that is held down, and a double press, open the issues once', async 
   await pointAt(page, number)
   await page.mouse.click(...await middle(number), { clickCount: 2 })
   expect((await called(page)).slice(2)).toEqual(['onShow milestone 2 all now'])
+})
+
+test('quick presses on two different numbers open both, even when counted as a double press', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const all = button(page, '9 of 16 done in Everything out of the other tracker: show the issues')
+  const begun = button(page, '6 begun in Everything out of the other tracker: show the issues')
+  await pointAt(page, all)
+  await press(page)
+  await pointAt(page, begun)
+  await press(page, 2)
+  expect(await called(page)).toEqual(['onShow milestone 2 all now', 'onShow milestone 2 begun now'])
+
+  await press(page)
+  await pointAt(page, graph(page))
+  await press(page, 2)
+  expect((await called(page)).at(-1)).toMatch(/^onShow project 1 /)
 })
 
 const middle = async (one: Locator): Promise<[number, number]> => {
@@ -334,6 +350,56 @@ test('a published "On track" update keeps the late step that stood beside it', a
   await expect(update.locator('.update-late')).toHaveText('The step Everything out of the other tracker was due on December 13, and 4 of its 16 issues are still open.')
   await others(page, { update: { id: 2, health: 'at_risk', text: 'It goes on.', drafted_by: 'agent-e', published_by: 'owner', at: Date.UTC(2026, 11, 16, 12), late_steps: late, facts } })
   await expect(update.locator('.update-late')).toHaveCount(0)
+})
+
+test('the forecast gives the focus to Steps when the project goes back to planned, and the keys rest', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const planned = await shown(page)
+  await enter(page, /^More options/)
+  await page.getByRole('radio', { name: '3 weeks' }).focus()
+  // Try the key in the page itself, before the pause can end on a busy Mac.
+  const heard = await page.evaluate(async (planned) => {
+    window.dispatchEvent(new CustomEvent('gallery-others', { detail: { planned } }))
+    while (document.querySelector('.course-more')) await new Promise((go) => { setTimeout(go) })
+    return document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }))
+  }, { ...planned, project: { ...planned.project, state: 'planned' } })
+  await expect(steps(page)).toBeFocused()
+  expect(heard).toBe(false)
+})
+
+test('when the numbers go, the forecast and its open question give the focus to the week by week section', async ({ page }) => {
+  for (const ask of [false, true]) {
+    await open(page, 'ProjectPlan')
+    await button(page, /^More options/).focus()
+    if (ask) {
+      await page.keyboard.press('Enter')
+      await page.getByRole('radio', { name: 'Other…' }).click()
+      await expect(page.getByRole('textbox', { name: 'Whole weeks' })).toBeFocused()
+    }
+    await others(page, { course: null })
+    await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeFocused()
+  }
+})
+
+test('the added issues and the first update leave the focus in their sections', async ({ page }) => {
+  await open(page, 'ProjectGrows')
+  await button(page, 'Show the 24 that were added').focus()
+  await others(page, { sayAfter: null })
+  await expect(page.getByRole('region', { name: 'Issues, week by week' })).toBeFocused()
+  const planned = await shown(page)
+  await button(page, 'Write the first one…').focus()
+  await others(page, { planned: { ...planned, project: { ...planned.project, state: 'planned' } } })
+  await expect(page.getByRole('region', { name: 'Latest update', exact: true })).toBeFocused()
+})
+
+test('Add a step leaves the focus at Steps when the last step goes or the first arrives', async ({ page }) => {
+  await open(page, 'ProjectPlan')
+  const planned = await shown(page)
+  for (const next of [[], planned.steps]) {
+    await button(page, 'Add a step').focus()
+    await others(page, { planned: { ...planned, steps: next } })
+    await expect(steps(page)).toBeFocused()
+  }
 })
 
 test('how far ahead it reckons stays reachable once the project is old enough', async ({ page }) => {

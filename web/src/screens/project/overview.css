@@ -38,6 +38,9 @@
 
   /* ---------- Steps ---------- */
 
+  .step-add {
+    display: contents;
+  }
   .overview .course-head .button-quiet {
     padding-right: 2px;
   }

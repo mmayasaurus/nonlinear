@@ -101,7 +101,8 @@ let isHeld = false
 let isSecondHalf = false
 /** What the press that is on now began on, if it wasn't held back. */
 let began: Under | undefined
-/** Whether the first half of a double press was on something that takes one. */
+/** Where the first mouse press landed, and whether it takes just one. */
+let first = NOTHING
 let wasOnOne = false
 /** The last tap of a finger. Nothing says what comes up under a finger that isn't there. */
 let tapped: { at: number; place: Place; under: Under; takesOne: boolean } | undefined
@@ -299,9 +300,12 @@ function onDown(event: PointerEvent) {
   last = at
   // Its second half does nothing wherever it lands: the first one may have opened a menu,
   // and a press beside a menu closes it.
-  isSecondHalf = event.detail > 1
-  const isSecond = isSecondHalf && (takesOne || (wasOnOne && !now.one))
-  if (event.detail <= 1) wasOnOne = takesOne
+  isSecondHalf = event.detail > 1 && isSame(first, now)
+  const isSecond = event.detail > 1 && (takesOne || (wasOnOne && !now.one))
+  if (event.detail <= 1) {
+    first = now
+    wasOnOne = takesOne
+  }
   if (now.one && isResting(time, at)) hold(event, 'came up', now)
   else if (isSecond) hold(event, 'twice', now)
   else if (now.one) began = now

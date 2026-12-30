@@ -9,6 +9,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { number } from '../../parts/number.ts'
 import { Opens } from '../../parts/numbers.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { OWNER, whoName } from '../issues/words.tsx'
 import type { ProjectUpdate } from '../planning/made-of.ts'
@@ -43,7 +44,9 @@ export function Update({ ref, today, isPlanned, update, crew, onShowIssues, onWr
         ? <Said update={update} {...{ today, crew, onShowIssues }} />
         : <p className="plan-quiet">No update yet. One says in a few words how it is going, beside what Nonlinear counted.</p>}
       {/* One button for both, so that it keeps the focus. */}
-      <Button off={off} onPress={onWrite}>{update ? 'Write the next one…' : 'Write the first one…'}</Button>
+      <WhileHere returnTo={(section) => section}>
+        <Button off={off} onPress={onWrite}>{update ? 'Write the next one…' : 'Write the first one…'}</Button>
+      </WhileHere>
     </section>
   )
 }

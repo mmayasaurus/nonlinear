@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { repeats } from '../src/gallery/planning-samples.ts'
 import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take, test } from './planning.ts'
 
 // The issues of a team that come back by themselves.
@@ -280,6 +281,26 @@ test('nothing can be changed while Nonlinear doesn’t answer, and everything sa
   await enter(page, 'Add one')
   await expect(dialog(page)).toHaveCount(0)
   expect(await called(page)).toEqual([])
+})
+
+test('when nobody else can be added, Add gives the focus to the list of turns', async ({ page }) => {
+  await open(page, 'Recurring')
+  await enter(page, 'Add one')
+  await dialog(page).getByRole('radio', { name: 'One after the other' }).click()
+  await press(page, 'Add')
+  await take(page, 'You', 'menuitem')
+  await dialog(page).getByRole('button', { name: 'Add', exact: true }).focus()
+  await others(page, { crew: [] })
+  await expect(dialog(page).getByRole('list', { name: 'One after the other' })).toBeFocused()
+})
+
+test('Add one leaves the focus on the page when the list empties or fills', async ({ page }) => {
+  await open(page, 'Recurring')
+  for (const next of [[], repeats]) {
+    await button(page, 'Add one').focus()
+    await others(page, { repeats: next })
+    await expect(page.locator('main')).toBeFocused()
+  }
 })
 
 test('a list that is empty says what it is for', async ({ page }) => {

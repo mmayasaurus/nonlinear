@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { AnyWords } from './any-words.tsx'
 import { Leads } from './link.tsx'
 import { Words } from './long-words.tsx'
+import { WhileHere } from './while-here.tsx'
 import './page-head.css'
 
 /** One of the pages of a screen. */
@@ -35,11 +36,13 @@ export function PageHead<K extends string>({ title, tabs = [], page, label, chil
       {tabs.length > 0 && (
         <nav aria-label={label ?? (typeof title === 'string' ? `Pages of ${title}` : 'Pages')}>
           {tabs.map(({ id, name, href }) => (
-            <Leads key={id} href={href} className="page-tab" current={id === page}>
-              <span>
-                <Words>{name}</Words>
-              </span>
-            </Leads>
+            <WhileHere key={id} returnTo={(nav) => nav.querySelector<HTMLElement>('[aria-current=page]')}>
+              <Leads href={href} className="page-tab" current={id === page}>
+                <span>
+                  <Words>{name}</Words>
+                </span>
+              </Leads>
+            </WhileHere>
           ))}
         </nav>
       )}

@@ -86,7 +86,7 @@
         overflow-wrap: anywhere;
       }
     }
-    > .button-quiet {
+    > div > .button-quiet {
       margin-left: -9px;
     }
   }

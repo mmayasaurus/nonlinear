@@ -6,6 +6,7 @@ import { useClock, when } from '../../parts/ago.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { IconName } from '../../icons/icons.ts'
 import { Words } from '../../parts/long-words.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { whoName } from '../issues/words.tsx'
 import { About } from '../said/about.tsx'
 import type { Health, HealthSaid, Scope, Which } from './made-of.ts'
@@ -76,9 +77,9 @@ interface WaysProps<K extends string> {
 export function Ways<K extends string>({ label, ways, way, onWay }: WaysProps<K>) {
   if (ways.length < 2) return null
   return (
-    <div className="plan-ways">
+    <WhileHere className="plan-ways">
       <Segments label={label} size="medium" choices={ways} value={way} onChange={onWay} />
-    </div>
+    </WhileHere>
   )
 }
 

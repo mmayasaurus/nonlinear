@@ -10,6 +10,7 @@ import { Opens } from '../../parts/numbers.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { useGoesToItsLine } from '../../parts/to-its-line.ts'
+import { WhileHere } from '../../parts/while-here.tsx'
 import { Issues } from '../issues/issues.tsx'
 import { Course, TableButton } from '../planning/course.tsx'
 import type { Came, Cycle, Flow } from '../planning/made-of.ts'
@@ -105,7 +106,7 @@ function Inside(props: CycleNowProps) {
         <Issues
           {...issues}
           empty={
-            <Empty title="Nothing is in this cycle yet" icon="cycle" actions={<Button off={off} onPress={onChoose}>Choose issues…</Button>}>
+            <Empty title="Nothing is in this cycle yet" icon="cycle" actions={<WhileHere><Button off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>}>
               Choose what you want to see done by {dayInWords(cycle.ends_on, today, 'plain')}.
             </Empty>
           }

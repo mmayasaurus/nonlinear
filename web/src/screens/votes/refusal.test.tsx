@@ -77,6 +77,18 @@ beforeEach(() => {
   buttons.clear()
 })
 
+test('Take it uses the latest vote when the number was left alone', () => {
+  const write = vi.fn()
+  const show = (size: number) => draw(
+    <VoteRuns vote={{ ...running, mine: { size, why: '' } }} estimates={{ ...estimates, scale: 'any' }} crew={crew}
+      writing={{ drafts: {}, write, putAway: vi.fn() }} onVote={vi.fn()} onEnd={vi.fn()} />,
+  )
+  show(5)
+  show(8)
+  press('Take it')
+  expect(write).toHaveBeenCalledWith(sizeDraft(3), '8')
+})
+
 test('VoteRuns shows the server’s refusal for Vote and End it now, and clears it on the next try', async () => {
   let rejectVote!: (why: unknown) => void
   let resolveEnd!: () => void

@@ -39,10 +39,13 @@ export function Steps({ label, estimates, value, onChange, off }: StepsProps) {
 function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'>) {
   const around = use(AllOff)
   const isOff = (off ?? around) !== undefined
-  const [typed, setTyped] = useState(value === null ? '' : String(value))
+  const [writing, setWriting] = useState<string | null>(null)
+  const typed = writing ?? (value === null ? '' : String(value))
   const given = /^\s*\d{1,6}(?:[.,]\d{1,2})?\s*$/.test(typed) ? Number(typed.replace(',', '.')) : null
   const accept = () => {
-    if (!isOff && given !== null) onChange(given)
+    if (isOff || given === null) return
+    if (writing !== null) setWriting(null)
+    onChange(given)
   }
   return (
     <div
@@ -54,7 +57,7 @@ function AnyNumber({ label, value, onChange, off }: Omit<StepsProps, 'estimates'
         accept()
       }}
     >
-      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setTyped} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
+      <Field label={label} hideLabel look="medium" inputMode="decimal" off={off} value={typed} onChange={setWriting} error={typed.trim() !== '' && given === null ? 'A number, such as 3 or 0.5.' : undefined} />
       <Button off={off} isDisabled={given === null} onPress={accept}>Take it</Button>
     </div>
   )

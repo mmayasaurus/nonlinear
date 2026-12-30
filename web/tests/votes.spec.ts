@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
+import { crew } from '../src/gallery/planning-samples.ts'
 import { expectNoBarriers } from './gallery.ts'
 import { button, called, enter, expectGood, expectGoodInside, looks, open, others, smallLooks, take, test } from './planning.ts'
 
@@ -119,6 +120,29 @@ test('a list says how big each issue is, what they come to, and how many have no
   await expect(page.locator('[data-issue="TST-17"]')).toHaveAttribute('aria-label', /estimate 5$/)
 })
 
+test('a step or cycle that goes gives the focus to Status, also from an open list', async ({ page }) => {
+  for (const fact of ['step', 'cycle']) {
+    await open(page, 'IssueSize')
+    await page.locator(`[data-fact=${fact}] button`).focus()
+    if (fact === 'cycle') {
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('listbox')).toBeVisible()
+    }
+    await others(page, { [fact]: undefined })
+    await expect(page.locator('[data-fact=status] button')).toBeFocused()
+  }
+})
+
+test('a change between sizes and any number leaves the focus in the vote', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  await size(page, '3').focus()
+  await others(page, { estimates: { scale: 'any', longer: false, zero: false, split_above: null } })
+  await expect(vote(page)).toBeFocused()
+  await vote(page).getByRole('textbox', { name: 'How big is it for you?' }).focus()
+  await others(page, { estimates: { scale: 'fibonacci', longer: false, zero: false, split_above: 8 } })
+  await expect(vote(page)).toBeFocused()
+})
+
 test('step and cycle are chosen like everything else, and say what stood there', async ({ page }) => {
   await open(page, 'IssueSize')
   await enter(page, /Step$/)
@@ -161,6 +185,36 @@ test('while a vote runs nobody sees a number, and nothing is chosen before the o
   await page.keyboard.press('Space')
   await enter(page, 'Vote 8')
   expect((await called(page))[1]).toBe('onVote 3 8 One number.')
+})
+
+test('an untouched number follows the vote elsewhere and a number being typed stays', async ({ page }) => {
+  await open(page, 'VoteRuns')
+  const mine = (size: number) => ({ ...running, mine: { size, why: '' } })
+  await others(page, { estimates: { scale: 'any', longer: false, zero: false, split_above: null }, vote: mine(5) })
+  const field = vote(page).getByRole('textbox', { name: 'How big is it for you?' })
+  await expect(field).toHaveValue('5')
+  await field.focus()
+  await others(page, { vote: mine(8) })
+  await expect(field).toHaveValue('8')
+  await expect(field).toBeFocused()
+  await enter(page, 'Take it')
+  await page.getByRole('textbox', { name: 'Why?' }).fill('One number.')
+  await enter(page, 'Vote 8')
+  await expect(button(page, 'Vote 8')).toHaveAccessibleDescription('This is your vote already. Choose another size, or change your words.')
+  expect(await called(page)).toEqual(['onVote 3 8 One number.'])
+
+  await others(page, { vote: mine(6) })
+  await expect(field).toHaveValue('6')
+  await field.fill('2.')
+  await others(page, { vote: mine(7) })
+  await expect(button(page, 'Vote 7')).toBeVisible()
+  await expect(field).toHaveValue('2.')
+  await field.fill('2.5')
+  await page.keyboard.press('Enter')
+  await enter(page, 'Vote 2.5')
+  await expect(button(page, 'Vote 2.5')).toHaveAccessibleDescription('This is your vote already. Choose another size, or change your words.')
+  await others(page, { vote: mine(9) })
+  await expect(field).toHaveValue('9')
 })
 
 test('after a no the owner’s vote is still there, says why, and can be sent again', async ({ page }) => {
@@ -406,6 +460,20 @@ test('when they don’t agree, both reasons stand beside each other, and no aver
   await enter(page, 'Change the text, and ask again')
   await enter(page, 'Take 8')
   expect(await called(page)).toEqual(['onAskAgain', 'onTake 8'])
+})
+
+test('when the crew changes, the vote keeps the focus from a name and from Somebody else', async ({ page }) => {
+  await open(page, 'IssueSize')
+  await enter(page, /^Estimate:/)
+  await enter(page, 'Let agents vote on it…')
+  const ask = page.locator('.vote-ask')
+  await ask.getByRole('checkbox', { name: 'agent-a votes' }).focus()
+  await others(page, { crew: crew.slice(1) })
+  await expect(ask.getByRole('listitem').first()).toBeFocused()
+  await button(page, 'Somebody else').click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await others(page, { crew: crew.slice(1, 3) })
+  await expect(ask).toBeFocused()
 })
 
 test('asking: some are proposed, somebody else can be added, and it says how much is read', async ({ page }) => {

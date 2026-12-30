@@ -30,7 +30,7 @@ const without: Record<string, readonly string[]> = {
   ],
   'It shows one letter of a name': ['Portrait'],
   'They say times and days in our own words': ['Ago', 'Day', 'DayPick', 'DayRange', 'Lasting', 'Month', 'Overdue', 'When'],
-  'They show nothing of their own': ['AllOff', 'IconsProvider', 'LinksProvider', 'MenuRule', 'Scroller'],
+  'They show nothing of their own': ['AllOff', 'IconsProvider', 'LinksProvider', 'MenuRule', 'Scroller', 'WhileHere'],
   'They are inside of others that are there': ['InParts', 'Leads', 'MayBeOff', 'Nothing', 'Reached', 'Searched'],
   'They always say the same words': ['FromOutside', 'NotSavedBar', 'OnlyYou'],
   'It has tests of its own for that': ['Markdown'],

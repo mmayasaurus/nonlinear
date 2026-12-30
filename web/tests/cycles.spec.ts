@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { inCycle } from '../src/gallery/planning-samples.ts'
 import { button, called, enter, expectGood, looks, open, others, test } from './planning.ts'
 
 // The two weeks that run now, beside the next two.
@@ -13,6 +14,20 @@ for (const look of looks) {
 const now = (page: Page) => page.getByRole('region', { name: 'How it is going' })
 const next = (page: Page) => page.getByRole('region', { name: 'The next cycle' })
 const row = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
+
+test('when the next cycle goes, its tab gives the focus to the current tab', async ({ page }) => {
+  await open(page, 'CycleNow')
+  await page.getByRole('link', { name: 'Cycle 8, next' }).focus()
+  await others(page, { next: null })
+  await expect(page.getByRole('link', { name: 'Cycle 7, now' })).toBeFocused()
+})
+
+test('Choose issues gives the focus to the page when the first issue arrives', async ({ page }) => {
+  await open(page, 'CycleNowEmpty')
+  await button(page, 'Choose issues…').focus()
+  await others(page, { rows: inCycle.slice(0, 1) })
+  await expect(page.locator('main')).toBeFocused()
+})
 
 test('the running cycle is a list as any other, with its groups and its names', async ({ page }) => {
   await open(page, 'CycleNow')

@@ -1,8 +1,8 @@
-import { use, useLayoutEffect, useState, type ReactNode } from 'react'
+import { use, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
-import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
 import { number } from '../../parts/number.ts'
 import { AllOff } from '../../parts/off.tsx'
@@ -12,6 +12,7 @@ import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { WhileHere } from '../../parts/while-here.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { sizeName, stepsOf } from '../estimates/scale.ts'
 import { Steps } from '../estimates/size.tsx'
@@ -86,19 +87,10 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
 
 const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
 
-/** What is only there while something is on. Another window can turn that off. The focus goes to
-    what turns it on then, also from a list that was open: `back` is for its `returnTo`. */
+const turnsItOn = (parent: HTMLElement) => parent.closest('.team-row, .settings-line')?.querySelector<HTMLElement>('[role=switch], [role=radio][aria-checked=true]')
+
 function OnlyWhileOn({ row = false, children }: { row?: boolean; children: ReactNode | ((back: ReturnTo) => ReactNode) }) {
-  const [{ isIn, back }] = useState(() => {
-    let around: HTMLElement | null | undefined
-    return {
-      isIn: (box: HTMLElement | null) => { around = box?.parentElement?.closest<HTMLElement>('.team-row, .settings-line') },
-      back: () => around?.querySelector<HTMLElement>('[role=switch], [role=radio][aria-checked=true]'),
-    }
-  })
-  const box = useGoesAway<HTMLDivElement>(back)
-  useLayoutEffect(() => { isIn(box.current) }, [box, isIn])
-  return <div ref={box} className={row ? 'team-row' : 'team-while-on'}>{typeof children === 'function' ? children(back) : children}</div>
+  return <WhileHere className={row ? 'team-row' : 'team-while-on'} returnTo={turnsItOn}>{children}</WhileHere>
 }
 
 function TriageLine({ crew, off, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'>) {
