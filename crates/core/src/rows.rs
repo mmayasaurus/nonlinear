@@ -182,6 +182,7 @@ fn numbered_where(
                  WHERE c.parent_id = i.id AND c.trashed_at IS NULL AND ct.trashed_at IS NULL";
     let open_child = open_condition("cs.kind");
     let who_checks = who_checks_each();
+    let first_work = crate::views::FIRST_WORK;
     let mut statement = conn.prepare(&format!(
         "SELECT i.id, t.prefix, i.number, i.title, i.status_id, s.kind, i.priority, i.type, i.area,
              i.project_id, pt.prefix || '-' || p.number, i.due_on, i.board_order, i.outside,
@@ -195,7 +196,7 @@ fn numbered_where(
              (SELECT count(*) FROM attachments WHERE issue_id = i.id AND trashed_at IS NULL),
              (SELECT count(*) FROM comments WHERE issue_id = i.id AND trashed_at IS NULL),
              coalesce(filer.name, i.created_by), person.name,
-             {WAITING_PASS} IS NOT NULL, i.status_since
+             {WAITING_PASS} IS NOT NULL, i.status_since, i.starts_on, {first_work}
          FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
@@ -215,7 +216,7 @@ fn numbered_where(
     let these = serde_json::to_string(&these)?;
     let mut labels = labels_of(conn, &these)?;
     let mut owners = owners_of(conn, &these)?;
-    let mut blockers = blockers_of(conn, &these)?;
+    let (mut blockers, mut open) = blockers_of(conn, &these)?;
     let mut pulls = pulls_of(conn, &these)?;
     let mut claims = live_claims(conn, quiet_before)?;
     let mut same_files = same_files_now(conn)?;
@@ -225,7 +226,8 @@ fn numbered_where(
         one.row.owners = owners.remove(&id).unwrap_or_default();
         (one.row.pulls, one.row.pulls_in_all) = pulls.remove(&id).unwrap_or_default();
         one.row.claim = claims.remove(&id);
-        let by = blockers.remove(&id).unwrap_or_default();
+        one.row.blocked_by = blockers.remove(&id).unwrap_or_default();
+        let by = open.remove(&id).unwrap_or_default();
         let with = same_files.remove(&id).unwrap_or_default();
         one.row.flags = flags(&one, by, with);
         (id, one.row)
@@ -285,6 +287,9 @@ fn made(r: &Row) -> Result<Made, CoreError> {
         updated_at: r.get(15)?,
         finished_at: r.get(16)?,
         status_since: r.get(32)?,
+        starts_on: r.get(33)?,
+        began_at: r.get(34)?,
+        blocked_by: Vec::new(),
     };
     Ok(Made {
         id: r.get(0)?,
@@ -366,19 +371,33 @@ fn owners_of(conn: &Connection, these: &str) -> Result<Hangs<String>, CoreError>
     gather(conn, sql, [these])
 }
 
-/// The open issues that block each.
-fn blockers_of(conn: &Connection, these: &str) -> Result<Hangs<String>, CoreError> {
+/// The map needs every link. Only open blockers give the issue a flag.
+fn blockers_of(
+    conn: &Connection,
+    these: &str,
+) -> Result<(Hangs<String>, Hangs<String>), CoreError> {
     let open = open_condition("s.kind");
     let sql = format!(
-        "SELECT r.to_id, t.prefix || '-' || i.number FROM json_each(?1) these
+        "SELECT r.to_id, t.prefix || '-' || i.number, {open} FROM json_each(?1) these
          CROSS JOIN relations r ON r.to_id = these.value AND r.kind = 'blocks'
          JOIN issues i ON i.id = r.from_id
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
-         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND {open}
+         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
          ORDER BY t.prefix, i.number"
     );
-    gather(conn, &sql, [these])
+    let mut statement = conn.prepare(&sql)?;
+    let mut rows = statement.query([these])?;
+    let (mut all, mut active) = (Hangs::new(), Hangs::new());
+    while let Some(row) = rows.next()? {
+        let id = row.get(0)?;
+        let name: String = row.get(1)?;
+        if row.get(2)? {
+            active.entry(id).or_default().push(name.clone());
+        }
+        all.entry(id).or_default().push(name);
+    }
+    Ok((all, active))
 }
 
 /// Every claim that hasn't ended. There are never many: an agent holds each.

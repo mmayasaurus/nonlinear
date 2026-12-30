@@ -20,6 +20,7 @@ This screen holds everything about one piece of work: its title, description, **
 - Select words in the description or a comment to see `button:Quote in a comment` (also in `key:command`); it places them as a quote in the comment box without sending.
 - You can drop or paste files anywhere on this page to attach them—see [add a picture or a file as proof](guide:add-proof-file).
 - Press `key:status`, `key:priority`, `key:label`, or `key:owner` outside a text field to open those menus directly. `key:back` leads back to where you came from.
+- Choose **Starts on** and **Due** to plan a date range. You can set either date on its own. Choose **No date** to clear it.
 - Beside **Status**, the time shows how long the issue has been there. Press that time to open a breakdown of how long it spent in each status from its history.
 - Press `button:Show the history` in **Activity** or in the three-dots menu at the top right to open `screen:/issue/:issue/history` and take changes back.
 - An issue that moves to another team gets a new number, and the old link leads straight to it.

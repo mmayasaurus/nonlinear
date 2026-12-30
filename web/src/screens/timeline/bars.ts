@@ -31,7 +31,7 @@ export type Bar =
 /** The names of the lines that are no issue. */
 export const projectKey = (id: number | null) => `project ${String(id ?? 'none')}`
 
-type Planned = Pick<PlannedRow, 'starts_on' | 'due_on'> & Partial<Pick<PlannedRow, 'began_at' | 'finished_at'>>
+type Planned = Pick<PlannedRow, 'due_on'> & Partial<Pick<PlannedRow, 'starts_on' | 'began_at' | 'finished_at'>>
 
 /** What somebody planned counts before what happened. */
 export function spanOf({ starts_on = null, due_on, began_at = null, finished_at = null }: Planned, today: string): Span {

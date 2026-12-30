@@ -130,6 +130,7 @@ const fields: Record<string, string> = {
   'issue.estimate': 'estimate',
   'issue.project': 'project',
   'issue.status': 'status',
+  'issue.starts_on': 'start date',
   'issue.due_on': 'due date',
 }
 const levels: Record<string, string> = { checks: 'checks', agent: 'another agent', owner: 'you' }
@@ -145,7 +146,7 @@ export function sentence(line: HistoryLine): string {
   const field = fields[what] ?? (line.imported ? fields[`issue.${what}`] : undefined)
   if (field) {
     const [from, to] = [before, after].map((value) =>
-      value !== null && (what === 'issue.due_on' || (line.imported && what === 'due_on'))
+      value !== null && (what === 'issue.starts_on' || what === 'issue.due_on' || (line.imported && (what === 'due_on' || what === 'starts_on')))
         ? dayInWords(value, dayAt(at), 'plain') || value
         : value,
     )

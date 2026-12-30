@@ -29,6 +29,7 @@ fn new_issue(title: &str) -> NewIssue {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     }
@@ -285,6 +286,7 @@ fn a_new_issue_starts_in_to_do_with_every_field() {
         outside: false,
         status: None,
         owners: Vec::new(),
+        starts_on: None,
         due_on: None,
         files: Vec::new(),
     };

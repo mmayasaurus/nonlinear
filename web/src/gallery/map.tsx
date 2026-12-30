@@ -42,7 +42,7 @@ function changed(rows: readonly LinkedRow[], op: MapOp): readonly LinkedRow[] {
   const { from, to } = 'relate' in op ? op.relate : op.unrelate
   return rows.map((row) => {
     if (row.id !== to) return row
-    const others = (row.blocked_by ?? []).filter((id) => id !== from)
+    const others = row.blocked_by.filter((id) => id !== from)
     return { ...row, blocked_by: 'relate' in op ? [...others, from] : others }
   })
 }

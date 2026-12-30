@@ -30,7 +30,7 @@ import { SnoozeRow } from '../yours/snoozed-row.tsx'
 import { SearchNote, ViewSearch } from './view-search.tsx'
 import './issues.css'
 
-interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
+export interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   /** They go in one call. If it gives a promise, that breaks when the server says no: then what an agent
       changes there later is never taken for the change that was made here. */
   onEdit: (edits: Edit[], then?: () => void) => unknown
@@ -67,6 +67,8 @@ interface IssuesProps extends Omit<RowsLook, 'show' | 'words' | 'onEdit'> {
   empty: ReactNode
   /** Another way to look at them, instead of the list and the board. */
   another?: AnotherWay | undefined
+  ways?: ReactNode
+  searchHere?: readonly [string | null, (next: string | null) => void]
   /** What shows an issue in a look at it, for Space in the list and on the board: `LiveLook`. */
   looks?: Looks | undefined
   /** Opens the big search, with what was typed in the one inside this view. Without it nothing
@@ -151,7 +153,8 @@ export function Issues(props: IssuesProps) {
   }
 
   /** What is searched for inside this view. `null`: the search is closed. */
-  const [typed, setTyped] = useState<string | null>(null)
+  const ownSearch = useState<string | null>(null)
+  const [typed, setTyped] = props.searchHere ?? ownSearch
   const word = (typed ?? '').trim()
   const opener = useRef<HTMLButtonElement>(null)
   const isBoard = view.layout === 'board' && !another
@@ -371,7 +374,7 @@ export function Issues(props: IssuesProps) {
     <ClaimQuestion {...{ rows, shown, known, returnTo, off }} onEdit={send}>
       <div className="issues">
         <div className="issues-bar">
-          {another?.switcher ?? <Segments
+          {props.ways ?? another?.switcher ?? <Segments
             label="How to look at the issues"
             size="medium"
             value={view.layout}

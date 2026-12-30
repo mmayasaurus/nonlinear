@@ -1,3 +1,4 @@
+import type { issueViews } from '../../keys.ts'
 import type { Basics } from '../../wire/Basics.ts'
 
 // What a person chose for one place: what shows there, in which order, and how. It is kept
@@ -47,7 +48,7 @@ export interface View {
   sortBy: SortBy
   show: readonly Show[]
   finished: 'none' | '2 weeks' | 'all'
-  layout: 'list' | 'board'
+  layout: (typeof issueViews)[number]['id']
   /** What is put away. Without a word it is out of sight, as with `hide`. */
   snoozed?: 'hide' | 'show' | 'only'
 }

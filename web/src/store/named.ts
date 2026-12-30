@@ -35,7 +35,7 @@ const fields: Record<Field, string> = {
   // With quotes, because it is no style: eslint.config.js looks for those.
   'color': 'color',
   lead: 'lead',
-  starts_on: 'first day',
+  starts_on: 'start date',
   health: 'health',
   agreement: 'text “How to work here”',
   orchestrator: 'orchestrator',

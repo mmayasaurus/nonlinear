@@ -43,6 +43,7 @@ impl Store {
             fits(field, &value, Side::To)?;
             columns.extend(column_of(field, &value)?);
         }
+        crate::edit::dates_in_order(&new.name, new.starts_on.as_deref(), new.due_on.as_deref())?;
         self.write(ctx, "add_project", &new, |tx| {
             let team = team_id(tx.conn, &new.team)?;
             let lead = crew_or_nobody(tx.conn, &json!(new.lead))?;

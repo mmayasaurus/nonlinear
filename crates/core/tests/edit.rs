@@ -28,6 +28,45 @@ fn claim(b: &Bench, agent: &Agent, id: &str) -> Result<(), CoreError> {
     b.store.claim(&agent.ctx(), id, false, &[]).map(drop)
 }
 
+#[test]
+fn a_date_range_moves_and_goes_back_as_one_step() {
+    let b = Bench::quick();
+    let id = b.issue("A week");
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("A month"))
+        .unwrap();
+    for what in [What::Issue(id), What::Project(project)] {
+        let dates = |from: Value, to: &str| Edit {
+            what: what.clone(),
+            changes: vec![
+                change(Field::StartsOn, from.clone(), json!(to)),
+                change(Field::DueOn, from, json!(to)),
+            ],
+        };
+        let day = "2027-01-12";
+        b.store
+            .edit(&owner_ctx(), &[dates(Value::Null, day)])
+            .unwrap();
+        let (_, events) = left(&b, || {
+            b.store
+                .edit(&owner_ctx(), &[dates(json!(day), "2027-02-01")])
+                .unwrap()
+        });
+        take_back(&b, &events).unwrap();
+        for (field, wrong) in [
+            (Field::StartsOn, "2027-01-13"),
+            (Field::DueOn, "2027-01-11"),
+        ] {
+            let error = nothing_changes(&b, &owner_ctx(), |ctx| {
+                b.store
+                    .edit(ctx, &[edit(what.clone(), field, json!(day), json!(wrong))])
+            });
+            assert!(matches!(error, CoreError::Invalid(_)), "{error}");
+        }
+    }
+}
+
 // ---- What it finds and what it does ----
 
 #[test]
@@ -264,7 +303,7 @@ fn all_fields_of_an_issue_change_in_one_step_and_go_back_in_one() {
     };
     let (done, events) = left(&b, || b.store.edit(&owner_ctx(), &[all]).unwrap());
     // The place comes with the status.
-    assert_eq!((done.len(), events.len()), (17, 17));
+    assert_eq!((done.len(), events.len()), (18, 18));
     let issue = view(&b, "TST-1");
     assert_eq!(
         (issue.title.as_str(), issue.priority, issue.estimate),
@@ -1343,12 +1382,13 @@ fn a_parent_cant_be_its_own_child() {
 // ---- Who may ----
 
 /// The fields that an agent may change on an issue of its own.
-const FOR_AGENTS: [Field; 10] = [
+const FOR_AGENTS: [Field; 11] = [
     Field::Title,
     Field::Description,
     Field::Area,
     Field::Priority,
     Field::Estimate,
+    Field::StartsOn,
     Field::DueOn,
     Field::Labels,
     Field::Touches,

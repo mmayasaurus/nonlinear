@@ -1,0 +1,36 @@
+import { usePref, useStore } from '../../store/hooks.tsx'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { Issues, type IssuesProps } from '../issues/issues.tsx'
+import type { TableChoice } from './order.ts'
+import { useTable } from './use-table.tsx'
+
+const fields = [] as const
+const none: string[] = []
+const strings = (value: JsonValue): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
+
+function isTable(value: JsonValue): value is JsonValue & TableChoice {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { columns, widths, sort, hidden } = value
+  return (columns === undefined || (strings(columns) && new Set(columns).size === columns.length)) &&
+    (hidden === undefined || strings(hidden)) &&
+    (widths === undefined || (widths !== null && typeof widths === 'object' && !Array.isArray(widths) &&
+      Object.values(widths).every((width) => typeof width === 'number' && width > 0))) &&
+    (sort === undefined || (sort !== null && typeof sort === 'object' && !Array.isArray(sort) &&
+      typeof sort['by'] === 'string' && typeof sort['isDown'] === 'boolean'))
+}
+
+export function LiveTable({ place, ...props }: IssuesProps & { place: string }) {
+  const store = useStore()
+  const [table, keep] = usePref<JsonValue & TableChoice>(`table.${place}`, {}, isTable)
+  const [folded, fold] = usePref<string[]>(`table.folded.${place}`, none, strings)
+  const another = useTable({
+    view: props.view, onView: props.onView, fields, table, onTable: (next) => { keep(next as JsonValue & TableChoice) },
+    folded, onFolded: (next) => { fold([...next]) },
+    drafts: {
+      of: (id, column) => store.drafts(id).drafts[column],
+      write: store.write,
+      putAway: store.putAway,
+    },
+  })
+  return <Issues {...props} another={another} />
+}

@@ -115,7 +115,7 @@ const plain = [
 /** Those that are called something else. */
 const others: Record<string, string> = {
   due_on: 'due date', parent: 'issue above it', proof_level: 'proof it needs', touches: 'files it touches',
-  done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'first day',
+  done_means: 'lines of “Done means”', order: 'place in the column', position: 'place', starts_on: 'start date',
   shown_name: 'name', rename: 'name', repos: 'repositories', portrait: 'face', family: 'AI', text: 'words',
   body: 'words', agreement: 'text “How to work here”',
 }

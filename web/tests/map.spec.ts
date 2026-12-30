@@ -688,7 +688,7 @@ test('more than 500 in one piece: the chain and two steps around it, "31 more" d
   await page.keyboard.press('ArrowRight')
   expect(await page.evaluate(() => {
     const id = document.activeElement?.getAttribute('data-issue')
-    const by = window.mapped.rows.find((row) => row.id === id)?.blocked_by?.[0]
+    const by = window.mapped.rows.find((row) => row.id === id)?.blocked_by[0]
     return window.mapped.rows.find((row) => row.id === by)?.blocked_by
   })).toEqual(['TST-16'])
   await page.getByRole('button', { name: 'Draw all of it' }).click()

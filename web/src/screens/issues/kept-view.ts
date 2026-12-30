@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { issueViews } from '../../keys.ts'
 import { usePref } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useChoice } from '../shell/router.tsx'
@@ -7,10 +8,10 @@ import { dues, shows, sorts, usualView, type Condition, type FilterBy, type Grou
 // What a place of issues shows, and how. The window has its own for each place, from the moment
 // when that place is first opened in it: two windows can stand beside each other and show the
 // same issues in two ways. What was chosen last, in any window, is kept as the preference
-// `view.<place>`, and that is what the next window begins with. List or board stands in the
+// `view.<place>`, and that is what the next window begins with. The layout stands in the
 // address as well, so that an address leads to what whoever wrote it down had seen.
 
-const layouts = ['list', 'board'] as const
+const layouts = issueViews.map(({ id }) => id)
 const finished = ['none', '2 weeks', 'all'] as const
 const groups = ['status', 'who', 'project', 'priority', 'area', 'parent', 'nothing'] as const
 const fields = ['flag', 'status', 'who', 'priority', 'label', 'due', 'owner', 'type', 'area', 'project', 'in_status'] as const satisfies readonly FilterBy[]

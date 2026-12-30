@@ -109,6 +109,13 @@ http://www.w3.org/2000/svg | only text, never called (React DOM in web/dist and 
 http://www.w3.org/XML/1998/namespace | only text, never called (React DOM in web/dist: W3C XML namespace)
 https://react.dev/errors/ | only text, never called (React in web/dist: error-decoder link in runtime error messages)
 
+# Libraries: React Flow (issue map)
+
+http://www.w3.org/2000/xmlns/ | only text, never called (d3-selection in web/dist: XML namespace)
+https://${e}flow.dev/error#001 | only text, never called (React Flow in web/dist: help text for a missing provider)
+https://reactflow.dev/ | only text, never called (React Flow in web/dist: base for help links in warnings)
+https://reactflow.dev?utm_source=attribution | The map asks the Mac to open the React Flow credit in the browser only when you follow it. It sends the link with its fixed attribution tag and no issue data. The link comes from @xyflow/react's Attribution component.
+
 # Libraries: React Router (only text, never called)
 
 http://localhost | only text, never called (React Router in web/dist: a stand-in base so that `new URL` can take a path apart)

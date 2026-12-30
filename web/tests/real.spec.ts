@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
+import { dayAt, later } from '../src/parts/days.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, expectRefusalIsSaid, test, type Nonlinear } from './nonlinear.ts'
 import { button, choose, column, fact, field, file, has, heading, part, row, statusNamed, there, two } from './real-parts.ts'
@@ -39,6 +40,55 @@ test.describe('the list and the board', () => {
     await board(page)
     await expect(page.locator('.issue-card')).toHaveCount(2)
     expect(new URL(page.url()).search).toBe('?view=board')
+  })
+
+  test('table edits, calendar dates, timeline moves and map links reach the same issues', async ({ nonlinear, openWindow }) => {
+    const day = dayAt(Date.now())
+    const first = await file(nonlinear.call, 'Card the fleece', { starts_on: day, due_on: day })
+    const second = await file(nonlinear.call, 'Spin the yarn')
+    await nonlinear.call({ relate: { from: first, kind: 'blocks', to: second } })
+    const page = await openWindow({ path: '/team/TST/issues?view=table' })
+    const cell = row(page, first).locator('[data-column="title"]')
+    await expect(cell).toContainText('Card the fleece')
+    await seen(page)
+    await cell.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('textbox', { name: `Issue of ${first}` }).fill('Wash the fleece')
+    await page.keyboard.press('Enter')
+    await has(nonlinear, first).toBe({ title: 'Wash the fleece' })
+    await expect(cell).toContainText('Wash the fleece')
+    await page.keyboard.press('Meta+z')
+    await has(nonlinear, first).toBe({ title: 'Card the fleece' })
+    await page.keyboard.press('Control+Meta+4')
+    const card = page.locator(`.calendar-month [data-issue="${first}"]`)
+    await expect(card).toContainText('Card the fleece')
+    await card.focus()
+    await page.keyboard.press('d')
+    await expect(page.getByRole('dialog', { name: `Due date of ${first}` })).toBeVisible()
+    await page.keyboard.type('tomorrow')
+    await page.keyboard.press('Enter')
+    const tomorrow = later(day, { days: 1 })
+    await has(nonlinear, first).toBe({ due_on: tomorrow })
+
+    await page.keyboard.press('Control+Meta+5')
+    const line = page.locator(`.timeline-line[data-key="${first}"]`)
+    await expect(line).toContainText('Card the fleece')
+    await line.focus()
+    await page.keyboard.press('Alt+ArrowRight')
+    await has(nonlinear, first).toBe({ starts_on: tomorrow, due_on: later(day, { days: 2 }) })
+    await page.keyboard.press('Meta+z')
+    await has(nonlinear, first).toBe({ starts_on: day, due_on: tomorrow })
+
+    await page.keyboard.press('Control+Meta+6')
+    const box = page.locator(`.map-box[data-issue="${second}"]`)
+    await expect(box).toContainText('Spin the yarn')
+    await page.getByRole('button', { name: `Lines of ${second}` }).click()
+    await page.getByRole('menuitem', { name: `${second} waits for ${first}` }).click()
+    await has(nonlinear, second).toBe({ blocked_by: [] })
+    await expect(box).toHaveCount(0)
+    await page.keyboard.press('Meta+z')
+    await has(nonlinear, second).toBe({ blocked_by: [first] })
+    await expect(box).toBeVisible()
   })
 
   test('without a team there is a sentence that says why, for whoever is through the first start', async ({ nonlinear, openWindow }) => {

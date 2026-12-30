@@ -320,6 +320,7 @@ pub fn every_field_of_an_issue() -> (Bench, Agent, Vec<(Field, Value, Value)>) {
         ),
         (Field::Priority, json!(0), json!(2)),
         (Field::Estimate, json!(null), json!(2.5)),
+        (Field::StartsOn, json!(null), json!("2026-12-01")),
         (Field::DueOn, json!(null), json!("2026-12-31")),
         (Field::Project, json!(null), json!(1)),
         (Field::Parent, json!(null), json!("TST-2")),

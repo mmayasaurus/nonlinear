@@ -1,8 +1,10 @@
 import type { ReactElement, RefObject } from 'react'
+import { DayPick } from '../../parts/day-pick.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { Menu, MenuItem, MenuSection } from '../../parts/menu.tsx'
 import type { Edit } from '../../wire/Edit.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import { useAsSeen } from '../issue/as-seen.ts'
 import { useAsked } from './claim-question.tsx'
 import { choicesFor, labelChoices, lines, MANY, NONE, projectChoices, TickSections } from './choices.tsx'
 import { toLabel, toOwner, toPriority, toProject, toStatus } from './edits.ts'
@@ -28,7 +30,7 @@ type ChangeMenuProps = {
   | { anchor: RefObject<Element | null>; isOpen: boolean }
 )
 
-const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owners' }
+const names: Record<Changing, string> = { status: 'Status', priority: 'Priority', labels: 'Labels', project: 'Project', owners: 'Owners', starts_on: 'Start date', due_on: 'Due date' }
 
 /** What all of them have, or `null` if they differ. */
 function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | null {
@@ -40,6 +42,7 @@ function common<T>(rows: readonly IssueRow[], of: (row: IssueRow) => T): T | nul
     some issues at once. What all of them have is chosen in it. It stands in a
     `ClaimQuestion`, and that asks before a claim ends. */
 export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps) {
+  const seen = useAsSeen(rows, hung.isOpen)
   const teams = new Set(rows.map(({ team }) => team))
   const change = useAsked()
   const send = (edits: Edit[]) => {
@@ -72,6 +75,26 @@ export function ChangeMenu({ what, rows, known, off, ...hung }: ChangeMenuProps)
   }
 
   switch (what) {
+    case 'starts_on':
+    case 'due_on': {
+      if (off !== undefined) return menu(0, <MenuItem off={off}>{names[what]}</MenuItem>)
+      const [first] = seen.from
+      const value = seen.from.every((row) => row[what] === first?.[what]) ? first?.[what] : undefined
+      return (
+        <DayPick
+          {...hung}
+          label={label}
+          value={value}
+          onChange={(to) => {
+            // Keep the dates the picker opened with, but never edit a row that left the selection.
+            const selected = new Set(rows.map(({ id }) => id))
+            send(seen.from.filter(({ id }) => selected.has(id)).map((row) => ({
+              what: { issue: row.id }, changes: [{ field: what, from: row[what], to }],
+            })))
+          }}
+        />
+      )
+    }
     case 'status': {
       const their = known.teams.filter(({ prefix }) => teams.has(prefix))
       // Only what each of their teams has.

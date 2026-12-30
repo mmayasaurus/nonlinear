@@ -10,11 +10,12 @@ type Area = 'anywhere' | 'go' | 'list' | 'board' | 'issue' | 'triage' | 'chat'
     `issue`: the page of an issue. `triage`: in Triage, while an issue is open there. `chat`: the
     page of the chats. `dialog`: a dialog, a menu or anything else is open over the page. `page`:
     anywhere else. */
-export type Where = 'page' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
+export type Where = 'page' | 'views' | 'list' | 'issue' | 'triage' | 'chat' | 'dialog'
 
 /** Which areas count there. Behind a dialog nothing does: it has keys of its own. */
 export const areas: Record<Where, readonly Area[]> = {
   page: ['anywhere'],
+  views: ['anywhere', 'board'],
   list: ['anywhere', 'list', 'board', 'issue'],
   issue: ['anywhere', 'issue'],
   triage: ['anywhere', 'triage'],
@@ -48,6 +49,15 @@ interface Group<Id extends string> {
   lines: readonly Line<Id>[]
 }
 
+export const issueViews = [
+  { id: 'list', name: 'List', icon: 'list', key: 'view-list' },
+  { id: 'board', name: 'Board', icon: 'board', key: 'view-board' },
+  { id: 'table', name: 'Table', icon: 'table', key: 'view-table' },
+  { id: 'calendar', name: 'Calendar', icon: 'calendar', key: 'view-calendar' },
+  { id: 'timeline', name: 'Timeline', icon: 'timeline', key: 'view-timeline' },
+  { id: 'map', name: 'Map', icon: 'map', key: 'view-map' },
+] as const
+
 const all = [
   {
     title: 'Anywhere',
@@ -73,6 +83,14 @@ const all = [
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
       { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],
+  },
+  {
+    title: 'Switch issue views',
+    side: 'left',
+    lines: issueViews.map(({ name, key }, at) => ({
+      words: name,
+      does: [{ id: key, area: 'board' as const, keys: [`⌃⌘${String(at + 1)}`] }],
+    })),
   },
   {
     title: 'In Chats',

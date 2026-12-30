@@ -1,10 +1,13 @@
-import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, type RefObject } from 'react'
 import { Button as Pressed } from 'react-aria-components/Button'
 import { Input, SearchField } from 'react-aria-components/SearchField'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { arrange } from './arrange.ts'
+import type { IssuesProps } from './issues.tsx'
+import { search } from './search.ts'
 import { issues, listed } from './words.tsx'
 
 const NAME = 'Search in this view'
@@ -102,4 +105,27 @@ export function SearchNote({ typed, found, of, folded, onEverything }: {
       {word !== '' && found > 0 && onEverything && <Button look="text" onPress={onEverything}>Search everything</Button>}
     </div>
   )
+}
+
+export type SearchHere = Pick<IssuesProps, 'searchHere' | 'onSearchEverything'>
+
+/** Calendar, timeline and map group the results themselves. Keep the full set of rows
+    for the filter choices and for checking a drag against the latest dates. */
+export function useViewSearch({ rows, view, today, known, searchHere, onOpen, onSearchEverything }:
+  SearchHere & Pick<IssuesProps, 'rows' | 'view' | 'today' | 'known' | 'onOpen'>) {
+  const opener = useRef<HTMLButtonElement>(null)
+  const typed = searchHere?.[0] ?? null
+  const word = typed?.trim() ?? ''
+  const plain = useMemo(() => ({ ...view, layout: 'list', groupBy: 'nothing' } as const), [view])
+  const groups = useMemo(() => arrange(search(rows, word), plain, today, known), [rows, word, plain, today, known])
+  const matches = useMemo(() => groups.flatMap((group) => group.rows), [groups])
+  const inPlace = useMemo(() => arrange(rows, { ...plain, filter: [] }, today, known).reduce((sum, group) => sum + group.rows.length, 0), [rows, plain, today, known])
+  const count = useMemo(() => word ? arrange(rows, plain, today, known).reduce((sum, group) => sum + group.rows.length, 0) : matches.length, [word, matches, rows, plain, today, known])
+  const control = searchHere && (
+    <ViewSearch typed={typed} opener={opener} onType={searchHere[1]}
+      onClose={() => { searchHere[1](null); opener.current?.focus() }}
+      onFirst={() => { if (matches[0]) onOpen(matches[0].id) }} />
+  )
+  const note = word && <SearchNote typed={word} found={matches.length} of={count} onEverything={onSearchEverything && (() => { onSearchEverything(word) })} />
+  return { groups, matches, inPlace, count, control, note, word }
 }

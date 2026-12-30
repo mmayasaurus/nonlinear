@@ -213,6 +213,9 @@ impl About<'_> {
                 lines.push(field("Project goal", &goal, project));
             }
         }
+        if let Some(start) = &view.starts_on {
+            lines.push(field("Starts", start, false));
+        }
         if let Some(due) = &view.due_on {
             lines.push(field("Due", due, false));
         }

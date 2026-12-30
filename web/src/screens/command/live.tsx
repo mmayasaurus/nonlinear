@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { IconName } from '../../icons/icons.ts'
+import { capsFor, issueViews } from '../../keys.ts'
 import { ProjectMark, StatusMark } from '../../icons/marks.tsx'
 import { offToWrite } from '../../parts/away.ts'
 import { hasWords, plain } from '../../parts/plain.ts'
@@ -215,6 +216,12 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         groups={[
           ...latelyGroup,
           ...its,
+          ...(/^\/(?:team\/[^/]+\/issues|project\/\d+(?:\/issues)?)$/.test(path) ? [{
+            title: 'Switch issue views',
+            commands: issueViews.map(({ name, icon, key }) => ({
+              id: key, words: `Show ${name} view`, icon, caps: capsFor(key), onDo: () => { press(key) },
+            })),
+          }] : []),
           ...anywhereAmong({ makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch) }, (does) => {
             if (does.what === 'go') go.to(does.address)
             else if (does.what === 'guide') openGuide()

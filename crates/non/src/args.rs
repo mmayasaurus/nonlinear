@@ -465,6 +465,9 @@ pub(crate) struct Edits {
     /// A label to take off. Repeat it for each
     #[arg(long = "no-label", value_name = "LABEL")]
     pub no_labels: Vec<String>,
+    /// The day it starts, such as 2027-01-10
+    #[arg(long, value_name = "DAY")]
+    pub start: Option<String>,
     /// The day it is due, such as 2027-01-15
     #[arg(long, value_name = "DAY")]
     pub due: Option<String>,
@@ -504,7 +507,7 @@ pub(crate) struct Edits {
     /// One that it won't change after all. Repeat it for each
     #[arg(long = "no-touches", value_name = "PATH")]
     pub no_touches: Vec<String>,
-    /// Leave this empty: area, due, estimate, parent or project. Repeat it for each
+    /// Leave this empty: area, start, due, estimate, parent or project. Repeat it for each
     #[arg(long, value_enum, value_name = "WHAT", hide_possible_values = true)]
     pub clear: Vec<Clear>,
     #[command(flatten)]
@@ -515,6 +518,7 @@ pub(crate) struct Edits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Clear {
     Area,
+    Start,
     Due,
     Estimate,
     Parent,
