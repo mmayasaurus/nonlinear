@@ -2269,6 +2269,37 @@ test('Display groups, sorts and says what each row shows', async ({ page }) => {
   await expect(page.locator('.issue-group').nth(1)).toContainText('In progress')
 })
 
+test('a list that closes just as its window gets the focus again gives it back to its button', async ({ page }) => {
+  // React Aria puts the focus on a window half a second after it has opened, if nothing has it
+  // then. That is so for a moment after a list in it has closed. Here it happens in that moment.
+  await page.addInitScript(() => {
+    const [later, late] = [window.setTimeout.bind(window), [] as (() => void)[]]
+    window.setTimeout = ((run: () => void, wait?: number) => (wait === 500 ? late.push(run) : later(run, wait))) as typeof setTimeout
+    new MutationObserver((changes) => {
+      const isGone = changes.some(({ removedNodes }) => [...removedNodes].some((one) => one instanceof Element && one.querySelector('[role=listbox]')))
+      if (isGone) for (const run of late.splice(0)) run()
+      if (isGone) document.documentElement.dataset['late'] = document.activeElement?.role ?? 'none'
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await open(page)
+  await press(page, 'Display')
+  const display = page.getByRole('dialog', { name: 'Display' })
+  const by = display.getByRole('button', { name: /Group by/ })
+  for (const way of ['pointer', 'keys']) {
+    if (way === 'pointer') {
+      await by.click()
+      await page.getByRole('option', { name: 'Who has it' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-late', 'dialog')
+    } else {
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('option', { name: 'Who has it' })).toBeFocused()
+      await page.keyboard.press('Escape')
+    }
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await expect(by).toBeFocused()
+  }
+})
+
 test('the arrow keys go over the board, and a folded column opens', async ({ page }) => {
   await open(page, { layout: 'board' })
   await row(page, 'TST-17').focus()

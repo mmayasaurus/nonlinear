@@ -311,8 +311,41 @@ export function useFocusBack(isOpen: boolean, returnTo: ReturnTo | undefined) {
   const hasGoneOn = useHasGoneOn(isOpen)
   const [before, setBefore] = useState<{ isOpen: boolean; had: () => HTMLElement | null }>({ isOpen: false, had: () => null })
   if (isOpen !== before.isOpen) setBefore({ isOpen, had: isOpen ? asItIs(document.activeElement) : before.had })
-  const back = focusAfter(returnTo, before.had)
+  const { had } = before
+  useEffect(() => (isOpen ? () => { backFromAround(had) } : undefined), [isOpen, had])
+  const back = focusAfter(returnTo, had)
   return (asked: { defaultTarget: Element | null }) => (hasGoneOn() ? document.body : back(asked))
+}
+
+let waiting: AbortController | undefined
+
+/** React Aria puts the focus on a window that has opened, and once more half a second later if
+    nothing has it then: the iPhone's VoiceOver needs that. But when a list in that window has just
+    closed, nothing has the focus either, until the next picture. The window would keep it then,
+    and the button of the list would never get it back. */
+function backFromAround(had: () => HTMLElement | null) {
+  waiting?.abort()
+  const listening = new AbortController()
+  waiting = listening
+  const stop = () => {
+    listening.abort()
+  }
+  const { signal } = listening
+  const timer = setTimeout(stop, 1000)
+  signal.addEventListener('abort', () => {
+    clearTimeout(timer)
+  })
+  // Whoever goes on by hand decides where the focus is.
+  for (const by of ['pointerdown', 'keydown']) window.addEventListener(by, stop, { capture: true, signal })
+  window.addEventListener('focusin', ({ target }) => {
+    const to = had()
+    if (!to || !(target instanceof Element) || target === to) return
+    if (!target.matches('[role=dialog], [role=alertdialog]') || !target.contains(to)) return
+    stop()
+    requestAnimationFrame(() => {
+      if (document.activeElement === target) to.focus({ preventScroll: true })
+    })
+  }, { capture: true, signal })
 }
 
 /** React Aria proposes what had the focus before. But if that is gone, it proposes what is
