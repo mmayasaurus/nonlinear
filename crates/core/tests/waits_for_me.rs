@@ -3,8 +3,9 @@
 
 mod common;
 
+use common::asked::{undo, undo_anyway};
 use common::edits::set;
-use common::question;
+use common::{newest_event, question, seed};
 use nonlinear_core::testing::{Bench, owner_ctx};
 use nonlinear_core::{CoreError, Field, NextKind, TrashKind};
 use serde_json::json;
@@ -162,8 +163,7 @@ fn the_top_of_waiting_on_you_says_how_many_agents_it_holds() {
 
 #[test]
 fn only_the_owner_sets_the_limit_and_can_take_it_back() {
-    use common::asked::{lines_after, undo, undo_anyway};
-    use common::newest_event;
+    use common::asked::lines_after;
     let b = Bench::quick();
     let a = b.agent("agent-a", "one");
     let at = newest_event(&b);
@@ -286,4 +286,151 @@ fn putting_a_mend_in_the_backlog_ends_it() {
         b.store.set_status(&owner_ctx(), &id, status).unwrap();
     }
     assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+}
+
+#[test]
+fn taking_back_a_move_away_restores_the_mend_each_time() {
+    for failed in [false, true] {
+        for away in ["backlog", "done", "canceled", "triage", "needs_check"] {
+            let b = Bench::quick();
+            seed(
+                &b,
+                "seed",
+                "UPDATE statuses SET hidden = 0 WHERE kind = 'triage'",
+            );
+            let a = b.agent("agent-a", "one");
+            let id = b.issue("Needs changes");
+            let move_to = |kind| b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+            let offered = || !b.store.next(&a.ctx(), None, 0).unwrap().is_empty();
+            b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+            if failed {
+                b.store
+                    .check(&owner_ctx(), &id, false, "Try again.")
+                    .unwrap();
+            } else {
+                move_to("todo");
+            }
+            limit(&b, Some(0));
+            assert!(offered());
+            move_to(away);
+            let back = undo(&b, newest_event(&b)).unwrap();
+            let first = offered();
+            let again = undo(&b, back.events[0]).unwrap();
+            let second = offered();
+            undo(&b, again.events[0]).unwrap();
+            assert_eq!(
+                [first, second, offered()],
+                [true, false, true],
+                "{away}, failed check: {failed}"
+            );
+            b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+        }
+    }
+}
+
+#[test]
+fn doing_a_manual_return_again_allows_the_mend() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Check this");
+    limit(&b, Some(0));
+    let offered = || !b.store.next(&a.ctx(), None, 0).unwrap().is_empty();
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    let back = undo(&b, newest_event(&b)).unwrap();
+    assert!(
+        !offered(),
+        "undoing an accidental move isn't a failed check"
+    );
+    undo(&b, back.events[0]).unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    let back = undo(&b, newest_event(&b)).unwrap();
+    undo(&b, back.events[0]).unwrap();
+    assert!(offered());
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+    b.store.done(&a.ctx(), &id, "Mended.").unwrap();
+    b.store.check(&owner_ctx(), &id, true, "It works.").unwrap();
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
+    assert!(!offered());
+    assert!(matches!(
+        b.store.claim(&a.ctx(), &id, false, &[]),
+        Err(CoreError::StandDown { .. })
+    ));
+}
+
+#[test]
+fn a_second_failed_check_counts_after_the_first_was_taken_back() {
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "one");
+    let id = b.issue("Two checks");
+    b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+    limit(&b, Some(0));
+    let fail = || {
+        b.store
+            .check(&owner_ctx(), &id, false, "Try again.")
+            .unwrap()
+    };
+    fail();
+    // The window can't undo a verdict. Give the reader that history directly.
+    let error = undo(&b, newest_event(&b)).unwrap_err();
+    assert!(
+        error.to_string().contains("A check can't be taken back"),
+        "{error}"
+    );
+    seed(
+        &b,
+        "seed",
+        "UPDATE issues SET status_id = (SELECT id FROM statuses WHERE kind = 'needs_check');
+        INSERT INTO events(at, actor, op, step, undoes, kind, issue_id, before, after)
+        SELECT at, 'owner', 'undo', id + 1, step, 'issue.status', issue_id,
+               json_object('kind','todo'), json_object('kind','needs_check')
+        FROM events WHERE kind = 'check.fail'",
+    );
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    fail();
+    assert_eq!(b.store.next(&a.ctx(), None, 0).unwrap()[0].issue.id, id);
+
+    // What the owner can do in the window is put it back for another check.
+    b.store
+        .set_status(&owner_ctx(), &id, "needs_check")
+        .unwrap();
+    assert!(b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+    fail();
+    b.store.claim(&a.ctx(), &id, false, &[]).unwrap();
+}
+
+#[test]
+fn taking_a_team_move_back_to_inactive_work_ends_a_mend() {
+    for away in ["backlog", "done"] {
+        let b = Bench::quick();
+        b.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+        let a = b.agent("agent-a", "one");
+        let id = b.issue("Moved");
+        let move_to = |kind| b.store.set_status(&owner_ctx(), &id, kind).unwrap();
+        move_to(away);
+        let ids = std::slice::from_ref(&id);
+        let moved = b
+            .store
+            .move_to_team(&owner_ctx(), ids, "OTH", &b.shown_all(ids))
+            .unwrap();
+        move_to("todo");
+        b.store.done(&a.ctx(), &id, "Look at this.").unwrap();
+        b.store
+            .check(&owner_ctx(), &id, false, "Try again.")
+            .unwrap();
+        limit(&b, Some(0));
+        assert!(!b.store.next(&a.ctx(), None, 0).unwrap().is_empty());
+        undo_anyway(&b, moved.events[0]).unwrap();
+        assert_eq!(b.store.view_issue(&id).unwrap().status_kind, away);
+        move_to("todo");
+        assert!(
+            b.store.next(&a.ctx(), None, 0).unwrap().is_empty(),
+            "{away}"
+        );
+        assert!(matches!(
+            b.store.claim(&a.ctx(), &id, false, &[]),
+            Err(CoreError::StandDown { .. })
+        ));
+    }
 }

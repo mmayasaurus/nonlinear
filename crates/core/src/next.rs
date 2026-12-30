@@ -117,19 +117,29 @@ impl Store {
 /// Moving a check back to active work by hand says no too. Finishing it
 /// again or putting it aside ends the mend, even if it is opened later.
 pub(crate) fn sent_back(conn: &Connection, issue: i64) -> Result<bool, CoreError> {
-    let sql = "SELECT kind = 'check.fail' OR
+    // Read the original decisions, newest first. Taking back a team move
+    // can itself put the issue aside without a separate status change.
+    let sql = "SELECT iif(kind = 'issue.team', NULL, step),
+                      kind = 'check.fail' OR
                       (kind = 'issue.status' AND after ->> 'kind' IN ('todo', 'progress', 'review'))
-               FROM events WHERE issue_id = ?1
-                 AND (kind IN ('check.fail', 'check.pass') OR
-                      (kind = 'issue.status' AND (
-                          (before ->> 'kind' = 'needs_check' AND undoes IS NULL)
-                          OR after ->> 'kind' NOT IN ('todo', 'progress', 'review'))))
-               ORDER BY id DESC LIMIT 1";
-    Ok(conn
-        .prepare_cached(sql)?
-        .query_row([issue], |r| r.get(0))
-        .optional()?
-        .unwrap_or(false))
+               FROM events WHERE issue_id = ?1 AND (
+                   (undoes IS NULL AND (kind IN ('check.fail', 'check.pass') OR
+                       (kind = 'issue.status' AND (before ->> 'kind' = 'needs_check'
+                           OR after ->> 'kind' NOT IN ('todo', 'progress', 'review')))))
+                   OR (kind = 'issue.team' AND (SELECT kind FROM statuses WHERE id = after ->> 'status')
+                       NOT IN ('todo', 'progress', 'review')))
+               ORDER BY id DESC";
+    let mut statement = conn.prepare_cached(sql)?;
+    let mut rows = statement.query([issue])?;
+    while let Some(row) = rows.next()? {
+        if let Some(step) = row.get(0)?
+            && !crate::undo_rules::held_after(conn, step, i64::MAX)?
+        {
+            continue;
+        }
+        return Ok(row.get(1)?);
+    }
+    Ok(false)
 }
 
 /// The issues that are ready for somebody, urgent first: started on purpose, not

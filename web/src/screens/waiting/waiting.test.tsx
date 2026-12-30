@@ -9,18 +9,21 @@ vi.mock('../panes/panes.tsx', async (original) => ({
   Panes: () => null,
 }))
 
-function screen(waiting: number | undefined, knowsAll = false, heldAgents = 0, waitsForMe: number | null = null, question = false) {
+function screen(waiting: number | undefined, knowsAll = false, heldAgents = 0, waitsForMe: number | null = null, item?: 'question' | 'check' | 'answered') {
   const props = {
     summary: waiting === undefined ? undefined : { waiting, held_agents: heldAgents, waits_for_me: waitsForMe },
     knowsAll,
-    asks: question ? [{ id: 1, issue: null, question: 'Please look.', answered_at: null, asked_at: 1 }] : [],
-    checks: [], crew: [], useUnsaved: () => [], boardHref: '/board',
+    asks: item === 'question' || item === 'answered'
+      ? [{ id: 1, issue: 'TST-1', question: 'Please look.', answered_at: item === 'question' ? null : 2, asked_at: 1, reported_by: null }]
+      : [],
+    checks: item === 'check' ? [{ id: 'TST-2', title: 'Check this', comments: [], updated_at: 1 }] : [],
+    crew: [], useUnsaved: () => [], boardHref: '/board',
   } as unknown as WaitingProps
   return renderToStaticMarkup(<Waiting {...props} />)
 }
 
 test('the heading uses the same count as the hold, even before every question arrives', () => {
-  expect(screen(7, false, 0, null, true)).toContain('7 things')
+  expect(screen(7, false, 0, null, 'question')).toContain('7 things')
 })
 
 test('until the list and its count agree it never says nothing waits', () => {
@@ -35,12 +38,26 @@ test('until the list and its count agree it never says nothing waits', () => {
 })
 
 test('the_top_of_waiting_on_you_says_how_many_agents_it_holds', () => {
-  const page = screen(7, false, 2, 6, true)
+  const page = screen(7, false, 2, 6, 'question')
   expect(page).toContain('No new work while 7 things wait for you')
   expect(page).toContain('2 agents')
   expect(screen(1, false, 1, 1)).toContain('No new work while 1 thing waits for you')
   expect(screen(1, false, 1, 1)).toContain('1 agent ')
   expect(screen(0, true, 1, 0)).toContain('1 agent ')
   expect(screen(7, false, 1, 0)).toContain('7 things')
-  expect(screen(1, true, 0, 6, true)).not.toContain('No new work')
+  expect(screen(1, true, 0, 6, 'question')).not.toContain('No new work')
+})
+
+test.each(['question', 'check'] as const)('a late count cannot say nothing needs you above an open item (%s)', (item) => {
+  expect(screen(0, true, 0, null, item)).not.toContain('Nothing needs you now')
+})
+
+test('only answered questions are left', () => {
+  expect(screen(0, true, 0, null, 'answered')).toContain('Nothing needs you now')
+})
+
+test.each([[0, 0], [7, 6]])('a hold with nobody on shift uses the words of the menu (%i waiting)', (count, limit) => {
+  const page = screen(count, true, 0, limit)
+  expect(page).toContain('No agent is working.')
+  expect(page).not.toContain('0 agents')
 })

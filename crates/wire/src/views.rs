@@ -348,7 +348,6 @@ pub struct ClaimReply {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct Next {
     /// What the agent may claim, in the usual order.
     pub items: Vec<NextItem>,

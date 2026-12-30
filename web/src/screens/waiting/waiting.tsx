@@ -123,7 +123,7 @@ export function Waiting(props: WaitingProps) {
 
   const { summary } = props
   const empty = all.length === 0 && props.knowsAll && summary?.waiting === 0
-  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty))
+  const sub = summary && (summary.waits_for_me === 0 || summary.waiting > 0 || (props.knowsAll && !empty && since === undefined))
     ? <HowMany summary={summary} since={since} />
     : undefined
 
@@ -182,7 +182,9 @@ function HowMany({ summary, since }: { summary: WaitingOnYou; since: number | un
   const { waiting: count, held_agents: agents, waits_for_me: limit } = summary
   const day = useClock((now) => (since === undefined ? '' : when(since, now, 'on')))
   if (limit !== null && count >= limit) {
-    const held = agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
+    const held = agents === 0
+      ? 'No agent is working.'
+      : agents === 1 ? '1 agent is on hold.' : `${String(agents)} agents are on hold.`
     const waits = count === 1 ? '1 thing waits' : `${String(count)} things wait`
     if (limit === 0) {
       const waiting = count === 0 ? '' : `${waits} for you. `
