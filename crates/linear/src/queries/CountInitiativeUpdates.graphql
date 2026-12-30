@@ -1,0 +1,6 @@
+query CountInitiativeUpdates($first: Int!, $after: String) {
+  initiativeUpdates(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

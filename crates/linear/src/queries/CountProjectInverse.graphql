@@ -1,0 +1,8 @@
+query CountProjectInverse($first: Int!, $after: String, $id: String!) {
+  project(id: $id) {
+    inverseRelations(first: $first, after: $after, includeArchived: true) {
+      nodes { id createdAt updatedAt }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}

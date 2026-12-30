@@ -168,6 +168,7 @@ fn this_macs_memory() -> Option<u64> {
 pub struct App {
     pub(crate) store: Arc<Store>,
     pub(crate) keys: KeyRing,
+    pub(crate) safe: Arc<dyn crate::Safe>,
     pub(crate) settings: Settings,
     pub(crate) files: Semaphore,
     pub(crate) turns: Turns,
@@ -288,6 +289,7 @@ impl App {
         Ok(App {
             github: GitHub::new(settings.github.clone(), settings.window.as_ref()),
             keys,
+            safe: crate::safe_for(&store, &settings.log),
             store,
             settings,
             files: Semaphore::new(FILES_AT_ONCE),

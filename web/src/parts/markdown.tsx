@@ -9,7 +9,7 @@ import { markChanges, type ChangedPlace } from './changed.ts'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
-import { issueId, piecesOf } from './pieces.ts'
+import { anId, issueId, piecesOf } from './pieces.ts'
 import { left, SHARE, spend, waitForTurn } from './share.ts'
 import { TickBox } from './tick.tsx'
 import { showAll } from './whole-text.ts'
@@ -549,9 +549,13 @@ function withLetters(address: string): string {
 /** Whether this stands in a link already. */
 const InLink = createContext(false)
 
-/** A link says where it leads, whatever its words say. It has no `href`, so nothing can
-    make the window itself go there. */
-function OutLink({ to, title = '', children, words }: { to: string; title?: string; children: ReactNode; words: string }) {
+/** Only an issue and its file viewer can open inside the window from a written link. */
+function localLink(to: string, picture: boolean) {
+  const match = /^\/issue\/([^/]+)(?:\/file\/([1-9]\d{0,15}))?$/.exec(to)
+  return match && anId.test(match[1] ?? '') && (!picture || match[2] !== undefined)
+}
+
+function OutLink({ to, title = '', children, words, picture = false }: { to: string; title?: string; children: ReactNode; words: string; picture?: boolean }) {
   const openLink = useOpenLink()
   const url = webAddress(to)
   const isInside = use(InLink)
@@ -563,6 +567,9 @@ function OutLink({ to, title = '', children, words }: { to: string; title?: stri
     </span>
   )
   if (isInside) return <>{children}{named}</>
+  if (openLink && localLink(to, picture)) {
+    return <Link className="link link-text" href={to}><InLink value>{children}</InLink>{named}</Link>
+  }
   if (!url || !openLink) {
     // The words may only make sense with the address: `[the plan](docs/plan.md)`.
     const says = words === to || to === '' || isPlaceOf(words, to)
@@ -1031,7 +1038,7 @@ const components: Components = {
   img: ({ src, alt = '', title }) => {
     const words = alt === '' ? 'Picture' : `Picture: ${alt}`
     return (
-      <OutLink to={typeof src === 'string' ? src : ''} title={title} words={words}>
+      <OutLink picture to={typeof src === 'string' ? src : ''} title={title} words={words}>
         <span className="markdown-picture">
           <Icon name="proof" size={15} />
           <Words>{words}</Words>

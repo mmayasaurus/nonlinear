@@ -3,17 +3,24 @@
 mod ask;
 mod fetch;
 mod kinds;
+mod people;
 mod queries;
+pub mod report;
 #[cfg(feature = "testing")]
 pub mod stand_in;
+mod text;
+mod translate;
 
-pub use ask::key::{Keychain, Keys, Secret};
+pub use ask::key::{Keys, Secret};
 pub use ask::{Linear, Stop};
 pub use fetch::{Fetched, Hidden, Progress, Team, Who};
 
 pub use kinds::{Kind, Mark, Page, Pages, Raw, RawRead};
 #[cfg(feature = "testing")]
 pub use stand_in::memory::Memory;
+pub use translate::{
+    Choices, Odd, PersonId, StatusKind, Translated, suggest, translate, translate_with_files,
+};
 
 /// No server message, address, or underlying error may travel with an answer.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -32,8 +39,9 @@ pub enum Error {
     Server,
     #[error("This key can't read that list. Try a key with access to it.")]
     Hidden,
-    #[error("The Mac couldn't use the Keychain. Unlock it and try again.")]
-    Keychain,
+    /// The place for keys supplies its own words for the owner.
+    #[error("{0}")]
+    Storage(String),
     #[error("Linear didn't answer. Check the connection and try again.")]
     Connection,
     #[error("Linear sent an incomplete page. Try again later.")]

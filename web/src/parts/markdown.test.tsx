@@ -97,7 +97,7 @@ test('HTML that never ends takes no time, and changes nothing around it', () => 
   expect(drawn('<!--\n\n- one')).toContain('<li dir="ltr">one</li>')
 })
 
-test('only addresses of the web become links, and none can take the window there', () => {
+test('web links open outside and other addresses need an exact issue or file path', () => {
   const html = drawn('[the page](https://example.com/a?b=1) and https://example.com/c')
   expect(html.match(/role="link"/g)).toHaveLength(2)
   expect(addresses(html)).toEqual([])
@@ -105,7 +105,8 @@ test('only addresses of the web become links, and none can take the window there
   for (const address of [
     'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java&#10;script:alert(1)', '&#x6A;avascript:alert(1)',
     'data:text/html,<b>x</b>', 'vbscript:x', 'file:///etc/hosts', 'x-apple.systempreferences:x',
-    'blob:https://example.com/1', 'about:blank', 'docs/plan.md', '//example.com', '/issue/TST-14', '#top', '',
+    'blob:https://example.com/1', 'about:blank', 'docs/plan.md', '//example.com', '/issue/TST-14/', '/issue/TST-14?x', '/issue/TST-14#top', '/issue/TST-0',
+    '/issue/TST-14/file/0', '/issue/TST-14/file/1/extra', '/issue/TST-14/file/1?x', '#top', '',
   ]) {
     const made = drawn(`[Accept](<${address}>)`)
     expect(made, address).not.toContain('role="link"')
@@ -251,6 +252,9 @@ test('an issue\'s ID is a link with its title', () => {
     'Waits for TST-14, Two agents can’t claim one issue, see (TST-14, Two agents can’t claim one issue).',
   )
   expect(addresses(html)).toEqual(['/issue/TST-14', '/issue/TST-14'])
+  const ours = drawn('[the **bug**](/issue/TST-14) [file](/issue/TST-14/file/1) ![plan](/issue/TST-14/file/2)')
+  expect(addresses(ours)).toEqual(['/issue/TST-14', '/issue/TST-14/file/1', '/issue/TST-14/file/2'])
+  expect(words(ours)).toBe('the bug file Picture: plan')
   // In code, in a link, in a branch's name, and where there is no such issue, it stays as it is.
   for (const text of [
     '`TST-14`', '[TST-14](https://example.com)', 'feature/TST-14', 'TST-14-claims', 'XTST-14',
@@ -824,7 +828,7 @@ test('whatever a text refers to, what it shows was counted, and is not much more
   const pages = (name: string) => ({ one: '/page/1', two: `/page/${'x'.repeat(3_000)}` })[name]
   // Everything that shows what is written or known elsewhere, and what only looks like that.
   const uses = [
-    '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
+    '[bug](/issue/TST-1) ', '[file](/issue/TST-1/file/1) ', '![plan](/issue/TST-1/file/2) ', '[a] ', '[x][a] ', '![x][a] ', '![][a] ', '[x y][a b] ', '[^f] ', 'TST-1 ', 'TST-2 ', 'TST-3 ', 'TST-4 ', '[TST-3][a] ', '| TST-2 | [a] ',
     'https://b.example/c ', 'www.b.example ', 'a@b.example ', '<https://b.example/d> ', '[x](https://b.example/e "f") ', 'TST-9 ', '&amp; ', 'some words ', '@agent-a ', '[@agent-a][a] ', '[[one]] ', '[[two#a|b]] ', '[[three]] ', '[[one|@agent-a]] ',
   ]
   const between = ['', '\n\n', '\n- ', '\n- [ ] ', '\n> ', '\n# ', '\n1. ', '\n|a|b|c|\n|-|:-:|-|\n|']

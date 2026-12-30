@@ -1,0 +1,6 @@
+query CountCycles($first: Int!, $after: String, $team: ID!) {
+  cycles(first: $first, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } } }) {
+    nodes { id createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}

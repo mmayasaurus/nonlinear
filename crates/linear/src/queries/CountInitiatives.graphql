@@ -1,0 +1,6 @@
+query CountInitiatives($first: Int!, $after: String) {
+  initiatives(first: $first, after: $after, includeArchived: true) {
+    nodes { id createdAt updatedAt trashed }
+    pageInfo { hasNextPage endCursor }
+  }
+}

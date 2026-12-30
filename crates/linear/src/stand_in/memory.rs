@@ -45,6 +45,18 @@ impl Memory {
 }
 
 impl RawRead for Memory {
+    fn after(&self, kind: Kind, id: &str, limit: usize) -> Result<Vec<(String, Value)>, Error> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        Ok(self
+            .records
+            .borrow()
+            .range((Excluded((kind, id.to_owned())), Unbounded))
+            .take_while(|((k, _), _)| *k == kind)
+            .take(limit)
+            .map(|((_, id), row)| (id.clone(), row.clone()))
+            .collect())
+    }
+
     fn records(&self, kind: Kind) -> Result<Vec<(String, Value)>, Error> {
         let mut rows: Vec<_> = self
             .records
