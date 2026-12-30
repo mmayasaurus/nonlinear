@@ -319,8 +319,8 @@ def use_body(p):
             f'<span style="width: 42px; text-align: right; {B}; {NUM}">{pct}%</span></li>'
         )
     allow_foot = (
-        f'<li style="padding: 8px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {MUT}">'
-        f'At 50% Nonlinear slows down on its own so the day lasts. Change that under More options.</li>'
+        f'<li style="padding: 8px 16px; border-top: 1px solid var(--line); background: var(--well); --ko: var(--well); {SMALL}; {MUT}; line-height: 1.45">'
+        f'From half on, slower; from 70% on, only what waits for you, and both this Mac and the phone say so. Change under More options.</li>'
     )
     allowance = sec_h("Today’s free allowance", "Resets at 7:00 PM · Phone app files don’t count") + card([
         allow_row("Requests today", "13,440 of 100,000", 13, True),
@@ -356,7 +356,7 @@ def use_body(p):
 
     more = (
         f'<div style="margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); --ko: var(--card)">'
-        f'{fold(p, "More options", 3, "How much Nonlinear may use (Half, then slower), wait time (10 sec), old way after a move. You don’t need these.").replace("min-height: 43px", "min-height: 38px")}</div>'
+        f'{fold(p, "More options", 3, "How much Nonlinear may use (Half slower, 70% only waiting), wait time (10 sec), old way after a move. You don’t need these.").replace("min-height: 43px", "min-height: 38px")}</div>'
     )
     return column(crumb(p, "Your Cloudflare account", acts) + status_card + allowance + who_sec + more, wide=860, pad=16)
 

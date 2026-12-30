@@ -184,7 +184,7 @@ def BriefWithPages(mode="Light"):
     def piece(i, ic, name, note, text):
         return f'<li style="display: grid; grid-template-columns: 204px minmax(0, 1fr); gap: 20px; padding: 11px 16px 12px{"; border-top: 1px solid var(--line)" if i else ""}"><div style="display: flex; gap: 10px; line-height: 1.35"><span style="flex: none; display: flex; padding-top: 2px; {MUT}">{ic}</span><span><span style="display: block; {B}">{name}</span><span style="display: block; {SMALL}; {MUT}">{note}</span></span></div><p style="margin: 0; font-size: 14px; line-height: 1.5; text-wrap: pretty">{text}</p></li>'
     rest = [piece(0, p.st("progress", 17), "The issue", "NON-14, 3 done lines", "Today an agent checks who owns an issue, then takes it. Make it one step: the first agent gets the issue and the second is told who has it."),
-            piece(1, p.ic("brain", 17), "Shared brain", "2 rules, 2 decisions", "Claim before you code. Let the database refuse the second claim. A claim ends after 30 quiet minutes."),
+            piece(1, p.ic("brain", 17), "Shared brain", "1 decision, 1 learned fact", "A claim ends after 30 quiet minutes. Let the database refuse the second claim."),
             piece(2, wb.sign("code", 17), "Map of named files", "2 files, 6 of 10 lines", f'<span style="{MONO}">claims.rs</span> (claim, Refused, used by 31) and <span style="{MONO}">store.rs</span> (take, owner_of, used by 24).')]
     sec2 = f'<h3 style="margin: 22px 0 8px; font-size: 15px; font-weight: 700">The rest of the briefing</h3>' + card(rest, "The rest of the briefing")
     body = column(top_ + sec1_head + card([prow(i, *x) for i, x in enumerate(FIT_PAGES)], "Pages that fit") + sec1_foot + sec2, wide=860, pad=22)
