@@ -285,7 +285,7 @@ function Agent({ onNext, ...shared }: Shared) {
   // The usual sign-in of each program, or the first other one if that was taken out of the list.
   const accounts = (answer?.accounts ?? []).filter((one, _, all) => one === (all.find(({ id, program }) => id === null && program === one.program) ?? all.find(({ program }) => program === one.program)))
   const looks = useBasics().copy === 'everyday'
-  const { non, make: link } = useNonLink()
+  const { non, make: link } = useNonLink('The link wasn’t made. Check it in Preferences, General.')
   const programs = accounts.map((one) => found(one, looks)).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state))
   const text = textOf('agent')
   return (

@@ -522,8 +522,6 @@ pub enum Since {
 pub struct NonLink {
     pub path: String,
     pub linked: bool,
-    /// The search path the app inherited. Terminal can have a different one.
-    pub on_path: bool,
     /// What stands in the way of making the link.
     pub problem: Option<String>,
 }

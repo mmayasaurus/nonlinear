@@ -53,6 +53,7 @@ export interface PreferencesProps {
   quick?: ReactNode
   /** The fixed place for the link, or why it can't be checked. */
   non: NonLink | string
+  nonFailure?: string | undefined
   onLinkNon?: () => void
   isLinking?: boolean
   /** What the Mac tells the owner. */
@@ -66,9 +67,10 @@ export interface PreferencesProps {
 
 /** Preferences, the first page. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
+  const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
   const switches = useRef<HTMLDivElement>(null)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
   return (
@@ -96,22 +98,19 @@ export function Preferences({
         <Setting
           name="The command non"
           about={<About what="What the command non is">Your agents talk to Nonlinear with it.</About>}
-          hint={typeof non !== 'string' && non.linked && !non.on_path
-            ? 'Terminal may not look in this folder. If it can’t find non, use the full path above.'
-            : undefined}
         >
-          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1}>
-            {typeof non === 'string' ? non : (
-              <>
-                <code>{non.path}</code>
-                <span role="status" className={non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
-                  <StatusMark kind={non.linked ? 'done' : non.problem ? 'stuck' : 'todo'} size={16} silent />
-                  {non.problem ?? (non.linked ? 'Linked to this app' : 'Not linked yet')}
-                </span>
-                {!non.linked && !non.problem && onLinkNon && (
-                  <LinkButton onPress={onLinkNon} pending={isLinking ?? false} off={off} returnTo={() => command.current} />
-                )}
-              </>
+          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1} role="group" aria-label="The command non">
+            {typeof non !== 'string' && <code>{non.path}</code>}
+            <span role="status" className={typeof non === 'string' || non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+              {typeof non === 'string' ? non : (
+                <>
+                  <StatusMark kind={non.linked ? 'done' : trouble ? 'stuck' : 'todo'} size={16} silent />
+                  {trouble ?? (non.linked ? 'Linked to this app' : 'Not linked yet')}
+                </>
+              )}
+            </span>
+            {typeof non !== 'string' && !non.linked && !non.problem && onLinkNon && (
+              <LinkButton onPress={onLinkNon} pending={isLinking ?? false} off={off} returnTo={() => command.current} />
             )}
           </div>
         </Setting>

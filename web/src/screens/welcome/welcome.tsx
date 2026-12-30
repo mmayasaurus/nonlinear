@@ -299,7 +299,7 @@ export function StartAgent({ name, onName, programs, whyNone, nonAt, nonProblem,
           />
         </div>
       </div>
-      {nonProblem && <p><Words>{nonProblem}</Words></p>}
+      {nonProblem && <p className="start-note" role="status"><Words>{nonProblem}</Words></p>}
       {nonAt !== null && <LinkNon at={nonAt} isOn={linksNon} onChange={setLinksNon} off={saving} />}
     </Step>
   )

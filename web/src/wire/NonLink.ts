@@ -5,10 +5,6 @@
  */
 export type NonLink = { path: string, linked: boolean, 
 /**
- * The search path the app inherited. Terminal can have a different one.
- */
-on_path: boolean, 
-/**
  * What stands in the way of making the link.
  */
 problem: string | null, };

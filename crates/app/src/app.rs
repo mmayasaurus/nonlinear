@@ -20,7 +20,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::address::Ours;
 use crate::desk::{Front, Mac};
 use crate::given::{Given, Wrong};
-use crate::leaving::{self, All, HeldUp, How, Said};
+use crate::leaving::{self, All, HeldUp, How, Left, Said};
 use crate::life::{Life, Now};
 use crate::link::{self, Link};
 use crate::mac;
@@ -106,21 +106,10 @@ pub struct Nonlinear {
     copies: Mutex<BTreeMap<String, Gone>>,
     /// The labels of windows whose pages are asked whether they may go.
     asked: Mutex<BTreeSet<String>>,
-    /// When each page last said nothing at all. If it stays silent on a second try within
-    /// a minute, its window closes.
+    /// When a page last said nothing, or a backup took too long to count its files.
     silent: Mutex<BTreeMap<String, HeldUp>>,
     /// When the windows last held up a Quit.
     held_up: Mutex<HeldUp>,
-}
-
-/// What became of asking a page whether its window may go.
-enum Left {
-    Done,
-    NeedsYou,
-    /// Something was on its way for too long.
-    TooLong,
-    /// The page said nothing.
-    Silent,
 }
 
 /// Told once, when the window on a copy is gone. The copy's server and folder go then.
@@ -1042,6 +1031,7 @@ impl Nonlinear {
 
     /// The window with this label is gone. If it was one on a copy, that copy goes too.
     fn copy_is_gone(&self, label: &str) {
+        lock(&self.silent).remove(label);
         let gone = self.copies().remove(label);
         if let Some(gone) = gone {
             gone();
@@ -1169,7 +1159,9 @@ impl Nonlinear {
         let mut has_spoken = false;
         let copy = label.starts_with(COPY);
         loop {
-            if copy && tokio::time::Instant::now() >= until {
+            let now = tokio::time::Instant::now();
+            let last = copy && now >= until;
+            if last && !has_spoken {
                 return Left::Silent;
             }
             let (say, of) = (say.clone(), label.to_owned());
@@ -1185,7 +1177,9 @@ impl Nonlinear {
                     });
                 }
             });
-            let answer = tokio::time::timeout_at(until, said.recv()).await;
+            // A backup's question may have opened during the last sleep, even on a second try.
+            let by = if last { now + leaving::AGAIN } else { until };
+            let answer = tokio::time::timeout_at(by, said.recv()).await;
             let read = if copy {
                 leaving::from_store
             } else {
@@ -1194,6 +1188,7 @@ impl Nonlinear {
             match answer.ok().flatten().as_deref().map(read) {
                 Some(Some(Said::Done)) => return Left::Done,
                 Some(Some(Said::NeedsYou)) => return Left::NeedsYou,
+                _ if last => return Left::TooLong,
                 Some(Some(Said::Saving)) => has_spoken = true,
                 // Something that nobody can read is as good as nothing.
                 Some(None) => {}
@@ -1217,9 +1212,12 @@ impl Nonlinear {
         let Some(window) = self.app.get_webview_window(label) else {
             return;
         };
-        // A backup has no unsaved work. Only its question about kept files holds it open.
-        if label.starts_with(COPY) && !matches!(left, Left::NeedsYou) {
-            self.let_go(window, false);
+        if label.starts_with(COPY) {
+            if left.close_copy(&mut lock(&self.silent), label, Instant::now()) {
+                self.let_go(window, false);
+            } else {
+                let _ = self.bring_into_sight(&window);
+            }
             return;
         }
         // A page that said nothing the last time is asked again all the same: it may have been

@@ -277,15 +277,14 @@ impl Desk for Mac {
                     .into(),
             );
         };
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let now = link::status(&user, &non, &path);
+        let now = link::status(&user, &non);
         if !make || now.linked || now.problem.is_some() {
             return Ok(now);
         }
         if self.front.asks(link::question()) == Some(Answer::First) {
             link::make(&user, &non)?;
         }
-        Ok(link::status(&user, &non, &path))
+        Ok(link::status(&user, &non))
     }
 
     fn at_login(&self, on: Option<bool>) -> Result<bool, String> {

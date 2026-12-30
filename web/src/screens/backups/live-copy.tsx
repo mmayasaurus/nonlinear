@@ -26,7 +26,7 @@ export function BackupActions() {
   const notClosed = 'This window wasn’t closed.'
   // The Mac reads the answer synchronously and asks again while the count is on its way.
   const answer = useRef<'saving' | 'done' | 'needs_you'>('saving')
-  const check = (fromMac: boolean) => {
+  const check = () => {
     does('closing', async () => {
       answer.current = 'saving'
       try {
@@ -34,8 +34,11 @@ export function BackupActions() {
         if (there.files + there.others > 0) {
           setKept(there)
           answer.current = 'needs_you'
-        } else if (fromMac) answer.current = 'done'
-        else await close()
+        } else {
+          // The Mac may have stopped asking by the time the count comes back.
+          await close()
+          answer.current = 'done'
+        }
       } catch (why) {
         answer.current = 'needs_you'
         throw why
@@ -46,7 +49,7 @@ export function BackupActions() {
     if (!detail) return
     if (kept) detail.state = 'needs_you'
     else if (!off && doing !== 'going back') {
-      if (detail.begin) check(true)
+      if (detail.begin) check()
       detail.state = answer.current
     }
   })
@@ -71,7 +74,7 @@ export function BackupActions() {
       <Button
         size="small"
         isPending={doing === 'closing'}
-        onPress={() => { check(false) }}
+        onPress={check}
         off={off}
       >
         Close

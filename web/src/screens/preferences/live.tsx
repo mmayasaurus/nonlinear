@@ -104,6 +104,7 @@ function General() {
         atLogin={login.on}
         onAtLogin={login.set}
         non={link.non}
+        nonFailure={link.failure}
         isLinking={link.isLinking}
         onLinkNon={link.make}
         tells={notices}

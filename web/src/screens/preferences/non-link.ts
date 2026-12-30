@@ -1,51 +1,72 @@
-import { useEffect, useRef, useState } from 'react'
-import { useBasics, useStanding, useStore } from '../../store/hooks.tsx'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useBasics, useNotNow, useStanding, useStore } from '../../store/hooks.tsx'
 import type { NonLink } from '../../wire/NonLink.ts'
+import { wordsOf } from '../backups/says.ts'
 import { failed } from './mac-notices.tsx'
 
-/** The menu and the Finder can change the link while this window is in the background. */
-export function useNonLink() {
+/** Preferences shows trouble in the row. Welcome has already moved on when the Mac answers. */
+export function useNonLink(headline?: string) {
   const store = useStore()
   const everyday = useBasics().copy === 'everyday'
   const here = useStanding().is === 'here'
+  const notNow = useNotNow()
   const [non, setNon] = useState<NonLink | string>('Checking the link…')
+  const [failure, setFailure] = useState<string>()
   const [isLinking, setLinking] = useState(false)
   const making = useRef(false)
   const turn = useRef(0)
+  const look = useCallback((after?: string) => {
+    const mine = ++turn.current
+    store.call({ window: 'non_link' }).then(
+      (said) => {
+        if (mine !== turn.current) return
+        setNon(said)
+        setFailure(said.linked ? undefined : after)
+        if (headline && after && !said.linked) failed(headline)(said.problem ?? after)
+      },
+      (why: unknown) => {
+        if (mine !== turn.current) return
+        setNon((was) => typeof was === 'string' ? wordsOf(why) : was)
+        if (headline && after) failed(headline)(after)
+      },
+    )
+  }, [store, headline])
   useEffect(() => {
     if (!everyday || !here) return
-    const look = () => {
+    const refresh = () => {
       // Closing the Mac's own question brings this window to the front too.
-      if (making.current) return
-      const mine = ++turn.current
-      store.call({ window: 'non_link' }).then(
-        (said) => { if (mine === turn.current) setNon(said) },
-        (why: unknown) => { if (mine === turn.current) setNon(why instanceof Error ? why.message : String(why)) },
-      )
+      if (!making.current) look()
     }
-    look()
-    window.addEventListener('focus', look)
+    refresh()
+    window.addEventListener('focus', refresh)
     return () => {
       turn.current += 1
-      window.removeEventListener('focus', look)
+      window.removeEventListener('focus', refresh)
     }
-  }, [store, everyday, here])
+  }, [look, everyday, here])
   const make = () => {
-    if (!everyday || making.current) return
+    if (!everyday || !here || making.current) return
     making.current = true
     turn.current += 1
     setLinking(true)
-    const say = failed('Check the link to non in Preferences, General.')
+    setFailure(undefined)
     store.call({ window: 'link_non' }).then(
       (said) => {
         setNon(said)
-        if (said.problem) say(said.problem)
+        if (headline && said.problem) failed(headline)(said.problem)
       },
-      say,
+      (why: unknown) => {
+        // A lost reply can mean that the link is there after all.
+        const message = wordsOf(why)
+        setFailure(message)
+        look(message)
+      },
     ).finally(() => {
       making.current = false
       setLinking(false)
     })
   }
-  return { non: everyday ? non : 'Check or make the link in the Nonlinear you use every day.', make, isLinking }
+  const shown = !everyday ? 'Check or make the link in the Nonlinear you use every day.'
+    : !here && typeof non === 'string' ? notNow ?? 'The link can’t be checked right now.' : non
+  return { non: shown, failure, make, isLinking }
 }

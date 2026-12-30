@@ -27,3 +27,7 @@ Nonlinear is a workspace on your Mac that keeps track of work for you and your A
 
 - Press `key:command` anywhere to open the [command menu](guide:command-menu) and jump to any screen or issue.
 - Press `key:shortcuts` when not typing to see all keyboard shortcuts, or press `key:guide` or the **?** at the right end of any screen’s head to open this guide.
+
+## Good to know
+
+- If Terminal says it can’t find `non`, open `screen:/preferences`, find **The command non** in General and choose `button:Link non…` if offered. Then type `~/.local/bin/non` in place of `non`.

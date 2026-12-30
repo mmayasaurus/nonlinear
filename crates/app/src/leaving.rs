@@ -30,7 +30,7 @@ pub const LONGEST: Duration = Duration::from_secs(2);
 pub const AGAIN: Duration = Duration::from_millis(50);
 /// How long the drafts have to get there when the app ends all the same.
 pub const LAST: Duration = Duration::from_secs(1);
-/// How soon a second Quit, or a second close of a silent page, goes through.
+/// How soon a second Quit or close goes through.
 pub const RIGHT_AFTER: Duration = Duration::from_secs(60);
 
 /// What a page is told.
@@ -55,6 +55,34 @@ pub enum Said {
     Saving,
     /// Something wasn't saved, or can't be now.
     NeedsYou,
+}
+
+/// What became of asking a page whether its window may go.
+pub enum Left {
+    Done,
+    NeedsYou,
+    /// Something was on its way for too long.
+    TooLong,
+    /// The page said nothing.
+    Silent,
+}
+
+impl Left {
+    /// A backup has nothing to save. Give a slow count time to finish, but let a second
+    /// close through if it is still counting. An open question always needs an answer.
+    pub fn close_copy(
+        &self,
+        held: &mut BTreeMap<String, HeldUp>,
+        label: &str,
+        now: Instant,
+    ) -> bool {
+        let twice = silent_twice(held, label, matches!(self, Self::TooLong), now);
+        match self {
+            Self::Done | Self::Silent => true,
+            Self::TooLong => twice,
+            Self::NeedsYou => false,
+        }
+    }
 }
 
 /// Only a window of the stopped server is held from its last answer until it closes.

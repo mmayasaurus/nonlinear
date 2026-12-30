@@ -234,7 +234,7 @@ export function SettingsSideGallery() {
           }}
           atLogin={atLogin}
           onAtLogin={setAtLogin}
-          non={{ path: '~/.local/bin/non', linked: true, on_path: true, problem: null }}
+          non={{ path: '~/.local/bin/non', linked: true, problem: null }}
           tells={tells}
           onTell={(what, on) => {
             setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
