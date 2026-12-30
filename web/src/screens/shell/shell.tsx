@@ -9,6 +9,7 @@ import { useAnswer, useBasics, useCalledNow, useIssue, useNotNow, usePref, useRo
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import type { Does } from '../../keys.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
+import { BackupActions } from '../backups/live-copy.tsx'
 import { Panel } from '../guide/panel.tsx'
 import { useGuide } from '../guide/use-guide.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
@@ -370,7 +371,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
           <div className="unseen skip">
             <Button look="primary" onPress={() => main.current?.focus()}>Skip to the screen</Button>
           </div>
-          <CopyBar copy={copy} />
+          <CopyBar copy={copy} actions={<BackupActions />} />
           <AwayBar standing={standing} onTryNow={store.tryNow} />
           <div className="window-body">
             {!isAlone &&

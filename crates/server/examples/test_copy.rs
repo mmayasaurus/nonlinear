@@ -16,7 +16,8 @@
 //!
 //! What the Mac would have been asked for goes into `mac.jsonl` beside the data folder, one line
 //! of JSON for each. If there is a folder `picked` too, the owner picks that one in each dialog.
-//! Without it they close the dialog.
+//! Without it they close the dialog. A backup that is opened to look into has a server and a key
+//! of its own: both go into `copies.jsonl` there, one line for each.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -85,7 +86,9 @@ fn serve(folder: &Path, port: u16, key: Option<String>) {
         "#,
         );
     }
-    let mut window = Window::new(Arc::new(a_mac(folder)), CopyKind::Test).unwrap();
+    let mac = Arc::new(a_mac(folder));
+    tells_of_copies(Arc::clone(&mac), folder.with_file_name("copies.jsonl"));
+    let mut window = Window::new(mac, CopyKind::Test).unwrap();
     if let Some(key) = key {
         window.key = key;
     }
@@ -110,6 +113,24 @@ fn a_mac(folder: &Path) -> StandIn {
         ..Answers::default()
     });
     mac
+}
+
+/// The app opens a window for each. A test does that itself, and needs its key for that.
+fn tells_of_copies(mac: Arc<StandIn>, into: PathBuf) {
+    std::thread::spawn(move || {
+        let mut told = Vec::new();
+        loop {
+            for copy in mac.windows_of_copies() {
+                if !told.contains(&copy.port) {
+                    let file = OpenOptions::new().create(true).append(true).open(&into);
+                    let line = format!("{}\n", json!({ "port": copy.port, "key": copy.key }));
+                    file.unwrap().write_all(line.as_bytes()).unwrap();
+                    told.push(copy.port);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
 }
 
 /// Opens a folder for a server, and closes it in good order after that.
