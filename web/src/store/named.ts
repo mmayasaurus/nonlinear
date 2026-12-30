@@ -163,7 +163,7 @@ export function nameOfChange(op: Op, basics: Named, calledNow = asItWas): string
   const { id: number, issue, team, ask, from, to, line, does } = insideOf(op)
   if (typeof from === 'string' && typeof to === 'string') {
     if (name === 'relate') return `Linking ${calledNow(from)} and ${calledNow(to)}`
-    if (name === 'not_related') return `Taking ${calledNow(from)} out of Related on ${calledNow(to)}`
+    if (name === 'not_related') return `Taking away the tie from ${calledNow(to)} to ${calledNow(from)}`
     if (name === 'unrelate') return `Removing the link between ${calledNow(from)} and ${calledNow(to)}`
   }
   if (name === 'change_hooks') return does === 'add' ? 'Adding hooks' : 'Removing hooks'

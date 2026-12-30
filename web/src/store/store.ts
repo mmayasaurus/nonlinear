@@ -2033,6 +2033,11 @@ function goesBy({ watchers, op, said }: Asked, touches: (id: string) => boolean,
     if (view?.named_in?.some(({ id }) => touches(id))) return true
     if (any && view?.named_in && (view.named_in_total ?? 0) > view.named_in.length) return true
   }
+  // A source that just lost its last mention is only in the previous answer.
+  if (typeof op === 'object' && 'window' in op && typeof op.window === 'object' && 'named_in' in op.window) {
+    const lines = said.answer as { id: string }[] | undefined
+    if (lines?.some(({ id }) => touches(id))) return true
+  }
   return [...watchers].some(
     (by) =>
       (by.anyIssue === true && any) ||

@@ -22,7 +22,7 @@ export interface ReadInParts<P, A, L> {
     the top each time, so a line that changed says so, wherever it stands. While more is on its
     way, the lines that were there stay. As long as nothing is new it gives the same object. `of`
     says which list it is: the lines of another one never stay. */
-export function inParts<P, A, L>(answered: (part: P) => Answered<A>, linesOf: (answer: A) => readonly L[], numberOf: (line: L) => number, perPart = MOST) {
+export function inParts<P, A, L>(answered: (part: P) => Answered<A>, linesOf: (answer: A) => readonly L[], numberOf: (line: L) => number) {
   let last: { of: string; used: readonly unknown[]; read: ReadInParts<P, A, L> } | undefined
   return (of: string, partOf: (before: number | null, limit: number) => P, count: number): ReadInParts<P, A, L> => {
     const parts: P[] = []
@@ -31,8 +31,8 @@ export function inParts<P, A, L>(answered: (part: P) => Answered<A>, linesOf: (a
     const used: unknown[] = [count]
     const moments: (number | undefined)[] = []
     let [hasMore, isWhole, problem] = [true, true, undefined as string | undefined]
-    for (let left = count; left > 0 && hasMore; left -= perPart) {
-      const some = Math.min(left, perPart)
+    for (let left = count; left > 0 && hasMore; left -= MOST) {
+      const some = Math.min(left, MOST)
       const end = lines.at(-1)
       const part = partOf(end === undefined ? null : numberOf(end), some + 1)
       parts.push(part)

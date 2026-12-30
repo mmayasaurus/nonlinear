@@ -160,8 +160,14 @@ fn a_text_in_the_trash_names_nothing() {
     assert_eq!(view(&b).named_in_total, 0);
     put_back(&b, TrashKind::Issue, "TST-2");
     assert_eq!(view(&b).named_in_total, 1);
+    let event = b.store.not_related(&owner_ctx(), "TST-2", "TST-1").unwrap()[0];
+    trash(&b, TrashKind::Issue, "TST-1");
+    assert!(undo(&b, event).is_err());
+    put_back(&b, TrashKind::Issue, "TST-1");
+    let back = undo(&b, event).unwrap().events[0];
     trash(&b, TrashKind::Issue, "TST-2");
     empty(&b, &[(TrashKind::Issue, &"TST-2")]);
+    assert!(undo(&b, back).is_err());
     assert_eq!(view(&b).named_in_total, 0);
 }
 
@@ -175,6 +181,10 @@ fn from_outside_it_is_marked_and_never_related() {
     let line = &view(&b).named_in[0];
     assert!(line.outside);
     assert!(!line.related);
+    b.store.comment(&owner_ctx(), "TST-2", "TST-1").unwrap();
+    let mixed = &view(&b).named_in[0];
+    assert!(mixed.related && !mixed.outside);
+    assert_eq!(mixed.times, 2);
 }
 
 #[test]
@@ -229,14 +239,24 @@ fn only_fifty_of_five_hundred_come_with_the_issue() {
     let seen = view(&b);
     assert_eq!(seen.named_in_total, 500);
     assert_eq!(seen.named_in.len(), 50);
-    let last = Some(seen.named_in[49].number);
-    let next = b.store.named_in("TST-1", last, 500).unwrap();
-    assert_eq!(next.len(), 50);
-    assert_eq!(next[0].id, "TST-52");
+    let all = b.store.named_in("TST-1").unwrap();
+    assert_eq!(all.len(), 500);
+    assert_eq!(all[0].id, "TST-501");
+    b.store.comment(&owner_ctx(), "TST-2", "TST-1").unwrap();
+    assert_eq!(b.store.named_in("TST-1").unwrap()[0].id, "TST-2");
 
     // Both headings need their first lines, even when the only outside text came last.
     on(&b);
     let seen = view(&b);
     assert_eq!(seen.related_by_name, 499);
     assert!(seen.named_in.iter().any(|line| line.outside));
+    let related = b
+        .store
+        .brief(&owner_ctx(), "TST-1", Some("related"))
+        .unwrap();
+    assert_eq!(related.matches("Related to TST-").count(), 499);
+    create(&b, new);
+    let expanded = b.store.named_in("TST-1").unwrap();
+    assert_eq!(expanded.len(), 500);
+    assert!(expanded[0].related && !expanded[499].related);
 }

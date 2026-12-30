@@ -155,8 +155,8 @@ CREATE INDEX done_means_by_issue ON done_means(issue_id);
 CREATE INDEX relations_by_to ON relations(to_id);
 -- A null comment stands for the issue's own words, including Done means and answers.
 CREATE TABLE named(from_issue INTEGER NOT NULL REFERENCES issues, comment_id INTEGER REFERENCES comments,
-  to_issue INTEGER NOT NULL REFERENCES issues, times INTEGER NOT NULL) STRICT;
-CREATE INDEX named_by_to ON named(to_issue, from_issue, comment_id, times);
+  to_issue INTEGER NOT NULL REFERENCES issues, times INTEGER NOT NULL, named_at INTEGER NOT NULL) STRICT;
+CREATE INDEX named_by_to ON named(to_issue, from_issue, comment_id, times, named_at);
 CREATE INDEX named_by_from ON named(from_issue, comment_id);
 CREATE INDEX named_by_comment ON named(comment_id) WHERE comment_id IS NOT NULL;
 CREATE TABLE not_related(from_issue INTEGER NOT NULL REFERENCES issues, to_issue INTEGER NOT NULL REFERENCES issues,

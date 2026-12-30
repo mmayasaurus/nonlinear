@@ -28,9 +28,9 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
           <div><span className="team-begins">{team.prefix}</span></div>
           <p className="opened-note">This can’t be changed: issues, branches and pull requests already have these letters in their names.</p>
         </SettingsLine>
-        <SettingsLine name="Related issues">
+        <SettingsLine name="Ties">
           <Switch
-            label="An issue that is named counts as related"
+            label="Issues that name each other count as tied"
             isSelected={team.related_by_name}
             off={off}
             onChange={(to) => {
@@ -39,7 +39,7 @@ export function General({ team, onTrash, off, useField, useUnsaved, edit }: Gene
               })
             }}
           />
-          <p className="opened-note">Off, it stands under “Named in” on the issue's page.</p>
+          <p className="opened-note">Off, they only stand under “Named in” on the issue’s page.</p>
         </SettingsLine>
         <SettingsLine name="Trash">
           <div><Button icon="trash" off={off} onPress={onTrash}>Put this team in the trash…</Button></div>

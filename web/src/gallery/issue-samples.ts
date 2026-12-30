@@ -215,7 +215,7 @@ const outside: Sample = {
 }
 
 const mentions = Array.from({ length: 12 }, (_, index) => ({
-  id: `TST-${String(51 + index)}`, number: 51 + index, title: `Check the claim after step ${String(index + 1)}`,
+  id: `TST-${String(51 + index)}`, title: `Check the claim after step ${String(index + 1)}`,
   status: 'In progress', status_kind: 'progress', status_outside: false, times: index === 0 ? 3 : 1, related: false, outside: false,
 }))
 const named: Sample = {
@@ -223,7 +223,7 @@ const named: Sample = {
   issue: { ...plain, id: 'TST-48', named_in: mentions, named_in_total: mentions.length },
 }
 const related: Sample = {
-  ...page, name: 'Related by name, with a comment from outside',
+  ...page, name: 'Tied by name, with a comment from outside',
   issue: {
     ...plain, id: 'TST-49', named_in_total: 2, related_by_name: 1,
     named_in: mentions.slice(0, 2).map((line, i) => ({ ...line, outside: i === 1, related: i === 0 })),

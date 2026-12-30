@@ -3,4 +3,4 @@
 /**
  * One issue that names another, however many times it says so.
  */
-export type NamedIn = { id: string, title: string, status: string, status_kind: string, status_outside: boolean, times: number, outside: boolean, related: boolean, number: number, };
+export type NamedIn = { id: string, title: string, status: string, status_kind: string, status_outside: boolean, times: number, outside: boolean, related: boolean, };

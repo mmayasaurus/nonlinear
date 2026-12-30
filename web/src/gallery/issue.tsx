@@ -373,7 +373,7 @@ export function OneIssue({ onLook = noLook, around, given, onCall, yours, planni
       }))
     },
     onNotRelated: (from) => {
-      note('not related', from)
+      note('untied', from)
       does('ties', ({ named_in, related_by_name }) => ({
         named_in: named_in.map((line) => line.id === from ? { ...line, related: false } : line),
         related_by_name: related_by_name - 1,

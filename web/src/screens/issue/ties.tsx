@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
+import { whileAway } from '../../parts/away.ts'
+import { AllOff } from '../../parts/off.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useNextLine } from '../../parts/lines.ts'
@@ -11,8 +13,8 @@ import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Link } from '../../wire/Link.ts'
 import type { StatusView } from '../../wire/StatusView.ts'
 import { FoundLine, foundMark } from './found-line.tsx'
-import { Part, useNeighbor, useOwnDoing } from './pieces.tsx'
-import type { FoundIssue, TieKind, To, Writing } from './props.ts'
+import { Goes, Part, useNeighbor, useOwnDoing } from './pieces.tsx'
+import type { FoundIssue, IssuePageProps, TieKind, To, Writing } from './props.ts'
 import { SavingNote } from './saving.tsx'
 
 /** The window's own words for how two issues belong together. */
@@ -49,6 +51,7 @@ interface TiesProps {
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
+  moreMentions?: IssuePageProps['moreMentions']
   onAddSubIssue?: (() => void) | undefined
 }
 
@@ -114,7 +117,10 @@ function Untie({ link, onUntie, returnTo }: { link: Link; onUntie: (link: Link) 
 }
 
 const subsOf = ({ links }: IssueView) => links.filter(({ kind }) => kind === 'child')
-const othersOf = ({ links }: IssueView) => links.filter(({ kind }) => kind !== 'child' && kind !== 'parent')
+const othersOf = ({ links, named_in }: IssueView) => [
+  ...links.filter(({ kind }) => kind !== 'child' && kind !== 'parent'),
+  ...named_in.filter((line) => line.related),
+]
 
 function AddSub({ onAddSubIssue }: Pick<TiesProps, 'onAddSubIssue'>) {
   if (!onAddSubIssue) return null
@@ -129,6 +135,9 @@ function AddSub({ onAddSubIssue }: Pick<TiesProps, 'onAddSubIssue'>) {
 export function Ties(props: TiesProps) {
   const { issue, writing } = props
   const [subs, others] = [subsOf(issue), othersOf(issue)]
+  const untied = issue.named_in.filter((line) => !line.related)
+  const count = issue.named_in_total - issue.related_by_name
+  const tied = others.filter((line) => 'kind' in line).length + issue.related_by_name
   return (
     <>
       {subs.length > 0 && (
@@ -138,31 +147,54 @@ export function Ties(props: TiesProps) {
       )}
       {others.length > 0 && (
         <Part name="Other issues" add={<Tie {...props}>Add another</Tie>}>
-          <Rows {...props} links={others} named />
+          <MentionRows {...props} links={others} count={tied} named />
           <SavingNote place="ties" writing={writing} />
         </Part>
       )}
-      <Mentions {...props} related count={issue.related_by_name} />
-      <Mentions {...props} related={false} count={issue.named_in_total - issue.related_by_name} />
+      {count > 0 && (
+        <Part name="Named in" count={String(count)}>
+          <MentionRows {...props} links={untied} count={count} named={false} />
+        </Part>
+      )}
     </>
   )
 }
 
-function Mentions({ related, count, ...props }: TiesProps & { related: boolean; count: number }) {
+/** Other issues shows all the ties that came with the issue. Named in begins with five. */
+function MentionRows({ links, count, named, ...props }: TiesProps & { links: (Link | NamedIn)[]; count: number; named: boolean }) {
+  const { moreMentions: more } = props
   const [all, setAll] = useState(false)
-  if (!count) return null
-  const lines = props.issue.named_in.filter((line) => line.related === related)
+  const rows = useRef<HTMLDivElement>(null)
+  const away = whileAway(use(AllOff))
+  const first = named ? links.length : 5
+  const shown = all || named ? links : links.slice(0, first)
+  const next = () => rows.current?.querySelector<HTMLElement>(`li:nth-child(${String(first + 1)}) a`) ?? rows.current?.querySelector<HTMLElement>('li:last-child a')
   return (
-    <Part name={related ? 'Related' : 'Named in'} count={String(count)}>
-      <Rows {...props} links={all ? lines : lines.slice(0, 5)} />
-      {!all && (count > 5 || lines.length < count) && (
-        <Button look="quiet" size="small" again onPress={() => {
-          setAll(true)
-          props.onAllMentions?.()
-        }}>{`Show all ${String(count)}`}</Button>
-      )}
-      {all && lines.length < count && <span className="issue-note">Loading…</span>}
-    </Part>
+    <>
+      <div ref={rows}>
+        <Rows {...props} links={shown} named={named} />
+      </div>
+      <AllOff value={undefined}>
+        {!all && count > first && (
+          <Goes returnTo={next}>
+            <Button look="quiet" size="small" off={links.length > first ? undefined : away} onPress={() => {
+              setAll(true)
+              props.onAllMentions?.()
+            }}>{named ? 'Show all' : `Show all ${String(count)}`}</Button>
+          </Goes>
+        )}
+        {all && (more?.problem ? (
+          <Goes returnTo={next}>
+            <span role="alert" className="issue-note">{more.problem}</span>
+            <Button look="quiet" size="small" off={away} onPress={more.again}>Try again</Button>
+          </Goes>
+        ) : more?.loading ? (
+          <span className="issue-note">Loading…</span>
+        ) : links.length < count && (
+          <span className="issue-note">{`${String(count - links.length)} more`}</span>
+        ))}
+      </AllOff>
+    </>
   )
 }
 
@@ -217,15 +249,16 @@ function Row({ name, link, named, statuses, to, onChange }: Pick<TiesProps, 'sta
   return (
     <li ref={row} data-key={name} className="issue-other">
       <Leads href={to.issue(id)} className="issue-other-link">
-        {named && 'kind' in link && <span className="issue-other-tie">{tieName(link.kind)}</span>}
-        {'related' in link && link.related && <span className="issue-other-tie">named there</span>}
+        {named && <span className="issue-other-tie">{tieName('kind' in link ? link.kind : 'related')}</span>}
         <StatusMark kind={'id' in link ? link.status_kind : kindOf(link, statuses)} name={link.status} />
         <span className="issue-other-id">{id}</span>
         <span className="issue-other-title">
           <Words>{link.title}</Words>
         </span>
         {link.outside && <FromOutside />}
-        {'times' in link && link.times > 1 && <span className="issue-note">{`${String(link.times)} times`}</span>}
+        {'times' in link && (link.related || link.times > 1) && (
+          <span className="issue-note">{[link.related && 'named there', link.times > 1 && `${String(link.times)} times`].filter(Boolean).join(' ')}</span>
+        )}
       </Leads>
       {'id' in link ? (
         <Menu
@@ -234,7 +267,7 @@ function Row({ name, link, named, statuses, to, onChange }: Pick<TiesProps, 'sta
           returnTo={neighbor.returnTo}
           button={<IconButton icon="more" label={`More about the mention in ${id}`} size={28} iconSize={17} />}
         >
-          <MenuItem onAction={change}>{link.related ? 'Take it away' : 'Make it related'}</MenuItem>
+          <MenuItem onAction={change}>{link.related ? 'Take it away' : 'Tie it to this issue'}</MenuItem>
           <MenuItem href={to.issue(id)}>Open</MenuItem>
         </Menu>
       ) : (

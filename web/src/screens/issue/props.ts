@@ -267,6 +267,7 @@ export interface IssuePageProps {
   onUntie: (link: Link) => void
   onNotRelated: (from: string) => void
   onAllMentions?: (() => void) | undefined
+  moreMentions?: { problem: string | undefined; loading: boolean; again: () => void } | undefined
   /** Without it there is no other team. */
   onMoveTeam?: (() => void) | undefined
   onCopyMarkdown: () => void

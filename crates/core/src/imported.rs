@@ -753,16 +753,19 @@ impl Store {
                             copy.project(project)
                         })?);
                 }
-                let mut written = Vec::new();
+                let mut written = BTreeSet::new();
+                let mut names = Vec::new();
                 for issue in batch.issues {
-                    let id = copy.record("issue", &issue.theirs.clone(), || copy.issue(issue))?;
-                    written.extend(id);
-                    copy.affected.borrow_mut().extend(id);
-                    result.changed += usize::from(id.is_some());
+                    let aliases = issue.aliases.clone();
+                    if let Some(id) = copy.record("issue", &issue.theirs.clone(), || copy.issue(issue))? {
+                        written.insert(id);
+                        names.push(issues::issue_name(tx.conn, id)?);
+                        names.extend(aliases);
+                        copy.affected.borrow_mut().insert(id);
+                        result.changed += 1;
+                    }
                 }
-                for id in written {
-                    crate::named_in::issue(tx.conn, id)?;
-                }
+                crate::named_in::imported(tx.conn, written, &names)?;
                 for pair in &batch.parents {
                     result.changed +=
                         usize::from(copy.record("parent", &pair.child, || copy.parent(pair))?);
@@ -1866,7 +1869,7 @@ impl Copying<'_> {
                 params![old, issue, author, c.body, c.by.outside(c.outside), c.at],
                 |r| r.get(0),
             )?;
-            crate::named_in::comment(self.tx.conn, issue, id, &c.body)?;
+            crate::named_in::comment(self.tx.conn, issue, id, &c.body, c.at)?;
             if old.is_some() {
                 search::refresh_comment(self.tx.conn, id, &c.body)?;
             } else {

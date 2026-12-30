@@ -139,8 +139,8 @@ pub(crate) async fn answer(
             let copy = window.copy;
             at_the_store(app, move |app| value(app.store.basics(copy))).await
         }
-        WindowOp::NamedIn { id, after, limit } => {
-            at_the_store(app, move |app| value(app.store.named_in(&id, after, limit))).await
+        WindowOp::NamedIn { id } => {
+            at_the_store(app, move |app| value(app.store.named_in(&id))).await
         }
         WindowOp::History {
             issue,

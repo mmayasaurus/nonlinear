@@ -460,21 +460,16 @@ impl About<'_> {
     }
 
     fn related(&self) -> Result<Vec<Entry>, CoreError> {
-        let named = self
-            .view
-            .named_in
-            .iter()
-            .filter(|line| line.related)
-            .map(|line| {
-                (
-                    "related",
-                    &line.id,
-                    &line.title,
-                    line.outside,
-                    &line.status,
-                    line.status_outside,
-                )
-            });
+        let named = self.view.named_in.iter().map(|line| {
+            (
+                "related",
+                &line.id,
+                &line.title,
+                line.outside,
+                &line.status,
+                line.status_outside,
+            )
+        });
         Ok(self
             .view
             .links

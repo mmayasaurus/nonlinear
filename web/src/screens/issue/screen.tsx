@@ -5,9 +5,9 @@ import { restAfter } from '../../parts/drafts.ts'
 import { answerDraft } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { checkPlace, factKeys, placeOf, type Choices, type CrewNow, type FoundIssue, type OpenFact, type TieKind, type To, type Writing } from './props.ts'
-import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useNotNow, useRow, useRows, useSameIssue, useStore, useUnsaved } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
-import { inParts } from '../../store/in-parts.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import type { NamedIn } from '../../wire/NamedIn.ts'
 import type { Answered, Store } from '../../store/store.ts'
 import type { Change } from '../../wire/Change.ts'
@@ -157,29 +157,6 @@ function tie(id: string, kind: TieKind | 'duplicated_by', other: string, does: '
 /** The words of a change, exactly as they were sent. */
 const wordsOf = ({ field, to }: Change) => (field === 'touches' ? (to as string[]).join('\n') : field === 'title' || field === 'description' ? (to as string) : null)
 
-type MoreNames = { window: { named_in: { id: string; after: number | null; limit: number } } }
-
-/** Only an expanded list needs more than the first 50. Each request includes one
-    more line to tell inParts whether there is another page. */
-function useMoreNames(issue: IssueView, all: boolean) {
-  const store = useStore()
-  const data = useWhichData()
-  const last = issue.named_in.at(-1)?.number ?? null
-  const count = all ? issue.named_in_total - issue.named_in.length : 0
-  const read = useMemo(() => inParts(
-    (part: MoreNames) => store.answered(part) as Answered<NamedIn[]>, (lines: NamedIn[]) => lines, (line: NamedIn) => line.number, 49,
-  ), [store])
-  const now = useSyncExternalStore(store.subscribe, () =>
-    read(JSON.stringify([issue.id, data, last]), (after, limit) => ({ window: { named_in: { id: issue.id, after: after ?? last, limit } } }), count),
-  )
-  const asked = JSON.stringify(now.parts)
-  useEffect(() => {
-    const ends = (JSON.parse(asked) as MoreNames[]).map((part) => store.watch(part, { anyIssue: true, parts: ['teams'] }))
-    return () => { for (const end of ends) end() }
-  }, [store, asked])
-  return now
-}
-
 function Page({ issue, name }: { issue: IssueView; name: string }) {
   const { id } = issue
   const store = useStore()
@@ -193,7 +170,14 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const choices = useChoices(issue)
   const crew = useCrewNow(issue)
   const [allNames, setAllNames] = useState(false)
-  const more = useMoreNames(issue, allNames)
+  const names = useMemo(() => ({ window: { named_in: { id } } }), [id])
+  const expanded = allNames && issue.named_in_total > issue.named_in.length
+  useEffect(() => {
+    return expanded ? store.watch(names, { issues: [id], parts: ['teams'] }) : undefined
+  }, [store, expanded, names, id])
+  const more = useSyncExternalStore(store.subscribe, () =>
+    expanded ? store.answered(names) as Answered<NamedIn[]> : undefined,
+  )
   const [lines, setLines] = useKept('history', PAGE)
   // While more of them come, those that are there stay.
   const past = useLast(useAnswer({ window: { history: { issue: id, before: null, limit: lines, by: 'everyone' } } }, { issues: [id] }).answer) ?? noLines
@@ -286,10 +270,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
 
   return (
     <div className="issue-screen" onClickCapture={openFile}>
-      {more.problem && <p role="alert">{more.problem}</p>}
       <IssuePage
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact }}
-        issue={more.lines.length ? { ...issue, named_in: [...issue.named_in, ...more.lines] } : issue}
+        issue={more?.answer ? { ...issue, named_in: more.answer } : issue}
+        moreMentions={more && { problem: more.problem, loading: !more.answer && !more.problem, again: () => { askAgain(store, names) } }}
         onAllMentions={() => { setAllNames(true) }}
         onNotRelated={(from) => { changeTie({ owner: { not_related: { from, to: id } } }) }}
         onOpenFact={setOpenFact}

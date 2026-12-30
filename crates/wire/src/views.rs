@@ -131,8 +131,6 @@ pub struct NamedIn {
     pub times: u32,
     pub outside: bool,
     pub related: bool,
-    // Where to continue when the window asks for more.
-    pub number: i64,
 }
 
 /// Another issue that this one is tied to.

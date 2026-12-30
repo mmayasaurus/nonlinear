@@ -250,7 +250,7 @@ With file number 3, version 1, and version 2 is newer. It is called:
     let expected = expected.replace("{BY}", BY_B);
     let mut issue = full();
     issue["named_in"] = json!([4, 9, 12, 15, 18].map(|number| json!({
-        "id": format!("TST-{number}"), "number": number, "title": "Other", "status": "Done",
+        "id": format!("TST-{number}"), "title": "Other", "status": "Done",
         "status_kind": "done", "status_outside": false, "times": 1, "related": false, "outside": false,
     })));
     issue["named_in_total"] = json!(5);

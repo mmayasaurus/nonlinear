@@ -158,6 +158,16 @@ pub(crate) fn issue_view(
     quiet_before: Ms,
     actor: Actor,
 ) -> Result<IssueView, CoreError> {
+    issue_view_for(conn, issue, quiet_before, actor, crate::named_in::For::Page)
+}
+
+pub(crate) fn issue_view_for(
+    conn: &Connection,
+    issue: i64,
+    quiet_before: Ms,
+    actor: Actor,
+    names: crate::named_in::For,
+) -> Result<IssueView, CoreError> {
     let crew = match actor {
         Actor::Crew(id) => Some(id),
         _ => None,
@@ -276,7 +286,7 @@ pub(crate) fn issue_view(
             .map(|link| link.issue.clone());
     }
     (view.named_in, view.named_in_total, view.related_by_name) =
-        crate::named_in::read(conn, issue, crew, None, 50)?;
+        crate::named_in::read(conn, issue, crew, names)?;
     view.pulls = pulls_on(conn, issue)?;
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;

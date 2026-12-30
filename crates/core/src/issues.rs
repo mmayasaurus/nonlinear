@@ -868,7 +868,7 @@ pub(crate) fn add_comment(
     )?;
     let comment = tx.conn.last_insert_rowid();
     search::add_row(tx.conn, "comment", comment, "", body)?;
-    crate::named_in::comment(tx.conn, issue, comment, body)?;
+    crate::named_in::comment(tx.conn, issue, comment, body, tx.now)?;
     touch(tx, issue)?;
     tx.event(
         "comment.add",

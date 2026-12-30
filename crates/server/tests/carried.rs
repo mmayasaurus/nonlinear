@@ -1575,11 +1575,7 @@ async fn how_issues_are_tied() {
         json!(true),
     );
     let _: Vec<i64> = ask(&s, &window, setting).await;
-    let more = WindowOp::NamedIn {
-        id: two.clone(),
-        after: None,
-        limit: 50,
-    };
+    let more = WindowOp::NamedIn { id: two.clone() };
     let lines: Vec<nonlinear_wire::NamedIn> = ask(&s, &window, Op::Window(more)).await;
     assert_eq!(lines, view(&s, &two).await.named_in);
     assert!(lines[0].related);
