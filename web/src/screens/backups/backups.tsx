@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, When, when } from '../../parts/ago.tsx'
@@ -63,6 +63,12 @@ export interface BackupsProps {
   onChooseSecond: () => void
   /** That window is open. */
   isChoosing?: boolean
+  /** Gives up the second backup folder. Existing copies in it stay where they are. */
+  onStopSecond?: (() => void) | undefined
+  /** Giving up the second backup folder is on its way. */
+  isStoppingSecond?: boolean
+  /** Where backups were just stopped from copying to, so the page can say its copies stay. */
+  stoppedPlace?: string | null | undefined
   onTakeAway: () => void
   /** What is left over is being taken away now. */
   isTakingAway?: boolean
@@ -78,7 +84,8 @@ const DAY = 24 * 60 * 60_000
 /** Preferences, the page of the backups. */
 export function Backups({
   snapshots, bytes, failed, unread = null, second, leftover, found = [], foundHref, isRunning,
-  onBackUp, onShowInFinder, onChooseSecond, isChoosing = false, onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
+  onBackUp, onShowInFinder, onChooseSecond, isChoosing = false, onStopSecond, isStoppingSecond = false, stoppedPlace = null,
+  onTakeAway, isTakingAway = false, onLookInside, opening = null, off,
 }: BackupsProps) {
   const times = snapshots.map(({ at }) => at)
   const newest = times.length === 0 ? null : Math.max(...times)
@@ -160,7 +167,16 @@ export function Backups({
               Show in Finder
             </Button>
           </Place>
-          <Second second={second} onChoose={onChooseSecond} isChoosing={isChoosing} off={off} />
+          <Second
+            second={second}
+            onChoose={onChooseSecond}
+            isChoosing={isChoosing}
+            onStop={onStopSecond}
+            isStopping={isStoppingSecond}
+            stoppedPlace={stoppedPlace}
+            returnTo={() => places.current}
+            off={off}
+          />
         </ul>
 
         {found.length > 0 && (
@@ -252,6 +268,7 @@ function useGroups(snapshots: readonly Snapshot[]): BackupGroup[] {
 }
 
 interface PlaceProps {
+  rowRef?: RefObject<HTMLLIElement | null>
   mark: ReactElement
   name: string
   says: ReactNode
@@ -261,9 +278,9 @@ interface PlaceProps {
   children: ReactNode
 }
 
-function Place({ mark, name, says, tone, because, children }: PlaceProps) {
+function Place({ rowRef, mark, name, says, tone, because, children }: PlaceProps) {
   return (
-    <li className="backups-place">
+    <li className="backups-place" ref={rowRef}>
       {mark}
       <div>
         <h2>
@@ -281,20 +298,36 @@ interface SecondProps {
   second: SecondPlace | null
   onChoose: () => void
   isChoosing: boolean
+  onStop: (() => void) | undefined
+  isStopping: boolean
+  stoppedPlace: string | null
+  returnTo: ReturnTo
   off: string | undefined
 }
 
-function Second({ second, onChoose, isChoosing, off }: SecondProps) {
+function Second({ second, onChoose, isChoosing, onStop, isStopping, stoppedPlace, returnTo, off }: SecondProps) {
+  const row = useRef<HTMLLIElement>(null)
+  const focusAfterStop = () => row.current?.querySelector<HTMLElement>('button') ?? returnTo()
   // A disk that is unplugged every evening is no trouble before its newest copy is a day old.
   const isOld = useClock((now) => now - (second?.lastCopy ?? 0) > DAY)
   if (second === null) {
     return (
       <Place
+        rowRef={row}
         mark={<StatusMark kind="todo" silent />}
         name="Nowhere else yet"
         says="If this Mac is lost, your backups are lost with it."
         tone="soon"
-        because="Choose a folder on another disk, or one that is copied to the internet by itself."
+        because={
+          stoppedPlace !== null ? (
+            <>
+              <Words>{`The copies in ${stoppedPlace} stay where they are.`}</Words> Choose a folder on another disk, or
+              one that is copied to the internet by itself.
+            </>
+          ) : (
+            'Choose a folder on another disk, or one that is copied to the internet by itself.'
+          )
+        }
       >
         <Button onPress={onChoose} isPending={isChoosing} off={off}>
           Choose…
@@ -309,9 +342,17 @@ function Second({ second, onChoose, isChoosing, off }: SecondProps) {
       The last copy is from <When at={lastCopy} form="at" />.
     </>
   )
+  const stop = onStop && (
+    <GoesAway returnTo={focusAfterStop}>
+      <Button look="quiet" onPress={onStop} isPending={isStopping} off={off}>
+        Stop copying there
+      </Button>
+    </GoesAway>
+  )
   if (state === 'works' || (state === 'away' && !isOld)) {
     return (
       <Place
+        rowRef={row}
         mark={<StatusMark kind="done" silent />}
         name={where}
         says={
@@ -322,9 +363,12 @@ function Second({ second, onChoose, isChoosing, off }: SecondProps) {
         }
         tone="quiet"
       >
-        <Button look="quiet" onPress={onChoose} isPending={isChoosing} off={off}>
-          Choose another…
-        </Button>
+        <span className="backups-actions">
+          <Button look="quiet" onPress={onChoose} isPending={isChoosing} off={off}>
+            Choose another…
+          </Button>
+          {stop}
+        </span>
       </Place>
     )
   }
@@ -352,17 +396,25 @@ function Second({ second, onChoose, isChoosing, off }: SecondProps) {
   }[state]
   return (
     <Place
+      rowRef={row}
       mark={<StatusMark kind={said.mark} silent />}
       name={where}
       says={said.says}
       tone={state === 'failed' ? 'stuck' : 'soon'}
       because={said.because}
     >
-      <Button onPress={onChoose} isPending={isChoosing} off={off}>
-        Choose…
-      </Button>
+      <span className="backups-actions">
+        <Button onPress={onChoose} isPending={isChoosing} off={off}>
+          Choose…
+        </Button>
+        {stop}
+      </span>
     </Place>
   )
+}
+
+function GoesAway({ returnTo, children }: { returnTo: ReturnTo; children: ReactNode }) {
+  return <span ref={useGoesAway<HTMLSpanElement>(returnTo)} className="backups-go">{children}</span>
 }
 
 /** How each group is called, and how many of it are shown at first. */

@@ -20,4 +20,4 @@ You can cap how many items may wait for you before agents stop taking new issues
 
 - When the limit is reached, the header of `screen:/waiting` says that no new work starts while items wait and shows how many agents are on hold.
 - Changing the limit can be undone with `key:undo` or from `screen:/history`.
-- Closing the box with `button:Cancel` keeps any number you typed as a draft; the button then says **Go on writing** until you save or clear it.
+- Closing the dialog with `button:Cancel` keeps any number you typed as a draft; the button then says `button:Go on writing` until you save or clear it.

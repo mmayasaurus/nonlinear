@@ -180,8 +180,8 @@ test('two teams: begin a project in the first, cancel, switch to the second, Go 
   expect(state.fields.get('Name')?.value).toBe('Night shift')
   expect(state.fields.get('What it is for')?.value).toBe('In the morning I see what they did.')
 
-  // Make it: the project is created in TST (not WEB), TST's draft is cleared, and WEB's stays.
-  state.buttons.get('Make it')?.onPress?.()
+  // Add it: the project is created in TST (not WEB), TST's draft is cleared, and WEB's stays.
+  state.buttons.get('Add Night shift')?.onPress?.()
   await vi.waitFor(() => { expect(made).toHaveLength(1) })
   expect(made[0]).toMatchObject({ team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.' })
   await vi.waitFor(() => { expect([...server.drafts.keys()]).toEqual(['draft.team-WEB.new project name']) })

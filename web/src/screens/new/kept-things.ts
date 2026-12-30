@@ -2,6 +2,7 @@ import { nameOfChange } from '../../store/named.ts'
 import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
+import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import type { HowFar } from '../welcome/how-far.ts'
 import { isEmpty } from './draft.ts'
@@ -125,6 +126,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (first && about === 'crew') {
     if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
+    if (isAccountDraft(name)) return { title: `Another name for the account ${first.from}`, words: first.text.trim(), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
     const agent = agentOfDraft(name)
     if (agent) {
       const its = known.crew.find((one) => one.id === agent.id)

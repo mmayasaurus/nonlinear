@@ -38,7 +38,7 @@ test('only a press opens the guide, which follows the screen until another artic
       - button "Close guide"
   `)
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Preferences' }).click()
-  await expect(guide).toContainText('no article')
+  await expect(guide.getByRole('heading', { name: 'Preferences: General', exact: true })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
   await lead(page, '/trash')
   await guide.getByRole('button', { name: 'Bring something back from the trash' }).click()
@@ -252,7 +252,7 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
   await expect(guide.getByRole('button', { name: 'Back to Trash' })).toHaveCount(0)
   await lead(page, '/preferences')
-  await expect(guide).toContainText('no article')
+  await expect(guide.getByRole('heading', { name: 'Preferences: General', exact: true })).toBeVisible()
   await lead(page, '/trash')
   await page.keyboard.press('Meta+k')
   await expect(menu).toBeVisible()

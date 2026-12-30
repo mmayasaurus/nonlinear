@@ -6,6 +6,9 @@ import { LinksProvider } from '../parts/link.tsx'
 import { useThrowAway } from '../parts/thrown-away.ts'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { AccountAdd } from '../screens/crew/account-add.tsx'
+import { accountDraft } from '../screens/crew/account-draft.ts'
+import { AccountRemove } from '../screens/crew/account-remove.tsx'
+import { AccountRename } from '../screens/crew/account-rename.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
 import { AgentForm, type AgentFormProps, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
@@ -22,6 +25,7 @@ import type { CrewView } from '../wire/CrewView.ts'
 import type { HookDoes } from '../wire/HookDoes.ts'
 import type { HookPlace } from '../wire/HookPlace.ts'
 import type { RetiredView } from '../wire/RetiredView.ts'
+import { programs } from '../screens/crew/words.ts'
 import { accounts as allAccounts, hookPlaces, isRetired, linesOf, longMembers, manyIssues, members as allMembers, onlyFirst, retired as allRetired, saidOf, trashedTeams, wereThere } from './crew-samples.ts'
 import './crew.css'
 
@@ -160,9 +164,15 @@ function Strips() {
   )
 }
 
+interface SignOn {
+  what: 'sign-on'
+  crew: CrewView
+  isNew?: boolean
+  returnTo?: ReturnTo
+}
 type Open =
-  | { what: 'form'; crew?: CrewView }
-  | { what: 'sign-on'; crew: CrewView; isNew?: boolean; returnTo?: ReturnTo }
+  | { what: 'form'; crew?: CrewView; before?: SignOn }
+  | SignOn
   | { what: 'retire'; crew: CrewView; returnTo: ReturnTo }
 
 /** Somebody who hasn't done anything yet. */
@@ -199,6 +209,13 @@ function madeUpAccounts(): AccountView[] {
     if (one.program === 'codex' && (asked.has('paid') || asked.has('paidfirst') || asked.has('noplan'))) return { ...one, signed_in: 'paid_key' }
     if (one.program === 'codex' && asked.has('unknown')) return { ...one, signed_in: { unknown: 'Codex didn’t answer within 10 seconds.' } }
     if (one.program === 'antigravity' && asked.has('missing')) return { ...one, installed: false }
+    if (one.label === 'Claude, account 2' && asked.has('held')) {
+      return {
+        ...one,
+        at_work: [{ id: 7, name: 'agent-g', on_shift: true }],
+        held: 'agent-g is still at work on it. You can remove it when they have finished.',
+      }
+    }
     // The program can call a key from a plan a paid key. It still costs nothing more.
     if (one.own_key && asked.has('paid')) return { ...one, signed_in: 'paid_key' }
     if (asked.has('noplan')) return { ...one, signed_in: 'no', own_key: false }
@@ -210,10 +227,13 @@ function madeUpAccounts(): AccountView[] {
 
 function Window({ place }: { place: string }) {
   const off = useOff()
-  const [crew, setCrew] = useState(() => ({
-    members: asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('first') ? onlyFirst(allMembers) : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers,
-    retired: asked.has('retired') ? allRetired : [],
-  }))
+  const [crew, setCrew] = useState(() => {
+    const base = asked.has('empty') ? [] : asked.has('long') ? longMembers : asked.has('first') ? onlyFirst(allMembers) : asked.has('many') ? manyIssues(allMembers) : asked.has('trashed') ? trashedTeams(allMembers) : allMembers
+    const members = asked.has('noaccount')
+      ? base.map((one) => (one.crew.name === 'agent-h' ? { ...one, crew: { ...one.crew, account: null } } : one))
+      : base
+    return { members, retired: asked.has('retired') ? allRetired : [] }
+  })
   const [accounts, setAccounts] = useState<AccountView[]>(madeUpAccounts)
   const [open, setOpen] = useState<Open | null>(null)
   const [changed, setChanged] = useState<ChangedMeanwhile>()
@@ -288,7 +308,7 @@ function Window({ place }: { place: string }) {
   }
   // Only this window. A yes may come when it is gone, and another one is open.
   const close = () => {
-    setOpen((now) => (now === open ? null : now))
+    setOpen((now) => (now === open ? (open?.what === 'form' && open.before) || null : now))
     dropChanged()
   }
   const of = (one: CrewView) => crew.members.find((member) => member.crew.id === one.id)
@@ -319,7 +339,26 @@ function Window({ place }: { place: string }) {
   }
   if (page === 'hooks') return <Frame><Hooks off={off} /></Frame>
   if (page === 'accounts') {
-    return <Frame><Accounts accounts={accounts} setAccounts={setAccounts} crew={crew.members.map((one) => one.crew)} writing={writing} off={off} /></Frame>
+    return (
+      <Frame>
+        <Accounts
+          accounts={accounts}
+          setAccounts={setAccounts}
+          crew={crew.members.map((one) => one.crew)}
+          onCrewAccount={(change) => {
+            setCrew(({ members, retired }) => ({
+              members: members.map((one) => {
+                const next = change(one.crew)
+                return next === undefined ? one : { ...one, crew: { ...one.crew, account: next } }
+              }),
+              retired,
+            }))
+          }}
+          writing={writing}
+          off={off}
+        />
+      </Frame>
+    )
   }
   const form = {
     crew: crew.members.map((one) => one.crew),
@@ -396,10 +435,12 @@ function Window({ place }: { place: string }) {
         )}
         {open?.what === 'sign-on' && (
           <AgentSignOn
-            crew={open.crew}
+            crew={of(open.crew)?.crew ?? open.crew}
             accounts={accounts}
             accountsHref={links.accounts}
             isNew={open.isNew ?? false}
+            onChooseAccount={() => { setOpen({ what: 'form', crew: of(open.crew)?.crew ?? open.crew, before: { returnTo: () => agentLine(open.crew.id), ...open } }) }}
+            off={off}
             onClose={close}
             {...(open.returnTo && { returnTo: open.returnTo })}
           />
@@ -475,15 +516,16 @@ interface AccountsProps {
   accounts: AccountView[]
   setAccounts: (change: (now: AccountView[]) => AccountView[]) => void
   crew: CrewView[]
+  onCrewAccount: (change: (one: CrewView) => string | null | undefined) => void
   writing: Drafting
   off: string | undefined
 }
 
 /** Nothing is started here. `gallery-signed-in` is what a program says later, and
     `gallery-says` what it says instead: `Codex=missing`, `Codex=unknown`. */
-function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) {
+function Accounts({ accounts, setAccounts, crew, onCrewAccount, writing, off }: AccountsProps) {
   const [signingIn, setSigningIn] = useState<string[]>(asked.has('asking') ? ['Gemini, in Antigravity'] : [])
-  const [isAdding, setIsAdding] = useState(false)
+  const [open, setOpen] = useState<'add' | { what: 'rename' | 'remove'; account: AccountView } | null>(null)
   const [askedAt, setAskedAt] = useState(() => Date.now())
   useEffect(() => {
     const onSignedIn = (event: Event) => {
@@ -505,6 +547,11 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
       window.removeEventListener('gallery-says', onSays)
     }
   }, [setAccounts])
+  const usual = (['claude', 'codex', 'antigravity'] as const).map((program) => ({
+    program, is_listed: accounts.some((one) => one.program === program && one.id === null), label: programs[program].name,
+  }))
+  const same = (a: AccountView, b: AccountView) => a.program === b.program && a.id === b.id
+  const target = open && typeof open === 'object' ? accounts.find((one) => same(one, open.account)) : undefined
   return (
     <>
       <AccountsPage
@@ -514,7 +561,7 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
         writing={writing}
         askedAt={askedAt}
         off={off}
-        onAdd={() => { setIsAdding(true) }}
+        onAdd={() => { setOpen('add') }}
         onSignIn={({ label }) => {
           did('sign in', label)
           setSigningIn((now) => [...new Set([...now, label])])
@@ -524,32 +571,101 @@ function Accounts({ accounts, setAccounts, crew, writing, off }: AccountsProps) 
           did('ask again')
           setAskedAt(Date.now())
         }}
+        onRename={(account) => { setOpen({ what: 'rename', account }) }}
+        onRemove={(account) => { setOpen({ what: 'remove', account }) }}
       />
-      {isAdding && (
+      {open === 'add' && (
         <OwnServer>
           {({ isSaving, refused, send }) => (
             <AccountAdd
               accounts={accounts}
+              usual={usual}
               writing={writing}
               off={off}
               isSaving={isSaving}
               refused={refused}
-              onAdd={({ label, program, own_key }, then) => {
+              onAdd={({ label, program, own_key, usual: isUsual }, then) => {
                 did('add an account', { label, program, own_key })
                 send(() => {
                   const family = own_key ? 'GLM' : 'Claude'
                   const guide = own_key ? 'https://example.com/guide' : null
                   const added: AccountView = {
-                    id: 100 + accounts.length, version: null, label, program, own_key, family, signed_in: 'no', installed: true, own_folder: true, guide,
+                    id: isUsual ? null : 100 + accounts.length, version: null, label, program, own_key, family, signed_in: isUsual ? 'plan' : 'no', installed: true, own_folder: !isUsual, guide,
                     at_work: [], held: null, sign_out_warning: null,
                   }
                   setAccounts((now) => [...now, added])
-                  if (!own_key) setSigningIn((now) => [...now, label])
+                  if (!own_key && !isUsual) setSigningIn((now) => [...now, label])
                   then()
-                  setIsAdding(false)
+                  setOpen(null)
                 })
               }}
-              onClose={() => { setIsAdding(false) }}
+              onClose={() => { setOpen(null) }}
+            />
+          )}
+        </OwnServer>
+      )}
+      {open && typeof open === 'object' && open.what === 'rename' && target && (
+        <OwnServer key={`${target.program}:${String(target.id)}`}>
+          {({ isSaving, refused, send }) => (
+            <AccountRename
+              account={target}
+              accounts={accounts}
+              writing={writing}
+              isSaving={isSaving}
+              off={off}
+              refused={refused}
+              onRename={(label, then) => {
+                const before = target.label
+                did('rename an account', { from: before, to: label })
+                send(() => {
+                  setAccounts((now) => now.map((one) => (same(one, target) ? { ...one, label } : one)))
+                  onCrewAccount((one) => (one.account === before ? label : undefined))
+                  then()
+                  setOpen(null)
+                  toast({
+                    text: `Renamed “${before}” to “${label}”.`,
+                    action: {
+                      name: 'Undo',
+                      icon: 'undo',
+                      onPress: () => {
+                        setAccounts((now) => now.map((one) => (same(one, target) ? { ...one, label: before } : one)))
+                        onCrewAccount((one) => (one.account === label ? before : undefined))
+                      },
+                    },
+                  })
+                })
+              }}
+              onClose={() => { setOpen(null) }}
+            />
+          )}
+        </OwnServer>
+      )}
+      {open && typeof open === 'object' && open.what === 'remove' && target && (
+        <OwnServer key={`${target.program}:${String(target.id)}`}>
+          {({ isSaving, refused, send, drop }) => (
+            <AccountRemove
+              account={target}
+              accounts={accounts}
+              users={crew.filter((one) => one.account === target.label)}
+              isSaving={isSaving}
+              off={off}
+              refused={refused}
+              onChanged={drop}
+              onRemove={(moves) => {
+                did('remove an account', { label: target.label, moves })
+                send(() => {
+                  const dest = new Map(moves.map(({ crew: id, account: to }) => [
+                    id,
+                    accounts.find((one) => one.program === to.program && one.id === to.id)?.label ?? null,
+                  ]))
+                  setAccounts((now) => now.filter((one) => !same(one, target)))
+                  writing.throwAway(accountDraft(target))
+                  onCrewAccount((one) => (dest.has(one.id) ? dest.get(one.id) : undefined))
+                  setOpen(null)
+                  toast({ text: `“${target.label}” is out of Nonlinear.`, note: target.own_folder ? 'Its folder is in the Mac’s Trash.' : undefined })
+                })
+              }}
+              onClose={() => { setOpen(null) }}
             />
           )}
         </OwnServer>

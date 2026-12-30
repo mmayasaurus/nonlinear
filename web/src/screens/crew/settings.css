@@ -69,6 +69,101 @@
     }
   }
 
+  .account-rename {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .account-rename-note {
+    color: var(--mut);
+    line-height: 1.45;
+  }
+
+  .account-remove {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .account-remove-note {
+    color: var(--mut);
+    line-height: 1.45;
+  }
+  .account-remove-list {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--card);
+    overflow: hidden;
+    --ko: var(--card);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 12px 9px 15px;
+
+      & + li {
+        border-top: 1px solid var(--line);
+      }
+    }
+    .picker {
+      flex: none;
+      width: 248px;
+    }
+  }
+  .account-remove-all {
+    background: var(--well);
+    --ko: var(--well);
+
+    > span {
+      flex: 1;
+      font-weight: 600;
+    }
+  }
+  .account-remove-who {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+
+    strong {
+      font-size: 15px;
+    }
+  }
+  .account-remove-busy {
+    color: var(--prog);
+    font-weight: 600;
+  }
+  .account-remove-quiet {
+    color: var(--mut);
+  }
+  .account-remove-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .account-remove-fact {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    line-height: 1.5;
+
+    > svg {
+      flex: none;
+      margin-top: 2px;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+      text-wrap: pretty;
+    }
+  }
+  .account-remove-held {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
   .hooks-change {
     display: flex;
     flex-direction: column;

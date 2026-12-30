@@ -20,6 +20,6 @@ Every part of an issue can be edited directly on `screen:/issue/:issue`, with no
 
 ## Good to know
 
-- **Markdown** is plain text with simple marks (like `#` for headings). A **branch** is a separate copy of the code where an agent works before combining its changes, and `button:Copy a name for its branch` copies a ready-to-use name.
+- **Markdown** is plain text with simple marks (like `#` for headings). `button:Copy a name for its branch` copies a ready-to-use `word:branch` name.
 - If changing **Status** or putting the issue in the trash would end an agent’s `word:claim`, Nonlinear asks first.
 - Most field edits can be undone with `key:undo` or from `screen:/issue/:issue/history`.
