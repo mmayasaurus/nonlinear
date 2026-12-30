@@ -45,8 +45,8 @@ def forms(rules):
         # The optional text before a service name is outside the key.
         pattern = pattern.replace(r"[\w.-]{0,50}?", "")
         pattern = pattern.replace(r"\w", "[[:word:]]").replace(r"\d", "[0-9]")
-        pattern = pattern.replace(r"\b", r"(?-u:\b)")
-        pattern = pattern.replace(r"""[\x60'"\s;]""", r"""[\x60'"\s;,.!?)\]}&]""")
+        pattern = pattern.replace(r"""[\x60'"\s;]""", r"""[\x60'"\s;,.!?)\]}&:<>/#]""")
+        pattern = pattern.replace(r"\\[nr]", r"""\\[nrt"']""")
         # The first participating capture names the key. Some parentheses
         # only name a part of it, or a word before it.
         if name == "jwt-base64":
@@ -61,6 +61,8 @@ def forms(rules):
             sys.exit(f"Check which part of {name} is the key.")
         if name == "sourcegraph-access-token":
             pattern = pattern.replace("|[a-fA-F0-9]{40})", ")")  # also matches a commit
+        if name == "nytimes-access-token":
+            pattern = pattern.replace("new-york-times,", "new-york-times")
         if name == "airtable-personnal-access-token":
             words = ["pat"]
         if name == "facebook-access-token":
@@ -76,7 +78,7 @@ def forms(rules):
         yield NAMES.get(service, service.capitalize()), words, rule.get("entropy", 0), pattern
 
     # Services and forms missing from this edition.
-    yield "OpenRouter", ["sk-or-v1-"], 3.5, r"(?i)\bsk-or-v1-[0-9a-f]{64}\b"
+    yield "OpenRouter", ["sk-or-v1-"], 3.0, r"(?i)\bsk-or-v1-[0-9a-f]{64}\b"
     yield "Supabase", ["sbp_", "sb_secret_"], 3.5, r"\b(?:sbp_[a-z0-9_-]{40}|sb_secret_[a-zA-Z0-9_-]{31})"
     yield "Vercel", ["vck_", "vca_", "vcr_", "vci_", "vcp_"], 3.5, r"(?i)\bvc[karip]_[a-z0-9_-]{56}"
     yield "Anthropic", ["sk-ant-o"], 3.5, r"\bsk-ant-o[ar]t01-[a-zA-Z0-9_-]{80,}"
@@ -90,8 +92,9 @@ if __name__ == "__main__":
         rules = tomllib.load(source)["rules"]
     lines = ["// Made by scripts/key-forms.py from Gitleaks. See LICENSE.txt.", "&["]
     for service, words, chance, pattern in forms(rules):
+        pattern = pattern.replace(r"\b", r"(?-u:\b)")
         why = service if service.startswith(("a ", "an ")) else f"a key of {service}"
         if not all(re.fullmatch(r"[a-z0-9_./%|=~-]+", word) for word in words) or '"##' in pattern:
             sys.exit(f"Check how to write the form for {service}.")
         lines.append(f'    ("looks like {why}", "{" ".join(words)}", {float(chance)}, r##"{pattern}"##),')
-    OUT.write_text("\n".join(lines) + "\n]\n")
+    OUT.write_text("\n".join(dict.fromkeys(lines)) + "\n]\n")

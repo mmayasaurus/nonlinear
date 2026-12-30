@@ -21,6 +21,7 @@ fn make(template: &str, dice: &mut StdRng) -> String {
             "h" => "0123456789abcdef",
             "l" => "abcdefghijklmnopqrstuvwxyz0123456789",
             "d" => "0123456789",
+            "o" => "01234567",
             "x" => "A",
             "z" => "x",
             _ => panic!("Unknown alphabet"),
@@ -30,6 +31,7 @@ fn make(template: &str, dice: &mut StdRng) -> String {
             .collect::<String>()
     })
     .replace("\\n", "\n")
+    .replace("\\u{200b}", "\u{200b}")
 }
 
 #[test]
@@ -85,15 +87,17 @@ fn only_added_lines_in_the_same_file_go_together() {
         text: text.into(),
     };
     let key = make("ghp_{A36}", &mut StdRng::seed_from_u64(1));
+    // A key with only base64 letters can also occur inside the frame.
+    let body = make("AKIA{W16}", &mut StdRng::seed_from_u64(3));
     let added = [
         line("a", 4, "-----BEGIN PRIVATE KEY-----"),
-        line("a", 5, &key),
+        line("a", 5, &body),
         line("a", 6, "-----END PRIVATE KEY-----"),
         line("a", 7, &key[..22]),
         // Line 8 only moved. The two pieces aren't neighbours.
         line("a", 9, &key[22..]),
         line("a", 10, "-----BEGIN EC PRIVATE KEY-----"),
-        line("a", 11, &key),
+        line("a", 11, &body),
         line("b", 12, &key),
     ];
     let hits = keys_in(&added);
@@ -157,7 +161,17 @@ fn time() {
             text: "let token = next_token();".into(),
         })
         .collect::<Vec<_>>();
-    for (name, text) in [("1 MiB", random), ("near misses", slow)] {
+    let mut wraps = String::new();
+    while wraps.len() < 1_048_576 {
+        wraps.push_str("pypi-AgEIcHlwaS5vcmc");
+        wraps.push_str(&"aaaaaaaaaaaaaaa"[..dice.random_range(1..=15)]);
+        if dice.random_range(0..5) == 0 {
+            wraps.push('\n');
+        }
+    }
+    // The list is compiled once. Measure the searches independently.
+    keys_only("");
+    for (name, text) in [("1 MiB", random), ("near misses", slow), ("wraps", wraps)] {
         let start = Instant::now();
         let hits = keys_only(&text);
         let took = start.elapsed();

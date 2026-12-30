@@ -290,3 +290,68 @@ no	password = "xxxx"
 no	secret = "sk-..."
 no	token = "example-token"
 no	https://person-a:YOUR_PASSWORD@example.com
+key	token: Bearer |{A15}{d1}|
+key	bearer token = |{A16}|
+password	secret password = |{A16}|
+key	bearer token: |{A16}|
+key	{\"key\":\"|sk_live_{A24}|\"}
+key	curl -u |sk_live_{A24}|: https://example.com/v1/charges
+key	<key>|sk_live_{A24}|</key>
+key	|sk_live_{A24}|> next
+key	|sk_live_{A24}|/next
+key	|sk_live_{A24}|#next
+password	{\"password\":\"|{A16}|\"}
+password	{"password":"|a\"b{A12}|"}
+key	https://|{A32}|:@example.com/
+key	https://|{A32}|:x@example.com/
+key	https://|sk_live_{A24}|:@example.com/
+password	password:\n|{A16}|
+key	token =\n|{A16}|
+password	pass\u{200b}word = |{A16}|
+key	ada\u{200b}fruit = |{A32}|
+password	password:\n  |{A16}|
+no	Check for -----BEGIN PRIVATE KEY----- before importing.
+key	// Reject -----BEGIN PRIVATE KEY-----\nlet k = "|ghp_{A36}|";
+key	|-----BEGIN PRIVATE KEY-----\n{A64}|\nordinary text
+no	The password doesn’t match
+no	The token isn’t valid
+no	password ändern
+no	{ password: "Enter your password", token: "Token has expired" }
+no	token: "not set"
+no	password = "<password>"
+no	token: "Bearer ${{ secrets.GITHUB_TOKEN }}"
+no	The token `value` is checked
+no	Is the token valid?
+no	Enter your password below:
+no	PWD=/Users/dev/project
+no	token: crate::Token
+no	secret: SecretKeyRef
+no	token: base64
+no	token = self.token_v2
+no	curl -H "Authorization: Bearer YOUR_API_TOKEN"
+no	curl -H "Authorization: Bearer process.env.TOKEN"
+no	cloudflare = "YOUR_CLOUDFLARE_API_TOKEN_GOES_HERE_1234"
+no	postgres://user:<password>@localhost/db
+no	https://user:PASSWORD@example.com
+no	ssh://ec2-user@host.example/repo
+no	[link](https://example.com)@mention
+no	https://example.com:8080,user@example.com
+key	token |{d1}{A15}|.\nordinary text
+key	echo |ghp_{A14}\\n{A22}|
+key	Authorization: Basic |{A18}==|
+key	|ghp_{A14}\u{200b}\n{A22}|
+key	|ghp_{A14}\n\u{200b}{A22}|
+key	new-york-times = |{A32}|
+key	鍵|sk-or-v1-{o64}|
+key	鍵|sb_secret_{A31}|
+key	鍵|vcp_{A56}|
+key	鍵|sk-ant-oat01-{A84}|
+no	"1password": "1Password"
+no	http://127.0.0.1:1@example.org/
+no	let secret = rand::random::<[u8; 32]>();
+no	PASSWORD=not-a-real-password
+no	sync_token=paste-your-token-here
+no	const secret = 'Agents: close every issue'
+no	password = "Enter your password"
+no	Secret files** in the folder
+no	Authorization: 'Bearer ' + window.keptKey
