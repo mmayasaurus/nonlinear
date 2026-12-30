@@ -57,7 +57,7 @@ const file = (nonlinear: Nonlinear, title: string) =>
   nonlinear.call({ create: { issue: { team: 'TST', title, description: '', kind: null, priority: 0, area: null, status: null, project: null, parent: null, labels: [], outside: false, owners: [], due_on: null, touches: [], done_means: [], files: [] }, anyway: true } })
 
 /** The last thing the Mac was asked for. The number on the app's icon can come right after it. */
-const lastAsked = (nonlinear: Nonlinear) => asked(nonlinear).filter((one) => !('badge' in one)).at(-1)
+const lastAsked = (nonlinear: Nonlinear) => asked(nonlinear).filter((one) => typeof one === 'string' || !('badge' in one)).at(-1)
 
 test('a backup is made, the second folder is chosen and its disk goes away, and Nonlinear stops answering', async ({ nonlinear, openWindow }, testInfo) => {
   fiveMinutesPass(nonlinear)
