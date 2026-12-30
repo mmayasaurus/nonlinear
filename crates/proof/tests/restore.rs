@@ -301,6 +301,13 @@ fn some_of_everything(server: &Running, place: &Place) -> Made {
     let other = new("In another team", &["--team", "OTH"]);
     let moved = new("Moved to another team", &plain);
     let free = new("Nobody has this one", &plain);
+    // It names the whole one, and the owner said that this ties nothing.
+    let names = new(
+        "Names another one",
+        &["--team", "TST", "--desc", &format!("See {whole}")],
+    );
+    let untied = json!({ "from": names, "to": whole });
+    owner(server, json!({ "owner": { "not_related": untied } }));
 
     let relate = |from: &str, kind: &str, to: &str| {
         let op = json!({ "relate": { "from": from, "kind": kind, "to": to } });
