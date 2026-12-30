@@ -15,7 +15,7 @@ From `screen:/crew/crew`, you can inspect what any agent is working on right now
 2. Scan the crew list to see each agent’s **Right now** state (such as **Working**, **Checking**, **Waiting on you**, **Stuck**, **Quiet**, or **Not on shift**) and when it was **Last heard from**.
 3. Press an agent’s row to open its work panel beside the list.
 4. Check the top of the panel for open questions (press `button:Answer` to jump to `screen:/waiting`), then read **Has now**, **Is checking**, **Also owns**, and **In the last day**.
-5. Press any issue line to open `screen:/issue/:issue`, or press any linked pull request (a set of proposed code changes on GitHub) to open it in your browser.
+5. Press any issue line to open `screen:/issue/:issue`, or press any linked `word:pull request` to open it in your browser.
 6. Press the close icon at the top right of the panel to hide it.
 
 ## Good to know

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
+import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { copyHere } from '../../parts/copy.ts'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -19,6 +20,9 @@ export interface AgentSignOnProps {
   accountsHref: string
   /** It was added a moment ago, and this comes by itself. */
   isNew?: boolean
+  /** Opens the agent's form to choose an account, when the agent has none yet. */
+  onChooseAccount?: (() => void) | undefined
+  off?: string | undefined
   /** Puts a text where ⌘V finds it. Without it, the page does that itself. */
   onCopy?: (text: string) => Promise<void>
   onClose: () => void
@@ -31,12 +35,14 @@ type Said = readonly [words: string, command?: string]
 const asText = (lines: readonly Said[]) => lines.map(([words, command = '']) => words + command).join('\n')
 
 /** How an agent signs on: what to paste into a new session. If its account has a folder of
-    its own, only `non run` starts a session on it. */
-export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
+    its own, only `non run` starts a session on it. Without an account, it says so first and
+    shows no text until the agent has one. */
+export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false, onChooseAccount, off, onCopy = copyHere, onClose, returnTo }: AgentSignOnProps) {
   const [copied, setCopied] = useState<{ text: string; worked: boolean } | null>(null)
   const { name } = crew
   const accounts = known ?? []
   const account = accounts.find(({ label }) => label === crew.account)
+  const hasNoAccount = crew.account === null
   // It has an account, and nobody here knows it: not loaded yet, called something else now, or
   // taken out. Then no text is right. The one for an ordinary session would run on another account.
   const isUnknown = crew.account !== null && !account
@@ -75,7 +81,16 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
       note={copied?.worked === false
         ? <span role="alert">It couldn’t be copied. Select the text and press ⌘C.</span>
         : isNew && `You find this again in the menu of ${name}, under “Show how to sign on”.`}
-      actions={runs || isUnknown ? (
+      actions={hasNoAccount ? (
+        onChooseAccount ? (
+          <>
+            <Button onPress={onClose}>Done</Button>
+            <Button look="primary" off={offToWrite(off)} onPress={onChooseAccount}>Choose an account…</Button>
+          </>
+        ) : (
+          <Button look="primary" onPress={onClose}>Done</Button>
+        )
+      ) : runs || isUnknown ? (
         <Button look="primary" onPress={onClose}>Done</Button>
       ) : (
         <>
@@ -98,7 +113,13 @@ export function AgentSignOn({ crew, accounts: known, accountsHref, isNew = false
         {account && !['plan', 'own'].includes(stateOf(account).is) && (
           <p className="agent-runs"><HowItRuns account={account} href={accountsHref} /></p>
         )}
-        {isUnknown ? (
+        {hasNoAccount ? (
+          <p>
+            <Words>
+              {`${name} needs an account before it can sign on. Choose what it runs on first, and the text to paste appears here.${onChooseAccount ? '' : ` Open ${name}’s menu and choose “Change it”.`}`}
+            </Words>
+          </p>
+        ) : isUnknown ? (
           <p role="status">
             <Words>{!known ? 'Asking your AI programs how they are signed in…' : `Nonlinear doesn’t know the account ${crew.account ?? ''} here. It may have another name now, or be gone. So there is no text to paste yet: a session could start on another account. Choose what ${name} runs on in its menu, under “Change it”.`}</Words>
           </p>

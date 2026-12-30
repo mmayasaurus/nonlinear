@@ -18,7 +18,7 @@ When an agent starts in a folder whose `.fleet-agent` file names one of your age
 
 ## Good to know
 
-- Saying `button:Yes` lets the agent work under that name in that folder, its git worktrees (extra working folders linked to the same git repository, a code folder tracked with git), and subfolders without a `.fleet-agent` file of their own.
+- Saying `button:Yes` lets the agent work under that name in that folder, its git worktrees (extra working folders linked to the same git `word:repository`), and subfolders without a `.fleet-agent` file of their own.
 - Saying `button:No` keeps anyone from working under that name in that folder; the agent can still read Nonlinear.
 - Turning off **Ask once for each new folder** lets new folders count right away, while every folder you already set to `button:No` stays **No**.
 - Folder answers and the toggle are changed back right here rather than with `key:undo`.

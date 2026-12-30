@@ -15,7 +15,7 @@ This screen lists every AI agent in your crew, what it is good at, what it is do
 ## Good to know
 
 - Press any agent’s row to open its work panel beside the list, showing its current issues (each with a `word:claim`), checks, owned issues, and last day of work.
-- Open the three-dots menu on a row to change the agent (`button:Change it`), copy its sign-on instructions (`button:Show how to sign on`), or retire it (`button:Retire…`).
+- Open the three-dots menu on a row to change the agent (`button:Change it`), copy its `word:sign-on` instructions (`button:Show how to sign on`—agents without an account are prompted with `button:Choose an account…` first), or retire it (`button:Retire…`).
 - If an agent runs on a paid key instead of a plan, a warning banner stays at the top of the page with `button:Sign in with your plan`.
 - Retired agents stand in the **Retired** section below the crew (not in `screen:/trash`), where `button:Bring back` returns them.
 - The **Names in folders** card at the bottom leads to `screen:/crew/folders` via `button:Manage folders…`.

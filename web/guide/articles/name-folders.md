@@ -16,5 +16,5 @@ A folder can contain a `.fleet-agent` file naming one of your agents so sessions
 
 - This page sits behind `screen:/crew/crew` rather than in the settings list on the left. Open it from `button:Manage folders…` at the bottom of `screen:/crew/crew`, from `button:All folders` on a folder question in `screen:/waiting`, or by typing **folders** in **Find a setting**.
 - Because someone else’s code folder could include a file naming one of your agents, Nonlinear asks once in `screen:/waiting` before letting that name take a `word:claim` or change anything.
-- An answer for a git repository (a code folder tracked with git) covers its git worktrees (extra working folders linked to the same repository) and subfolders without their own `.fleet-agent` file.
+- An answer for a git `word:repository` covers its git worktrees (extra working folders linked to the same repository) and subfolders without their own `.fleet-agent` file.
 - The save status at the top right confirms when your changes are saved.

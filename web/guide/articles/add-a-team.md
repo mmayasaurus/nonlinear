@@ -19,6 +19,6 @@ A team separates projects, statuses, labels, proof rules, and GitHub links that 
 ## Good to know
 
 - Nonlinear opens the new team’s board (`screen:/team/:team/issues`) as soon as it is created.
-- The prefix cannot be changed later because issues, branches (separate lines of code changes), and pull requests (proposed changes on GitHub) carry those letters in their names.
+- The prefix cannot be changed later because issues, `word:branch|branches`, and `word:pull request|pull requests` carry those letters in their names.
 - Closing the dialog with `button:Cancel` or `key:back` saves your typed name and prefix as a draft in `screen:/drafts`.
 - Adding a team cannot be undone with `key:undo`. To remove a team, [put it in the trash](guide:change-a-team) from `screen:/team/:team/settings/general`.

@@ -16,6 +16,6 @@ A project groups related issues within one team. This screen shows only that pro
 ## Good to know
 
 - Pressing `button:New issue` at the top right starts a new issue already set to this team and project.
-- Press the project’s name at the top left to open `screen:/project/:project/settings` (`button:Settings of this project`), jump to `screen:/project/:project/brain` (`button:How to work here`), or put the project in the trash (`button:Put it in the trash…`).
+- Press the project’s name at the top left to open `screen:/project/:project/settings` (`button:Settings of this project`), jump to `screen:/project/:project/brain` (`button:Shared brain`), or put the project in the trash (`button:Put it in the trash…`).
 - Portraits beside `button:New issue` show up to five agents working in this project, with the project’s lead first.
 - Use the tabs in the head to switch between **Issues** and **Shared brain**.

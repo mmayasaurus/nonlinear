@@ -56,6 +56,16 @@
       line-height: 1.35;
     }
   }
+  .backups-actions {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .backups-go {
+    display: contents;
+  }
   .backups-says {
     font-weight: 600;
   }

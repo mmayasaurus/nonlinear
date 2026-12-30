@@ -10,7 +10,7 @@ gallery: []
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen manages all labels and label groups available in a team, including shared labels marked **For every team**. A label is a short colored tag you put on issues or projects to group and filter them.
+This screen manages all `word:label|labels` and label groups available in a team, including shared labels marked **For every team**.
 
 ## Good to know
 

@@ -15,6 +15,7 @@ Nonlinear backs up your data automatically every hour, and you can also take a b
 2. Press `button:Back up now` at the top right (or `button:Try again` if the last backup failed) to save a backup immediately.
 3. To inspect your local backup folder on this Mac, press `button:Show in Finder` on the **On this Mac** line.
 4. To add or change a second backup location, press `button:Choose…` (or `button:Choose another…`) on the second line and pick a folder in the macOS picker.
+5. To stop copying backups to the second folder, press `button:Stop copying there` beside `button:Choose another…` (or `button:Choose…`). Copies already in that folder stay where they are, and `button:Undo` (or `key:undo`) restores copying there.
 
 ## Good to know
 

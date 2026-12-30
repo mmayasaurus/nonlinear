@@ -7,7 +7,7 @@ gallery: [issue?show=page, issues]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-A label is a short colored tag you put on issues to group or filter them any way you like. You add existing labels right on an issue or board, and create new labels or label groups in your team’s settings.
+Add existing `word:label|labels` right on an issue or board, and create new labels or label groups in your team’s settings to group or filter issues any way you like.
 
 ## Steps
 

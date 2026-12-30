@@ -13,7 +13,7 @@ In Nonlinear, an agent saying it is finished does not automatically make an issu
 
 On `screen:/team/:team/settings/proof`, you pick one level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, and **Everything else**), and you can override it on any issue under **Checked by**:
 
-- **Checks:** done as soon as every **Done means** line is shown to work (and, if linked to GitHub, its pull request—the set of proposed code changes—is merged). If any line is still unproven, someone still has to check it.
+- **Checks:** done as soon as every **Done means** line is shown to work (and, if linked to GitHub, its `word:pull request` is merged). If any line is still unproven, someone still has to check it.
 - **Another agent:** an agent that did not work on the issue (or its sub-issues) has to check the work first.
 - **You:** the issue moves to **Needs a check** and waits in `screen:/waiting` until you press `button:Accept` or `button:Send back…`.
 

@@ -48,7 +48,7 @@ Use names from the code so they can change with the app.
 | `` `button:Put back` `` | The words on the button, in bold. Use the fixed part if the rest varies. |
 | `` `flag:stuck` `` | The flag and its name |
 | `` `non:brief` `` | The command `non brief` |
-| `` `word:claim` `` | A word with its explanation from `src/words/about.ts` |
+| `` `word:claim` `` | A word with its explanation from `src/words/about.ts` (use `` `word:claim|claims` `` for another form) |
 | `[More about claims](guide:claims)` | A link to another article |
 | `![The trash](gallery:prefs?show=Trash)` | A place for a picture. It shows nothing yet. |
 | `` `setting:notices.stuck` `` | Reserved for the settings table. Leave this out until the table exists. |

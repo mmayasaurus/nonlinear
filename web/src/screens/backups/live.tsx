@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useClock, when } from '../../parts/ago.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
@@ -82,6 +82,8 @@ function Real() {
   const { send, stateOf } = useSending()
   const second = useChooseSecond()
   const [opening, setOpening] = useState<Snapshot | null>(null)
+  const [stoppedPlace, setStoppedPlace] = useState<string | null>(null)
+  const closeUndo = useRef<(() => void) | null>(null)
   if (view === undefined) {
     return (
       <div className="prefs" aria-busy={problem === undefined || undefined}>
@@ -89,6 +91,35 @@ function Real() {
         <Problem>{problem}</Problem>
       </div>
     )
+  }
+  const stopSecond = async () => {
+    const before = view.second
+    if (before === null) return
+    const data = store.whichData()
+    const place = before.kind === 'cloud' ? before.name : `“${before.name}”`
+    try {
+      await store.call({ owner: { set_second_backup_folder: { folder: null } } })
+      setStoppedPlace(place)
+      closeUndo.current?.()
+      closeUndo.current = toast({
+        text: `Stopped copying backups to ${place}.`,
+        note: 'The copies that are there stay.',
+        onlyWayBack: true,
+        action: {
+          name: 'Undo',
+          icon: 'undo',
+          onPress: () => {
+            if (store.whichData() !== data) return
+            store
+              .call({ owner: { set_second_backup_folder: { folder: before.folder } } })
+              .then(() => { setStoppedPlace(null) })
+              .catch(failed('Backups aren’t copied there again.'))
+          },
+        },
+      })
+    } catch (why) {
+      failed('Backups are still copied there.')(why)
+    }
   }
   const backUp = async () => {
     try {
@@ -134,8 +165,14 @@ function Real() {
         onShowInFinder={() => {
           store.call({ window: 'show_backups' }).catch(failed('The Finder didn’t open.'))
         }}
-        onChooseSecond={second.choose}
+        onChooseSecond={() => {
+          closeUndo.current?.()
+          second.choose()
+        }}
         isChoosing={second.isChoosing}
+        onStopSecond={() => { send('stop second', stopSecond) }}
+        isStoppingSecond={stateOf('stop second').isSending}
+        stoppedPlace={view.second === null ? stoppedPlace : null}
         onTakeAway={() => { send('leftover', takeAway) }}
         isTakingAway={stateOf('leftover').isSending}
         onLookInside={lookInside}

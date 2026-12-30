@@ -21,7 +21,7 @@ Going back to a backup replaces your active database with an earlier backup and 
 
 - **What is lost from the live board:** everything created or edited after the backup is absent after the restart. You can come back to how it was unless your current database was too damaged to back up.
 - **Unsaved typing:** before swapping, Nonlinear asks every open window whether anything is unsaved; if a window still needs you, nothing changes until you save or close it.
-- **Claims and sessions:** every open `word:claim` and agent session ends with a handoff note (a short summary of where work stopped) explaining why, and previous agent keys stop working (agents receive new keys automatically).
+- **Claims and sessions:** every open `word:claim` and agent `word:session` ends with a `word:handoff` note explaining why, and previous agent keys stop working (agents receive new keys automatically).
 - **Numbers do not repeat:** new issues, comments, and history entries continue above the highest numbers already given out (unless the previous database was unreadable, which Nonlinear warns about).
 - **What can come back:** agents retired after the backup return to the crew, and items emptied from `screen:/trash` after the backup reappear; a notice in `screen:/waiting` tells you so.
 - **AI accounts:** the account list goes back, but sign-ins and account folders do not. Check `screen:/crew/accounts` before starting agents.

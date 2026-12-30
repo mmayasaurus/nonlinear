@@ -124,6 +124,8 @@ export function LiveCrew() {
           accounts={accounts}
           accountsHref={links.accounts}
           isNew={open.isNew ?? false}
+          onChooseAccount={() => { setOpen({ what: 'change', id: open.crew.id }) }}
+          off={off}
           onClose={close}
           {...(open.returnTo && { returnTo: open.returnTo })}
         />

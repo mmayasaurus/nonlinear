@@ -1,0 +1,218 @@
+import { useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
+import { Portrait } from '../../icons/portraits.tsx'
+import { Button } from '../../parts/button.tsx'
+import { Dialog } from '../../parts/dialog.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import type { AccountMove } from '../../wire/AccountMove.ts'
+import type { AccountView } from '../../wire/AccountView.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
+import { stateOf } from './account-state.tsx'
+import { No } from './no.tsx'
+import { inWords, programs } from './words.ts'
+import './settings.css'
+
+export interface AccountRemoveProps {
+  account: AccountView
+  accounts: readonly AccountView[]
+  /** Active agents who currently run on this account. Retired agents lose it by themselves. */
+  users: readonly CrewView[]
+  isSaving?: boolean
+  off?: string | undefined
+  refused?: string | undefined
+  onRemove: (moves: AccountMove[]) => void
+  onChanged?: () => void
+  onClose: () => void
+  returnTo?: ReturnTo
+}
+
+const isSame = (one: AccountView, other: AccountView) => one.program === other.program && one.id === other.id
+const keyOf = ({ program, id }: Pick<AccountView, 'program' | 'id'>) => `${program}:${id === null ? 'usual' : String(id)}`
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The question before taking an AI account out of Nonlinear. Every active agent on it gets another
+    account in the same step; its own folder is signed out (when it uses a sign-in) and goes to the
+    Mac's Trash, while the account at its company stays as it is. */
+export function AccountRemove({
+  account, accounts, users, isSaving = false, off, refused, onRemove, onChanged, onClose, returnTo,
+}: AccountRemoveProps) {
+  const [picked, setPicked] = useState<Readonly<Record<number, string>>>({})
+  const others = accounts.filter((one) => !isSame(one, account))
+  const choices: PickerChoice<string>[] = others.map((one) => ({
+    id: keyOf(one),
+    name: one.label,
+    note: stateOf(one).words,
+  }))
+  const byKey = new Map(others.map((one) => [keyOf(one), one]))
+  const choiceOf = (crewId: number): string | null => {
+    const key = picked[crewId]
+    return key !== undefined && byKey.has(key) ? key : null
+  }
+  const chosenKeys = users.map((one) => choiceOf(one.id))
+  const [firstChosen] = chosenKeys
+  const allSame: string | null = firstChosen !== undefined && firstChosen !== null && chosenKeys.every((one) => one === firstChosen)
+    ? firstChosen
+    : null
+  const missing = users.some((one) => choiceOf(one.id) === null)
+  const cannotMove = users.length > 0 && others.length === 0
+  const held = account.held
+
+  const close = () => {
+    if (!isSaving || off !== undefined) onClose()
+  }
+  const remove = () => {
+    if (missing || cannotMove || held !== null || isSaving || off !== undefined) return
+    const moves: AccountMove[] = []
+    for (const one of users) {
+      const target = byKey.get(choiceOf(one.id) ?? '')
+      if (!target) return
+      moves.push({ crew: one.id, account: { program: target.program, id: target.id } })
+    }
+    onRemove(moves)
+  }
+
+  const { name: programName, maker } = programs[account.program]
+  const company = account.own_key
+    ? `Your ${account.family} account stays as it is.`
+    : `Your account at ${maker} stays as it is.`
+  const sub = users.length === 0
+    ? 'No agent runs on it.'
+    : users.length === 1
+      ? 'One agent runs on it. Choose where it goes.'
+      : `${capital(inWords(users.length))} agents run on it. Choose where each of them goes.`
+  const confirm = users.length === 0
+    ? 'Take out of Nonlinear'
+    : `Take out and move ${users.length === 1 ? '1 agent' : `${String(users.length)} agents`}`
+
+  return (
+    <Dialog
+      isOpen
+      stays
+      width={620}
+      title={`Take “${account.label}” out of Nonlinear?`}
+      sub={sub}
+      onClose={close}
+      note={
+        refused !== undefined && !isSaving
+          ? <No>{refused}</No>
+          : held !== null
+            ? <span className="account-remove-held"><Words>{held}</Words></span>
+            : 'This can’t be undone.'
+      }
+      actions={
+        <>
+          <Button onPress={close}>Cancel</Button>
+          <Button
+            look="primary"
+            isDisabled={missing || cannotMove}
+            isPending={isSaving}
+            off={off ?? (held ?? undefined)}
+            onPress={remove}
+          >
+            {confirm}
+          </Button>
+        </>
+      }
+      {...(returnTo && { returnTo })}
+    >
+      <div className="account-remove">
+        {users.length > 0 && (
+          cannotMove ? (
+            <p className="account-remove-note">
+              Add another account first so you can move {users.length === 1 ? 'this agent' : 'these agents'} there.
+            </p>
+          ) : (
+            <ul className="account-remove-list" aria-label="Where these agents go">
+              {users.length > 1 && (
+                <li className="account-remove-all">
+                  <span>All at once</span>
+                  <Picker<string>
+                    label={`Choose an account for all ${inWords(users.length)}`}
+                    none={`Choose for all ${inWords(users.length)}`}
+                    look="field"
+                    size="medium"
+                    choices={choices}
+                    value={allSame}
+                    off={off}
+                    onChange={(to) => {
+                      onChanged?.()
+                      setPicked(Object.fromEntries(users.map((one) => [one.id, to])))
+                    }}
+                  />
+                </li>
+              )}
+              {users.map((one) => {
+                const work = account.at_work.find(({ id }) => id === one.id)
+                return (
+                  <li key={one.id}>
+                    <Portrait name={one.name} face={one.portrait} size={34} silent />
+                    <span className="account-remove-who">
+                      <strong><Words>{one.name}</Words></strong>
+                      {work ? (
+                        <span className="account-remove-busy">
+                          {work.on_shift ? 'Still at work on it' : 'Program still open on it'}
+                        </span>
+                      ) : (
+                        <span className="account-remove-quiet">Not at work now</span>
+                      )}
+                    </span>
+                    <Picker<string>
+                      label={`Account for ${one.name}`}
+                      none="Choose an account"
+                      look="field"
+                      size="medium"
+                      choices={choices}
+                      value={choiceOf(one.id)}
+                      off={off}
+                      onChange={(to) => {
+                        onChanged?.()
+                        setPicked((now) => ({ ...now, [one.id]: to }))
+                      }}
+                    />
+                  </li>
+                )
+              })}
+            </ul>
+          )
+        )}
+        <div className="account-remove-facts">
+          <div className="account-remove-fact">
+            <Icon name="folder" size={20} color="mut" />
+            <p>
+              {account.own_folder ? (
+                account.own_key ? (
+                  <>
+                    <strong>This account’s folder goes to the Mac’s Trash.</strong> Its settings and old conversations
+                    are in it. Nonlinear deletes nothing.
+                  </>
+                ) : (
+                  <>
+                    <strong>{programName} signs out in this account’s folder, and the folder goes to the Mac’s Trash.</strong>{' '}
+                    This account’s old conversations are in it. Nonlinear deletes nothing.
+                  </>
+                )
+              ) : (
+                <>
+                  <strong>Its sign-in folder on this Mac isn’t touched, and nobody signs out of it.</strong> It only
+                  goes out of Nonlinear’s list.
+                </>
+              )}
+            </p>
+          </div>
+          {account.sign_out_warning !== null && (
+            <div className="account-remove-fact">
+              <Icon name="away" size={20} color="prog" />
+              <p><Words>{account.sign_out_warning}</Words></p>
+            </div>
+          )}
+          <div className="account-remove-fact">
+            <Icon name="stats" size={20} color="mut" />
+            <p>{company} What it has used stays in your numbers.</p>
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

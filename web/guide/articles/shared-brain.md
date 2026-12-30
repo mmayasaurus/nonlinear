@@ -14,7 +14,7 @@ This screen holds the shared knowledge for one project in three columns: **How t
 
 ## Good to know
 
-- Open it from the **Shared brain** tab on a project’s page, or press the project’s name at the top left and choose `button:How to work here`.
+- Open it from the **Shared brain** tab on a project’s page, or press the project’s name at the top left and choose `button:Shared brain`.
 - Every answer you give an agent in `screen:/waiting` is saved automatically under **Decisions** so nobody asks the same question twice.
 - Each line shows who wrote it, when it was last used in an agent’s brief (and by whom), when it was last checked, and whether a scheduled review date is due.
 - If a line you were editing disappears—for example, when an answered question is taken away—your unsaved words appear at the top of the screen so nothing is lost.

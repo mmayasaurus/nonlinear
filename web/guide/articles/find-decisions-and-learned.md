@@ -11,7 +11,7 @@ Use `screen:/project/:project/brain` to write a project’s working agreement, r
 
 ## Steps
 
-1. Open a project from the sidebar, then press the **Shared brain** tab (or press the project’s name at the top left and choose `button:How to work here`).
+1. Open a project from the sidebar, then press the **Shared brain** tab (or press the project’s name at the top left and choose `button:Shared brain`).
 2. Read the three columns: **How to work here** (working agreement and **Rules**), **Decisions** (settled choices, including answers you gave in `screen:/waiting`), and **What agents have learned** (agent notes linked to their source issues).
 3. To write or edit **How to work here**, click the text (or press `button:Write it`, `button:Change it`, or `button:Go on writing`), edit, and press `button:Save` (or `key:send`).
 4. To add a rule or decision, press `button:Add a rule` or `button:Add one`, type the line, and press `button:Add it` (or `key:send`).

@@ -2,7 +2,7 @@
 title: Add and sign in to an AI account
 chapter: Working with agents
 words: [add account, sign in, claude, codex, glm, antigravity, paid key]
-files: [web/src/screens/crew/live-accounts.tsx, web/src/screens/crew/accounts-page.tsx, web/src/screens/crew/account-add.tsx, web/src/screens/crew/sign-ins.ts]
+files: [web/src/screens/crew/live-accounts.tsx, web/src/screens/crew/accounts-page.tsx, web/src/screens/crew/account-add.tsx, web/src/screens/crew/account-rename.tsx, web/src/screens/crew/account-remove.tsx, web/src/screens/crew/sign-ins.ts]
 gallery: [crew]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
@@ -24,4 +24,4 @@ You can add accounts for Claude, Codex, GLM, or Gemini in Antigravity so differe
 - While a sign-in is open in Terminal, you can press `button:Open it again` to relaunch it or `button:Never mind` to stop waiting (this does not close Terminal).
 - For **GLM**, press `button:Its maker’s guide` on its line to see where to put your plan’s key. Nonlinear never reads or checks that key.
 - Google keeps one Antigravity sign-in per Mac, so you cannot add a second Antigravity account.
-- Closing the form with `button:Cancel` saves your inputs as a draft (`button:Go on writing`). Adding an account cannot be undone with `key:undo`.
+- Closing the form with `button:Cancel` saves your inputs as a draft (`button:Go on writing`). Adding an account cannot be undone with `key:undo`—to change or remove an account you added, open its three-dots menu and choose `button:Rename…` (which can be undone with `key:undo`) or `button:Take out of Nonlinear…`.

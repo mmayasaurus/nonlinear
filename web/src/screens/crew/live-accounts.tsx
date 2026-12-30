@@ -1,14 +1,20 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { Empty } from '../../parts/empty.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
+import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { Op } from '../../wire/Op.ts'
+import type { WhichAccount } from '../../wire/WhichAccount.ts'
+import { useUndoing } from '../shell/undoing.tsx'
 import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
+import { AccountRemove } from './account-remove.tsx'
+import { AccountRename } from './account-rename.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithYes, useForgets } from './live-asks.ts'
+import { ACCOUNTS, askAgain, byCrew, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
 // The page "AI accounts" with what the store has. Each program says itself how it is signed in,
@@ -22,13 +28,22 @@ const FOLLOWS = 10_000
 /** Nobody waits for it then, so nothing is asked by the clock. */
 const NEVER = Number.MAX_SAFE_INTEGER
 
+type Open =
+  | { what: 'add' }
+  | { what: 'rename'; which: WhichAccount }
+  | { what: 'remove'; which: WhichAccount }
+
+const isWhich = (account: AccountView, which: WhichAccount) => account.program === which.program && account.id === which.id
+
 export function LiveAccounts() {
   const store = useStore()
   const { crew } = useBasics()
   const off = useNotNow()
   const { answer, problem } = useAnswer(ACCOUNTS, byCrew)
   const writing = useDrafts('crew')
-  const [isAdding, setAdding] = useState(false)
+  const [open, setOpen] = useState<Open | null>(null)
+  const close = () => { setOpen((now) => (now === open ? null : now)) }
+  useClosesWithItsData(open?.what === 'rename' || open?.what === 'remove', close)
   const { signingIn, signIn, neverMind } = useSignIns(answer?.accounts)
   const [isAsking, setAsking] = useState(false)
   const askNow = () => {
@@ -57,6 +72,7 @@ export function LiveAccounts() {
     )
   }
   const accounts = answer?.accounts ?? []
+  const target = open && 'which' in open ? accounts.find((one) => isWhich(one, open.which)) : undefined
   return (
     <>
       <AccountsPage
@@ -69,12 +85,20 @@ export function LiveAccounts() {
         isAsking={isAsking}
         // Before the first answer nobody knows which names are taken.
         off={off ?? (answer ? undefined : 'Not before your AI programs have answered')}
-        onAdd={() => { setAdding(true) }}
+        onAdd={() => { setOpen({ what: 'add' }) }}
         onSignIn={signIn}
         onNeverMind={neverMind}
         onAskAgain={askNow}
+        onRename={(account) => { setOpen({ what: 'rename', which: { program: account.program, id: account.id } }) }}
+        onRemove={(account) => { setOpen({ what: 'remove', which: { program: account.program, id: account.id } }) }}
       />
-      {isAdding && <Adding accounts={accounts} writing={writing} off={off} onClose={() => { setAdding(false) }} onAdded={signIn} />}
+      {open?.what === 'add' && <Adding accounts={accounts} writing={writing} off={off} onClose={close} onAdded={signIn} />}
+      {open?.what === 'rename' && (
+        <Renaming key={`${open.which.program}:${String(open.which.id)}`} account={target} accounts={accounts} off={off} onClose={close} />
+      )}
+      {open?.what === 'remove' && (
+        <Removing key={`${open.which.program}:${String(open.which.id)}`} account={target} accounts={accounts} crew={crew} off={off} onClose={close} />
+      )}
     </>
   )
 }
@@ -108,6 +132,85 @@ function Adding({ accounts, writing, off, onClose, onAdded }: AddingProps) {
           then()
           afterYes()
           if (id !== undefined && !account.own_key) onAdded({ id, label: account.label, program: account.program })
+        })
+      }}
+      onClose={() => {
+        if (refused !== undefined) forget()
+        onClose()
+      }}
+    />
+  )
+}
+
+function Renaming({ account, accounts, off, onClose }: { account: AccountView | undefined; accounts: readonly AccountView[]; off: string | undefined; onClose: () => void }) {
+  const undoing = useUndoing()
+  const { send, isSaving, refused, changed, forget } = useSend(undoing.sent)
+  const afterYes = useAfterYes(onClose)
+  const isGone = !account && !isSaving
+  useLayoutEffect(() => {
+    if (isGone) onClose()
+  })
+  if (!account) return null
+  return (
+    <AccountRename
+      account={account}
+      accounts={accounts}
+      isSaving={isSaving}
+      off={off}
+      refused={refused}
+      onChanged={() => { if (refused !== undefined) changed() }}
+      onRename={(label) => {
+        const before = account.label
+        send({ window: { rename_account: { account: { program: account.program, id: account.id }, label } } }, (events) => {
+          afterYes()
+          undoing.changed(`Renamed “${before}” to “${label}”.`, events ?? [], [])
+        })
+      }}
+      onClose={() => {
+        if (refused !== undefined) forget()
+        onClose()
+      }}
+    />
+  )
+}
+
+function Removing({
+  account, accounts, crew, off, onClose,
+}: {
+  account: AccountView | undefined
+  accounts: readonly AccountView[]
+  crew: readonly CrewView[]
+  off: string | undefined
+  onClose: () => void
+}) {
+  const store = useStore()
+  const { send, isSaving, refused, changed, forget } = useSend()
+  const afterYes = useAfterYes(onClose)
+  const isGone = !account && !isSaving
+  useLayoutEffect(() => {
+    if (isGone) onClose()
+  })
+  if (!account) return null
+  return (
+    <AccountRemove
+      account={account}
+      accounts={accounts}
+      users={crew.filter((one) => one.account === account.label)}
+      isSaving={isSaving}
+      off={off}
+      refused={refused}
+      onChanged={() => { if (refused !== undefined) changed() }}
+      onRemove={(moves) => {
+        const { label, program, id, own_folder } = account
+        send({ window: { remove_account: { account: { program, id }, moves } } }, (removed) => {
+          afterYes()
+          askAgain(store, ACCOUNTS)
+          if (removed?.left) {
+            toast({ text: `“${label}” is out of Nonlinear.`, note: removed.left, wrong: true, stays: true })
+          } else {
+            const note = removed?.sign_out_warning ?? (own_folder ? 'Its folder is in the Mac’s Trash.' : undefined)
+            toast({ text: `“${label}” is out of Nonlinear.`, ...(note !== undefined && { note }) })
+          }
         })
       }}
       onClose={() => {

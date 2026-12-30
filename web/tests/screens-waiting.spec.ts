@@ -588,7 +588,7 @@ test('while Nonlinear doesn’t answer, words can be written and nothing is sent
   await open(page, 'ProjectNew', { away: '' })
   await page.keyboard.type('Night shift')
   await page.keyboard.press('Enter')
-  await button(page, 'Make it').click({ force: true })
+  await button(page, 'Add Night shift').click({ force: true })
   await expect(page.getByRole('dialog')).toBeVisible()
   await expect(sent(page)).toHaveCount(0)
 
@@ -963,7 +963,7 @@ test('the small window for a project stays open for whoever writes on, and for a
 
   // The team changes while a project is made. The window is about the new team's by then.
   await meanwhile(page, 'holds')
-  await button(page, 'Make a project').click()
+  await button(page, 'Add a project').click()
   await page.keyboard.type('Third')
   await page.keyboard.press('Enter')
   await meanwhile(page, 'other-team')
@@ -1059,7 +1059,7 @@ test('the menu at the team leads to another one, and says what waits there', asy
 test('a project is made with all that was chosen, and Esc and Cancel keep it', async ({ page }) => {
   await open(page, 'ProjectNew', { slow: WHILE })
   await expect(field(page, 'Name')).toBeFocused()
-  await expect(button(page, 'Make it')).toBeDisabled()
+  await expect(button(page, 'Add it')).toBeDisabled()
   await page.keyboard.type('Night shift')
   await page.getByRole('radio', { name: 'Moss' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Who leads it/ }).click()
@@ -1081,7 +1081,7 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   // The server says no first. All of it is still there.
   await meanwhile(page, 'fails')
   await page.keyboard.press('Enter')
-  await expect(page.locator('.refused')).toContainText('Not made. Nonlinear isn’t running.')
+  await expect(page.locator('.refused')).toContainText('Not added. Nonlinear isn’t running.')
   await expect(field(page, 'Name')).toHaveValue('Night shift')
   await meanwhile(page, 'works')
   await page.keyboard.press('Enter')
@@ -1091,7 +1091,7 @@ test('a project is made with all that was chosen, and Esc and Cancel keep it', a
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const made = { team: 'TST', name: 'Night shift', goal: 'In the morning I see what they did.', color: 'done', state: null, priority: 0, lead: 'agent-b', starts_on: null, due_on: null }
   await expect(sent(page)).toHaveText([JSON.stringify({ owner: { add_project: made } }), JSON.stringify({ owner: { add_project: made } })])
-  await button(page, 'Make a project').click()
+  await button(page, 'Add a project').click()
   await expect(field(page, 'Name')).toHaveValue('')
   // The window shows another team meanwhile. What was begun for the first one stays with that one.
   await page.keyboard.type('Half a na')
