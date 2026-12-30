@@ -1245,19 +1245,24 @@ fn what_has_another_price_stays_apart_and_what_has_none_is_named() {
             "fast over-272k",
         ),
     ] {
-        for turned in [false, true] {
+        // One of them can leave the model out too.
+        for (turned, nameless) in [(false, 0), (true, 0), (false, 1)] {
             let mut lines = lines.clone();
             if turned {
                 lines.reverse();
             }
+            lines[nameless].model = None;
             let b = counting();
             save(&b, "f", &lines);
-            let rows =
-                "SELECT group_concat(rate, ', ') FROM token_days WHERE input + cache_write > 0";
+            let rows = "SELECT group_concat(model || ' ' || rate, ', ') FROM token_days WHERE input + cache_write > 0";
             let rows = b
                 .store
                 .read(|c| Ok(c.query_row(rows, [], |r| r.get::<_, String>(0))?));
-            assert_eq!(rows.unwrap(), rate, "{turned}");
+            assert_eq!(
+                rows.unwrap(),
+                format!("{opus} {rate}"),
+                "{turned} {nameless}"
+            );
             let cost = tokens(&b).would_have_cost.unwrap();
             assert_eq!(cost.without, []);
         }

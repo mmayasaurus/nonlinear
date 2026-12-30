@@ -231,6 +231,8 @@ impl Line {
             let read = read.and_then(|part: Part| Some((part.usage.used()?, part)));
             let Some((used, mut part)) = read else {
                 said.is_odd = true;
+                // It holds a place, so that the others aren't taken for all there were.
+                asked.push(Used::default());
                 continue;
             };
             let model = match &*part.kind {
@@ -248,16 +250,17 @@ impl Line {
                 }
                 // The same model wrote a summary of what came before.
                 "compaction" => {
-                    // It is one request, and only the whole of it says how fast that was.
-                    let Usage {
-                        speed,
-                        service_tier,
-                        inference_geo,
-                        ..
-                    } = &usage;
-                    part.usage.speed.clone_from(speed);
-                    part.usage.service_tier.clone_from(service_tier);
-                    part.usage.inference_geo.clone_from(inference_geo);
+                    // It is one request, so what is said of the whole of it goes.
+                    let its = &mut part.usage;
+                    for (own, of_all) in [
+                        (&mut its.speed, &usage.speed),
+                        (&mut its.service_tier, &usage.service_tier),
+                        (&mut its.inference_geo, &usage.inference_geo),
+                    ] {
+                        if !of_all.is_null() {
+                            own.clone_from(of_all);
+                        }
+                    }
                     model.clone()
                 }
                 _ => {

@@ -14,8 +14,11 @@ use std::time::{Duration, Instant, SystemTime};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{AiProgram, Clock, CoreError, Counts, Ms, NewAccount, SignOn, Tokens};
+use nonlinear_core::{
+    AiProgram, Clock, CoreError, Counts, Ms, NewAccount, SignOn, Spot, Tokens, ToldBy,
+};
 use nonlinear_server::{Counted, Places, Source, read_session_files};
+use nonlinear_wire::{Place, RunsWith};
 use serde_json::{Value, json};
 
 /// Stands in every made-up conversation, in names of folders and of files. It must never get
@@ -914,18 +917,34 @@ fn the_price_of_an_answer_goes_by_all_of_it_and_by_its_parts() {
     let mut bare = whole.clone();
     bare["message"]["usage"]["iterations"] = json!(null);
     write(&w.claude("one.jsonl"), &[bare.clone(), whole, bare]);
+    // The whole says nothing of its price, and the summary does.
+    let mut silent = line("msg_5", "standard", &[("message", 7), ("compaction", 30)]);
+    let usage = &mut silent["message"]["usage"];
+    for word in ["speed", "service_tier", "inference_geo"] {
+        usage[word] = json!(null);
+    }
+    usage["iterations"][1]["service_tier"] = json!("priority");
+    // One of its questions can't be read, so nobody knows how long each was.
+    let mut torn = line("msg_6", "standard", &[("message", 150_001), ("message", 0)]);
+    torn["message"]["usage"]["iterations"] = json!([
+        part("message", None, [90_001, 0, 0, 0]),
+        part("message", None, [-1, 0, 0, 0]),
+    ]);
+    write(&w.claude("one.jsonl"), &[silent, torn]);
     w.look();
     assert_eq!(
         rates(&w),
         [
+            " 7 0 0",
             "beside-fast geo-us 20 0 0",
             "fast tier-priority geo-us 1 0 0",
             "standard geo-us 20 0 0",
             "standard tier-priority geo-us 120002 0 0",
-            "standard tier-priority geo-us over-some 150005 0 0",
+            "standard tier-priority geo-us over-some 300006 0 0",
+            "tier-priority 30 0 0",
         ]
     );
-    assert_eq!(w.not_understood(0), 0);
+    assert_eq!(w.not_understood(0), 1);
 }
 
 #[test]
@@ -1246,10 +1265,36 @@ fn codex_says_its_tier_with_the_settings_and_its_effort_with_each_turn() {
     w.look();
     let efforts = "SELECT group_concat(effort || ' ' || said_by, ', ') FROM
                    (SELECT * FROM run_models WHERE run = ?1 ORDER BY id)";
-    let efforts =
-        w.b.store
-            .read(|c| Ok(c.query_row(efforts, [T1], |r| r.get::<_, String>(0))?));
-    assert_eq!(efforts.unwrap(), "high file, low file");
+    let noted = || {
+        let noted =
+            w.b.store
+                .read(|c| Ok(c.query_row(efforts, [T1], |r| r.get::<_, String>(0))?));
+        noted.unwrap()
+    };
+    assert_eq!(noted(), "high file, low file");
+    // A turn from before that is read late is no reason to leave out what is said now.
+    let says = |effort: &str| {
+        let from = Place {
+            program: "codex".into(),
+            folder: w.home.path().into(),
+            worktree: None,
+            session: Some(T1.into()),
+            program_run: None,
+            settings: None,
+        };
+        let with = RunsWith::said(None, Some(effort)).unwrap();
+        let spot = Spot::look_up(&from).unwrap();
+        w.b.store.runs_with(&spot, &with, ToldBy::Start).unwrap();
+    };
+    says("max");
+    let mut before = turn("medium");
+    before["timestamp"] = json!(time(w.b.clock.now() - 1_000));
+    write(&file, &[before]);
+    w.look();
+    says("medium");
+    says("medium");
+    let late = "high file, low file, max start, medium file, medium start";
+    assert_eq!(noted(), late);
     assert_eq!(w.not_understood(1), 0);
 }
 

@@ -576,7 +576,7 @@ fn count(conn: &Connection, row: i64, more: Used) -> Result<(), CoreError> {
 }
 
 /// The row that an answer belongs in which was counted in this one: the same with the rate that
-/// comes of what was known and what this line says. `had` is what was counted, and `used` what
+/// comes of what was known and what this line says, and with the model if only this line has it. `had` is what was counted, and `used` what
 /// it comes to now.
 fn with_its_rate(
     conn: &Connection,
@@ -585,26 +585,30 @@ fn with_its_rate(
     line: &Answer,
     used: Used,
 ) -> Result<i64, CoreError> {
-    let was: String = conn
-        .prepare_cached("SELECT rate FROM token_days WHERE id = ?1")?
-        .query_row([row], |r| r.get(0))?;
+    let (was, named): (String, String) = conn
+        .prepare_cached("SELECT rate, model FROM token_days WHERE id = ?1")?
+        .query_row([row], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let rate = joined((&was, &had), (&line.rate, &line.used), &used);
-    if was == rate {
+    let model = match &line.model {
+        Some(model) if named.is_empty() => model,
+        _ => &named,
+    };
+    if was == rate && named == *model {
         return Ok(row);
     }
     conn.prepare_cached(
         "INSERT INTO token_days(program, run, day, account, folder_id, model, crew_id, issue_id,
              rate, input, output, cache_read, cache_write, cache_write_long)
-         SELECT program, run, day, account, folder_id, model, crew_id, issue_id, ?2, 0, 0, 0, 0, 0
+         SELECT program, run, day, account, folder_id, ?3, crew_id, issue_id, ?2, 0, 0, 0, 0, 0
          FROM token_days WHERE id = ?1 ON CONFLICT DO NOTHING",
     )?
-    .execute(params![row, rate])?;
+    .execute(params![row, rate, model])?;
     let sql = "SELECT its.id FROM token_days was JOIN token_days its
-                   USING(program, run, day, account, folder_id, model, crew_id, issue_id)
-               WHERE was.id = ?1 AND its.rate = ?2";
+                   USING(program, run, day, account, folder_id, crew_id, issue_id)
+               WHERE was.id = ?1 AND its.rate = ?2 AND its.model = ?3";
     Ok(conn
         .prepare_cached(sql)?
-        .query_row(params![row, rate], |r| r.get(0))?)
+        .query_row(params![row, rate, model], |r| r.get(0))?)
 }
 
 /// The row that an answer counts in: that of its run, its day, its account and folder, its

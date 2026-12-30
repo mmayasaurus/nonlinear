@@ -40,7 +40,8 @@ const OVER: [(i64, &str); 5] = [
     (128_000, "over-128k"),
     (100_000, "over-100k"),
 ];
-/// The answer came from several questions, and they weren't all on the same side of each mark.
+/// The answer came from several questions, and they weren't all on the same side of each mark, or
+/// not all of them can be read.
 const OVER_SOME: &str = "over-some";
 
 /// How long one word can be that a program says.
@@ -90,13 +91,18 @@ fn mark(asked: i64) -> Option<&'static str> {
     over.map(|(_, word)| *word)
 }
 
-/// The mark that a question was over. The parts are asked only if they come to the whole.
+/// The mark that a question was over. Without parts the answer came from one question. If they
+/// don't come to the whole, nobody knows how long each was, unless even the whole is under all.
 fn over(parts: &[Used], used: &Used) -> Option<&'static str> {
-    let parts = parts.iter().map(asked).filter(|asked| *asked > 0);
-    if parts.clone().sum::<i64>() != asked(used) {
-        return mark(asked(used));
+    let whole = mark(asked(used));
+    let asked_in = parts.iter().map(asked).filter(|asked| *asked > 0);
+    if parts.is_empty() || whole.is_none() {
+        return whole;
     }
-    let mut marks = parts.map(mark);
+    if asked_in.clone().sum::<i64>() != asked(used) {
+        return Some(OVER_SOME);
+    }
+    let mut marks = asked_in.map(mark);
     let first = marks.next()?;
     match marks.all(|mark| mark == first) {
         true => first,

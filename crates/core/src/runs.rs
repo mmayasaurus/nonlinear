@@ -121,12 +121,14 @@ impl Store {
             return Ok(());
         }
         let is_new = |conn: &Connection| -> Result<bool, CoreError> {
-            // What was said last of each. A sign can leave one of them out.
+            // What was said last of each. A sign can leave one of them out. A file is read
+            // late, so what it says is no reason to leave out what is said now.
             let sql = "SELECT EXISTS(SELECT 1 FROM session_runs WHERE run = ?1) AND (
                  ?2 IS NOT NULL AND ?2 IS NOT (SELECT model FROM run_models
                      WHERE run = ?1 AND model IS NOT NULL ORDER BY id DESC LIMIT 1)
                  OR ?3 IS NOT NULL AND ?3 IS NOT (SELECT effort FROM run_models
-                     WHERE run = ?1 AND effort IS NOT NULL ORDER BY id DESC LIMIT 1))";
+                     WHERE run = ?1 AND effort IS NOT NULL AND said_by <> 'file'
+                     ORDER BY id DESC LIMIT 1))";
             let mut statement = conn.prepare_cached(sql)?;
             Ok(statement.query_row(params![run, model, effort], |r| r.get(0))?)
         };
