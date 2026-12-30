@@ -1075,6 +1075,16 @@ for (const [what, comes] of Object.entries(comesIn)) {
     await page.setViewportSize(BIG)
     const said = await open(page, `many/writes,second${what.startsWith('another') ? '+yarn' : ''}/letter`)
     const upright = page.locator('[role=separator][aria-orientation=vertical]')
+    await page.evaluate(() => {
+    const log: string[] = []
+    ;(window as unknown as { log: string[] }).log = log
+    for (const what of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'contextmenu', 'dblclick', 'gotpointercapture', 'lostpointercapture', 'dragstart', 'selectstart'])
+      for (const capture of [true, false]) window.addEventListener(what, (event) => {
+        const { x, buttons, detail } = event as PointerEvent
+        const width = document.querySelector('[role=separator]')?.getBoundingClientRect().x
+        log.push(`${capture ? 'c' : 'b'} ${what} ${String(x)} b${String(buttons)} d${String(detail)} line${String(width)} held${String(document.querySelector('.chats-places')?.hasAttribute('data-held'))} ${String(Math.round(performance.now()))} ${(event.target as Element | null)?.className ?? ''}`)
+      }, { capture })
+  })
     const shares = async () => ((await kept(page)) as { places: { parts: { share: number }[] } }).places.parts.map(({ share }) => share)
     for (const when of ['before it is let go', 'right after it was let go'] as const) {
       const at = await upright.boundingBox()
@@ -1086,8 +1096,10 @@ for (const [what, comes] of Object.entries(comesIn)) {
       await page.mouse.down()
       await page.mouse.move(x + by, y, { steps: 5 })
       const isDragged = ({ width }: Box) => Math.abs(width - before.width - by) < 3
-      await page.waitForTimeout(1500)
-      throw new Error(JSON.stringify({ when, by, at, before, beside, now: await boxOf(page, WRITES), other: await boxOf(page, SECOND), line: await upright.boundingBox(), hit: await page.evaluate(([x, y]) => document.elementFromPoint(x ?? 0, y ?? 0)?.outerHTML.slice(0, 300), [x + by, y]) }))
+      if (when.startsWith('right')) {
+        await page.waitForTimeout(1000)
+        throw new Error(JSON.stringify({ what, before: before.width, by, at, now: (await boxOf(page, WRITES)).width, line: await upright.boundingBox(), log: await page.evaluate(() => (window as unknown as { log: string[] }).log.slice(-40)) }))
+      }
       await stands(page, [WRITES], isDragged, 'dragged')
       if (when.startsWith('before')) {
         await comes(page)
@@ -1175,6 +1187,16 @@ test('a line that is taken again right after it was let go stays in the hand too
   await page.clock.install()
   await page.setViewportSize(BIG)
   await open(page, 'many/writes,second')
+  await page.evaluate(() => {
+    const log: string[] = []
+    ;(window as unknown as { log: string[] }).log = log
+    for (const what of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'contextmenu', 'dblclick', 'gotpointercapture', 'lostpointercapture', 'dragstart', 'selectstart'])
+      for (const capture of [true, false]) window.addEventListener(what, (event) => {
+        const { x, buttons, detail } = event as PointerEvent
+        const width = document.querySelector('[role=separator]')?.getBoundingClientRect().x
+        log.push(`${capture ? 'c' : 'b'} ${what} ${String(x)} b${String(buttons)} d${String(detail)} line${String(width)} held${String(document.querySelector('.chats-places')?.hasAttribute('data-held'))} ${String(Math.round(performance.now()))} ${(event.target as Element | null)?.className ?? ''}`)
+      }, { capture })
+  })
   const before = await boxOf(page, WRITES)
   const at = await page.getByRole('separator').boundingBox()
   if (!at) throw new Error('There is no line.')
@@ -1191,7 +1213,7 @@ test('a line that is taken again right after it was let go stays in the hand too
   await page.mouse.move(x - 160, y, { steps: 3 })
   await tell(page, 'gallery-words', 'More of it. ')
   await page.clock.runFor(100)
-  throw new Error(JSON.stringify({ before, at, now: await boxOf(page, WRITES), line: await page.getByRole('separator').boundingBox() }))
+  throw new Error(JSON.stringify({ again: 1, before: before.width, at, now: (await boxOf(page, WRITES)).width, log: await page.evaluate(() => (window as unknown as { log: string[] }).log.slice(-40)) }))
   const isDragged = ({ width }: Box) => Math.abs(width - before.width + 160) < 3
   expect(isDragged(await boxOf(page, WRITES))).toBe(true)
   await page.mouse.up()
