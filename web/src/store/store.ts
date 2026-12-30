@@ -1716,6 +1716,7 @@ export class Store {
     this.#typedHere.clear()
     this.#joined.clear()
     this.#sentFrom.clear()
+    this.#wentOn.clear()
     this.#over.clear()
   }
 
